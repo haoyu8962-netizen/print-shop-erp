@@ -1718,3 +1718,25 @@ PDF 产物改为 1 小时重复读取，可选持久共享卷或私有 OSS；授
 - **理由**：业主决定本轮做「全应用导航守卫」。新建工单此前只拦页头返回和若干程序化跳转，侧栏、面包屑（2026-10-02 起是二级页唯一的返回入口）和浏览器后退会绕过离开保护，未上传设计文件与打样填写静默丢失；beforeunload 拦不住 Next 客户端导航。仓库里另有 4 套各自实现的 document 级拦截，规则略有出入、共存时谁先处理取决于监听注册先后。
 - **影响范围**：新增原语与浏览器测试；`order-creation-leave.tsx` 改用原语（删去 `useOrderFormLeaveGuard`）；`use-admin-order-leave-guard.ts` 变为薄适配层，`SalesOrderEditGuard` 的刷新保护并入原语；价格工作台与 `PendingButton` 额外获得后退 / 前进确认，`PendingButton` 确认离开后经 `leaveDocument()` 整页跳转（同页其它提交中的按钮也不再让浏览器二次询问），外链改由浏览器原生 beforeunload 确认；`PriceWorkspaceLink` 自带确认，经 `data-navigation-guard-skip` 跳过文档级拦截。新增根目录 `instrumentation-client.ts`（Next 公开文件约定，只导出 `onRouterTransitionStart`），供守卫区分 Next Link 接管与调用方取消。无数据库、权限、金额、Server Action 变更；零 JS 三条硬约束（登录、登出、改密码）不涉及。不支持 Navigation API 的浏览器后退 / 前进仍不受保护（只剩链接与刷新保护）。
 - **相关文档**：`docs/ui-规范.md` §8.3、[全应用导航守卫审查记录](docs/audits/2026-10-04-global-navigation-guard.md)、[建单离开保护复审](docs/audits/2026-09-30-order-leave-recovery.md)。
+## 2026-10-03：取消独立下发，校验随实际业务操作执行
+
+- **决定来源**：业主明确“创建工单的时候不校验、确认？需要多一个步骤吗？”、“寄样就是发货”、“外协就是创建工单”。本条取代此前要求管理员额外确认或只执行下发的 UI 规则。
+- **决策**：提交、核价、修改或审批时系统校验已保存的金额和生产事实；厂内任务直接安排师傅，事务内完成准备、任务归属和打印请求。寄样自动进入待发货；无厂内派工任务的工单自动启用原履约流程，外协仍使用外协工单。旧待处理数据在实际安排、寄样发货、创建外协或保存修改时兼容，不在只读页面推进状态。
+- **不变量**：权限、版本、幂等、待审变更、金额和历史生产事实仍由服务端校验；不猜测师傅、不批量重写旧报工、不重算历史工资。无派工的包装工单保留原包装计件流程。厂内批量安排仍为最多 20 张 / 100 项、整批原子提交。
+- **兼容边界**：旧单张和批量下发请求保留安全拒绝，内部工序物化与返工调用保留；不修改 schema 或已应用迁移。混合选择不静默丢弃寄样等不适用工单。
+- **重新提交**：驳回后重新提交同样执行自动校验与用途分流；无需厂内生产及包装的工单通过既有完工闸口后直接待发货，并保留完工通知。
+- **相关文档**：`SPEC-v1.2.md` §3.2、`API.md` 工单准备与生产安排、`docs/管理后台使用手册.md` §5.2、`docs/audits/2026-10-03-production-entry-plan.md`。实施与实际验收证据另记，不以本条代表已部署。
+
+## 2026-10-04：文档漂移门禁与文档和代码同步规则（PR #47）
+
+- **决策**：PR #47 已合并至 `main`（`fe197b0c`）。`AGENTS.md` 新增「文档与代码同步」：开始时以代码与 Prisma schema 为事实源（业务规则以 SPEC 为准），完成时同步受影响文档，删除功能时同步清理或标注对应描述。新增 `pnpm check:docs`，接入 Quality static，并由独立 Docs 工作流覆盖纯文档改动。
+- **理由**：文档中的失效路径、命令和实现描述会误导后续开发；在任务开始与结束时核对事实，并以自动门禁拦截新增漂移，避免修复后再次累积。
+- **影响**：修正 30 份文档的失效引用并归档 codex-ui-brief；基线 20 条均有 reason、有意保留，修复后须收紧。门禁核对引用目标与 pnpm 命令名是否存在，不验证锚点、行号或数字；历史状态文档只查 Markdown 相对链接，不能替代人工事实核查或业务验收。
+- **相关文档**：[AGENTS.md「文档与代码同步」](AGENTS.md#文档与代码同步)、[CONTRIBUTING.md「测试要求」](CONTRIBUTING.md#测试要求)、[DEVELOPMENT.md「当前 CI 与发布验证缺口」](DEVELOPMENT.md#当前-ci-与发布验证缺口)、[归档说明](docs/archive/README.md)。
+
+## 2026-10-04：提交前验证统一以 CONTRIBUTING.md 风险相称表为准
+
+- **决策**：按监督者裁决，沿用 2026-09-07 `8ef37e24` 的风险相称口径，以 `CONTRIBUTING.md`「测试要求」为提交前验证的单一正源；`CLAUDE.md` §6.3 / §10 引用该表，不再要求每个 commit 固定追加 lint、typecheck 与全量单测。
+- **理由**：较新的 AGENTS、CONTRIBUTING 与 erp-task-commit 技能三处口径一致；CLAUDE 初始版本残留的逐次全量要求与之冲突，重复维护多套规则会持续漂移。
+- **影响**：按完整变更批次选择最小但充分的验证；状态机、薪资、定价、库存、账单、权限、迁移等高风险改动不得只跑目标测试，表内适用的全量 Vitest、相关 E2E、越权失败、fresh DB 完整迁移链及覆盖率等要求不变。§6.3 补充 push 前本地预跑 CI static 的 `Static quality gates` 步骤建议；`pnpm test --run` 与 `pnpm test run` 经本地 CLI 核实等效，CONTRIBUTING 表与 CLAUDE §14 统一为后者。
+- **相关文档**：[CONTRIBUTING.md「测试要求」](CONTRIBUTING.md#测试要求)、[CLAUDE.md](CLAUDE.md) §6.3 / §10 / §14、[AGENTS.md](AGENTS.md)、[erp-task-commit](.agents/skills/erp-task-commit/SKILL.md)、[DEVELOPMENT.md「当前 CI 与发布验证缺口」](DEVELOPMENT.md#当前-ci-与发布验证缺口)。
