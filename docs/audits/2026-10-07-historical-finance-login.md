@@ -36,4 +36,15 @@
 
 首轮停服时旧 HEAVY 已报告 stopped 却未退出，核对 PID 1573958、PM2 stopping、工作目录、RUNNING 任务 0、非空闲数据库连接 0 后终止已停止工作的进程，随后 Web/LIGHT/HEAVY 同版本恢复、健康检查通过，原四条 cron 已恢复。后台退出问题未在本任务更改。
 
-本次无迁移、seed、数据导入或权限开放；生产业务写入流程和实体打印不属于此修复验收范围。最终发布后追加结果，未执行的检查不计通过。
+本次无迁移、seed、数据导入或权限开放；生产业务写入流程和实体打印不属于此修复验收范围。最终结果如下，未执行的检查不计通过。
+
+## 最终上线结果
+
+2026-10-07 14:10:17 上海时间完成最终切换，生产 Git 与 Web/LIGHT/HEAVY 版本均为 `a7fb8d7e71a3cbc71f78493b514dff4e56762511`。该版 Linux 构建与类型检查通过；包 316085775 字节，SHA-256 `cbac928bca3f16db626b92531988ddc2cc79870d05d523cc15055169645a5d42`，服务器一致。
+
+- 最终影子 93 项通过，并额外强制检查代理前 `Location` 必须为相对路径。正式切换从 14:09:24 至 14:10:17，流程约 53 秒。旧 HEAVY PID 1575746 同样在已报告 stopped、PM2 stopping、任务 0、非空闲数据库连接 0 后结束；原四条 cron 逐字节恢复，PM2 保存完成。
+- 临时 Nginx `proxy_redirect` 已移除，配置与发布前原件逐字节相同，`nginx -t` 通过并 reload。恢复原代理配置后，公网 93 项验证通过；匿名原链接 307 至站内 `/login?from=%2Fhistorical-finance%2Findex.html`，跟随后为正确 HTTPS 域名且 200；有效无权限账号 403，不跳转；其他匿名数据文件 401，管理员 31 文件字节一致。
+- 公网与本机 live/ready 均 200，数据库可用，三个进程同版本 online，3000 仅监听 loopback。真实浏览器已核对既有管理员会话可正常刷新直接链接。
+- 最终 `DEPLOY_SMOKE_BASE_URL=https://bag.sshapi.cn pnpm deploy:smoke --skip-build --require-base-url` 完整通过，seed 禁用；迁移状态、路由、后台任务、PDF/字体与私有产物存储检查通过，PDF 探针 29675 字节。Sentry 仍为原有未配置项。临时验证会话文件已清理。
+- 操作证据位于应用机 `/root/finance-dashboard-login-relative-20261007/`。上一个应用目录保留为 `/var/www/print-shop-erp-before-history-login-relative-20261007`；它是绝对地址的中间版本，若回退到该版本须同时使用首轮记录中的临时代理修正。
+- 实现与记录仍在独立分支，未推送或合入 main；下一次主线发布须纳入本分支，避免覆盖历史看板及登录修复。
