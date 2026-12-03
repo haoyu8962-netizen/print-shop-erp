@@ -17,6 +17,11 @@ function getSnapshot(): boolean {
   return window.innerWidth < MOBILE_BREAKPOINT
 }
 
+/** Event-time read of the same breakpoint, for handlers that must not subscribe. */
+export function isMobileViewport(): boolean {
+  return getSnapshot()
+}
+
 function getServerSnapshot(): boolean {
   // 服务端没有 window；统一回落到桌面，CSR 接管后会立刻校准。
   return false
