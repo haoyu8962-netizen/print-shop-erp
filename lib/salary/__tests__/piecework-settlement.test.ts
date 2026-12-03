@@ -88,8 +88,12 @@ function settlementRow(
   };
 }
 
+function attendanceRows(work: unknown[], leave: unknown[] = []) {
+  dbMock.attendance.findMany.mockReset().mockImplementation(async ({ where }: { where?: { leaveUnits?: unknown } }) => (where?.leaveUnits ? leave : work));
+}
+
 beforeEach(() => {
-  dbMock.attendance.findMany.mockReset().mockResolvedValue([]);
+  attendanceRows([]);
   for (const delegate of [
     dbMock.pieceworkSettlement,
     dbMock.productionReport,
@@ -237,6 +241,17 @@ describe('piecework settlement read models', () => {
     ]);
   });
 
+  it('预览标出全天请假的代登记日不补日薪', async () => {
+    dbMock.pieceworkSettlement.findMany.mockResolvedValue([]);
+    dbMock.productionReport.findMany.mockResolvedValue([]);
+    dbMock.productionWage.findMany.mockResolvedValue([{ id: 'wage-planned', workerId: 'worker-3', amount: new Decimal(20), worker: { displayName: '王师傅', username: 'wang' },
+      job: { orderId: 'batch', label: '印刷', workDate: new Date('2026-12-04T00:00:00Z'), completedQty: new Decimal(1000), recordSource: 'ADMIN_BATCH' } }]);
+    attendanceRows([], [{ id: 'leave', workerId: 'worker-3', leaveUnits: new Decimal(1), leaveType: null }]);
+    const result = await getPieceworkSettlementDay({ workDate: '2026-12-04' });
+    expect(result.candidates).toEqual([expect.objectContaining({ reporterId: 'worker-3', reportAmount: '20.00', adjustmentAmount: '0.00', payableAmount: '20.00',
+      applies: false, minimumExclusion: 'FULL_DAY_LEAVE_PLANNED_COMPLETION_ONLY' })]);
+  });
+
   it('scopes worker list and detail reads by reporter id', async () => {
     dbMock.pieceworkSettlement.findMany.mockResolvedValue([]);
     dbMock.pieceworkSettlement.findFirst.mockResolvedValue(null);
@@ -282,10 +297,29 @@ describe('lockPieceworkSettlement', () => {
   });
   it('仅有半天出勤也结算 100 元并冻结原考勤依据', async () => {
     dbMock.productionReport.findMany.mockResolvedValue([]);
-    dbMock.attendance.findMany.mockResolvedValue([{ id: 'att', workerId: 'worker-1', workUnits: new Decimal('0.5'), roleSnapshot: 'WORKER', workerTypeSnapshot: 'MACHINE' }]);
+    attendanceRows([{ id: 'att', workerId: 'worker-1', workUnits: new Decimal('0.5'), roleSnapshot: 'WORKER', workerTypeSnapshot: 'MACHINE' }]);
     await lockPieceworkSettlement({ reporterId: 'worker-1', workDate: '2026-10-06', actor: ACTOR, now: new Date('2026-10-07T04:00:00Z') });
     expect(dbMock.pieceworkSettlement.create.mock.calls[0][0].data).toMatchObject({ reportAmount: '0.00', adjustmentAmount: '100.00', payableAmount: '100.00',
-      snapshot: { dailyMinimum: { eligibility: 'ATTENDANCE', attendance: [{ id: 'att', workUnits: '0.5', role: 'WORKER', workerType: 'MACHINE' }] } } });
+      snapshot: { dailyMinimum: { eligibility: 'ATTENDANCE', attendance: [{ id: 'att', workUnits: '0.5', role: 'WORKER', workerType: 'MACHINE' }], fullDayLeave: null, exclusion: null, excludedProductionWageIds: [] } } });
+  });
+  // 业主 2026-12-04 规则 2：全天请假 + 只有代登记 → 提成照结、不补日薪，排除证据冻结进快照。
+  const plannedWage = (recordSource: string) => ({ id: 'wage-planned', amount: new Decimal(20), jobId: 'job', entries: [],
+    job: { orderId: 'batch', label: '印刷', workDate: new Date('2026-12-04T00:00:00Z'), completedQty: new Decimal(1000), recordSource } });
+  it.each(['ADMIN_BATCH', 'SHIPMENT_AUTO'])('全天请假当天只有 %s 代登记：只结提成不补日薪', async source => {
+    dbMock.productionReport.findMany.mockResolvedValue([]);
+    dbMock.productionWage.findMany.mockResolvedValue([plannedWage(source)]);
+    attendanceRows([], [{ id: 'leave', workerId: 'worker-1', leaveUnits: new Decimal(1), leaveType: '事假' }]);
+    await lockPieceworkSettlement({ reporterId: 'worker-1', workDate: '2026-12-04', actor: ACTOR, now: new Date('2026-12-05T04:00:00Z') });
+    expect(dbMock.pieceworkSettlement.create.mock.calls[0][0].data).toMatchObject({ reportAmount: '20.00', adjustmentAmount: '0.00', payableAmount: '20.00',
+      snapshot: { dailyMinimum: { applies: false, amount: '100.00', exclusion: 'FULL_DAY_LEAVE_PLANNED_COMPLETION_ONLY', excludedProductionWageIds: ['wage-planned'],
+        fullDayLeave: { id: 'leave', leaveUnits: '1', leaveType: '事假' }, exclusionRule: { version: 1, effectiveFrom: '2026-12-04' } } } });
+  });
+  it('全天请假但工单是师傅自己扫码登记：照补日薪', async () => {
+    dbMock.productionReport.findMany.mockResolvedValue([]);
+    dbMock.productionWage.findMany.mockResolvedValue([plannedWage('WORKER_SCAN')]);
+    attendanceRows([], [{ id: 'leave', workerId: 'worker-1', leaveUnits: new Decimal(1), leaveType: null }]);
+    await lockPieceworkSettlement({ reporterId: 'worker-1', workDate: '2026-12-04', actor: ACTOR, now: new Date('2026-12-05T04:00:00Z') });
+    expect(dbMock.pieceworkSettlement.create.mock.calls[0][0].data).toMatchObject({ payableAmount: '100.00', snapshot: { dailyMinimum: { applies: true, exclusion: null } } });
   });
   it('生效后无出勤无生产不能领取日薪', async () => {
     dbMock.productionReport.findMany.mockResolvedValue([]);

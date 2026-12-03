@@ -355,7 +355,7 @@ async function readAdminDetailContext(
   const shippingRecoveryHref = orderShippingRecoveryHref(shippingFacts);
   const shippingBlocker = orderShippingBlocker(shippingFacts);
   const shipmentAutoCompletion = canShip && plannedCompletionPreview && shipmentCompletesPlannedProduction(shippingFacts)
-    ? plannedCompletionPreview.pendingJobs.map((job) => `${job.workerName}（${job.label} ${job.plannedQty} 个）`) : null;
+    ? plannedCompletionPreview.pendingJobs.map((job) => `${job.workerName}（${job.label} ${job.plannedQty} 个${job.fullDayLeaveToday ? '；今日全天请假，只计提成、不计日薪保底' : ''}）`) : null;
   const cancelImpact = orderCancelImpact({
     pendingProductionCount,
     inProgressProductionCount,

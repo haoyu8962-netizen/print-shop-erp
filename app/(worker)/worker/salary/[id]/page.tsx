@@ -1,5 +1,5 @@
 import { PageHeader } from '@/components/ui-business';
-import { settlementAdjustmentLabel } from '@/lib/salary/daily-minimum';
+import { settlementAdjustmentLabel, settlementMinimumNote } from '@/lib/salary/daily-minimum';
 import { SettledProductionWages } from '@/components/business/salary/ProductionWageRecords';
 import { formatRate } from '@/lib/format/unit-price';
 import { reportWageLines } from '@/lib/salary/report-display';
@@ -283,6 +283,7 @@ function OperationSettlementDetail({
         <Money label="应发工资" value={settlement.payableAmount} strong />
         <Metric label="报工明细" value={`${settlement.items.length + settlement.productionWages.length} 条`} />
       </section>
+      {settlementMinimumNote(settlement.snapshot) ? <p className="worker-wrap-anywhere text-sm text-muted-foreground">{settlementMinimumNote(settlement.snapshot)}</p> : null}
 
       <SettledProductionWages wages={settlement.productionWages} />
       <section className="rounded-xl border bg-card p-4 shadow-sm">

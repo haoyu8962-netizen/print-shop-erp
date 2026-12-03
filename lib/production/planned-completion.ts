@@ -6,6 +6,7 @@ import { todayShanghai } from '@/lib/dashboard/shanghai-clock';
 import { orderCascadeLockKey } from '@/lib/order/locks';
 import { employmentCoversDate } from '@/lib/salary/employment';
 import { salaryIdentityLockKey } from '@/lib/salary/hourly-lock';
+import { dailyMinimumFullDayLeave } from '@/lib/salary/daily-minimum-attendance';
 import { PieceworkPricingError } from '@/lib/salary/piecework-pricing';
 import { FoilWageInputError } from '@/lib/salary/foil-wage';
 import { ProductionInputError } from './input-error';
@@ -59,8 +60,11 @@ async function loadPlannedCompletion(client: Client, orderId: string, workOrderV
 /** Read-only preview for the shipping and batch confirmations. */
 export async function getPlannedCompletionPreview(orderId: string, workOrderVersion: number) {
   const plan = await loadPlannedCompletion(db, orderId, workOrderVersion);
+  // 业主 2026-12-04 规则 2：提示今天全天请假的师傅代登记只计提成；以锁定日结时的考勤为准。
+  const leave = plan.pending.length ? await dailyMinimumFullDayLeave(db, todayShanghai(await databaseClockNow(db))) : [];
   return {
-    pendingJobs: plan.pending.map(job => ({ label: job.label, workerName: job.workerName, plannedQty: job.plannedQty.toString() })),
+    pendingJobs: plan.pending.map(job => ({ label: job.label, workerName: job.workerName, plannedQty: job.plannedQty.toString(),
+      fullDayLeaveToday: leave.some(row => row.workerId === job.workerId) })),
     requestedCount: plan.requested.length,
     unassignedUnits: plan.unassignedUnits,
   };

@@ -27,7 +27,7 @@ export const BATCH_COMMAND_CONFIG = {
   COMPLETE_PRODUCTION: {
     label: '批量完成生产', capability: 'completeProduction', prerequisite: '需为已安排师傅的单人生产工单且无数量待审批',
     confirmLabel: '确认完成生产',
-    impact: '按计划数量为每个待完成的生产任务代师傅登记完成（生产日期记为今天），并按工价计入师傅提成。',
+    impact: '按计划数量为每个待完成的生产任务代师傅登记完成（生产日期记为今天），并按工价计入师傅提成。当天全天请假的师傅只计提成、不计日薪保底。',
     completed: '已按计划数量登记生产完成',
   },
 } as const;

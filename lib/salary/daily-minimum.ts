@@ -42,3 +42,52 @@ export function lateCommissionDifference(baseCommission: Decimal.Value, frozenPa
   const before = new Decimal(baseCommission).plus(earlierLateCommission);
   return Decimal.max(before.plus(commission), frozenPayable).minus(Decimal.max(before, frozenPayable)).toFixed(2);
 }
+
+// 业主 2026-12-04 规则 2：全天请假当天，生产只来自管理员代登记（批量按计划完成 / 确认发货）时
+// 不发日薪保底，提成照常结算。独立版本化，冻结进结算快照，绝不追溯修改。
+export const PLANNED_LEAVE_EXCLUSION = { version: 1, effectiveFrom: '2026-12-04', code: 'FULL_DAY_LEAVE_PLANNED_COMPLETION_ONLY' } as const;
+
+export function isPlannedCompletionSource(source: string | null | undefined): boolean {
+  return source === 'ADMIN_BATCH' || source === 'SHIPMENT_AUTO';
+}
+
+type MinimumReport = { operation: { id: string }; reportedCompletedQty: Decimal.Value };
+type SourcedWage = { id: string; snapshot?: unknown; job: { workDate: Date | null; completedQty: Decimal.Value | null; recordSource: string | null } };
+
+/** 锁定与预览共用；排除结论与被排除的工资行一并冻结进快照。 */
+export function dailyMinimumEligibility(input: { workDate: string; hasWorkAttendance: boolean; fullDayLeave: boolean;
+  reports: readonly MinimumReport[]; wages: readonly SourcedWage[] }) {
+  const none = { exclusion: null, excludedWageIds: [] as string[] };
+  if (input.workDate < DAILY_MINIMUM.effectiveFrom) return { eligible: false, ...none };
+  if (input.hasWorkAttendance) return { eligible: true, ...none };
+  if (!input.fullDayLeave || input.workDate < PLANNED_LEAVE_EXCLUSION.effectiveFrom)
+    return { eligible: hasMinimumProduction(input.reports, input.wages, input.workDate), ...none };
+  const planned = input.wages.filter(wage => isPlannedCompletionSource(wage.job.recordSource));
+  if (hasMinimumProduction(input.reports, input.wages.filter(wage => !isPlannedCompletionSource(wage.job.recordSource)), input.workDate))
+    return { eligible: true, ...none };
+  return hasMinimumProduction([], planned, input.workDate)
+    ? { eligible: false, exclusion: PLANNED_LEAVE_EXCLUSION.code, excludedWageIds: planned.map(wage => wage.id) }
+    : { eligible: false, ...none };
+}
+
+/** 冻结快照中规则 2 的排除证据；保底金额只信快照自身。 */
+export function frozenPlannedLeaveExclusion(snapshot: unknown): { amount: string } | null {
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return null;
+  const rule = (snapshot as Record<string, unknown>).dailyMinimum;
+  if (!rule || typeof rule !== 'object' || Array.isArray(rule)) return null;
+  const frozen = rule as Record<string, unknown>;
+  return frozen.exclusion === PLANNED_LEAVE_EXCLUSION.code && typeof frozen.amount === 'string' ? { amount: frozen.amount } : null;
+}
+
+/** 规则 2 冻结日的补登记：只有真实登记才让保底生效，差额按前后应发之差计算。 */
+export function lateLeaveCommissionDifference(baseCommission: Decimal.Value, earlierLateCommission: Decimal.Value, commission: Decimal.Value,
+  floor: Decimal.Value, floorBefore: boolean, floorAfter: boolean): string {
+  const before = new Decimal(baseCommission).plus(earlierLateCommission);
+  const after = before.plus(commission);
+  const due = (value: Decimal, applies: boolean) => (applies ? Decimal.max(value, floor) : value);
+  return due(after, floorAfter).minus(due(before, floorBefore)).toFixed(2);
+}
+
+export function settlementMinimumNote(snapshot: unknown): string | null {
+  return frozenPlannedLeaveExclusion(snapshot) ? '当天全天请假，代登记只计提成、不计日薪保底' : null;
+}

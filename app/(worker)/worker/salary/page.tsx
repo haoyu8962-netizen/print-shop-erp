@@ -3,7 +3,7 @@ import { listWorkerSettlementPage } from '@/lib/salary/worker-settlement-page';
 import { WorkerPendingReports } from '@/components/business/salary/WorkerPendingReports';
 import { AdminPagination } from '@/components/business/admin/AdminDataTable';
 import Decimal from 'decimal.js';
-import { settlementAdjustmentLabel } from '@/lib/salary/daily-minimum';
+import { settlementAdjustmentLabel, settlementMinimumNote } from '@/lib/salary/daily-minimum';
 import Link from 'next/link';
 import Form from 'next/form';
 import { cache, Suspense } from 'react';
@@ -201,6 +201,7 @@ async function SettlementList(props: SettlementSectionProps) {
                       报工金额 {formatMoney(settlement.reportAmount)} · {settlementAdjustmentLabel(settlement.snapshot)}{' '}
                       {formatMoney(settlement.adjustmentAmount)}
                     </p>
+                    {settlementMinimumNote(settlement.snapshot) ? <p className="worker-wrap-anywhere mt-1 text-xs text-muted-foreground">{settlementMinimumNote(settlement.snapshot)}</p> : null}
                   </div>
                   <SalaryAmount value={settlement.payableAmount} />
                 </div>

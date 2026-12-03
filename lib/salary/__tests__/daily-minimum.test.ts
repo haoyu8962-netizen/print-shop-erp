@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dailyMinimumPay, hasDailyMinimum, hasMinimumProduction, lateCommissionDifference, settlementAdjustmentLabel } from '../daily-minimum';
+import { dailyMinimumEligibility, dailyMinimumPay, frozenPlannedLeaveExclusion, hasDailyMinimum, hasMinimumProduction, isPlannedCompletionSource, lateCommissionDifference, lateLeaveCommissionDifference, PLANNED_LEAVE_EXCLUSION, settlementAdjustmentLabel, settlementMinimumNote } from '../daily-minimum';
 
 describe('师傅每日保底', () => {
   it.each([['0', '100.00', '100.00'], ['99.99', '0.01', '100.00'], ['100', '0.00', '100.00'], ['100.01', '0.00', '100.01'], ['150', '0.00', '150.00']])('%s 元当日提成', (amount, topup, payable) => {
@@ -30,5 +30,61 @@ describe('师傅每日保底', () => {
     expect(lateCommissionDifference('0', '100', '60', '60')).toBe('20.00');
     expect(lateCommissionDifference('0', '100', '120', '30')).toBe('30.00');
     expect(lateCommissionDifference('120', '120', '0', '10')).toBe('10.00');
+  });
+});
+
+// 业主 2026-12-04 规则 2：全天请假当天，只有管理员代登记（批量完成 / 确认发货）时不发日薪保底，提成照结。
+describe('全天请假的代登记日不计日薪保底', () => {
+  const day = '2026-12-04';
+  const wage = (id: string, recordSource: string | null, extra: { snapshot?: unknown; completedQty?: string } = {}) =>
+    ({ id, snapshot: extra.snapshot, job: { workDate: new Date(day), completedQty: extra.completedQty ?? '1000', recordSource } });
+  const report = (qty: string) => ({ operation: { id: 'op' }, reportedCompletedQty: qty });
+  const none = { exclusion: null, excludedWageIds: [] };
+  it('只认批量完成和确认发货为代登记', () => {
+    expect(['ADMIN_BATCH', 'SHIPMENT_AUTO'].map(isPlannedCompletionSource)).toEqual([true, true]);
+    expect(['WORKER_SCAN', 'ADMIN_BACKFILL', 'QUANTITY_APPROVAL', 'HISTORICAL_REVIEW', null, undefined].map(isPlannedCompletionSource)).toEqual([false, false, false, false, false, false]);
+  });
+  it('保底生效日前一律不发', () => {
+    expect(dailyMinimumEligibility({ workDate: '2026-10-05', hasWorkAttendance: true, fullDayLeave: false, reports: [], wages: [] })).toEqual({ eligible: false, ...none });
+  });
+  it('有出勤照发', () => {
+    expect(dailyMinimumEligibility({ workDate: day, hasWorkAttendance: true, fullDayLeave: false, reports: [], wages: [] })).toEqual({ eligible: true, ...none });
+  });
+  it('没请假时代登记仍算有效生产', () => {
+    expect(dailyMinimumEligibility({ workDate: day, hasWorkAttendance: false, fullDayLeave: false, reports: [], wages: [wage('w1', 'ADMIN_BATCH')] })).toEqual({ eligible: true, ...none });
+  });
+  it('规则生效日前的请假日不追溯', () => {
+    expect(dailyMinimumEligibility({ workDate: '2026-11-01', hasWorkAttendance: false, fullDayLeave: true, reports: [],
+      wages: [{ ...wage('w1', 'ADMIN_BATCH'), job: { workDate: new Date('2026-11-01'), completedQty: '1000', recordSource: 'ADMIN_BATCH' } }] })).toEqual({ eligible: true, ...none });
+  });
+  it.each(['ADMIN_BATCH', 'SHIPMENT_AUTO'])('全天请假且当天只有 %s 代登记：不发保底并留排除证据', source => {
+    expect(dailyMinimumEligibility({ workDate: day, hasWorkAttendance: false, fullDayLeave: true, reports: [], wages: [wage('w1', source)] }))
+      .toEqual({ eligible: false, exclusion: 'FULL_DAY_LEAVE_PLANNED_COMPLETION_ONLY', excludedWageIds: ['w1'] });
+  });
+  it.each(['WORKER_SCAN', 'ADMIN_BACKFILL', 'QUANTITY_APPROVAL', 'HISTORICAL_REVIEW'])('全天请假但另有 %s 真实登记：照发', source => {
+    expect(dailyMinimumEligibility({ workDate: day, hasWorkAttendance: false, fullDayLeave: true, reports: [], wages: [wage('w1', 'ADMIN_BATCH'), wage('w2', source)] })).toEqual({ eligible: true, ...none });
+  });
+  it('全天请假但旧报工数量大于 0：照发', () => {
+    expect(dailyMinimumEligibility({ workDate: day, hasWorkAttendance: false, fullDayLeave: true, reports: [report('5')], wages: [wage('w1', 'ADMIN_BATCH')] })).toEqual({ eligible: true, ...none });
+  });
+  it('全天请假且代登记已更正为未生产：本就不发，不记排除', () => {
+    expect(dailyMinimumEligibility({ workDate: day, hasWorkAttendance: false, fullDayLeave: true, reports: [],
+      wages: [wage('w1', 'ADMIN_BATCH', { snapshot: { correction: { notActuallyProduced: true } } })] })).toEqual({ eligible: false, ...none });
+  });
+  it('补登记跨越请假保底：只有真实登记才触发保底', () => {
+    expect(lateLeaveCommissionDifference('60', '0', '30', '100', false, true)).toBe('40.00');
+    expect(lateLeaveCommissionDifference('60', '0', '30', '100', false, false)).toBe('30.00');
+    expect(lateLeaveCommissionDifference('60', '50', '30', '100', true, true)).toBe('30.00');
+    expect(lateLeaveCommissionDifference('0', '0', '20', '100', false, true)).toBe('100.00');
+  });
+  it.each([null, [], 'old', { dailyMinimum: [] }, { dailyMinimum: null }, { dailyMinimum: { applies: false } },
+    { dailyMinimum: { exclusion: 'OTHER', amount: '100.00' } }, { dailyMinimum: { exclusion: PLANNED_LEAVE_EXCLUSION.code, amount: 100 } }])('冻结快照没有规则 2 证据 %j', snapshot => {
+    expect(frozenPlannedLeaveExclusion(snapshot)).toBeNull();
+    expect(settlementMinimumNote(snapshot)).toBeNull();
+  });
+  it('冻结快照带规则 2 证据', () => {
+    const snapshot = { dailyMinimum: { applies: false, amount: '100.00', exclusion: PLANNED_LEAVE_EXCLUSION.code } };
+    expect(frozenPlannedLeaveExclusion(snapshot)).toEqual({ amount: '100.00' });
+    expect(settlementMinimumNote(snapshot)).toBe('当天全天请假，代登记只计提成、不计日薪保底');
   });
 });
