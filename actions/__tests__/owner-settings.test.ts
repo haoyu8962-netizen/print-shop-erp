@@ -112,6 +112,23 @@ describe('updateSettingsAction', () => {
     );
   });
 
+  it('接收群只是显示顺序与保存顺序不同，不算改动，也不参与冲突核对', async () => {
+    const routing = (ids: string[]) => JSON.stringify({
+      factoryConfirmer: { enabled: true, channelIds: ['factory-channel'] },
+      owner: { enabled: true, channelIds: ids },
+    });
+    // 保存值按接收群 ID 排序，页面按群名称排序勾选框；未动的路由仍须原样跳过。
+    const fd = formWith({ factory_name: '新厂名', management_notification_routing: routing(['owner-a', 'owner-b']) });
+    fd.set('original.management_notification_routing', routing(['owner-b', 'owner-a']));
+    const result = await updateSettingsAction(null, fd);
+    expect(result.status).toBe('success');
+    expect(settingsMock.updateSettings).toHaveBeenCalledWith(
+      { factory_name: { name: '新厂名' } },
+      ACTOR,
+      { factory_name: { name: '佛山红包印刷厂' } },
+    );
+  });
+
   it('单项非法 → invalid，且一项都不写', async () => {
     const result = await updateSettingsAction(
       null,

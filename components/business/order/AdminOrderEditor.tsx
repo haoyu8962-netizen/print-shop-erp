@@ -1241,8 +1241,9 @@ function DraftItemSection({
             allowNone={plainPrint || colors(draft.front).length > 0}
             collapsedCount={1}
             selected={colors(draft.back)}
-            options={[...source.backFoilColors, ...(props.foilColors ?? [])]}
-            disabled={factsLocked || plainPrint || source.pricingRoute === 'CUSTOM_SINGLE_FLAT_FOIL'}
+            // 专版烫金只烫正面：不能新增反面；历史上已存的反面色仍可清除，否则整单无法再核价保存。
+            options={source.pricingRoute === 'CUSTOM_SINGLE_FLAT_FOIL' ? colors(draft.back) : [...source.backFoilColors, ...(props.foilColors ?? [])]}
+            disabled={factsLocked || plainPrint || (source.pricingRoute === 'CUSTOM_SINGLE_FLAT_FOIL' && colors(draft.back).length === 0)}
             onChange={(selected) => updateDraft(draft.key, { back: selected.join('、') })}
           />
         </EditorField>

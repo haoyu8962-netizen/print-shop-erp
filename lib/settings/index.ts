@@ -4,6 +4,7 @@ import { writeAuditLogInTx, type AuditActor } from '../audit-log';
 import {
   SETTING_DEFINITIONS,
   SETTING_KEYS,
+  normalizeSettingForCompare,
   resolveSetting,
   type SettingKey,
   type SettingValue,
@@ -20,6 +21,7 @@ export {
   RETIRED_SETTING_KEYS,
   formatSettingForInput,
   isSettingKey,
+  normalizeSettingForCompare,
   parseSettingInput,
   resolveSetting,
 } from './definitions';
@@ -119,7 +121,9 @@ export async function updateSettings(
     const byKey = new Map(existing.map((row) => [row.key, row.value]));
     for (const [key, value] of entries) {
       const current = resolveSetting(key, byKey.get(key));
-      if (originals && !isDeepStrictEqual(current, originals[key]) && !isDeepStrictEqual(current, value)) {
+      const same = (left: unknown, right: unknown) =>
+        isDeepStrictEqual(normalizeSettingForCompare(key, left as never), normalizeSettingForCompare(key, right as never));
+      if (originals && !same(current, originals[key]) && !same(current, value)) {
         throw new SettingValidationError(key, '此项设置已被修改，请刷新后重新核对');
       }
     }
@@ -208,7 +212,7 @@ export async function updateSettings(
       const before = resolveSetting(key, byKey.get(key));
       // 表单是整体提交的，业主只改一项时另外几项会原样回传。没变的不写
       // 审计，否则日志里全是噪音，真正的改动反而找不到。
-      if (isDeepStrictEqual(before, value)) continue;
+      if (isDeepStrictEqual(normalizeSettingForCompare(key, before), normalizeSettingForCompare(key, value as never))) continue;
 
       await tx.setting.upsert({
         where: { key },

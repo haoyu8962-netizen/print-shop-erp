@@ -176,6 +176,12 @@ export default async function OwnerPurchaseDetailPage({ params, searchParams }: 
                     </li>
                   ))}
                 </ul>
+                {receipt.remark ? (
+                  <p className="mb-3 text-sm">
+                    <span className="text-muted-foreground">收货备注：</span>
+                    <span className="whitespace-pre-wrap wrap-anywhere">{receipt.remark}</span>
+                  </p>
+                ) : null}
                 {receipt.status === PurchaseReceiptStatus.POSTED ? (
                   <CancelPurchaseReceiptButton
                     receiptId={receipt.id}

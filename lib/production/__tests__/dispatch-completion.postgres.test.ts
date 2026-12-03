@@ -502,6 +502,32 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     expect((await lockPieceworkSettlement(input)).payableAmount).toBe('100.00');
     expect((await lockPieceworkSettlement(input)).idempotentReplay).toBe(true);
   });
+  it('撤销误报后重新登记并再次分配提成，0 元协作者仍保留更正标记、不触发日薪保底', async () => {
+    const owner = await newWorker(); const helper = await newWorker();
+    const f = await fixture();
+    for (const source of Object.keys(f.request.orders[0].assignments)) f.request.orders[0].assignments[source] = owner.id;
+    await publishProductionDispatch(f.request, admin);
+    const job = await db.productionJob.findFirstOrThrow({ where: { orderId: f.order.id } });
+    await registerProductionCompletion(completion(job), owner);
+    const ownerWage = await db.productionWage.findFirstOrThrow({ where: { jobId: job.id, workerId: owner.id } });
+    await allocateProductionWages({ jobId: job.id, requestKey: randomUUID(), reason: '误加协作师傅', allocations: [
+      { workerId: owner.id, amount: '180', expectedRevision: ownerWage.revision }, { workerId: helper.id, amount: '20', expectedRevision: -1 }] }, admin);
+    const completed = await db.productionJob.findUniqueOrThrow({ where: { id: job.id } });
+    const workDate = completed.workDate!.toISOString().slice(0, 10);
+    await correctProductionRegistration({ jobId: job.id, revision: completed.revision, requestKey: randomUUID(), reason: '整单未实际生产', notActuallyProduced: true }, admin);
+    await registerProductionCompletion(completion(await db.productionJob.findUniqueOrThrow({ where: { id: job.id } })), owner);
+    const rows = await db.productionWage.findMany({ where: { jobId: job.id } });
+    const revisionOf = (id: string) => rows.find(row => row.workerId === id)!.revision;
+    // 管理员只调整负责人的提成，已撤销的协作者只能保留 0 元（已保存的参与人不能删除）。
+    await allocateProductionWages({ jobId: job.id, requestKey: randomUUID(), reason: '核对负责人提成', allocations: [
+      { workerId: owner.id, amount: '190', expectedRevision: revisionOf(owner.id) }, { workerId: helper.id, amount: '0', expectedRevision: revisionOf(helper.id) }] }, admin);
+    const helperWage = await db.productionWage.findFirstOrThrow({ where: { jobId: job.id, workerId: helper.id } });
+    expect(helperWage.amount?.toString()).toBe('0');
+    expect(helperWage.snapshot).toMatchObject({ correction: { notActuallyProduced: true } });
+    const input = { reporterId: helper.id, workDate, actor: admin, now: new Date(completed.workDate!.getTime() + 86400000) };
+    await expect(lockPieceworkSettlement(input)).rejects.toMatchObject({ code: 'NO_REPORTS' });
+    expect(await db.pieceworkSettlement.count({ where: { reporterId: helper.id } })).toBe(0);
+  });
   it('已发 100 元日薪后，多次补登记只增加超出保底的提成', async () => {
     const owner = await newWorker();
     const day = todayShanghai();

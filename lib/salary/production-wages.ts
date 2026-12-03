@@ -9,6 +9,7 @@ import { assertProductionAdmin, type ProductionActor } from '@/lib/production/di
 import { lockProductionWageDay } from '@/lib/production/completion-registration';
 import { salaryIdentityLockKey } from './hourly-lock';
 import { employmentCoversDate } from './employment';
+import { isCorrectedWage } from './daily-minimum';
 
 export const productionWageSchema = z.object({
   jobId: z.string().min(1), requestKey: z.string().min(8).max(100), reason: z.string().trim().min(1).max(500),
@@ -47,7 +48,9 @@ export async function allocateProductionWages(raw: ProductionWageInput, actor: P
       const amount = new Decimal(row.amount).toFixed(2);
       const difference = new Decimal(amount).minus(existing?.amount?.toString() ?? '0').toFixed(2);
       const snapshot: Prisma.InputJsonObject = { schemaVersion: 1, mode: 'MANUAL_ALLOCATION', jobId: job.id, workerName: worker.displayName, productionOwnerId: job.workerId,
-        completedQty: job.completedQty.toString(), workDate, before: existing?.amount?.toString() ?? null, after: amount, reason: input.reason, actorId: actor.id };
+        completedQty: job.completedQty.toString(), workDate, before: existing?.amount?.toString() ?? null, after: amount, reason: input.reason, actorId: actor.id,
+        // A reversed participant kept at 0 is still "not actually produced"; dropping the marker would re-qualify the daily minimum.
+        ...(existing && new Decimal(amount).isZero() && isCorrectedWage(existing.snapshot) ? { correction: (existing.snapshot as Prisma.JsonObject).correction } : {}) };
       const wage = existing ? await tx.productionWage.update({ where: { id: existing.id }, data: { amount, revision: { increment: 1 }, snapshot } })
         : await tx.productionWage.create({ data: { jobId: job.id, workerId: row.workerId, workDate: job.workDate, amount, snapshot } });
       await tx.productionWageEntry.create({ data: { wageId: wage.id, amount: difference, actorId: actor.id, reason: input.reason, requestKey: `${input.requestKey}:${row.workerId}`, snapshot } });

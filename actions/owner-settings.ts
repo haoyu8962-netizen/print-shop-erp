@@ -6,6 +6,7 @@ import { revalidatePaths } from '@/lib/admin/action-helpers';
 import {
   SETTING_KEYS,
   SettingValidationError,
+  normalizeSettingForCompare,
   parseSettingInput,
   updateSettings,
   type AllSettings,
@@ -81,7 +82,7 @@ export async function updateSettingsAction(
     const original = typeof originalRaw === 'string' && parseSettingInput(key, originalRaw);
     if (!original || !original.ok) {
       fieldErrors[key] = ['设置页面已更新，请刷新后重试'];
-    } else if (!isDeepStrictEqual(original.value, parsed.value)) {
+    } else if (!isDeepStrictEqual(normalizeSettingForCompare(key, original.value), normalizeSettingForCompare(key, parsed.value))) {
       values[key] = parsed.value;
       originals[key] = original.value;
     }

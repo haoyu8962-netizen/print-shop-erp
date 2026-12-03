@@ -257,6 +257,20 @@ export function parseSettingInput<K extends SettingKey>(
   return { ok: true, value: parsed.data as SettingValue<K> };
 }
 
+/**
+ * 比较两份设置是否为同一业务值。接收群集合与勾选顺序无关：保存值按 ID 排序，
+ * 页面按群名称排序勾选框，只比原始数组会把未改动的路由当成修改并误报冲突。
+ */
+export function normalizeSettingForCompare<K extends SettingKey>(
+  key: K,
+  value: SettingValue<K>,
+): SettingValue<K> {
+  if (SETTING_DEFINITIONS[key].field.kind !== 'management-notification-routing') return value;
+  const routing = value as SettingValue<'management_notification_routing'>;
+  const role = (entry: typeof routing.owner) => ({ ...entry, channelIds: [...entry.channelIds].sort() });
+  return { ...routing, factoryConfirmer: role(routing.factoryConfirmer), owner: role(routing.owner) } as SettingValue<K>;
+}
+
 /** 已生效的值 → 表单输入框的 defaultValue。 */
 export function formatSettingForInput<K extends SettingKey>(
   key: K,
