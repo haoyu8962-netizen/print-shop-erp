@@ -64,6 +64,13 @@ const getWorkerOperationSettlementPageData = cache(
     }),
 );
 
+const getWorkerArchive = cache(async (id: string, workerId: string, role: Role, workerType: WorkerType) => {
+  const daily = await getWorkerPieceworkSalaryPageData(id, workerId, role, workerType);
+  if (daily) return { kind: 'daily' as const, record: daily };
+  const hourly = await getWorkerHourlySalaryPageData(id, workerId, role, workerType);
+  return hourly ? { kind: 'hourly' as const, record: hourly } : null;
+});
+
 const ADJUSTMENT_LABELS: Record<SalaryAdjustmentType, string> = {
   BONUS: '奖金',
   DEDUCTION: '扣款',
@@ -94,29 +101,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       };
     }
   }
-  if (user.workerType === WorkerType.MACHINE) {
-    const salary = await getWorkerPieceworkSalaryPageData(
-      id,
-      user.id,
-      user.role,
-      user.workerType,
-    );
-    return {
-      title: salary
-        ? `${formatDateShanghai(salary.date)} · 我的工资`
-        : '工资记录不存在',
-    };
-  }
-
-  const payroll = await getWorkerHourlySalaryPageData(
-    id,
-    user.id,
-    user.role,
-    user.workerType,
-  );
-  return {
-    title: payroll ? `${payroll.month} · 我的工资` : '工资记录不存在',
-  };
+  const archive = await getWorkerArchive(id, user.id, user.role, user.workerType);
+  if (!archive) return { title: '工资记录不存在' };
+  return { title: `${archive.kind === 'daily' ? formatDateShanghai(archive.record.date) : archive.record.month} · 我的工资` };
 }
 
 export default async function WorkerSalaryDetailPage({ params }: PageProps) {
@@ -139,24 +126,10 @@ export default async function WorkerSalaryDetailPage({ params }: PageProps) {
     }
   }
 
-  if (user.workerType !== WorkerType.MACHINE) {
-    const payroll = await getWorkerHourlySalaryPageData(
-      id,
-      user.id,
-      user.role,
-      user.workerType,
-    );
-    if (!payroll) notFound();
-    return <HourlySalaryDetail payroll={payroll} />;
-  }
-
-  const salary = await getWorkerPieceworkSalaryPageData(
-    id,
-    user.id,
-    user.role,
-    user.workerType,
-  );
-  if (!salary) notFound();
+  const archive = await getWorkerArchive(id, user.id, user.role, user.workerType);
+  if (!archive) notFound();
+  if (archive.kind === 'hourly') return <HourlySalaryDetail payroll={archive.record} />;
+  const salary = archive.record;
   const attendanceEnd = new Date(salary.date);
   attendanceEnd.setUTCDate(attendanceEnd.getUTCDate() + 1);
   const attendance =
@@ -175,7 +148,7 @@ export default async function WorkerSalaryDetailPage({ params }: PageProps) {
       <PageHeader
         size="worker"
         className="worker-wrap-anywhere"
-        back={{ href: '/worker/salary?view=history', label: '返回历史日薪档案' }}
+        back={{ href: '/worker/salary?view=history-daily', label: '返回历史日薪档案' }}
         title={`${formatDateShanghai(salary.date)} 工资明细`}
         status={<>
           <PaymentStatusBadge isPaid={salary.isPaid} />
@@ -372,7 +345,7 @@ function HourlySalaryDetail({
       <PageHeader
         size="worker"
         className="worker-wrap-anywhere"
-        back={{ href: '/worker/salary?view=history', label: '返回历史打包时薪档案' }}
+        back={{ href: '/worker/salary?view=history-hourly', label: '返回历史打包时薪档案' }}
         title={`${payroll.month} 工资明细`}
         status={<PaymentStatusBadge isPaid={payroll.isPaid} />}
         subtitle={<>

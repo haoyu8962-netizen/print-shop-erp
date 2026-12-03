@@ -1998,8 +1998,12 @@ describe('previewOrderChangeRequestPricing', () => {
     expect(mocks.db.order.update).not.toHaveBeenCalled();
   });
 
-  it('只改名称时不重算历史金额', async () => {
+  it.each([
+    { specification: '中号封', pricingGroup: 'MID' },
+    { specification: '特大封100.5×180', pricingGroup: null },
+  ])('只改 $specification 的名称时不重算历史金额', async (spec) => {
     const value = request({
+      order: { ...request().order, items: [item(spec)] },
       proposedChanges: { items: [{ operation: 'UPDATE', itemId: 'item-1', name: '新名' }] },
     });
     locate(value);

@@ -21,6 +21,7 @@ describe('师傅每日保底', () => {
     expect(hasMinimumProduction([report('one', '100'), report('two', '-100')], [], '2026-10-06')).toBe(true);
     expect(hasMinimumProduction([], [{ job: { workDate: null, completedQty: null } }], '2026-10-06')).toBe(false);
     expect(hasMinimumProduction([], [{ job: { workDate: new Date('2026-10-06'), completedQty: '100' } }], '2026-10-06')).toBe(true);
+    expect(hasMinimumProduction([], [{ snapshot: { correction: { notActuallyProduced: true } }, job: { workDate: new Date('2026-10-06'), completedQty: '100' } }], '2026-10-06')).toBe(false);
     expect(hasMinimumProduction([], [{ job: { workDate: new Date('2026-10-06'), completedQty: null } }], '2026-10-06')).toBe(false);
     expect(hasMinimumProduction([], [{ job: { workDate: new Date('2026-10-07'), completedQty: '100' } }], '2026-10-06')).toBe(false);
   });

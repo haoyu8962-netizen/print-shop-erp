@@ -52,18 +52,23 @@ export default async function WorkerSalaryPage({ searchParams }: PageProps) {
   const sp = await searchParams;
 
   if (user.workerType === WorkerType.MACHINE || user.workerType === WorkerType.PACKER) {
-    const history = sp.view === 'history';
+    const history = sp.view === 'history' || sp.view === 'history-hourly' || sp.view === 'history-daily';
+    const hourly = sp.view === 'history-hourly' || (sp.view === 'history' && user.workerType === WorkerType.PACKER);
     let content = <OperationPieceworkSalaryContent actor={actor} searchParams={sp} />;
     if (history) {
-      content = user.workerType === WorkerType.MACHINE
-        ? <PieceworkSalaryContent actor={actor} searchParams={sp} historical />
-        : <HourlySalaryContent actor={actor} workerType={user.workerType} searchParams={sp} historical />;
+      content = hourly
+        ? <HourlySalaryContent actor={actor} workerType={user.workerType} searchParams={sp} historical />
+        : <PieceworkSalaryContent actor={actor} searchParams={sp} historical />;
     }
     return <div className="min-w-0 space-y-5">
       <nav aria-label="工资类型" className="flex gap-2 rounded-xl border bg-card p-2">
         <Link href="/worker/salary" scroll={false} aria-current={!history ? 'page' : undefined} className={buttonVariants({ variant: !history ? 'selected' : 'outline', className: 'relative min-h-11 px-4' })}>计件工资<LinkPendingHint /></Link>
         <Link href="/worker/salary?view=history" scroll={false} aria-current={history ? 'page' : undefined} className={buttonVariants({ variant: history ? 'selected' : 'outline', className: 'relative min-h-11 px-4' })}>历史工资档案<LinkPendingHint /></Link>
       </nav>
+      {history && <nav aria-label="历史工资类型" className="flex flex-wrap gap-2">
+        <Link href="/worker/salary?view=history-daily" scroll={false} aria-current={!hourly ? 'page' : undefined} className={buttonVariants({ variant: !hourly ? 'selected' : 'outline', className: 'relative min-h-11' })}>历史日薪<LinkPendingHint /></Link>
+        <Link href="/worker/salary?view=history-hourly" scroll={false} aria-current={hourly ? 'page' : undefined} className={buttonVariants({ variant: hourly ? 'selected' : 'outline', className: 'relative min-h-11' })}>历史时薪<LinkPendingHint /></Link>
+      </nav>}
       {content}
     </div>;
   }
@@ -297,7 +302,7 @@ async function PieceworkSalaryContent({
         </ul>
       )}
       <AdminPagination basePath="/worker/salary" {...salaryPage}
-        queryParams={{ from: sp.from, to: sp.to, view: historical ? 'history' : undefined }} />
+        queryParams={{ from: sp.from, to: sp.to, view: historical ? 'history-daily' : undefined }} />
     </div>
   );
 }
@@ -437,10 +442,11 @@ function SalaryRangeFilter({
   /** Keeps the active 发放状态 tab when the worker submits a range. */
   status?: string;
 }) {
+  const view = historical ? (inputType === 'month' ? 'history-hourly' : 'history-daily') : undefined;
   return (
     // next/form 软导航不重建非受控字段：key 取已应用查询，提交 / 清除 / 后退时按 URL 重建。
     <Form id="worker-salary-filters" key={JSON.stringify([historical, inputType, from ?? '', to ?? ''])} action="/worker/salary" className="grid min-w-0 grid-cols-1 gap-3 rounded-xl border bg-card p-3 text-sm min-[360px]:grid-cols-2">
-      {historical && <input type="hidden" name="view" value="history" />}
+      {view && <input type="hidden" name="view" value={view} />}
       {status === 'paid' || status === 'unpaid' ? <input type="hidden" name="status" value={status} /> : null}
       <label className="space-y-1">
         <span className="text-sm text-muted-foreground">{fromLabel}</span>
@@ -465,7 +471,7 @@ function SalaryRangeFilter({
           查询范围
         </Button>
         <FilterClearLink formId="worker-salary-filters"
-          href={historical ? '/worker/salary?view=history' : '/worker/salary'}
+          href={view ? `/worker/salary?view=${view}` : '/worker/salary'}
           className="inline-flex min-h-11 items-center px-3 text-sm underline"
         >
           清除筛选

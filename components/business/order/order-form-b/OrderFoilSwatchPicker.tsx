@@ -33,6 +33,7 @@ export type OrderFoilSwatchOption = {
 export type OrderFoilSwatchPickerProps = {
   id: string;
   label?: string;
+  accessibleLabel?: string;
   value: readonly string[];
   options: readonly OrderFoilSwatchOption[];
   maxSelections?: number;
@@ -139,6 +140,7 @@ export function moveOrderFoilSelection({
 export function OrderFoilSwatchPicker({
   id,
   label = '烫金颜色',
+  accessibleLabel,
   value,
   options,
   maxSelections = 3,
@@ -158,6 +160,8 @@ export function OrderFoilSwatchPicker({
 
   return (
     <fieldset
+      id={id}
+      aria-label={accessibleLabel}
       className={cn('min-w-0 space-y-2', className)}
       aria-invalid={Boolean(error)}
       aria-describedby={
@@ -178,7 +182,7 @@ export function OrderFoilSwatchPicker({
           const isSelected = selectedIndex >= 0;
           const imageSrc = option.imageSrc?.trim();
           const unavailable =
-            disabled || option.disabled || (selectionFull && !isSelected);
+            disabled || option.disabled || (maximum > 1 && selectionFull && !isSelected);
           return (
             <Button
               key={option.value}

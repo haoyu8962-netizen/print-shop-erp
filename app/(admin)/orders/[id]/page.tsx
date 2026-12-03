@@ -1530,6 +1530,7 @@ function renderAdminDetailRework(context: AdminDetailContext) {
           <DisclosureSummary className="gap-2"><h3 className="text-base font-semibold">发起重做工单</h3><DisclosureIndicator /></DisclosureSummary>
           <div className="pb-4 sm:pb-6">
           <ReworkOrderForm
+            actorId={context.user.id}
             sourceOrderId={order.id}
             items={order.items.map((item) => ({
               id: item.id,

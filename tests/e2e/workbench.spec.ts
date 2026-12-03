@@ -52,6 +52,22 @@ async function transferCoatedOrder(
 
 test.describe('shared workbench calculator', () => {
   test.describe.configure({ timeout: 90000 });
+  test('改尺寸的专版从工作台带到建单时保留人工核价与小数尺寸', async ({ page }) => {
+    await openWorkbench(page);
+    await ready(page);
+    await choose(page, '工单类型', '专版烫金');
+    const custom = page.getByRole('checkbox', { name: '改尺寸（转管理员终价）' });
+    await custom.check();
+    await expect(quote(page).getByText('所选尺寸需要管理员单独核价')).toBeVisible();
+    await page.getByRole('spinbutton', { name: '宽度', exact: true }).fill('90.5');
+    await page.getByRole('spinbutton', { name: '高度', exact: true }).fill('165');
+    await expect(quote(page).getByText('所选尺寸需要管理员单独核价')).toBeVisible();
+    await quote(page).getByRole('button', { name: '按此款式新建工单' }).click();
+    await expect(page).toHaveURL(/\/orders\/new\?fromWorkbench=/);
+    await expect(custom).toBeChecked();
+    await expect(page.getByRole('spinbutton', { name: '宽度', exact: true })).toHaveValue('90.5');
+    await expect(page.getByRole('spinbutton', { name: '高度', exact: true })).toHaveValue('165');
+  });
   test('sales changes markup locally, transfers identical item facts, and sees the same processing lines in order entry', async ({
     page,
   }) => {

@@ -4,6 +4,7 @@ import {
 } from '@/generated/prisma/enums';
 import { isNewOrderPricingRoute } from '@/lib/order/pricing-route';
 import { isCoatedOrderPaper } from '@/lib/order/order-item-material';
+import { parseCatalogDimensions } from '@/lib/order/catalog-pricing-facts';
 
 const LOCAL_ORDER_DRAFT_VERSION = 5 as const;
 const LEGACY_LOCAL_ORDER_DRAFT_VERSION = 4 as const;
@@ -48,6 +49,7 @@ const ITEM_FACT_KEYS = [
   'productStructure',
   'artworkVersion',
   'specification',
+  'customSizeRequested',
   'actualWidthMm',
   'actualHeightMm',
   'paperType',
@@ -196,6 +198,11 @@ export function sanitizeOrderFormDraftValues(
       return null;
     if (!Number.isSafeInteger(picked.fig) || Number(picked.fig) < 1) {
       picked.fig = itemIndex + 1;
+    }
+    if (picked.customSizeRequested === undefined && picked.pricingRoute === OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL &&
+        picked.actualWidthMm === null && picked.actualHeightMm === null && typeof picked.specification === 'string' &&
+        parseCatalogDimensions(picked.specification)) {
+      picked.customSizeRequested = true;
     }
     if (
       !Object.values(OrderLamination).some(

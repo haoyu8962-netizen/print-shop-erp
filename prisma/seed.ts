@@ -23,6 +23,7 @@ import {
 } from '../generated/prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import bcrypt from 'bcryptjs';
+import { loginSchema, resetUserPasswordSchema } from '../lib/auth/schemas/account';
 import {
   RETIRED_SETTING_KEYS,
   SETTING_DEFINITIONS,
@@ -52,8 +53,11 @@ async function main() {
 // 1. 管理员账号
 // ============================================================
 async function seedAdmin() {
-  const username = process.env.SEED_ADMIN_USERNAME ?? 'admin';
-  const fromEnv = process.env.SEED_ADMIN_PASSWORD;
+  const username = loginSchema.shape.username.parse(process.env.SEED_ADMIN_USERNAME ?? 'admin');
+  const fromEnv = process.env.SEED_ADMIN_PASSWORD || undefined;
+  if (fromEnv && !resetUserPasswordSchema.safeParse({ newPassword: fromEnv }).success) {
+    throw new Error('SEED_ADMIN_PASSWORD 至少需要 8 个字符，最多 72 个字节');
+  }
   const existing = await db.user.findUnique({ where: { username } });
 
   // ── Branch 1: the target username already exists ────────────────────────
@@ -129,8 +133,7 @@ async function seedAdmin() {
   }
 
   // First seed into an empty DB, or recovery after all administrators were removed.
-  const generated = fromEnv ? null : randomBytes(12).toString('base64url');
-  const plaintext = fromEnv ?? generated!;
+  const plaintext = fromEnv ?? randomBytes(12).toString('base64url');
   const hashed = await bcrypt.hash(plaintext, 10);
 
   await db.user.create({
@@ -143,11 +146,11 @@ async function seedAdmin() {
     },
   });
 
-  if (generated) {
+  if (!fromEnv) {
     console.log('');
     console.log('  ⚠  SEED_ADMIN_PASSWORD 未设置，已随机生成一次性密码：');
     console.log(`       用户名: ${username}`);
-    console.log(`       密码:   ${generated}`);
+    console.log(`       密码:   ${plaintext}`);
     console.log('     仅此一次打印，请立刻保存并登录后修改。');
     console.log('');
   } else {

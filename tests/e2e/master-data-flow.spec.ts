@@ -53,8 +53,15 @@ async function createCategory(page: Page, name: string, parentId?: string) {
   return createdId(page, categories);
 }
 
-async function fillBom(page: Page, productId: string, materialId: string, name: string, version: number) {
+async function openNewBom(page: Page) {
   await page.goto('/owner/boms/new');
+  const another = page.getByRole('button', { name: '另建一单', exact: true });
+  await expect(page.locator('#targetType:enabled').or(another)).toBeVisible();
+  if (await another.isVisible()) await another.click();
+}
+
+async function fillBom(page: Page, productId: string, materialId: string, name: string, version: number) {
+  await openNewBom(page);
   await page.getByLabel('适用对象', { exact: true }).selectOption('PRODUCT');
   await page.getByLabel('其他产品', { exact: true }).selectOption(productId);
   await page.getByLabel('用料清单名称', { exact: true }).fill(name);
@@ -138,6 +145,10 @@ test('客户及供应商维护、停用过滤和已创建采购快照保持一�
   await page.getByLabel('详细地址', { exact: true }).fill('隔离测试地址 1 号');
   await page.getByRole('button', { name: '创建客户/供应商', exact: true }).click();
   const customerId = await createdId(page, '/owner/parties');
+  await page.getByLabel('详细地址', { exact: true }).fill('');
+  await page.getByRole('button', { name: '保存修改', exact: true }).click();
+  await expect(page.getByText('请补全详细地址，或清空全部收货资料').first()).toBeVisible();
+  expect((await readPartyState(customerId)).addresses).toMatchObject([{ detail: '隔离测试地址 1 号' }]);
   await page.getByLabel('简称（选填）', { exact: true }).fill(`客户简称${actor.suffix}`);
   await page.getByLabel('详细地址', { exact: true }).fill('隔离测试地址 2 号');
   await page.getByRole('button', { name: '保存修改', exact: true }).click();
@@ -303,7 +314,9 @@ test('类别、纸张、非空白封产品与 BOM 按不可变边界维护，停
 
   await page.goto(`${papers}/${paperId}`);
   const paperBeforeDisable = await readMasterRow('paper', paperId);
-  await confirmState(page, '停用物料');
+  await confirmState(page, '停用物料', async () => {
+    await expect(page.getByRole('alertdialog')).toContainText(`验收用料${actor.suffix}第二版`);
+  });
   await expect.poll(() => readMasterRow('paper', paperId)).toEqual({ ...paperBeforeDisable, isActive: false });
   await page.goto('/owner/boms/new');
   await expect(page.locator(`select[name="items.0.materialId"] option[value="${paperId}"]`)).toHaveCount(0);
@@ -334,7 +347,7 @@ test('类别、纸张、非空白封产品与 BOM 按不可变边界维护，停
   await expect.poll(() => readMasterRow('category', categoryId)).toMatchObject({ isActive: false, path: originalCategory?.path });
   await page.goto(`${products}/new`);
   await expect(page.locator(`#categoryNodeId option[value="${categoryId}"]`)).toHaveCount(0);
-  await page.goto('/owner/boms/new');
+  await openNewBom(page);
   await page.getByLabel('适用对象', { exact: true }).selectOption('CATEGORY');
   await expect(page.locator(`#categoryNodeId option[value="${categoryId}"]`)).toHaveCount(0);
   expect(await readBomVersions(productId)).toEqual(versions);

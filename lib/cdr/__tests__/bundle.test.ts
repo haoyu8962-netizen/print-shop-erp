@@ -626,6 +626,28 @@ describe('workbench bundle snapshot', () => {
     await expect(processQueuedBundle('b1')).rejects.toThrow('CDR 文件已更新');
     expect(uploadMock).not.toHaveBeenCalled();
   });
+  it.each([false, true])('旧版排队包在写完 ZIP 后再次核对归属（期间变更=%s）', async changed => {
+    const { workbenchOrderFacts } = await import('../workbench');
+    const order = currentOrder();
+    const facts = workbenchOrderFacts(order as Parameters<typeof workbenchOrderFacts>[0]);
+    const manifest = { version: 1, orders: [{ id: order.id, fingerprint: facts.fileFingerprint }], files: facts.files };
+    dbMock.designBundle.findUnique.mockResolvedValue({ id: 'b1', status: 'PENDING', designIds: facts.files.map(file => file.id), manifest });
+    dbMock.orderItemDesign.findMany.mockResolvedValue(order.items[0].designs);
+    dbMock.order.findMany.mockResolvedValue([order]);
+    dbMock.designBundle.updateMany.mockResolvedValue({ count: 1 });
+    uploadMock.mockImplementation(async () => {
+      if (changed) order.submitter.id = 'new-owner';
+      return { zipFileUrl: 'bundles/b1.zip', expiresAt: new Date(), isMock: false };
+    });
+    if (changed) {
+      await expect(processQueuedBundle('b1')).rejects.toThrow('CDR 文件已更新');
+      expect(dbMock.designBundle.updateMany).not.toHaveBeenCalled();
+    } else {
+      await expect(processQueuedBundle('b1')).resolves.toMatchObject({ fileCount: 1 });
+      expect(dbMock.designBundle.updateMany).toHaveBeenCalledTimes(1);
+    }
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+  });
 });
 
 

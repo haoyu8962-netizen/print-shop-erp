@@ -5,6 +5,7 @@ import { enqueueCronJob } from '@/lib/background-jobs/cron';
 import { backgroundJobsMode } from '@/lib/background-jobs/mode';
 import { requireCronAuth } from '@/lib/cron-auth';
 import { isStrictYmd, yesterdayShanghai } from '@/lib/cron/schedule';
+import { readCronScope } from '@/lib/cron/request-scope';
 import { runDailySalaryTask } from '@/lib/cron/tasks';
 import {
   isFutureShanghaiDate,
@@ -18,8 +19,10 @@ export async function POST(req: Request) {
   const denied = requireCronAuth(req);
   if (denied) return denied;
 
-  const body = await readJsonBody(req);
-  const requestedDate = extractString(body, 'date');
+  const requestedDate = await readCronScope(req, 'date');
+  if (requestedDate === null) {
+    return NextResponse.json({ error: 'invalid date: present but malformed' }, { status: 400 });
+  }
   if (requestedDate && !isStrictYmd(requestedDate)) {
     return NextResponse.json(
       { error: `invalid date: ${requestedDate}` },
@@ -65,17 +68,4 @@ export async function POST(req: Request) {
       { status: 500 },
     );
   }
-}
-async function readJsonBody(req: Request): Promise<unknown> {
-  try {
-    return await req.json();
-  } catch {
-    return {};
-  }
-}
-
-function extractString(body: unknown, key: string): string | null {
-  if (!body || typeof body !== 'object' || !(key in body)) return null;
-  const value = (body as Record<string, unknown>)[key];
-  return typeof value === 'string' && value.trim() ? value.trim() : null;
 }

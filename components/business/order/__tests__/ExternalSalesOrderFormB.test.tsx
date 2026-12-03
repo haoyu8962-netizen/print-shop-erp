@@ -17,6 +17,8 @@ import {
 } from '../order-form-b/ExternalSalesOrderFormB';
 
 type RecordedButtonProps = {
+  id?: string;
+  disabled?: boolean;
   children?: unknown;
   onClick?: (event: unknown) => void;
   'aria-label'?: string;
@@ -93,6 +95,7 @@ function render(
     isSfCollect?: boolean | undefined;
     onRemove?: (index: number) => void;
     onFoilSidesChange?: (front: string[], back: string[]) => void;
+    foilOptions?: [];
     weightOptions?: readonly { value: number; disabled?: boolean }[];
   } = {},
 ) {
@@ -131,6 +134,7 @@ function render(
         { value: 'tbz', label: '铜版纸', disabled: true },
       ]}
       paperKey={options.paperKey ?? 'touch'}
+      foilOptions={options.foilOptions}
       weightOptions={
         options.weightOptions ?? [{ value: 160 }, { value: 200 }]
       }
@@ -154,6 +158,7 @@ function render(
       onBackFoilToggle={vi.fn()}
       onFoilTechniqueChange={vi.fn()}
       onCustomSizeChange={vi.fn()}
+      onDimensionChange={vi.fn()}
       onPrintFoilModeChange={vi.fn()}
       onLaminationChange={vi.fn()}
       onQuantityChange={vi.fn()}
@@ -514,6 +519,37 @@ describe('OrderFormB', () => {
     expect(color).toContain('新光膜');
     expect(color).toContain('雷射');
     expect(color).toContain('叠加烫金');
+  });
+
+  it('彩印叠加烫金展示反面入口，改尺寸只对明确选择的专版提供尺寸栏', () => {
+    const printed = item(OrderItemPricingRoute.COLOR_PRINT);
+    expect(render(printed)).toContain('＋ 加烫反面');
+    const full = item(OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL);
+    expect(render({ ...full, actualWidthMm: null, actualHeightMm: null })).not.toContain('可留空交工厂核定');
+    expect(render({ ...full, customSizeRequested: true })).toContain('可留空交工厂核定');
+  });
+
+  it('彩印只烫反面时能直接换色且保留反面工艺', () => {
+    const changed = vi.fn();
+    const printed = { ...item(OrderItemPricingRoute.COLOR_PRINT), frontFoilColors: [], backFoilColors: ['亚金'], isDoubleSided: true };
+    render(printed, { onFoilSidesChange: changed });
+    const backRed = recordedButtonProps.filter((entry) => entry['aria-label'] === '红金').at(-1);
+    expect(backRed).toBeDefined();
+    expect(backRed?.disabled).toBeFalsy();
+    backRed?.onClick?.({});
+    expect(changed).toHaveBeenCalledWith([], ['红色']);
+  });
+
+  it('未启用烫金色时仍显示纯彩印，两个叠加烫金按钮不可用', () => {
+    const plain = { ...item(OrderItemPricingRoute.COLOR_PRINT), frontFoilColors: [], foilColors: [] };
+    const html = render(plain, { foilOptions: [] });
+    expect(html).toContain('暂无可用烫金颜色');
+    for (const mode of ['PARTIAL', 'FULL']) {
+      expect(recordedButtonProps.find((entry) => String(entry.id).endsWith(`print-foil-${mode}`))?.disabled).toBe(true);
+    }
+    const none = recordedButtonProps.find((entry) => String(entry.id).endsWith('print-foil-NONE'));
+    expect(none).toBeDefined();
+    expect(none?.disabled).toBeFalsy();
   });
 });
 

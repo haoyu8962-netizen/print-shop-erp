@@ -40,7 +40,7 @@ vi.mock('../locks', () => ({
 }));
 vi.mock('../generation', () => ({
   synchronizeDraftBillInTx: synchronizeMock,
-  allocateOutstandingCreditsInTx: vi.fn(),
+  reflowDraftCreditsInTx: vi.fn(),
 }));
 
 import {

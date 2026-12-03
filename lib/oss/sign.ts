@@ -24,10 +24,7 @@ function buildObjectKey(params: SignUploadParams): string {
   // object uses the canonical extension for its declared type.
   const ext = ALLOWED_EXTENSIONS[params.fileType][0];
   const id = randomUUID();
-  // Path layout: design/<orderId>/<orderItemId>/<fileType>-<uuid>.<ext>
-  // orderId / orderItemId are whitelisted to SAFE_ID_RE (see validate),
-  // so there's no way to escape the design/ prefix via `..` or `/`.
-  return `design/${params.orderId}/${params.orderItemId}/${params.fileType.toLowerCase()}-${id}.${ext}`;
+  return `upload-tmp/${params.orderId}/${params.orderItemId}/${params.fileType.toLowerCase()}-${id}.${ext}`;
 }
 
 function validate(params: SignUploadParams): Record<string, string[]> | null {
@@ -70,16 +67,11 @@ function validate(params: SignUploadParams): Record<string, string[]> | null {
   return Object.keys(errors).length > 0 ? errors : null;
 }
 
-// STS 凭证有效期：15 分钟。浏览器拿到 token 后立即开始 PUT，
-// 100 MiB CDR 在一般宽带上也远小于此窗口。刻意压短：预签 PUT URL
-// 在寿命内可重复使用，登记后再 PUT 可替换对象内容——短凭证把这个
-// 重放覆写窗口压到最小（彻底修复需 ETag 固定校验，P1）。
+// 临时上传地址有效期为 15 分钟，单个凭据只能写入对应的临时文件。
 const STS_DURATION_SECONDS = 900;
 
 // Real STS AssumeRole via ali-oss. The session policy narrows the
-// temporary credential to exactly ONE object key — even narrower than
-// the RAM role's own policy (design/* + bundles/*). A leaked token can
-// only PUT the single path it was minted for.
+// temporary credential to one upload key within the role's upload-tmp/ prefix.
 async function signViaSts(
   cfg: OssConfig,
   objectKey: string,
@@ -150,7 +142,7 @@ export async function signDesignUpload(
   let putUrl: string;
   try {
     credentials = await signViaSts(cfg, objectKey);
-    // 用临时凭证再签一个预签 PUT URL（寿命 = 凭证寿命 1h，绑定
+    // 用临时凭证再签一个预签 PUT URL（寿命同凭证，绑定
     // Content-Type）——浏览器普通 fetch 就能上传，无需前端 SDK。
     const tempClient = createOssClient(cfg, credentials);
     putUrl = tempClient.signatureUrl(objectKey, {

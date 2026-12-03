@@ -14,6 +14,7 @@ const { dbMock } = vi.hoisted(() => {
       findUnique: ReturnType<typeof vi.fn>;
       create: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
+      updateMany: ReturnType<typeof vi.fn>;
       count: ReturnType<typeof vi.fn>;
     };
     hourlyWorkerPayroll: {
@@ -27,6 +28,7 @@ const { dbMock } = vi.hoisted(() => {
       findUnique: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
       count: vi.fn(),
     },
     hourlyWorkerPayroll: { findMany: vi.fn() },
@@ -523,10 +525,11 @@ describe('setUserActive invariants', () => {
 
 describe('resetUserPassword', () => {
   it('hashes the new password and updates the target', async () => {
-    dbMock.user.findUnique.mockResolvedValue({ id: 'user-1' });
-    dbMock.user.update.mockResolvedValue({ id: 'user-1' });
+    dbMock.user.findUnique.mockResolvedValue({ password: 'old-hash' });
+    dbMock.user.updateMany.mockResolvedValue({ count: 1 });
     await resetUserPassword('user-1', 'new-one-1234');
-    const data = dbMock.user.update.mock.calls[0][0].data;
+    const data = dbMock.user.updateMany.mock.calls[0][0].data;
+    expect(dbMock.user.updateMany.mock.calls[0][0].where).toEqual({ id: 'user-1', password: 'old-hash' });
     expect(data.password).not.toBe('new-one-1234');
     expect(await bcrypt.compare('new-one-1234', data.password)).toBe(true);
   });

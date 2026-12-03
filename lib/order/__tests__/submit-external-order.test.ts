@@ -358,6 +358,55 @@ async function currentQuoteToken(order = draftOrder()): Promise<string> {
 }
 
 describe('finalizeExternalOrderQuoteInTx', () => {
+  it('提交已配置、没有计价组的新专版规格时保存待核款，不带入中号金额', async () => {
+    const specification = '特大封100.5×180';
+    mocks.productFindMany.mockResolvedValue([catalogProduct({ category: 'CUSTOM_FLAT_FOIL', specification })]);
+    mocks.craftFindMany.mockResolvedValue([
+      { id: 'craft-partial', code: 'FLAT_FOIL_PARTIAL', isActive: true },
+      { id: 'craft-full', code: 'FLAT_FOIL_SINGLE', isActive: true },
+    ]);
+    const order = draftOrder();
+    Object.assign(order.items[0]!, {
+      pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL', pricingGroup: null, specification,
+      crafts: ['craft-full'], hasLocalFoil: false, actualWidthMm: '100.50', actualHeightMm: '180.00',
+    });
+    const token = await currentQuoteToken(order);
+    const tx = txFor(order);
+    const result = await finalizeExternalOrderQuoteInTx(tx as unknown as Prisma.TransactionClient, 'order-1', 'sales-1', NOW, token);
+    expect(result.manualItemIds).toEqual(['item-1']);
+    expect(tx.orderItem.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'item-1' }, data: expect.objectContaining({
+        quoteDisposition: 'MANUAL_PRICING_REQUIRED', quotedAmount: null,
+        pricingSnapshot: expect.objectContaining({ input: expect.objectContaining({ specification: '特大封', pricingGroup: null }) }),
+      }),
+    }));
+  });
+
+  it('销售确认已改尺寸的专版草稿时排除标准加工价，并保存工厂待核尺寸', async () => {
+    mocks.productFindMany.mockResolvedValue([catalogProduct({ category: 'CUSTOM_FLAT_FOIL' })]);
+    mocks.craftFindMany.mockResolvedValue([
+      { id: 'craft-partial', code: 'FLAT_FOIL_PARTIAL', isActive: true },
+      { id: 'craft-full', code: 'FLAT_FOIL_SINGLE', isActive: true },
+    ]);
+    const order = draftOrder();
+    Object.assign(order.items[0]!, { pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL', crafts: ['craft-full'],
+      hasLocalFoil: false, customSizeRequested: true, actualWidthMm: null, actualHeightMm: null });
+    const token = await currentQuoteToken(order);
+    const tx = txFor(order);
+    const result = await finalizeExternalOrderQuoteInTx(tx as unknown as Prisma.TransactionClient, 'order-1', 'sales-1', NOW, token);
+    expect(result.manualItemIds).toEqual(['item-1']);
+    expect(tx.orderItem.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'item-1' }, data: expect.objectContaining({
+        quoteDisposition: 'MANUAL_PRICING_REQUIRED', quotedAmount: null,
+        pricingSnapshot: expect.objectContaining({ input: expect.objectContaining({
+          requestedDimensions: { widthMm: null, heightMm: null },
+        }) }),
+      }),
+    }));
+    Object.assign(order.items[0]!, { actualWidthMm: '90.50', actualHeightMm: '165.00' });
+    expect(await currentQuoteToken(order)).not.toBe(token);
+  });
+
   it('预览与提交使用同一组 canonical 事实时 token 可直接验证', async () => {
     const order = draftOrder({
       shipments: [

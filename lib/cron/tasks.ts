@@ -8,6 +8,7 @@ import {
   type BillGenerationResult,
 } from '../bill';
 import { getOverdueOutsourcing } from '../dashboard/owner-watchlist';
+import { shanghaiDayBoundary } from '../dashboard/shanghai-clock';
 import { formatDateShanghai } from '../format/dates';
 import { dispatchNotification } from '../notification/dispatch';
 import {
@@ -135,7 +136,7 @@ export async function runOutsourceOverdueTask(
   runDate: string,
   fence?: ExecutionFence,
 ) {
-  const rows = await getOverdueOutsourcing();
+  const rows = await getOverdueOutsourcing(shanghaiDayBoundary(runDate).start);
   // spreadIndex：批量扇出按序摊开 availableAt，别把整批同时怼向企业微信
   // 的 20 条/分钟限额（见 lib/background-jobs/notification.ts）。
   for (const [index, row] of rows.entries()) {
@@ -166,7 +167,7 @@ export async function runOrderOverdueTask(
   // 今日上海日界）。以前这里取的是看板那份「逾期 + 3 天内到期」的无界
   // 结果再在 JS 里 filter，等于把 due-soon 的行白搬一趟，还把看板的
   // 无界查询绑在了推送上。
-  const { rows, truncated } = await scanOverdueOrders();
+  const { rows, truncated } = await scanOverdueOrders(shanghaiDayBoundary(runDate).start);
   if (truncated) {
     // 只打计数：工单号 / 客户名不能进进程日志（和 logPartialBatchProgress
     // 同一条纪律）。

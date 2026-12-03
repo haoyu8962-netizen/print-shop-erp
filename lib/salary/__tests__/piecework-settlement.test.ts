@@ -291,12 +291,12 @@ describe('lockPieceworkSettlement', () => {
     dbMock.productionReport.findMany.mockResolvedValue([]);
     await expect(lockPieceworkSettlement({ reporterId: 'worker-1', workDate: '2026-10-06', actor: ACTOR, now: new Date('2026-10-07T04:00:00Z') })).rejects.toMatchObject({ code: 'NO_REPORTS' });
   });
-  it('只有冲正或撤销的记录不触发日薪补足', async () => {
+  it('只有冲正或撤销的记录不锁定工资日', async () => {
     dbMock.productionReport.findMany.mockResolvedValue([{ ...report('original', '5', 'PARTIAL'), operation: { id: 'same', orderId: 'order', operationType: 'PARTIAL' } },
       { ...report('reversal', '-5', 'PARTIAL'), operation: { id: 'same', orderId: 'order', operationType: 'PARTIAL' } }]);
     dbMock.productionWage.findMany.mockResolvedValue([{ id: 'wage', amount: new Decimal(0), jobId: 'job', job: { orderId: 'other', label: '误登记', workDate: null, completedQty: null }, entries: [] }]);
-    await lockPieceworkSettlement({ reporterId: 'worker-1', workDate: '2026-10-06', actor: ACTOR, now: new Date('2026-10-07T04:00:00Z') });
-    expect(dbMock.pieceworkSettlement.create.mock.calls[0][0].data).toMatchObject({ reportAmount: '0.00', adjustmentAmount: '0.00', payableAmount: '0.00', snapshot: { dailyMinimum: { applies: false } } });
+    await expect(lockPieceworkSettlement({ reporterId: 'worker-1', workDate: '2026-10-06', actor: ACTOR, now: new Date('2026-10-07T04:00:00Z') })).rejects.toMatchObject({ code: 'NO_REPORTS' });
+    expect(dbMock.pieceworkSettlement.create).not.toHaveBeenCalled();
   });
   it('locks only ProductionReport rows for one closed Shanghai day', async () => {
     const receipt = await lockPieceworkSettlement({

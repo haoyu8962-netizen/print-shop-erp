@@ -1242,7 +1242,7 @@ function DraftItemSection({
             collapsedCount={1}
             selected={colors(draft.back)}
             options={[...source.backFoilColors, ...(props.foilColors ?? [])]}
-            disabled={factsLocked || plainPrint}
+            disabled={factsLocked || plainPrint || source.pricingRoute === 'CUSTOM_SINGLE_FLAT_FOIL'}
             onChange={(selected) => updateDraft(draft.key, { back: selected.join('、') })}
           />
         </EditorField>

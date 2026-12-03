@@ -197,18 +197,16 @@ describe('external create-order options', () => {
     );
   });
 
-  it('fails closed when the active FOIL catalog is empty', async () => {
+  it('没有启用的烫金色时继续提供寄样和彩印所用的产品与纸张', async () => {
     txMock.material.findMany.mockImplementation(
       async (args: { where: { category: MaterialCategory; isActive?: boolean } }) =>
         args.where.category === MaterialCategory.PAPER ? paperRowsForQuery(args.where) : [],
     );
 
-    await expect(
-      readExternalCreateOrderOptions(txMock as never),
-    ).rejects.toMatchObject({
-      name: 'ExternalCreateOrderOptionsError',
-      code: 'MISSING_REQUIRED_CONFIG',
-    });
+    const result = await readExternalCreateOrderOptions(txMock as never);
+    expect(result.foilColors).toEqual([]);
+    expect(result.products.length).toBeGreaterThan(0);
+    expect(result.papers.length).toBeGreaterThan(0);
   });
 
   it('projects legacy matte-gold stock and the standard swatch as one order color', async () => {

@@ -10,8 +10,17 @@ import { WorkerQuickComplete } from './WorkerQuickComplete';
 
 export async function WorkerProductionJobs({ actor, orderId, query = '', page }: { actor: { id: string; role: Role }; orderId?: string; query?: string; page?: string }) {
   await assertWorkerPortalActor(actor);
-  const where: Prisma.ProductionJobWhereInput = { workerId: actor.id, ...(orderId ? { orderId } : {}), status: { in: ['PENDING', 'REQUESTED'] },
-    order: { status: { in: ['RELEASED', 'FOILING', 'PACKING'] }, ...(query ? { OR: [{ customName: { contains: query, mode: 'insensitive' } }, { orderNo: { contains: query, mode: 'insensitive' } }] } : {}) } };
+  const search = query.trim().slice(0, 100);
+  const matches = { contains: search.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' as const };
+  const where: Prisma.ProductionJobWhereInput = {
+    workerId: actor.id, ...(orderId ? { orderId } : {}), status: { in: ['PENDING', 'REQUESTED'] },
+    order: { status: { in: ['RELEASED', 'FOILING', 'PACKING'] } },
+    ...(search ? { OR: [
+      { order: { orderNo: matches } }, { order: { customName: matches } },
+      { operation: { sources: { some: { orderItem: { name: matches } } } } },
+      { progressStep: { orderItem: { name: matches } } },
+    ] } : {}),
+  };
   const total = await db.productionJob.count({ where });
   const window = paginationWindow(total, parsePositiveInt(page, { defaultValue: 1 }), 20);
   const jobs = await db.productionJob.findMany({ where, orderBy: [{ order: { isUrgent: 'desc' } }, { createdAt: 'asc' }, { id: 'asc' }], skip: window.skip, take: window.take,

@@ -24,7 +24,7 @@ const { tx, dbMock, events } = vi.hoisted(() => {
       upsert: vi.fn(),
       aggregate: vi.fn(),
     },
-    agentMonthlyBillCredit: { findMany: vi.fn() },
+    agentMonthlyBillCredit: { findFirst: vi.fn(), findMany: vi.fn() },
     agentMonthlyBillAdjustment: {
       deleteMany: vi.fn(),
       create: vi.fn(),

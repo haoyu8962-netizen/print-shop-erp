@@ -27,6 +27,50 @@ async function openSettings(page: import('@playwright/test').Page) {
 }
 
 test.describe('系统设置', () => {
+  test('旧页面修改另一个设置时保留已经保存的厂名', async ({ page, context }) => {
+    await openSettings(page);
+    const other = await context.newPage();
+    await other.goto(SETTINGS_PATH);
+    const factory = page.locator('#factory_name');
+    const hours = other.locator('#cdr_link_expire_hours');
+    const originalName = await factory.inputValue();
+    const originalHours = await hours.inputValue();
+    const newName = '设置并发验证' + Date.now();
+    try {
+      await factory.fill(newName);
+      await page.getByRole('button', { name: '保存设置' }).click();
+      await expect(page.getByText('设置已保存')).toBeVisible();
+      await hours.fill(originalHours === '23' ? '24' : '23');
+      await other.getByRole('button', { name: '保存设置' }).click();
+      await expect(other.getByText('设置已保存')).toBeVisible();
+      await other.reload();
+      await expect(other.locator('#factory_name')).toHaveValue(newName);
+      await page.reload();
+      await factory.fill(newName + '甲');
+      await page.getByRole('button', { name: '保存设置' }).click();
+      await expect(page.getByText('设置已保存')).toBeVisible();
+      const stale = other.locator('#factory_name');
+      await stale.fill(newName + '乙');
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await Promise.all([
+          other.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === SETTINGS_PATH),
+          other.getByRole('button', { name: '保存设置' }).click(),
+        ]);
+        await expect(stale).toHaveAccessibleDescription(/已被修改/);
+        await expect(stale).toHaveValue(newName + '乙');
+        await expect(other.locator('input[name="original.factory_name"]')).toHaveValue(newName);
+      }
+      await page.reload();
+      await expect(factory).toHaveValue(newName + '甲');
+    } finally {
+      await page.goto(SETTINGS_PATH);
+      await factory.fill(originalName);
+      await page.locator('#cdr_link_expire_hours').fill(originalHours);
+      await page.getByRole('button', { name: '保存设置' }).click();
+      await expect(page.getByText('设置已保存')).toBeVisible();
+      await other.close();
+    }
+  });
   test('厂名改动会落到打印视图上', async ({ page }) => {
     test.setTimeout(90_000);
     await openSettings(page);

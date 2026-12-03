@@ -568,6 +568,7 @@ model OrderItem {
   pricingGroup        String?
   manualQuoteReason   String?
   specification       String?
+  customSizeRequested Boolean                    @default(false)
   actualWidthMm       Decimal?                   @db.Decimal(8, 2)
   actualHeightMm      Decimal?                   @db.Decimal(8, 2)
   paperType           String?

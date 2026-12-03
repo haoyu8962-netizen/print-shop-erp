@@ -24,6 +24,7 @@ export function adminCreatePriceFactsKey(
     item.printColors ?? [],
     item.isDoubleSided ?? null,
     item.isDoubleColor ?? null,
+    ...(item.customSizeRequested ? [true] : []),
   ]);
 }
 

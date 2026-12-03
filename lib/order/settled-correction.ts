@@ -11,7 +11,7 @@ import {
 } from '@/generated/prisma/client';
 import { db } from '@/lib/db';
 import type { CorrectSettledOrderInput } from '@/lib/auth/schemas';
-import { allocateOutstandingCreditsInTx } from '@/lib/agent-monthly-billing/generation';
+import { reflowAfterMemberChangeInTx } from '@/lib/agent-monthly-billing/generation';
 import { lockAgentBill, lockAgentPeriod } from '@/lib/agent-monthly-billing/locks';
 import { createBillSettlementDetail } from '@/lib/agent-monthly-billing/settlement-detail';
 import { databaseClockNow } from '@/lib/background-jobs/clock';
@@ -303,11 +303,11 @@ export async function correctSettledOrder(
     if (billItem) {
       draftBillId = billItem.billId;
       await refreshDraftBillMember(tx, order.id, billItem.id);
-      await allocateOutstandingCreditsInTx(tx, {
+      await reflowAfterMemberChangeInTx(tx, {
         billId: billItem.billId,
         agentUserId: billItem.bill.agentUserId,
         period: billItem.bill.period,
-      });
+      }, 'this-and-later');
     }
 
     return {

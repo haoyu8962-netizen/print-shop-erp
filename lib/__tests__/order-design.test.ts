@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Role, OrderStatus, DesignFileType } from '../../generated/prisma/enums';
 
-const { dbMock, txMock, headMock, ossCtorMock } = vi.hoisted(() => {
+const { dbMock, txMock, headMock, copyMock, ossCtorMock } = vi.hoisted(() => {
   const tx = {
     $executeRaw: vi.fn(),
     orderItem: { findFirst: vi.fn() },
@@ -17,6 +17,7 @@ const { dbMock, txMock, headMock, ossCtorMock } = vi.hoisted(() => {
       $transaction: vi.fn((cb: (t: typeof tx) => unknown) => cb(tx)),
     },
     headMock: vi.fn(),
+    copyMock: vi.fn(),
     ossCtorMock: vi.fn(),
   };
 });
@@ -28,6 +29,7 @@ vi.mock('ali-oss', () => {
       ossCtorMock(opts);
     }
     head = headMock;
+    copy = copyMock;
   }
   return { default: MockOSS };
 });
@@ -48,7 +50,7 @@ const configuredEnv = {
 } as unknown as NodeJS.ProcessEnv;
 
 const UUID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
-const goodKey = `design/o1/i1/image-${UUID}.jpg`;
+const goodKey = `upload-tmp/o1/i1/image-${UUID}.jpg`;
 
 const salesActor = { id: 'sales1', role: Role.SALES };
 const ownerActor = { id: 'owner1', role: Role.ADMIN };
@@ -72,7 +74,7 @@ const draftItem = (over: Record<string, unknown> = {}) => ({
 });
 
 const headOk = (contentLength: string) => ({
-  res: { status: 200, headers: { 'content-length': contentLength } },
+  res: { status: 200, headers: { 'content-length': contentLength, etag: '"verified"' } },
 });
 
 beforeEach(() => {
@@ -86,6 +88,7 @@ beforeEach(() => {
   txMock.orderItemDesign.findUnique.mockReset();
   txMock.orderLog.create.mockReset().mockResolvedValue({ id: 'log1' });
   headMock.mockReset().mockResolvedValue(headOk('2048'));
+  copyMock.mockReset().mockResolvedValue({ res: { status: 200 }, data: { etag: '"verified"' } });
   ossCtorMock.mockReset();
 });
 
@@ -128,10 +131,17 @@ describe('assertCanUploadDesign', () => {
 });
 
 describe('recordOrderItemDesign', () => {
+  it.each([undefined, '"changed"'])('rejects an unverified copy without recording a design (%s)', async (etag) => {
+    copyMock.mockResolvedValue({ res: { status: 200 }, data: { etag } });
+    await expect(recordOrderItemDesign(baseInput, salesActor, configuredEnv)).rejects.toThrow('版本');
+    expect(txMock.orderItemDesign.create).not.toHaveBeenCalled();
+  });
   it('happy path：锁 + fresh-read + HEAD 权威 size 写行 + OrderLog（同 tx）', async () => {
     await recordOrderItemDesign(baseInput, salesActor, configuredEnv);
 
     expect(headMock).toHaveBeenCalledWith(goodKey);
+    expect(copyMock).toHaveBeenCalledWith(expect.stringMatching(/^design\/o1\/i1\/confirmed-/), goodKey,
+      { headers: { 'x-oss-copy-source-if-match': '"verified"' } });
     // 与 submit/cancel 同一把 order-cascade advisory lock
     const lockSql = txMock.$executeRaw.mock.calls[0];
     expect(lockSql[0].join('?')).toContain('pg_advisory_xact_lock');
@@ -140,7 +150,7 @@ describe('recordOrderItemDesign', () => {
     expect(txMock.orderItemDesign.create.mock.calls[0][0].data).toMatchObject({
       orderItemId: 'i1',
       fileType: DesignFileType.IMAGE,
-      fileUrl: `https://my-bucket.oss-cn-shenzhen.aliyuncs.com/${goodKey}`,
+      fileUrl: `https://my-bucket.oss-cn-shenzhen.aliyuncs.com/${copyMock.mock.calls[0][0]}`,
       fileName: 'design.jpg',
       fileSize: BigInt(2048),
       uploadedBy: 'sales1',

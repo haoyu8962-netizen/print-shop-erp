@@ -229,19 +229,24 @@ export async function getPieceworkSettlementDay(input: {
       ...row,
       workDate: settlementDateKey(row.workDate),
     })),
-    candidates: [...candidates.values()].map((row) => ({
-      reporterId: row.reporterId,
-      reporterName: row.reporterName,
-      username: row.username,
-      ...(row.reportAmount.isNegative() ? { reportAmount: row.reportAmount.toFixed(2), payableAmount: row.reportAmount.toFixed(2), adjustmentAmount: '0.00', applies: false }
-        : dailyMinimumPay(row.reportAmount, input.workDate, input.workDate >= DAILY_MINIMUM.effectiveFrom && !frozenWorkers.some(item => item.reporterId === row.reporterId)
-          && (attendance.some(item => item.workerId === row.reporterId) || hasMinimumProduction(reports.filter(item => item.reporterId === row.reporterId), productionWages.filter(item => item.workerId === row.reporterId), input.workDate)))),
-      reportCount: row.reportCount,
-      orderCount: row.orderIds.size,
-      operationCounts: row.operationCounts,
-      pendingPricing: row.pendingPricing,
-      obligations: obligations.filter(item => item.workerId === row.reporterId),
-    })),
+    candidates: [...candidates.values()].flatMap((row) => {
+      const obligationsForWorker = obligations.filter(item => item.workerId === row.reporterId);
+      const eligible = input.workDate >= DAILY_MINIMUM.effectiveFrom && !frozenWorkers.some(item => item.reporterId === row.reporterId)
+        && (attendance.some(item => item.workerId === row.reporterId) || hasMinimumProduction(reports.filter(item => item.reporterId === row.reporterId), productionWages.filter(item => item.workerId === row.reporterId), input.workDate));
+      if (input.workDate >= DAILY_MINIMUM.effectiveFrom && !eligible && row.reportAmount.isZero() && !row.pendingPricing && !obligationsForWorker.length) return [];
+      return [{
+        reporterId: row.reporterId,
+        reporterName: row.reporterName,
+        username: row.username,
+        ...(row.reportAmount.isNegative() ? { reportAmount: row.reportAmount.toFixed(2), payableAmount: row.reportAmount.toFixed(2), adjustmentAmount: '0.00', applies: false }
+          : dailyMinimumPay(row.reportAmount, input.workDate, eligible)),
+        reportCount: row.reportCount,
+        orderCount: row.orderIds.size,
+        operationCounts: row.operationCounts,
+        pendingPricing: row.pendingPricing,
+        obligations: obligationsForWorker,
+      }];
+    }),
   };
 }
 
@@ -270,7 +275,14 @@ export async function getPieceworkSettlementDetail(
       paidAt: true,
       createdAt: true,
       reporter: { select: { displayName: true, username: true } },
-      productionWages: { include: { job: { select: { id: true, orderId: true, label: true, completedQty: true, workerName: true } }, entries: { orderBy: { createdAt: 'asc' } } } },
+      productionWages: {
+        where: actor.role === Role.WORKER ? { workerId: actor.id } : {},
+        select: {
+          id: true, workerId: true, workDate: true, amount: true,
+          job: { select: { orderId: true, workerId: true, workOrderVersion: true, label: true, completedQty: true, order: { select: { orderNo: true, workOrderVersion: true } } } },
+          entries: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, amount: true, createdAt: true } },
+        },
+      },
       items: {
         orderBy: [{ report: { reportedAt: 'asc' } }, { id: 'asc' }],
         select: {
@@ -546,7 +558,11 @@ export async function lockPieceworkSettlement(input: {
     );
     if (unfinished) throw new PieceworkSettlementError('SETTLEMENT_STATE_CONFLICT', '分档烫金工序尚未结束，请待工序完成或取消并核定提成后结算');
     const aggregate = aggregatePieceworkSettlementReports([...reports, ...productionWages.map(wage => ({ id: wage.id, amount: wage.amount!, entryType: 'PRODUCTION_WAGE', operation: { id: wage.jobId, orderId: wage.job.orderId, operationType: wage.job.label } }))]);
-    const pay = dailyMinimumPay(aggregate.reportAmount, input.workDate, input.workDate >= DAILY_MINIMUM.effectiveFrom && (attendance.length > 0 || hasMinimumProduction(reports, productionWages, input.workDate)));
+    const eligible = input.workDate >= DAILY_MINIMUM.effectiveFrom && (attendance.length > 0 || hasMinimumProduction(reports, productionWages, input.workDate));
+    if (input.workDate >= DAILY_MINIMUM.effectiveFrom && !eligible && aggregate.reportAmount.isZero()) {
+      throw new PieceworkSettlementError('NO_REPORTS', '该师傅在所选日期没有有效生产或符合日薪条件的出勤');
+    }
+    const pay = dailyMinimumPay(aggregate.reportAmount, input.workDate, eligible);
     const lockedAt = await databaseNow(tx);
     const snapshot = {
       schemaVersion: 2,

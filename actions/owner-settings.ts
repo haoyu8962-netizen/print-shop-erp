@@ -1,5 +1,6 @@
 'use server';
 
+import { isDeepStrictEqual } from 'node:util';
 import { requirePermission } from '@/lib/auth/permissions';
 import { revalidatePaths } from '@/lib/admin/action-helpers';
 import {
@@ -9,7 +10,7 @@ import {
   updateSettings,
   type AllSettings,
 } from '@/lib/settings';
-import type { SettingsMutationResult } from './owner-settings.types';
+import type { SettingsFormDraft, SettingsMutationResult } from './owner-settings.types';
 
 export async function updateSettingsAction(
   _prev: SettingsMutationResult | null,
@@ -22,8 +23,12 @@ export async function updateSettingsAction(
   // 这里用宽松容器收集、末尾一次断言（和 lib/settings/index.ts 的
   // getAllSettings 同样的取舍）。
   const values: Record<string, unknown> = {};
+  const originals: Record<string, unknown> = {};
+  const draft: SettingsFormDraft = { attempted: {}, originals: {} };
 
   for (const key of SETTING_KEYS) {
+    const originalRaw = formData.get(`original.${key}`);
+    if (typeof originalRaw === 'string') draft.originals[key] = originalRaw;
     let raw: FormDataEntryValue | null;
     if (key === 'management_notification_routing') {
       const factoryEnabled = formData.get(
@@ -67,23 +72,30 @@ export async function updateSettingsAction(
       fieldErrors[key] = ['表单字段缺失，请刷新后重试'];
       continue;
     }
+    draft.attempted[key] = raw;
     const parsed = parseSettingInput(key, raw);
     if (!parsed.ok) {
       fieldErrors[key] = [parsed.message];
       continue;
     }
-    values[key] = parsed.value;
+    const original = typeof originalRaw === 'string' && parseSettingInput(key, originalRaw);
+    if (!original || !original.ok) {
+      fieldErrors[key] = ['设置页面已更新，请刷新后重试'];
+    } else if (!isDeepStrictEqual(original.value, parsed.value)) {
+      values[key] = parsed.value;
+      originals[key] = original.value;
+    }
   }
 
   if (Object.keys(fieldErrors).length > 0) {
-    return { status: 'invalid', fieldErrors };
+    return { status: 'invalid', fieldErrors, draft };
   }
 
   try {
-    await updateSettings(values as Partial<AllSettings>, actor);
+    await updateSettings(values as Partial<AllSettings>, actor, originals as Partial<AllSettings>);
   } catch (err) {
     if (err instanceof SettingValidationError) {
-      return { status: 'invalid', fieldErrors: { [err.key]: [err.message] } };
+      return { status: 'invalid', fieldErrors: { [err.key]: [err.message] }, draft };
     }
     throw err;
   }

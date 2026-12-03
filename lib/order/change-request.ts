@@ -439,6 +439,7 @@ async function readChangeRequestOrderInTx(
           pack: true,
           specification: true,
           actualWidthMm: true,
+          customSizeRequested: true,
           actualHeightMm: true,
           paperType: true,
           paperWeightGsm: true,
@@ -2482,6 +2483,7 @@ type PricingProjectionItem = {
   manualQuoteReason: string | null;
   specification: string | null;
   actualWidthMm: Prisma.Decimal | null;
+  customSizeRequested?: boolean;
   actualHeightMm: Prisma.Decimal | null;
   paperType: string | null;
   paperWeightGsm: number | null;
@@ -2966,6 +2968,7 @@ function projectedQuoteItems(input: {
         pricingGroup: projectedCatalogIdentity.pricingGroup,
         specification: projectedCatalogIdentity.specification,
         actualWidthMm: projectedCatalogIdentity.actualWidthMm,
+        customSizeRequested: !catalogIdentity && item.customSizeRequested === true,
         actualHeightMm: projectedCatalogIdentity.actualHeightMm,
         paperType: item.paperType,
         paperWeightGsm: item.paperWeightGsm,
@@ -3009,6 +3012,7 @@ function projectedQuoteItems(input: {
         pricingGroup: projectedCatalogIdentity.pricingGroup,
         specification: projectedCatalogIdentity.specification,
         actualWidthMm: projectedCatalogIdentity.actualWidthMm,
+        customSizeRequested: !catalogIdentity && template.customSizeRequested === true,
         actualHeightMm: projectedCatalogIdentity.actualHeightMm,
         paperType: template.paperType,
         paperWeightGsm: template.paperWeightGsm,
@@ -6247,6 +6251,7 @@ async function applyApprovedItemChangesInTx({
                 pricingGroup: catalogIdentity.pricingGroup,
                 specification: catalogIdentity.specification,
                 actualWidthMm: catalogIdentity.actualWidthMm,
+                customSizeRequested: false,
                 actualHeightMm: catalogIdentity.actualHeightMm,
               }
             : {}),
@@ -6293,6 +6298,7 @@ async function applyApprovedItemChangesInTx({
         manualQuoteReason: template.manualQuoteReason,
         specification: persistedCatalogIdentity.specification,
         actualWidthMm: persistedCatalogIdentity.actualWidthMm,
+        customSizeRequested: !catalogIdentity && template.customSizeRequested === true,
         actualHeightMm: persistedCatalogIdentity.actualHeightMm,
         paperType: template.paperType,
         paperWeightGsm: template.paperWeightGsm,

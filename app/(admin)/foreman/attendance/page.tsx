@@ -16,6 +16,7 @@ import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { AttendanceRecordDialog } from '@/components/business/attendance/AttendanceRecordDialog';
 import { EmptyState, PageHeader } from '@/components/ui-business';
 import { requirePermission } from '@/lib/auth/permissions';
+import { parseStrictYmd } from '@/lib/auth/schemas';
 import { currentShanghaiMonth } from '@/lib/dashboard/shanghai-clock';
 import { formatDateInputShanghai } from '@/lib/format/dates';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -67,8 +68,8 @@ export default async function ForemanAttendancePage({ searchParams }: PageProps)
   // doesn't re-run on soft navigation; lib read is unscoped global data).
   await requirePermission('attendance:manage');
   const sp = await searchParams;
-  const selectedMonth =
-    sp.month && /^\d{4}-\d{2}$/.test(sp.month) ? sp.month : currentShanghaiMonth();
+  const validMonth = typeof sp.month === 'string' && parseStrictYmd(`${sp.month}-01`);
+  const selectedMonth = validMonth && sp.month ? sp.month : currentShanghaiMonth();
 
   // Selected worker drives the calendar view. Default: first hourly worker.
   const hourlyWorkers = await listActiveAttendanceEmployees();
@@ -133,6 +134,9 @@ export default async function ForemanAttendancePage({ searchParams }: PageProps)
         selectedWorkerId={selectedWorkerId}
         workers={hourlyWorkers}
       />
+      {sp.month !== undefined && !validMonth && (
+        <p role="alert" className="text-sm text-destructive">月份无效，当前显示本月考勤。请选择有效月份。</p>
+      )}
 
       {!selectedWorker ? (
         <EmptyState

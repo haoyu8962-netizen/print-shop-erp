@@ -6,11 +6,17 @@ export const DAILY_MINIMUM = { version: 1, effectiveFrom: '2026-10-06', amount: 
 
 /** Reversed/mistaken registrations alone are not proof of a worked day. */
 export function hasMinimumProduction(reports: readonly { operation: { id: string }; reportedCompletedQty: Decimal.Value }[],
-  wages: readonly { job: { workDate: Date | null; completedQty: Decimal.Value | null } }[], workDate: string): boolean {
+  wages: readonly { snapshot?: unknown; job: { workDate: Date | null; completedQty: Decimal.Value | null } }[], workDate: string): boolean {
   const quantities = new Map<string, Decimal>();
   for (const report of reports) quantities.set(report.operation.id, (quantities.get(report.operation.id) ?? new Decimal(0)).plus(report.reportedCompletedQty));
   return [...quantities.values()].some(quantity => quantity.gt(0)) || wages.some(wage =>
-    wage.job.workDate?.toISOString().slice(0, 10) === workDate && new Decimal(wage.job.completedQty ?? 0).gt(0));
+    !isCorrectedWage(wage.snapshot) && wage.job.workDate?.toISOString().slice(0, 10) === workDate && new Decimal(wage.job.completedQty ?? 0).gt(0));
+}
+
+export function isCorrectedWage(snapshot: unknown): boolean {
+  if (!snapshot || typeof snapshot !== 'object' || !('correction' in snapshot)) return false;
+  const correction = snapshot.correction;
+  return !!correction && typeof correction === 'object' && 'notActuallyProduced' in correction && correction.notActuallyProduced === true;
 }
 
 export function dailyMinimumPay(commission: Decimal.Value, workDate: string, eligible: boolean) {

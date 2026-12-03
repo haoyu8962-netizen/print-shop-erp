@@ -94,6 +94,7 @@ const optionalReworkUnitsPerBagField = z.preprocess(
 );
 
 export const createReworkOrderSchema = z.object({
+  idempotencyKey: z.string().uuid('重做请求标识已失效，请刷新后重试'),
   sourceOrderId: reworkEntityId,
   cause: z.enum(ReworkCause),
   reason: z.string().trim().min(1, '请填写重做原因').max(500, '重做原因过长'),

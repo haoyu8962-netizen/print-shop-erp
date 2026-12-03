@@ -40,10 +40,11 @@ export async function changeMyPassword(
   }
 
   const hashed = await bcrypt.hash(parsed.data.newPassword, 10);
-  await db.user.update({
-    where: { id: me.id },
+  const saved = await db.user.updateMany({
+    where: { id: me.id, password: me.password, isActive: true },
     data: { password: hashed },
   });
+  if (!saved.count) return { status: 'error', message: '账号或密码已变更，请重新登录后再修改' };
 
   return { status: 'success' };
 }

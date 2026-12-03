@@ -438,6 +438,14 @@ export async function updateMaterial(
   });
 }
 
+export async function listActiveBomsUsingMaterial(id: string) {
+  return db.billOfMaterial.findMany({
+    where: { isActive: true, OR: [{ blankPaperMaterialId: id }, { items: { some: { materialId: id } } }] },
+    select: { id: true, name: true },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }],
+  });
+}
+
 export async function setMaterialActive(
   id: string,
   isActive: boolean,
