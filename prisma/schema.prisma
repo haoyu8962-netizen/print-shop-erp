@@ -53,24 +53,25 @@ enum PartyType {
 }
 
 model User {
-  productionJobs      ProductionJob[]
-  productionWages     ProductionWage[]
-  id                  String           @id @default(cuid())
-  username            String           @unique @db.Citext
-  password            String // bcrypt哈希
-  role                Role
-  workerType          WorkerType? // 仅 role=WORKER 时有值
-  machineType         MachineType? // 仅 workerType=MACHINE 时有值；主机型/默认机型
-  machineCapabilities MachineType[]    @default([]) // 开机师傅实际可操作的全部机型
-  displayName         String
-  phone               String?
-  avatar              String?
-  isActive            Boolean          @default(true)
-  employmentType      EmploymentType?
-  employmentStartDate DateTime?        @db.Date
-  employmentEndDate   DateTime?        @db.Date
-  createdAt           DateTime         @default(now())
-  updatedAt           DateTime         @updatedAt
+  productionJobs            ProductionJob[]
+  productionWages           ProductionWage[]
+  productionWageSupplements ProductionWageSupplement[] @relation("ProductionWageSupplementWorker")
+  id                        String                     @id @default(cuid())
+  username                  String                     @unique @db.Citext
+  password                  String // bcrypt哈希
+  role                      Role
+  workerType                WorkerType? // 仅 role=WORKER 时有值
+  machineType               MachineType? // 仅 workerType=MACHINE 时有值；主机型/默认机型
+  machineCapabilities       MachineType[]              @default([]) // 开机师傅实际可操作的全部机型
+  displayName               String
+  phone                     String?
+  avatar                    String?
+  isActive                  Boolean                    @default(true)
+  employmentType            EmploymentType?
+  employmentStartDate       DateTime?                  @db.Date
+  employmentEndDate         DateTime?                  @db.Date
+  createdAt                 DateTime                   @default(now())
+  updatedAt                 DateTime                   @updatedAt
 
   formCreationRequests FormCreationRequest[]
 
@@ -1379,18 +1380,19 @@ model ProductionProgressReport {
 // 新 ledger 拥有独立结算边界，不与 DailyWorkerSalaryItem 相加或共用键。
 model PieceworkSettlement {
   productionWages  ProductionWage[]
-  id               String                    @id @default(cuid())
+  wageSupplements  ProductionWageSupplement[]
+  id               String                     @id @default(cuid())
   reporterId       String
-  workDate         DateTime                  @db.Date
-  status           PieceworkSettlementStatus @default(DRAFT)
-  reportAmount     Decimal                   @db.Decimal(14, 2)
-  adjustmentAmount Decimal                   @default(0) @db.Decimal(14, 2)
-  payableAmount    Decimal                   @db.Decimal(14, 2)
+  workDate         DateTime                   @db.Date
+  status           PieceworkSettlementStatus  @default(DRAFT)
+  reportAmount     Decimal                    @db.Decimal(14, 2)
+  adjustmentAmount Decimal                    @default(0) @db.Decimal(14, 2)
+  payableAmount    Decimal                    @db.Decimal(14, 2)
   snapshot         Json
-  lockedAt         DateTime?                 @db.Timestamptz(3)
-  paidAt           DateTime?                 @db.Timestamptz(3)
-  createdAt        DateTime                  @default(now()) @db.Timestamptz(3)
-  updatedAt        DateTime                  @updatedAt @db.Timestamptz(3)
+  lockedAt         DateTime?                  @db.Timestamptz(3)
+  paidAt           DateTime?                  @db.Timestamptz(3)
+  createdAt        DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime                   @updatedAt @db.Timestamptz(3)
 
   reporter User                      @relation("PieceworkSettlementReporter", fields: [reporterId], references: [id], onDelete: Restrict)
   items    PieceworkSettlementItem[]
@@ -3071,35 +3073,36 @@ model ProductionDispatchBatch {
 }
 
 model ProductionJob {
-  id               String                  @id @default(cuid())
+  id               String                     @id @default(cuid())
   orderId          String
   workOrderVersion Int
-  operationId      String?                 @unique
-  progressStepId   String?                 @unique
+  operationId      String?                    @unique
+  progressStepId   String?                    @unique
   workerId         String
   workerName       String
   label            String
   sourceKey        String
-  plannedQty       Decimal                 @db.Decimal(14, 3)
-  completedQty     Decimal?                @db.Decimal(14, 3)
-  requestedQty     Decimal?                @db.Decimal(14, 3)
+  plannedQty       Decimal                    @db.Decimal(14, 3)
+  completedQty     Decimal?                   @db.Decimal(14, 3)
+  requestedQty     Decimal?                   @db.Decimal(14, 3)
   requestReason    String?
-  requestedAt      DateTime?               @db.Timestamptz(3)
-  status           String                  @default("PENDING")
-  manualPricing    Boolean                 @default(false)
-  revision         Int                     @default(0)
+  requestedAt      DateTime?                  @db.Timestamptz(3)
+  status           String                     @default("PENDING")
+  manualPricing    Boolean                    @default(false)
+  revision         Int                        @default(0)
   snapshot         Json
-  completedAt      DateTime?               @db.Timestamptz(3)
-  workDate         DateTime?               @db.Date
+  completedAt      DateTime?                  @db.Timestamptz(3)
+  workDate         DateTime?                  @db.Date
   recordedById     String?
   recordSource     String?
-  createdAt        DateTime                @default(now()) @db.Timestamptz(3)
-  updatedAt        DateTime                @updatedAt @db.Timestamptz(3)
-  order            Order                   @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  worker           User                    @relation(fields: [workerId], references: [id], onDelete: Restrict)
-  operation        ProductionOperation?    @relation(fields: [operationId], references: [id], onDelete: Restrict)
-  progressStep     ProductionProgressStep? @relation(fields: [progressStepId], references: [id], onDelete: Restrict)
+  createdAt        DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime                   @updatedAt @db.Timestamptz(3)
+  order            Order                      @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  worker           User                       @relation(fields: [workerId], references: [id], onDelete: Restrict)
+  operation        ProductionOperation?       @relation(fields: [operationId], references: [id], onDelete: Restrict)
+  progressStep     ProductionProgressStep?    @relation(fields: [progressStepId], references: [id], onDelete: Restrict)
   wages            ProductionWage[]
+  wageSupplements  ProductionWageSupplement[]
   factReview       ProductionFactReview?
 
   @@unique([orderId, workOrderVersion, sourceKey])
@@ -3158,4 +3161,36 @@ model ProductionWageEntry {
   snapshot   Json
   createdAt  DateTime       @default(now()) @db.Timestamptz(3)
   wage       ProductionWage @relation(fields: [wageId], references: [id], onDelete: Restrict)
+}
+
+// 业主 2026-12-04 规则 4：日结已锁定后补登的协作提成另记待补发，原结算与 ProductionWage 不动。
+// 只追加；仅允许 DUE → DISMISSED（据证关闭），由数据库触发器强制。
+model ProductionWageSupplement {
+  id               String    @id @default(cuid())
+  jobId            String
+  workerId         String
+  workDate         DateTime  @db.Date
+  settlementId     String
+  status           String    @default("DUE") // DUE | DISMISSED
+  previousAmount   Decimal   @db.Decimal(14, 2) // 锁定日已计提成基线
+  targetAmount     Decimal   @db.Decimal(14, 2)
+  commissionAmount Decimal   @db.Decimal(14, 2) // targetAmount - previousAmount，> 0
+  expectedAmount   Decimal?  @db.Decimal(14, 2) // 抵扣保底后应补；null = 人工核定
+  evidence         Json
+  reason           String
+  requestKey       String    @unique
+  revision         Int       @default(0)
+  createdById      String
+  resolvedById     String?
+  resolvedAt       DateTime? @db.Timestamptz(3)
+  resolutionReason String?
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+
+  job        ProductionJob       @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  worker     User                @relation("ProductionWageSupplementWorker", fields: [workerId], references: [id], onDelete: Restrict)
+  settlement PieceworkSettlement @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+
+  @@index([workerId, workDate, status])
+  @@index([jobId, workerId])
+  @@index([status, workDate])
 }

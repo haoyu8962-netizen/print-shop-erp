@@ -188,7 +188,7 @@ export default async function PieceworkSettlementPage({
                         {row.applies && <p className="text-xs text-muted-foreground">提成 {formatMoney(row.reportAmount)} · 日薪补足 {formatMoney(row.adjustmentAmount)}</p>}
                         {row.minimumExclusion && <p className="text-xs text-muted-foreground">全天请假，代登记只计提成、不计日薪保底</p>}
                         {row.pendingPricing > 0 && <p className="text-sm text-warning-foreground">待补录提成 {row.pendingPricing} 笔</p>}
-                        {row.obligations.map(item => <p key={item.id}><Link href={`/orders/${item.orderId}#production-job-${item.id}`} className="inline-flex min-h-11 items-center text-sm underline">{item.status === 'WAGES_DUE' ? '工资待补发' : item.status === 'REQUESTED' ? '数量待核定' : '历史生产待核对'} · {item.orderName} · v{item.version}</Link></p>)}
+                        {row.obligations.map(item => <p key={item.id}><Link href={`/orders/${item.orderId}#production-job-${item.jobId}`} className="inline-flex min-h-11 items-center text-sm underline">{item.kind === 'SUPPLEMENT' ? '协作提成待补发' : item.status === 'WAGES_DUE' ? '工资待补发' : item.status === 'REQUESTED' ? '数量待核定' : '历史生产待核对'} · {item.orderName} · v{item.version}</Link></p>)}
                       </td>
                       <td className="px-4 py-3 text-right">
                         {!row.obligations.length && row.pendingPricing === 0 && <LockPieceworkSettlementForm

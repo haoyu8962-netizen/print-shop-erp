@@ -29,6 +29,8 @@ export async function correctProductionRegistration(raw: z.infer<typeof correcti
     if (!['RELEASED', 'FOILING', 'PACKING'].includes(job.order.status) || job.order.shipments.some(row => row.status === 'SHIPPED')) throw new ProductionInputError('工单已关闭、暂停或发货，不能更正生产登记');
     if (await tx.orderChangeRequest.count({ where: { orderId: job.orderId, status: 'PENDING' } })) throw new ProductionInputError('存在待审批修改，请先处理');
     await assertNoHistoricalProductionReview(tx, job.orderId);
+    // 业主 2026-12-04 规则 4：已有已结算日待补发的登记不能撤回（数据库触发器另有兜底）。
+    if (await tx.productionWageSupplement.count({ where: { jobId: job.id } })) throw new ProductionInputError('已有已结算日待补发提成，不能撤销登记');
     const wages = [...job.wages].sort((a, b) => a.workerId.localeCompare(b.workerId));
     for (const workerId of [...new Set([job.workerId, ...wages.map(wage => wage.workerId)])].sort()) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${salaryIdentityLockKey(workerId)}))`;
     if (!job.workDate) throw new ProductionInputError('原生产日期缺失，请核对历史记录');

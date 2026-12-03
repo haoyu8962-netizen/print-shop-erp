@@ -35,7 +35,7 @@ export const completionSchema = z.object({
 }).strict();
 type CompletionInput = z.infer<typeof completionSchema>;
 
-async function lockProductionFactDay(tx: Prisma.TransactionClient, workerId: string, day: string) {
+export async function lockProductionFactDay(tx: Prisma.TransactionClient, workerId: string, day: string) {
   const workDate = parseStrictYmd(day);
   if (!workDate) throw new ProductionInputError('生产日期无效，请填写实际生产日期');
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${pieceworkReportingDayGateLockKey(day)}))`;

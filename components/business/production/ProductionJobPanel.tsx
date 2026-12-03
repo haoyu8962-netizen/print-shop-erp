@@ -1,7 +1,7 @@
 import { ChevronDown } from 'lucide-react';
 import { CorrectRegistrationButton } from './CorrectRegistrationButton';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
-import { formatMoney } from '@/lib/dashboard/format';
+import { formatMoney, formatMoneyDelta } from '@/lib/dashboard/format';
 import Link from 'next/link';
 import { getAdminProductionDetail } from '@/lib/production/admin-production-detail';
 import { ProductionFactReviewForm } from './ProductionFactReviewForm';
@@ -10,6 +10,7 @@ import { todayShanghai } from '@/lib/dashboard/shanghai-clock';
 import { StatusBadge } from '@/components/ui-business';
 import { CompletionRegistrationForm } from './CompletionRegistrationForm';
 import { ProductionWageForm } from './ProductionWageForm';
+import { WageSupplementCloseForm } from './WageSupplementCloseForm';
 
 /** Admin-only: never pass internal wages into the sales detail model. */
 export async function ProductionJobPanel({ orderId }: { orderId: string }) {
@@ -26,8 +27,14 @@ export async function ProductionJobPanel({ orderId }: { orderId: string }) {
       const resolution = (job.factReview?.evidence as { resolution?: string } | undefined)?.resolution;
       const supplement = job.factReview?.evidence as { calculation?: string; lateCommissionAmount?: string | null; expectedAmount?: string | null } | undefined;
       const laterJobs = jobs.filter(next => next.workOrderVersion > job.workOrderVersion && next.status === 'COMPLETED');
+      // 业主 2026-12-04 规则 4：锁定日也可补登协作提成；生产师傅基线未知时不显示表单。
+      const canAllocate = job.status === 'COMPLETED' && !!job.workDate && !needsReview && !job.ownerBaselineUnknown;
+      const supplementOnly = [...new Set(job.wageSupplements.filter(row => row.workDate.getTime() === job.workDate?.getTime()).map(row => row.workerId))]
+        .filter(workerId => !currentWages.some(wage => wage.workerId === workerId));
+      const allocationRows = [...currentWages.map(wage => ({ workerId: wage.workerId, name: wage.worker.displayName, amount: job.settledBaselines[wage.workerId] ?? wage.amount?.toString() ?? '', revision: wage.revision })),
+        ...supplementOnly.map(workerId => ({ workerId, name: job.wageSupplements.find(row => row.workerId === workerId)!.worker.displayName, amount: job.settledBaselines[workerId] ?? '', revision: -1 }))];
       const snapshot = job.snapshot as { items?: Array<{ id: string; name: string; quantity: number }>; productionQuantities?: Record<string, string> };
-      return <Disclosure key={job.id} id={`production-job-${job.id}`} tabIndex={-1} className="min-w-0 rounded-lg border p-3" open={job.status === 'REQUESTED' || needsReview || job.workOrderVersion === jobs[0]?.workOrderVersion || job.wages.some(wage => wage.amount === null)}>
+      return <Disclosure key={job.id} id={`production-job-${job.id}`} tabIndex={-1} className="min-w-0 rounded-lg border p-3" open={job.status === 'REQUESTED' || needsReview || job.workOrderVersion === jobs[0]?.workOrderVersion || job.wages.some(wage => wage.amount === null) || job.wageSupplements.some(row => row.status === 'DUE')}>
       <DisclosureSummary className="min-h-11 cursor-pointer gap-2 py-2"><span className="min-w-0 flex-1 break-words">v{job.workOrderVersion} · {job.label} · {job.workerName} · {job.completedQty?.toString() ?? job.plannedQty.toString()} 个 <StatusBadge tone={job.status === 'COMPLETED' || job.status === 'CARRIED' ? 'success' : 'neutral'}>{job.status === 'COMPLETED' ? '已登记完成' : job.status === 'CARRIED' ? '沿用已产数量' : job.status === 'REQUESTED' ? '数量待审批' : job.status === 'CANCELLED' ? '已取消' : '生产中'}</StatusBadge>{job.manualPricing && ' · 改版生产'}{job.wages.some(wage => wage.amount === null) && ' · 待补录提成'}</span><ChevronDown aria-hidden className="size-4 shrink-0 transition-transform group-open:rotate-180" /></DisclosureSummary>
       <div className="space-y-4 pt-3">
         {needsReview && <p role="status" className="text-sm text-warning-foreground">历史生产待核对：{job.factReview!.reason}</p>}
@@ -48,8 +55,13 @@ export async function ProductionJobPanel({ orderId }: { orderId: string }) {
           <ProductionFactReviewForm jobId={job.id} jobRevision={job.revision} reviewRevision={job.factReview.revision} mode="DISMISS_WAGE" /></div>}
         {job.workDate && <p className="text-sm">实际生产日期：{job.workDate.toISOString().slice(0, 10)}</p>}
         {job.wages.map(wage => <p key={wage.id} className="text-sm">{wage.worker.displayName}：{wage.amount === null ? '待补录提成' : formatMoney(wage.amount)}{wage.settlementId ? ' · 已结算' : ''}</p>)}
-        {job.status === 'COMPLETED' && !settledDay && !currentWages.some(wage => wage.settlementId) && <ProductionWageForm key={currentWages.map(wage => `${wage.id}:${wage.revision}`).join(',')} jobId={job.id} owner={{ id: job.workerId, name: job.workerName }} wages={currentWages.map(wage => ({ workerId: wage.workerId, name: wage.worker.displayName, amount: wage.amount?.toString() ?? '', revision: wage.revision }))} workers={workers.map(worker => ({ id: worker.id, name: worker.displayName }))} />}
-        {job.status === 'COMPLETED' && !job.historical && !settledDay && !job.wages.some(wage => wage.settlementId) && <CorrectRegistrationButton jobId={job.id} revision={job.revision} quantity={job.completedQty?.toString() ?? '0'} />}
+        {job.wageSupplements.map(row => <div key={row.id} className="space-y-2">
+          <p role={row.status === 'DUE' ? 'status' : undefined} className="text-sm">{row.worker.displayName}：已结算 {formatMoney(row.previousAmount)}；协作提成{row.status === 'DUE' ? '待补发' : '补发已关闭'} {formatMoneyDelta(row.commissionAmount)}，抵扣保底后应补 {row.expectedAmount === null ? '待核定' : formatMoney(row.expectedAmount)}{row.status === 'DISMISSED' && row.resolutionReason ? ` · 关闭依据：${row.resolutionReason}` : ''}</p>
+          {row.status === 'DUE' && <WageSupplementCloseForm supplementId={row.id} revision={row.revision} />}
+        </div>)}
+        {canAllocate && <ProductionWageForm key={`${currentWages.map(wage => `${wage.id}:${wage.revision}`).join(',')}|${job.wageSupplements.length}`} jobId={job.id} owner={{ id: job.workerId, name: job.workerName }}
+          wages={allocationRows} workers={workers.map(worker => ({ id: worker.id, name: worker.displayName }))} lockedWorkerIds={job.lockedWorkerIds} settledBaselines={job.settledBaselines} />}
+        {job.status === 'COMPLETED' && !job.historical && !settledDay && !job.wages.some(wage => wage.settlementId) && job.wageSupplements.length === 0 && <CorrectRegistrationButton jobId={job.id} revision={job.revision} quantity={job.completedQty?.toString() ?? '0'} />}
       </div>
     </Disclosure>; })}
   </section>;

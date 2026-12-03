@@ -15,6 +15,7 @@ import { publishProductionDispatch, dispatchSchema } from '@/lib/production/disp
 import { registerProductionCompletion, completionSchema } from '@/lib/production/completion-registration';
 import { allocateProductionWages, productionWageSchema } from '@/lib/salary/production-wages';
 import { reviewProductionFact, factReviewSchema } from '@/lib/production/fact-review';
+import { closeProductionWageSupplement, closeSupplementSchema } from '@/lib/production/wage-supplement';
 
 type ProductionActionState = { ok: boolean; message: string } | null;
 function refreshProduction(orderIds: string[]) {
@@ -92,6 +93,17 @@ export async function allocateProductionWagesAction(_state: ProductionActionStat
     const id = await allocateProductionWages(input, actor);
     refreshProduction([id]);
     return { ok: true, message: '提成已登记' };
+  } catch (error) { return failure(error); }
+}
+
+// 业主 2026-12-04 规则 4：管理员线下补付后据证关闭已结算日的协作提成待补发。
+export async function closeProductionWageSupplementAction(_state: ProductionActionState, form: FormData): Promise<ProductionActionState> {
+  try {
+    const actor = await requirePermission('production:manage');
+    const input = closeSupplementSchema.parse({ supplementId: form.get('supplementId'), revision: Number(form.get('revision')), reason: form.get('reason') });
+    const orderId = await closeProductionWageSupplement(input, actor);
+    refreshProduction([orderId]);
+    return { ok: true, message: '待补发已据证关闭' };
   } catch (error) { return failure(error); }
 }
 

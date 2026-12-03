@@ -38,6 +38,8 @@ import { assertShipOrderReadinessInTx, shipOrder, updateOrderFields } from '@/li
 import { reportProductionOperation } from '../operation-reporting';
 import { resolveWorkerWorkOrderScan } from '../work-order-scan';
 import { correctProductionRegistration } from '../correct-registration';
+import { listProductionWageObligations } from '../wage-obligations';
+import { closeProductionWageSupplement } from '../wage-supplement';
 import { todayShanghai } from '@/lib/dashboard/shanghai-clock';
 import { prepareOrderForProductionInTx } from '@/lib/order/production-readiness';
 import { createOutsourceOrder } from '@/lib/outsource';
@@ -465,7 +467,23 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     expect(own?.productionWages[0]?.entries[0]).not.toHaveProperty('snapshot');
     expect(await getPieceworkSettlementDetail(receipt.id, worker)).toBeNull();
     expect(receipt.payableAmount).toBe(todayShanghai() >= '2026-10-06' ? '100.00' : '5.00'); expect(receipt.reportCount).toBe(1);
-    await expect(allocateProductionWages({ ...input, requestKey: randomUUID(), allocations: input.allocations.map(row => ({ ...row, expectedRevision: row.workerId === worker.id ? 1 : 0 })) }, admin)).rejects.toThrow('已结算');
+    // 业主 2026-12-04 规则 4：协作者该日已锁定，只能按已结算基线增加，增加部分另记待补发。
+    const settledInput = (collaboratorAmount: string, expectedSettledAmount?: string | null) => ({ ...input, requestKey: randomUUID(),
+      allocations: input.allocations.map(row => row.workerId === worker.id ? { ...row, expectedRevision: 1 } : { ...row, amount: collaboratorAmount, expectedRevision: 0, ...(expectedSettledAmount === undefined ? {} : { expectedSettledAmount }) }) });
+    const frozen = await db.pieceworkSettlement.findUniqueOrThrow({ where: { id: receipt.id } });
+    await expect(allocateProductionWages(settledInput('25'), admin)).rejects.toThrow('刷新');
+    await expect(allocateProductionWages(settledInput('4', '5.00'), admin)).rejects.toThrow('只能增加');
+    const raise = settledInput('25', '5.00');
+    await allocateProductionWages(raise, admin); await allocateProductionWages(raise, admin);
+    const supplements = await db.productionWageSupplement.findMany({ where: { jobId: job.id } });
+    expect(supplements).toHaveLength(1);
+    expect(supplements[0]).toMatchObject({ workerId: collaborator.id, settlementId: receipt.id, status: 'DUE' });
+    expect(supplements[0].commissionAmount.toFixed(2)).toBe('20.00');
+    expect(supplements[0].previousAmount.toFixed(2)).toBe('5.00');
+    expect(supplements[0].expectedAmount?.toFixed(2)).toBe(todayShanghai() >= '2026-10-06' ? '0.00' : '20.00');
+    expect(await db.pieceworkSettlement.findUniqueOrThrow({ where: { id: receipt.id } })).toEqual(frozen);
+    const settledWage = await db.productionWage.findFirstOrThrow({ where: { jobId: job.id, workerId: collaborator.id } });
+    expect(settledWage).toMatchObject({ settlementId: receipt.id }); expect(settledWage.amount?.toFixed(2)).toBe('5.00');
   });
   it('reverses only an unsettled erroneous registration and permits a fresh registration without duplicating wages', async () => {
     const f = await assigned(); await registerProductionCompletion(completion(f.job), worker);
@@ -943,7 +961,8 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
       expect(await db.productionWage.count({ where: { jobId: job.id } })).toBe(0);
     } else {
       expect(register.status).toBe('fulfilled');
-      expect(String(cancel.reason)).toContain('已变化');
+      // 师傅登记先完成会同时推进工单修订号与生产核对凭证，任一过期校验都应拒绝。
+      expect(String(cancel.reason)).toMatch(/已更新|已变化/);
       expect((await db.order.findUniqueOrThrow({ where: { id: redoId } })).status).toBe('PACKING');
       await cancelReworkOrder(await reworkCancelInput(redoId), admin);
     }
@@ -985,6 +1004,44 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     expect((await db.order.findUniqueOrThrow({ where: { id: source.order.id } })).status).toBe('SHIPPED');
   });
 
+  // 业主 2026-12-04 规则 4：日结锁定后补登协作提成，原账不变、按保底差额补发、据证关闭。
+  it('records a settled-day collaborator supplement, consumes the frozen floor and closes it once with evidence', async () => {
+    worker = await newWorker(); collaborator = await newWorker();
+    const f = await assigned(); await registerProductionCompletion(completion(f.job), worker);
+    await db.attendance.create({ data: { workerId: collaborator.id, date: new Date(`${todayShanghai()}T00:00:00Z`), createdById: admin.id, roleSnapshot: 'WORKER', workerTypeSnapshot: 'MACHINE', workUnits: 1 } });
+    const day = await lockPieceworkSettlement({ reporterId: collaborator.id, workDate: todayShanghai(), actor: admin, now: new Date(Date.now() + 86400000) });
+    const frozen = await db.pieceworkSettlement.findUniqueOrThrow({ where: { id: day.id } });
+    expect(frozen.payableAmount.toFixed(2)).toBe('100.00');
+    const ownerWage = async () => db.productionWage.findFirstOrThrow({ where: { jobId: f.job.id, workerId: worker.id } });
+    const allocate = async (amount: string, expectedSettledAmount: string) => {
+      const own = await ownerWage();
+      return allocateProductionWages({ jobId: f.job.id, requestKey: randomUUID(), reason: '核实协作师傅当天参与', allocations: [
+        { workerId: worker.id, amount: own.amount!.toFixed(2), expectedRevision: own.revision },
+        { workerId: collaborator.id, amount, expectedRevision: -1, expectedSettledAmount }] }, admin);
+    };
+    await allocate('20', '0');
+    await allocate('130', '20.00');
+    const rows = await db.productionWageSupplement.findMany({ where: { jobId: f.job.id }, orderBy: { createdAt: 'asc' } });
+    expect(rows.map(row => [row.commissionAmount.toFixed(2), row.expectedAmount?.toFixed(2)])).toEqual([['20.00', '0.00'], ['110.00', '30.00']]);
+    expect(await db.productionWage.count({ where: { jobId: f.job.id, workerId: collaborator.id } })).toBe(0);
+    expect(await db.pieceworkSettlement.findUniqueOrThrow({ where: { id: day.id } })).toEqual(frozen);
+    const obligations = await listProductionWageObligations(db, { workerId: collaborator.id });
+    expect(obligations.filter(item => item.kind === 'SUPPLEMENT')).toHaveLength(2);
+    expect(obligations[0]).toMatchObject({ jobId: f.job.id, status: 'WAGES_DUE', orderId: f.order.id });
+    // 数据库兜底：补发只追加、不可改金额或删除；有补发的登记不能撤回。
+    await expect(db.$executeRaw`DELETE FROM "ProductionWageSupplement" WHERE id = ${rows[0].id}`).rejects.toThrow();
+    await expect(db.$executeRaw`UPDATE "ProductionWageSupplement" SET "expectedAmount" = 1 WHERE id = ${rows[0].id}`).rejects.toThrow();
+    await expect(db.$executeRaw`UPDATE "ProductionJob" SET status = 'PENDING', revision = revision + 1, "completedQty" = NULL, "completedAt" = NULL, "workDate" = NULL WHERE id = ${f.job.id}`).rejects.toThrow();
+    const completed = await db.productionJob.findUniqueOrThrow({ where: { id: f.job.id } });
+    await expect(correctProductionRegistration({ jobId: completed.id, revision: completed.revision, requestKey: randomUUID(), reason: '不能撤回', notActuallyProduced: true }, admin)).rejects.toThrow('待补发');
+    await expect(db.productionWage.create({ data: { jobId: f.job.id, workerId: collaborator.id, workDate: completed.workDate!, amount: '1', snapshot: {} } })).rejects.toThrow();
+    const close = { supplementId: rows[0].id, revision: rows[0].revision, reason: '已线下补付现金，有签收单' };
+    const results = await Promise.allSettled([closeProductionWageSupplement(close, admin), closeProductionWageSupplement(close, admin)]);
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(await db.productionWageSupplement.findUniqueOrThrow({ where: { id: rows[0].id } })).toMatchObject({ status: 'DISMISSED', revision: 1, resolvedById: admin.id });
+    expect((await listProductionWageObligations(db, { workerId: collaborator.id })).filter(item => item.kind === 'SUPPLEMENT')).toHaveLength(1);
+  });
+
   it('records settled-day production separately from the frozen wage and protects correction without wage rows', async () => {
     worker = await newWorker();
     const paid = await assigned(); const forgotten = await assigned();
@@ -1011,12 +1068,28 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     expect(pendingCosts.details.rows[0][9].value).toBe('有金额待核');
     expect(await db.pieceworkSettlement.findUniqueOrThrow({ where: { id: receipt.id } })).toEqual(before);
     await expect(correctProductionRegistration({ jobId: completed.id, revision: completed.revision, requestKey: randomUUID(), reason: '不能绕过原日', notActuallyProduced: true }, admin)).rejects.toThrow('已结算');
-    await expect(allocateProductionWages({ jobId: completed.id, requestKey: randomUUID(), reason: '不能改原日工资', allocations: [{ workerId: worker.id, amount: '200', expectedRevision: -1 }] }, admin)).rejects.toThrow('已结算');
+    const ownerBaseline = (obligation.evidence as { lateCommissionAmount: string }).lateCommissionAmount;
+    await expect(allocateProductionWages({ jobId: completed.id, requestKey: randomUUID(), reason: '不能改原日工资', allocations: [{ workerId: worker.id, amount: '200', expectedRevision: -1 }] }, admin)).rejects.toThrow('刷新');
+    // 业主 2026-12-04 规则 4：负责人锁定日金额不能上调（待业主确认），协作者另记待补发。
+    await expect(allocateProductionWages({ jobId: completed.id, requestKey: randomUUID(), reason: '不能改原日工资', allocations: [{ workerId: worker.id, amount: (Number(ownerBaseline) + 1).toFixed(2), expectedRevision: -1, expectedSettledAmount: ownerBaseline }] }, admin)).rejects.toThrow('已结算');
+    collaborator = await newWorker();
+    await db.attendance.create({ data: { workerId: collaborator.id, date: new Date(`${todayShanghai()}T00:00:00Z`), createdById: admin.id, roleSnapshot: 'WORKER', workerTypeSnapshot: 'MACHINE', workUnits: 1 } });
+    const collaboratorDay = await lockPieceworkSettlement({ reporterId: collaborator.id, workDate: todayShanghai(), actor: admin, now: new Date(Date.now() + 86400000) });
+    await allocateProductionWages({ jobId: completed.id, requestKey: randomUUID(), reason: '补登协作提成', allocations: [
+      { workerId: worker.id, amount: ownerBaseline, expectedRevision: -1, expectedSettledAmount: ownerBaseline },
+      { workerId: collaborator.id, amount: '20', expectedRevision: -1, expectedSettledAmount: '0' }] }, admin);
+    expect(await db.productionWage.count({ where: { jobId: completed.id } })).toBe(0);
+    expect(await db.productionWageSupplement.findFirstOrThrow({ where: { jobId: completed.id } })).toMatchObject({ workerId: collaborator.id, settlementId: collaboratorDay.id });
     await expect(db.productionJob.update({ where: { id: completed.id }, data: { status: 'PENDING', revision: { increment: 1 }, completedQty: null, completedAt: null, workDate: null } })).rejects.toThrow();
     await reviewProductionFact({ jobId: completed.id, jobRevision: completed.revision, reviewRevision: obligation.revision, mode: 'DISMISS_WAGE', reason: '根据留存凭据确认此前已另行支付，无需补发' }, admin);
     expect((await db.productionFactReview.findUniqueOrThrow({ where: { jobId: completed.id } })).status).toBe('DISMISSED');
     expect((await db.productionJob.findUniqueOrThrow({ where: { id: completed.id } })).status).toBe('COMPLETED');
-    expect((await getAnalyticsReport(admin, costFilters)).metrics[2].value).toBe('90.00');
+    // 待补发未关闭前成本仍有工资义务待核。
+    expect((await getAnalyticsReport(admin, costFilters)).metrics[2].value).toBeNull();
+    const due = await db.productionWageSupplement.findFirstOrThrow({ where: { jobId: completed.id, status: 'DUE' } });
+    await closeProductionWageSupplement({ supplementId: due.id, revision: due.revision, reason: '已线下补付' }, admin);
+    // 协作提成 20 元计入人工成本：100 - 材料 10 - 提成 20。
+    expect((await getAnalyticsReport(admin, costFilters)).metrics[2].value).toBe('70.00');
   });
 
   it('resuming with a pending cancellation does not notify until the last request closes', async () => {

@@ -6,14 +6,18 @@ import type { Prisma } from '@/generated/prisma/client';
 import { db } from '@/lib/db';
 import { orderCascadeLockKey } from '@/lib/order/locks';
 import { assertProductionAdmin, type ProductionActor } from '@/lib/production/dispatch';
-import { lockProductionWageDay } from '@/lib/production/completion-registration';
+import { lockProductionFactDay } from '@/lib/production/completion-registration';
 import { salaryIdentityLockKey } from './hourly-lock';
 import { employmentCoversDate } from './employment';
 import { isCorrectedWage } from './daily-minimum';
+import { lateDailyMinimumEvidence } from './late-daily-minimum';
+import { settledAllocationBaseline, settledAllocationIncrease } from './settled-day-allocation';
 
 export const productionWageSchema = z.object({
   jobId: z.string().min(1), requestKey: z.string().min(8).max(100), reason: z.string().trim().min(1).max(500),
-  allocations: z.array(z.object({ workerId: z.string().min(1), amount: z.string().regex(/^\d{1,10}(\.\d{1,2})?$/), expectedRevision: z.number().int().min(-1) }).strict()).min(1).max(20),
+  allocations: z.array(z.object({ workerId: z.string().min(1), amount: z.string().regex(/^\d{1,10}(\.\d{1,2})?$/), expectedRevision: z.number().int().min(-1),
+    // 业主 2026-12-04 规则 4：该参与人该日已结算时，页面核对时看到的已计基线。
+    expectedSettledAmount: z.string().regex(/^\d{1,10}(\.\d{1,2})?$/).nullable().optional() }).strict()).min(1).max(20),
 }).strict();
 type ProductionWageInput = z.infer<typeof productionWageSchema>;
 /** Final amounts, never extra whole amounts on top of an automatic wage. */
@@ -32,20 +36,50 @@ export async function allocateProductionWages(raw: ProductionWageInput, actor: P
       if (replay.requestHash !== requestHash || replay.actorId !== actor.id) throw new ProductionInputError('提交内容已变化，请刷新后核对提成');
       return locator.orderId;
     }
-    const job = await tx.productionJob.findUniqueOrThrow({ where: { id: input.jobId }, include: { wages: true } });
+    const job = await tx.productionJob.findUniqueOrThrow({ where: { id: input.jobId }, include: { wages: true, factReview: true, wageSupplements: true } });
     if (job.status !== 'COMPLETED' || !job.workDate || !job.completedQty) throw new ProductionInputError('尚未登记实际生产完成，请先核对生产记录');
+    if (job.factReview && ['OPEN', 'CONFLICT'].includes(job.factReview.status)) throw new ProductionInputError('历史生产待核对，请先核对后再登记提成');
     const currentWages = job.wages.filter(wage => wage.workDate.getTime() === job.workDate!.getTime());
-    if (!allocations.some(row => row.workerId === job.workerId) || currentWages.some(wage => !allocations.some(row => row.workerId === wage.workerId))) throw new ProductionInputError('请核对生产师傅及全部已登记参与人的最终提成');
+    const currentSupplements = job.wageSupplements.filter(row => row.workDate.getTime() === job.workDate!.getTime());
+    const participants = new Set([...currentWages.map(wage => wage.workerId), ...currentSupplements.map(row => row.workerId)]);
+    if (!allocations.some(row => row.workerId === job.workerId) || [...participants].some(workerId => !allocations.some(row => row.workerId === workerId))) throw new ProductionInputError('请核对生产师傅及全部已登记参与人的最终提成');
     // Same sorted identity -> day -> worker/day order as account/report/settlement writers.
     for (const row of allocations) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${salaryIdentityLockKey(row.workerId)}))`;
     const workDate = job.workDate.toISOString().slice(0, 10);
-    for (const row of allocations) await lockProductionWageDay(tx, row.workerId, workDate);
+    const settlements = new Map<string, Awaited<ReturnType<typeof lockProductionFactDay>>['settlement']>();
+    for (const row of allocations) settlements.set(row.workerId, (await lockProductionFactDay(tx, row.workerId, workDate)).settlement);
+    const stale = () => new ProductionInputError('提成已调整或结算，请刷新后核对');
+    const supplementIds: string[] = [];
     for (const row of allocations) {
       const existing = currentWages.find(wage => wage.workerId === row.workerId);
-      if ((existing?.revision ?? -1) !== row.expectedRevision || existing?.settlementId) throw new ProductionInputError('提成已调整或结算，请刷新后核对');
+      const settlement = settlements.get(row.workerId) ?? null;
+      if ((existing?.revision ?? -1) !== row.expectedRevision) throw stale();
       const worker = await tx.user.findUnique({ where: { id: row.workerId } });
       if (!worker || worker.role !== 'WORKER' || !employmentCoversDate(job.workDate, worker)) throw new ProductionInputError('参与人或生产日期无效，请核对实际参与师傅');
       const amount = new Decimal(row.amount).toFixed(2);
+      if (settlement) {
+        // 业主 2026-12-04 规则 4：该日已结算，原结算与工资行不动，增加部分另记待补发。
+        const prior = currentSupplements.filter(item => item.workerId === row.workerId).map(item => item.commissionAmount.toString());
+        const baseline = settledAllocationBaseline({ wage: existing ?? null, ownerReview: row.workerId === job.workerId ? job.factReview : null, priorSupplements: prior });
+        if (baseline === null) throw new ProductionInputError('原补登记提成待核定，暂不能在该日登记协作提成');
+        if (row.expectedSettledAmount == null || !new Decimal(row.expectedSettledAmount).eq(baseline)) throw stale();
+        const increase = settledAllocationIncrease(baseline, amount);
+        if (increase === null) continue;
+        // TODO: 需业主确认 —— 规则 4 只覆盖协作者；锁定日生产师傅本人上调提成是否也另记待补发。
+        if (row.workerId === job.workerId) throw new ProductionInputError(`生产师傅 ${workDate} 的工资已结算，金额须保持不变；协作提成另记待补发`);
+        const minimum = await lateDailyMinimumEvidence(tx, { workerId: row.workerId, workDate: job.workDate, recordSource: job.recordSource, amount: increase, settlement });
+        const evidence: Prisma.InputJsonObject = { schemaVersion: 1, mode: 'SETTLED_DAY_ALLOCATION', jobId: job.id, workerName: worker.displayName, productionOwnerId: job.workerId,
+          completedQty: job.completedQty.toString(), workDate, settlementId: settlement.id, settledWageAmount: existing?.amount?.toString() ?? null,
+          settledWageCorrected: !!existing && isCorrectedWage(existing.snapshot), previousAmount: baseline, after: amount,
+          settlementDailyMinimum: ((settlement.snapshot as Prisma.JsonObject | null)?.dailyMinimum ?? null) as Prisma.InputJsonValue | null,
+          ...minimum, reason: input.reason, actorId: actor.id };
+        const created = await tx.productionWageSupplement.create({ data: { jobId: job.id, workerId: row.workerId, workDate: job.workDate, settlementId: settlement.id,
+          previousAmount: baseline, targetAmount: amount, commissionAmount: increase, expectedAmount: minimum.expectedAmount, evidence, reason: input.reason,
+          requestKey: `${input.requestKey}:${row.workerId}`, createdById: actor.id } });
+        supplementIds.push(created.id);
+        continue;
+      }
+      if (row.expectedSettledAmount != null || existing?.settlementId) throw stale();
       const difference = new Decimal(amount).minus(existing?.amount?.toString() ?? '0').toFixed(2);
       const snapshot: Prisma.InputJsonObject = { schemaVersion: 1, mode: 'MANUAL_ALLOCATION', jobId: job.id, workerName: worker.displayName, productionOwnerId: job.workerId,
         completedQty: job.completedQty.toString(), workDate, before: existing?.amount?.toString() ?? null, after: amount, reason: input.reason, actorId: actor.id,
@@ -55,8 +89,8 @@ export async function allocateProductionWages(raw: ProductionWageInput, actor: P
         : await tx.productionWage.create({ data: { jobId: job.id, workerId: row.workerId, workDate: job.workDate, amount, snapshot } });
       await tx.productionWageEntry.create({ data: { wageId: wage.id, amount: difference, actorId: actor.id, reason: input.reason, requestKey: `${input.requestKey}:${row.workerId}`, snapshot } });
     }
-    await tx.productionDispatchBatch.create({ data: { id: `wage:${input.requestKey}`, requestHash, actorId: actor.id, result: { jobId: job.id } } });
-    await tx.orderLog.create({ data: { orderId: job.orderId, operatorId: actor.id, action: 'PRODUCTION_WAGES_ALLOCATED', remark: input.reason, changedFields: { jobId: job.id, allocations } } });
+    await tx.productionDispatchBatch.create({ data: { id: `wage:${input.requestKey}`, requestHash, actorId: actor.id, result: { jobId: job.id, supplementIds } } });
+    await tx.orderLog.create({ data: { orderId: job.orderId, operatorId: actor.id, action: 'PRODUCTION_WAGES_ALLOCATED', remark: input.reason, changedFields: { jobId: job.id, allocations, settledDaySupplements: supplementIds } } });
     return job.orderId;
   });
 }

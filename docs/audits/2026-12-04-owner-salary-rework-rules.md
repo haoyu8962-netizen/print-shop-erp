@@ -27,3 +27,24 @@
 - 保留：`ProductionWage`、`ProductionReport`、`ProductionProgressReport`、考勤与已锁日结都不改；OrderLog 记录保留条数。
 - 测试：`direct-cancel.test.ts`、`order-detail-timeline.test.ts`、`CancelOrderForm.test.tsx`、`actions/__tests__/order.test.ts`，以及 `dispatch-completion.postgres.test.ts` 五条真实库用例（核实后取消与幂等、包装中取消保留提成、过期凭证/普通单/非管理员拒绝、已发货拒绝、与师傅登记及重复取消并发）。取消审批原有用例（含 `requires production evidence before cancelling…`）全部通过。
 - 已知缺口（未改）：取消审批路径同样不会把未结束的分档烫金工序转人工核定，另行处理。
+
+## 规则 4：日结锁定后补登的协作提成记为待补发
+
+- 数据：迁移 `20261204120000_production_wage_supplement` 新增只追加表 `ProductionWageSupplement`（DUE / DISMISSED）。触发器 `protect_production_wage_supplement` 校验工单已于同日完成、结算存在且与师傅和日期一致、该师傅原工资行已结算，只允许 DUE → DISMISSED；`protect_job_with_wage_supplement` 阻止有待补发的工单退出 COMPLETED。
+- 基线：`lib/salary/settled-day-allocation.ts`（100% 覆盖）由原工资行、生产核对凭证和此前待补发求出已结算基线；`allocateProductionWages` 要求提交 `expectedSettledAmount`，与服务端基线不一致即提示刷新，只增不减，增加部分用 `lateDailyMinimumEvidence` 计算抵扣保底后的应补金额（合并核对凭证与此前待补发，避免重复抵扣）。
+- 关闭：`closeProductionWageSupplement` 按工单级联锁、身份锁、报工日闸口、结算锁取锁后以 `updateMany`（status = DUE 且 revision 一致）关闭，写 OrderLog；并发关闭只成功一次。
+- 联动：工资义务（日结页"协作提成待补发"、师傅工资页）、成本分析、"待补工资"筛选都计入 DUE 待补发；有待补发时撤销完成登记被拒。
+- 界面：工单详情"生产与提成"显示待补发行与关闭表单；提成表单把已结算的人锁在基线（生产师傅只读，协作者只能增加，新选入已结算日的协作者基线为 0），核对页显示待补发增量。
+- 测试：`settled-day-allocation.test.ts`、`late-daily-minimum.test.ts`、`ProductionWageForm.browser.spec.tsx`，以及 `dispatch-completion.postgres.test.ts` 新增/改写的三条真实库用例（基线过期与只增、生产师傅上调拒绝、20 → 0.00 与 130 → 30.00 的应补、裸 SQL 越权写入被触发器拒绝、撤销登记被拒、并发关闭）。三条用例在旧实现上失败。
+- 待业主确认：锁定日生产师傅本人上调提成目前直接拒绝，代码处留 `TODO: 需业主确认`。
+
+### 对抗复核（提交前）
+
+四个维度（金额、并发与触发器、授权与状态、界面与读路径）各一名审查者，再由独立验证者逐条反驳。确认 4 项，均先写失败用例再修：
+
+1. 待补发表的金额约束 `expectedAmount <= commissionAmount` 与规则 2 冲突：请假冻结日补登真实协作提成时保底生效，应补可大于本笔提成，插入被拒。改为只要求非负；`planned-completion.postgres.test.ts` 新增真实库用例。
+2. 无日薪保底的结算日补登记证据不记原提成，负责人基线永远"待核定"，该工单无法再登记协作提成。`lateDailyMinimumEvidence` 提前返回时补记 `lateCommissionAmount` 与 `calculation: NO_DAILY_MINIMUM`；旧证据 `{ expectedAmount, paidAmount }` 以补发额为原提成（只在没有计算口径和提成字段时回落）。
+3. 只有协作者有工资行时，提成表单漏掉负责人行，服务端整单拒绝。表单始终补上负责人行（基线取已结算金额）。
+4. 成本分析没有把待补发的协作提成计入人工成本。`wages` 汇总合并待补发 `commissionAmount`（只是增量，不与原工资行重复）。
+
+驳回 1 项：重做单直接取消未复用暂停工单的原状态校验——暂停唯一写入口已保证可核实原状态，不构成错误金额或越权。

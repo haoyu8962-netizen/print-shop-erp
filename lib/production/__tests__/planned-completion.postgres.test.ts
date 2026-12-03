@@ -11,6 +11,8 @@ import { publishProductionDispatch } from '../dispatch';
 import { currentDispatchTargets } from '../dispatch-targets';
 import { registerProductionCompletion } from '../completion-registration';
 import { completeOrderProductionAtPlan } from '../planned-completion';
+import { allocateProductionWages } from '@/lib/salary/production-wages';
+import Decimal from 'decimal.js';
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/notification/dispatch', () => ({ dispatchNotification: vi.fn() }));
@@ -27,8 +29,8 @@ async function newWorker(displayName = '生产师傅') {
 }
 
 /** A released single-owner order with one assigned job; `addresses` shipments split the quantity. */
-async function released(worker: { id: string }, options: { addresses?: number; noCharge?: boolean } = {}) {
-  const quantity = 1000;
+async function released(worker: { id: string }, options: { addresses?: number; noCharge?: boolean; quantity?: number } = {}) {
+  const quantity = options.quantity ?? 1000;
   const craft = await db.craft.findUniqueOrThrow({ where: { code: 'FLAT_FOIL_PARTIAL' } });
   const order = await db.order.create({ data: { orderNo: `PLANNED-${randomUUID()}`, customName: '按计划完工验收', submitterId: `${prefix}_sales`, createdById: admin.id, submitterRole: 'SALES',
     settlementType: 'EXTERNAL_SALES', pricingStatus: 'ADMIN_CONFIRMED', pricingConfirmedAt: new Date(), pricingConfirmedById: admin.id, confirmedFee: '100', totalAmount: '100',
@@ -288,6 +290,34 @@ pg.sequential('planned completion (batch / ship implies completion) · real Post
     expect(review.status).toBe('WAGES_DUE');
     expect(evidence).toMatchObject({ calculation: 'FULL_DAY_LEAVE_FLOOR_INCREMENT', floorBefore: false, floorAfter: true });
     expect(evidence.expectedAmount).toBe(lateLeaveCommissionDifference(frozen.reportAmount.toString(), '0', evidence.lateCommissionAmount, '100.00', false, true));
+    expect(await db.pieceworkSettlement.findUniqueOrThrow({ where: { id: receipt.id } })).toEqual(frozen);
+  });
+
+  // 业主 2026-12-04 规则 2 + 规则 4：请假冻结日补登真实协作提成，保底生效，应补可以大于本笔提成。
+  it('请假冻结日补登协作提成：待补发含保底差额，不被金额约束拒绝', async () => {
+    const helper = await newWorker('协作师傅');
+    const owner = await newWorker();
+    const proxied = await released(helper, { quantity: 200 });
+    await fullDayLeave(helper.id);
+    await runAdminOrderBatch({ requestId: randomUUID(), command: 'COMPLETE_PRODUCTION', items: [{ orderId: proxied.order.id, expectedRevision: proxied.order.revision, expectedWorkOrderVersion: proxied.order.workOrderVersion }] }, admin);
+    const receipt = await lockPieceworkSettlement({ reporterId: helper.id, workDate: todayShanghai(), actor: admin, now: new Date(Date.now() + 86400000) });
+    const frozen = await db.pieceworkSettlement.findUniqueOrThrow({ where: { id: receipt.id } });
+    expect(frozen.snapshot).toMatchObject({ dailyMinimum: { exclusion: 'FULL_DAY_LEAVE_PLANNED_COMPLETION_ONLY' } });
+    const real = await released(owner);
+    await registerProductionCompletion({ jobId: real.job.id, revision: real.job.revision, quantity: '1000', mode: 'COMPLETE', reason: '' }, owner);
+    const job = await db.productionJob.findUniqueOrThrow({ where: { id: real.job.id } });
+    expect(job.recordSource).toBe('WORKER_SCAN');
+    const ownerWage = await db.productionWage.findFirstOrThrow({ where: { jobId: job.id, workerId: owner.id } });
+    const expected = lateLeaveCommissionDifference(frozen.reportAmount.toString(), '0', '1.00', '100.00', false, true);
+    expect(frozen.reportAmount.lt(99)).toBe(true);
+    expect(new Decimal(expected).gt('1.00')).toBe(true);
+    await allocateProductionWages({ jobId: job.id, requestKey: randomUUID(), reason: '请假日实际到岗协作', allocations: [
+      { workerId: owner.id, amount: ownerWage.amount!.toFixed(2), expectedRevision: ownerWage.revision },
+      { workerId: helper.id, amount: '1.00', expectedRevision: -1, expectedSettledAmount: '0.00' }] }, admin);
+    const supplement = await db.productionWageSupplement.findFirstOrThrow({ where: { jobId: job.id, workerId: helper.id } });
+    expect(supplement).toMatchObject({ status: 'DUE', settlementId: receipt.id });
+    expect(supplement.commissionAmount.toFixed(2)).toBe('1.00');
+    expect(supplement.expectedAmount!.toFixed(2)).toBe(expected);
     expect(await db.pieceworkSettlement.findUniqueOrThrow({ where: { id: receipt.id } })).toEqual(frozen);
   });
 
