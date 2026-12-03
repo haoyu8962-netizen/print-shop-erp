@@ -195,6 +195,9 @@ vi.mock('@/lib/production/operation-order-view', () => ({
   listOrderProductionOperations: productionOperationsMock,
   listOrderProductionProgressSteps: productionProgressStepsMock,
 }));
+vi.mock('@/lib/order/rework-cancel', () => ({
+  getReworkCancellationPreview: vi.fn(),
+}));
 vi.mock('@/lib/order/rework', () => ({
   getReworkCraftOptions: reworkCraftOptionsMock,
   reworkItemRequiresUnitsPerBagInput: (

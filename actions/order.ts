@@ -9,6 +9,7 @@ import {
   createOrderSchema,
   createReworkOrderSchema,
   cancelOrderSchema,
+  cancelReworkOrderSchema,
   shipOrderSchema,
   updateEditableOrderSchema,
   setOrderUrgentSchema,
@@ -85,6 +86,8 @@ import { ADMIN_EXTERNAL_SALES_REQUIRED_MESSAGE } from '@/lib/order/settlement';
 import { fulfillmentPricingGuardSchema } from '@/lib/order/fulfillment-pricing-input';
 import { Role } from '@/generated/prisma/enums';
 import { ProductionOperationMaterializationError } from '@/lib/production/operation-materialization-service';
+import { ProductionInputError } from '@/lib/production/input-error';
+import { cancelReworkOrder, ReworkCancelError } from '@/lib/order/rework-cancel';
 
 // Accepts a pre-parsed `CreateOrderInput` rather than FormData because
 // items is a nested array and `FormData` flattens poorly. The UI layer
@@ -279,6 +282,44 @@ export async function cancelOrderAction(
 
   revalidatePath('/orders');
   revalidatePath(`/orders/${orderId}`);
+  return { status: 'success' };
+}
+
+// 业主 2026-12-04 规则 3：免费重做单发货前管理员直接取消（结算 0 元，已产提成保留）。
+// 与创建重做单同一权限；收费工单仍走取消申请。
+export async function cancelReworkOrderAction(
+  orderId: string,
+  _prev: OrderMutationResult | null,
+  formData: FormData,
+): Promise<OrderMutationResult> {
+  const actor = await requirePermission('order:change:review');
+  const token = formData.get('expectedProductionFactsToken');
+  const parsed = cancelReworkOrderSchema.safeParse({
+    reason: formData.get('reason'),
+    expectedRevision: formData.get('expectedRevision'),
+    expectedEditVersion: formData.get('expectedEditVersion'),
+    expectedWorkOrderVersion: formData.get('expectedWorkOrderVersion'),
+    ...(token === null ? {} : { expectedProductionFactsToken: token }),
+    requestKey: formData.get('requestKey'),
+  });
+  if (!parsed.success) {
+    return { status: 'invalid', fieldErrors: collectFieldErrorsDeep(parsed.error.issues) };
+  }
+  try {
+    await cancelReworkOrder({ orderId, ...parsed.data }, actor);
+  } catch (err) {
+    if (err instanceof ReworkCancelError || err instanceof ProductionInputError || err instanceof InvalidOrderTransitionError) {
+      return { status: 'error', message: err.message };
+    }
+    throw err;
+  }
+  revalidatePath('/orders');
+  revalidatePath(`/orders/${orderId}`);
+  revalidatePath('/orders/production');
+  revalidatePath('/worker/tasks');
+  revalidatePath('/worker/tasks/[id]', 'page');
+  revalidatePath('/worker/orders');
+  revalidatePath(`/worker/orders/${orderId}`);
   return { status: 'success' };
 }
 

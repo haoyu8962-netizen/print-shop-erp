@@ -109,4 +109,36 @@ describe('CancelOrderForm', () => {
     expect(successHtml).toContain('data-tone="success"');
     expect(successHtml).toContain('工单已取消');
   });
+
+  // 业主 2026-12-04 规则 3：免费重做单直接取消沿用同一确认框。
+  function renderRework(extra: { blockedReason?: string | null } = {}) {
+    return renderToStaticMarkup(
+      <CancelOrderForm orderId="order-1" orderNo="RW-1" impact={impact} compact variant="rework" action={vi.fn()} blockedReason={extra.blockedReason ?? null}
+        hiddenFields={{ expectedRevision: 3, expectedEditVersion: 0, expectedWorkOrderVersion: 1, requestKey: 'key-1', expectedProductionFactsToken: 'f'.repeat(64) }} />,
+    );
+  }
+  it('renders the rework variant with every version field inside the form', () => {
+    const html = renderRework();
+    expect(html).toContain('取消重做单');
+    const form = html.match(/<form[^>]*>([\s\S]*?)<\/form>/)?.[1] ?? '';
+    for (const [name, value] of [['expectedRevision', '3'], ['expectedEditVersion', '0'], ['expectedWorkOrderVersion', '1'], ['requestKey', 'key-1'], ['expectedProductionFactsToken', 'f'.repeat(64)]]) {
+      expect(form).toContain(`name="${name}" value="${value}"`);
+    }
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*data-slot="alert-dialog-trigger"/);
+  });
+  it('disables the rework cancel trigger and explains the blocker', () => {
+    const html = renderRework({ blockedReason: '请先核实王师傅的印刷是否已生产' });
+    expect(html).toContain('暂不能取消重做单');
+    expect(html).toContain('请先核实王师傅的印刷是否已生产');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*data-slot="alert-dialog-trigger"/);
+  });
+  it('shows rework-specific success copy', () => {
+    actionState.current = { status: 'success' };
+    expect(renderRework()).toContain('重做单已取消');
+  });
+  it('keeps the default form unchanged without the new props', () => {
+    const html = render();
+    expect(html).not.toContain('requestKey');
+    expect(html).not.toContain('重做单');
+  });
 });

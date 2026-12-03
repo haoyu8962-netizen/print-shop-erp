@@ -4,6 +4,7 @@ import { parseAnalyticsFilters } from '@/lib/analytics/filters';
 import { saveOrderManualCharge } from '@/lib/order/commercial-details';
 import { preserveCarriedCompletionInTx, reconcileProductionOrderInTx } from '../order-state';
 import { createReworkOrder } from '@/lib/order/rework';
+import { cancelReworkOrder, getReworkCancellationPreview } from '@/lib/order/rework-cancel';
 import { repairProductionMetadata, scanProductionRecovery } from '../recovery';
 import { holdFactoryOrder, resumeFactoryOrder } from '@/lib/order/admin-workflow';
 import { createOrderChangeRequest, withdrawOrderChangeRequest, previewOrderChangeRequestPricing, reviewOrderChangeRequest, previewOrderCancellationSettlement } from '@/lib/order/change-request';
@@ -844,6 +845,115 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     expect((await db.order.findUniqueOrThrow({ where: { id: redo.id } })).status).toBe('SETTLED');
     expect((await db.orderShipment.findUniqueOrThrow({ where: { id: order.shipments[0].id } })).status).toBe('SHIPPED');
     expect((await db.productionWage.findFirstOrThrow({ where: { jobId: f.job.id } })).amount?.toString()).toBe('200');
+  });
+
+  // 业主 2026-12-04 规则 3：免费重做单发货前管理员可直接取消，已产生的提成保留。
+  async function releasedRework() {
+    worker = await newWorker();
+    const f = await assigned(); await registerProductionCompletion(completion(f.job), worker);
+    await db.order.update({ where: { id: f.order.id }, data: { status: 'SHIPPED', shippedAt: new Date(), receiverName: '测试收件人', receiverPhone: '13800138000', receiverAddress: '广东省佛山市测试地址' } });
+    const redo = await createReworkOrder({ idempotencyKey: randomUUID(), sourceOrderId: f.order.id, cause: 'QUALITY', reason: '重做取消回归', items: [{ sourceOrderItemId: f.order.items[0].id, quantity: 200, craftIds: f.order.items[0].crafts }] }, admin);
+    const job = await db.productionJob.findFirstOrThrow({ where: { orderId: redo.id } });
+    return { source: f, redoId: redo.id, job };
+  }
+  async function reworkCancelInput(orderId: string, reason = '客户撤回重做') {
+    const order = await db.order.findUniqueOrThrow({ where: { id: orderId } });
+    const preview = await getReworkCancellationPreview(orderId);
+    return { orderId, reason, expectedRevision: order.revision, expectedEditVersion: order.editVersion, expectedWorkOrderVersion: order.workOrderVersion,
+      expectedProductionFactsToken: preview.productionFactsToken, requestKey: randomUUID() };
+  }
+
+  it('cancels a released rework after verifying its pending job unproduced', async () => {
+    const { redoId, job } = await releasedRework();
+    const blocked = await getReworkCancellationPreview(redoId);
+    expect(blocked.blockedReason).toContain('核实');
+    expect(blocked.unverifiedJobs).toEqual([expect.objectContaining({ id: job.id })]);
+    const early = await reworkCancelInput(redoId);
+    const before = await db.order.findUniqueOrThrow({ where: { id: redoId } });
+    await expect(cancelReworkOrder(early, admin)).rejects.toThrow('是否已生产');
+    expect((await db.order.findUniqueOrThrow({ where: { id: redoId } })).revision).toBe(before.revision);
+    await reviewProductionFact({ jobId: job.id, jobRevision: job.revision, reviewRevision: -1, mode: 'UNPRODUCED', reason: '师傅确认尚未开工', notActuallyProduced: true }, admin);
+    const input = await reworkCancelInput(redoId);
+    expect((await getReworkCancellationPreview(redoId)).blockedReason).toBeNull();
+    await expect(cancelReworkOrder(input, admin)).resolves.toMatchObject({ status: 'CANCELLED', idempotentReplay: false });
+    const cancelled = await db.order.findUniqueOrThrow({ where: { id: redoId } });
+    expect(cancelled).toMatchObject({ status: 'CANCELLED', settlementContractVersion: 2 });
+    expect(cancelled.settledFee?.toFixed(2)).toBe('0.00');
+    expect((await db.productionJob.findUniqueOrThrow({ where: { id: job.id } })).status).toBe('CANCELLED');
+    expect(await db.orderLog.count({ where: { orderId: redoId, action: 'REWORK_CANCELLED' } })).toBe(1);
+    await expect(cancelReworkOrder(input, admin)).resolves.toMatchObject({ idempotentReplay: true });
+    await expect(cancelReworkOrder({ ...input, requestKey: randomUUID() }, admin)).rejects.toThrow('重做单已取消');
+    expect(await db.orderLog.count({ where: { orderId: redoId, action: 'REWORK_CANCELLED' } })).toBe(1);
+  });
+
+  it('cancels a packing rework and keeps its registered and allocated wage', async () => {
+    const { redoId, job } = await releasedRework();
+    await registerProductionCompletion(completion(job, '200'), worker);
+    expect((await db.order.findUniqueOrThrow({ where: { id: redoId } })).status).toBe('PACKING');
+    const wageRow = await db.productionWage.findFirstOrThrow({ where: { jobId: job.id } });
+    await allocateProductionWages({ jobId: job.id, requestKey: randomUUID(), reason: '重做提成补录', allocations: [{ workerId: worker.id, amount: '12.50', expectedRevision: wageRow.revision }] }, admin);
+    const wage = await db.productionWage.findFirstOrThrow({ where: { jobId: job.id } });
+    await cancelReworkOrder(await reworkCancelInput(redoId), admin);
+    expect((await db.order.findUniqueOrThrow({ where: { id: redoId } })).status).toBe('CANCELLED');
+    expect(await db.productionWage.findUniqueOrThrow({ where: { id: wage.id } })).toEqual(wage);
+    expect((await db.productionJob.findUniqueOrThrow({ where: { id: job.id } })).status).toBe('COMPLETED');
+    const log = await db.orderLog.findFirstOrThrow({ where: { orderId: redoId, action: 'REWORK_CANCELLED' } });
+    expect(log.changedFields).toMatchObject({ retainedProductionWages: 1, status: { before: 'PACKING', after: 'CANCELLED' } });
+    // 取消后未结算的提成仍可调整
+    await allocateProductionWages({ jobId: job.id, requestKey: randomUUID(), reason: '取消后核对提成', allocations: [{ workerId: worker.id, amount: '10.00', expectedRevision: wage.revision }] }, admin);
+    expect((await db.productionWage.findUniqueOrThrow({ where: { id: wage.id } })).amount?.toFixed(2)).toBe('10.00');
+  });
+
+  it('refuses stale facts, shipped addresses and normal orders without side effects', async () => {
+    const { redoId, job, source } = await releasedRework();
+    await reviewProductionFact({ jobId: job.id, jobRevision: job.revision, reviewRevision: -1, mode: 'UNPRODUCED', reason: '未开工', notActuallyProduced: true }, admin);
+    const stale = await reworkCancelInput(redoId);
+    const fact = await db.productionFactReview.findUniqueOrThrow({ where: { jobId: job.id } });
+    await reviewProductionFact({ jobId: job.id, jobRevision: job.revision, reviewRevision: fact.revision, mode: 'UNPRODUCED', reason: '再次核对未开工', notActuallyProduced: true }, admin);
+    await expect(cancelReworkOrder(stale, admin)).rejects.toThrow('生产核对记录已变化');
+    expect((await db.order.findUniqueOrThrow({ where: { id: redoId } })).status).toBe('RELEASED');
+    // 普通工单走取消申请
+    const normal = await assigned();
+    const order = await db.order.findUniqueOrThrow({ where: { id: normal.order.id } });
+    await expect(cancelReworkOrder({ orderId: order.id, reason: '误点', expectedRevision: order.revision, expectedEditVersion: order.editVersion, expectedWorkOrderVersion: order.workOrderVersion, requestKey: randomUUID() }, admin))
+      .rejects.toThrow('只有免费重做单');
+    // 非管理员
+    await expect(cancelReworkOrder(await reworkCancelInput(redoId), { id: source.order.submitterId, role: 'SALES' })).rejects.toThrow('只有管理员');
+    expect(await db.orderLog.count({ where: { orderId: redoId, action: 'REWORK_CANCELLED' } })).toBe(0);
+  });
+
+  it('refuses to cancel a rework once an address has shipped', async () => {
+    const { redoId, job } = await releasedRework();
+    await registerProductionCompletion(completion(job, '200'), worker);
+    const ready = await db.order.findUniqueOrThrow({ where: { id: redoId }, include: { shipments: true } });
+    await registerShipment({ orderId: redoId, shipmentId: ready.shipments[0].id, expectedVersion: ready.shipments[0].registrationVersion, expectedRevision: ready.revision, expectedEditVersion: ready.editVersion, expectedWorkOrderVersion: ready.workOrderVersion, expectedPriceRevision: ready.priceRevision, idempotencyKey: randomUUID(), trackingNo: 'TESTREWORKCANCEL', carrierCode: 'ZTO', carrierName: '', confirm: true }, admin);
+    const shipped = await db.order.findUniqueOrThrow({ where: { id: redoId } });
+    await expect(cancelReworkOrder(await reworkCancelInput(redoId), admin)).rejects.toThrow(/不能取消/);
+    expect(await db.order.findUniqueOrThrow({ where: { id: redoId } })).toEqual(shipped);
+  });
+
+  it('serializes rework cancellation with worker completion and with a second cancel', async () => {
+    const { redoId, job } = await releasedRework();
+    await reviewProductionFact({ jobId: job.id, jobRevision: job.revision, reviewRevision: -1, mode: 'UNPRODUCED', reason: '未开工', notActuallyProduced: true }, admin);
+    const fresh = await db.productionJob.findUniqueOrThrow({ where: { id: job.id } });
+    const input = await reworkCancelInput(redoId);
+    const [cancel, register] = await Promise.allSettled([cancelReworkOrder(input, admin), registerProductionCompletion(completion(fresh, '200'), worker)]);
+    if (cancel.status === 'fulfilled') {
+      expect(register.status).toBe('rejected');
+      expect(await db.productionWage.count({ where: { jobId: job.id } })).toBe(0);
+    } else {
+      expect(register.status).toBe('fulfilled');
+      expect(String(cancel.reason)).toContain('已变化');
+      expect((await db.order.findUniqueOrThrow({ where: { id: redoId } })).status).toBe('PACKING');
+      await cancelReworkOrder(await reworkCancelInput(redoId), admin);
+    }
+    expect((await db.order.findUniqueOrThrow({ where: { id: redoId } })).status).toBe('CANCELLED');
+    const second = await releasedRework();
+    await reviewProductionFact({ jobId: second.job.id, jobRevision: second.job.revision, reviewRevision: -1, mode: 'UNPRODUCED', reason: '未开工', notActuallyProduced: true }, admin);
+    const a = await reworkCancelInput(second.redoId);
+    const results = await Promise.allSettled([cancelReworkOrder(a, admin), cancelReworkOrder({ ...a, requestKey: randomUUID() }, admin)]);
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(await db.orderLog.count({ where: { orderId: second.redoId, action: 'REWORK_CANCELLED' } })).toBe(1);
   });
 
   it('revises a real rework using its own production without inheriting the source a second time', async () => {

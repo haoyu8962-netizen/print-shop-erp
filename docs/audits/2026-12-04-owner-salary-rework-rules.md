@@ -18,3 +18,12 @@
 - 冻结日补登记：`lateDailyMinimumEvidence` 遇到规则 2 冻结快照时，按 `FULL_DAY_LEAVE_FLOOR_INCREMENT` 计算——此前或本笔出现真实登记，保底才在补发里生效；本笔仍是代登记只补提成。
 - 界面：日结页候选行、结算详情（管理端、师傅端）、师傅工资列表、批量完成确认文案、确认发货的代登记提示均说明"全天请假只计提成、不计日薪保底"。提示以代登记当时的考勤为准，最终以锁定日结时的考勤为准。
 - 测试：`daily-minimum.test.ts`（100% 覆盖）、`late-daily-minimum.test.ts`、`piecework-settlement.test.ts`，以及 `planned-completion.postgres.test.ts` 三条真实库用例（批量完成、确认发货、冻结日补真实登记）。三条真实库用例在撤掉实现后失败，恢复后通过。
+
+## 规则 3：免费重做单发货前管理员直接取消
+
+- 入口：重做单详情"取消重做单"（仅管理员、`kind=REWORK` 且 `settlementType=NO_CHARGE`、状态为 CONFIRMED / ON_HOLD / RELEASED / FOILING / PACKING / SCHEDULING / IN_PRODUCTION / COMPLETED、没有已发货地址）。确认框列出真实影响，有前置事项时按钮禁用并说明原因。
+- 命令：`lib/order/rework-cancel.ts` 的 `cancelReworkOrder`。锁顺序与取消审批一致：结算截止共享锁 → 工单级联锁 → 排序后的师傅身份锁。校验修订号、编辑版本、纸质工单版本与生产核对凭证；按 `requestKey` + 操作人幂等重放。
+- 共用内核：`lib/order/cancellation-kernel.ts` 的 `closeOrderForCancellationInTx`（关单、关闭未开工任务和未结束工序、终止过期完工通知），取消审批改为调用它，原有前置检查顺序不变。
+- 保留：`ProductionWage`、`ProductionReport`、`ProductionProgressReport`、考勤与已锁日结都不改；OrderLog 记录保留条数。
+- 测试：`direct-cancel.test.ts`、`order-detail-timeline.test.ts`、`CancelOrderForm.test.tsx`、`actions/__tests__/order.test.ts`，以及 `dispatch-completion.postgres.test.ts` 五条真实库用例（核实后取消与幂等、包装中取消保留提成、过期凭证/普通单/非管理员拒绝、已发货拒绝、与师傅登记及重复取消并发）。取消审批原有用例（含 `requires production evidence before cancelling…`）全部通过。
+- 已知缺口（未改）：取消审批路径同样不会把未结束的分档烫金工序转人工核定，另行处理。

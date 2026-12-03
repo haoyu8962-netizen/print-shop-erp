@@ -1,4 +1,4 @@
-import { OrderStatus, Role } from '../../generated/prisma/enums';
+import { OrderKind, OrderSettlementType, OrderStatus, Role } from '../../generated/prisma/enums';
 import type { ShipmentStatus } from '../../generated/prisma/enums';
 import { hasShippedShipment } from './change-request-shipment-guard';
 
@@ -31,4 +31,30 @@ export function canShowAdminDirectCancel(
 ): boolean {
   // 任一地址已发货即正常收费、没有取消选项（业主 2026-09-24）。
   return role === Role.ADMIN && isDirectCancelStatus(status) && !hasShippedShipment(shipments);
+}
+
+/**
+ * 业主 2026-12-04 规则 3：免费重做单在任一地址发货前，管理员可直接取消（结算 0 元），
+ * 已登记的生产与提成保留。收费工单仍走取消申请。
+ */
+export const REWORK_CANCEL_STATUSES: ReadonlySet<OrderStatus> = new Set<OrderStatus>([
+  OrderStatus.CONFIRMED,
+  OrderStatus.ON_HOLD,
+  OrderStatus.RELEASED,
+  OrderStatus.FOILING,
+  OrderStatus.PACKING,
+  OrderStatus.SCHEDULING,
+  OrderStatus.IN_PRODUCTION,
+  OrderStatus.COMPLETED,
+]);
+
+export function isReworkCancelStatus(status: OrderStatus): boolean {
+  return REWORK_CANCEL_STATUSES.has(status);
+}
+
+export function canShowAdminReworkCancel(role: Role, order: {
+  kind: OrderKind; settlementType: OrderSettlementType | null; status: OrderStatus; shipments: readonly { status: ShipmentStatus }[];
+}): boolean {
+  return role === Role.ADMIN && order.kind === OrderKind.REWORK && order.settlementType === OrderSettlementType.NO_CHARGE
+    && isReworkCancelStatus(order.status) && !hasShippedShipment(order.shipments);
 }

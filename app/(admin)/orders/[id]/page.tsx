@@ -126,7 +126,7 @@ import {
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { PricingSnapshotBreakdown } from '@/components/business/price/PricingSnapshotBreakdown';
 import { OrderAmount } from '@/components/business/order/OrderAmount';
-import { orderCancelImpact } from '@/components/business/order/order-detail-timeline';
+import { orderCancelImpact, reworkCancelImpactRows } from '@/components/business/order/order-detail-timeline';
 import { listOrderTaskDisputes } from '@/lib/production/task-dispute';
 import { TaskDisputeAdminPanel } from '@/components/business/production/TaskDisputeAdminPanel';
 import {
@@ -143,7 +143,9 @@ import {
 } from '@/lib/order/shipping-availability';
 import { getPlannedCompletionPreview } from '@/lib/production/planned-completion';
 import { outsourceCoverageApplies } from '@/lib/outsource/coverage';
-import { canShowAdminDirectCancel } from '@/lib/order/direct-cancel';
+import { canShowAdminDirectCancel, canShowAdminReworkCancel } from '@/lib/order/direct-cancel';
+import { getReworkCancellationPreview } from '@/lib/order/rework-cancel';
+import { cancelReworkOrderAction } from '@/actions/order';
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -192,6 +194,11 @@ async function readAdminDetailContext(
 
   const canSubmit = order.status === OrderStatus.DRAFT;
   const canCancel = canShowAdminDirectCancel(user.role, order.status, order.shipments);
+  // 业主 2026-12-04 规则 3：免费重做单发货前管理员可直接取消；预览只读，命令内重新校验。
+  const canCancelRework = hasPermission('order:change:review', user.role) && canShowAdminReworkCancel(user.role, {
+    kind: order.kind, settlementType: 'settlementType' in order && order.settlementType === OrderSettlementType.NO_CHARGE ? OrderSettlementType.NO_CHARGE : null,
+    status: order.status, shipments: order.shipments });
+  const reworkCancel = canCancelRework ? await getReworkCancellationPreview(order.id) : null;
   // 发货与结算权限：order:ship = ADMIN（见 permissions.ts）。
   // action 层仍会重新校验，这里只控制界面入口。
   const canShipOrSettle = true;
@@ -356,6 +363,7 @@ async function readAdminDetailContext(
   const shippingBlocker = orderShippingBlocker(shippingFacts);
   const shipmentAutoCompletion = canShip && plannedCompletionPreview && shipmentCompletesPlannedProduction(shippingFacts)
     ? plannedCompletionPreview.pendingJobs.map((job) => `${job.workerName}（${job.label} ${job.plannedQty} 个${job.fullDayLeaveToday ? '；今日全天请假，只计提成、不计日薪保底' : ''}）`) : null;
+  const reworkCancelImpact = reworkCancel ? reworkCancelImpactRows(reworkCancel) : [];
   const cancelImpact = orderCancelImpact({
     pendingProductionCount,
     inProgressProductionCount,
@@ -398,6 +406,9 @@ async function readAdminDetailContext(
     productionProgressSteps,
     canSubmit,
     canCancel,
+    canCancelRework,
+    reworkCancel,
+    reworkCancelImpact,
     canShipOrSettle,
     canRepairProductionFacts,
     repairFacts,
@@ -699,6 +710,9 @@ function renderAdminDetailActions(context: AdminDetailContext) {
     productionProgressSteps,
     canSubmit,
     canCancel,
+    canCancelRework,
+    reworkCancel,
+    reworkCancelImpact,
     billsLogistics,
     priceRevision,
     isPricingPending,
@@ -793,6 +807,30 @@ function renderAdminDetailActions(context: AdminDetailContext) {
                   orderNo={order.orderNo}
                   impact={cancelImpact}
                   compact
+                />
+              </>
+            ) : null}
+            {canCancelRework && reworkCancel ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="hidden h-6 w-px bg-border sm:inline-block"
+                />
+                <CancelOrderForm
+                  orderId={order.id}
+                  orderNo={order.orderNo}
+                  impact={reworkCancelImpact}
+                  compact
+                  variant="rework"
+                  action={cancelReworkOrderAction.bind(null, order.id)}
+                  blockedReason={reworkCancel.blockedReason}
+                  hiddenFields={{
+                    expectedRevision: order.revision,
+                    expectedEditVersion: order.editVersion,
+                    expectedWorkOrderVersion: order.workOrderVersion,
+                    requestKey: randomUUID(),
+                    ...(reworkCancel.productionFactsToken ? { expectedProductionFactsToken: reworkCancel.productionFactsToken } : {}),
+                  }}
                 />
               </>
             ) : null}
