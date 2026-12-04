@@ -19,6 +19,8 @@ function getSnapshot(): boolean {
 
 /** Event-time read of the same breakpoint, for handlers that must not subscribe. */
 export function isMobileViewport(): boolean {
+  // 非浏览器环境（SSR、node 测试）误调用时与 getServerSnapshot 一致，按桌面处理。
+  if (typeof window === "undefined") return false
   return getSnapshot()
 }
 
