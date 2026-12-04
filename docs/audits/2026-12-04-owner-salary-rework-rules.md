@@ -73,3 +73,22 @@
 同时收紧 3 处测试：本人上调用例改为小单（原提成 200 元高于保底，未覆盖抵扣路径），断言保底生效与字面金额；表单提示按各自输入的无障碍描述断言；确认层断言金额与“待核定”。另 1 项轻微问题保留：关闭成功后工单详情重新渲染，该行改为“补发已关闭”，成功提示随表单卸载，与既有补登记据证关闭一致。
 
 依赖核查：`cross-spawn@7.1.2` 于 2026-11-29 03:57 UTC 由长期维护者发布（7.1.0 / 7.1.1 同日先后发布，此前 7.0.6 为 2024-11），修复 GHSA-ghv9-86vm-4v8m（严重）与 GHSA-m6qr-m48x-3xhh（高），两者只影响 Windows。锁文件完整性与注册表一致；对比 7.0.6 的包内容只改 Windows 批处理转义，依赖不变，无安装钩子。生产依赖链为 `prisma → @prisma/dev → foreground-child`，其余经 eslint 开发链。`minimatch@11.0.8` 为跨主版本覆盖，`archiver@8 → readdir-glob@3`（声明 `^10.2.2`）实际解析到 11.0.8；`Minimatch` 类与选项接口未变，本地 `archiver.glob` 含 ignore 的冒烟正确，应用打包只用 `ZipArchive.append`，CDR 发布套件另行验证。结论：不回退。
+
+### 统一发布前验收（候选代码 `eecf6bad`）
+
+全部在 `eecf6bad` 上串行执行，本地 PostgreSQL 16 隔离库：单测 `erp_e2e_rc1204_unit`，E2E `erp_e2e_rc1204`，空库 `erp_test_rc1204_fresh`。临时文件写在 `.review/`（`TMPDIR`、`PDF_ARTIFACT_DIR`）。
+
+| 命令 | 结果 |
+|---|---|
+| `pnpm audit --prod --json`、`prisma validate`、`check:architecture`、`check:docs`、`check:dead-code --check`、`check:env`、`test:backup`、`lint`、`typecheck` | 全部通过（lint 3 条既有 warning） |
+| `test:migrations:fresh` | 191 条迁移空库通过，含两条新增前向迁移 |
+| `vitest run --coverage --maxWorkers=2` | 第 1 次：8994 通过、2 失败（`piecework-cancellation` 抢全局锁；`dispatch-completion` 首个用例在 5s 冷启动超时）。第 2 次只剩抢锁失败。第 3 次（加 `--coverage.reportOnFailure`）：8996 通过、0 失败、46 跳过，覆盖率门槛达标。抢锁文件单跑 24/24。 |
+| `check-blank-migration-tests.mjs` | 通过 |
+| `test:browser` | 通过 |
+| `pnpm build` | 通过 |
+| `test:release` | 665 通过、1 失败、64 跳过（跳过的是按视口分配的桌面专项）。失败用例 SALES 主题键盘切换（admin-1280x800）在新隔离库单跑 2/2 通过 |
+| `test:release:durable` / `:cdr` / `test:compat` | 首轮因与 release 共用 E2E 库，前置工价被改，未执行；各自换新库重跑：4 通过、1 跳过（`pdf-direct` 需 direct 模式）/ 1 通过 / 12 通过 |
+| `test:admin-ui` / `test:worker-ui` | 244 通过、1 失败、16 跳过（按视口分配）/ 18 通过。失败用例 orders 暗色（开发服务器搜索地址未及时更新）单跑 3/3 通过 |
+| `audit:review-data` | 在跑完 E2E 的库上 rc=2：E2E 产生 1 条考勤不一致的已付工资。新播种库上 0 异常 |
+
+未执行：三个按环境变量启用的专项（`piecework-cancellation-migration` 需 fresh/upgrade 夹具，`export-snapshot` 需 `first_use_ui_test_` 库，`packaging-pricing-repair` 需 `ERP_PRICING_REPAIR_DB_TEST=1`）、print-darwin 像素基线、真实 OSS、企业微信、打印与扫码。`next build` 会改写 `AGENTS.md` 中 Next 生成块的标题级别，已还原，未提交。

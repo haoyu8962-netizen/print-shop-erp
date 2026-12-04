@@ -6,6 +6,8 @@
 
 CI 说明：`0d0c7674` 把 Quality / Docs 工作流固定在 `ubuntu-24.04`，防止 `ubuntu-latest` 升级改变系统依赖与字体度量，使截图与响应式门禁漂移；打印像素基线独立运行在 `print-darwin.yml` 的 `macos-26`，不受这次固定影响（原提交信息把打印基线也归因于此，不准确）。
 
+统一验收在候选代码 `eecf6bad` 上完成：全量单测 8996 通过，覆盖率门槛达标；release / durable / CDR / compat / 九视口均通过；首轮 2 个 E2E 失败和 1 个抢锁单测，单跑后通过。明细见[验收记录](docs/audits/2026-12-04-owner-salary-rework-rules.md#统一发布前验收候选代码-eecf6bad)。
+
 下一步：业主授权后推送候选分支并开 PR；上线前按[上线前置操作清单](docs/上线前置操作清单.md)在正式库副本演练两条新增迁移、由运维核对 OSS 权限 / CORS / 生命周期。范围外遗留：取消申请审批路径未把未结束分档烫金工序转人工核定；`piecework-cancellation.postgres.test.ts` 并行抢锁的测试隔离。
 
 ## 2026-12-04 业主拍板四条规则落地
