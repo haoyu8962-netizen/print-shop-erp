@@ -11,6 +11,7 @@ import { StatusBadge } from '@/components/ui-business';
 import { CompletionRegistrationForm } from './CompletionRegistrationForm';
 import { ProductionWageForm } from './ProductionWageForm';
 import { WageSupplementCloseForm } from './WageSupplementCloseForm';
+import { LateWageDueNote } from './LateWageDueNote';
 
 /** Admin-only: never pass internal wages into the sales detail model. */
 export async function ProductionJobPanel({ orderId }: { orderId: string }) {
@@ -25,9 +26,8 @@ export async function ProductionJobPanel({ orderId }: { orderId: string }) {
       const settledDay = !!job.workDate && job.settledWorkDates.includes(job.workDate.toISOString().slice(0, 10));
       const needsReview = !!job.factReview && ['OPEN', 'CONFLICT'].includes(job.factReview.status);
       const resolution = (job.factReview?.evidence as { resolution?: string } | undefined)?.resolution;
-      const supplement = job.factReview?.evidence as { calculation?: string; lateCommissionAmount?: string | null; expectedAmount?: string | null } | undefined;
       const laterJobs = jobs.filter(next => next.workOrderVersion > job.workOrderVersion && next.status === 'COMPLETED');
-      // 业主 2026-12-04 规则 4：锁定日也可补登协作提成；生产师傅基线未知时不显示表单。
+      // 业主 2026-12-04 规则 4（含选项 A）：锁定日也可上调提成；生产师傅基线未知时不显示表单。
       const canAllocate = job.status === 'COMPLETED' && !!job.workDate && !needsReview && !job.ownerBaselineUnknown;
       const supplementOnly = [...new Set(job.wageSupplements.filter(row => row.workDate.getTime() === job.workDate?.getTime()).map(row => row.workerId))]
         .filter(workerId => !currentWages.some(wage => wage.workerId === workerId));
@@ -51,13 +51,14 @@ export async function ProductionJobPanel({ orderId }: { orderId: string }) {
         {job.historical && needsReview && laterJobs.length > 0 && <ProductionFactReviewForm key={`included:${job.factReview?.revision}`} jobId={job.id} jobRevision={job.revision} reviewRevision={job.factReview!.revision} mode="INCLUDED_LATER"
           quantity={job.requestedQty?.toString() ?? job.plannedQty.toString()} quantityLocked={!!job.requestedQty} workDate={job.workDate?.toISOString().slice(0, 10)} laterJobs={laterJobs.filter(next => next.workerId === job.workerId).map(next => ({ id: next.id, label: `v${next.workOrderVersion} · ${next.workerName} · ${next.completedQty} 个 · ${next.workDate?.toISOString().slice(0, 10)}` }))} />}
         {job.factReview?.status === 'WAGES_DUE' && <div className="space-y-3"><p role="status" className="text-sm text-warning-foreground">实际生产已核定，原日工资已结算，本次工资待补发。</p>
-          {supplement?.calculation === 'DAILY_MINIMUM_INCREMENT' && <p className="text-sm">本笔提成 {supplement.lateCommissionAmount == null ? '待核定' : formatMoney(supplement.lateCommissionAmount)}；抵扣原日保底后，本笔应补 {supplement.expectedAmount == null ? '待核定，请先核对同日补登记提成' : formatMoney(supplement.expectedAmount)}。补发为 0 元时仍须核对后关闭义务。</p>}
+          <LateWageDueNote evidence={job.factReview.evidence} />
           <ProductionFactReviewForm jobId={job.id} jobRevision={job.revision} reviewRevision={job.factReview.revision} mode="DISMISS_WAGE" /></div>}
         {job.workDate && <p className="text-sm">实际生产日期：{job.workDate.toISOString().slice(0, 10)}</p>}
         {job.wages.map(wage => <p key={wage.id} className="text-sm">{wage.worker.displayName}：{wage.amount === null ? '待补录提成' : formatMoney(wage.amount)}{wage.settlementId ? ' · 已结算' : ''}</p>)}
         {job.wageSupplements.map(row => <div key={row.id} className="space-y-2">
-          <p role={row.status === 'DUE' ? 'status' : undefined} className="text-sm">{row.worker.displayName}：已结算 {formatMoney(row.previousAmount)}；协作提成{row.status === 'DUE' ? '待补发' : '补发已关闭'} {formatMoneyDelta(row.commissionAmount)}，抵扣保底后应补 {row.expectedAmount === null ? '待核定' : formatMoney(row.expectedAmount)}{row.status === 'DISMISSED' && row.resolutionReason ? ` · 关闭依据：${row.resolutionReason}` : ''}</p>
-          {row.status === 'DUE' && <WageSupplementCloseForm supplementId={row.id} revision={row.revision} />}
+          <p role={row.status === 'DUE' ? 'status' : undefined} className="text-sm">{row.worker.displayName}：已结算 {formatMoney(row.previousAmount)}；{row.workerId === job.workerId ? '本人提成' : '协作提成'}{row.status === 'DUE' ? '待补发' : '补发已关闭'} {formatMoneyDelta(row.commissionAmount)}，抵扣保底后应补 {row.expectedAmount === null ? '待核定' : formatMoney(row.expectedAmount)}{row.status === 'DISMISSED' && row.resolutionReason ? ` · 关闭依据：${row.resolutionReason}` : ''}</p>
+          {row.status === 'DUE' && <WageSupplementCloseForm supplementId={row.id} revision={row.revision} workerName={row.worker.displayName} workDate={row.workDate.toISOString().slice(0, 10)}
+            commissionAmount={row.commissionAmount.toString()} expectedAmount={row.expectedAmount?.toString() ?? null} />}
         </div>)}
         {canAllocate && <ProductionWageForm key={`${currentWages.map(wage => `${wage.id}:${wage.revision}`).join(',')}|${job.wageSupplements.length}`} jobId={job.id} owner={{ id: job.workerId, name: job.workerName }}
           wages={allocationRows} workers={workers.map(worker => ({ id: worker.id, name: worker.displayName }))} lockedWorkerIds={job.lockedWorkerIds} settledBaselines={job.settledBaselines} />}
