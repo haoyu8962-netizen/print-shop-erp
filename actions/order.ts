@@ -320,6 +320,9 @@ export async function cancelReworkOrderAction(
   revalidatePath('/worker/tasks/[id]', 'page');
   revalidatePath('/worker/orders');
   revalidatePath(`/worker/orders/${orderId}`);
+  // 保留的提成与待补发仍计入工资页，与 actions/production-dispatch.ts 一致。
+  revalidatePath('/owner/salary/piecework');
+  revalidatePath('/worker/salary');
   return { status: 'success' };
 }
 

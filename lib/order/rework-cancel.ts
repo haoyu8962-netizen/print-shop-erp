@@ -80,8 +80,10 @@ export async function cancelReworkOrder(input: CancelReworkOrderCommand, actor: 
     if (reviewIds.length) await tx.productionOperation.updateMany({ where: { id: { in: reviewIds } }, data: { payrollReviewRequired: true } });
     const now = await databaseClockNow(tx);
     const closed = await closeOrderForCancellationInTx(tx, { order, fromStatus: order.status, settleFee: '0.00', now });
-    const [wages, reports, progressReports] = await Promise.all([
+    // 业主 2026-12-04 规则 4：锁定日补登或上调的提成只在待补发里，同样计入保留提成。
+    const [wages, supplements, reports, progressReports] = await Promise.all([
       tx.productionWage.count({ where: { job: { orderId: order.id } } }),
+      tx.productionWageSupplement.count({ where: { job: { orderId: order.id } } }),
       tx.productionReport.count({ where: { operation: { orderId: order.id } } }),
       tx.productionProgressReport.count({ where: { progressStep: { orderId: order.id } } }),
     ]);
@@ -89,7 +91,7 @@ export async function cancelReworkOrder(input: CancelReworkOrderCommand, actor: 
       changedFields: { requestKey: input.requestKey, status: { before: order.status, after: OrderStatus.CANCELLED },
         settledFee: { before: null, after: '0.00' }, settledAt: { before: null, after: now.toISOString() },
         settlementContractVersion: { before: null, after: 2 }, ...closed, payrollReviewOperationIds: reviewIds,
-        retainedProductionWages: wages, retainedProductionReports: reports, retainedProgressReports: progressReports } } });
+        retainedProductionWages: wages + supplements, retainedWageSupplements: supplements, retainedProductionReports: reports, retainedProgressReports: progressReports } } });
     return { id: order.id, status: OrderStatus.CANCELLED, idempotentReplay: false };
   });
 }
@@ -106,8 +108,9 @@ export async function getReworkCancellationPreview(orderId: string) {
     && !(job.factReview?.status === 'UNPRODUCED' && job.factReview.jobRevision === job.revision)).map(job => ({ id: job.id, workerName: job.workerName, label: job.label })) : [];
   const requestedJobs = order.simpleProduction ? jobs.filter(job => job.status === 'REQUESTED').length : 0;
   const openFactReviews = order.simpleProduction ? jobs.filter(job => job.factReview && UNRESOLVED_FACT.includes(job.factReview.status)).length : 0;
-  const [retainedWages, retainedReports, retainedProgressReports, tieredFoilReviewCount, pendingOperations] = await Promise.all([
+  const [wageRows, wageSupplements, retainedReports, retainedProgressReports, tieredFoilReviewCount, pendingOperations] = await Promise.all([
     db.productionWage.count({ where: { job: { orderId } } }),
+    db.productionWageSupplement.count({ where: { job: { orderId } } }),
     db.productionReport.count({ where: { operation: { orderId } } }),
     db.productionProgressReport.count({ where: { progressStep: { orderId } } }),
     tieredFoilReviewOperationIds(db, orderId).then(ids => ids.length),
@@ -124,7 +127,7 @@ export async function getReworkCancellationPreview(orderId: string) {
     completedJobs: jobs.filter(job => job.status === 'COMPLETED').length,
     unverifiedJobs,
     pendingOperations,
-    retainedWages,
+    retainedWages: wageRows + wageSupplements,
     retainedReports: retainedReports + retainedProgressReports,
     tieredFoilReviewCount,
     productionFactsToken: order.simpleProduction ? await productionFactsToken(db as unknown as Prisma.TransactionClient, orderId) : undefined,

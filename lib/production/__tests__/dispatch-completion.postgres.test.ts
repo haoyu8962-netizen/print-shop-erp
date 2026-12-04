@@ -922,6 +922,28 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     expect((await db.productionWage.findUniqueOrThrow({ where: { id: wage.id } })).amount?.toFixed(2)).toBe('10.00');
   });
 
+  // 规则 3 × 规则 4：只存在于待补发里的协作提成同样计入保留提成，取消后待补发原样保留。
+  it('counts and keeps settled-day wage supplements when cancelling a completed rework', async () => {
+    const { redoId, job } = await releasedRework();
+    await registerProductionCompletion(completion(job, '200'), worker);
+    collaborator = await newWorker();
+    await db.attendance.create({ data: { workerId: collaborator.id, date: new Date(`${todayShanghai()}T00:00:00Z`), createdById: admin.id, roleSnapshot: 'WORKER', workerTypeSnapshot: 'MACHINE', workUnits: 1 } });
+    await lockPieceworkSettlement({ reporterId: collaborator.id, workDate: todayShanghai(), actor: admin, now: new Date(Date.now() + 86400000) });
+    const own = await db.productionWage.findFirstOrThrow({ where: { jobId: job.id } });
+    await allocateProductionWages({ jobId: job.id, requestKey: randomUUID(), reason: '核实协作师傅参与重做', allocations: [
+      { workerId: worker.id, amount: '12.50', expectedRevision: own.revision },
+      { workerId: collaborator.id, amount: '15.00', expectedRevision: -1, expectedSettledAmount: '0' }] }, admin);
+    const supplement = await db.productionWageSupplement.findFirstOrThrow({ where: { jobId: job.id } });
+    expect((await getReworkCancellationPreview(redoId)).retainedWages).toBe(2);
+    await cancelReworkOrder(await reworkCancelInput(redoId), admin);
+    expect((await db.order.findUniqueOrThrow({ where: { id: redoId } })).status).toBe('CANCELLED');
+    expect(await db.productionWageSupplement.findUniqueOrThrow({ where: { id: supplement.id } })).toEqual(supplement);
+    expect((await db.productionJob.findUniqueOrThrow({ where: { id: job.id } })).status).toBe('COMPLETED');
+    const log = await db.orderLog.findFirstOrThrow({ where: { orderId: redoId, action: 'REWORK_CANCELLED' } });
+    expect(log.changedFields).toMatchObject({ retainedProductionWages: 2, retainedWageSupplements: 1 });
+    expect((await listProductionWageObligations(db, { workerId: collaborator.id })).filter(item => item.kind === 'SUPPLEMENT')).toHaveLength(1);
+  });
+
   it('refuses stale facts, shipped addresses and normal orders without side effects', async () => {
     const { redoId, job, source } = await releasedRework();
     await reviewProductionFact({ jobId: job.id, jobRevision: job.revision, reviewRevision: -1, mode: 'UNPRODUCED', reason: '未开工', notActuallyProduced: true }, admin);

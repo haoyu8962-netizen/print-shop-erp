@@ -909,7 +909,7 @@ describe('cancelReworkOrderAction', () => {
     expect(await cancelReworkOrderAction('o1', null, fd(valid))).toEqual({ status: 'success' });
     expect(reworkCancelMock.cancelReworkOrder).toHaveBeenCalledWith({ orderId: 'o1', reason: '客户撤回重做', expectedRevision: 3, expectedEditVersion: 0, expectedWorkOrderVersion: 1,
       expectedProductionFactsToken: token, requestKey: valid.requestKey }, adminActor);
-    for (const path of ['/orders', '/orders/o1', '/orders/production', '/worker/tasks', '/worker/orders', '/worker/orders/o1']) expect(revalidatePathMock).toHaveBeenCalledWith(path);
+    for (const path of ['/orders', '/orders/o1', '/orders/production', '/worker/tasks', '/worker/orders', '/worker/orders/o1', '/owner/salary/piecework', '/worker/salary']) expect(revalidatePathMock).toHaveBeenCalledWith(path);
     expect(revalidatePathMock).toHaveBeenCalledWith('/worker/tasks/[id]', 'page');
   });
   it('omits an absent facts token (non simple production)', async () => {
