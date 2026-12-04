@@ -34,6 +34,7 @@ vi.mock('@/lib/auth/permissions', () => ({
 vi.mock('@/lib/material', () => ({
   getMaterialSummary: getMaterialSummaryMock,
   listMaterialLocationStocks: listMaterialLocationStocksMock,
+  listActiveBomsUsingMaterial: vi.fn().mockResolvedValue([]),
   listMaterialsPage: vi.fn(),
   MATERIAL_CATEGORY_LABELS: {},
   MATERIAL_LIST_SORT_KEYS: [],

@@ -115,6 +115,7 @@ function pendingForms(): Record<string, string> {
     ),
     ReworkOrderForm: renderToStaticMarkup(
       <ReworkOrderForm
+        actorId="admin"
         sourceOrderId="order-1"
         items={[
           {

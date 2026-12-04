@@ -110,6 +110,15 @@ describe('sales list query boundary', () => {
     dbMock.order.findFirst.mockResolvedValue(orderRecord({ submitterId: actor.id, agentMonthlyBillItem: { bill: { ...bill, agentUserId: 'other' } } }));
     expect((await getSalesOrderByOrderNo(actor, 'GD-260827-001'))?.bill).toBeNull();
   });
+  it('shows the registered courier name in both the sales row and its shipment list', async () => {
+    dbMock.order.findFirst.mockResolvedValue(orderRecord({ shipments: [
+      { carrierCode: 'OTHER', expressCode: 'ZTO', carrierName: '德邦快递', trackingNo: '12345' },
+    ] }));
+    const row = await getSalesOrderByOrderNo(actor, 'GD-260827-001');
+    expect(dbMock.order.findFirst.mock.calls[0][0].select.shipments.select.carrierName).toBe(true);
+    expect(row?.shipment?.carrier).toBe('德邦快递');
+    expect(row?.shipments[0].carrier).toBe('德邦快递');
+  });
   it('已结算工单纳入销售完结队列，仍限制为本人提交', () => {
     const query = sanitizeSalesOrderListQuery(parseOrderListQuery({ view: 'done' }).query);
     expect(buildSalesOrderWhere(actor, query, [])).toEqual({ AND: [

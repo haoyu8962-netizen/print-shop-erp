@@ -165,8 +165,8 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 |---|---|---|
 | `/api/cron/daily-salary` | `{ "date": "YYYY-MM-DD" }` | 上海日历昨天；格式错误为 `400`，当天为 `400 open date`，未来日期为 `400 future date` |
 | `/api/cron/generate-bills` | `{ "period": "YYYY-MM" }` | 上海日历上月；显式空值或格式错误为 `400` |
-| `/api/cron/outsource-overdue` | 无 | 当前上海业务日扫描 |
-| `/api/cron/order-overdue` | 无 | 当前上海业务日扫描 |
+| `/api/cron/outsource-overdue` | 无 | 入队时确定上海业务日，按该日期扫描及去重 |
+| `/api/cron/order-overdue` | 无 | 入队时确定上海业务日，按该日期扫描及去重 |
 | `/api/cron/order-export-cleanup` | 无 | 当前上海业务日清理范围 |
 | `/api/cron/pending-factory-backlog` | 无 | 当前待工厂确认积压扫描 |
 | `/api/cron/production-alerts` | 无 | 报工超前与下发未认领扫描 |
@@ -174,6 +174,8 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 `hourly-payroll`、`cs-settle`、`cs-period-ending` 三个端点已于 2026-09-24 删除（SPEC §L），请求返回 404。
 
 调用方不得依赖响应中的金额、人员清单或逐行错误；cron 响应保持 counts/status 级别，细节在受权限保护的后台页面和日志中查看。
+
+工资和账单的定时入口在无请求正文或正文为 `{}` 时采用默认日期。手工补跑只接受相应的 `date` 或 `period` 字符串。正文损坏、显式空值、错误类型或多余字段返回 400，不创建任务。
 
 `generate-bills` 的执行结果保留 `errorCount`，
 并增加同值 `failed` 与去重字符串数组 `errorCodes`，供后台任务错误摘要展示。
@@ -320,6 +322,14 @@ pnpm test --run
 
 管理端工单读取中，`DRAFT` 且报价、确认、结算快照均为空时，`fee` 返回 `{ amount: null, source: 'PENDING', estimated: false }`，表示尚未报价；已保存的真实零元报价仍按对应快照返回。
 
+### 设计登记、草稿与设置保存
+
+设计上传签名只授权一个临时对象。登记服务核对当前工单权限、大小和源文件 ETag，并按该 ETag 复制到新的正式地址；打印及 CDR 下载读取登记的地址。已登记的历史文件继续按原地址读取。
+
+工作台与建单的 `items[].customSizeRequested` 表示主动要求改尺寸。选择后即使尚未填宽高也需人工核价；规格宽高支持两位小数。售后重做提交携带 `idempotencyKey`，同一管理员对同一原单重试相同内容返回既有重做单。
+
+系统设置表单同时回传每一项打开时的值，只保存用户修改的项目。同项被其他人修改后会提示刷新，权限校验与审计均在保存路径继续执行。
+
 ### Next.js 路由模块边界
 
 `route.ts` 仅导出 HTTP 方法与 Next.js 路由配置。可测试的处理函数放在相邻 `handler.ts`，仍由 `route.ts` 中的 `auth(handler)` 包装；权限、资源范围和 HTTP 地址保持不变。
@@ -328,7 +338,7 @@ pnpm test --run
 
 `registerShipmentAction(FormData)` 仅允许具有 `order:ship` 权限的管理员，领域层再次检查管理员身份及地址所属工单。参数：`orderId`、`shipmentId`、`expectedVersion`（地址登记版本）、工单的 `expectedRevision/expectedEditVersion/expectedWorkOrderVersion/expectedPriceRevision`、UUID `idempotencyKey`、`trackingNo`、`carrierCode`（空/ZTO/SF/OTHER）、`carrierName`、`confirm`（true/false），可选 `photo` 文件。返回 `{ok,message}`，不返回内部错误。
 
-保存资料不改变发货状态；确认要求完整运单及承运商、完工、已确认费用、无待审变更和未完成外协。最后一票复用整单发货及 v2 结算服务，二者和地址、图片、审计记录在同一事务提交；若发货核算改变已确认金额，整个确认回滚，须先完成物流费用复核。重复 UUID 同内容直接返回已保存，不重复结算；不同内容拒绝。
+更正已发货地址的承运商也须符合已确定的到付方式。保存资料不改变发货状态；确认要求完整运单及承运商、完工、已确认费用、无待审变更和未完成外协。最后一票复用整单发货及 v2 结算服务，二者和地址、图片、审计记录在同一事务提交；若发货核算改变已确认金额，整个确认回滚，须先完成物流费用复核。重复 UUID 同内容直接返回已保存，不重复结算；不同内容拒绝。
 
 `GET /api/orders/[id]/shipments/[shipmentId]/labels/[labelId]`：校验当前有效登录状态及工单可见范围，三个 ID 必须属于同一资源链。200 返回 JPEG（private/no-store、nosniff）；未登录 401；不存在或越权 404。图片不使用公开 URL，替换后旧图仍能从历史面单查看。
 

@@ -50,6 +50,25 @@ describe('CDR workbench', () => {
     db.order.findMany.mockResolvedValue([]);
     await expect(collectWorkbenchSelection(selected)).rejects.toThrow('已变更');
   });
+  it('refuses a queued workbench package when the owning salesperson changes', async () => {
+    const row = order();
+    db.order.findMany.mockResolvedValue([row]);
+    const { manifest } = await collectWorkbenchSelection([{ id: row.id, version: workbenchOrderFacts(row).version }]);
+    row.submitter = { ...row.submitter, id: 'different-sales' };
+    await expect(validateWorkbenchManifest(manifest)).rejects.toThrow('已更新');
+  });
+  it('旧版排队清单沿用登记的归属和目录，拒绝重复或多出的文件', async () => {
+    const row = order();
+    db.order.findMany.mockResolvedValue([row]);
+    const facts = workbenchOrderFacts(row);
+    const manifest = { version: 1 as const, orders: [{ id: row.id, fingerprint: facts.fileFingerprint }], files: facts.files };
+    await expect(validateWorkbenchManifest(manifest)).resolves.toBeUndefined();
+    for (const extra of [facts.files[0], { ...facts.files[0], id: 'extra' }]) {
+      await expect(validateWorkbenchManifest({ ...manifest, files: [...manifest.files, extra] })).rejects.toThrow('已更新');
+    }
+    row.submitter.displayName = '新的目录名称';
+    await expect(validateWorkbenchManifest(manifest)).rejects.toThrow('已更新');
+  });
   it('marks changed files against the most recent real snapshot, preserves uncertainty for legacy packages', async () => {
     const a = order(); const b = order('o2'); const c = order('o3');
     db.order.findMany.mockResolvedValue([a, b, c]);

@@ -36,31 +36,28 @@ export function SettingsForm({
   initialValues,
   notificationChannels = [],
 }: Props) {
-  // 直接把 Server Action 引用交给 useActionState、再原样传给 <form action>，
-  // 保住零 JS 提交路径（CLAUDE.md §15.8）。不要用箭头函数包一层。
+  // 表单直接提交到 Server Action，服务端返回校验结果及本次填写的内容。
   const [state, formAction, pending] = useActionState<
     SettingsMutationResult | null,
     FormData
   >(updateSettingsAction, null);
+  const draft = state?.status === 'invalid' ? state.draft : undefined;
 
   return (
     <form action={formAction} aria-busy={pending}>
+      {SETTING_KEYS.map((key) => <input key={key} type="hidden" name={`original.${key}`} value={draft ? draft.originals[key] ?? '' : initialValues[key]} />)}
       <fieldset disabled={pending} className="min-w-0 space-y-6 border-0 p-0">
         <div className="space-y-5 rounded-xl border bg-card p-6 shadow-sm">
-          {SETTING_KEYS.map((key) => (
-            <SettingField
-              // The action revalidates this Server Component and can return a
-              // new saved default. Base UI correctly warns when an uncontrolled
-              // input's defaultValue changes in place, so remount only that
-              // field when its persisted value changes. Invalid submissions keep
-              // the same key and therefore preserve the user's attempted input.
-              key={`${key}:${initialValues[key]}`}
+          {SETTING_KEYS.map((key) => {
+            const value = draft?.attempted[key] ?? initialValues[key];
+            return <SettingField
+              key={`${key}:${value}`}
               settingKey={key}
-              defaultValue={initialValues[key]}
+              defaultValue={value}
               errors={fieldErrors(state, key)}
               notificationChannels={notificationChannels}
-            />
-          ))}
+            />;
+          })}
         </div>
 
         {state?.status === 'error' ? (

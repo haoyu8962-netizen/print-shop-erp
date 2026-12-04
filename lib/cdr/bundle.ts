@@ -258,6 +258,7 @@ export async function createBundle(
       },
       { expireHours },
     );
+    if (collected.manifest) await validateWorkbenchManifest(collected.manifest);
   } catch (error) {
     // OSS 打包失败（凭证 403 / 网络 / 对象缺失）：删掉占位 row 让 UI
     // 看到清晰失败状态，并把原因翻译成 CdrBundleError 给表单展示。
@@ -393,7 +394,13 @@ export async function processQueuedBundle(
   const parsedManifest = bundle.manifest ? cdrManifestSchema.safeParse(bundle.manifest) : null;
   if (parsedManifest && !parsedManifest.success) throw new CdrBundleStaleError();
   const manifest = parsedManifest?.success ? parsedManifest.data : null;
-  if (manifest) await validateWorkbenchManifest(manifest);
+  if (manifest) {
+    const designIds = new Set(bundle.designIds);
+    if (manifest.files.length !== designIds.size || manifest.files.some(file => !designIds.has(file.id))) {
+      throw new CdrBundleStaleError();
+    }
+    await validateWorkbenchManifest(manifest);
+  }
   const { hours: expireHours } = await getSetting('cdr_link_expire_hours');
   await context.assertLease?.();
   context.signal?.throwIfAborted();
@@ -412,6 +419,7 @@ export async function processQueuedBundle(
       ...(context.assertLease ? { assertLease: context.assertLease } : {}),
     },
   );
+  if (manifest) await validateWorkbenchManifest(manifest);
   await context.assertLease?.();
   context.signal?.throwIfAborted();
   const changed = await db.designBundle.updateMany({

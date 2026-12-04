@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { BLANK_SPECIFICATIONS, blankSpecificationKey } from '../blank-paper';
 import { canonicalizeCreateOrderPaperFact, canonicalizeCreateOrderSpecification } from '../create-order/canonical-facts';
 import { resolveOrderChangeCatalogIdentity } from '../../order/change-request-catalog-identity';
+import { catalogSpecificationPricingGroup } from '../../order/catalog-pricing-facts';
 import { OrderItemPricingRoute } from '../../../generated/prisma/enums';
 
 // These are deliberately private production declarations. Execute their actual AST text
@@ -56,8 +57,7 @@ describe('PLAN S6 seven specification definitions', () => {
     '%s canonical text, item group and change-request group agree (definitions 1, 2, 6)', (key, raw, canonical, group) => {
       expect(canonicalizeCreateOrderSpecification(raw)).toBe(canonical);
       if (key !== 'money') expect(blankSpecificationKey(raw)).toBe(key);
-      const itemGroup = privateDeclaration('lib/order/create-order-quote-facts-adapter.ts', 'pricingGroup') as (spec: string, key: string) => string;
-      expect(itemGroup(canonical, 'item')).toBe(group);
+      expect(catalogSpecificationPricingGroup(canonical)).toBe(group);
       const result = resolveOrderChangeCatalogIdentity({
         sourceItem: { pricingRoute: OrderItemPricingRoute.STOCK_BLANK, paperType: '160g红卡', paperWeightGsm: 160 },
         targetProductId: 'product', targetSpecification: raw,

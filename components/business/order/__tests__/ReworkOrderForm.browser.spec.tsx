@@ -11,13 +11,17 @@ vi.mock('@/components/ui-business', () => import('@/components/ui-business/Confi
 import { ReworkOrderForm } from '../ReworkOrderForm';
 let host: HTMLDivElement;
 let root: Root;
+function mountForm() {
+  root = createRoot(host);
+  flushSync(() => root.render(<ReworkOrderForm actorId="admin" sourceOrderId="order-1" items={[{ id: 'item-1', sequence: 1, name: '红包', quantity: 500, crafts: [] }]} />));
+}
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.create.mockResolvedValue({ status: 'error', message: '测试未写入' });
   host = document.createElement('div'); host.dataset.testid = 'rework-fixture';
   host.className = 'admin-viewport bg-background p-4 text-foreground';
-  document.body.append(host); root = createRoot(host);
-  flushSync(() => root.render(<ReworkOrderForm sourceOrderId="order-1" items={[{ id: 'item-1', sequence: 1, name: '红包', quantity: 500, crafts: [] }]} />));
+  document.body.append(host);
+  mountForm();
 });
 afterEach(() => { flushSync(() => root.unmount()); host.remove(); document.documentElement.classList.remove('dark'); });
 async function prepare() {
@@ -38,6 +42,24 @@ it('confirms once, permits cancellation and submits the selected payload only on
   await vi.waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
   expect(mocks.create.mock.calls[0][1]).toMatchObject({ sourceOrderId: 'order-1', reason: '运输途中受潮', items: [{ sourceOrderItemId: 'item-1', quantity: 500, craftIds: [] }] });
 });
+it('reuses a pending submission after reopening, and starts a new request after acknowledgement', async () => {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) {
+      flushSync(() => root.unmount());
+      mountForm();
+    }
+    if (attempt === 1) mocks.create.mockResolvedValue({ status: 'success', orderId: 'redo' });
+    await prepare();
+    await page.getByRole('button', { name: '创建重做单', exact: true }).click();
+    if (attempt === 0) await expect.element(page.getByRole('alert')).toHaveTextContent('测试未写入');
+    else await vi.waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/orders/redo'));
+  }
+  await vi.waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(3));
+  const ids = mocks.create.mock.calls.map(([, input]) => input.idempotencyKey);
+  expect(ids[1]).toBe(ids[0]);
+  expect(ids[2]).not.toBe(ids[1]);
+});
+
 for (const [width, height] of [[375,667],[393,852],[768,1024],[1024,768],[1280,800],[1920,1080]]) for (const theme of ['light','dark']) {
   it(`${width} ${theme}: confirmation fits and remains accessible`, async () => {
     await page.viewport(width,height); document.documentElement.classList.toggle('dark',theme==='dark');

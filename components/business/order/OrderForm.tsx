@@ -475,6 +475,7 @@ export function quoteFactsKey(
         pricingGroup?: string | null;
         manualQuoteReason?: string | null;
         actualWidthMm?: number | null;
+        customSizeRequested?: boolean;
         actualHeightMm?: number | null;
         paperWeightGsm?: number | null;
         quantity?: number;
@@ -507,6 +508,7 @@ export function quoteFactsKey(
     pricingGroup: item?.pricingGroup ?? null,
     manualQuoteReason: item?.manualQuoteReason?.trim() || null,
     actualWidthMm: item?.actualWidthMm ?? null,
+    ...(item?.customSizeRequested ? { customSizeRequested: true } : {}),
     actualHeightMm: item?.actualHeightMm ?? null,
     paperWeightGsm: item?.paperWeightGsm ?? null,
     quantity: item?.quantity ?? null,
@@ -556,6 +558,7 @@ function orderItemQuoteFacts(
     pricingGroup: null,
     specification: item.specification,
     actualWidthMm: item.actualWidthMm,
+    ...(item.customSizeRequested ? { customSizeRequested: true } : {}),
     actualHeightMm: item.actualHeightMm,
     paperType: item.paperType,
     paperWeightGsm: item.paperWeightGsm,
@@ -1448,6 +1451,7 @@ function createOrderDraftCommands({
         item.hasLocalFoil,
         item.lamination,
         item.actualWidthMm,
+        item.customSizeRequested === true,
         item.actualHeightMm,
       ]);
     if (facts(normalized) !== facts(requested))
@@ -1594,7 +1598,7 @@ function createOrderItemSelection({
       externalCreateOrderOptions,
     );
     if (!selected) return;
-    if (change.type === 'customSize') {
+    if (change.type === 'customSize' || change.type === 'dimension') {
       setValue(`items.${index}`, selected.item, {
         shouldDirty: true,
         shouldValidate: true,
@@ -1637,7 +1641,7 @@ function createOrderItemSelection({
   }
 
   function changeItemSelection(index: number, change: OrderItemSelectionChange) {
-    const indexes = change.type === 'specification' || change.type === 'customSize'
+    const indexes = change.type === 'specification' || change.type === 'customSize' || change.type === 'dimension'
       ? [index] : designItemIndexes(getValues('items'), index);
     if (change.type === 'specification') {
       // A specification is local to one line, but normalizing it may move the
@@ -1687,6 +1691,8 @@ function createOrderItemSelection({
   ) => changeItemSelection(index, { type: 'technique', value });
   const changeExternalCustomSize = (index: number, value: boolean) =>
     changeItemSelection(index, { type: 'customSize', value });
+  const changeExternalDimension = (index: number, field: 'actualWidthMm' | 'actualHeightMm', value: number | null) =>
+    changeItemSelection(index, { type: 'dimension', field, value });
   const changeExternalPrintFoilMode = (
     index: number,
     value: 'NONE' | 'PARTIAL' | 'FULL',
@@ -1703,6 +1709,7 @@ function createOrderItemSelection({
     changeExternalFoilSides,
     changeExternalFoilTechnique,
     changeExternalCustomSize,
+    changeExternalDimension,
     changeExternalPrintFoilMode,
   };
 }
@@ -3062,15 +3069,12 @@ function readOrderSubmissionReviewItems({
           item.actualWidthMm !== null && item.actualHeightMm !== null
             ? `${item.actualWidthMm}×${item.actualHeightMm}mm`
             : '尺寸由工厂核定';
-        const foilSummary =
-          item.frontFoilColors.length > 0
-            ? item.backFoilColors.length > 0
-              ? `正 ${item.frontFoilColors.map(foilColorLabel).join('+')} / 反 ${item.backFoilColors.map(foilColorLabel).join('+')}`
-              : item.frontFoilColors.map(foilColorLabel).join('+')
-            : '不烫金';
+        const foilSummary = item.backFoilColors.length > 0
+          ? `正 ${item.frontFoilColors.map(foilColorLabel).join('+') || '不烫'} / 反 ${item.backFoilColors.map(foilColorLabel).join('+')}`
+          : item.frontFoilColors.map(foilColorLabel).join('+') || '不烫金';
         const processSummary =
           item.pricingRoute === OrderItemPricingRoute.COLOR_PRINT
-            ? `彩印${item.lamination !== OrderLamination.NONE ? ` · 覆${LAMINATION_LABELS[item.lamination]}` : ''}${item.frontFoilColors.length > 0 ? ` · ${item.hasLocalFoil ? '局部烫金' : '专版烫金'} ${foilSummary}` : ''}`
+            ? `彩印${item.lamination !== OrderLamination.NONE ? ` · 覆${LAMINATION_LABELS[item.lamination]}` : ''}${item.foilColors.length > 0 ? ` · ${item.hasLocalFoil ? '局部烫金' : '专版烫金'} ${foilSummary}` : ''}`
             : `烫金 ${foilSummary}${item.foilTechnique === OrderFoilTechnique.RELIEF ? ' · 浮雕' : item.foilTechnique === OrderFoilTechnique.RAISED ? ' · 激凸' : ''}`;
         // The signed quote keeps the engine's wording; only the rail shows current paper names.
         const manualQuoteReasons =
@@ -3090,7 +3094,7 @@ function readOrderSubmissionReviewItems({
           dimensions,
           materialSummary: `${ORDER_PRICING_ROUTE_LABELS[item.pricingRoute]} · ${paper?.label ?? (item.paperType ? paperDisplayLabel(item.paperType) : '未选纸张')} ${item.paperWeightGsm ?? '—'}g`,
           specificationWarning:
-            item.actualWidthMm === null
+            item.customSizeRequested
               ? '自定义尺寸 · 需工厂核价'
               : undefined,
           processSummary,
@@ -3125,12 +3129,11 @@ function readOrderSubmissionReviewItems({
               : []),
             ...(item.pricingRoute ===
               OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL &&
-            item.actualWidthMm !== null &&
-            item.actualHeightMm !== null
+            !item.customSizeRequested
               ? [{ label: '不改尺寸' }]
               : []),
             ...(item.pricingRoute === OrderItemPricingRoute.COLOR_PRINT &&
-            item.frontFoilColors.length === 0
+            item.foilColors.length === 0
               ? [{ label: '不加烫金', critical: true }]
               : []),
             ...(item.pricingRoute === OrderItemPricingRoute.COLOR_PRINT &&
@@ -3282,6 +3285,7 @@ function readOrderFormPresentation({
         paper: errors.items?.[index]?.paperType?.message,
         weight: errors.items?.[index]?.paperWeightGsm?.message,
         specification: errors.items?.[index]?.specification?.message,
+        dimensions: errors.items?.[index]?.actualWidthMm?.message ?? errors.items?.[index]?.actualHeightMm?.message,
         foilColors:
           errors.items?.[index]?.frontFoilColors?.message ??
           errors.items?.[index]?.backFoilColors?.message ??
@@ -3861,7 +3865,7 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
   };
 }
 
-function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController>): Pick<Parameters<typeof OrderFormB>[0], 'onActiveIndexChange' | 'onAdd' | 'onAddSpecification' | 'onDuplicate' | 'onRemove' | 'onRemoveDesign' | 'onCustomNameChange' | 'onPurposeChange' | 'onRouteChange' | 'onPaperChange' | 'onWeightChange' | 'onSpecificationChange' | 'onFoilSidesChange' | 'onBackFoilToggle' | 'onFoilTechniqueChange' | 'onCustomSizeChange' | 'onPrintFoilModeChange' | 'onLaminationChange' | 'onQuantityChange' | 'onPackagingTypeChange' | 'onPackagingMixingChange' | 'onUnitsPerBagChange' | 'onPendingDesignsChange' | 'onReceiverAddressChange' | 'onReceiverAddressPaste' | 'onReceiverNameChange' | 'onReceiverPhoneChange' | 'onSfCollectChange'> {
+function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController>): Pick<Parameters<typeof OrderFormB>[0], 'onActiveIndexChange' | 'onAdd' | 'onAddSpecification' | 'onDuplicate' | 'onRemove' | 'onRemoveDesign' | 'onCustomNameChange' | 'onPurposeChange' | 'onRouteChange' | 'onPaperChange' | 'onWeightChange' | 'onSpecificationChange' | 'onFoilSidesChange' | 'onBackFoilToggle' | 'onFoilTechniqueChange' | 'onCustomSizeChange' | 'onDimensionChange' | 'onPrintFoilModeChange' | 'onLaminationChange' | 'onQuantityChange' | 'onPackagingTypeChange' | 'onPackagingMixingChange' | 'onUnitsPerBagChange' | 'onPendingDesignsChange' | 'onReceiverAddressChange' | 'onReceiverAddressPaste' | 'onReceiverNameChange' | 'onReceiverPhoneChange' | 'onSfCollectChange'> {
   const {
     externalCreateOrderOptions,
     draftScope,
@@ -3883,6 +3887,7 @@ function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController
     changeExternalFoilSides,
     changeExternalFoilTechnique,
     changeExternalCustomSize,
+    changeExternalDimension,
     changeExternalPrintFoilMode,
     commitOrderFormBItem,
     changePackagingType,
@@ -3949,6 +3954,7 @@ function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController
               changeExternalFoilTechnique(expandedItem, technique)),
     onCustomSizeChange: ((custom) =>
               changeExternalCustomSize(expandedItem, custom)),
+    onDimensionChange: (field, value) => changeExternalDimension(expandedItem, field, value),
     onPrintFoilModeChange: ((mode) =>
               changeExternalPrintFoilMode(expandedItem, mode)),
     onLaminationChange: ((lamination) => {

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 
 type SettingsTransactionMock = {
+  $executeRaw: ReturnType<typeof vi.fn>;
   $queryRaw: ReturnType<typeof vi.fn>;
   notificationChannel: { findMany: ReturnType<typeof vi.fn> };
   setting: {
@@ -13,6 +14,7 @@ type SettingsTransactionMock = {
 
 const { dbMock, txMock, auditMock } = vi.hoisted(() => {
   const tx: SettingsTransactionMock = {
+    $executeRaw: vi.fn(),
     $queryRaw: vi.fn(),
     notificationChannel: { findMany: vi.fn() },
     setting: { findMany: vi.fn(), upsert: vi.fn() },
@@ -37,6 +39,13 @@ vi.mock('@/lib/audit-log', () => ({
 
 import { smartBotIdDigest } from '../../notification/smart-bot-identity';
 import { SettingValidationError, updateSettings } from '../index';
+
+it('rejects a stale change to the same setting before writing', async () => {
+  txMock.setting.findMany.mockResolvedValue([{ key: 'factory_name', value: { name: '新的厂名' } }]);
+  await expect(updateSettings({ factory_name: { name: '另一个厂名' } }, null,
+    { factory_name: { name: '旧厂名' } })).rejects.toThrow('已被修改');
+  expect(txMock.setting.upsert).not.toHaveBeenCalled();
+});
 
 function activeChannel(id: string, isActive = true) {
   return smartBotChannel(id, smartBotIdDigest('current-bot-id'), isActive);

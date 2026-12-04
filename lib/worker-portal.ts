@@ -42,13 +42,6 @@ function requireWorkerActor(actor: WorkerActor): void {
   }
 }
 
-function requireMachineSalaryActor(actor: WorkerSalaryActor): void {
-  requireWorkerActor(actor);
-  if (actor.workerType !== WorkerType.MACHINE) {
-    throw new WorkerPortalError('仅开机师傅可访问计件日薪');
-  }
-}
-
 function requireOperationSalaryActor(actor: WorkerSalaryActor): void {
   requireWorkerActor(actor);
   if (
@@ -56,13 +49,6 @@ function requireOperationSalaryActor(actor: WorkerSalaryActor): void {
     actor.workerType !== WorkerType.PACKER
   ) {
     throw new WorkerPortalError('仅烫金师傅或打包员可访问工序计件结算');
-  }
-}
-
-function requireHourlySalaryActor(actor: WorkerSalaryActor): void {
-  requireWorkerActor(actor);
-  if (actor.workerType !== WorkerType.PACKER) {
-    throw new WorkerPortalError('仅打包师傅可访问历史时薪档案');
   }
 }
 
@@ -463,7 +449,7 @@ export async function listWorkerSalaries(
   actor: WorkerSalaryActor,
   filters?: { from?: Date; to?: Date; page?: string | string[] },
 ) {
-  requireMachineSalaryActor(actor);
+  requireOperationSalaryActor(actor);
   const where = {
       workerId: actor.id,
       date:
@@ -532,7 +518,7 @@ export async function getWorkerSalaryDetail(
   salaryId: string,
   actor: WorkerSalaryActor,
 ) {
-  requireMachineSalaryActor(actor);
+  requireOperationSalaryActor(actor);
   return db.dailyWorkerSalary.findFirst({
     // The workerId predicate is deliberately in the database query rather
     // than checked after reading, so another worker's salary never enters
@@ -560,7 +546,7 @@ export async function listWorkerHourlyPayrolls(
   actor: WorkerSalaryActor,
   filters?: { fromMonth?: string; toMonth?: string },
 ) {
-  requireHourlySalaryActor(actor);
+  requireOperationSalaryActor(actor);
   const monthFilter =
     filters?.fromMonth || filters?.toMonth
       ? {
@@ -600,7 +586,7 @@ export async function getWorkerHourlyPayrollDetail(
   payrollId: string,
   actor: WorkerSalaryActor,
 ) {
-  requireHourlySalaryActor(actor);
+  requireOperationSalaryActor(actor);
   const row = await db.hourlyWorkerPayroll.findFirst({
     // Keep ownership in the database predicate. A guessed payroll id from
     // another worker must be indistinguishable from a missing record.

@@ -30,6 +30,17 @@ const shipOrderVersionField = (label: string, minimum: number) =>
       .min(minimum, `${label}不能小于 ${minimum}`),
   );
 
+
+// 业主 2026-12-04 规则 3：免费重做单发货前管理员直接取消；版本与生产核对凭证防止按过期确认关单。
+export const cancelReworkOrderSchema = z.object({
+  reason: requiredTrimmedText('取消原因', 500),
+  expectedRevision: shipOrderVersionField('工单修订号', 0),
+  expectedEditVersion: shipOrderVersionField('工单编辑版本', 0),
+  expectedWorkOrderVersion: shipOrderVersionField('纸质工单版本', 1),
+  expectedProductionFactsToken: z.string().regex(/^[0-9a-f]{64}$/, '生产核对凭证格式非法').optional(),
+  requestKey: z.string().uuid('取消请求标识格式非法'),
+}).strict();
+
 export const shipOrderSchema = z.object({
   expectedRevision: shipOrderVersionField('工单修订号', 0),
   expectedEditVersion: shipOrderVersionField('工单编辑版本', 0),
@@ -94,6 +105,7 @@ const optionalReworkUnitsPerBagField = z.preprocess(
 );
 
 export const createReworkOrderSchema = z.object({
+  idempotencyKey: z.string().uuid('重做请求标识已失效，请刷新后重试'),
   sourceOrderId: reworkEntityId,
   cause: z.enum(ReworkCause),
   reason: z.string().trim().min(1, '请填写重做原因').max(500, '重做原因过长'),

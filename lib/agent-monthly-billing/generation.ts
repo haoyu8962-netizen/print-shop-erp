@@ -314,6 +314,50 @@ export async function allocateOutstandingCreditsInTx(
   return recalculateDraftTotals(tx, input.billId);
 }
 
+type DraftPeriod = { id: string; period: string };
+
+/** 调用方已持有结算截止锁，释放暂分金额前先按月份锁定全部相关草稿。 */
+export async function reflowDraftCreditsInTx(tx: Tx, agentUserId: string, drafts: DraftPeriod[]) {
+  const ordered = [...drafts].sort((a, b) => a.period.localeCompare(b.period));
+  for (const { period } of ordered) await lockAgentPeriod(tx, agentUserId, period);
+  for (const { id } of ordered) await lockAgentBill(tx, id);
+  if (ordered.length > 1) {
+    await tx.agentMonthlyBillAdjustment.deleteMany({
+      where: { billId: { in: ordered.map(({ id }) => id) } },
+    });
+  }
+  const totals = new Map<string, Awaited<ReturnType<typeof recalculateDraftTotals>>>();
+  for (const { id, period } of ordered) {
+    totals.set(id, await allocateOutstandingCreditsInTx(tx, { billId: id, agentUserId, period }));
+  }
+  return totals;
+}
+
+/** 工单更正持有共享截止锁，已经锁定当前月份，继续按月份升序取得后续草稿锁。 */
+export async function reflowAfterMemberChangeInTx(
+  tx: Tx,
+  input: { billId: string; agentUserId: string; period: string },
+  scope: 'all' | 'this-and-later',
+) {
+  const hasAdjustments = await tx.agentMonthlyBillCredit.findFirst({
+    where: { sourceItem: { bill: { agentUserId: input.agentUserId } } },
+    select: { id: true },
+  });
+  if (!hasAdjustments) return recalculateDraftTotals(tx, input.billId);
+  const otherDrafts = await tx.agentMonthlyBill.findMany({
+    where: {
+      agentUserId: input.agentUserId,
+      status: AgentMonthlyBillStatus.DRAFT,
+      period: scope === 'all' ? { not: input.period } : { gt: input.period },
+    },
+    select: { id: true, period: true },
+  });
+  const totals = await reflowDraftCreditsInTx(tx, input.agentUserId, [
+    { id: input.billId, period: input.period }, ...otherDrafts,
+  ]);
+  return totals.get(input.billId)!;
+}
+
 /** Refreshes a mutable bill from current authoritative settlement facts. */
 export async function synchronizeDraftBillInTx(
   tx: Tx,
@@ -397,7 +441,8 @@ export async function synchronizeDraftBillInTx(
     });
   }
 
-  const totals = await allocateOutstandingCreditsInTx(tx, input);
+  // 生成与确认均持有独占截止锁，按账期重新分配后再冻结本月金额。
+  const totals = await reflowAfterMemberChangeInTx(tx, input, 'all');
   return { orderCount: candidates.length, ...totals };
 }
 

@@ -151,8 +151,8 @@ describe('missing detail-page metadata', () => {
     ).resolves.toEqual({ title: '工单不存在' });
   });
 
-  it('selects the worker salary source from the verified worker type', async () => {
-    getSessionMock.mockResolvedValue(session(Role.WORKER, WorkerType.MACHINE));
+  it('按本人实际账本显示历史工资标题，兼容双向调岗', async () => {
+    getSessionMock.mockResolvedValue(session(Role.WORKER, WorkerType.PACKER));
     getWorkerPieceworkSalaryMock.mockResolvedValue({
       date: new Date('2026-08-24T00:00:00.000Z'),
     });
@@ -165,11 +165,12 @@ describe('missing detail-page metadata', () => {
     expect(getWorkerPieceworkSalaryMock).toHaveBeenCalledWith('piecework-1', {
       id: 'worker-1',
       role: Role.WORKER,
-      workerType: WorkerType.MACHINE,
+      workerType: WorkerType.PACKER,
     });
     expect(getWorkerHourlySalaryMock).not.toHaveBeenCalled();
 
-    getSessionMock.mockResolvedValue(session(Role.WORKER, WorkerType.PACKER));
+    getSessionMock.mockResolvedValue(session(Role.WORKER, WorkerType.MACHINE));
+    getWorkerPieceworkSalaryMock.mockResolvedValue(null);
     getWorkerHourlySalaryMock.mockResolvedValue({ month: '2026-08' });
     await expect(
       generateWorkerSalaryMetadata({
@@ -179,7 +180,7 @@ describe('missing detail-page metadata', () => {
     expect(getWorkerHourlySalaryMock).toHaveBeenCalledWith('hourly-1', {
       id: 'worker-1',
       role: Role.WORKER,
-      workerType: WorkerType.PACKER,
+      workerType: WorkerType.MACHINE,
     });
   });
 

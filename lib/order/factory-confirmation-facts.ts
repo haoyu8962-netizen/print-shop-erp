@@ -32,6 +32,7 @@ export const workflowOrderSelect = {
       pricingGroup: true,
       specification: true,
       actualWidthMm: true,
+      customSizeRequested: true,
       actualHeightMm: true,
       paperType: true,
       paperWeightGsm: true,

@@ -1,8 +1,10 @@
+import { isDeepStrictEqual } from 'node:util';
 import { db } from '../db';
 import { writeAuditLogInTx, type AuditActor } from '../audit-log';
 import {
   SETTING_DEFINITIONS,
   SETTING_KEYS,
+  normalizeSettingForCompare,
   resolveSetting,
   type SettingKey,
   type SettingValue,
@@ -19,6 +21,7 @@ export {
   RETIRED_SETTING_KEYS,
   formatSettingForInput,
   isSettingKey,
+  normalizeSettingForCompare,
   parseSettingInput,
   resolveSetting,
 } from './definitions';
@@ -89,6 +92,7 @@ export class SettingValidationError extends Error {
 export async function updateSettings(
   input: Partial<AllSettings>,
   actor: AuditActor | null = null,
+  originals?: Partial<AllSettings>,
 ): Promise<void> {
   const entries = Object.entries(input) as Array<
     [SettingKey, SettingValue<SettingKey>]
@@ -108,11 +112,21 @@ export async function updateSettings(
   // 一个事务：几项配置要么一起生效要么都不动，避免业主看到「厂名改了、阈值没改」
   // 这种半截状态。用 callback 形式（不是数组形式）才能把审计写在同一个 tx 里。
   await db.$transaction(async (tx) => {
+    // 同时保护尚未创建设置行的默认值。
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('print-shop-erp:settings:update'))`;
     const existing = await tx.setting.findMany({
       where: { key: { in: entries.map(([key]) => key) } },
       select: { key: true, value: true },
     });
     const byKey = new Map(existing.map((row) => [row.key, row.value]));
+    for (const [key, value] of entries) {
+      const current = resolveSetting(key, byKey.get(key));
+      const same = (left: unknown, right: unknown) =>
+        isDeepStrictEqual(normalizeSettingForCompare(key, left as never), normalizeSettingForCompare(key, right as never));
+      if (originals && !same(current, originals[key]) && !same(current, value)) {
+        throw new SettingValidationError(key, '此项设置已被修改，请刷新后重新核对');
+      }
+    }
 
     const managementRoutingEntry = entries.find(
       ([key]) => key === 'management_notification_routing',
@@ -198,7 +212,7 @@ export async function updateSettings(
       const before = resolveSetting(key, byKey.get(key));
       // 表单是整体提交的，业主只改一项时另外几项会原样回传。没变的不写
       // 审计，否则日志里全是噪音，真正的改动反而找不到。
-      if (JSON.stringify(before) === JSON.stringify(value)) continue;
+      if (isDeepStrictEqual(normalizeSettingForCompare(key, before), normalizeSettingForCompare(key, value as never))) continue;
 
       await tx.setting.upsert({
         where: { key },

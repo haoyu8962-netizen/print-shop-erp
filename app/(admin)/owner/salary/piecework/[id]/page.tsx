@@ -18,7 +18,7 @@ import {
   formatDateTimeShanghai,
 } from '@/lib/format/dates';
 import { getPieceworkSettlementDetail } from '@/lib/salary/piecework-settlement';
-import { settlementAdjustmentLabel } from '@/lib/salary/daily-minimum';
+import { settlementAdjustmentLabel, settlementMinimumNote } from '@/lib/salary/daily-minimum';
 import { MarkPieceworkSettlementPaidForm } from '@/components/business/salary/PieceworkSettlementActions';
 import { buttonVariants } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -102,6 +102,7 @@ export default async function PieceworkSettlementDetailPage({
           }
         />
       </section>
+      {settlementMinimumNote(settlement.snapshot) ? <p className="text-sm text-muted-foreground">{settlementMinimumNote(settlement.snapshot)}</p> : null}
 
       <SettledProductionWages wages={settlement.productionWages} admin />
       {settlement.status === PieceworkSettlementStatus.LOCKED ? (

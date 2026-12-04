@@ -186,6 +186,7 @@ type PricingItem = {
   pricingGroup: string | null;
   specification: string | null;
   actualWidthMm: MoneyLike | null;
+  customSizeRequested?: boolean;
   actualHeightMm: MoneyLike | null;
   paperType: string | null;
   paperWeightGsm: number | null;
@@ -315,6 +316,7 @@ const pricingOrderSelect = {
       pricingGroup: true,
       specification: true,
       actualWidthMm: true,
+      customSizeRequested: true,
       actualHeightMm: true,
       paperType: true,
       paperWeightGsm: true,

@@ -4,6 +4,7 @@ import { enqueueCronJob } from '@/lib/background-jobs/cron';
 import { backgroundJobsMode } from '@/lib/background-jobs/mode';
 import { requireCronAuth } from '@/lib/cron-auth';
 import { isStrictYearMonth, previousShanghaiMonth } from '@/lib/cron/schedule';
+import { readCronScope } from '@/lib/cron/request-scope';
 import { runGenerateBillsTask } from '@/lib/cron/tasks';
 
 export const runtime = 'nodejs';
@@ -13,15 +14,14 @@ export async function POST(req: Request) {
   const denied = requireCronAuth(req);
   if (denied) return denied;
 
-  const body = await readJsonBody(req);
-  const extracted = extractOptionalString(body, 'period');
-  if (extracted.explicit && extracted.value === null) {
+  const requestedPeriod = await readCronScope(req, 'period');
+  if (requestedPeriod === null) {
     return NextResponse.json(
       { error: 'invalid period: present but malformed' },
       { status: 400 },
     );
   }
-  const period = extracted.value ?? previousShanghaiMonth();
+  const period = requestedPeriod ?? previousShanghaiMonth();
   if (!isStrictYearMonth(period)) {
     return NextResponse.json({ error: `invalid period: ${period}` }, { status: 400 });
   }
@@ -50,25 +50,4 @@ export async function POST(req: Request) {
       { status: 500 },
     );
   }
-}
-async function readJsonBody(req: Request): Promise<unknown> {
-  try {
-    return await req.json();
-  } catch {
-    return {};
-  }
-}
-
-function extractOptionalString(
-  body: unknown,
-  key: string,
-): { value: string | null; explicit: boolean } {
-  if (body && typeof body === 'object' && key in body) {
-    const value = (body as Record<string, unknown>)[key];
-    if (typeof value === 'string' && value.trim()) {
-      return { value: value.trim(), explicit: true };
-    }
-    return { value: null, explicit: true };
-  }
-  return { value: null, explicit: false };
 }

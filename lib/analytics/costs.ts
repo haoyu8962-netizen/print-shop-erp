@@ -30,14 +30,18 @@ export async function costReport(tx: AnalyticsTx, orders: AnalyticsOrder[], filt
       FROM "ProductionOperation" o JOIN scope s ON s.id = o."orderId"
       LEFT JOIN "ProductionReport" r ON r."operationId" = o.id GROUP BY o."orderId"
     ), wages AS (
-      SELECT j."orderId", sum(w.amount) AS amount, count(w.amount) AS count, count(w.id) FILTER (WHERE w.amount IS NULL) AS pending
-      FROM "ProductionJob" j JOIN scope s ON s.id = j."orderId"
-      JOIN "ProductionWage" w ON w."jobId" = j.id GROUP BY j."orderId"
+      -- 规则 4：锁定日补登的协作提成记在待补发，提成同样计入人工成本（未关闭时另由 obligations 标待核）。
+      SELECT x."orderId", sum(x.amount) AS amount, count(x.amount) AS count, count(*) FILTER (WHERE x.amount IS NULL) AS pending FROM (
+        SELECT j."orderId", w.amount FROM "ProductionJob" j JOIN scope s ON s.id = j."orderId" JOIN "ProductionWage" w ON w."jobId" = j.id
+        UNION ALL
+        SELECT j."orderId", ws."commissionAmount" FROM "ProductionJob" j JOIN scope s ON s.id = j."orderId" JOIN "ProductionWageSupplement" ws ON ws."jobId" = j.id
+      ) x GROUP BY x."orderId"
     ), obligations AS (
       SELECT j."orderId", count(*) AS pending FROM "ProductionJob" j
       JOIN scope s ON s.id = j."orderId"
       LEFT JOIN "ProductionFactReview" r ON r."jobId" = j.id
       WHERE j.status = 'REQUESTED' OR r.status IN ('OPEN', 'CONFLICT', 'WAGES_DUE')
+        OR EXISTS (SELECT 1 FROM "ProductionWageSupplement" ws WHERE ws."jobId" = j.id AND ws.status = 'DUE')
       GROUP BY j."orderId"
     ), outsource AS (
       SELECT o."orderId", count(o.amount) AS count, sum(o.amount) AS amount, count(*) FILTER (WHERE o.amount IS NULL) AS pending

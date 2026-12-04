@@ -39,11 +39,6 @@ export const SETTING_METADATA = {
     help: '超过预计回厂日的天数，1–30 天。',
     field: { kind: 'int', name: 'days', min: 1, max: 30, unit: '天' },
   },
-  report_qty_max_multiple: {
-    label: '单条报工数量上限倍数',
-    help: '单条报工总数达到计划数量 × 此倍数时拒绝；低于上限的超报需确认并留痕。',
-    field: { kind: 'int', name: 'multiple', min: 1, max: 10, unit: '倍' },
-  },
   production_stagnation_days: {
     label: '生产停滞阈值',
     help: '工单下发后超过多少天仍无人首次扫码认领时标记停滞并触发通知。',

@@ -56,6 +56,7 @@ type Common = {
     paper?: string;
     weight?: string;
     specification?: string;
+    dimensions?: string;
     foilColors?: string;
     quantity?: string;
   };
@@ -90,6 +91,7 @@ export type OrderItemMaterialFieldsProps = Common & {
   onWeightChange: (value: number) => void;
   onSpecificationChange: (value: string) => void;
   onCustomSizeChange: (value: boolean) => void;
+  onDimensionChange?: (field: 'actualWidthMm' | 'actualHeightMm', value: number | null) => void;
 };
 function isCopperPaper(
   paperKey: string | null,
@@ -168,6 +170,7 @@ function FoilSideFields({
         <OrderFoilSwatchPicker
           id={`${idStem}-foil-front`}
           label=""
+          accessibleLabel="正面烫金颜色"
           value={front}
           options={foilOptions}
           maxSelections={maxSelections}
@@ -207,6 +210,7 @@ function FoilSideFields({
           <OrderFoilSwatchPicker
             id={`${idStem}-foil-back`}
             label=""
+            accessibleLabel="反面烫金颜色"
             value={back}
             options={foilOptions}
             maxSelections={maxSelections}
@@ -289,7 +293,8 @@ export function OrderItemCraftFields({
 }: OrderItemCraftFieldsProps) {
   const printFoilMode = currentPrintFoilMode(item);
   const copperPaper = isCopperPaper(paperKey, paperOptions);
-  const directFoil = item.pricingRoute !== OrderItemPricingRoute.STOCK_BLANK;
+  const directFoil = item.pricingRoute === OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL;
+  const noFoilOptions = !foilOptions.some((option) => !option.disabled);
   const showsFoil =
     item.pricingRoute !== OrderItemPricingRoute.COLOR_PRINT ||
     printFoilMode !== 'NONE';
@@ -327,8 +332,8 @@ export function OrderItemCraftFields({
             value={printFoilMode}
             options={[
               { value: 'NONE', label: '无' },
-              { value: 'PARTIAL', label: '局部烫金' },
-              { value: 'FULL', label: '专版烫金' },
+              { value: 'PARTIAL', label: '局部烫金', disabled: noFoilOptions },
+              { value: 'FULL', label: '专版烫金', disabled: noFoilOptions },
             ]}
             disabled={disabled}
             onChange={onPrintFoilModeChange}
@@ -336,13 +341,12 @@ export function OrderItemCraftFields({
         </div>
       ) : null}
 
-      {showsFoil ? (
+      {noFoilOptions ? <p className="mt-3 text-sm text-muted-foreground">暂无可用烫金颜色，请联系管理员启用颜色后再选择烫金。</p> : null}
+      {showsFoil && !noFoilOptions ? (
         <FoilSideFields
           item={item}
           direct={directFoil}
-          maxSelections={
-            item.pricingRoute === OrderItemPricingRoute.COLOR_PRINT ? 1 : 3
-          }
+          maxSelections={item.pricingRoute === OrderItemPricingRoute.COLOR_PRINT ? 1 : 3}
           disabled={disabled}
           error={itemErrors?.foilColors}
           idStem={`${uid}-style`}
@@ -382,6 +386,7 @@ export function OrderItemMaterialFields({
   onWeightChange,
   onSpecificationChange,
   onCustomSizeChange,
+  onDimensionChange,
 }: OrderItemMaterialFieldsProps) {
   return (
     <Group title="材料" first={first} appearance={appearance}>
@@ -449,16 +454,17 @@ export function OrderItemMaterialFields({
         uid={uid} item={item} disabled={disabled} itemErrors={itemErrors}
         specificationOptions={specificationOptions} allowCustomSize={allowCustomSize}
         onSpecificationChange={onSpecificationChange} onCustomSizeChange={onCustomSizeChange}
+        onDimensionChange={onDimensionChange}
       /> : null}
     </Group>
   );
 }
 export function OrderItemSpecificationFields({
   uid, item, disabled, itemErrors, specificationOptions, allowCustomSize,
-  onSpecificationChange, onCustomSizeChange,
+  onSpecificationChange, onCustomSizeChange, onDimensionChange,
 }: Pick<OrderItemMaterialFieldsProps, 'uid' | 'item' | 'disabled' | 'itemErrors' |
-  'specificationOptions' | 'allowCustomSize' | 'onSpecificationChange' | 'onCustomSizeChange'>) {
-  const customSizeSelected = item.actualWidthMm === null && item.actualHeightMm === null;
+  'specificationOptions' | 'allowCustomSize' | 'onSpecificationChange' | 'onCustomSizeChange' | 'onDimensionChange'>) {
+  const customSizeSelected = item.customSizeRequested === true;
   return (
       <div className="mt-5">
         <PillPicker
@@ -481,6 +487,24 @@ export function OrderItemSpecificationFields({
             />
             改尺寸（转管理员终价）
           </label>
+        ) : null}
+        {allowCustomSize && customSizeSelected && onDimensionChange ? (
+          <fieldset className="mt-2 space-y-2">
+            <legend className="text-sm font-semibold">实际尺寸（毫米，可留空交工厂核定）</legend>
+            <div className="grid grid-cols-2 gap-3">
+              {(['actualWidthMm', 'actualHeightMm'] as const).map((field) => (
+                <div key={field}>
+                  <FieldLabel htmlFor={`${uid}-${field}`}>{field === 'actualWidthMm' ? '宽度' : '高度'}</FieldLabel>
+                  <Input id={`${uid}-${field}`} className="min-h-11" type="number" inputMode="decimal" min="0.01" max="999999.99" step="0.01"
+                    disabled={disabled} value={item[field] ?? ''} aria-invalid={Boolean(itemErrors?.dimensions)}
+                    aria-describedby={itemErrors?.dimensions ? `${uid}-dimensions-message` : undefined}
+                    onChange={(event) => onDimensionChange(field, event.target.value === '' ? null : Number(event.target.value))}
+                  />
+                </div>
+              ))}
+            </div>
+            <FieldError id={`${uid}-dimensions-message`}>{itemErrors?.dimensions}</FieldError>
+          </fieldset>
         ) : null}
       </div>
   );

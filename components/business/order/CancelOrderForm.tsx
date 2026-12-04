@@ -25,20 +25,42 @@ export function cancelOrderImpactItems(
   return impact.map((row) => `${row.label}：${row.value}`);
 }
 
+type CancelAction = (prev: OrderMutationResult | null, formData: FormData) => Promise<OrderMutationResult>;
+
+const COPY = {
+  order: { trigger: '取消工单', pending: '正在取消…', keep: '保留工单', placeholder: '例如：客户书面确认取消订单',
+    title: (orderNo?: string) => (orderNo ? `取消工单 ${orderNo}？` : '取消这张工单？'), failed: '工单未取消', done: '工单已取消',
+    doneDescription: '取消原因和操作人已记录。', blocked: '暂不能确认取消' },
+  // 业主 2026-12-04 规则 3：免费重做单发货前直接取消，已产提成保留。
+  rework: { trigger: '取消重做单', pending: '正在取消…', keep: '保留重做单', placeholder: '例如：客户撤回重做要求',
+    title: (orderNo?: string) => (orderNo ? `取消重做单 ${orderNo}？` : '取消这张重做单？'), failed: '重做单未取消', done: '重做单已取消',
+    doneDescription: '已按 0 元结算关闭，已产生的提成保留；纸质工单请人工收回。', blocked: '暂不能取消重做单' },
+} as const;
+
 export function CancelOrderForm({
   orderId,
   orderNo,
   impact = [],
   compact = false,
   expectedEditVersion,
+  action,
+  variant = 'order',
+  hiddenFields,
+  blockedReason = null,
 }: {
   orderId: string;
   orderNo?: string;
   impact?: CancelOrderImpact[];
   compact?: boolean;
   expectedEditVersion?: number;
+  /** Server Action reference; defaults to the ordinary cancellation. */
+  action?: CancelAction;
+  variant?: keyof typeof COPY;
+  hiddenFields?: Record<string, string | number>;
+  blockedReason?: string | null;
 }) {
-  const bound = cancelOrderAction.bind(null, orderId);
+  const copy = COPY[variant];
+  const bound = action ?? cancelOrderAction.bind(null, orderId);
   const [state, formAction, pending] = useActionState<
     OrderMutationResult | null,
     FormData
@@ -70,11 +92,12 @@ export function CancelOrderForm({
         action={formAction}
         aria-busy={pending}
         noValidate
-      >{expectedEditVersion !== undefined ? <input type="hidden" name="expectedEditVersion" value={expectedEditVersion} /> : null}</form>
+      >{expectedEditVersion !== undefined ? <input type="hidden" name="expectedEditVersion" value={expectedEditVersion} /> : null}
+        {hiddenFields ? Object.entries(hiddenFields).map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />) : null}</form>
 
       <ConfirmActionController level="L3"
         formId={formId}
-        disabled={pending || impactItems.length === 0}
+        disabled={pending || impactItems.length === 0 || Boolean(blockedReason)}
         trigger={
           <Button
             id={triggerId}
@@ -87,19 +110,28 @@ export function CancelOrderForm({
             {pending ? (
               <LoaderCircle aria-hidden className="size-4 animate-spin" />
             ) : null}
-            {pending ? '正在取消…' : '取消工单'}
+            {pending ? copy.pending : copy.trigger}
           </Button>
         }
-        cancelLabel="保留工单"
+        cancelLabel={copy.keep}
         reasonLabel="取消原因"
-        reasonPlaceholder="例如：客户书面确认取消订单">
-        <ConfirmActionDialog action={orderNo ? `取消工单 ${orderNo}？` : '取消这张工单？'} changes={[]} consequences={impactItems} confirmText="取消工单" danger />
+        reasonPlaceholder={copy.placeholder}>
+        <ConfirmActionDialog action={copy.title(orderNo)} changes={[]} consequences={impactItems} confirmText={copy.trigger} danger />
       </ConfirmActionController>
+
+      {blockedReason ? (
+        <ActionNotice
+          tone="warning"
+          title={copy.blocked}
+          description={blockedReason}
+          className="mt-2 max-w-sm"
+        />
+      ) : null}
 
       {impactItems.length === 0 ? (
         <ActionNotice
           tone="warning"
-          title="暂不能确认取消"
+          title={copy.blocked}
           description="暂时无法确认取消影响，请刷新工单详情后重试。"
           className="mt-2 max-w-sm"
         />
@@ -112,7 +144,7 @@ export function CancelOrderForm({
       {feedbackVisible && state?.status === 'error' ? (
         <ActionNotice
           tone="error"
-          title="工单未取消"
+          title={copy.failed}
           description={state.message}
           className="mt-2 max-w-sm"
         />
@@ -121,8 +153,8 @@ export function CancelOrderForm({
       {feedbackVisible && state?.status === 'success' ? (
         <ActionNotice
           tone="success"
-          title="工单已取消"
-          description="取消原因和操作人已记录。"
+          title={copy.done}
+          description={copy.doneDescription}
           className="mt-2 max-w-sm"
         />
       ) : null}

@@ -39,16 +39,28 @@ const partySchemaFields = {
   defaultAddressDetail: productTextFieldOptional('详细地址', 256),
 } as const;
 
+export function addressNeedsDetail(data: {
+  defaultReceiverName?: string | null; defaultReceiverPhone?: string | null;
+  defaultProvince?: string | null; defaultCity?: string | null; defaultDistrict?: string | null;
+  defaultAddressDetail?: string | null;
+}) {
+  return !data.defaultAddressDetail?.trim() && [data.defaultReceiverName, data.defaultReceiverPhone,
+    data.defaultProvince, data.defaultCity, data.defaultDistrict].some((value) => value?.trim());
+}
+
+const completeAddress = (data: Parameters<typeof addressNeedsDetail>[0]) => !addressNeedsDetail(data);
+const addressIssue = { path: ['defaultAddressDetail'], message: '请补全详细地址，或清空全部收货资料' };
+
 export const createPartySchema = z.object({
   ...partySchemaFields,
   code: optionalPartyCodeField,
-});
+}).refine(completeAddress, addressIssue);
 
 export type CreatePartyInput = z.infer<typeof createPartySchema>;
 
 export const updatePartySchema = z.object({
   ...partySchemaFields,
   code: partyCodeField,
-});
+}).refine(completeAddress, addressIssue);
 
 export type UpdatePartyInput = z.infer<typeof updatePartySchema>;

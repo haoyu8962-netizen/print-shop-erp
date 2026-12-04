@@ -46,7 +46,6 @@ function formWith(overrides: Record<string, string> = {}): FormData {
     factory_name: '佛山红包印刷厂',
     cdr_link_expire_hours: '24',
     outsource_overdue_days: '1',
-    report_qty_max_multiple: '3',
     production_stagnation_days: '2',
     production_alert_scan_batch_size: '200',
     pending_factory_backlog_threshold: '5',
@@ -62,6 +61,7 @@ function formWith(overrides: Record<string, string> = {}): FormData {
   };
   for (const key of SETTING_KEYS) {
     const value = overrides[key] ?? valid[key];
+    fd.set(`original.${key}`, valid[key]);
     // 新增 SETTING_KEY 却忘了给 fixture 值时，要在这里当场炸掉而不是
     // 少发一个字段。updateSettingsAction 把缺字段一律当成「表单被改过」
     // 报 invalid，静默跳过会让本文件里**每一条**用例都变成在测缺字段路径，
@@ -103,31 +103,29 @@ describe('updateSettingsAction', () => {
   });
 
   it('合法输入 → 解析后交给 lib，并带上 actor 供审计', async () => {
-    const result = await updateSettingsAction(null, formWith());
+    const result = await updateSettingsAction(null, formWith({ factory_name: '新厂名' }));
     expect(result.status).toBe('success');
     expect(settingsMock.updateSettings).toHaveBeenCalledWith(
-      {
-        factory_name: { name: '佛山红包印刷厂' },
-        cdr_link_expire_hours: { hours: 24 },
-        outsource_overdue_days: { days: 1 },
-        report_qty_max_multiple: { multiple: 3 },
-        production_stagnation_days: { days: 2 },
-        production_alert_scan_batch_size: { count: 200 },
-        pending_factory_backlog_threshold: { count: 5 },
-        management_notification_routing: {
-          factoryConfirmer: {
-            enabled: true,
-            channelIds: ['factory-channel'],
-          },
-          owner: { enabled: true, channelIds: ['owner-channel'] },
-        },
-        notify_order_submitted_enabled: { enabled: true },
-        notify_order_change_enabled: { enabled: true },
-        notify_production_anomaly_enabled: { enabled: true },
-        notify_production_stagnation_enabled: { enabled: true },
-        notify_pending_factory_backlog_enabled: { enabled: true },
-      },
+      { factory_name: { name: '新厂名' } },
       ACTOR,
+      { factory_name: { name: '佛山红包印刷厂' } },
+    );
+  });
+
+  it('接收群只是显示顺序与保存顺序不同，不算改动，也不参与冲突核对', async () => {
+    const routing = (ids: string[]) => JSON.stringify({
+      factoryConfirmer: { enabled: true, channelIds: ['factory-channel'] },
+      owner: { enabled: true, channelIds: ids },
+    });
+    // 保存值按接收群 ID 排序，页面按群名称排序勾选框；未动的路由仍须原样跳过。
+    const fd = formWith({ factory_name: '新厂名', management_notification_routing: routing(['owner-a', 'owner-b']) });
+    fd.set('original.management_notification_routing', routing(['owner-b', 'owner-a']));
+    const result = await updateSettingsAction(null, fd);
+    expect(result.status).toBe('success');
+    expect(settingsMock.updateSettings).toHaveBeenCalledWith(
+      { factory_name: { name: '新厂名' } },
+      ACTOR,
+      { factory_name: { name: '佛山红包印刷厂' } },
     );
   });
 
@@ -163,10 +161,11 @@ describe('updateSettingsAction', () => {
     settingsMock.updateSettings.mockRejectedValue(
       new MockValidationError('cdr_link_expire_hours', '有效期最多 168 小时'),
     );
-    const result = await updateSettingsAction(null, formWith());
-    expect(result).toEqual({
+    const result = await updateSettingsAction(null, formWith({ cdr_link_expire_hours: '25', factory_name: '新厂名' }));
+    expect(result).toMatchObject({
       status: 'invalid',
       fieldErrors: { cdr_link_expire_hours: ['有效期最多 168 小时'] },
+      draft: { attempted: { cdr_link_expire_hours: '25', factory_name: '新厂名' }, originals: { cdr_link_expire_hours: '24', factory_name: '佛山红包印刷厂' } },
     });
   });
 

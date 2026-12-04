@@ -109,6 +109,7 @@ export type OrderFormBErrors = {
         paper?: string;
         weight?: string;
         specification?: string;
+        dimensions?: string;
         foilColors?: string;
         quantity?: string;
         designImage?: string;
@@ -187,6 +188,7 @@ export type OrderFormBProps = {
   onBackFoilToggle: (enabled: boolean) => void;
   onFoilTechniqueChange: (value: OrderFoilTechnique) => void;
   onCustomSizeChange: (enabled: boolean) => void;
+  onDimensionChange?: (field: 'actualWidthMm' | 'actualHeightMm', value: number | null) => void;
   onPrintFoilModeChange: (value: 'NONE' | 'PARTIAL' | 'FULL') => void;
   onLaminationChange: (value: OrderLamination) => void;
   onQuantityChange: (value: number) => void;
@@ -496,6 +498,13 @@ function OrderDesignFilesSection({ itemNumber, queue, disabled, required, groupe
   );
 }
 
+function itemIndexFromIssue(message: string, items: OrderFormBProps['items']): number {
+  const fig = Number(message.match(/第\s*(\d+)\s*款/)?.[1]);
+  return Number.isSafeInteger(fig) && fig > 0
+    ? items.findIndex((entry, index) => (entry.fig ?? index + 1) === fig)
+    : -1;
+}
+
 function useOrderFormBController({
   values,
   title = '新建工单',
@@ -547,6 +556,7 @@ function useOrderFormBController({
   onBackFoilToggle,
   onFoilTechniqueChange,
   onCustomSizeChange,
+  onDimensionChange,
   onPrintFoilModeChange,
   onLaminationChange,
   onQuantityChange,
@@ -593,10 +603,7 @@ function useOrderFormBController({
   const focusIssue = useCallback((message: string) => {
     cancelIssueFocus();
     const explicitTarget = fieldErrors?.targets?.[message];
-    const itemNumber = Number(message.match(/第\s*(\d+)\s*款/)?.[1]);
-    const numberedIndex = Number.isSafeInteger(itemNumber) && itemNumber > 0
-      ? items.findIndex((entry, index) => (entry.fig ?? index + 1) === itemNumber)
-      : -1;
+    const numberedIndex = itemIndexFromIssue(message, items);
     if (explicitTarget?.itemIndex !== undefined) onActiveIndexChange(explicitTarget.itemIndex);
     else if (numberedIndex >= 0) onActiveIndexChange(numberedIndex);
     // Packaging rows live outside the design tabs, one per specification.
@@ -757,6 +764,7 @@ function useOrderFormBController({
     onBackFoilToggle,
     onFoilTechniqueChange,
     onCustomSizeChange,
+    onDimensionChange,
     onPrintFoilModeChange,
     onLaminationChange,
     onQuantityChange,
@@ -1087,6 +1095,7 @@ export function OrderFormB(props: Parameters<typeof useOrderFormBController>[0])
     onBackFoilToggle,
     onFoilTechniqueChange,
     onCustomSizeChange,
+    onDimensionChange,
     onPrintFoilModeChange,
     onLaminationChange,
     onQuantityChange,
@@ -1216,6 +1225,7 @@ export function OrderFormB(props: Parameters<typeof useOrderFormBController>[0])
             onWeightChange={onWeightChange}
             onSpecificationChange={onSpecificationChange}
             onCustomSizeChange={onCustomSizeChange}
+            onDimensionChange={onDimensionChange}
           />
 
           <div data-slot="order-specification-section" className={onAddSpecification ? 'space-y-5 rounded-xl bg-muted/50 p-3 @min-[560px]:p-4' : undefined}>
@@ -1233,6 +1243,7 @@ export function OrderFormB(props: Parameters<typeof useOrderFormBController>[0])
               uid={uid} item={item} disabled={disabled} itemErrors={itemErrors}
               specificationOptions={specificationOptions} allowCustomSize={allowCustomSize}
               onSpecificationChange={onSpecificationChange} onCustomSizeChange={onCustomSizeChange}
+              onDimensionChange={onDimensionChange}
             /> : null}
           <Group title="数量" appearance={onAddSpecification ? 'plain' : 'divided'}>
             <div className="grid grid-cols-1 gap-3.5 @min-[560px]:grid-cols-2">

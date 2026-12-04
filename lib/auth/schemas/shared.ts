@@ -184,6 +184,17 @@ export const persistedOrderItemFoilSideColorsField = z
 export const orderItemFoilSideColorsField = persistedOrderItemFoilSideColorsField
   .refine((colors) => !hasDuplicateFoilColors(colors), '同一面的烫金颜色不能重复');
 
+export function orderDimensionMm(label: string) {
+  return z.preprocess(
+    (value) => value === '' || value === undefined ? null : value,
+    z.number({ message: `${label}必须是数字` })
+      .positive(`${label}必须大于 0`)
+      .max(999_999.99, `${label}过大`)
+      .multipleOf(0.01, `${label}最多两位小数`)
+      .nullable(),
+  );
+}
+
 export function decimalStringToScaledInteger(value: string, scale: number): bigint {
   const negative = value.startsWith('-');
   const unsigned = negative ? value.slice(1) : value;

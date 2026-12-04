@@ -19,6 +19,7 @@ import {
   type OrderSeqTxClient,
 } from './order-number';
 import { orderCascadeLockKey } from './locks';
+import { createOrderRequestFingerprint, matchesCreateOrderRequest } from './create-request-fingerprint';
 import { dispatchNotification } from '../notification/dispatch';
 import { enqueueNotificationInTransaction } from '../notification/transactional-outbox';
 import type { EnqueueClient } from '../background-jobs/repository';
@@ -615,6 +616,7 @@ async function createReworkRecordInTx(
   production: Awaited<ReturnType<typeof prepareReworkProductionInTx>>,
   packaging: ReturnType<typeof prepareReworkPackaging>,
   now: Date,
+  request: { clientSubmissionId: string; fingerprint: string },
 ) {
   const { sourceItemById, productionFactsBySourceItemId } = production;
   const { unitsPerBagBySourceItemId, packagingFactSourceBySourceItemId, packagingFactEvidence } = packaging;
@@ -626,6 +628,7 @@ async function createReworkRecordInTx(
   const createdOrder = await pricingTx.order.create({
     data: {
       orderNo,
+      clientSubmissionId: request.clientSubmissionId,
       submitterId: actor.id,
       submitterRole: actor.role,
       createdById: actor.id,
@@ -681,6 +684,7 @@ async function createReworkRecordInTx(
             manualQuoteReason: sourceItem.manualQuoteReason,
             specification: sourceItem.specification,
             actualWidthMm: sourceItem.actualWidthMm,
+            customSizeRequested: sourceItem.customSizeRequested,
             actualHeightMm: sourceItem.actualHeightMm,
             paperType: sourceItem.paperType,
             paperWeightGsm: sourceItem.paperWeightGsm,
@@ -730,6 +734,7 @@ async function createReworkRecordInTx(
           operatorId: actor.id,
           action: 'CREATE_REWORK',
           changedFields: {
+            createRequest: { version: 1, fingerprint: request.fingerprint },
             sourceOrderId: { before: null, after: source.id },
             billingMode: {
               before: null,
@@ -867,6 +872,13 @@ export async function createReworkOrder(
   if (actor.role !== Role.ADMIN) {
     throw new ReworkOrderError('只有管理员可以创建重做工单');
   }
+  const request = {
+    clientSubmissionId: `rework:${actor.id}:${input.sourceOrderId}:${input.idempotencyKey}`,
+    fingerprint: createOrderRequestFingerprint({
+      ...input,
+      items: input.items.map(item => ({ ...item, craftIds: [...item.craftIds].sort() })),
+    }),
+  };
   let completionNotification: ProductionCompletionNotification | undefined;
   let releaseNotification: NotificationPayloadFor<'ORDER_SCHEDULED'> | null = null;
 
@@ -879,6 +891,16 @@ export async function createReworkOrder(
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orderCascadeLockKey(
       input.sourceOrderId,
     )}))`;
+    const existing = await tx.order.findFirst({
+      where: { clientSubmissionId: request.clientSubmissionId, createdById: actor.id, sourceOrderId: input.sourceOrderId, kind: OrderKind.REWORK },
+      select: { id: true, orderNo: true, logs: { where: { action: 'CREATE_REWORK' }, take: 1, select: { changedFields: true } } },
+    });
+    if (existing) {
+      if (!matchesCreateOrderRequest(existing.logs[0]?.changedFields, request.fingerprint)) {
+        throw new ReworkOrderError('本次提交已创建重做单，提交内容有变化，请先核对已有重做单');
+      }
+      return { created: existing, notificationState: null };
+    }
     const { source, primarySourceShipment, receiverAddress } = await readReworkSourceInTx(tx, input);
 
     const production = await prepareReworkProductionInTx(tx, input, source);
@@ -887,7 +909,7 @@ export async function createReworkOrder(
     const packaging = prepareReworkPackaging(input, source, sourceItemById);
     const { packagingPlans, packagingFactSourceBySourceItemId, packagingFactEvidence } = packaging;
 
-    const { createdOrder, pricingTx } = await createReworkRecordInTx(tx, input, actor, source, receiverAddress, production, packaging, now);
+    const { createdOrder, pricingTx } = await createReworkRecordInTx(tx, input, actor, source, receiverAddress, production, packaging, now, request);
 
     const { createdItemIdBySequence, persistedPackagingGroups } = await persistReworkFulfillmentInTx(
       tx, input, source, primarySourceShipment, receiverAddress, createdOrder, packagingPlans,
@@ -1015,6 +1037,7 @@ export async function createReworkOrder(
     };
   });
 
+  if (!notificationState) return { id: created.id, orderNo: created.orderNo };
   const {
     submittedQueued: submittedNotificationQueued,
     urgentQueued: urgentNotificationQueued,

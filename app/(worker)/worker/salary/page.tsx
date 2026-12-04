@@ -3,7 +3,7 @@ import { listWorkerSettlementPage } from '@/lib/salary/worker-settlement-page';
 import { WorkerPendingReports } from '@/components/business/salary/WorkerPendingReports';
 import { AdminPagination } from '@/components/business/admin/AdminDataTable';
 import Decimal from 'decimal.js';
-import { settlementAdjustmentLabel } from '@/lib/salary/daily-minimum';
+import { settlementAdjustmentLabel, settlementMinimumNote } from '@/lib/salary/daily-minimum';
 import Link from 'next/link';
 import Form from 'next/form';
 import { cache, Suspense } from 'react';
@@ -52,18 +52,23 @@ export default async function WorkerSalaryPage({ searchParams }: PageProps) {
   const sp = await searchParams;
 
   if (user.workerType === WorkerType.MACHINE || user.workerType === WorkerType.PACKER) {
-    const history = sp.view === 'history';
+    const history = sp.view === 'history' || sp.view === 'history-hourly' || sp.view === 'history-daily';
+    const hourly = sp.view === 'history-hourly' || (sp.view === 'history' && user.workerType === WorkerType.PACKER);
     let content = <OperationPieceworkSalaryContent actor={actor} searchParams={sp} />;
     if (history) {
-      content = user.workerType === WorkerType.MACHINE
-        ? <PieceworkSalaryContent actor={actor} searchParams={sp} historical />
-        : <HourlySalaryContent actor={actor} workerType={user.workerType} searchParams={sp} historical />;
+      content = hourly
+        ? <HourlySalaryContent actor={actor} workerType={user.workerType} searchParams={sp} historical />
+        : <PieceworkSalaryContent actor={actor} searchParams={sp} historical />;
     }
     return <div className="min-w-0 space-y-5">
       <nav aria-label="工资类型" className="flex gap-2 rounded-xl border bg-card p-2">
         <Link href="/worker/salary" scroll={false} aria-current={!history ? 'page' : undefined} className={buttonVariants({ variant: !history ? 'selected' : 'outline', className: 'relative min-h-11 px-4' })}>计件工资<LinkPendingHint /></Link>
         <Link href="/worker/salary?view=history" scroll={false} aria-current={history ? 'page' : undefined} className={buttonVariants({ variant: history ? 'selected' : 'outline', className: 'relative min-h-11 px-4' })}>历史工资档案<LinkPendingHint /></Link>
       </nav>
+      {history && <nav aria-label="历史工资类型" className="flex flex-wrap gap-2">
+        <Link href="/worker/salary?view=history-daily" scroll={false} aria-current={!hourly ? 'page' : undefined} className={buttonVariants({ variant: !hourly ? 'selected' : 'outline', className: 'relative min-h-11' })}>历史日薪<LinkPendingHint /></Link>
+        <Link href="/worker/salary?view=history-hourly" scroll={false} aria-current={hourly ? 'page' : undefined} className={buttonVariants({ variant: hourly ? 'selected' : 'outline', className: 'relative min-h-11' })}>历史时薪<LinkPendingHint /></Link>
+      </nav>}
       {content}
     </div>;
   }
@@ -165,7 +170,7 @@ async function SettlementList(props: SettlementSectionProps) {
     <>
       <nav aria-label="发放状态" className="flex flex-wrap gap-2">{[['', '全部结算'], ['unpaid', '待发放'], ['paid', '已发放']].map(([value, label]) => <Link key={value} href={`/worker/salary?${salaryQuery({ from: explicitFrom, to: explicitTo, status: value })}`} scroll={false} aria-current={(sp.status ?? '') === value ? 'page' : undefined} className={buttonVariants({ variant: (sp.status ?? '') === value ? 'selected' : 'outline', className: 'relative min-h-11 px-3' })}>{label}<LinkPendingHint /></Link>)}</nav>
       <h2 className="font-semibold">{sp.status === 'unpaid' ? '待发放工资' : sp.status === 'paid' ? '已发放工资' : '已结算工资'}{rangeLabel}</h2>
-      {result.productionObligations.length > 0 && <section className="space-y-3 rounded-xl border bg-card p-4" aria-label="生产工资待办"><h2 className="font-semibold">生产工资待办</h2><p className="text-sm text-muted-foreground">以下记录尚未计入已结算工资，管理员核对后处理。</p><ul className="space-y-2">{result.productionObligations.map(item => <li key={item.id} className="min-w-0 break-words text-sm"><Link href={`/worker/orders/${item.orderId}`} className="inline-flex min-h-11 items-center underline">{item.orderName} · {item.label} · v{item.version}</Link><p>{item.status === 'WAGES_DUE' ? '实际生产已核定，工资待补发' : item.status === 'REQUESTED' ? `数量待核定：${item.quantity} 个` : '历史生产待核对'}{item.workDate ? ` · ${item.workDate}` : ` · ${item.periodStart} 至 ${item.periodEnd}`}</p></li>)}</ul></section>}
+      {result.productionObligations.length > 0 && <section className="space-y-3 rounded-xl border bg-card p-4" aria-label="生产工资待办"><h2 className="font-semibold">生产工资待办</h2><p className="text-sm text-muted-foreground">以下记录尚未计入已结算工资，管理员核对后处理。</p><ul className="space-y-2">{result.productionObligations.map(item => <li key={item.id} className="min-w-0 break-words text-sm">{item.kind === 'SUPPLEMENT' ? <p className="flex min-h-11 items-center">{item.orderName} · {item.label} · v{item.version}</p> : <Link href={`/worker/orders/${item.orderId}`} className="inline-flex min-h-11 items-center underline">{item.orderName} · {item.label} · v{item.version}</Link>}<p>{item.kind === 'SUPPLEMENT' ? '协作提成已核定，工资待补发' : item.status === 'WAGES_DUE' ? '实际生产已核定，工资待补发' : item.status === 'REQUESTED' ? `数量待核定：${item.quantity} 个` : '历史生产待核对'}{item.workDate ? ` · ${item.workDate}` : ` · ${item.periodStart} 至 ${item.periodEnd}`}</p></li>)}</ul></section>}
       {settlements.length === 0 ? (
         <EmptyState
           icon={WalletCards}
@@ -196,6 +201,7 @@ async function SettlementList(props: SettlementSectionProps) {
                       报工金额 {formatMoney(settlement.reportAmount)} · {settlementAdjustmentLabel(settlement.snapshot)}{' '}
                       {formatMoney(settlement.adjustmentAmount)}
                     </p>
+                    {settlementMinimumNote(settlement.snapshot) ? <p className="worker-wrap-anywhere mt-1 text-xs text-muted-foreground">{settlementMinimumNote(settlement.snapshot)}</p> : null}
                   </div>
                   <SalaryAmount value={settlement.payableAmount} />
                 </div>
@@ -297,7 +303,7 @@ async function PieceworkSalaryContent({
         </ul>
       )}
       <AdminPagination basePath="/worker/salary" {...salaryPage}
-        queryParams={{ from: sp.from, to: sp.to, view: historical ? 'history' : undefined }} />
+        queryParams={{ from: sp.from, to: sp.to, view: historical ? 'history-daily' : undefined }} />
     </div>
   );
 }
@@ -437,10 +443,11 @@ function SalaryRangeFilter({
   /** Keeps the active 发放状态 tab when the worker submits a range. */
   status?: string;
 }) {
+  const view = historical ? (inputType === 'month' ? 'history-hourly' : 'history-daily') : undefined;
   return (
     // next/form 软导航不重建非受控字段：key 取已应用查询，提交 / 清除 / 后退时按 URL 重建。
     <Form id="worker-salary-filters" key={JSON.stringify([historical, inputType, from ?? '', to ?? ''])} action="/worker/salary" className="grid min-w-0 grid-cols-1 gap-3 rounded-xl border bg-card p-3 text-sm min-[360px]:grid-cols-2">
-      {historical && <input type="hidden" name="view" value="history" />}
+      {view && <input type="hidden" name="view" value={view} />}
       {status === 'paid' || status === 'unpaid' ? <input type="hidden" name="status" value={status} /> : null}
       <label className="space-y-1">
         <span className="text-sm text-muted-foreground">{fromLabel}</span>
@@ -465,7 +472,7 @@ function SalaryRangeFilter({
           查询范围
         </Button>
         <FilterClearLink formId="worker-salary-filters"
-          href={historical ? '/worker/salary?view=history' : '/worker/salary'}
+          href={view ? `/worker/salary?view=${view}` : '/worker/salary'}
           className="inline-flex min-h-11 items-center px-3 text-sm underline"
         >
           清除筛选

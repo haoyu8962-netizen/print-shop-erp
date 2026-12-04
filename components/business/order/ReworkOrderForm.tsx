@@ -12,6 +12,7 @@ import type { FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { createReworkOrderAction } from '@/actions/order';
 import type { CreateReworkOrderMutationResult } from '@/actions/order.types';
+import type { CreateReworkOrderInput } from '@/lib/auth/schemas';
 import { ReworkCause } from '@/generated/prisma/enums';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -36,6 +37,7 @@ type ReworkItemOption = {
 };
 
 type Props = {
+  actorId: string;
   sourceOrderId: string;
   items: ReworkItemOption[];
 };
@@ -58,13 +60,45 @@ function parsedUnitsPerBag(value: string | undefined): number | undefined {
     : undefined;
 }
 
-export function ReworkOrderForm({ sourceOrderId, items }: Props) {
+type ReworkPayload = Omit<CreateReworkOrderInput, 'idempotencyKey'>;
+
+async function pendingRequest(actorId: string, payload: ReworkPayload) {
+  // 浏览器保存摘要与请求编号。收到成功回执前，同一份重做内容在各标签页共用编号。
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(payload)));
+  const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  const key = `rework:v1:${actorId}:${payload.sourceOrderId}:${hash}`;
+  const getOrCreate = () => {
+    const existing = localStorage.getItem(key);
+    if (existing) return existing;
+    const id = crypto.randomUUID();
+    localStorage.setItem(key, id);
+    return id;
+  };
+  const id = navigator.locks ? await navigator.locks.request(key, getOrCreate) : getOrCreate();
+  return { key, id };
+}
+
+export function ReworkOrderForm({ actorId, sourceOrderId, items }: Props) {
   const router = useRouter();
   const submitButtonRef = useRef<HTMLButtonElement>(null);
   const [state, action] = useActionState<
     CreateReworkOrderMutationResult | null,
-    unknown
-  >(createReworkOrderAction, null);
+    ReworkPayload
+  >(async (previous, payload) => {
+    let request: Awaited<ReturnType<typeof pendingRequest>>;
+    try {
+      request = await pendingRequest(actorId, payload);
+    } catch {
+      return { status: 'error', message: '浏览器无法保存本次提交，请允许本站使用浏览器存储后重试。' };
+    }
+    const result = await createReworkOrderAction(previous, { ...payload, idempotencyKey: request.id });
+    if (result.status === 'success') {
+      try {
+        if (localStorage.getItem(request.key) === request.id) localStorage.removeItem(request.key);
+      } catch { /* 浏览器存储暂时不可用时仍可打开已创建的工单。 */ }
+    }
+    return result;
+  }, null);
   const [pending, startTransition] = useTransition();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [cause, setCause] = useState<ReworkCause>(ReworkCause.QUALITY);
@@ -142,13 +176,13 @@ export function ReworkOrderForm({ sourceOrderId, items }: Props) {
     const payload = {
       sourceOrderId,
       cause,
-      reason,
+      reason: reason.trim(),
       items: items
         .filter((item) => selectedItems.has(item.id))
         .map((item) => ({
           sourceOrderItemId: item.id,
           quantity: quantities[item.id],
-          craftIds: [...(selectedCrafts[item.id] ?? [])],
+          craftIds: [...(selectedCrafts[item.id] ?? [])].sort(),
           ...(item.requiresUnitsPerBagInput
             ? { unitsPerBag: parsedUnitsPerBag(unitsPerBag[item.id]) }
             : {}),

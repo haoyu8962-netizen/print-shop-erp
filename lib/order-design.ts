@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Role, OrderStatus, DesignFileType } from '../generated/prisma/enums';
 import { db } from './db';
 import { readOssConfig } from './oss/config';
@@ -21,10 +22,7 @@ import { orderCascadeLockKey } from './order/locks';
 // 重校状态/所有权——防"提交与登记并发，设计图落在已提交工单上"的
 // TOCTOU。
 //
-// 已知残余风险（记录在案，非本层修复）：预签 PUT URL 在其 15 分钟寿命
-// 内可重复使用，登记后再次 PUT 可静默替换对象内容。窗口已通过
-// (a) sign 前置 DRAFT 闸（本文件 assertCanUploadDesign）+ (b) 短凭证
-// 压缩到最小；对象 ETag 固定校验属 P1（需 schema 加列）。
+// 正式设计稿由服务端按已核对的文件版本复制，上传凭据只能改动原临时文件。
 
 export class OrderDesignError extends Error {
   constructor(message: string) {
@@ -83,8 +81,10 @@ function assertObjectKeyShape(
   orderItemId: string,
   fileType: DesignFileType,
 ): void {
-  const expectedPrefix = `design/${orderId}/${orderItemId}/`;
-  if (!objectKey.startsWith(expectedPrefix)) {
+  // 发布切换时，仍允许完成先前已签发的上传。两种来源都要复制到新的正式地址。
+  const expectedPrefix = ['upload-tmp', 'design'].map((prefix) =>
+    `${prefix}/${orderId}/${orderItemId}/`).find((prefix) => objectKey.startsWith(prefix));
+  if (!expectedPrefix) {
     throw new OrderDesignError('文件路径与工单/款式不匹配');
   }
   const rest = objectKey.slice(expectedPrefix.length);
@@ -178,12 +178,14 @@ export async function recordOrderItemDesign(
   // 网络 IO 放在 PG 事务/锁之外（项目惯例：不在 tx 里挂 OSS IO）。
   const client = createOssClient(cfg);
   let actualSize: number;
+  let sourceEtag: string | undefined;
+  let crc64: string | undefined;
   try {
     const head = await client.head(input.objectKey);
-    const raw = (head.res.headers as Record<string, string | undefined>)[
-      'content-length'
-    ];
-    actualSize = Number(raw);
+    const headers = head.res.headers as Record<string, string | undefined>;
+    actualSize = Number(headers['content-length']);
+    sourceEtag = headers.etag;
+    crc64 = headers['x-oss-hash-crc64ecma'];
   } catch (err) {
     console.error(
       '[order-design] head object failed:',
@@ -198,6 +200,21 @@ export async function recordOrderItemDesign(
     throw new OrderDesignError(
       `已上传文件超过大小上限（${Math.round(FILE_SIZE_LIMITS[input.fileType] / (1024 * 1024))} MiB）`,
     );
+  }
+
+  if (!sourceEtag) throw new OrderDesignError('无法确认文件版本，请重新上传');
+  const finalKey = `design/${input.orderId}/${input.orderItemId}/confirmed-${randomUUID()}.${ALLOWED_EXTENSIONS[input.fileType][0]}`;
+  // ali-oss 保留传入的原始请求头。使用完整名称，使版本条件仅约束来源文件。
+  const copy = await client.copy(finalKey, input.objectKey, {
+    headers: { 'x-oss-copy-source-if-match': sourceEtag },
+  }).catch((error: unknown) => {
+    if (error instanceof Error && 'status' in error && error.status === 412) {
+      throw new OrderDesignError('上传文件已改变，请重新上传');
+    }
+    throw error;
+  });
+  if (copy.res.status !== 200 || copy.data?.etag !== sourceEtag) {
+    throw new OrderDesignError('未能确认保存的设计文件版本，请重新上传');
   }
 
   return db.$transaction(async (tx) => {
@@ -218,7 +235,7 @@ export async function recordOrderItemDesign(
       data: {
         orderItemId: input.orderItemId,
         fileType: input.fileType,
-        fileUrl: `${cfg.publicBaseUrl}/${input.objectKey}`,
+        fileUrl: `${cfg.publicBaseUrl}/${finalKey}`,
         fileName,
         fileSize: BigInt(actualSize),
         uploadedBy: actor.id,
@@ -238,7 +255,10 @@ export async function recordOrderItemDesign(
     await txClient.orderLog.create({
       data: {
         orderId: input.orderId,
-        changedFields: { design: { before: null, after: { id: design.id, orderItemId: input.orderItemId, fileName, fileType: input.fileType, fileUrl: design.fileUrl, fileSize: String(actualSize) } } },
+        changedFields: { design: { before: null, after: {
+          id: design.id, orderItemId: input.orderItemId, fileName, fileType: input.fileType,
+          fileUrl: design.fileUrl, fileSize: String(actualSize), etag: sourceEtag, ...(crc64 ? { crc64 } : {}),
+        } } },
         operatorId: actor.id,
         action: 'UPDATE',
         remark: `上传设计图：${fileName}`,

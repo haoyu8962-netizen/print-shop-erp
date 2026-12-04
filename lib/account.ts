@@ -459,8 +459,9 @@ export async function setUserActive(
 }
 
 export async function resetUserPassword(id: string, newPassword: string): Promise<void> {
-  const target = await db.user.findUnique({ where: { id }, select: { id: true } });
+  const target = await db.user.findUnique({ where: { id }, select: { password: true } });
   if (!target) throw new AccountInvariantError('目标账号不存在');
   const hashed = await bcrypt.hash(newPassword, 10);
-  await db.user.update({ where: { id }, data: { password: hashed } });
+  const updated = await db.user.updateMany({ where: { id, password: target.password }, data: { password: hashed } });
+  if (!updated.count) throw new AccountInvariantError('密码已被修改，请刷新后重试');
 }

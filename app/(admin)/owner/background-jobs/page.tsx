@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { AdminPagination } from '@/components/business/admin/AdminDataTable';
+import { parsePositiveInt } from '@/lib/admin/table';
 import { BackgroundJobActionButton } from '@/components/business/admin/BackgroundJobActionButton';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
@@ -23,12 +25,19 @@ import {
 export const metadata = { title: '后台任务' };
 export const dynamic = 'force-dynamic';
 
-export default async function BackgroundJobsPage() {
+export default async function BackgroundJobsPage({ searchParams }: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   await requirePermission('ops:jobs:manage');
-  const [jobs, health] = await Promise.all([
-    listBackgroundJobs(100),
+  const query = await searchParams;
+  const failedOnly = query.status === 'failed';
+  const page = parsePositiveInt(query.page, { defaultValue: 1, min: 1 });
+  const pageSize = parsePositiveInt(query.pageSize, { defaultValue: 100, min: 5, max: 100 });
+  const [jobsPage, health] = await Promise.all([
+    listBackgroundJobs(page, pageSize, failedOnly),
     getBackgroundJobHealth(),
   ]);
+  const jobs = jobsPage.rows;
 
   return (
     <div className="space-y-6">
@@ -40,7 +49,7 @@ export default async function BackgroundJobsPage() {
         <Metric label="轻任务待处理" value={health.pending.LIGHT} />
         <Metric label="重任务待处理" value={health.pending.HEAVY} />
         <Metric label="执行中" value={health.running} />
-        <Metric
+        <Link href="/owner/background-jobs?status=failed" aria-label="查看失败的后台任务" className="grid items-stretch rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"><Metric
           label="24 小时内失败"
           value={health.deadLast24h}
           // 只有非通知类死信才标红：企业微信抖一次就能产出上百条通知死信，
@@ -51,7 +60,7 @@ export default async function BackgroundJobsPage() {
               ? `其中通知 ${health.deadNotificationLast24h} 条（见推送日志）`
               : undefined
           }
-        />
+        /></Link>
       </div>
 
       <div className="rounded-xl border bg-card p-4 text-sm shadow-sm">
@@ -110,6 +119,9 @@ export default async function BackgroundJobsPage() {
           </tbody>
         </table>
       </TableScrollArea>
+      {failedOnly ? <Link className={buttonVariants({ variant: 'outline' })} href="/owner/background-jobs">查看全部任务</Link> : null}
+      <AdminPagination basePath="/owner/background-jobs" page={jobsPage.page} pageSize={pageSize}
+        pageCount={jobsPage.pageCount} total={jobsPage.total} queryParams={{ status: failedOnly ? 'failed' : undefined, pageSize }} />
     </div>
   );
 }

@@ -15,6 +15,7 @@ import { requirePermission } from '@/lib/auth/permissions';
 import {
   getMaterialSummary,
   listMaterialLocationStocks,
+  listActiveBomsUsingMaterial,
   MATERIAL_CATEGORY_LABELS,
 } from '@/lib/material';
 import { listActiveWarehouseLocationOptions } from '@/lib/warehouse';
@@ -48,10 +49,11 @@ export async function generateMetadata({ params }: PageProps) {
 export default async function EditForemanMaterialPage({ params, searchParams }: PageProps) {
   await requirePermission('material:manage');
   const { id } = await params;
-  const [material, locationOptions, locationStocks] = await Promise.all([
+  const [material, locationOptions, locationStocks, activeBoms] = await Promise.all([
     getMaterialSummary(id),
     listActiveWarehouseLocationOptions(),
     listMaterialLocationStocks(id),
+    listActiveBomsUsingMaterial(id),
   ]);
   if (!material) notFound();
 
@@ -148,6 +150,7 @@ export default async function EditForemanMaterialPage({ params, searchParams }: 
         <ToggleMaterialActiveButton
           materialId={material.id}
           currentlyActive={material.isActive}
+          activeBoms={activeBoms}
         />
       </section>
     </FormPage>

@@ -247,7 +247,7 @@ export function buildAdminWorkspaceBaseWhere(
   assertAdmin(actor);
   return andWhere(
     buildOrderWhere(actor, query.list.filters),
-    ...(query.pendingWages ? [{ productionJobs: { some: { OR: [{ wages: { some: { amount: null } } }, { factReview: { is: { status: 'WAGES_DUE' } } }] } } }] : []),
+    ...(query.pendingWages ? [{ productionJobs: { some: { OR: [{ wages: { some: { amount: null } } }, { factReview: { is: { status: 'WAGES_DUE' } } }, { wageSupplements: { some: { status: 'DUE' } } }] } } }] : []),
     query.starred ? { stars: { some: { userId: actor.id } } } : {},
     query.unbilled
       ? {

@@ -11,6 +11,10 @@ applies_to: repository source at last_verified
 
 > 2026-10-04 局部核对：仓库迁移链共 **188** 项；最近已记录生产 `f084d34e` 同为 188 项且摘要匹配，见 [发布记录](docs/audits/2026-10-04-production-release-f084d34e.md)。下文“本轮 148／175／179 项”“未部署”均指当日验证，不是当前迁移状态。下一次操作须重新比较实际待迁移文件；不重放已应用 SQL、seed 或历史修复。近期模型与契约入口见 [当前开发入口](docs/当前开发入口.md)。
 
+## 款式改尺寸与价格确认
+
+`OrderItem.customSizeRequested` 保存是否要求更改标准尺寸。宽高仍使用精度为两位小数的 `actualWidthMm`、`actualHeightMm`。迁移 `20261203090200_order_item_custom_size_requested` 为已有行设置默认值 false；已保存的非标准宽高仍参与原有判断，已确认价格和工资快照保留。
+
 ## 2026-09-29 建单颜色与库存物料
 
 建单目录通过 `lib/order/foil-color-identity.ts` 将已知颜色别名按同一颜色识别：哑金/亚金及现行显示名/存储名。多个启用库存物料对应同色时，只投影一个建单色板，优先保留标准存储名称及完整色板，维持所选记录的配置排序；未知品牌色保持独立。

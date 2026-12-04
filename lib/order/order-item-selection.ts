@@ -23,6 +23,7 @@ export type OrderItemSelectionChange =
   | { type: 'foil'; front: string[]; back: string[] }
   | { type: 'technique'; value: OrderFoilTechnique }
   | { type: 'customSize'; value: boolean }
+  | { type: 'dimension'; field: 'actualWidthMm' | 'actualHeightMm'; value: number | null }
   | { type: 'printFoil'; value: 'NONE' | 'PARTIAL' | 'FULL' };
 export type OrderItemNormalizationOptions = {
   paperKey?: string;
@@ -49,6 +50,7 @@ export function orderItemSelectionUpdate(
         item: {
           ...current,
           pricingRoute: change.value,
+          customSizeRequested: false,
           frontFoilColors: front,
           backFoilColors: [],
           foilColors: front,
@@ -95,7 +97,6 @@ export function orderItemSelectionUpdate(
         },
         options: {
           paperKey: change.value,
-          preserveCustomSize: false,
           internalMaterialChange: 'paper',
         },
       };
@@ -107,8 +108,8 @@ export function orderItemSelectionUpdate(
       };
     case 'specification':
       return {
-        item: { ...current, specification: change.value },
-        options: { internalMaterialChange: 'specification' },
+        item: { ...current, specification: change.value, customSizeRequested: false },
+        options: { internalMaterialChange: 'specification', preserveCustomSize: false },
       };
     case 'foil':
       return {
@@ -138,22 +139,28 @@ export function orderItemSelectionUpdate(
       return {
         item: {
           ...current,
+          customSizeRequested: change.value,
           actualWidthMm: change.value ? null : (dimensions?.widthMm ?? null),
           actualHeightMm: change.value ? null : (dimensions?.heightMm ?? null),
         },
         options: {},
       };
     }
+    case 'dimension':
+      return current.customSizeRequested
+        ? { item: { ...current, [change.field]: change.value }, options: {} }
+        : null;
     case 'printFoil': {
       const hasFoil = change.value !== 'NONE';
-      const color = current.frontFoilColors[0] ?? defaultFoil;
-      const front = hasFoil && color ? [color] : [];
+      const back = hasFoil ? current.backFoilColors : [];
+      const front = hasFoil ? [...current.frontFoilColors] : [];
+      if (hasFoil && !front.length && !back.length && defaultFoil) front.push(defaultFoil);
       return {
         item: {
           ...current,
           frontFoilColors: front,
-          backFoilColors: [],
-          foilColors: front,
+          backFoilColors: back,
+          foilColors: [...new Set([...front, ...back])],
           foilTechnique: hasFoil
             ? OrderFoilTechnique.FLAT
             : OrderFoilTechnique.NONE,

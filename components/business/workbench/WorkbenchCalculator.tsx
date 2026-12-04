@@ -57,7 +57,7 @@ function selectWorkbenchItem(
 ) {
   const next = orderItemSelectionUpdate(item, change, options.products, options);
   if (!next) return null;
-  return change.type === 'customSize' ? next.item : normalizeExternalOrderItem({
+  return change.type === 'customSize' || change.type === 'dimension' ? next.item : normalizeExternalOrderItem({
     ...next.options, item: next.item, crafts, products: options.products,
     paperMaterials: options.papers,
     preserveCustomSize: next.options.preserveCustomSize ?? true,
@@ -114,7 +114,8 @@ function WorkbenchCalculatorEditor({
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const fields = orderItemFieldOptions(item, options.products, options);
   const parsed = workbenchItemQuoteSchema.safeParse({ item });
-  const inputIssue = workbenchInputIssue(item, parsed.success);
+  const dimensionIssue = parsed.error?.issues.find((issue) => issue.path[1] === 'actualWidthMm' || issue.path[1] === 'actualHeightMm')?.message;
+  const inputIssue = dimensionIssue ?? workbenchInputIssue(item, parsed.success);
   const { result, pending, invalidate, calculate } = useWorkbenchAutoQuote(
     purpose === 'STANDARD' && parsed.success && !inputIssue ? parsed.data : null,
     resultHeading,
@@ -204,6 +205,7 @@ function WorkbenchCalculatorEditor({
           <OrderItemMaterialFields
             uid={uid}
             item={item}
+            itemErrors={{ dimensions: dimensionIssue }}
             paperKey={fields.activeExternalPaper?.key ?? null}
             paperOptions={fields.externalPaperOptions}
             weightOptions={fields.externalWeightOptions}
@@ -217,6 +219,7 @@ function WorkbenchCalculatorEditor({
             onCustomSizeChange={(value) =>
               select({ type: 'customSize', value })
             }
+            onDimensionChange={(field, value) => select({ type: 'dimension', field, value })}
           />
           <OrderItemProductField
             value={item.productId}

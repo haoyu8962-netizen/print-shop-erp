@@ -34,15 +34,16 @@ export function workbenchOrderFacts(order: Order) {
     folders: [`${external?.displayName ?? salesLabel}_${digest(salesId).slice(0, 8)}`, order.orderNo, `${item.sequence}-${item.name}_${digest(item.id).slice(0, 8)}`],
   })));
   // File contents are immutable objects; include metadata too to detect historical in-place edits.
-  const fingerprint = digest(order.items.map((item) => ({ id: item.id, designs: item.designs.map((d) => ({
+  const fileFingerprint = digest(order.items.map((item) => ({ id: item.id, designs: item.designs.map((d) => ({
     id: d.id, fileName: d.fileName, fileUrl: d.fileUrl,
     fileSize: String(d.fileSize), uploadedAt: d.uploadedAt.toISOString(),
   })) })));
+  const fingerprint = digest([fileFingerprint, salesId, files.map((f) => f.folders)]);
   const missing = order.items.filter((item) => item.designs.length === 0).length;
   const invalid = files.some((file) => !isBundleSourceAddressValid(file.fileUrl));
   const issue = !order.submittedAt ? '工单尚未提交' : salesId === 'unknown' ? '外部销售未填' :
     order.items.length === 0 || missing ? `${missing || 1} 款缺少 CDR` : invalid ? '文件地址异常' : null;
-  return { files, fingerprint, issue, salesId, salesLabel,
+  return { files, fingerprint, fileFingerprint, issue, salesId, salesLabel,
     version: digest([fingerprint, salesId, salesLabel, order.submittedAt]) };
 }
 
@@ -97,7 +98,7 @@ export async function listWorkbenchOrders(filter: CdrWorkbenchFilter) {
       salesId: facts.salesId, salesLabel: facts.salesLabel, status: order.status,
       submittedAt: order.submittedAt!.toISOString(), fileCount: facts.files.length,
       version: facts.version, issue: facts.issue,
-      packageState: last === undefined ? 'new' : last === null ? 'unknown' : last === facts.fingerprint ? 'unchanged' : 'updated',
+      packageState: last === undefined ? 'new' : last === null || last === facts.fileFingerprint ? 'unknown' : last === facts.fingerprint ? 'unchanged' : 'updated',
     };
   });
   return { orders, total, page };
@@ -124,7 +125,22 @@ export async function collectWorkbenchSelection(selection: unknown) {
 
 export async function validateWorkbenchManifest(manifest: CdrManifest) {
   const orders = await db.order.findMany({ where: { id: { in: manifest.orders.map((o) => o.id) } }, select: cdrWorkbenchSelect });
-  if (orders.length !== manifest.orders.length || orders.some((o) => workbenchOrderFacts(o).fingerprint !== manifest.orders.find((s) => s.id === o.id)?.fingerprint)) {
+  const entries = new Map(manifest.files.map((f) => [f.id, f]));
+  if (!orders.length || orders.length !== manifest.orders.length || entries.size !== manifest.files.length) {
+    throw new CdrBundleStaleError();
+  }
+  const changed = orders.some((order) => {
+    const facts = workbenchOrderFacts(order);
+    const saved = manifest.orders.find((o) => o.id === order.id)?.fingerprint;
+    if (facts.issue || (saved !== facts.fingerprint && saved !== facts.fileFingerprint)) return true;
+    return facts.files.some((f) => {
+      const entry = entries.get(f.id);
+      entries.delete(f.id);
+      return !entry || entry.fileUrl !== f.fileUrl || entry.fileName !== f.fileName ||
+        entry.orderNo !== f.orderNo || f.folders.some((folder, i) => folder !== entry.folders[i]);
+    });
+  });
+  if (entries.size || changed) {
     throw new CdrBundleStaleError();
   }
 }

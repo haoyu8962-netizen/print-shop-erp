@@ -142,6 +142,17 @@ describe('order-change catalog identity', () => {
     ).toMatchObject({ productId: 'custom-mid', pricingGroup: 'MID' });
   });
 
+  it('已建工单不能把未经核价的新增规格选作变更目标', () => {
+    const specification = '特大封100.5×180';
+    const full = product({ id: 'custom-new', category: 'CUSTOM_FLAT_FOIL', specification, paperType: null });
+    const fullSource = { ...sourceItem, pricingRoute: OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL };
+    expect(listOrderChangeSpecificationOptions({ sourceItem: fullSource, products: [full] })).toEqual([]);
+    expect(() => resolveOrderChangeCatalogIdentity({
+      sourceItem: fullSource,
+      targetProductId: full.id, targetSpecification: specification, products: [full],
+    })).toThrow('不属于已定义计价组');
+  });
+
   it.each([
     {
       label: '已停用产品',

@@ -119,7 +119,7 @@ describe('signDesignUpload — validation (runs before STS signing)', () => {
     );
     expect(r.status).toBe('ok');
     if (r.status === 'ok') {
-      expect(r.objectKey).toMatch(/^design\/o1\/i1\/cdr-[0-9a-f-]+\.cdr$/);
+      expect(r.objectKey).toMatch(/^upload-tmp\/o1\/i1\/cdr-[0-9a-f-]+\.cdr$/);
     }
   });
 
@@ -223,7 +223,7 @@ describe('signDesignUpload — validation (runs before STS signing)', () => {
 });
 
 describe('signDesignUpload — real STS signing', () => {
-  it('returns ok with mapped credentials, bucket URLs, and design/ object key', async () => {
+  it('returns ok with mapped credentials, bucket URLs, and a temporary object key', async () => {
     const r = await signDesignUpload(validParams, configuredEnv);
     expect(r.status).toBe('ok');
     if (r.status !== 'ok') return;
@@ -235,7 +235,7 @@ describe('signDesignUpload — real STS signing', () => {
     });
     expect(r.bucket).toBe('my-bucket');
     expect(r.region).toBe('oss-cn-shenzhen');
-    expect(r.objectKey).toMatch(/^design\/o1\/i1\/image-[0-9a-f-]+\.jpg$/);
+    expect(r.objectKey).toMatch(/^upload-tmp\/o1\/i1\/image-[0-9a-f-]+\.jpg$/);
     // PUT 目标是 virtual-hosted bucket URL（可写），publicUrl 允许是
     // 只读 CDN（round 30）——两者都以 objectKey 结尾。
     expect(r.uploadUrl).toBe(

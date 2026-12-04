@@ -231,6 +231,7 @@ const salesOrderSelect = {
     select: {
       trackingNo: true,
       carrierCode: true,
+      carrierName: true,
       expressCode: true,
     },
   },
@@ -679,15 +680,12 @@ function mapSalesOrderRow(
         }
       : null,
     shipments: trackingShipments.map((shipment) => ({
-      carrier: carrierLabel(shipment.carrierCode, shipment.expressCode),
+      carrier: carrierLabel(shipment),
       trackingNo: shipment.trackingNo!.trim(),
     })),
     shipment: primaryShipment
       ? {
-          carrier: carrierLabel(
-            primaryShipment.carrierCode,
-            primaryShipment.expressCode,
-          ),
+          carrier: carrierLabel(primaryShipment),
           trackingNo: primaryShipment.trackingNo!.trim(),
           additionalCount: Math.max(0, trackingShipments.length - 1),
         }
@@ -751,10 +749,12 @@ function formatPaper(type: string | null, weight: number | null): string | null 
   return weight ? `${type} ${weight}g` : type;
 }
 
-function carrierLabel(code: string | null, expressCode: string | null): string {
-  if (code === 'ZTO') return '中通';
-  if (code === 'SF') return '顺丰';
-  return expressCode?.trim() || code?.trim() || '快递';
+function carrierLabel(shipment: { carrierCode: string | null; carrierName: string | null; expressCode: string | null }): string {
+  if (shipment.carrierName?.trim()) return shipment.carrierName.trim();
+  if (shipment.carrierCode === 'ZTO') return '中通';
+  if (shipment.carrierCode === 'SF') return '顺丰';
+  if (shipment.carrierCode === 'OTHER') return '其他快递';
+  return shipment.expressCode?.trim() || shipment.carrierCode?.trim() || '快递';
 }
 
 function money(value: { toString(): string } | string | number): string {

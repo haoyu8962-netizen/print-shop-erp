@@ -913,6 +913,7 @@ export async function createOrder(
             manualQuoteReason: it.manualQuoteReason ?? null,
             specification: it.specification ?? null,
             actualWidthMm: it.actualWidthMm,
+            customSizeRequested: it.customSizeRequested === true,
             actualHeightMm: it.actualHeightMm,
             paperType: it.paperType ?? null,
             paperWeightGsm: it.paperWeightGsm,

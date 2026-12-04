@@ -147,6 +147,28 @@ async function adapterError(
 }
 
 describe('buildCreateOrderQuoteInputFromCatalog', () => {
+  it.each([
+    { specification: '大号封90×165', requested: true, width: null, height: null, reason: 'RESIZED' },
+    { specification: '大号封90×165', requested: true, width: 90, height: 165, reason: 'RESIZED' },
+    { specification: '大号封90×165', requested: true, width: 90.5, height: 165, reason: 'RESIZED' },
+    { specification: '特大封100×180', requested: false, width: 100, height: 180, reason: 'FULL_PRICING_GROUP_NOT_FOUND' },
+    { specification: '大号封90.5×165', requested: false, width: 90.5, height: 165, reason: null },
+    { specification: '大号封90×165', requested: false, width: null, height: null, reason: null },
+  ])('专版规格与改尺寸选择分别决定报价 $specification $requested $width $reason', async ({ specification, requested, width, height, reason }) => {
+    const full = product({ category: 'CUSTOM_FLAT_FOIL', specification, paperType: null, weight: null, paperMaterialId: null });
+    const fullCraft = craft({ code: 'FLAT_FOIL_SINGLE' });
+    const facts = await buildCreateOrderQuoteInputFromCatalog(
+      client({ products: [full], crafts: [fullCraft] }),
+      input([item({ pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL', specification, hasLocalFoil: false,
+        customSizeRequested: requested, actualWidthMm: width, actualHeightMm: height })]),
+    );
+    if (requested) expect(facts.items[0]?.requestedDimensions).toEqual({ widthMm: width, heightMm: height });
+    const quote = calculateCreateOrderQuote(facts, CREATE_ORDER_GOLDEN_SNAPSHOT);
+    expect(quote.submittable).toBe(true);
+    expect(quote.items[0]?.status).toBe(reason ? 'MANUAL_PRICING_REQUIRED' : 'QUOTED');
+    if (reason) expect(quote.items[0]?.manualReasons.map((entry) => entry.code)).toContain(reason);
+  });
+
   it('空白封从纸张、标准规格与工艺推导事实，无需读取 Product', async () => {
     const db = client();
 

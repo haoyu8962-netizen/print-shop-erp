@@ -358,7 +358,9 @@ function quoteFullProcessing(
   const selected = selectFullUnitPrice(item, snapshot.full);
   if (!selected || selected.unitPrice === null) {
     manualReasons.push(
-      manualReason('FULL_PRICE_NOT_FOUND', '专版烫金实际数量区间没有配置价格'),
+      item.pricingGroup === null
+        ? manualReason('FULL_PRICING_GROUP_NOT_FOUND', '该规格未配置专版计价组，需人工核价')
+        : manualReason('FULL_PRICE_NOT_FOUND', '专版烫金实际数量区间没有配置价格'),
     );
   }
 
