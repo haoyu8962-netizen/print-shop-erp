@@ -58,15 +58,14 @@ export async function allocateProductionWages(raw: ProductionWageInput, actor: P
       if (!worker || worker.role !== 'WORKER' || !employmentCoversDate(job.workDate, worker)) throw new ProductionInputError('参与人或生产日期无效，请核对实际参与师傅');
       const amount = new Decimal(row.amount).toFixed(2);
       if (settlement) {
-        // 业主 2026-12-04 规则 4：该日已结算，原结算与工资行不动，增加部分另记待补发。
+        // 业主 2026-12-04 规则 4：该日已结算（生产师傅本人与协作者），原结算与工资行不动，增加部分另记待补发。
         const prior = currentSupplements.filter(item => item.workerId === row.workerId).map(item => item.commissionAmount.toString());
         const baseline = settledAllocationBaseline({ wage: existing ?? null, ownerReview: row.workerId === job.workerId ? job.factReview : null, priorSupplements: prior });
-        if (baseline === null) throw new ProductionInputError('原补登记提成待核定，暂不能在该日登记协作提成');
+        if (baseline === null) throw new ProductionInputError('原补登记提成待核定，暂不能在该日登记提成');
         if (row.expectedSettledAmount == null || !new Decimal(row.expectedSettledAmount).eq(baseline)) throw stale();
         const increase = settledAllocationIncrease(baseline, amount);
         if (increase === null) continue;
-        // TODO: 需业主确认 —— 规则 4 只覆盖协作者；锁定日生产师傅本人上调提成是否也另记待补发。
-        if (row.workerId === job.workerId) throw new ProductionInputError(`生产师傅 ${workDate} 的工资已结算，金额须保持不变；协作提成另记待补发`);
+        // 业主 2026-12-04 规则 4 选项 A：生产师傅本人与协作者同样处理，增加部分记待补发。
         const minimum = await lateDailyMinimumEvidence(tx, { workerId: row.workerId, workDate: job.workDate, recordSource: job.recordSource, amount: increase, settlement });
         const evidence: Prisma.InputJsonObject = { schemaVersion: 1, mode: 'SETTLED_DAY_ALLOCATION', jobId: job.id, workerName: worker.displayName, productionOwnerId: job.workerId,
           completedQty: job.completedQty.toString(), workDate, settlementId: settlement.id, settledWageAmount: existing?.amount?.toString() ?? null,

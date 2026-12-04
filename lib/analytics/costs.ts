@@ -2,6 +2,7 @@ import 'server-only';
 import Decimal from 'decimal.js';
 import { Prisma } from '@/generated/prisma/client';
 import { calculateOrderCostBreakdown } from '@/lib/bill/costing';
+import { originalCommission } from '@/lib/salary/settled-day-allocation';
 import { ORDER_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 import { ANALYTICS_RECORD_LIMIT, type AnalyticsFilters } from './filters';
 import { checkRecordLimit, type AnalyticsOrder, type AnalyticsTx } from './queries';
@@ -12,6 +13,27 @@ type CostAggregate = {
   id: string; tasks: bigint; taskAmount: string; operations: bigint; reports: bigint; wages: bigint; reportAmount: string;
   wageAmount: string; pendingWages: bigint; pendingProduction: bigint; outsources: bigint; outsourceAmount: string; pendingOutsources: bigint;
 };
+
+/**
+ * 已结算原日补登记的负责人提成只冻结在 ProductionFactReview（WAGES_DUE / DISMISSED）证据里，没有工资行；
+ * 待补发（规则 4 选项 A）只记其上的增量，所以成本须按同一基线（settledAllocationBaseline）补计原提成。
+ * 未知金额计为待核，不按 0 处理；负责人已有工资行时以工资行为准，不重复计。
+ */
+async function addLateRegisteredOwnerCommission(tx: AnalyticsTx, ids: string[], byId: Map<string, CostAggregate>) {
+  if (!ids.length) return;
+  const reviews = await tx.productionFactReview.findMany({ where: { status: { in: ['WAGES_DUE', 'DISMISSED'] }, job: { orderId: { in: ids } } },
+    select: { evidence: true, job: { select: { orderId: true, workerId: true, workDate: true, wages: { select: { workerId: true, workDate: true } } } } } });
+  for (const review of reviews) {
+    const { job } = review;
+    if (job.wages.some(wage => wage.workerId === job.workerId && wage.workDate.getTime() === job.workDate?.getTime())) continue;
+    const row = byId.get(job.orderId);
+    if (!row) continue;
+    const commission = originalCommission(review.evidence);
+    row.wages += BigInt(1);
+    if (commission === null) row.pendingWages += BigInt(1);
+    else row.wageAmount = new Decimal(row.wageAmount).plus(commission).toFixed(2);
+  }
+}
 
 /** Aggregate immutable sources in SQL, then use the existing generation/fallback policy. */
 export async function costReport(tx: AnalyticsTx, orders: AnalyticsOrder[], filters: AnalyticsFilters, all = false): Promise<AnalyticsReport> {
@@ -30,7 +52,8 @@ export async function costReport(tx: AnalyticsTx, orders: AnalyticsOrder[], filt
       FROM "ProductionOperation" o JOIN scope s ON s.id = o."orderId"
       LEFT JOIN "ProductionReport" r ON r."operationId" = o.id GROUP BY o."orderId"
     ), wages AS (
-      -- 规则 4：锁定日补登的协作提成记在待补发，提成同样计入人工成本（未关闭时另由 obligations 标待核）。
+      -- 规则 4：锁定日补登或上调的提成记在待补发，提成同样计入人工成本（未关闭时另由 obligations 标待核）；
+      -- 负责人补登记原提成不在工资行，见 addLateRegisteredOwnerCommission。
       SELECT x."orderId", sum(x.amount) AS amount, count(x.amount) AS count, count(*) FILTER (WHERE x.amount IS NULL) AS pending FROM (
         SELECT j."orderId", w.amount FROM "ProductionJob" j JOIN scope s ON s.id = j."orderId" JOIN "ProductionWage" w ON w."jobId" = j.id
         UNION ALL
@@ -58,6 +81,7 @@ export async function costReport(tx: AnalyticsTx, orders: AnalyticsOrder[], filt
   ` : [];
   const entries = ids.length ? await tx.orderCostEntry.groupBy({ by: ['orderId', 'category'], where: { orderId: { in: ids } }, _sum: { amount: true }, _count: true }) : [];
   const byId = new Map(raw.map(row => [row.id, row]));
+  await addLateRegisteredOwnerCommission(tx, ids, byId);
   const manual = new Map<string, typeof entries>();
   for (const entry of entries) manual.set(entry.orderId, [...(manual.get(entry.orderId) ?? []), entry]);
   const children = new Map<string, typeof reworks>();

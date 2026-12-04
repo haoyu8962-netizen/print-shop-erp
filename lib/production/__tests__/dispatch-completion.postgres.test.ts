@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import { repairLegacyProductionFacts } from '@/lib/order/legacy-production-facts';
 import { getAnalyticsReport } from '@/lib/analytics/service';
 import { parseAnalyticsFilters } from '@/lib/analytics/filters';
@@ -1064,6 +1065,39 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     expect((await listProductionWageObligations(db, { workerId: collaborator.id })).filter(item => item.kind === 'SUPPLEMENT')).toHaveLength(1);
   });
 
+  // 业主 2026-12-04 规则 4 选项 A：锁定日生产师傅本人上调提成同样记待补发，原结算与原工资行不动，先抵扣当日保底。
+  it('records a settled-day owner raise as a supplement without touching the frozen wage or settlement', async () => {
+    worker = await newWorker();
+    // 小单：原提成低于 100 元保底，才能验证上调先抵扣保底。
+    const small = await fixture(200); await publishProductionDispatch(small.request, admin);
+    const f = { ...small, job: await db.productionJob.findFirstOrThrow({ where: { orderId: small.order.id } }) };
+    await registerProductionCompletion(completion(f.job, '200'), worker);
+    const day = await lockPieceworkSettlement({ reporterId: worker.id, workDate: todayShanghai(), actor: admin, now: new Date(Date.now() + 86400000) });
+    const frozen = await db.pieceworkSettlement.findUniqueOrThrow({ where: { id: day.id } });
+    const settledWage = await db.productionWage.findFirstOrThrow({ where: { jobId: f.job.id, workerId: worker.id } });
+    expect(settledWage.settlementId).toBe(day.id);
+    const base = settledWage.amount!.toFixed(2);
+    const allocate = (amount: string, expectedSettledAmount: string | null) => allocateProductionWages({ jobId: f.job.id, requestKey: randomUUID(), reason: '核实本人当天实际产量',
+      allocations: [{ workerId: worker.id, amount, expectedRevision: settledWage.revision, expectedSettledAmount }] }, admin);
+    await expect(allocate((Number(base) + 10).toFixed(2), null)).rejects.toThrow('刷新');
+    await expect(allocate('0.00', base)).rejects.toThrow('只能增加');
+    const target1 = (Number(base) + 20).toFixed(2); const target2 = (Number(base) + 150).toFixed(2);
+    await allocate(target1, base);
+    await allocate(target2, target1);
+    const rows = await db.productionWageSupplement.findMany({ where: { jobId: f.job.id }, orderBy: { createdAt: 'asc' } });
+    expect(rows.map(row => [row.workerId, row.previousAmount.toFixed(2), row.commissionAmount.toFixed(2), row.settlementId, row.status]))
+      .toEqual([[worker.id, base, '20.00', day.id, 'DUE'], [worker.id, target1, '130.00', day.id, 'DUE']]);
+    // 当天有 100 元保底且原提成低于保底：第一笔 +20 全被保底抵扣，第二笔只补超出 100 元的部分。
+    expect((frozen.snapshot as { dailyMinimum?: { applies?: boolean } }).dailyMinimum?.applies).toBe(true);
+    expect(frozen.payableAmount.toFixed(2)).toBe('100.00');
+    expect(new Decimal(target1).lte(100)).toBe(true);
+    expect(rows.map(row => row.expectedAmount?.toFixed(2))).toEqual(['0.00', new Decimal(target2).minus(100).toFixed(2)]);
+    expect(await db.pieceworkSettlement.findUniqueOrThrow({ where: { id: day.id } })).toEqual(frozen);
+    expect(await db.productionWage.findUniqueOrThrow({ where: { id: settledWage.id } })).toEqual(settledWage);
+    expect((await listProductionWageObligations(db, { workerId: worker.id })).filter(item => item.kind === 'SUPPLEMENT' && item.jobId === f.job.id)).toHaveLength(2);
+    await expect(allocate(target1, target2)).rejects.toThrow('只能增加');
+  });
+
   it('records settled-day production separately from the frozen wage and protects correction without wage rows', async () => {
     worker = await newWorker();
     const paid = await assigned(); const forgotten = await assigned();
@@ -1085,15 +1119,17 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     const costFilters = parseAnalyticsFilters({ view: 'costs', q: forgotten.order.orderNo });
     const pendingCosts = await getAnalyticsReport(admin, costFilters);
     expect(pendingCosts.total).toBe(1);
-    expect(pendingCosts.metrics[1].value).toBe('10.00');
+    // 负责人补登提成（冻结在核对凭证里，没有工资行）与材料同样计入成本，工资义务未关闭时差额仍待核。
+    const lateOwnerCommission = (obligation.evidence as { lateCommissionAmount: string }).lateCommissionAmount;
+    expect(pendingCosts.metrics[1].value).toBe(new Decimal(10).plus(lateOwnerCommission).toFixed(2));
     expect(pendingCosts.metrics[2].value).toBeNull();
     expect(pendingCosts.details.rows[0][9].value).toBe('有金额待核');
     expect(await db.pieceworkSettlement.findUniqueOrThrow({ where: { id: receipt.id } })).toEqual(before);
     await expect(correctProductionRegistration({ jobId: completed.id, revision: completed.revision, requestKey: randomUUID(), reason: '不能绕过原日', notActuallyProduced: true }, admin)).rejects.toThrow('已结算');
     const ownerBaseline = (obligation.evidence as { lateCommissionAmount: string }).lateCommissionAmount;
     await expect(allocateProductionWages({ jobId: completed.id, requestKey: randomUUID(), reason: '不能改原日工资', allocations: [{ workerId: worker.id, amount: '200', expectedRevision: -1 }] }, admin)).rejects.toThrow('刷新');
-    // 业主 2026-12-04 规则 4：负责人锁定日金额不能上调（待业主确认），协作者另记待补发。
-    await expect(allocateProductionWages({ jobId: completed.id, requestKey: randomUUID(), reason: '不能改原日工资', allocations: [{ workerId: worker.id, amount: (Number(ownerBaseline) + 1).toFixed(2), expectedRevision: -1, expectedSettledAmount: ownerBaseline }] }, admin)).rejects.toThrow('已结算');
+    // 业主 2026-12-04 规则 4：负责人上调须核对补登提成基线（本人上调另见 owner raise 用例），协作者另记待补发。
+    await expect(allocateProductionWages({ jobId: completed.id, requestKey: randomUUID(), reason: '不能改原日工资', allocations: [{ workerId: worker.id, amount: (Number(ownerBaseline) + 1).toFixed(2), expectedRevision: -1, expectedSettledAmount: (Number(ownerBaseline) + 0.5).toFixed(2) }] }, admin)).rejects.toThrow('刷新');
     collaborator = await newWorker();
     await db.attendance.create({ data: { workerId: collaborator.id, date: new Date(`${todayShanghai()}T00:00:00Z`), createdById: admin.id, roleSnapshot: 'WORKER', workerTypeSnapshot: 'MACHINE', workUnits: 1 } });
     const collaboratorDay = await lockPieceworkSettlement({ reporterId: collaborator.id, workDate: todayShanghai(), actor: admin, now: new Date(Date.now() + 86400000) });
@@ -1110,8 +1146,21 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     expect((await getAnalyticsReport(admin, costFilters)).metrics[2].value).toBeNull();
     const due = await db.productionWageSupplement.findFirstOrThrow({ where: { jobId: completed.id, status: 'DUE' } });
     await closeProductionWageSupplement({ supplementId: due.id, revision: due.revision, reason: '已线下补付' }, admin);
-    // 协作提成 20 元计入人工成本：100 - 材料 10 - 提成 20。
-    expect((await getAnalyticsReport(admin, costFilters)).metrics[2].value).toBe('70.00');
+    // 协作提成 20 元与负责人补登提成都计入人工成本：100 - 材料 10 - 协作 20 - 负责人补登提成。
+    expect((await getAnalyticsReport(admin, costFilters)).metrics[2].value).toBe(new Decimal(70).minus(ownerBaseline).toFixed(2));
+    // 选项 A：补登记的负责人同样可在补登提成基线上上调，增加部分记待补发；原结算不变。
+    const raised = (Number(ownerBaseline) + 5).toFixed(2);
+    await allocateProductionWages({ jobId: completed.id, requestKey: randomUUID(), reason: '核实本人补登产量', allocations: [
+      { workerId: worker.id, amount: raised, expectedRevision: -1, expectedSettledAmount: ownerBaseline },
+      { workerId: collaborator.id, amount: '20.00', expectedRevision: -1, expectedSettledAmount: '20.00' }] }, admin);
+    const ownerRow = await db.productionWageSupplement.findFirstOrThrow({ where: { jobId: completed.id, workerId: worker.id } });
+    expect([ownerRow.settlementId, ownerRow.previousAmount.toFixed(2), ownerRow.commissionAmount.toFixed(2), ownerRow.status]).toEqual([receipt.id, ownerBaseline, '5.00', 'DUE']);
+    expect(await db.pieceworkSettlement.findUniqueOrThrow({ where: { id: receipt.id } })).toEqual(before);
+    expect(await db.productionWage.count({ where: { jobId: completed.id } })).toBe(0);
+    // 未关闭前成本待核；关闭后负责人按补登提成 + 上调 5 元计入，不只计增量。
+    expect((await getAnalyticsReport(admin, costFilters)).metrics[2].value).toBeNull();
+    await closeProductionWageSupplement({ supplementId: ownerRow.id, revision: ownerRow.revision, reason: '已线下补付' }, admin);
+    expect((await getAnalyticsReport(admin, costFilters)).metrics[2].value).toBe(new Decimal(70).minus(raised).toFixed(2));
   });
 
   it('resuming with a pending cancellation does not notify until the last request closes', async () => {

@@ -16,7 +16,7 @@ export async function listProductionWageObligations(tx: Pick<Prisma.TransactionC
     order: { select: { orderNo: true, customName: true } },
     factReview: { select: { status: true, periodStart: true, periodEnd: true } },
   } }),
-  // 业主 2026-12-04 规则 4：已结算日补登的协作提成待补发，参与人不一定是工单负责人。
+  // 业主 2026-12-04 规则 4：已结算日补登或上调的提成待补发（协作者，或选项 A 下的生产师傅本人）。
   tx.productionWageSupplement.findMany({ where: { status: 'DUE', ...(input.workerId ? { workerId: input.workerId } : {}), ...(date ? { workDate: date } : {}) },
     orderBy: [{ workerId: 'asc' }, { createdAt: 'asc' }], select: {
       id: true, jobId: true, workerId: true, workDate: true, worker: { select: { displayName: true, username: true } },

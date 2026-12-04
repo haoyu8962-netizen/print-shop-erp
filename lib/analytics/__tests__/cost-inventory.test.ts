@@ -9,8 +9,22 @@ import type { AnalyticsOrder, AnalyticsTx } from '../queries';
 const filters = parseAnalyticsFilters({ view: 'costs' });
 const root = { id: 'root', sourceOrderId: null, status: 'COMPLETED', settledFee: new Decimal('100'), customName: '测试单', orderNo: 'A', agentMonthlyBillItem: null } as AnalyticsOrder;
 const row = { id: 'root', tasks: BigInt(1), taskAmount: '999', operations: BigInt(1), reports: BigInt(2), reportAmount: '30', wages: BigInt(1), wageAmount: '5', pendingWages: BigInt(0), pendingProduction: BigInt(0), outsources: BigInt(1), outsourceAmount: '10', pendingOutsources: BigInt(0) };
-function tx(rows = [row], entries: unknown[] = [], reworks: unknown[] = []) { return { $queryRaw: vi.fn().mockResolvedValue(rows), order: { findMany: vi.fn().mockResolvedValue(reworks) }, orderCostEntry: { groupBy: vi.fn().mockResolvedValue(entries) } } as unknown as AnalyticsTx; }
+function tx(rows = [row], entries: unknown[] = [], reworks: unknown[] = [], reviews: unknown[] = []) { return { $queryRaw: vi.fn().mockResolvedValue(rows.map(item => ({ ...item }))), order: { findMany: vi.fn().mockResolvedValue(reworks) }, orderCostEntry: { groupBy: vi.fn().mockResolvedValue(entries) }, productionFactReview: { findMany: vi.fn().mockResolvedValue(reviews) } } as unknown as AnalyticsTx; }
 describe('analytics cost evidence', () => {
+  // 负责人补登记原提成只在核对凭证里；规则 4 选项 A 的待补发只记增量，成本须补计原提成。
+  it('adds a late-registered owner commission once and keeps unknown amounts pending', async () => {
+    const day = new Date('2026-12-04T00:00:00Z');
+    const late = (evidence: unknown, wages: unknown[] = []) => ({ evidence, job: { orderId: 'root', workerId: 'owner', workDate: day, wages } });
+    const bare = { ...row, tasks: BigInt(0), operations: BigInt(0), reports: BigInt(0), outsources: BigInt(0) };
+    const known = await costReport(tx([bare], [], [], [late({ calculation: 'DAILY_MINIMUM_INCREMENT', lateCommissionAmount: '60.00', expectedAmount: '0.00' })]), [root], filters);
+    expect(known.metrics[1].value).toBe('65.00'); expect(known.metrics[2].value).toBe('35.00');
+    const legacy = await costReport(tx([bare], [], [], [late({ originalEvidence: { expectedAmount: '12.00', paidAmount: '0' } })]), [root], filters);
+    expect(legacy.metrics[1].value).toBe('17.00');
+    const withWage = await costReport(tx([bare], [], [], [late({ lateCommissionAmount: '60.00', calculation: 'NO_DAILY_MINIMUM' }, [{ workerId: 'owner', workDate: day }])]), [root], filters);
+    expect(withWage.metrics[1].value).toBe('5.00');
+    const unknown = await costReport(tx([bare], [], [], [late({ calculation: 'DAILY_MINIMUM_INCREMENT', lateCommissionAmount: null, expectedAmount: null })]), [root], filters);
+    expect(unknown.metrics[2].value).toBeNull();
+  });
   it('uses reports instead of legacy tasks, includes wages once and adds rework to original', async () => {
     const result = await costReport(tx([row, { ...row, id: 'child', reportAmount: '-2', wageAmount: '0', outsourceAmount: '0' }], [], [{ id: 'child', sourceOrderId: 'root', orderNo: 'B' }]), [root], filters);
     expect(result.metrics[1].value).toBe('43.00'); expect(result.metrics[2].value).toBe('57.00');

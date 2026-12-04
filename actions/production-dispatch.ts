@@ -96,7 +96,7 @@ export async function allocateProductionWagesAction(_state: ProductionActionStat
   } catch (error) { return failure(error); }
 }
 
-// 业主 2026-12-04 规则 4：管理员线下补付后据证关闭已结算日的协作提成待补发。
+// 业主 2026-12-04 规则 4：管理员线下补付后据证关闭已结算日的提成待补发。
 export async function closeProductionWageSupplementAction(_state: ProductionActionState, form: FormData): Promise<ProductionActionState> {
   try {
     const actor = await requirePermission('production:manage');
