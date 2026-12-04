@@ -7,6 +7,12 @@ applies_to: repository source at last_verified
 
 # API 与 Server Action 契约
 
+## 2026-12-04 锁定日提成待补发与免费重做单取消
+
+- `allocateProductionWagesAction(previous, form)`（ADMIN，`production:manage`）：`payload` 中每项 allocation 新增可选 `expectedSettledAmount`（两位小数字符串或 null）。该参与人在本次生产日期已锁定日结时必填，值为页面核对时看到的已计基线（已结算工资、负责人补登提成与此前待补发之和）；与服务端重算不一致返回「提成已调整或结算，请刷新后核对」。锁定日只能增加：减少被拒绝，相等不写入，增加部分写入 `ProductionWageSupplement`（原结算与原工资行不动，先抵扣当日保底）。业主 2026-12-04 选项 A：生产师傅本人与协作者同样适用。未锁定的参与人必须传 null 或省略。负责人补登提成基线未知时整单拒绝，不按 0 处理。
+- `closeProductionWageSupplementAction(previous, form)`（ADMIN，`production:manage`）：表单字段 `supplementId`、`revision`（整数）、`reason`（1–500 字核对依据）。只允许 `DUE → DISMISSED` 一次，并写 `PRODUCTION_WAGE_SUPPLEMENT_CLOSED` 工单日志；版本不符或已关闭返回「待补发记录已变化，请刷新后核对」。页面在确认层核对后果后才提交。
+- `cancelReworkOrderAction(orderId, previous, form)`（`order:change:review`，命令内仅 ADMIN）：字段 `reason`、`expectedRevision`、`expectedEditVersion`、`expectedWorkOrderVersion`、`requestKey`，简化生产再带 `expectedProductionFactsToken`。只允许免费重做单（`REWORK` + `NO_CHARGE`）在任一地址发货前取消；结算 0 元，已产生的工资行与待补发全部保留。预览 `retainedWages` 与日志 `retainedProductionWages` 同时计入 `ProductionWage` 与 `ProductionWageSupplement`，日志另记 `retainedWageSupplements`。成功后刷新工单、排产、师傅任务与两个工资页（`/owner/salary/piecework`、`/worker/salary`）。
+
 ## 历史财务看板文件（2026-10-07）
 
 `GET /historical-finance/[file]` 使用 ERP 会话及 `requireSessionPermission('report:all')`，每次核对数据库中的账号状态与角色；只有当前有效管理员可读。入口为 `/owner/historical-finance`，位于财务结算菜单。

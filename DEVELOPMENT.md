@@ -240,7 +240,7 @@ lsof -nP -iTCP:3000 -sTCP:LISTEN
 
 新增 `tests/e2e/shipment-registration.spec.ts` 必须配置与日常数据库不同的 `E2E_DATABASE_URL`，由现有隔离门禁控制。测试保留带随机前缀的测试记录供审查，不重置数据库。执行 `pnpm exec playwright test tests/e2e/shipment-registration.spec.ts --project=chromium --workers=1`。同一工作区运行 Next 开发服务与隔离 E2E 时需依次启动，避免 `.next/dev` 锁冲突。
 
-Next、`@next/env`、`eslint-config-next` 锁定到安全补丁版 16.3.8，保持之前已采用的 `catchError/retry` API 可复现；直接依赖 sharp 0.35.5，用于服务端解码、限像素、移除图片元数据并转 JPEG。本轮验证范围见 [加权评审修复记录](docs/audits/2026-10-08-weighted-review-repairs.md)。
+2026-12-04 起 Next、`@next/env`、`eslint-config-next` 锁定到 16.4.6（此前为安全补丁版 16.3.8），保持之前已采用的 `catchError/retry` API 可复现；直接依赖 sharp 0.35.5，用于服务端解码、限像素、移除图片元数据并转 JPEG。本轮验证范围见 [加权评审修复记录](docs/audits/2026-10-08-weighted-review-repairs.md)。
 
 2026-10-08 开发依赖审计：Vitest 与三个配套包统一锁定 4.1.11，Vite、PostCSS、nanoid、brace-expansion 和 smol-toml 的受影响版本通过限定版本范围的 override 更新。生产依赖审计为零；开发工具链的 `braces@3.0.3` 仍有一条上游未发布修复版的告警，来源和处置边界见上述记录，未加入审计豁免。
 

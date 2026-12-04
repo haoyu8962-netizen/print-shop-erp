@@ -11,6 +11,28 @@ applies_to: repository source at last_verified
 
 > 2026-10-04 局部核对：仓库迁移链共 **188** 项；最近已记录生产 `f084d34e` 同为 188 项且摘要匹配，见 [发布记录](docs/audits/2026-10-04-production-release-f084d34e.md)。下文“本轮 148／175／179 项”“未部署”均指当日验证，不是当前迁移状态。下一次操作须重新比较实际待迁移文件；不重放已应用 SQL、seed 或历史修复。近期模型与契约入口见 [当前开发入口](docs/当前开发入口.md)。
 
+## 2026-12-04 锁定日提成待补发（ProductionWageSupplement）
+
+前向迁移 `20261204120000_production_wage_supplement` 只新增一张表、两个触发器函数与两个触发器，不改已有表、不回填数据、不重定义已有函数。业主 2026-12-04 规则 4：某参与人某工作日的计件日结（`PieceworkSettlement`）锁定后，再补登或上调的提成（协作者；选项 A 起也含生产师傅本人）不改原结算与原 `ProductionWage`，另记一行待补发。
+
+| 字段 | 说明 |
+|---|---|
+| `jobId` / `workerId` / `workDate` / `settlementId` | 生产记录、参与人、生产日期与被锁定的日结；外键均 `ON DELETE RESTRICT` |
+| `status` | `DUE` / `DISMISSED`（CHECK 约束） |
+| `previousAmount` / `targetAmount` / `commissionAmount` | 已计基线、核定后最终金额、本笔增加额，`DECIMAL(14,2)` |
+| `expectedAmount` | 抵扣当日保底后的应补额；NULL = 待核定，不按 0 处理 |
+| `evidence` / `reason` / `requestKey` | 计算快照、登记理由、幂等键（唯一） |
+| `revision` / `resolvedById` / `resolvedAt` / `resolutionReason` | 据证关闭的版本与依据 |
+
+金额约束 `ProductionWageSupplement_amounts_check`：`commissionAmount > 0`、`previousAmount >= 0`、`targetAmount = previousAmount + commissionAmount`，`expectedAmount` 为 NULL 或 `>= 0`。请假冻结日补真实登记时保底才生效（规则 2），应补可大于本笔提成，故不设上限。
+
+触发器：
+
+1. `ProductionWageSupplement_protect`（`protect_production_wage_supplement()`）：禁止 DELETE；与 `protect_production_wage` 同顺序取工作日门与日结 advisory lock。INSERT 必须是未处理的 `DUE`、生产记录已完成且同日、`settlementId` 是该人该日的日结，已有工资行时必须已结算。UPDATE 只允许 `DUE → DISMISSED` 一次（revision + 1，关闭人、时间与依据齐全），其余字段一律不可改。
+2. `ProductionJob_wage_supplement_guard`（`protect_job_with_wage_supplement()`）：已有待补发的已完成生产不能改回未完成，补充只看 `ProductionWage` 的既有守卫。
+
+工资义务列表、工单「待补提成」筛选与经营分析人工成本都读取本表；未关闭的待补发在成本中按「有金额待核」处理。
+
 ## 款式改尺寸与价格确认
 
 `OrderItem.customSizeRequested` 保存是否要求更改标准尺寸。宽高仍使用精度为两位小数的 `actualWidthMm`、`actualHeightMm`。迁移 `20261203090200_order_item_custom_size_requested` 为已有行设置默认值 false；已保存的非标准宽高仍参与原有判断，已确认价格和工资快照保留。
