@@ -46,6 +46,7 @@ import { hasPermission } from '@/lib/auth/permissions-dict';
 import { getSession } from '@/lib/auth/session';
 import {
   getMaterialSummary,
+  listActiveBomsUsingMaterial,
   listMaterialLocationStocks,
   listMaterialsPage,
   MATERIAL_CATEGORY_LABELS,
@@ -308,9 +309,10 @@ export async function EditMaterialCatalogItem({
   if (!material || (categoryScope && material.category !== categoryScope)) {
     notFound();
   }
-  const [locationOptions, locationStocks] = await Promise.all([
+  const [locationOptions, locationStocks, activeBoms] = await Promise.all([
     listActiveWarehouseLocationOptions(),
     listMaterialLocationStocks(id),
+    listActiveBomsUsingMaterial(id),
   ]);
 
   const paperOnly = categoryScope === MaterialCategory.PAPER;
@@ -419,6 +421,7 @@ export async function EditMaterialCatalogItem({
         <ToggleMaterialActiveButton
           materialId={material.id}
           currentlyActive={material.isActive}
+          activeBoms={activeBoms}
           action={paperOnly ? setPaperActiveAction : undefined}
         />
       </section>

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Role } from '@/generated/prisma/enums';
 import { db } from '@/lib/db';
 import { confirmAgentMonthlyBill, createAgentMonthlyBillCredit } from '../commands';
+import { generateAgentMonthlyBillsForPeriod } from '../generation';
 
 vi.mock('server-only', () => ({}));
 
@@ -76,5 +77,41 @@ postgres.sequential('agent bill surcharge · real schema and triggers (owner 202
     const surcharge = await db.agentMonthlyBillCredit.findFirstOrThrow({ where: { sourceItemId, requestedAmount: { gt: 0 } }, select: { id: true } });
     await expect(db.agentMonthlyBillAdjustment.create({ data: { billId: nextBillId, creditId: surcharge.id, amount: '-1.00' } }))
       .rejects.toThrow(/same direction|Credit allocation/);
+  });
+
+  it('moves provisional adjustments to the first eligible draft if it is generated later, then freezes only the corrected figures', async () => {
+    const account = `${prefix}_out_of_order`;
+    await db.user.create({ data: { id: account, username: account, displayName: '乱序账期', password: 'not-a-login-hash', role: Role.SALES } });
+    for (const period of ['1986-01', '1986-02', '1986-03']) {
+      const date = new Date(`${period}-15T04:00:00Z`);
+      await db.order.create({ data: {
+        orderNo: `${prefix}-${period}`, customName: '跨月调整', submitterId: account, createdById: adminId, submitterRole: 'SALES',
+        settlementType: 'EXTERNAL_SALES', billingMode: 'CHARGE', status: 'SETTLED', pricingStatus: 'ADMIN_CONFIRMED',
+        pricingConfirmedAt: date, pricingConfirmedById: adminId, priceRevision: 1, processingAmount: '100', totalAmount: '100',
+        confirmedFee: '100', settledFee: '100', shippedAt: date, settledAt: date, settlementContractVersion: 2,
+      } });
+    }
+    async function generate(period: string) {
+      const result = await generateAgentMonthlyBillsForPeriod(period, admin);
+      return result.generated.find(bill => bill.agentUserId === account)!;
+    }
+    const january = await generate('1986-01');
+    await confirmAgentMonthlyBill(january.billId, admin, randomUUID());
+    const item = await db.agentMonthlyBillItem.findFirstOrThrow({ where: { billId: january.billId } });
+    for (const [direction, amount] of [['SURCHARGE', '30.00'], ['CREDIT', '10.00']] as const) {
+      await createAgentMonthlyBillCredit({ expectedBillId: january.billId, sourceItemId: item.id, direction, amount,
+        reason: '跨月调整', idempotencyKey: randomUUID() }, admin);
+    }
+    const march = await generate('1986-03');
+    expect(march.totalAmount).toBe('120.00');
+    const february = await generate('1986-02');
+    expect(february.totalAmount).toBe('120.00');
+    expect((await confirmAgentMonthlyBill(february.billId, admin, randomUUID())).totalAmount).toBe('120.00');
+    expect((await generate('1986-03')).totalAmount).toBe('100.00');
+    const bills = await db.agentMonthlyBill.findMany({ where: { agentUserId: account }, orderBy: { period: 'asc' },
+      select: { status: true, totalAmount: true, adjustments: { select: { amount: true }, orderBy: { amount: 'asc' } } } });
+    expect(bills.map(bill => [bill.status, bill.totalAmount.toFixed(2), bill.adjustments.map(row => row.amount.toFixed(2))])).toEqual([
+      ['CONFIRMED', '100.00', []], ['CONFIRMED', '120.00', ['-10.00', '30.00']], ['DRAFT', '100.00', []],
+    ]);
   });
 });

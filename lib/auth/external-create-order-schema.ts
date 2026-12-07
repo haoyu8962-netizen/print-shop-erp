@@ -2,6 +2,7 @@ import { OrderPackagingMode } from '@/generated/prisma/enums';
 import { MAX_CREATE_ORDER_UNITS_PER_BAG } from '@/lib/order/create-order-packaging';
 import { hasDuplicateFoilColors } from '@/lib/order/foil-color-identity';
 import { z } from 'zod';
+import { orderDimensionMm } from './schemas/shared';
 
 export const externalOrderCraftValues = [
   'PARTIAL',
@@ -53,8 +54,9 @@ export const externalCreateOrderStyleSchema = z
     paperType: trimmedRequired('纸张', 64),
     weight: positiveNullableInteger('纸张克重', 2_000),
     specification: trimmedRequired('规格', 64),
-    widthMm: positiveNullableInteger('实际宽度', 999_999),
-    heightMm: positiveNullableInteger('实际高度', 999_999),
+    customSizeRequested: z.boolean().optional(),
+    widthMm: orderDimensionMm('实际宽度'),
+    heightMm: orderDimensionMm('实际高度'),
     quantity: z.number().int().min(1).max(9_999_999),
     frontColors: colorArray.default([]),
     backColors: colorArray.default([]),
@@ -71,6 +73,9 @@ export const externalCreateOrderStyleSchema = z
   })
   .strict()
   .superRefine((style, ctx) => {
+    if (style.customSizeRequested && style.craft !== 'FULL') {
+      ctx.addIssue({ code: 'custom', path: ['customSizeRequested'], message: '改尺寸仅适用于专版烫金' });
+    }
     if ((style.widthMm === null) !== (style.heightMm === null)) {
       ctx.addIssue({
         code: 'custom',

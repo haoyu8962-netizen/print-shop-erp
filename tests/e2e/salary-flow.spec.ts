@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { E2E_PASSWORD, login } from './_helpers';
-import { archiveHourlyPayroll, salaryLedger, seedSalaryLedgerFixture } from './release-ledger-fixtures';
+import { archiveHourlyPayroll, salaryLedger, seedSalaryLedgerFixture, withLedgerDb } from './release-ledger-fixtures';
 
 type Fixture = Awaited<ReturnType<typeof seedSalaryLedgerFixture>>;
 
@@ -19,7 +19,8 @@ test('打包考勤录入走真实管理页面，历史时薪月结存档月份�
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await login(page, { username: fixture.admin.username, password: E2E_PASSWORD,
-    from: `/foreman/attendance?month=${fixture.month}&workerId=${fixture.worker.id}` });
+    from: `/foreman/attendance?month=2026-13&workerId=${fixture.worker.id}` });
+  await expect(page.getByRole('alert').filter({ hasText: '月份无效，当前显示本月考勤' })).toBeVisible();
 
   let panel = await attendancePanel(page, fixture);
   await panel.getByLabel('正常工时', { exact: true }).fill('8');
@@ -55,4 +56,21 @@ test('打包考勤录入走真实管理页面，历史时薪月结存档月份�
   await expect(page.getByRole('button', { name: /重算|标记已发/ })).toHaveCount(0);
   expect(await salaryLedger(fixture.worker.id, fixture.month)).toEqual(archived);
   expect(errors).toEqual([]);
+});
+
+test('开机师傅可从历史工资档案查阅调岗前的打包时薪', async ({ page }) => {
+  const fixture = await seedSalaryLedgerFixture();
+  await archiveHourlyPayroll(fixture.worker.id, fixture.month);
+  await withLedgerDb(db => db.query(`UPDATE "User" SET "workerType"='MACHINE',"machineType"='HAND_PRESS' WHERE id=$1`, [fixture.worker.id]));
+  const archived = await salaryLedger(fixture.worker.id, fixture.month);
+  await login(page, { username: fixture.worker.username, password: E2E_PASSWORD, from: '/worker/salary?view=history' });
+  await expect(page.getByRole('heading', { name: '历史日薪档案' })).toBeVisible();
+  await page.getByRole('link', { name: '历史时薪', exact: true }).click();
+  await page.getByRole('link').filter({ hasText: fixture.month }).click();
+  await expect(page.getByRole('heading', { name: `${fixture.month} 工资明细` })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('实发工资', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: '返回历史打包时薪档案' }).click();
+  await expect(page.getByRole('heading', { name: '历史打包时薪档案' })).toBeVisible();
+  expect(await salaryLedger(fixture.worker.id, fixture.month)).toEqual(archived);
 });

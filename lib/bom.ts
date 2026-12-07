@@ -261,6 +261,7 @@ export async function setBomActive(
     if (target.isActive === isActive) return target;
 
     if (isActive) {
+      await assertActiveMaterials(client, target.items.map((item) => item.materialId));
       if (target.blankPaperMaterialId) {
         await assertActiveTarget(client, { targetType: 'BLANK', blankPaperMaterialId: target.blankPaperMaterialId,
           blankSpecificationKey: target.blankSpecificationKey, productId: null, categoryNodeId: null });
@@ -463,7 +464,9 @@ export async function estimateMaterialUsageForOrderItems(
     const bom = productBom ?? blankBom ?? categoryBom ?? null;
     const source: OrderMaterialUsageEstimate['items'][number]['source'] =
       productBom ? 'PRODUCT' : blankBom ? 'BLANK' : categoryBom ? 'CATEGORY' : 'NONE';
-    if (!bom) {
+    const unavailable = bom?.items.find((item) => !item.material.isActive)?.material
+      ?? (bom?.blankPaperMaterial?.isActive === false ? bom.blankPaperMaterial : null);
+    if (!bom || unavailable) {
       return {
         orderItemId: item.id,
         sequence: item.sequence,
@@ -472,7 +475,7 @@ export async function estimateMaterialUsageForOrderItems(
         source,
         bom: null,
         materials: [],
-        ...(blankIssues.has(item.id) ? { issue: blankIssues.get(item.id)! } : {}),
+        ...(unavailable ? { issue: `用料清单包含已停用的物料“${unavailable.name}”` } : blankIssues.has(item.id) ? { issue: blankIssues.get(item.id)! } : {}),
       };
     }
 

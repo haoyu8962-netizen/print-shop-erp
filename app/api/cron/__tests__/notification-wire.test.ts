@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { runOrderOverdueTask, runOutsourceOverdueTask } from '@/lib/cron/tasks';
 
 const {
   databaseClockNowMock,
@@ -298,4 +299,13 @@ describe('POST /api/cron/order-overdue → ORDER_OVERDUE', () => {
     const body = (await res.json()) as { message: string };
     expect(body.message).not.toMatch(/secret detail/);
   });
+});
+it('scans both delayed reminders at the Shanghai day encoded in their job', async () => {
+  getOverdueOutsourcingMock.mockResolvedValue([]);
+  scanOverdueOrdersMock.mockResolvedValue({ rows: [], truncated: false });
+  await runOrderOverdueTask('2003-04-01');
+  await runOutsourceOverdueTask('2003-04-01');
+  const start = new Date('2003-03-31T16:00:00Z');
+  expect(scanOverdueOrdersMock).toHaveBeenCalledWith(start);
+  expect(getOverdueOutsourcingMock).toHaveBeenCalledWith(start);
 });

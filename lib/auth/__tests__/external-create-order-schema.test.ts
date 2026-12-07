@@ -43,6 +43,15 @@ function validInput(): ExternalCreateOrderSubmitInput {
 }
 
 describe('external create-order command contract', () => {
+  it.each([
+    [90.5, 165.25, true], [0.01, 999999.99, true], [90.555, 165, false],
+    [90, null, false], [0, 165, false], [-1, 165, false],
+  ])('尺寸为 %s × %s 毫米时使用数据库的小数精度', (widthMm, heightMm, expected) => {
+    const input = validInput();
+    const styles = [{ ...input.styles[0], widthMm, heightMm }];
+    expect(externalCreateOrderSubmitSchema.safeParse({ ...input, styles }).success).toBe(expected);
+  });
+
   it('rejects two names for the same matte-gold color on one side', () => {
     const input = validInput();
     input.styles[0]!.frontColors = ['哑金', '亚金'];

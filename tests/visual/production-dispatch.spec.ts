@@ -116,6 +116,10 @@ test('single owner dispatch, quantity approval, wages and external sales state',
     await expect(workerPage).toHaveURL(/\/worker\/tasks$/);
     await expect(workerPage.getByRole('region', { name: '已安排的生产' }).getByRole('link', { name: /排单扫码验收/ }).first()).toBeVisible();
     await expect(workerPage.getByText('暂无待处理工序', { exact: true })).toHaveCount(0);
+    await workerPage.getByRole('textbox', { name: '搜索工单或款式' }).fill(fixture.itemName);
+    await workerPage.getByRole('button', { name: '搜索', exact: true }).click();
+    await expect(workerPage).toHaveURL(url => url.searchParams.get('q') === fixture.itemName);
+    await expect(workerPage.locator(`a[href="/worker/tasks/${job.id}"]`)).toBeVisible();
     await gates(workerPage, info, 'worker-tasks');
     await expect(workerPage.getByRole('region', { name: '已安排的生产' }).getByRole('button', { name: '完成生产', exact: true }).first()).toBeVisible();
     await workerPage.goto(`/worker/tasks/${job.id}`);

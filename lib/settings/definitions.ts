@@ -94,23 +94,6 @@ export const SETTING_DEFINITIONS = {
     fallback: { days: 1 },
   }),
 
-  report_qty_max_multiple: define({
-    ...SETTING_METADATA.report_qty_max_multiple,
-    remark: '单条报工数量上限倍数（合计 >= 计划数×N 一律拒绝）',
-    schema: z.object({
-      // 判据是 >= 而不是 >：「多打一个零」把 P 变成 10P，严格大于时 N=10
-      // 恰好放行——那正是这道守卫唯一要挡的场景。上限收到 10 是同一个理由：
-      // 允许配到 100 等于把守卫关掉。下限 1 是严格模式（limit = 计划数，
-      // 任何超报都硬拒，确认分支自然失效）。
-      multiple: z
-        .number()
-        .int('倍数必须是整数')
-        .min(1, '倍数至少 1 倍')
-        .max(10, '倍数最多 10 倍'),
-    }),
-    fallback: { multiple: 3 },
-  }),
-
   production_stagnation_days: define({
     ...SETTING_METADATA.production_stagnation_days,
     remark: '生产下发后无人扫码认领的停滞阈值',
@@ -199,6 +182,7 @@ export type SettingValue<K extends SettingKey> =
 // 工单号格式可配，而实际上 SEQ_PAD / MAX_DAILY_SEQUENCE 是代码常量，
 // 而且 PO/PR/ST/IC 四个兄弟单号前缀也都写死在 lib/daily-document-number.ts。
 // seed 会顺手把这些行删掉，见 prisma/seed.ts。
+// 单条报工的历史倍数保留在数据库，供核对旧生产任务使用。
 export const RETIRED_SETTING_KEYS = ['order_no_prefix'] as const;
 
 /**
@@ -208,12 +192,6 @@ export const RETIRED_SETTING_KEYS = ['order_no_prefix'] as const;
  * 薪资和报价，静默按 0 结算会直接算错钱。而厂名印错、超期阈值回到 1 天、链接
  * 有效期回到 24 小时，都是能一眼看出来且随时可改的。反过来，让一行手工改坏的
  * 配置把开单、打印、每日推送全部打挂，才是真正的事故。
- *
- * report_qty_max_multiple 是设置项里唯一守着「会算出计件金额」那条路径的，但退回
- * fallback 同样安全，而且方向是对的：它本身不参与任何金额计算，只是一个上界；
- * 库里存了个非法的大值（比如被手工改成 999）时退回 3 反而更严，存了个非法的
- * 小值时退回 3 也仍然把「多打一个零」挡在门外。它绝不会像薪资规则缺失那样
- * 让金额静默变成 0。
  *
  * 正常路径上校验不过是进不来的：写入侧走同一份 schema（见 ./index.ts 的
  * updateSettings），只有直接改库才可能塞进非法值。
@@ -277,6 +255,20 @@ export function parseSettingInput<K extends SettingKey>(
     };
   }
   return { ok: true, value: parsed.data as SettingValue<K> };
+}
+
+/**
+ * 比较两份设置是否为同一业务值。接收群集合与勾选顺序无关：保存值按 ID 排序，
+ * 页面按群名称排序勾选框，只比原始数组会把未改动的路由当成修改并误报冲突。
+ */
+export function normalizeSettingForCompare<K extends SettingKey>(
+  key: K,
+  value: SettingValue<K>,
+): SettingValue<K> {
+  if (SETTING_DEFINITIONS[key].field.kind !== 'management-notification-routing') return value;
+  const routing = value as SettingValue<'management_notification_routing'>;
+  const role = (entry: typeof routing.owner) => ({ ...entry, channelIds: [...entry.channelIds].sort() });
+  return { ...routing, factoryConfirmer: role(routing.factoryConfirmer), owner: role(routing.owner) } as SettingValue<K>;
 }
 
 /** 已生效的值 → 表单输入框的 defaultValue。 */

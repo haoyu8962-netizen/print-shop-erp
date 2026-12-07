@@ -14,7 +14,7 @@ test('single PDF downloads without workers, reuses bytes and prints through the 
   const pdfPath = `/api/orders/${fixture.orderId}/pdf`;
   try {
     await login(page, { from: `/orders/${fixture.orderId}`, username: E2E_USERS.owner.username, password: E2E_PASSWORD });
-    const print = page.getByRole('link', { name: '打印', exact: true });
+    const print = page.getByRole('region', { name: '待你处理' }).getByRole('link', { name: '打印', exact: true });
     await expect(print).toHaveAttribute('href', `/print/orders/${fixture.orderId}?autoprint=1`);
     await expect(page.getByRole('link', { name: '下载 PDF', exact: true })).toHaveAttribute('href', pdfPath);
     const jobsBefore = await withSupplyChainDb((db) => db.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM "BackgroundJob" WHERE type=\'ORDER_PDF\' AND payload->>\'orderId\'=$1', [fixture.orderId]));

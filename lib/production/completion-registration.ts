@@ -35,7 +35,7 @@ export const completionSchema = z.object({
 }).strict();
 type CompletionInput = z.infer<typeof completionSchema>;
 
-async function lockProductionFactDay(tx: Prisma.TransactionClient, workerId: string, day: string) {
+export async function lockProductionFactDay(tx: Prisma.TransactionClient, workerId: string, day: string) {
   const workDate = parseStrictYmd(day);
   if (!workDate) throw new ProductionInputError('生产日期无效，请填写实际生产日期');
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${pieceworkReportingDayGateLockKey(day)}))`;
@@ -149,13 +149,14 @@ export async function registerProductionCompletionInTx(tx: Prisma.TransactionCli
   const amount = priceCompletionQuantity(basis, quantity);
   const wageSnapshot: Prisma.InputJsonObject = { ...basis, jobId: job.id, workerName: job.workerName, completedQty: quantity.toString(), actualItemQuantities: actualByItem, actorId: actor.id, workDate: day, reason: input.reason,
     ...(input.mode === 'RECOVER' ? { resolution: input.confirmedAdditionalProduction ? 'ADDITIONAL_PRODUCTION' : 'RECOVERED', projectionPending: !input.confirmedAdditionalProduction } : {}) };
+  const recordSource = options.recordSource ?? (input.mode === 'COMPLETE' ? 'WORKER_SCAN' : input.mode === 'BACKFILL' ? 'ADMIN_BACKFILL' : input.mode === 'RECOVER' ? 'HISTORICAL_REVIEW' : 'QUANTITY_APPROVAL');
   await tx.productionJob.update({ where: { id: job.id }, data: { status: 'COMPLETED', completedQty: quantity.toString(), completedAt: now, workDate,
     snapshot: { ...snapshot, registrationPricing: basis, registrationRequestHash: requestHash, actualItemQuantities: actualByItem,
       fulfilledQuantities: Object.fromEntries(items.map(item => [item.id, String(item.quantity)])) },
-    recordedById: actor.id, recordSource: options.recordSource ?? (input.mode === 'COMPLETE' ? 'WORKER_SCAN' : input.mode === 'BACKFILL' ? 'ADMIN_BACKFILL' : input.mode === 'RECOVER' ? 'HISTORICAL_REVIEW' : 'QUANTITY_APPROVAL'), revision: { increment: 1 } } });
+    recordedById: actor.id, recordSource, revision: { increment: 1 } } });
   if (settlement && job.operationId) {
     const evidence = { ...wageSnapshot, settlementId: settlement.id,
-      ...await lateDailyMinimumEvidence(tx, { workerId: job.workerId, workDate, jobId: job.id, amount, settlement }) };
+      ...await lateDailyMinimumEvidence(tx, { workerId: job.workerId, workDate, jobId: job.id, recordSource, amount, settlement }) };
     await tx.productionFactReview.upsert({ where: { jobId: job.id }, create: { jobId: job.id, jobRevision: job.revision + 1, status: 'WAGES_DUE', periodStart: workDate, periodEnd: workDate, reason: input.reason, evidence, createdById: actor.id, resolvedById: actor.id, resolvedAt: now },
       update: { jobRevision: job.revision + 1, status: 'WAGES_DUE', periodStart: workDate, periodEnd: workDate, reason: input.reason, evidence, resolvedById: actor.id, resolvedAt: now, revision: { increment: 1 } } });
   } else {

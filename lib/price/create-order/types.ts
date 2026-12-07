@@ -28,6 +28,7 @@ export type CreateOrderManualReasonCode =
   | 'PARTIAL_TEN_THOUSAND_ENVELOPE'
   | 'FULL_ICE_WHITE_ADMIN_PRICING'
   | 'FULL_PRICE_NOT_FOUND'
+  | 'FULL_PRICING_GROUP_NOT_FOUND'
   | 'FULL_PAPER_SURCHARGE_NOT_FOUND'
   | 'FULL_WEST_ENVELOPE_SURCHARGE_NOT_FOUND'
   | 'FULL_SECOND_COLOR_SURCHARGE_NOT_FOUND'
@@ -91,7 +92,8 @@ export type CreateOrderQuoteItemInput = {
   paperType: string;
   paperWeightGsm: number | null;
   specification: string;
-  pricingGroup: CreateOrderPricingGroup;
+  pricingGroup: CreateOrderPricingGroup | null;
+  requestedDimensions?: { widthMm: number | null; heightMm: number | null };
   productStructure: ExternalOrderProductStructure;
   quantity: number;
   frontColors: readonly string[];

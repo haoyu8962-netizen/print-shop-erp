@@ -17,7 +17,12 @@ export async function listWorkerTaskPage(actor: { id: string; role: Role }, filt
   // 枚举列保持原类型、在值一侧转换，才能用上 status / (operationType, status) 索引。
   const lanePredicate = filters.view === 'paid' ? Prisma.sql`AND step."operationType" = ${lane}::"PieceworkOperationType"` : Prisma.sql`AND step."craftId" = ANY(${craftIds}::text[])`;
   const sourcePredicate = filters.view === 'paid'
-    ? Prisma.sql`EXISTS (SELECT 1 FROM "ProductionOperationSource" src JOIN "OrderItem" item ON item.id=src."orderItemId" WHERE src."operationId"=step.id AND item.name ILIKE ${q})`
+    ? Prisma.sql`EXISTS (
+        SELECT 1 FROM "ProductionOperationSource" src
+        LEFT JOIN "OrderPackagingGroupLine" line ON line."packagingGroupId"=src."packagingGroupId"
+        JOIN "OrderItem" item ON item.id=COALESCE(src."orderItemId", line."orderItemId")
+        WHERE src."operationId"=step.id AND item.name ILIKE ${q}
+      )`
     : Prisma.sql`EXISTS (SELECT 1 FROM "OrderItem" item WHERE item.id=step."orderItemId" AND item.name ILIKE ${q})`;
   const where = Prisma.sql`step."workOrderVersion" = current_order."workOrderVersion"
     AND current_order."simpleProduction" = false

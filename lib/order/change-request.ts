@@ -1,5 +1,4 @@
 import { assertProductionFactsReadyForChange, productionFactsToken } from '@/lib/production/fact-guards';
-import { salaryIdentityLockKey } from '@/lib/salary/hourly-lock';
 import { preserveCarriedCompletionInTx, reconcileProductionOrderInTx } from '@/lib/production/order-state';
 import { productionMinimumByItem } from '@/lib/production/cancellation-production';
 import { canConfirmHistoricalBlankPrice } from './historical-blank-price-input';
@@ -16,7 +15,6 @@ import { ORDER_MODIFIABLE_STATUSES, canChangeOrderPackaging } from './editable-f
 import { LOGISTICS_CHARGE_CATEGORY_CODES } from './settlement';
 import Decimal from 'decimal.js';
 import {
-  BackgroundJobStatus,
   CustomerPriceBookPurpose,
   MaterialCategory,
   OrderChangeRequestStatus,
@@ -27,12 +25,10 @@ import {
   OrderPackagingMode,
   OrderPrintKind,
   OutsourceStatus,
-  NotificationStatus,
   OrderQuotedFeeCompleteness,
   OrderSettlementType,
   OrderStatus,
   Prisma,
-  ProductionOperationStatus,
   Role,
   TaskStatus,
 } from '../../generated/prisma/client';
@@ -55,8 +51,6 @@ import { lockSettlementCutoffShared } from '../finance/settlement-cutoff-lock';
 import type { EnqueueClient } from '../background-jobs/repository';
 import { dispatchNotification } from '../notification/dispatch';
 import {
-  NOTIFICATION_EVENTS,
-  SUPERSEDED_BEFORE_SEND_ERROR,
   type NotificationPayloadFor,
 } from '../notification/events';
 import { enqueueNotificationInTransaction } from '../notification/transactional-outbox';
@@ -84,7 +78,7 @@ import {
 } from './pending-plate-charge';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
 import { ORDER_PRICING_STATUS } from './pricing-status';
-import { transitionOrder } from './status-machine';
+import { closeOrderForCancellationInTx, terminateObsoleteCompletionDeliveryInTx } from './cancellation-kernel';
 import {
   createOrderPrintRequestInTx,
   supersedeOlderOrderPrintRequestsInTx,
@@ -439,6 +433,7 @@ async function readChangeRequestOrderInTx(
           pack: true,
           specification: true,
           actualWidthMm: true,
+          customSizeRequested: true,
           actualHeightMm: true,
           paperType: true,
           paperWeightGsm: true,
@@ -2482,6 +2477,7 @@ type PricingProjectionItem = {
   manualQuoteReason: string | null;
   specification: string | null;
   actualWidthMm: Prisma.Decimal | null;
+  customSizeRequested?: boolean;
   actualHeightMm: Prisma.Decimal | null;
   paperType: string | null;
   paperWeightGsm: number | null;
@@ -2966,6 +2962,7 @@ function projectedQuoteItems(input: {
         pricingGroup: projectedCatalogIdentity.pricingGroup,
         specification: projectedCatalogIdentity.specification,
         actualWidthMm: projectedCatalogIdentity.actualWidthMm,
+        customSizeRequested: !catalogIdentity && item.customSizeRequested === true,
         actualHeightMm: projectedCatalogIdentity.actualHeightMm,
         paperType: item.paperType,
         paperWeightGsm: item.paperWeightGsm,
@@ -3009,6 +3006,7 @@ function projectedQuoteItems(input: {
         pricingGroup: projectedCatalogIdentity.pricingGroup,
         specification: projectedCatalogIdentity.specification,
         actualWidthMm: projectedCatalogIdentity.actualWidthMm,
+        customSizeRequested: !catalogIdentity && template.customSizeRequested === true,
         actualHeightMm: projectedCatalogIdentity.actualHeightMm,
         paperType: template.paperType,
         paperWeightGsm: template.paperWeightGsm,
@@ -4964,51 +4962,6 @@ export async function previewOrderCancellationSettlement(
   });
 }
 
-async function terminateObsoleteCompletionDeliveryInTx(
-  tx: Prisma.TransactionClient,
-  input: {
-    orderId: string;
-    workOrderVersion: number;
-    now: Date;
-    jobReason: 'OrderCancelledBeforeCompletionNotification' | 'SupersededWorkOrderVersion';
-  },
-): Promise<void> {
-  const deliveryKey =
-    `notification:${NOTIFICATION_EVENTS.ORDER_COMPLETED}:${input.orderId}:v${input.workOrderVersion}`;
-  await tx.backgroundJob.updateMany({
-    where: {
-      dedupeKey: deliveryKey,
-      status: BackgroundJobStatus.PENDING,
-    },
-    data: {
-      status: BackgroundJobStatus.CANCELLED,
-      finishedAt: input.now,
-      lockedBy: null,
-      lockedAt: null,
-      heartbeatAt: null,
-      lastErrorCode: input.jobReason,
-    },
-  });
-  // RETRYING proves the provider explicitly rejected the previous attempt,
-  // so no delivery ambiguity exists. UNKNOWN/SENDING are left untouched
-  // because they may represent a request whose acknowledgement was lost.
-  await tx.notificationLog.updateMany({
-    where: {
-      deliveryKey,
-      status: NotificationStatus.RETRYING,
-    },
-    data: {
-      status: NotificationStatus.FAILED,
-      errorMessage: SUPERSEDED_BEFORE_SEND_ERROR,
-      sentAt: null,
-      deliveryAttemptId: null,
-      deliveryJobAttempt: null,
-      deliveryStateVersion: { increment: 1 },
-      lastAttemptAt: input.now,
-    },
-  });
-}
-
 async function reviewOrderCancellationRequest(
   input: ReviewOrderChangeRequestInput,
   actor: { id: string; role: Role },
@@ -5129,54 +5082,7 @@ async function reviewOrderCancellationRequest(
     if (!settlementDelta.isZero() && !adjustmentReason) {
       throw new OrderChangeRequestError('调整参考结算金额必须填写原因');
     }
-    transitionOrder(request.order.status, OrderStatus.CANCELLED);
-    if (request.order.simpleProduction) {
-      const jobs = await tx.productionJob.findMany({ where: { orderId: request.orderId }, select: { workerId: true } });
-      for (const workerId of [...new Set(jobs.map(job => job.workerId))].sort()) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${salaryIdentityLockKey(workerId)}))`;
-      await tx.productionJob.updateMany({ where: { orderId: request.orderId, status: 'PENDING' }, data: { status: 'CANCELLED', revision: { increment: 1 } } });
-    }
-
-    await tx.productionOperation.updateMany({
-      where: {
-        orderId: request.order.id,
-        status: {
-          in: [
-            ProductionOperationStatus.PENDING,
-            ProductionOperationStatus.IN_PROGRESS,
-          ],
-        },
-      },
-      data: { status: ProductionOperationStatus.CANCELLED },
-    });
-    await tx.productionProgressStep.updateMany({
-      where: {
-        orderId: request.order.id,
-        status: {
-          in: [
-            ProductionOperationStatus.PENDING,
-            ProductionOperationStatus.IN_PROGRESS,
-          ],
-        },
-      },
-      data: { status: ProductionOperationStatus.CANCELLED },
-    });
-    await tx.order.update({
-      where: { id: request.order.id },
-      data: {
-        status: OrderStatus.CANCELLED,
-        settledFee: settleFeeText,
-        settledAt: reviewedAt,
-        settlementContractVersion: 2,
-        revision: { increment: 1 },
-      },
-      select: { id: true },
-    });
-    await terminateObsoleteCompletionDeliveryInTx(tx, {
-      orderId: request.order.id,
-      workOrderVersion: request.order.workOrderVersion ?? 1,
-      now: reviewedAt,
-      jobReason: 'OrderCancelledBeforeCompletionNotification',
-    });
+    await closeOrderForCancellationInTx(tx, { order: request.order, fromStatus: request.order.status, settleFee: settleFeeText, now: reviewedAt });
     const reviewed = await tx.orderChangeRequest.update({
       where: { id: request.id },
       data: {
@@ -6247,6 +6153,7 @@ async function applyApprovedItemChangesInTx({
                 pricingGroup: catalogIdentity.pricingGroup,
                 specification: catalogIdentity.specification,
                 actualWidthMm: catalogIdentity.actualWidthMm,
+                customSizeRequested: false,
                 actualHeightMm: catalogIdentity.actualHeightMm,
               }
             : {}),
@@ -6293,6 +6200,7 @@ async function applyApprovedItemChangesInTx({
         manualQuoteReason: template.manualQuoteReason,
         specification: persistedCatalogIdentity.specification,
         actualWidthMm: persistedCatalogIdentity.actualWidthMm,
+        customSizeRequested: !catalogIdentity && template.customSizeRequested === true,
         actualHeightMm: persistedCatalogIdentity.actualHeightMm,
         paperType: template.paperType,
         paperWeightGsm: template.paperWeightGsm,

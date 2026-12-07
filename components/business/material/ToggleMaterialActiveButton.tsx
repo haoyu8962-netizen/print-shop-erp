@@ -10,10 +10,12 @@ import type { MaterialMutationResult } from '@/actions/owner-materials.types';
 export function ToggleMaterialActiveButton({
   materialId,
   currentlyActive,
+  activeBoms = [],
   action = setMaterialActiveAction,
 }: {
   materialId: string;
   currentlyActive: boolean;
+  activeBoms?: ReadonlyArray<{ id: string; name: string }>;
   action?: (
     id: string,
     isActive: boolean,
@@ -42,6 +44,7 @@ export function ToggleMaterialActiveButton({
           '该物料不再出现在新的采购、BOM 和库存作业选择中',
           '现有库存数量、成本和历史流水不会删除',
           '已有 BOM 与历史单据引用会继续保留',
+          ...activeBoms.map((bom) => `用料清单“${bom.name}”将暂停估料`),
         ]}
       />
       {error ? (

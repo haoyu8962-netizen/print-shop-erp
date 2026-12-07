@@ -39,7 +39,7 @@ jobs:
   # Runs on pull requests and on `main`. No database, no browsers: this is the
   # job that answers "did lint / typecheck / architecture break?" first.
   static:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -83,7 +83,7 @@ jobs:
 
   unit:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       postgres:
@@ -159,7 +159,7 @@ jobs:
 
   browser-components:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -206,7 +206,7 @@ jobs:
   # One release build shared by every E2E shard (phase 2, DECISIONS 2026-09-19).
   build:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       E2E_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/erp_e2e_ci
@@ -255,7 +255,7 @@ jobs:
   e2e:
     if: github.event_name == 'pull_request'
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -361,7 +361,7 @@ jobs:
   # suite has always used its own baseline database; it now also has its own job.
   durable:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
       postgres:
@@ -450,7 +450,7 @@ jobs:
   # Chromium (see playwright.compat.config.ts), so no Puppeteer Chrome.
   compat:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
       postgres:
@@ -521,7 +521,7 @@ jobs:
   # Development-server fixture routes; same two-viewport policy on pull requests.
   dev-fixtures:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
       postgres:
@@ -597,7 +597,7 @@ jobs:
   # development fixtures at all nine administrator viewports.
   viewports-main:
     if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     services:
       postgres:

@@ -50,6 +50,9 @@ export async function registerShipment(raw: ShipmentRegistrationInput, actor: { 
       throw new OrderInvariantError('工单已被修改，请刷新后重新登记');
     }
     if ([OrderStatus.CANCELLED, OrderStatus.FINISHED].includes(order.status as 'CANCELLED' | 'FINISHED')) throw new OrderInvariantError('该工单已关闭，不能登记发货');
+    if ((input.confirm || shipment.status === ShipmentStatus.SHIPPED) && order.isSfCollect && input.carrierCode !== 'SF') {
+      throw new OrderInvariantError('本单为顺丰到付，请选择顺丰或先更正物流费用');
+    }
     const now = new Date();
     let productionNotification: ProductionCompletionNotification | undefined;
     if (input.confirm) {
@@ -76,7 +79,6 @@ export async function registerShipment(raw: ShipmentRegistrationInput, actor: { 
       }
       if (order.status !== OrderStatus.PACKING && order.status !== OrderStatus.COMPLETED) throw new OrderInvariantError('工单尚未完工，请完工后确认发货');
       if (order.confirmedFee === null || !['ADMIN_CONFIRMED', 'AUTO_CONFIRMED', 'LEGACY_CONFIRMED'].includes(order.pricingStatus)) throw new OrderInvariantError('费用尚未确认，请先核价');
-      if (order.isSfCollect && input.carrierCode !== 'SF') throw new OrderInvariantError('本单为顺丰到付，请选择顺丰或先更正物流费用');
       await assertShipOrderReadinessInTx(tx, { orderId: order.id, workOrderVersion: order.workOrderVersion, settlementType: order.settlementType, isVersionedCommand: true, hasSubmittedShipmentDetails: true, simpleProduction: order.simpleProduction, requiresOutsource: order.requiresOutsource });
     }
     // Do not clear previously registered logistics when saving corrections after shipment.

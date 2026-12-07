@@ -82,6 +82,7 @@ type FinalizeOrderItem = {
   manualQuoteReason: string | null;
   specification: string | null;
   actualWidthMm: MoneyLike | null;
+  customSizeRequested?: boolean;
   actualHeightMm: MoneyLike | null;
   paperType: string | null;
   paperWeightGsm: number | null;
@@ -246,6 +247,7 @@ const finalizeOrderSelect = {
       manualQuoteReason: true,
       specification: true,
       actualWidthMm: true,
+      customSizeRequested: true,
       actualHeightMm: true,
       paperType: true,
       paperWeightGsm: true,
@@ -466,6 +468,7 @@ function persistedQuoteFacts(
         pricingGroup: item.pricingGroup,
         specification: item.specification,
         actualWidthMm: item.actualWidthMm,
+        customSizeRequested: item.customSizeRequested,
         actualHeightMm: item.actualHeightMm,
         paperType: item.paperType,
         paperWeightGsm: item.paperWeightGsm,

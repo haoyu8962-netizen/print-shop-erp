@@ -212,10 +212,10 @@ export function normalizeExternalOrderItem(args: {
     printColors = [];
     lamination = OrderLamination.NONE;
   } else if (route === OrderItemPricingRoute.COLOR_PRINT) {
-    frontFoilColors = frontFoilColors.slice(0, 1);
-    backFoilColors = [];
+    frontFoilColors = frontFoilColors.slice(0, 3);
+    backFoilColors = backFoilColors.slice(0, 3);
     printColors = ['彩印'];
-    if (frontFoilColors.length === 0) {
+    if (frontFoilColors.length + backFoilColors.length === 0) {
       foilTechnique = OrderFoilTechnique.NONE;
       hasLocalFoil = false;
     } else if (
@@ -234,6 +234,8 @@ export function normalizeExternalOrderItem(args: {
 
   const foilColors = [...new Set([...frontFoilColors, ...backFoilColors])];
   const dimensions = externalOrderDimensions(specification);
+  const customSizeRequested = args.preserveCustomSize !== false && route === OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL &&
+    args.item.customSizeRequested === true;
   const candidates = externalOrderCatalogCandidates(
     args.products,
     route,
@@ -258,14 +260,9 @@ export function normalizeExternalOrderItem(args: {
     pricingRoute: route,
     productStructure: externalOrderProductStructure(specification),
     specification,
-    actualWidthMm:
-      args.preserveCustomSize && args.item.actualWidthMm === null
-        ? null
-        : (dimensions?.widthMm ?? null),
-    actualHeightMm:
-      args.preserveCustomSize && args.item.actualHeightMm === null
-        ? null
-        : (dimensions?.heightMm ?? null),
+    customSizeRequested,
+    actualWidthMm: customSizeRequested ? args.item.actualWidthMm : (dimensions?.widthMm ?? null),
+    actualHeightMm: customSizeRequested ? args.item.actualHeightMm : (dimensions?.heightMm ?? null),
     paperType,
     paperWeightGsm: weight,
     frontFoilColors,

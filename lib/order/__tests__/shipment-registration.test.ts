@@ -60,6 +60,15 @@ describe('shipment registration', () => {
     await expect(registerShipment({ ...input, shipmentId: 'foreign' }, actor)).rejects.toThrow('找不到');
     expect(mocks.tx.orderShipment.update).not.toHaveBeenCalled();
   });
+  it('keeps the agreed SF collect carrier when correcting a settled shipment', async () => {
+    const order = await mocks.tx.order.findUnique();
+    mocks.tx.order.findUnique.mockResolvedValue({ ...order, status: 'SETTLED', isSfCollect: true, shipments: [{ ...row, status: 'SHIPPED', carrierCode: 'SF' }] });
+    await expect(registerShipment({ ...input, confirm: false }, actor)).rejects.toThrow('顺丰到付');
+    expect(mocks.tx.orderShipment.update).not.toHaveBeenCalled();
+    await registerShipment({ ...input, confirm: false, carrierCode: 'SF', trackingNo: 'SF123' }, actor);
+    expect(mocks.tx.orderShipment.update).toHaveBeenCalledTimes(1);
+    expect(mocks.settle).not.toHaveBeenCalled();
+  });
   it('does not settle when final shipping changes the confirmed charge', async () => {
     mocks.tx.order.findUniqueOrThrow.mockResolvedValue({ revision: 2, workOrderVersion: 1, confirmedFee: new Decimal(30) });
     await expect(registerShipment(input, actor)).rejects.toThrow('物流费用有变化');

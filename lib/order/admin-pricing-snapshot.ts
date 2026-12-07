@@ -90,6 +90,7 @@ export type AdminItemPricingSnapshotFacts = {
   manualQuoteReason: string | null;
   specification: string | null;
   actualWidthMm: MoneyLike | null;
+  customSizeRequested?: boolean;
   actualHeightMm: MoneyLike | null;
   paperType: string | null;
   paperWeightGsm: number | null;
@@ -164,6 +165,7 @@ function canonicalItemActual(
     manualQuoteReason: canonicalNullableText(item.manualQuoteReason),
     specification: canonicalNullableText(item.specification),
     actualWidthMm: canonicalOptionalMoney(item.actualWidthMm, 2),
+    ...(item.customSizeRequested ? { customSizeRequested: true } : {}),
     actualHeightMm: canonicalOptionalMoney(item.actualHeightMm, 2),
     paperType: canonicalNullableText(item.paperType),
     paperWeightGsm: item.paperWeightGsm,
@@ -375,6 +377,7 @@ export function isTrustedAdminItemPricingSnapshot(
   try {
     return (
       matchesCanonicalFields(actual, canonicalItemActual(item)) &&
+      (actual.customSizeRequested === true) === (item.customSizeRequested === true) &&
       reasonMatches(actual, confirmation, item.priceOverrideReason)
     );
   } catch {

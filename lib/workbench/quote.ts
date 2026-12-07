@@ -19,6 +19,7 @@ const PRICING_REASON_MESSAGES: Record<CreateOrderManualReasonCode, string> = {
   FULL_ICE_WHITE_ADMIN_PRICING:
     '冰白珠光纸专版烫金由管理员手动核价，请提交工单后等待核价',
   FULL_PRICE_NOT_FOUND: '所选数量暂无专版烫金价格，请联系管理员核价',
+  FULL_PRICING_GROUP_NOT_FOUND: '该规格未配置专版计价组，请联系管理员核价',
   FULL_PAPER_SURCHARGE_NOT_FOUND:
     '所选纸张暂无专版烫金价格，请选择其他纸张或联系管理员核价',
   FULL_WEST_ENVELOPE_SURCHARGE_NOT_FOUND:

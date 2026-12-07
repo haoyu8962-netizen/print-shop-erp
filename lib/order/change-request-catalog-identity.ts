@@ -5,6 +5,7 @@ import {
 } from '@/generated/prisma/enums';
 import {
   catalogPricingFactChoices,
+  catalogSpecificationPricingGroup,
   inferCatalogProductStructure,
   normalizeCatalogPricingText,
   parseCatalogDimensions,
@@ -77,24 +78,6 @@ export class OrderChangeCatalogIdentityError extends Error {
     super(message);
     this.name = 'OrderChangeCatalogIdentityError';
   }
-}
-
-function pricingGroupForSpecification(
-  specification: string,
-): OrderChangeCatalogIdentity['pricingGroup'] | null {
-  if (specification === '大号封' || specification === '西封大号') {
-    return 'LARGE';
-  }
-  if (
-    specification === '迷你封' ||
-    specification === '方形封' ||
-    specification === '中号封' ||
-    specification === '西封中号' ||
-    specification === '万元封'
-  ) {
-    return 'MID';
-  }
-  return null;
 }
 
 function samePaperIdentity(
@@ -281,16 +264,14 @@ export function resolveOrderChangeCatalogIdentity(input: {
     );
   }
 
-  const pricingGroup = pricingGroupForSpecification(
-    submittedSpecification,
-  );
+  const specification = matchingChoices[0]!.trim();
+  const pricingGroup = catalogSpecificationPricingGroup(submittedSpecification);
   if (!pricingGroup) {
     throw new OrderChangeCatalogIdentityError(
       'SPECIFICATION_NOT_PRICEABLE',
-      `目标规格“${matchingChoices[0]}”不属于已定义计价组`,
+      `目标规格“${specification}”不属于已定义计价组`,
     );
   }
-  const specification = matchingChoices[0]!.trim();
   const dimensions = parseCatalogDimensions(specification);
   return {
     productId: product.id,
@@ -324,7 +305,7 @@ export function resolveOrderChangeBlankIdentity(
   return { productId: null, specification: spec.specification, canonicalSpecification: spec.label,
     productStructure: inferCatalogProductStructure(spec.specification),
     actualWidthMm: dimensions.widthMm, actualHeightMm: dimensions.heightMm,
-    pricingGroup: pricingGroupForSpecification(spec.label)!,
+    pricingGroup: catalogSpecificationPricingGroup(spec.label)!,
   };
 }
 

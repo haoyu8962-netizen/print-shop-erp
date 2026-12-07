@@ -72,6 +72,23 @@ function request(path: string, body: unknown = {}): Request {
 }
 
 describe('cron durable wires', () => {
+  for (const [key, post] of [['date', dailySalaryPost], ['period', generateBillsPost]] as const) {
+    it(`rejects malformed ${key} requests before selecting a default or queuing work`, async () => {
+      for (const body of ['{', ' ', 'null', '[]', '"text"', '{"typo":1}', ...[null, '', '   ', 0, {}].map(value => JSON.stringify({ [key]: value }))]) {
+        const response = await post(new Request('http://localhost', { method: 'POST', headers: { authorization: `Bearer ${SECRET}` }, body }));
+        expect(response.status).toBe(400);
+      }
+      expect(enqueueCronJobMock).not.toHaveBeenCalled();
+    });
+
+    it(`keeps automatic ${key} scheduling for an empty POST or object`, async () => {
+      for (const body of [undefined, '{}']) {
+        const response = await post(new Request('http://localhost', { method: 'POST', headers: { authorization: `Bearer ${SECRET}` }, body }));
+        expect(response.status).toBe(202);
+        expect(await response.json()).toMatchObject({ [key]: key === 'date' ? '2026-07-16' : '2026-06' });
+      }
+    });
+  }
   const cases = [
     {
       name: 'daily salary',

@@ -241,6 +241,7 @@ function toCanonicalFacts(data: CreateOrderInput): unknown {
       weight: item.paperWeightGsm,
       specification: item.specification,
       widthMm: item.actualWidthMm,
+      ...(item.customSizeRequested ? { customSizeRequested: true } : {}),
       heightMm: item.actualHeightMm,
       quantity: item.quantity,
       frontColors: item.frontFoilColors,

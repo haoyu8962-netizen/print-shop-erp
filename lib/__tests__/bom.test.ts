@@ -171,10 +171,17 @@ describe('createBom', () => {
 });
 
 describe('setBomActive', () => {
+  it('refuses to activate a bill containing an inactive material', async () => {
+    dbMock.billOfMaterial.findUnique.mockResolvedValue(makeBom({ isActive: false }));
+    dbMock.material.findMany.mockResolvedValue([]);
+    await expect(setBomActive('bom1', true)).rejects.toThrow('已停用');
+    expect(dbMock.billOfMaterial.update).not.toHaveBeenCalled();
+  });
   it('rejects activating when the same product already has an active BOM', async () => {
     dbMock.billOfMaterial.findUnique.mockResolvedValue(
       makeBom({ id: 'bom2', isActive: false }),
     );
+    dbMock.material.findMany.mockResolvedValue([{ id: 'mat1' }]);
     dbMock.billOfMaterial.findFirst.mockResolvedValue({ id: 'bom1' });
 
     await expect(setBomActive('bom2', true)).rejects.toBeInstanceOf(
@@ -185,6 +192,16 @@ describe('setBomActive', () => {
 });
 
 describe('estimateMaterialUsageForOrderItems', () => {
+  it('keeps historical bill details readable but excludes inactive materials from current estimates', async () => {
+    const bill = makeBom();
+    bill.items[0]!.material.isActive = false;
+    dbMock.billOfMaterial.findMany.mockResolvedValue([bill]);
+    const estimate = await estimateMaterialUsageForOrderItems([
+      { id: 'item1', sequence: 1, name: '款式 A', quantity: 10, productId: 'prod1' },
+    ]);
+    expect(estimate.items[0]).toMatchObject({ materials: [], issue: expect.stringContaining('纸张') });
+    expect(estimate.totals).toEqual([]);
+  });
   it('prefers product BOM over category BOM and totals material quantities', async () => {
     dbMock.billOfMaterial.findMany.mockResolvedValue([
       makeBom(),

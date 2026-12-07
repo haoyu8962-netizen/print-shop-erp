@@ -18,7 +18,7 @@ import { getPurchaseOrderDetail } from '@/lib/purchase';
 import { listActiveWarehouseLocationOptions } from '@/lib/warehouse';
 // 之前这里直接 receivedAt.toLocaleString('zh-CN')，走的是服务器本地
 // 时区——而部署里没有设 TZ，收货时间会随机器时区漂。
-import { formatDateTimeShanghai } from '@/lib/format/dates';
+import { formatDateShanghai, formatDateTimeShanghai } from '@/lib/format/dates';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 
 type PageProps = {
@@ -73,6 +73,10 @@ export default async function OwnerPurchaseDetailPage({ params, searchParams }: 
 
       <section className="rounded-xl border bg-card p-6 shadow-sm">
         <h2 className="mb-4 text-base font-semibold">采购明细</h2>
+        <dl className="mb-4 grid gap-3 text-sm sm:grid-cols-2">
+          <div><dt className="text-muted-foreground">预计到货日</dt><dd>{order.expectedDate ? formatDateShanghai(order.expectedDate) : '未填写'}</dd></div>
+          <div className="min-w-0"><dt className="text-muted-foreground">采购备注</dt><dd className="whitespace-pre-wrap wrap-anywhere">{order.remark || '未填写'}</dd></div>
+        </dl>
         <TableScrollArea label="采购明细">
           <table className="w-full text-sm">
             <thead>
@@ -172,6 +176,12 @@ export default async function OwnerPurchaseDetailPage({ params, searchParams }: 
                     </li>
                   ))}
                 </ul>
+                {receipt.remark ? (
+                  <p className="mb-3 text-sm">
+                    <span className="text-muted-foreground">收货备注：</span>
+                    <span className="whitespace-pre-wrap wrap-anywhere">{receipt.remark}</span>
+                  </p>
+                ) : null}
                 {receipt.status === PurchaseReceiptStatus.POSTED ? (
                   <CancelPurchaseReceiptButton
                     receiptId={receipt.id}

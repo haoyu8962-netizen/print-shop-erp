@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { OrderStatus, Role, ShipmentStatus } from '../../../generated/prisma/enums';
-import { canShowAdminDirectCancel, isDirectCancelStatus } from '../direct-cancel';
+import { OrderKind, OrderSettlementType, OrderStatus, Role, ShipmentStatus } from '../../../generated/prisma/enums';
+import { canShowAdminDirectCancel, canShowAdminReworkCancel, isDirectCancelStatus, isReworkCancelStatus, REWORK_CANCEL_STATUSES } from '../direct-cancel';
+import { canTransitionOrder } from '../status-machine';
 
 describe('isDirectCancelStatus', () => {
   it.each([
@@ -46,4 +47,28 @@ describe('canShowAdminDirectCancel（工单详情页入口）', () => {
       expect(canShowAdminDirectCancel(role, OrderStatus.SUBMITTED)).toBe(false);
     },
   );
+});
+
+// 业主 2026-12-04 规则 3：免费重做单发货前管理员可直接取消。
+describe('canShowAdminReworkCancel', () => {
+  const rework = { kind: OrderKind.REWORK, settlementType: OrderSettlementType.NO_CHARGE, status: OrderStatus.RELEASED, shipments: [] as { status: ShipmentStatus }[] };
+  it.each([OrderStatus.CONFIRMED, OrderStatus.ON_HOLD, OrderStatus.RELEASED, OrderStatus.FOILING, OrderStatus.PACKING,
+    OrderStatus.SCHEDULING, OrderStatus.IN_PRODUCTION, OrderStatus.COMPLETED])('%s 的免费重做单可直接取消', status => {
+    expect(isReworkCancelStatus(status)).toBe(true);
+    expect(canShowAdminReworkCancel(Role.ADMIN, { ...rework, status })).toBe(true);
+  });
+  it.each([OrderStatus.SHIPPED, OrderStatus.SETTLED, OrderStatus.CANCELLED, OrderStatus.DRAFT])('%s 不显示', status => {
+    expect(canShowAdminReworkCancel(Role.ADMIN, { ...rework, status })).toBe(false);
+  });
+  it('已有地址发货、非管理员、普通单或收费单都不显示', () => {
+    expect(canShowAdminReworkCancel(Role.ADMIN, { ...rework, shipments: [{ status: ShipmentStatus.SHIPPED }] })).toBe(false);
+    expect(canShowAdminReworkCancel(Role.SALES, rework)).toBe(false);
+    expect(canShowAdminReworkCancel(Role.ADMIN, { ...rework, kind: OrderKind.NORMAL })).toBe(false);
+    expect(canShowAdminReworkCancel(Role.ADMIN, { ...rework, settlementType: OrderSettlementType.EXTERNAL_SALES })).toBe(false);
+    expect(canShowAdminReworkCancel(Role.ADMIN, { ...rework, settlementType: null })).toBe(false);
+    expect(canShowAdminReworkCancel(Role.ADMIN, { ...rework, shipments: [{ status: ShipmentStatus.PLANNED }] })).toBe(true);
+  });
+  it('每个可取消状态都允许转入已取消', () => {
+    for (const status of REWORK_CANCEL_STATUSES) expect(canTransitionOrder(status, OrderStatus.CANCELLED)).toBe(true);
+  });
 });

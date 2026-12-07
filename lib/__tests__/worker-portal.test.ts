@@ -627,15 +627,15 @@ describe('worker salary visibility', () => {
     ).toBe(true);
   });
 
-  it('keeps machine and hourly salary stores separated by worker type', async () => {
-    await expect(listWorkerSalaries(packer)).rejects.toBeInstanceOf(
-      WorkerPortalError,
-    );
-    await expect(listWorkerHourlyPayrolls(worker)).rejects.toBeInstanceOf(
-      WorkerPortalError,
-    );
-    expect(dbMock.dailyWorkerSalary.findMany).not.toHaveBeenCalled();
-    expect(dbMock.hourlyWorkerPayroll.findMany).not.toHaveBeenCalled();
+  it('调岗后可查询本人原岗位的历史账本', async () => {
+    await listWorkerSalaries(packer);
+    await listWorkerHourlyPayrolls(worker);
+    await getWorkerSalaryDetail('archived-day', packer);
+    await getWorkerHourlyPayrollDetail('archived-month', worker);
+    expect(dbMock.dailyWorkerSalary.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { workerId: packer.id } }));
+    expect(dbMock.hourlyWorkerPayroll.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { workerId: worker.id } }));
+    expect(dbMock.dailyWorkerSalary.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'archived-day', workerId: packer.id } }));
+    expect(dbMock.hourlyWorkerPayroll.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'archived-month', workerId: worker.id } }));
   });
 
   it('rejects non-worker actors before querying any personal data', async () => {

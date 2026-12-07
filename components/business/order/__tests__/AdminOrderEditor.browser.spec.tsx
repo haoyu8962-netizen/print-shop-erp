@@ -769,6 +769,30 @@ describe('administrator edit design', () => {
     ]);
   });
 
+  it('纯专版烫金仍能修改正面颜色，反面颜色不可选', async () => {
+    mount({ foilColors: ['亚金', '红色'], items: [{ ...item, pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL' }] });
+    const back = page.getByRole('group', { name: '第 1 款反面烫金', exact: true });
+    await expect.element(back.getByRole('button', { name: '不烫', exact: true })).toBeDisabled();
+    expect(back.getByRole('button', { name: '亚金', exact: true }).elements()).toHaveLength(0);
+    const front = page.getByRole('group', { name: '第 1 款正面烫金', exact: true });
+    await front.getByRole('button', { name: '红金', exact: true }).click();
+    await page.getByRole('button', { name: '保存修改…', exact: true }).click();
+    await expect.poll(() => mocks.preview.mock.calls.length).toBe(1);
+    expect(mocks.preview.mock.calls[0][0].items[0]).toMatchObject({ frontFoilColors: ['亚金', '红色'], backFoilColors: [] });
+  });
+
+  it('历史纯专版已存反面烫金时只能清除反面，不能再新增', async () => {
+    mount({ foilColors: ['亚金', '红色'], items: [{ ...item, pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL', backFoilColors: ['亚金'] }] });
+    const back = page.getByRole('group', { name: '第 1 款反面烫金', exact: true });
+    await expect.element(back.getByRole('button', { name: '亚金', exact: true })).toBeEnabled();
+    expect(back.getByRole('button', { name: '红金', exact: true }).elements()).toHaveLength(0);
+    await back.getByRole('button', { name: '不烫', exact: true }).click();
+    await expect.element(back.getByRole('button', { name: '不烫', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: '保存修改…', exact: true }).click();
+    await expect.poll(() => mocks.preview.mock.calls.length).toBe(1);
+    expect(mocks.preview.mock.calls[0][0].items[0]).toMatchObject({ frontFoilColors: ['亚金'], backFoilColors: [] });
+  });
+
   it('uses a supported style as the new-style template when the first style uses manual pricing', async () => {
     mount({
       canAdd: true,

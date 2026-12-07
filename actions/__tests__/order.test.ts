@@ -7,6 +7,7 @@ import {
   Role,
 } from '../../generated/prisma/enums';
 import { UnauthorizedError } from '../../lib/auth/errors';
+import { ProductionInputError } from '../../lib/production/input-error';
 
 const {
   permissionsMock,
@@ -136,6 +137,19 @@ vi.mock('@/lib/order/rework', () => ({
   createReworkOrder: reworkMock.createReworkOrder,
   ReworkOrderError: MockReworkOrderError,
 }));
+const { reworkCancelMock, MockReworkCancelError } = vi.hoisted(() => ({
+  reworkCancelMock: { cancelReworkOrder: vi.fn() },
+  MockReworkCancelError: class extends Error {
+    constructor(message: string) {
+      super(message);
+      this.name = 'ReworkCancelError';
+    }
+  },
+}));
+vi.mock('@/lib/order/rework-cancel', () => ({
+  cancelReworkOrder: reworkCancelMock.cancelReworkOrder,
+  ReworkCancelError: MockReworkCancelError,
+}));
 vi.mock('@/lib/order/change-request', () => ({
   createOrderChangeRequest: changeRequestMock.createOrderChangeRequest,
   previewOrderChangeRequestPricing:
@@ -163,6 +177,7 @@ import {
   createReworkOrderAction,
   submitOrderAction,
   cancelOrderAction,
+  cancelReworkOrderAction,
   updateOrderAction,
   setOrderUrgentAction,
   setOrderSfCollectAction,
@@ -608,6 +623,7 @@ describe('createOrderAction', () => {
 
 describe('createReworkOrderAction', () => {
   const input = {
+    idempotencyKey: 'd6e359ac-b866-4de0-bbc3-7a425adbd440',
     sourceOrderId: 'source-1',
     cause: ReworkCause.QUALITY,
     reason: '烫金位置偏移',
@@ -861,6 +877,62 @@ describe('cancelOrderAction', () => {
     await cancelOrderAction('o1', null, fd({ reason: '客户取消', expectedEditVersion: '4' }));
     expect(revalidatePathMock).toHaveBeenCalledWith('/orders');
     expect(revalidatePathMock).toHaveBeenCalledWith('/orders/o1');
+  });
+});
+
+// 业主 2026-12-04 规则 3：免费重做单发货前管理员直接取消。
+describe('cancelReworkOrderAction', () => {
+  const adminActor = { ...salesActor, role: Role.ADMIN };
+  const token = 'a'.repeat(64);
+  const valid = { reason: ' 客户撤回重做 ', expectedRevision: '3', expectedEditVersion: '0', expectedWorkOrderVersion: '1', expectedProductionFactsToken: token, requestKey: '7c1f6f8e-3f43-4b7f-9a55-7f3d8a2f4b10' };
+  beforeEach(() => reworkCancelMock.cancelReworkOrder.mockReset());
+  it("first-line requirePermission('order:change:review')", async () => {
+    permissionsMock.requirePermission.mockImplementation(async () => { throw new UnauthorizedError('未登录'); });
+    await expect(cancelReworkOrderAction('o1', null, fd(valid))).rejects.toBeInstanceOf(UnauthorizedError);
+    expect(permissionsMock.requirePermission).toHaveBeenCalledWith('order:change:review');
+    expect(reworkCancelMock.cancelReworkOrder).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['empty reason', { ...valid, reason: '' }],
+    ['missing version', { ...valid, expectedRevision: '' }],
+    ['bad request key', { ...valid, requestKey: 'not-a-uuid' }],
+    ['bad facts token', { ...valid, expectedProductionFactsToken: 'xyz' }],
+  ])('rejects %s as invalid before writing', async (_name, values) => {
+    permissionsMock.requirePermission.mockResolvedValue(adminActor);
+    const result = await cancelReworkOrderAction('o1', null, fd(values));
+    expect(result.status).toBe('invalid');
+    expect(reworkCancelMock.cancelReworkOrder).not.toHaveBeenCalled();
+  });
+  it('forwards the parsed command and revalidates admin and worker views', async () => {
+    permissionsMock.requirePermission.mockResolvedValue(adminActor);
+    reworkCancelMock.cancelReworkOrder.mockResolvedValue({ id: 'o1', status: OrderStatus.CANCELLED, idempotentReplay: false });
+    expect(await cancelReworkOrderAction('o1', null, fd(valid))).toEqual({ status: 'success' });
+    expect(reworkCancelMock.cancelReworkOrder).toHaveBeenCalledWith({ orderId: 'o1', reason: '客户撤回重做', expectedRevision: 3, expectedEditVersion: 0, expectedWorkOrderVersion: 1,
+      expectedProductionFactsToken: token, requestKey: valid.requestKey }, adminActor);
+    for (const path of ['/orders', '/orders/o1', '/orders/production', '/worker/tasks', '/worker/orders', '/worker/orders/o1', '/owner/salary/piecework', '/worker/salary']) expect(revalidatePathMock).toHaveBeenCalledWith(path);
+    expect(revalidatePathMock).toHaveBeenCalledWith('/worker/tasks/[id]', 'page');
+  });
+  it('omits an absent facts token (non simple production)', async () => {
+    permissionsMock.requirePermission.mockResolvedValue(adminActor);
+    reworkCancelMock.cancelReworkOrder.mockResolvedValue({ id: 'o1', status: OrderStatus.CANCELLED, idempotentReplay: false });
+    const { expectedProductionFactsToken: _omit, ...rest } = valid;
+    await cancelReworkOrderAction('o1', null, fd(rest));
+    expect(reworkCancelMock.cancelReworkOrder.mock.calls[0][0]).not.toHaveProperty('expectedProductionFactsToken');
+  });
+  it.each([
+    ['ReworkCancelError', new MockReworkCancelError('重做单已有地址发货，不能取消')],
+    ['ProductionInputError', new ProductionInputError('请先核实师傅的印刷是否已生产')],
+    ['InvalidOrderTransitionError', new MockInvalidOrderTransitionError(OrderStatus.SHIPPED, OrderStatus.CANCELLED)],
+  ])('maps %s to an error result', async (_name, error) => {
+    permissionsMock.requirePermission.mockResolvedValue(adminActor);
+    reworkCancelMock.cancelReworkOrder.mockRejectedValueOnce(error);
+    expect(await cancelReworkOrderAction('o1', null, fd(valid))).toEqual({ status: 'error', message: error.message });
+    expect(revalidatePathMock).not.toHaveBeenCalled();
+  });
+  it('rethrows unknown errors', async () => {
+    permissionsMock.requirePermission.mockResolvedValue(adminActor);
+    reworkCancelMock.cancelReworkOrder.mockRejectedValueOnce(new Error('boom'));
+    await expect(cancelReworkOrderAction('o1', null, fd(valid))).rejects.toThrow('boom');
   });
 });
 

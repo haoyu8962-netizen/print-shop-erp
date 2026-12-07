@@ -17,6 +17,7 @@ describe('ReworkOrderForm 复选框契约', () => {
   it('款式和工艺都使用共享 44/20px 复选框', () => {
     const html = renderToStaticMarkup(
       <ReworkOrderForm
+        actorId="admin"
         sourceOrderId="order-1"
         items={[
           {

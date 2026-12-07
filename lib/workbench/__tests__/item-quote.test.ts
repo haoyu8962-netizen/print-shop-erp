@@ -36,6 +36,33 @@ function store() {
   };
 }
 describe('shared order configuration', () => {
+  it('彩印仅烫反面时保留反面颜色和叠加工艺', () => {
+    const route = orderItemSelectionUpdate(initial(), { type: 'route', value: 'COLOR_PRINT' }, catalog.products, catalog)!;
+    const print = normalizeExternalOrderItem({ ...route.options, item: route.item, crafts, products: catalog.products, paperMaterials: catalog.papers });
+    const reverse = { ...print, frontFoilColors: [], backFoilColors: ['亚金'], hasLocalFoil: true };
+    for (const mode of ['PARTIAL', 'FULL'] as const) {
+      const selected = orderItemSelectionUpdate(reverse, { type: 'printFoil', value: mode }, catalog.products, catalog)!;
+      const normalized = normalizeExternalOrderItem({ item: selected.item, crafts, products: catalog.products, paperMaterials: catalog.papers });
+      expect(workbenchItemQuoteSchema.parse({ item: normalized }).item).toMatchObject({
+        hasLocalFoil: mode === 'PARTIAL', frontFoilColors: [], backFoilColors: ['亚金'], foilTechnique: 'FLAT',
+      });
+    }
+  });
+
+  it('勾选改尺寸后，核价和带入建单的输入保留宽高与选择', () => {
+    const route = orderItemSelectionUpdate(initial(), { type: 'route', value: 'CUSTOM_SINGLE_FLAT_FOIL' }, catalog.products, catalog)!;
+    const full = normalizeExternalOrderItem({ ...route.options, item: route.item, crafts, products: catalog.products, paperMaterials: catalog.papers });
+    const selected = orderItemSelectionUpdate(full, { type: 'customSize', value: true }, catalog.products, catalog)!.item;
+    expect(workbenchItemQuoteSchema.parse({ item: selected }).item).toMatchObject({ customSizeRequested: true, actualWidthMm: null, actualHeightMm: null });
+    const width = orderItemSelectionUpdate(selected, { type: 'dimension', field: 'actualWidthMm', value: 90.5 }, catalog.products, catalog)!.item;
+    expect(workbenchItemQuoteSchema.safeParse({ item: width }).success).toBe(false);
+    const both = orderItemSelectionUpdate(width, { type: 'dimension', field: 'actualHeightMm', value: 165 }, catalog.products, catalog)!.item;
+    const normalized = normalizeExternalOrderItem({ item: both, crafts, products: catalog.products, paperMaterials: catalog.papers });
+    expect(workbenchItemQuoteSchema.parse({ item: normalized }).item).toMatchObject({ customSizeRequested: true, actualWidthMm: 90.5, actualHeightMm: 165 });
+    const standard = orderItemSelectionUpdate(normalized, { type: 'customSize', value: false }, catalog.products, catalog)!.item;
+    expect(standard).toMatchObject({ customSizeRequested: false, actualWidthMm: 90, actualHeightMm: 165 });
+  });
+
   it.each(['哑金', '浅金', '红金', '蓝金', '哑黑', '银色'])(
     'preserves the configured foil identity %s through normalization and quoting',
     (name) => {

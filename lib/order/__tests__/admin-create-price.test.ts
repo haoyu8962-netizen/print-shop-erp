@@ -69,6 +69,8 @@ describe('administrator agreed style amount', () => {
       crafts: ['craft'],
     };
     const key = adminCreatePriceFactsKey(item);
+    expect(adminCreatePriceFactsKey({ ...item, customSizeRequested: true })).not.toBe(key);
+    expect(adminCreatePriceFactsKey({ ...item, customSizeRequested: false })).toBe(key);
     expect(key).not.toBe(empty);
     expect(adminCreatePriceFactsKey({ ...item, quantity: 102 })).not.toBe(key);
     expect(

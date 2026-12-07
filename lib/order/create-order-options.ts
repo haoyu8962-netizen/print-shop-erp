@@ -62,8 +62,7 @@ export class ExternalCreateOrderOptionsError extends Error {
   constructor(
     readonly code:
       | 'DUPLICATE_ID'
-      | 'DUPLICATE_CODE'
-      | 'MISSING_REQUIRED_CONFIG',
+      | 'DUPLICATE_CODE',
     message: string,
   ) {
     super(message);
@@ -179,13 +178,6 @@ export async function readExternalCreateOrderOptions(
 
   const products = [...legacyProducts.filter((product) => product.category !== ProductCategory.BLANK_STOCK),
     ...blankPriceCatalogOptions(prices, blankPaperIdentities)];
-
-  if (foilColors.length === 0) {
-    throw new ExternalCreateOrderOptionsError(
-      'MISSING_REQUIRED_CONFIG',
-      '烫金颜色配置为空：请先在物料主数据中配置并启用 FOIL 物料',
-    );
-  }
 
   assertUniqueOptionIdentities('产品', products);
   assertUniqueOptionIdentities('纸张', papers);

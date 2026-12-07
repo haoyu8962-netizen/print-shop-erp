@@ -11,7 +11,7 @@ const { dbMock, sessionMock } = vi.hoisted(() => ({
   dbMock: {
     user: {
       findUnique: vi.fn(),
-      update: vi.fn(),
+      updateMany: vi.fn(),
     },
   },
   sessionMock: { requireSession: vi.fn() },
@@ -57,7 +57,7 @@ describe('changeMyPassword', () => {
 
   beforeEach(async () => {
     dbMock.user.findUnique.mockReset();
-    dbMock.user.update.mockReset();
+    dbMock.user.updateMany.mockReset();
     sessionMock.requireSession.mockReset();
     storedHash = await bcrypt.hash(currentPlain, 4); // low rounds for test speed
   });
@@ -81,7 +81,7 @@ describe('changeMyPassword', () => {
     if (result.status === 'invalid') {
       expect(result.fieldErrors.newPassword).toBeDefined();
     }
-    expect(dbMock.user.update).not.toHaveBeenCalled();
+    expect(dbMock.user.updateMany).not.toHaveBeenCalled();
   });
 
   it('returns invalid when confirm does not match', async () => {
@@ -94,7 +94,7 @@ describe('changeMyPassword', () => {
     if (result.status === 'invalid') {
       expect(result.fieldErrors.confirmPassword).toContain('两次输入的新密码不一致');
     }
-    expect(dbMock.user.update).not.toHaveBeenCalled();
+    expect(dbMock.user.updateMany).not.toHaveBeenCalled();
   });
 
   it('returns invalid when new == current (before hitting DB)', async () => {
@@ -118,7 +118,7 @@ describe('changeMyPassword', () => {
       formData({ currentPassword: currentPlain, newPassword: 'brand-new-secret', confirmPassword: 'brand-new-secret' }),
     );
     expect(result.status).toBe('error');
-    expect(dbMock.user.update).not.toHaveBeenCalled();
+    expect(dbMock.user.updateMany).not.toHaveBeenCalled();
   });
 
   it('returns error when the user has been deactivated', async () => {
@@ -129,7 +129,7 @@ describe('changeMyPassword', () => {
       formData({ currentPassword: currentPlain, newPassword: 'brand-new-secret', confirmPassword: 'brand-new-secret' }),
     );
     expect(result.status).toBe('error');
-    expect(dbMock.user.update).not.toHaveBeenCalled();
+    expect(dbMock.user.updateMany).not.toHaveBeenCalled();
   });
 
   it('returns invalid.currentPassword when the current password does not match the stored hash', async () => {
@@ -143,13 +143,21 @@ describe('changeMyPassword', () => {
     if (result.status === 'invalid') {
       expect(result.fieldErrors.currentPassword).toContain('当前密码不正确');
     }
-    expect(dbMock.user.update).not.toHaveBeenCalled();
+    expect(dbMock.user.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects a concurrent reset after checking the old password', async () => {
+    sessionMock.requireSession.mockResolvedValue(session);
+    dbMock.user.findUnique.mockResolvedValue({ id: 'user-1', password: storedHash, isActive: true });
+    dbMock.user.updateMany.mockResolvedValue({ count: 0 });
+    const outcome = await changeMyPassword(null, formData({ currentPassword: currentPlain, newPassword: 'brand-new-secret', confirmPassword: 'brand-new-secret' }));
+    expect(outcome.status).toBe('error');
   });
 
   it('hashes the new password and updates the DB on success', async () => {
     sessionMock.requireSession.mockResolvedValue(session);
     dbMock.user.findUnique.mockResolvedValue({ id: 'user-1', password: storedHash, isActive: true });
-    dbMock.user.update.mockResolvedValue({ id: 'user-1' });
+    dbMock.user.updateMany.mockResolvedValue({ count: 1 });
 
     const result = await changeMyPassword(
       null,
@@ -160,9 +168,9 @@ describe('changeMyPassword', () => {
       }),
     );
     expect(result.status).toBe('success');
-    expect(dbMock.user.update).toHaveBeenCalledOnce();
-    const call = dbMock.user.update.mock.calls[0][0];
-    expect(call.where).toEqual({ id: 'user-1' });
+    expect(dbMock.user.updateMany).toHaveBeenCalledOnce();
+    const call = dbMock.user.updateMany.mock.calls[0][0];
+    expect(call.where).toEqual({ id: 'user-1', password: storedHash, isActive: true });
     // The stored value must be a bcrypt hash of the new plaintext, not the
     // plaintext itself.
     expect(call.data.password).not.toBe('brand-new-secret');

@@ -7,7 +7,35 @@ applies_to: repository source at last_verified
 
 # 数据库指南
 
+> 2026-10-28 生产数据库从 OSS 全量备份和 WAL 恢复至 `8.138.101.118`，最后恢复事务时间为上海时间 00:01:49。189 条迁移校验和一致、无无效索引；保留 3 张工单与 7 个账号。数据库仅监听 `127.0.0.1:55432`，应用池每进程最多 3 个连接；实际部署、备份和验收边界见[迁移记录](docs/audits/2026-10-28-server-migration.md)。下文旧数量均为历史记录，不代表本次状态。
+
 > 2026-10-04 局部核对：仓库迁移链共 **188** 项；最近已记录生产 `f084d34e` 同为 188 项且摘要匹配，见 [发布记录](docs/audits/2026-10-04-production-release-f084d34e.md)。下文“本轮 148／175／179 项”“未部署”均指当日验证，不是当前迁移状态。下一次操作须重新比较实际待迁移文件；不重放已应用 SQL、seed 或历史修复。近期模型与契约入口见 [当前开发入口](docs/当前开发入口.md)。
+
+## 2026-12-04 锁定日提成待补发（ProductionWageSupplement）
+
+前向迁移 `20261204120000_production_wage_supplement` 只新增一张表、两个触发器函数与两个触发器，不改已有表、不回填数据、不重定义已有函数。业主 2026-12-04 规则 4：某参与人某工作日的计件日结（`PieceworkSettlement`）锁定后，再补登或上调的提成（协作者；选项 A 起也含生产师傅本人）不改原结算与原 `ProductionWage`，另记一行待补发。
+
+| 字段 | 说明 |
+|---|---|
+| `jobId` / `workerId` / `workDate` / `settlementId` | 生产记录、参与人、生产日期与被锁定的日结；外键均 `ON DELETE RESTRICT` |
+| `status` | `DUE` / `DISMISSED`（CHECK 约束） |
+| `previousAmount` / `targetAmount` / `commissionAmount` | 已计基线、核定后最终金额、本笔增加额，`DECIMAL(14,2)` |
+| `expectedAmount` | 抵扣当日保底后的应补额；NULL = 待核定，不按 0 处理 |
+| `evidence` / `reason` / `requestKey` | 计算快照、登记理由、幂等键（唯一） |
+| `revision` / `resolvedById` / `resolvedAt` / `resolutionReason` | 据证关闭的版本与依据 |
+
+金额约束 `ProductionWageSupplement_amounts_check`：`commissionAmount > 0`、`previousAmount >= 0`、`targetAmount = previousAmount + commissionAmount`，`expectedAmount` 为 NULL 或 `>= 0`。请假冻结日补真实登记时保底才生效（规则 2），应补可大于本笔提成，故不设上限。
+
+触发器：
+
+1. `ProductionWageSupplement_protect`（`protect_production_wage_supplement()`）：禁止 DELETE；与 `protect_production_wage` 同顺序取工作日门与日结 advisory lock。INSERT 必须是未处理的 `DUE`、生产记录已完成且同日、`settlementId` 是该人该日的日结，已有工资行时必须已结算。UPDATE 只允许 `DUE → DISMISSED` 一次（revision + 1，关闭人、时间与依据齐全），其余字段一律不可改。
+2. `ProductionJob_wage_supplement_guard`（`protect_job_with_wage_supplement()`）：已有待补发的已完成生产不能改回未完成，补充只看 `ProductionWage` 的既有守卫。
+
+工资义务列表、工单「待补提成」筛选与经营分析人工成本都读取本表；未关闭的待补发在成本中按「有金额待核」处理。
+
+## 款式改尺寸与价格确认
+
+`OrderItem.customSizeRequested` 保存是否要求更改标准尺寸。宽高仍使用精度为两位小数的 `actualWidthMm`、`actualHeightMm`。迁移 `20261203090200_order_item_custom_size_requested` 为已有行设置默认值 false；已保存的非标准宽高仍参与原有判断，已确认价格和工资快照保留。
 
 ## 2026-09-29 建单颜色与库存物料
 
@@ -86,6 +114,10 @@ applies_to: repository source at last_verified
 打包生产工序支持 `PER_BAG` / `PER_BOX`；不包装不物化打包工序。工资规则唯一键变为 `(priceBookId, operationType, unit)`；原发布约束要求三条基础规则；`20260917190000_optional_unified_packing_rates` 将统一工价调整为必需局部、专版两条规则，入袋和装盒各自选填。缺少对应包装工价时暂停该类计件报工，不按零元计算。个人包装工价的入袋必填约束、已发布规则及历史快照保护保持不变。没有装盒工价时不套用入袋工价。客户报价与工资本仍独立。
 
 空盒及装盒费写入新加工费价目版本，不修改已发布规则或旧工单快照。安装步骤见 [包装类型实施记录](./docs/包装类型实施-20260913.md)。
+
+## 暗红专版价格配置
+
+暗红专版加价通过 `scripts/publish-dark-red-paper.ts` 发布到新的 `CustomerPriceBook`，同时增加 `CUSTOM_BASE` 的纸张适用范围与独立 `CUSTOM_PAPER_DARK_RED_PEARL_160` 加价行。使用现有草稿、发布、有效期、审计及快照锁约束；没有 schema 或迁移变更。当前版本关闭有效期后作为历史保留，原 `CustomerPriceRule`、工单金额和价格快照继续保留。新装库与已有库均需执行[价格配置步骤](docs/部署指南.md#暗红珠光纸专版价格发布)，不能仅以迁移完成判定价格已生效。
 
 ## 技术基线
 

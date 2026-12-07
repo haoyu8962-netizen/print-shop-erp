@@ -1,3 +1,4 @@
+import { paginatedResult, paginationWindow } from '../admin/table';
 import {
   AgentMonthlyBillExportStatus,
   BackgroundJobAttemptStatus,
@@ -537,10 +538,15 @@ function notificationEventOf(job: {
   return typeof payload.event === 'string' ? payload.event : null;
 }
 
-export async function listBackgroundJobs(limit = 100) {
+export async function listBackgroundJobs(page: number, pageSize: number, failedOnly: boolean) {
+  const where = failedOnly ? { status: BackgroundJobStatus.DEAD } : {};
+  const total = await db.backgroundJob.count({ where });
+  const window = paginationWindow(total, page, pageSize);
   const rows = await db.backgroundJob.findMany({
-    orderBy: { createdAt: 'desc' },
-    take: Math.min(200, Math.max(1, limit)),
+    where,
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    skip: window.skip,
+    take: window.take,
     select: {
       id: true,
       type: true,
@@ -567,10 +573,10 @@ export async function listBackgroundJobs(limit = 100) {
       payload: true,
     },
   });
-  return rows.map(({ payload, ...row }) => ({
+  return paginatedResult(rows.map(({ payload, ...row }) => ({
     ...row,
     notificationEvent: notificationEventOf({ type: row.type, payload }),
-  }));
+  })), total, window);
 }
 
 export class RetiredBackgroundJobTypeError extends Error {

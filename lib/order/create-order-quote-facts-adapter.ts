@@ -25,6 +25,7 @@ import type {
 } from '../price/create-order/types';
 import {
   catalogPricingFactChoices,
+  catalogSpecificationPricingGroup,
   inferCatalogProductStructure,
   normalizeCatalogPricingText,
   parseCatalogDimensions,
@@ -58,6 +59,7 @@ export type LegacyCreateOrderQuoteItemFacts = {
   pricingGroup?: string | null;
   specification: string | null;
   actualWidthMm: DecimalLike | null;
+  customSizeRequested?: boolean;
   actualHeightMm: DecimalLike | null;
   paperType: string | null;
   paperWeightGsm: number | null;
@@ -215,28 +217,6 @@ function printFoilMode(
   return fail(
     'INVALID_ITEM_FACTS',
     `款式 ${item.itemKey} 的彩印加烫金未明确局部/专版口径`,
-  );
-}
-
-function pricingGroup(
-  specification: string,
-  itemKey: string,
-): CreateOrderPricingGroup {
-  if (specification === '大号封' || specification === '西封大号') {
-    return 'LARGE';
-  }
-  if (
-    specification === '迷你封' ||
-    specification === '方形封' ||
-    specification === '中号封' ||
-    specification === '西封中号' ||
-    specification === '万元封'
-  ) {
-    return 'MID';
-  }
-  return fail(
-    'INVALID_ITEM_FACTS',
-    `款式 ${itemKey} 的规格不属于已定义计价组：${specification}`,
   );
 }
 
@@ -455,9 +435,10 @@ function resolveSpecificationFacts(args: {
   product: CatalogProduct | null;
 }): {
   specification: string;
-  pricingGroup: CreateOrderPricingGroup;
+  pricingGroup: CreateOrderPricingGroup | null;
   productStructure: OrderProductStructure;
   specificationConfiguration: CreateOrderConfigurationFacts['specification'];
+  requestedDimensions?: CreateOrderQuoteItemInput['requestedDimensions'];
 } {
   const { item, product } = args;
   const submitted = canonicalizeCreateOrderSpecification(
@@ -490,6 +471,7 @@ function resolveSpecificationFacts(args: {
   }
   const catalogDimensions = parseCatalogDimensions(matchedProductChoice);
   const isResized =
+    item.customSizeRequested === true ||
     !matchedProductChoice ||
     (width !== null &&
       height !== null &&
@@ -499,7 +481,7 @@ function resolveSpecificationFacts(args: {
   const structure = inferCatalogProductStructure(
     matchedProductChoice ?? item.specification,
   );
-  const group = pricingGroup(submitted, item.itemKey);
+  const group = catalogSpecificationPricingGroup(submitted);
 
   if (
     item.productStructure &&
@@ -523,6 +505,7 @@ function resolveSpecificationFacts(args: {
     pricingGroup: group,
     productStructure: structure,
     specificationConfiguration: isResized ? 'RESIZED' : 'CATALOG',
+    ...(item.customSizeRequested ? { requestedDimensions: { widthMm: width, heightMm: height } } : {}),
   };
 }
 
@@ -804,6 +787,7 @@ export async function buildCreateOrderQuoteInputFromCatalog(
         paperWeightGsm: paper.paper.paperWeightGsm,
         specification: specification.specification,
         pricingGroup: specification.pricingGroup,
+        ...(specification.requestedDimensions ? { requestedDimensions: specification.requestedDimensions } : {}),
         productStructure: specification.productStructure,
         quantity: item.quantity,
         frontColors: foilSides.frontFoilColors,

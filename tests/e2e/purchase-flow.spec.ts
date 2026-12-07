@@ -12,8 +12,12 @@ test('采购创建 → 部分收货 → 幂等重试 → 拒绝非法取消 → 
   await page.getByRole('combobox', { name: '物料', exact: true }).selectOption(fixture.materialId);
   await page.getByLabel('采购数量', { exact: true }).fill('100');
   await page.getByLabel('单位成本（选填）', { exact: true }).fill('2.1250');
+  await page.locator('#expectedDate').fill('2027-01-15');
+  await page.locator('[name="remark"]').fill('到货前请联系收货人');
   await page.getByRole('button', { name: '创建采购单', exact: true }).click();
   await page.waitForURL(/\/owner\/purchases\/(?!new$)[a-z0-9_-]+$/i);
+  await expect(page.getByText('到货前请联系收货人', { exact: true })).toBeVisible();
+  await expect(page.locator('dd').filter({ hasText: /2027.*01.*15/ })).toBeVisible();
   const purchaseOrderId = new URL(page.url()).pathname.split('/').at(-1)!;
   const initial = await readPurchaseState(purchaseOrderId, fixture.materialId);
   expect(initial.order?.status).toBe('ORDERED');
@@ -29,6 +33,7 @@ test('采购创建 → 部分收货 → 幂等重试 → 拒绝非法取消 → 
     await test.step('部分收货要经过确认；确认前无入库，重试不重复入库', async () => {
       await page.getByLabel('收货库位', { exact: true }).selectOption(fixture.locationId);
       await page.getByLabel('本次收货数量（件）', { exact: true }).fill('40');
+      await page.getByLabel('备注（选填）', { exact: true }).fill('外箱破损一箱，已拍照');
       await page.getByRole('button', { name: '核对并确认收货过账', exact: true }).click();
       const confirmation = page.getByRole('alertdialog');
       await expect(confirmation).toBeVisible();
@@ -37,6 +42,7 @@ test('采购创建 → 部分收货 → 幂等重试 → 拒绝非法取消 → 
       await confirmation.getByRole('button', { name: '收货过账', exact: true }).click();
       const receiptRequest = await submitted;
       await expect(page.getByText('✓ 采购收货已过账', { exact: true })).toBeVisible();
+      await expect(page.getByText('外箱破损一箱，已拍照', { exact: true })).toBeVisible();
       const received = await readPurchaseState(purchaseOrderId, fixture.materialId);
       expect(received.order?.status).toBe('PARTIALLY_RECEIVED');
       expect(received.items).toEqual([{ quantity: '100.00', receivedQuantity: '40.00' }]);

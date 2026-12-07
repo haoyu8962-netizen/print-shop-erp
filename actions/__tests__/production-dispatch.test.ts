@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ permission: vi.fn(), publish: vi.fn(), complete: vi.fn(), allocate: vi.fn(), correct: vi.fn(), review: vi.fn(), refresh: vi.fn() }));
+const mocks = vi.hoisted(() => ({ permission: vi.fn(), publish: vi.fn(), complete: vi.fn(), allocate: vi.fn(), correct: vi.fn(), review: vi.fn(), refresh: vi.fn(), closeSupplement: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.refresh }));
 vi.mock('@/lib/auth/permissions', () => ({ requirePermission: mocks.permission }));
@@ -8,11 +8,12 @@ vi.mock('@/lib/production/completion-registration', async importOriginal => ({ .
 vi.mock('@/lib/salary/production-wages', async importOriginal => ({ ...await importOriginal<object>(), allocateProductionWages: mocks.allocate }));
 vi.mock('@/lib/production/correct-registration', async importOriginal => ({ ...await importOriginal<object>(), correctProductionRegistration: mocks.correct }));
 vi.mock('@/lib/production/fact-review', async importOriginal => ({ ...await importOriginal<object>(), reviewProductionFact: mocks.review }));
+vi.mock('@/lib/production/wage-supplement', async importOriginal => ({ ...await importOriginal<object>(), closeProductionWageSupplement: mocks.closeSupplement }));
 import { DispatchPlanValidationError } from '@/lib/production/dispatch-plan-error';
 import { ProductionConflictError, ProductionInputError } from '@/lib/production/input-error';
 import { FoilWageInputError } from '@/lib/salary/foil-wage';
 import { UnauthorizedError } from '@/lib/auth/errors';
-import { reviewProductionFactAction, allocateProductionWagesAction, correctProductionRegistrationAction, publishProductionDispatchAction, registerProductionCompletionAction } from '../production-dispatch';
+import { reviewProductionFactAction, allocateProductionWagesAction, correctProductionRegistrationAction, publishProductionDispatchAction, registerProductionCompletionAction, closeProductionWageSupplementAction } from '../production-dispatch';
 const actor = { id: 'session-actor', role: 'ADMIN' };
 const payload = (value: unknown) => { const form = new FormData(); form.set('payload', JSON.stringify(value)); return form; };
 const dispatch = { requestKey: 'request-001', orders: [{ id: 'o1', revision: 1, version: 1, assignments: { partial: 'worker' } }] };
@@ -22,6 +23,30 @@ function completion(mode = 'COMPLETE') {
   return form;
 }
 beforeEach(() => { vi.resetAllMocks(); mocks.permission.mockResolvedValue(actor); mocks.publish.mockResolvedValue(['o1']); mocks.complete.mockResolvedValue({ orderId: 'o1', status: 'COMPLETED' }); mocks.allocate.mockResolvedValue('o1'); mocks.correct.mockResolvedValue('o1'); });
+// 业主 2026-12-04 规则 4：已结算日协作提成待补发。
+describe('settled-day collaborator supplements', () => {
+  const closeForm = (values: Record<string, string>) => { const form = new FormData(); Object.entries(values).forEach(([key, value]) => form.set(key, value)); return form; };
+  it('authorizes before closing and refreshes both portals', async () => {
+    mocks.closeSupplement.mockResolvedValue('o1');
+    expect(await closeProductionWageSupplementAction(null, closeForm({ supplementId: 's1', revision: '0', reason: '已线下补付' }))).toEqual({ ok: true, message: '待补发已据证关闭' });
+    expect(mocks.permission).toHaveBeenCalledWith('production:manage');
+    expect(mocks.closeSupplement).toHaveBeenCalledWith({ supplementId: 's1', revision: 0, reason: '已线下补付' }, actor);
+    for (const path of ['/orders/o1', '/worker/salary', '/owner/salary/piecework']) expect(mocks.refresh).toHaveBeenCalledWith(path);
+  });
+  it('rejects unauthorized or incomplete closures before writing', async () => {
+    expect(await closeProductionWageSupplementAction(null, closeForm({ supplementId: 's1', revision: '0', reason: '' }))).toMatchObject({ ok: false, message: '填写内容不完整，请核对后重试' });
+    mocks.permission.mockRejectedValue(new UnauthorizedError('无权操作'));
+    expect(await closeProductionWageSupplementAction(null, closeForm({ supplementId: 's1', revision: '0', reason: '已补付' }))).toMatchObject({ ok: false });
+    expect(mocks.closeSupplement).not.toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+  it('passes the reviewed settled baseline through to allocation', async () => {
+    const allocations = [{ workerId: 'worker', amount: '25.00', expectedRevision: 0, expectedSettledAmount: '5.00' }];
+    await allocateProductionWagesAction(null, payload({ jobId: 'j1', requestKey: 'manual-001', reason: '核定', allocations }));
+    expect(mocks.allocate.mock.calls[0][0].allocations).toEqual(allocations);
+  });
+});
+
 describe('production actions', () => {
   it('authorizes publication before decoding and invalidates both portals', async () => {
     expect(await publishProductionDispatchAction(null, payload(dispatch))).toMatchObject({ ok: true });

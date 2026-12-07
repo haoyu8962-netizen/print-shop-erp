@@ -240,7 +240,7 @@ lsof -nP -iTCP:3000 -sTCP:LISTEN
 
 新增 `tests/e2e/shipment-registration.spec.ts` 必须配置与日常数据库不同的 `E2E_DATABASE_URL`，由现有隔离门禁控制。测试保留带随机前缀的测试记录供审查，不重置数据库。执行 `pnpm exec playwright test tests/e2e/shipment-registration.spec.ts --project=chromium --workers=1`。同一工作区运行 Next 开发服务与隔离 E2E 时需依次启动，避免 `.next/dev` 锁冲突。
 
-Next、`@next/env`、`eslint-config-next` 锁定到安全补丁版 16.3.8，保持之前已采用的 `catchError/retry` API 可复现；直接依赖 sharp 0.35.5，用于服务端解码、限像素、移除图片元数据并转 JPEG。本轮验证范围见 [加权评审修复记录](docs/audits/2026-10-08-weighted-review-repairs.md)。
+2026-12-04 起 Next、`@next/env`、`eslint-config-next` 锁定到 16.4.6（此前为安全补丁版 16.3.8），保持之前已采用的 `catchError/retry` API 可复现；直接依赖 sharp 0.35.5，用于服务端解码、限像素、移除图片元数据并转 JPEG。本轮验证范围见 [加权评审修复记录](docs/audits/2026-10-08-weighted-review-repairs.md)。
 
 2026-10-08 开发依赖审计：Vitest 与三个配套包统一锁定 4.1.11，Vite、PostCSS、nanoid、brace-expansion 和 smol-toml 的受影响版本通过限定版本范围的 override 更新。生产依赖审计为零；开发工具链的 `braces@3.0.3` 仍有一条上游未发布修复版的告警，来源和处置边界见上述记录，未加入审计豁免。
 
@@ -253,6 +253,8 @@ Next、`@next/env`、`eslint-config-next` 锁定到安全补丁版 16.3.8，保�
 安装 `pnpm exec playwright install chromium webkit` 后运行 `pnpm test:compat`，使用已有隔离数据库 preflight 和真实 production build/start，覆盖桌面 Chromium/WebKit、iPhone WebKit 与 Android Chromium 模拟。此命令不代表真机验收。`pnpm test:release tests/visual/order-print.spec.ts --project=chromium --update-snapshots=none` 继续执行已有像素门禁；新字体需审查实际差异后批准基线。新增字体/存储/快照测试与标准全量 Vitest 一起运行；部署与实测范围见 [跨设备打印](./docs/跨设备打印与可用性.md)。
 
 专版单色平烫数量档位的 2026-09-13 更新，按[专版阶梯更新说明](./docs/专版阶梯更新-20260913.md)执行版本化发布；新装数据库迁移后同样需要应用该价格配置。
+
+暗红珠光纸专版价格由 `scripts/publish-dark-red-paper.ts` 通过正式草稿发布服务配置，默认只读。参数、重试与前置条件见[部署指南](docs/部署指南.md#暗红珠光纸专版价格发布)。隔离数据库回归 `tests/e2e/dark-red-paper-pricing.spec.ts` 验证发布保护、数量边界、五种规格、历史规则保留，以及管理员和外部销售的报价、正式提交和价格版本锁定。
 
 ### 包装类型开发验收（2026-09-13）
 

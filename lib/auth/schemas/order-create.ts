@@ -5,7 +5,7 @@ import { ORDER_PURPOSES } from '../../order/purpose';
 import { OrderFoilTechnique, OrderItemPricingRoute, OrderLamination, OrderPackagingMode, OrderProductStructure } from '../../../generated/prisma/enums';
 import { MAX_ORDER_ITEM_FOIL_COLORS } from '../../order/foil-colors';
 import { hasDuplicateFoilColors } from '@/lib/order/foil-color-identity';
-import { persistedOrderItemFoilSideColorsField } from '@/lib/auth/schemas/shared';
+import { orderDimensionMm, persistedOrderItemFoilSideColorsField } from '@/lib/auth/schemas/shared';
 import { MAX_ORDER_ITEMS_PER_ORDER } from '../../order/limits';
 import { MAX_ORDER_ITEM_PRINT_COLORS } from '../../order/print-colors';
 import { MAX_ORDER_ITEM_FOIL_COLORS_PER_SIDE, isNewOrderPricingRoute, resolveOrderItemFoilSides } from '../../order/pricing-route';
@@ -49,24 +49,9 @@ const orderItemBaseSchema = z.object({
   pricingGroup: optionalTrimmedText('专版计价组', 64).default(null),
   manualQuoteReason: optionalTrimmedText('人工报价原因', 500).default(null),
   specification: optionalTrimmedText('规格', 64),
-  actualWidthMm: z.preprocess(
-    (value) => (value === '' || value === undefined ? null : value),
-    z
-      .number({ message: '实际宽度必须是数字' })
-      .finite('实际宽度必须是有限数')
-      .positive('实际宽度必须大于 0')
-      .max(999_999.99, '实际宽度过大')
-      .nullable(),
-  ),
-  actualHeightMm: z.preprocess(
-    (value) => (value === '' || value === undefined ? null : value),
-    z
-      .number({ message: '实际高度必须是数字' })
-      .finite('实际高度必须是有限数')
-      .positive('实际高度必须大于 0')
-      .max(999_999.99, '实际高度过大')
-      .nullable(),
-  ),
+  customSizeRequested: z.boolean().transform((value): boolean | undefined => value || undefined).optional(),
+  actualWidthMm: orderDimensionMm('实际宽度'),
+  actualHeightMm: orderDimensionMm('实际高度'),
   paperType: optionalTrimmedText('纸张', 32),
   paperWeightGsm: z.preprocess(
     (value) => (value === '' || value === undefined ? null : value),
@@ -134,6 +119,7 @@ type OrderItemPricingFactsForValidation = Pick<
   | 'paperType'
   | 'crafts'
   | 'actualWidthMm'
+  | 'customSizeRequested'
   | 'actualHeightMm'
   | 'frontFoilColors'
   | 'backFoilColors'
@@ -161,6 +147,9 @@ function validateOrderItemPricingFacts(
     return;
   }
 
+  if (item.customSizeRequested && item.pricingRoute !== OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL) {
+    ctx.addIssue({ code: 'custom', path: ['customSizeRequested'], message: '改尺寸仅适用于专版烫金' });
+  }
   if ((item.actualWidthMm === null) !== (item.actualHeightMm === null)) {
     ctx.addIssue({
       code: 'custom',
@@ -342,6 +331,7 @@ const orderItemPricingFactsBaseSchema = orderItemBaseSchema
     paperType: true,
     crafts: true,
     actualWidthMm: true,
+    customSizeRequested: true,
     actualHeightMm: true,
     frontFoilColors: true,
     backFoilColors: true,
@@ -389,6 +379,7 @@ export const createOrderQuoteItemsSchema = z.object({
           plateGroupId: true,
           pricingGroup: true,
           actualWidthMm: true,
+          customSizeRequested: true,
           actualHeightMm: true,
           paperWeightGsm: true,
           quantity: true,
@@ -806,7 +797,7 @@ export const createOrderSchema = z
     if (!sample && input.samplePackagingRuleCode) ctx.addIssue({ code: 'custom', path: ['samplePackagingRuleCode'], message: '只有寄样品工单可以选择寄样包装' });
     input.items.forEach((item, index) => {
       if (!sample && item.pricingRoute === 'MANUAL_QUOTE') ctx.addIssue({ code: 'custom', path: ['items', index, 'pricingRoute'], message: '新建工单必须从三条计价路线中选择一条' });
-      if (sample && (item.pricingRoute !== 'MANUAL_QUOTE' || item.crafts.length || item.productId || item.frontFoilColors.length || item.backFoilColors.length || item.foilColors.length || item.paperType || item.manualQuoteReason || item.lamination !== 'NONE' || item.printColors.length || item.paperWeightGsm || item.actualWidthMm || item.actualHeightMm || item.plateGroupId || item.productStructure !== 'UNSPECIFIED' || item.foilTechnique !== 'NONE' || item.hasLocalFoil !== null || item.pack !== null || item.isDoubleSided || item.isDoubleColor)) ctx.addIssue({ code: 'custom', path: ['items', index], message: '寄样品只需填写样品名称和数量' });
+      if (sample && (item.pricingRoute !== 'MANUAL_QUOTE' || item.crafts.length || item.productId || item.frontFoilColors.length || item.backFoilColors.length || item.foilColors.length || item.paperType || item.manualQuoteReason || item.lamination !== 'NONE' || item.printColors.length || item.paperWeightGsm || item.customSizeRequested || item.actualWidthMm || item.actualHeightMm || item.plateGroupId || item.productStructure !== 'UNSPECIFIED' || item.foilTechnique !== 'NONE' || item.hasLocalFoil !== null || item.pack !== null || item.isDoubleSided || item.isDoubleColor)) ctx.addIssue({ code: 'custom', path: ['items', index], message: '寄样品只需填写样品名称和数量' });
       if (input.purpose && input.purpose !== 'STANDARD' && (item.adminPrice || Number(item.unitPrice) || Number(item.fixedFee))) ctx.addIssue({ code: 'custom', path: ['items', index], message: '请在工单核价时填写费用' });
     });
     if (input.purpose && input.purpose !== 'STANDARD' && input.packagingGroups.some((group) => group.adminPrice)) ctx.addIssue({ code: 'custom', path: ['packagingGroups'], message: '样品工单不单独收取包装加工费' });

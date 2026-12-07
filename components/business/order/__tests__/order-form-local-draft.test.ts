@@ -79,6 +79,18 @@ function formValues() {
 }
 
 describe('order form local draft', () => {
+  it('恢复改尺寸选择，也兼容旧版将目录规格宽高同时留空的本机草稿', () => {
+    const values = formValues();
+    const custom = { ...values.items[0], specification: '大号封90×165', actualWidthMm: null, actualHeightMm: null };
+    for (const item of [custom, { ...custom, customSizeRequested: true, actualWidthMm: 90.5, actualHeightMm: 165 }]) {
+      const parsed = parseLocalOrderFormDraft(JSON.stringify({
+        version: 5, pricingScope: 'external-sales', savedAt: '2026-09-13T01:00:00Z', values: { ...values, items: [item] },
+      }), 'external-sales');
+      expect(parsed?.values.items).toEqual([expect.objectContaining({
+        customSizeRequested: true, actualWidthMm: item.actualWidthMm, actualHeightMm: item.actualHeightMm,
+      })]);
+    }
+  });
   it.each([undefined, null, 'foil', [5]])(
     'rejects structurally corrupt craft lists: %j',
     (crafts) => {

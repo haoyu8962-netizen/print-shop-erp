@@ -2278,6 +2278,7 @@ describe('recordBillPaymentSchema', () => {
 
 describe('createReworkOrderSchema', () => {
   const input = {
+    idempotencyKey: 'd6e359ac-b866-4de0-bbc3-7a425adbd440',
     sourceOrderId: 'source-1',
     cause: 'QUALITY',
     reason: '烫金位置偏移',

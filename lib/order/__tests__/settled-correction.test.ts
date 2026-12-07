@@ -29,7 +29,7 @@ const mocks = vi.hoisted(() => {
 vi.mock('@/lib/db', () => ({ db: mocks.db }));
 vi.mock('@/lib/finance/settlement-cutoff-lock', () => ({ lockSettlementCutoffShared: mocks.cutoff }));
 vi.mock('@/lib/agent-monthly-billing/locks', () => ({ lockAgentPeriod: mocks.period, lockAgentBill: mocks.bill }));
-vi.mock('@/lib/agent-monthly-billing/generation', () => ({ allocateOutstandingCreditsInTx: mocks.allocate }));
+vi.mock('@/lib/agent-monthly-billing/generation', () => ({ reflowAfterMemberChangeInTx: mocks.allocate }));
 vi.mock('@/lib/order/pricing-revision', () => ({ appendOrderPricingRevisionInTx: mocks.revision }));
 vi.mock('@/lib/background-jobs/clock', () => ({ databaseClockNow: mocks.clock }));
 
@@ -119,7 +119,7 @@ describe('settled order correction (owner 2026-10-01)', () => {
         },
       },
     });
-    expect(mocks.allocate).toHaveBeenCalledWith(mocks.tx, { billId: 'bill-1', agentUserId: 'sales-1', period: '2026-09' });
+    expect(mocks.allocate).toHaveBeenCalledWith(mocks.tx, { billId: 'bill-1', agentUserId: 'sales-1', period: '2026-09' }, 'this-and-later');
     expect(mocks.tx.order.update.mock.calls[0][0].data.settledFee).toBe('214.80');
   });
 

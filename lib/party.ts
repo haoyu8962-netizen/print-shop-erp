@@ -16,6 +16,7 @@ import { writeAuditLogInTx, type AuditActor } from './audit-log';
 import { resolveBusinessCode } from './business-code';
 import { sortBySearchRelevance } from './search-ranking';
 import type { CreatePartyInput, UpdatePartyInput } from './auth/schemas';
+import { addressNeedsDetail } from './auth/schemas/party';
 
 export class PartyInvariantError extends Error {
   constructor(message: string) {
@@ -322,6 +323,7 @@ function hasContactData(data: CreatePartyData | UpdatePartyData): boolean {
 }
 
 function hasAddressData(data: CreatePartyData | UpdatePartyData): boolean {
+  if (addressNeedsDetail(data)) throw new PartyInvariantError('请补全详细地址，或清空全部收货资料');
   return Boolean(data.defaultAddressDetail);
 }
 

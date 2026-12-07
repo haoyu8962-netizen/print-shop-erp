@@ -4,6 +4,8 @@ const { dbMock } = vi.hoisted(() => ({
   dbMock: {
     backgroundJob: {
       createMany: vi.fn(),
+      count: vi.fn(),
+      findMany: vi.fn(),
       findFirst: vi.fn(),
       findUnique: vi.fn(),
       update: vi.fn(),
@@ -44,11 +46,24 @@ import {
   releaseUndispatchedBackgroundJobClaim,
   RetiredBackgroundJobTypeError,
   retryDeadBackgroundJob,
+  listBackgroundJobs,
 } from '../repository';
 import { backgroundJobErrorCode, retryDelayMs } from '../policy';
 import type { ClaimedBackgroundJob } from '../types';
 
 /** 数据库现在是时钟：所有非 claim 路径都靠这行 `SELECT now()` 决定时间。 */
+it('allows older failed tasks to be found on the second page', async () => {
+  dbMock.backgroundJob.count.mockResolvedValue(101);
+  dbMock.backgroundJob.findMany.mockResolvedValue([{ id: 'old-job', type: 'CDR_BUNDLE', payload: {} }]);
+  const page = await listBackgroundJobs(2, 100, true);
+  expect(page.rows[0].id).toBe('old-job');
+  expect(page.pageCount).toBe(2);
+  expect(dbMock.backgroundJob.findMany).toHaveBeenCalledWith(expect.objectContaining({
+    where: { status: 'DEAD' }, skip: 100, take: 100,
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+  }));
+});
+
 const DB_NOW = new Date('2026-07-17T08:00:00.000Z');
 
 /**

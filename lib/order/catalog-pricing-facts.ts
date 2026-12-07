@@ -50,6 +50,12 @@ export function parseCatalogDimensions(
   return dimensions.length === 1 ? dimensions[0] : null;
 }
 
+export function catalogSpecificationPricingGroup(specification: string): 'MID' | 'LARGE' | null {
+  if (['大号封', '西封大号'].includes(specification)) return 'LARGE';
+  if (['迷你封', '方形封', '中号封', '西封中号', '万元封'].includes(specification)) return 'MID';
+  return null;
+}
+
 export function parseCatalogPaperWeight(
   paperType: string | null | undefined,
 ): number | null {

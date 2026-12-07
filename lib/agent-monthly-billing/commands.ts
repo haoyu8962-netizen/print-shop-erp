@@ -13,7 +13,7 @@ import {
   InvalidAgentMonthlyBillTransitionError,
 } from './errors';
 import {
-  allocateOutstandingCreditsInTx,
+  reflowDraftCreditsInTx,
   synchronizeDraftBillInTx,
 } from './generation';
 import {
@@ -312,24 +312,7 @@ async function allocateCreditsAcrossOpenDrafts(
       select: { id: true, period: true },
       orderBy: [{ period: 'asc' }, { id: 'asc' }],
     });
-    for (const period of Array.from(new Set(drafts.map((bill) => bill.period)))) {
-      await lockAgentPeriod(tx, agentUserId, period);
-    }
-    for (const bill of drafts) await lockAgentBill(tx, bill.id);
-    if (drafts.length > 0) {
-      // Reflow every still-mutable future allocation oldest-first. Frozen
-      // bills are absent from `drafts`, so historical facts never move.
-      await tx.agentMonthlyBillAdjustment.deleteMany({
-        where: { billId: { in: drafts.map((bill) => bill.id) } },
-      });
-    }
-    for (const bill of drafts) {
-      await allocateOutstandingCreditsInTx(tx, {
-        billId: bill.id,
-        agentUserId,
-        period: bill.period,
-      });
-    }
+    await reflowDraftCreditsInTx(tx, agentUserId, drafts);
     // 重算的草稿不等于本笔已入账：补收可能因更早草稿或金额上限留待之后。
     const creditAllocations = drafts.length > 0
       ? await tx.agentMonthlyBillAdjustment.count({ where: { creditId } })

@@ -36,6 +36,7 @@ export default defineConfig({
       //      84.43 / 76.79 / 89.71 / 86.65，各留 1 个百分点余量。
       thresholds: {
         'lib/salary/daily-minimum.ts': { statements: 100, branches: 100, functions: 100, lines: 100 },
+        'lib/salary/settled-day-allocation.ts': { statements: 100, branches: 100, functions: 100, lines: 100 },
         'lib/production/completion-wage.ts': { statements: 100, branches: 100, functions: 100, lines: 100 },
         'lib/order/admin-create-price.ts': { statements: 100, branches: 100, functions: 100, lines: 100 },
         'lib/order/shipment-box-pricing.ts': { statements: 100, branches: 100, functions: 100, lines: 100 },
