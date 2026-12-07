@@ -74,6 +74,8 @@
 
 依赖核查：`cross-spawn@7.1.2` 于 2026-11-29 03:57 UTC 由长期维护者发布（7.1.0 / 7.1.1 同日先后发布，此前 7.0.6 为 2024-11），修复 GHSA-ghv9-86vm-4v8m（严重）与 GHSA-m6qr-m48x-3xhh（高），两者只影响 Windows。锁文件完整性与注册表一致；对比 7.0.6 的包内容只改 Windows 批处理转义，依赖不变，无安装钩子。生产依赖链为 `prisma → @prisma/dev → foreground-child`，其余经 eslint 开发链。`minimatch@11.0.8` 为跨主版本覆盖，`archiver@8 → readdir-glob@3`（声明 `^10.2.2`）实际解析到 11.0.8；`Minimatch` 类与选项接口未变，本地 `archiver.glob` 含 ignore 的冒烟正确，应用打包只用 `ZipArchive.append`，CDR 发布套件另行验证。结论：不回退。
 
+2026-12-07 追记：PR #2 的 CI `static` 作业在 `pnpm audit --prod` 失败，原因是 2026-12-06 前后新公告 GHSA-3924-r96c-gp9w（低，minimatch `>=11.0.6 <=11.0.9` 共享匹配缓存的原型键绕过，修复版 11.0.10）。覆盖改为 `minimatch@>=10.0.0 <11.0.10 → 11.0.10`：11.0.10 于 2026-11-30 由同一维护者 isaacs 发布，依赖与 11.0.8 相同，锁文件只换 minimatch 版本与完整性；本地 `pnpm audit --prod` 无漏洞，`archiver.glob` 含 ignore 冒烟仍正确。
+
 ### 统一发布前验收（候选代码 `eecf6bad`）
 
 全部在 `eecf6bad` 上串行执行，本地 PostgreSQL 16 隔离库：单测 `erp_e2e_rc1204_unit`，E2E `erp_e2e_rc1204`，空库 `erp_test_rc1204_fresh`。临时文件写在 `.review/`（`TMPDIR`、`PDF_ARTIFACT_DIR`）。
