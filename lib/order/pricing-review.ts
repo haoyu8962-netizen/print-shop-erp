@@ -36,6 +36,7 @@ import { inspectOrderProductionReadinessInTx, prepareOrderForProductionInTx } fr
 import { dispatchProductionCompletionNotification, type ProductionCompletionNotification } from '../production-completion';
 import { dispatchPreparedProduction, type PreparedProductionNotification } from '../production/preparation-notification';
 import { orderItemMessageLabel } from "./item-label";
+import { reductionLimitMessage, sumReductions } from './receivable-total';
 
 const DECIMAL_10_4_MAX = new Decimal("999999.9999");
 const DECIMAL_12_2_MAX = new Decimal("9999999999.99");
@@ -1363,9 +1364,14 @@ function buildFinalPricingPlan(input: FinalizeOrderPricingCommand, order: Pricin
   const processingTotal = itemAmount.plus(packagingTotal);
   const total = processingTotal.plus(customerChargeTotal);
   if (packagingTotal.gt(DECIMAL_12_2_MAX) || processingTotal.gt(DECIMAL_12_2_MAX)) throw new OrderPricingReviewError('加工费或包装费合计超出系统允许范围');
-  if (total.isNegative()) {
-    throw new OrderPricingReviewError("工单总额不能为负数");
-  }
+  const reductionLimit = reductionLimitMessage({
+    processingAmount: processingTotal,
+    totalAmount: total,
+    reductionAmount: sumReductions(order.customerCharges
+      .filter((charge) => includesShipmentCharges || !isShipmentCustomerCharge(charge))
+      .map((charge) => chargeAmountById.get(charge.id) ?? charge.amount)),
+  });
+  if (reductionLimit) throw new OrderPricingReviewError(reductionLimit);
   if (total.gt(DECIMAL_12_2_MAX)) {
     throw new OrderPricingReviewError("工单总额超出系统允许范围");
   }

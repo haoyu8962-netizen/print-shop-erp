@@ -27,6 +27,7 @@ import { orderCascadeLockKey } from './locks';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
 import { reconcileSampleWeightBasis } from './sample-weight-basis';
 import { applyDefaultCarrierInTx } from './shipment-carrier';
+import { REDUCTION_NEEDS_ADMIN_MESSAGE, reductionLimitMessage, sumReductions } from './receivable-total';
 
 export { isFulfillmentPricingStatus } from './fulfillment-pricing-policy';
 
@@ -481,7 +482,11 @@ async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, 
   const preservedChargesAmount = order.customerCharges.filter((charge) => charge.category.code !== 'SHIPPING_FEE').reduce((sum, charge) => sum.plus(money(charge.amount, '已审核独立收费', true)), new Decimal(0)).toFixed(2);
   const complete = plans.every((plan) => plan.issue === null && plan.amount !== null);
   const total = new Decimal(order.processingAmount.toString()).plus(preservedChargesAmount).plus(plans.reduce((sum, plan) => sum.plus(plan.amount ?? 0), new Decimal(0)));
-  money(total, '工单总额');
+  money(total, '工单总额', true);
+  const reductionLimit = reductionLimitMessage({
+    processingAmount: order.processingAmount, totalAmount: total,
+    reductionAmount: sumReductions(order.customerCharges.filter((charge) => charge.category.code !== 'SHIPPING_FEE').map((charge) => charge.amount)),
+  });
   const preview: FulfillmentPricingPreview = {
     orderId: order.id, orderNo: order.orderNo, status: order.status, isSfCollect: input.isSfCollect,
     expectedOrderRevision: order.revision, expectedEditVersion: order.editVersion,
@@ -496,10 +501,15 @@ async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, 
       shippingFee: plan.amount, reason: plan.reason, requiresManual: plan.issue !== null })),
   };
   preview.previewToken = `fulfillment-pricing-v1:${fingerprint({ input, baseline, preview, evidence: plans.map((plan) => ({ priceBookId: plan.previous.priceBookId, sourceRuleId: plan.sourceRuleId, suggestedAmount: plan.suggestedAmount })) })}`;
-  return { preview, plans, baseline, provisionalTotal: total.toFixed(2) };
+  return { preview, plans, baseline, provisionalTotal: total.toFixed(2), reductionLimit };
 }
 
 type Plan = Awaited<ReturnType<typeof buildPlan>>;
+
+/** 还有快递费待填写时先提示补齐金额，填完后再核对减免。 */
+function assertReductionCovered(plan: Plan): void {
+  if (plan.preview.canConfirm && plan.reductionLimit) throw new FulfillmentPricingError(plan.reductionLimit);
+}
 
 function requestFingerprint(input: Required<PreviewFulfillmentPricingCommand>, guard: FulfillmentPricingMutationGuard, token: string | null, actor: Actor): string {
   return fingerprint({ input, guard: {
@@ -606,7 +616,9 @@ export async function previewFulfillmentPricing(input: PreviewFulfillmentPricing
   return db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orderCascadeLockKey(normalized.orderId)}))`;
     const order = await readOrder(tx, normalized.orderId);
-    return (await buildPlan(tx, order, normalized, await databaseClockNow(tx))).preview;
+    const plan = await buildPlan(tx, order, normalized, await databaseClockNow(tx));
+    assertReductionCovered(plan);
+    return plan.preview;
   });
 }
 
@@ -626,6 +638,7 @@ export async function finalizeFulfillmentPricing(input: FinalizeFulfillmentPrici
     const plan = await buildPlan(tx, order, normalized, now);
     if (plan.preview.previewToken !== input.previewToken) throw new FulfillmentPricingError('履约费用或计价依据已变化，请重新预览并确认');
     if (!plan.preview.canConfirm) throw new FulfillmentPricingError(plan.preview.issues.join('；') || '物流费用尚未补齐');
+    assertReductionCovered(plan);
     const result = await persistPlan(tx, order, normalized, actor, now, plan, true, input, hash);
     return { ...result, confirmedFee: result.confirmedFee!, idempotentReplay: false };
   });
@@ -647,6 +660,7 @@ export async function recordFulfillmentSfCollectChangeInTx(tx: Prisma.Transactio
   if (order.isSfCollect === normalized.isSfCollect) return { id: order.id, status: order.status, changed: false, changedFields: [] as string[] };
   const now = await databaseClockNow(tx);
   const plan = await buildPlan(tx, order, normalized, now);
+  if (plan.reductionLimit) throw new FulfillmentPricingError(actor.role === Role.ADMIN ? plan.reductionLimit : REDUCTION_NEEDS_ADMIN_MESSAGE);
   await persistPlan(tx, order, normalized, actor, now, plan, false, input, hash);
   return { id: order.id, status: order.status, changed: true, changedFields: ['isSfCollect', 'totalAmount'] };
 }

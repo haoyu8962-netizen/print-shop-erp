@@ -79,6 +79,7 @@ import {
   upsertPendingPlateChargeInTx,
 } from './pending-plate-charge';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
+import { reductionLimitMessage, reductionLimitMessageInTx, sumReductions } from './receivable-total';
 import { ORDER_PRICING_STATUS } from './pricing-status';
 import { closeOrderForCancellationInTx, settleCompletionDeliveryAfterChangeInTx } from './cancellation-kernel';
 import {
@@ -158,6 +159,33 @@ function checkedOrderTotal(value: Decimal): string {
     );
   }
   return value.toFixed(2);
+}
+
+/** 修改后的工单合计不得低于加工费；减免由管理员先行调整。 */
+function assertReductionsCovered(input: {
+  processingAmount: Decimal.Value;
+  totalAmount: Decimal.Value;
+  customerCharges: ReadonlyArray<{ amount: { toString(): string } | null }>;
+}): void {
+  const limit = reductionLimitMessage({
+    processingAmount: input.processingAmount,
+    totalAmount: input.totalAmount,
+    reductionAmount: sumReductions(input.customerCharges.map((charge) => charge.amount)),
+  });
+  if (limit) throw new OrderChangeRequestError(limit);
+}
+
+/** 收费明细写入后按已存金额计算工单合计。 */
+async function checkedReceivableTotalInTx(
+  tx: Prisma.TransactionClient,
+  orderId: string,
+  processingAmount: string,
+): Promise<string> {
+  const charges = await tx.orderCustomerCharge.aggregate({ where: { orderId }, _sum: { amount: true } });
+  const totalAmount = new Decimal(processingAmount).plus(charges._sum.amount ?? 0);
+  const limit = await reductionLimitMessageInTx(tx, { orderId, processingAmount, totalAmount });
+  if (limit) throw new OrderChangeRequestError(limit);
+  return checkedOrderTotal(totalAmount);
 }
 
 /**
@@ -3512,6 +3540,7 @@ function factoryConfirmationCurrentAmount(input: {
     .plus(packagingAmount)
     .plus(logisticsAmount)
     .plus(otherChargeAmount);
+  assertReductionsCovered({ processingAmount: itemAmount.plus(packagingAmount), totalAmount: total, customerCharges: input.customerCharges });
   if (!total.isFinite() || total.isNegative() || total.gt(DECIMAL_12_2_MAX)) {
     throw new OrderChangeRequestError(
       '工单总额超过可保存上限 9,999,999,999.99 元',
@@ -4137,8 +4166,16 @@ export async function previewOrderChangeRequestPricing(
     const projectedTotal = new Decimal(projected.calculation.quote.knownTotal)
       .plus(resolvedPendingTotal)
       .plus(preservedCharges);
-    const checkedProjectedTotal = checkedOrderTotal(projectedTotal);
     const complete = unresolvedPendingCharges.length === 0;
+    if (complete) {
+      assertReductionsCovered({
+        processingAmount: [...projected.calculation.quote.items, ...projected.calculation.quote.packagingGroups]
+          .reduce((sum, row) => sum.plus(row.amount ?? 0), new Decimal(0)),
+        totalAmount: projectedTotal,
+        customerCharges: request.order.customerCharges,
+      });
+    }
+    const checkedProjectedTotal = checkedOrderTotal(projectedTotal);
     const newTotal = complete ? checkedProjectedTotal : null;
     const approvalToken = createOrderChangeApprovalToken({
       requestId: request.id,
@@ -4398,15 +4435,7 @@ export async function confirmOrderPricingAtCurrentPublishedVersionInTx(
     select: { subtotal: true },
   });
   const processingAmount = orderTotal(refreshedItems, packaging.total);
-  const customerChargeTotal = await tx.orderCustomerCharge.aggregate({
-    where: { orderId: order.id },
-    _sum: { amount: true },
-  });
-  const confirmedFee = checkedOrderTotal(
-    new Decimal(processingAmount).plus(
-      customerChargeTotal._sum.amount ?? 0,
-    ),
-  );
+  const confirmedFee = await checkedReceivableTotalInTx(tx, order.id, processingAmount);
   await tx.order.update({
     where: { id: order.id },
     data: {
@@ -5351,13 +5380,7 @@ async function persistApprovedModificationPricingInTx(input: {
     if (!pureProcessingAmount.equals(nextProcessingAmount)) {
       throw new OrderChangeRequestError('持久化加工费与纯引擎输出不一致');
     }
-    const customerChargeTotal = await tx.orderCustomerCharge.aggregate({
-      where: { orderId: request.order.id },
-      _sum: { amount: true },
-    });
-    nextTotal = checkedOrderTotal(
-      new Decimal(nextProcessingAmount).plus(customerChargeTotal._sum.amount ?? 0),
-    );
+    nextTotal = await checkedReceivableTotalInTx(tx, request.order.id, nextProcessingAmount);
   }
   await tx.order.update({
     where: { id: request.order.id },

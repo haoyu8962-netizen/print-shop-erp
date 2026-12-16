@@ -49,6 +49,7 @@ import { orderCascadeLockKey } from './locks';
 import { ORDER_PRICING_STATUS } from './pricing-status';
 import { isNewOrderPricingRoute } from './pricing-route';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
+import { REDUCTION_NEEDS_ADMIN_MESSAGE } from './receivable-total';
 import {
   PENDING_PLATE_BUSINESS_KEY,
   PendingPlateChargeError,
@@ -1132,7 +1133,7 @@ function assertRetainedReductionCovered(retainedAmount: Decimal, logistics: Exte
     new Decimal(0),
   );
   if (logisticsAmount.plus(retainedAmount).isNegative()) {
-    throw new ExternalOrderQuoteFinalizeError('已有减免会使工单合计低于加工费，请联系管理员调整减免后重新提交');
+    throw new ExternalOrderQuoteFinalizeError(REDUCTION_NEEDS_ADMIN_MESSAGE);
   }
 }
 

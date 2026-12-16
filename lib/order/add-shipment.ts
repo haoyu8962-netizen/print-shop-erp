@@ -12,6 +12,7 @@ import { appendOrderPricingRevisionInTx } from './pricing-revision';
 import { hasAdminPricingConfirmationMarker } from './admin-pricing-snapshot';
 import { repriceShipmentBoxes } from './shipment-box-pricing';
 import { defaultCarrierCode } from './shipment-carrier';
+import { REDUCTION_NEEDS_ADMIN_MESSAGE, reductionLimitMessage, sumReductions } from './receivable-total';
 import { packagingBoxType } from './packaging-mode';
 import {
   addOrderShipmentSchema,
@@ -212,6 +213,13 @@ export async function addOrderShipment(
           .plus(quote.totalAmount)
       : new Decimal(order.totalAmount.toString());
     total = total.plus(packagingDelta);
+    const reductionLimit = reductionLimitMessage({
+      processingAmount: new Decimal(order.processingAmount.toString()).plus(packagingDelta),
+      totalAmount: total,
+      reductionAmount: sumReductions(order.customerCharges.map((charge) => charge.amount)),
+    });
+    if (reductionLimit)
+      throw new AddOrderShipmentError(actor.role === Role.ADMIN ? reductionLimit : REDUCTION_NEEDS_ADMIN_MESSAGE);
     if (!total.isFinite() || total.isNegative() || total.gt('9999999999.99'))
       throw new AddOrderShipmentError('工单金额超出范围，请核对费用');
     const preview: AddOrderShipmentPreview = {

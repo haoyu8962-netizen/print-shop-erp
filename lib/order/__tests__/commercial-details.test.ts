@@ -114,7 +114,7 @@ describe('saveOrderManualCharge', () => {
   it('supports a signed approved adjustment and recalculates the order total', async () => {
     dbMock.tx.orderCustomerCharge.create.mockResolvedValue({ id: 'charge-1' });
     dbMock.tx.orderCustomerCharge.aggregate.mockResolvedValue({
-      _sum: { amount: { toString: () => '-25.00' } },
+      _sum: { amount: { toString: () => '15.00' } },
     });
 
     const result = await saveOrderManualCharge(
@@ -124,7 +124,7 @@ describe('saveOrderManualCharge', () => {
         expectedPriceRevision: 2,
         categoryCode: 'APPROVED_ADJUSTMENT',
         description: '售后折让',
-        amount: '-25.00',
+        amount: '-5.00',
         reason: '交期延误',
         approvalReference: '管理员审批单 AP-1',
       },
@@ -136,7 +136,7 @@ describe('saveOrderManualCharge', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           status: OrderCustomerChargeStatus.FINAL,
-          amount: '-25.00',
+          amount: '-5.00',
           isAdjustment: true,
           approvalReference: '管理员审批单 AP-1',
           finalizedById: 'admin-1',
@@ -146,8 +146,8 @@ describe('saveOrderManualCharge', () => {
     expect(dbMock.tx.order.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          totalAmount: '75.00',
-          confirmedFee: '75.00',
+          totalAmount: '115.00',
+          confirmedFee: '115.00',
           settledFee: null,
         }),
       }),
@@ -158,12 +158,12 @@ describe('saveOrderManualCharge', () => {
         status: OrderPricingStatus.ADMIN_CONFIRMED,
         orderFeeSnapshot: {
           quotedFee: '120.00',
-          confirmedFee: '75.00',
+          confirmedFee: '115.00',
           settledFee: null,
         },
       }),
     );
-    expect(result).toMatchObject({ priceRevision: 3, totalAmount: '75.00' });
+    expect(result).toMatchObject({ priceRevision: 3, totalAmount: '115.00' });
   });
 
   it('refreshes and links the quoted fee while administrator confirmation is pending', async () => {
@@ -173,7 +173,7 @@ describe('saveOrderManualCharge', () => {
     });
     dbMock.tx.orderCustomerCharge.create.mockResolvedValue({ id: 'charge-1' });
     dbMock.tx.orderCustomerCharge.aggregate.mockResolvedValue({
-      _sum: { amount: { toString: () => '-25.00' } },
+      _sum: { amount: { toString: () => '15.00' } },
     });
 
     await saveOrderManualCharge(
@@ -183,7 +183,7 @@ describe('saveOrderManualCharge', () => {
         expectedPriceRevision: 2,
         categoryCode: 'APPROVED_ADJUSTMENT',
         description: '售后折让',
-        amount: '-25.00',
+        amount: '-5.00',
         reason: '交期延误',
         approvalReference: '管理员审批单 AP-1',
       },
@@ -194,8 +194,8 @@ describe('saveOrderManualCharge', () => {
     expect(dbMock.tx.order.update).toHaveBeenNthCalledWith(1, {
       where: { id: 'order-1' },
       data: {
-        totalAmount: '75.00',
-        quotedFee: '75.00',
+        totalAmount: '115.00',
+        quotedFee: '115.00',
         confirmedFee: null,
         settledFee: null,
       },
@@ -206,7 +206,7 @@ describe('saveOrderManualCharge', () => {
       expect.objectContaining({
         status: OrderPricingStatus.PENDING_ADMIN_CONFIRMATION,
         orderFeeSnapshot: {
-          quotedFee: '75.00',
+          quotedFee: '115.00',
           confirmedFee: null,
           settledFee: null,
         },
@@ -221,7 +221,7 @@ describe('saveOrderManualCharge', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           changedFields: expect.objectContaining({
-            quotedFee: { before: '120.00', after: '75.00' },
+            quotedFee: { before: '120.00', after: '115.00' },
             quotedPricingRevisionId: {
               before: 'pricing-revision-2',
               after: 'pricing-revision-3',
@@ -230,6 +230,29 @@ describe('saveOrderManualCharge', () => {
         }),
       }),
     );
+  });
+
+  it('加工费 100 元、其他收费 20 元时减免 25 元，提示上限且不写工单', async () => {
+    dbMock.tx.orderCustomerCharge.create.mockResolvedValue({ id: 'charge-1' });
+    dbMock.tx.orderCustomerCharge.aggregate
+      .mockResolvedValueOnce({ _sum: { amount: { toString: () => '-5.00' } } })
+      .mockResolvedValueOnce({ _sum: { amount: { toString: () => '-25.00' } } });
+    await expect(
+      saveOrderManualCharge(
+        {
+          orderId: 'order-1',
+          chargeId: null,
+          expectedPriceRevision: 2,
+          categoryCode: 'APPROVED_ADJUSTMENT',
+          description: '售后折让',
+          amount: '-25.00',
+          reason: '交期延误',
+          approvalReference: '管理员审批单 AP-1',
+        },
+        actor,
+      ),
+    ).rejects.toThrow(new OrderCommercialDetailsError('减免会使工单合计低于加工费，减免合计最多 20.00 元，请调整减免金额后重试'));
+    expect(dbMock.tx.order.update).not.toHaveBeenCalled();
   });
 
   it('rejects a negative sample fee at the domain boundary', async () => {

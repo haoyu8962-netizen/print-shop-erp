@@ -90,6 +90,7 @@ import {
   type OrderPricingStatusValue,
 } from './order/pricing-status';
 import { appendOrderPricingRevisionInTx } from './order/pricing-revision';
+import { REDUCTION_NEEDS_ADMIN_MESSAGE, reductionLimitMessageInTx } from './order/receivable-total';
 import {
   FulfillmentPricingError,
   finalizeConfirmedFulfillmentChargesForShipmentInTx,
@@ -169,6 +170,16 @@ function assertStorableOrderTotal(value: string): void {
   ) {
     throw new OrderInvariantError(ORDER_TOTAL_LIMIT_MESSAGE);
   }
+}
+
+/** 收费明细写入后核对减免；销售不能修改减免，提示联系管理员。 */
+async function assertReductionsCoveredInTx(
+  tx: Prisma.TransactionClient,
+  input: Parameters<typeof reductionLimitMessageInTx>[1],
+  role: Role,
+): Promise<void> {
+  const limit = await reductionLimitMessageInTx(tx, input);
+  if (limit) throw new OrderInvariantError(role === Role.ADMIN ? limit : REDUCTION_NEEDS_ADMIN_MESSAGE);
 }
 
 function sumTotals(subtotals: string[]): string {
@@ -2374,6 +2385,7 @@ async function finalizeExternalShipmentChargesInTx(
         ),
     )
     .toFixed(2);
+  await assertReductionsCoveredInTx(tx, { orderId: input.orderId, processingAmount: chargeOrder.processingAmount, totalAmount: receivableTotal }, Role.ADMIN);
   assertStorableOrderTotal(receivableTotal);
   await tx.order.update({
     where: { id: input.orderId },
@@ -3583,8 +3595,9 @@ async function repriceSfCollectChargesInTx(
       .plus(otherCustomerCharges)
       .toFixed(2);
   }
+  await assertReductionsCoveredInTx(prismaTx, { orderId, processingAmount: order.processingAmount, totalAmount: nextTotalAmount }, actor.role);
   assertStorableOrderTotal(nextTotalAmount);
-  nextQuotedFeeCompleteness = repriced.requiresAdminConfirmation
+  nextQuotedFeeCompleteness =repriced.requiresAdminConfirmation
     ? OrderQuotedFeeCompleteness.EXCLUDES_MANUAL_ITEMS
     : OrderQuotedFeeCompleteness.COMPLETE;
   return { nextTotalAmount, nextQuotedFeeCompleteness };

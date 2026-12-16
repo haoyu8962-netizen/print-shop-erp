@@ -23,6 +23,7 @@ import { orderCascadeLockKey } from '@/lib/order/locks';
 import { appendOrderPricingRevisionInTx } from '@/lib/order/pricing-revision';
 import { itemAllowsIndependentPlateDetail } from '@/lib/order/plate-charge-integrity';
 import { orderItemMessageLabel } from '@/lib/order/item-label';
+import { reductionLimitMessageInTx } from '@/lib/order/receivable-total';
 import {
   ORDER_PRICING_STATUS,
   type OrderPricingStatusValue,
@@ -194,9 +195,11 @@ async function finishCommercialMutation(
   const totalAmount = new Decimal(input.order.processingAmount.toString())
     .plus(aggregate._sum.amount?.toString() ?? '0')
     .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
-  if (totalAmount.isNegative() || totalAmount.gt(MAX_AMOUNT)) {
+  if (totalAmount.gt(MAX_AMOUNT)) {
     throw new OrderCommercialDetailsError('附加费用调整后工单总额超出系统允许范围');
   }
+  const reductionLimit = await reductionLimitMessageInTx(tx, { orderId: input.order.id, processingAmount: input.order.processingAmount, totalAmount });
+  if (reductionLimit) throw new OrderCommercialDetailsError(reductionLimit);
   const pricingStatus = nextPricingStatus(input.order.pricingStatus);
   const isPending =
     pricingStatus === ORDER_PRICING_STATUS.PENDING_ADMIN_CONFIRMATION;
