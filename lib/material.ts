@@ -1,5 +1,6 @@
 import { acquireWarehouseStockLock } from '@/lib/warehouse-coordination';
-import { isRetiredPaper } from '@/lib/rules/paper-availability';
+import { isRetiredPaper, RETIRED_PAPER_MESSAGE } from '@/lib/rules/paper-availability';
+import { catalogPaperIdentityKeys } from '@/lib/order/catalog-paper-identity';
 import { orderFoilColorOptions } from '@/lib/order/foil-color-identity';
 import { createHash } from 'node:crypto';
 import Decimal from 'decimal.js';
@@ -377,10 +378,23 @@ function assertSinglePaperName(
   throw new MaterialInvariantError('纸张名称不能包含斜线或竖线，请为每种纸张分别建立资料');
 }
 
+type PaperIdentity = Pick<MaterialSummary, 'category' | 'name' | 'specification'>;
+
+/** 停用克重不能新建，也不能由其他纸张改成；已有的这类纸张仍可维护库存、成本等资料。 */
+function assertPaperWeightAvailable(next: PaperIdentity, previous: PaperIdentity | null): void {
+  if (next.category !== MaterialCategory.PAPER || !isRetiredPaper(next)) return;
+  if (previous?.category === next.category && isRetiredPaper(previous)) {
+    const previousKeys = catalogPaperIdentityKeys(previous);
+    if ([...catalogPaperIdentityKeys(next)].every((key) => previousKeys.has(key))) return;
+  }
+  throw new MaterialInvariantError(RETIRED_PAPER_MESSAGE);
+}
+
 export async function createMaterial(
   data: CreateMaterialData,
 ): Promise<MaterialSummary> {
   assertSinglePaperName(data, null);
+  assertPaperWeightAvailable(data, null);
   const code = await resolveBusinessCode('MATERIAL', data.code);
   return db.$transaction(async (tx) => {
     await acquirePriceRuleSnapshotWriteLock(tx);
@@ -417,6 +431,7 @@ export async function updateMaterial(
       throw new MaterialUnitChangeError(MATERIAL_UNIT_IMMUTABLE_MESSAGE);
     }
     assertSinglePaperName(data, target);
+    assertPaperWeightAvailable(data, target);
 
     if (
       target.category === MaterialCategory.PAPER &&
@@ -471,7 +486,7 @@ export async function setMaterialActive(
     });
     if (!target) throw new MaterialInvariantError('目标物料不存在');
     if (isActive && target.category === MaterialCategory.PAPER && isRetiredPaper(target)) {
-      throw new MaterialInvariantError('120g 纸张已停用，请选择其他克重');
+      throw new MaterialInvariantError(RETIRED_PAPER_MESSAGE);
     }
     if (target.isActive === isActive) return target;
 

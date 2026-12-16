@@ -64,6 +64,7 @@ import {
   setMaterialActive,
   updateMaterial,
 } from '../material';
+import { RETIRED_PAPER_MESSAGE } from '../rules/paper-availability';
 
 beforeEach(() => {
   txMock.product.count.mockReset().mockResolvedValue(0);
@@ -746,6 +747,30 @@ describe('paper identity guard entry points', () => {
     await updateMaterial('mat1', { ...data, averageCost: '0.1200' });
     expect(txMock.material.findMany).not.toHaveBeenCalled();
     expect(txMock.material.update).toHaveBeenCalledOnce();
+  });
+  it.each([
+    { name: '120g红卡', specification: null },
+    { name: '红卡', specification: '120g A4' },
+  ])('停用克重的纸张不能新建，也不能由其他克重改成：%j', async (retired) => {
+    await expect(createMaterial({ ...data, ...retired })).rejects.toThrow(RETIRED_PAPER_MESSAGE);
+    txMock.material.findUnique.mockResolvedValue(makeMaterial(data));
+    await expect(updateMaterial('mat1', { ...data, ...retired })).rejects.toThrow(RETIRED_PAPER_MESSAGE);
+    txMock.material.findUnique.mockResolvedValue(makeMaterial({ ...data, ...retired, category: MaterialCategory.OTHER }));
+    await expect(updateMaterial('mat1', { ...data, ...retired })).rejects.toThrow(RETIRED_PAPER_MESSAGE);
+    expect(txMock.material.create).not.toHaveBeenCalled();
+    expect(txMock.material.update).not.toHaveBeenCalled();
+  });
+  it('已有的停用克重纸张可以维护其他资料，不能改成另一种停用克重纸张', async () => {
+    const historical = { ...data, name: '120g红卡', specification: '120g' };
+    txMock.material.findUnique.mockResolvedValue(makeMaterial(historical));
+    await updateMaterial('mat1', { ...historical, specification: '120g A4', safetyStock: '20' });
+    expect(txMock.material.update).toHaveBeenCalledOnce();
+    await expect(updateMaterial('mat1', { ...historical, name: '120g蓝卡' })).rejects.toThrow(RETIRED_PAPER_MESSAGE);
+    expect(txMock.material.update).toHaveBeenCalledOnce();
+  });
+  it('其他分类的物料不受纸张克重限制', async () => {
+    await createMaterial({ ...data, name: '120g胶水', category: MaterialCategory.OTHER });
+    expect(txMock.material.create).toHaveBeenCalledOnce();
   });
   it('unweighted acceptance paper creation retains existing behavior', async () => {
     await createMaterial({ ...data, name: '验收纸张20260920' });

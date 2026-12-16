@@ -37,6 +37,53 @@ async function saveSpecification(page: Page, paperId: string, specification: str
 const savedSpecification = (paperId: string) => withDb(async (db) =>
   (await db.query<{ specification: string | null }>('SELECT specification FROM "Material" WHERE id=$1', [paperId])).rows[0]!.specification);
 
+async function seedPaper(name: string, specification: string) {
+  const id = suffix();
+  const paperId = `e2e-paper-${id}`;
+  await withDb((db) => db.query(`INSERT INTO "Material" (id,code,name,category,specification,unit,"updatedAt") VALUES ($1,$2,$3,'PAPER',$4,'张',NOW())`,
+    [paperId, `E2E-PAPER-${id}`, name, specification]));
+  return paperId;
+}
+
+async function createPaper(page: Page, name: string, specification: string) {
+  await page.goto('/foreman/materials/new');
+  await page.getByLabel('物料名称', { exact: true }).fill(name);
+  await page.getByLabel('分类', { exact: true }).selectOption('PAPER');
+  await page.getByLabel('规格（选填）', { exact: true }).fill(specification);
+  await page.getByRole('button', { name: '创建物料', exact: true }).click();
+}
+
+const papersNamed = (name: string) => withDb(async (db) => (await db.query<{ specification: string | null; isActive: boolean; safetyStock: string | null }>(
+  'SELECT specification,"isActive","safetyStock"::text FROM "Material" WHERE name=$1 ORDER BY specification', [name],
+)).rows);
+
+test('车间用料不能新建或改成 120g 纸张，已有的 120g 纸张仍可维护其他资料', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const id = suffix();
+  const current = await seedPaper(`160g车间纸${id}`, '160g');
+  const historical = await seedPaper(`120g历史纸${id}`, '120g');
+  await loginAsAdmin(page, '/foreman/materials/new');
+
+  await createPaper(page, `120g新纸${id}`, '120g');
+  await expect(page.getByText('120g 纸张已停用，请选择其他克重')).toBeVisible();
+  await expect(page.getByLabel('物料名称', { exact: true })).toHaveValue(`120g新纸${id}`);
+  expect(await papersNamed(`120g新纸${id}`)).toEqual([]);
+
+  await page.goto(`/foreman/materials/${current}`);
+  await page.getByLabel('物料名称', { exact: true }).fill(`120g车间纸${id}`);
+  await page.getByLabel('规格（选填）', { exact: true }).fill('120g');
+  await page.getByRole('button', { name: '保存修改', exact: true }).click();
+  await expect(page.getByText('120g 纸张已停用，请选择其他克重')).toBeVisible();
+  expect(await papersNamed(`160g车间纸${id}`)).toEqual([{ specification: '160g', isActive: true, safetyStock: null }]);
+
+  await page.goto(`/foreman/materials/${historical}`);
+  await page.getByLabel('安全库存（选填）', { exact: true }).fill('20');
+  await page.getByRole('button', { name: '保存修改', exact: true }).click();
+  await expect.poll(() => papersNamed(`120g历史纸${id}`)).toEqual([{ specification: '120g', isActive: true, safetyStock: '20.00' }]);
+  expect(errors).toEqual([]);
+});
+
 test('空白封用料纸张补填尺寸后，工单用料估算保持不变，也可以改回', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
