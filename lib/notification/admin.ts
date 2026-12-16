@@ -792,6 +792,8 @@ export type LogRow = {
   errorMessage: string | null;
   retryCount: number;
   relatedOrderId: string | null;
+  /** 关联工单的编号；没有关联工单或工单已删除时为 null。 */
+  orderNo: string | null;
   sentAt: Date | null;
   deliveryKey: string | null;
   deliveryStateVersion: number;
@@ -853,18 +855,31 @@ export async function listLogs(filter: LogFilter = {}): Promise<LogRow[]> {
   const deliveryKeys = [
     ...new Set(rows.flatMap((row) => (row.deliveryKey ? [row.deliveryKey] : []))),
   ];
-  const jobs =
+  const orderIds = [
+    ...new Set(rows.flatMap((row) => (row.relatedOrderId ? [row.relatedOrderId] : []))),
+  ];
+  const [jobs, orders] = await Promise.all([
     deliveryKeys.length === 0
       ? []
-      : await db.backgroundJob.findMany({
+      : db.backgroundJob.findMany({
           where: {
             type: BACKGROUND_JOB_TYPES.NOTIFICATION,
             dedupeKey: { in: deliveryKeys },
           },
           select: { dedupeKey: true, status: true },
-        });
+        }),
+    orderIds.length === 0
+      ? []
+      : db.order.findMany({
+          where: { id: { in: orderIds } },
+          select: { id: true, orderNo: true },
+        }),
+  ]);
   const jobStatusByDeliveryKey = new Map(
     jobs.map((job) => [job.dedupeKey, job.status] as const),
+  );
+  const orderNoById = new Map(
+    orders.map((order) => [order.id, order.orderNo] as const),
   );
   return rows.map((r) => ({
     id: r.id,
@@ -876,6 +891,7 @@ export async function listLogs(filter: LogFilter = {}): Promise<LogRow[]> {
     errorMessage: r.errorMessage,
     retryCount: r.retryCount,
     relatedOrderId: r.relatedOrderId,
+    orderNo: r.relatedOrderId ? (orderNoById.get(r.relatedOrderId) ?? null) : null,
     sentAt: r.sentAt,
     deliveryKey: r.deliveryKey,
     deliveryStateVersion: r.deliveryStateVersion,
@@ -921,6 +937,7 @@ export async function listUnresolvedNotificationLogs(
            log."errorMessage",
            log."retryCount",
            log."relatedOrderId",
+           related_order."orderNo" AS "orderNo",
            log."sentAt",
            log."deliveryKey",
            log."deliveryStateVersion",
@@ -936,6 +953,8 @@ export async function listUnresolvedNotificationLogs(
       FROM "NotificationLog" AS log
       LEFT JOIN "NotificationChannel" AS channel
         ON channel."id" = log."channelId"
+      LEFT JOIN "Order" AS related_order
+        ON related_order."id" = log."relatedOrderId"
       LEFT JOIN "BackgroundJob" AS job
         ON job."dedupeKey" = log."deliveryKey"
        AND job."type" = ${BACKGROUND_JOB_TYPES.NOTIFICATION}

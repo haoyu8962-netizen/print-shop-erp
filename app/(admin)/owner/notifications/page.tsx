@@ -15,6 +15,7 @@ import {
   notificationDeliveryMessage,
   notificationEventLabel,
 } from '@/lib/notification/event-labels';
+import { notificationMessageSummary } from '@/lib/notification/message-summary';
 import { CloseUndeliveredNotificationAction } from '@/components/business/notification/CloseUndeliveredNotificationAction';
 import { DeleteChannelButton } from '@/components/business/notification/DeleteChannelButton';
 import { TestChannelButton } from '@/components/business/notification/TestChannelButton';
@@ -167,6 +168,7 @@ export default async function OwnerNotificationsPage({
                 <tr>
                   <th className="px-3 py-2 text-left">最后尝试</th>
                   <th className="px-3 py-2 text-left">事件</th>
+                  <th className="px-3 py-2 text-left">消息</th>
                   <th className="px-3 py-2 text-left">群</th>
                   <th className="px-3 py-2 text-center">投递状态</th>
                   <th className="px-3 py-2 text-center">重发状态</th>
@@ -183,6 +185,7 @@ export default async function OwnerNotificationsPage({
                     <td className="px-3 py-2 text-xs">
                       {notificationEventLabel(log.eventType)}
                     </td>
+                    <MessageSummaryCell log={log} />
                     <td className="px-3 py-2 text-xs">
                       {log.channelName ?? '已删除'}
                     </td>
@@ -206,6 +209,8 @@ export default async function OwnerNotificationsPage({
                         <UnknownNotificationActions
                           logId={log.id}
                           stateVersion={log.deliveryStateVersion}
+                          message={notificationMessageSummary(log)}
+                          groupName={log.channelName}
                           retryUnavailableReason={unknownNotificationRetryUnavailableReason(log)}
                         />
                       ) : (
@@ -222,6 +227,8 @@ export default async function OwnerNotificationsPage({
                           <CloseUndeliveredNotificationAction
                             logId={log.id}
                             stateVersion={log.deliveryStateVersion}
+                            message={notificationMessageSummary(log)}
+                            groupName={log.channelName}
                           />
                         </div>
                       )}
@@ -260,6 +267,7 @@ export default async function OwnerNotificationsPage({
                 <tr>
                   <th className="px-3 py-2 text-left">时间</th>
                   <th className="px-3 py-2 text-left">事件</th>
+                  <th className="px-3 py-2 text-left">消息</th>
                   <th className="px-3 py-2 text-left">群</th>
                   <th className="px-3 py-2 text-center">投递状态</th>
                   <th className="px-3 py-2 text-center">重发状态</th>
@@ -275,6 +283,7 @@ export default async function OwnerNotificationsPage({
                     <td className="px-3 py-2 text-xs">
                       {notificationEventLabel(l.eventType)}
                     </td>
+                    <MessageSummaryCell log={l} />
                     <td className="px-3 py-2 text-xs">
                       {l.channelName ?? <span className="text-muted-foreground">已删除</span>}
                     </td>
@@ -576,6 +585,15 @@ function smartBotConnectionPresentation(
         danger: true,
       };
   }
+}
+
+/** 群里实际看到的内容，用来逐条对照同一时间、同一事件的消息。 */
+function MessageSummaryCell({ log }: { log: { messageContent: string; orderNo: string | null } }) {
+  return (
+    <td className="min-w-48 max-w-xs px-3 py-2 text-xs admin-wrap-anywhere">
+      {notificationMessageSummary(log)}
+    </td>
+  );
 }
 
 function NotificationStatusBadge({

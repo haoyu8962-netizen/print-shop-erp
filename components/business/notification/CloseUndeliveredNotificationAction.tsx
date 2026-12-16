@@ -8,14 +8,19 @@ import {
   ActionNotice,
   ConfirmActionController, ConfirmActionDialog,
 } from '@/components/ui-business';
+import { notificationTargetFacts } from './notification-target-facts';
 
 /** 自动重试已经停止的未送达消息：填写理由后移出待处理列表，不再补发。 */
 export function CloseUndeliveredNotificationAction({
   logId,
   stateVersion,
+  message,
+  groupName,
 }: {
   logId: string;
   stateVersion: number;
+  message: string;
+  groupName: string | null;
 }) {
   const formId = useId();
   const [state, formAction, pending] = useActionState<
@@ -40,6 +45,7 @@ export function CloseUndeliveredNotificationAction({
         reasonLabel="不再补发的理由"
         reasonPlaceholder="例如：已通过电话通知对方">
         <ConfirmActionDialog action="不再补发该消息" changes={[]} consequences={[
+          ...notificationTargetFacts(message, groupName),
           '该群没有收到这条消息，系统以后也不会再发送。',
           '确认后移出待处理列表，理由会保留在操作记录中。',
         ]} confirmText="确认不再补发" />

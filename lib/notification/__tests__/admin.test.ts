@@ -32,6 +32,7 @@ const { dbMock, txMock, smartBotWorkerAvailableMock } = vi.hoisted(() => {
     setting: { findUnique: vi.fn() },
     notificationLog: { count: vi.fn(), findMany: vi.fn() },
     backgroundJob: { findMany: vi.fn() },
+    order: { findMany: vi.fn() },
     $queryRaw: vi.fn(),
     $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) =>
       fn(tx),
@@ -128,6 +129,7 @@ beforeEach(() => {
   dbMock.notificationLog.count.mockReset();
   dbMock.notificationLog.findMany.mockReset();
   dbMock.backgroundJob.findMany.mockReset().mockResolvedValue([]);
+  dbMock.order.findMany.mockReset().mockResolvedValue([]);
   dbMock.$queryRaw
     .mockReset()
     .mockResolvedValue([{ now: new Date('2026-08-22T08:00:00Z') }]);
@@ -741,6 +743,29 @@ describe('owner notification visibility', () => {
         dedupeKey: { in: [retryingLog.deliveryKey] },
       },
       select: { dedupeKey: true, status: true },
+    });
+  });
+
+  it('日志带上关联工单的编号，没有关联工单或工单已删除时为空', async () => {
+    const channel = { channelName: '生产群' };
+    dbMock.notificationLog.findMany.mockResolvedValue([
+      { ...retryingLog, id: 'with-order', channel },
+      { ...retryingLog, id: 'same-order', channel },
+      { ...retryingLog, id: 'deleted-order', relatedOrderId: 'order-deleted', channel },
+      { ...retryingLog, id: 'stock', eventType: 'STOCK_ALERT', relatedOrderId: null, channel },
+    ]);
+    dbMock.order.findMany.mockResolvedValue([{ id: 'order-1', orderNo: 'GD-1' }]);
+
+    const logs = await listLogs({ limit: 20 });
+    expect(logs.map((log) => [log.id, log.orderNo])).toEqual([
+      ['with-order', 'GD-1'],
+      ['same-order', 'GD-1'],
+      ['deleted-order', null],
+      ['stock', null],
+    ]);
+    expect(dbMock.order.findMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: { in: ['order-1', 'order-deleted'] } },
+      select: { id: true, orderNo: true },
     });
   });
 
