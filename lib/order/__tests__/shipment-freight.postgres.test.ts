@@ -199,7 +199,7 @@ postgres.sequential('顺丰到付工单分货 · 真实数据库', { timeout: 60
         { quantity: 1, shipping: '0.00', carton: '0.00' },
       ]);
       expect(result).toMatchObject({ total: before.total, details: before.total });
-      expect(await waivedBy(orderId)).toEqual([waived(sales.id, actor.id), waived(actor.id, actor.id)]);
+      expect(await waivedBy(orderId)).toEqual([waived(sales.id, sales.id), waived(actor.id, actor.id)]);
     });
   }
 
@@ -215,6 +215,55 @@ postgres.sequential('顺丰到付工单分货 · 真实数据库', { timeout: 60
       await rejectFactoryOrder({ orderId, reasonCode: 'DESIGN_ERROR', reasonNote: '样品款式需核对', affectedFigs: [1], idempotencyKey: randomUUID() }, admin);
       await submitWithLatestQuote(orderId, sales);
       expect(await facts(orderId)).toEqual(before);
+      expect(await waivedBy(orderId)).toEqual([sales.id, admin.id].slice(0, addressCount).map((createdById) => waived(createdById, sales.id)));
+    });
+  }
+
+  /** 此前提交的到付寄样单，快递费在收费明细和核价记录中都保存为预估零元。 */
+  async function storeAsEstimatedZero(orderId: string) {
+    await db.orderCustomerCharge.updateMany({ where: { orderId, category: { code: 'SHIPPING_FEE' } }, data: { status: 'ESTIMATED', finalizedById: null, finalizedAt: null } });
+    const revisions = await db.orderPricingRevision.findMany({ where: { orderId } });
+    await db.$transaction(async (tx) => {
+      // 核价记录由触发器禁止修改，只在本事务中停用触发器来还原旧数据。
+      await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
+      for (const revision of revisions) {
+        const snapshot = revision.snapshot as { customerCharges: { categoryCode: string; status: string }[] };
+        await tx.orderPricingRevision.update({ where: { id: revision.id }, data: { snapshot: { ...snapshot,
+          customerCharges: snapshot.customerCharges.map((charge) => charge.categoryCode === 'SHIPPING_FEE' ? { ...charge, status: 'ESTIMATED' } : charge) } } });
+      }
+    });
+  }
+  for (const stored of ['免收', '预估零元'] as const) {
+    it(`快递费保存为${stored}的到付寄样单首次改寄付，填写重量后按原价目计算快递费`, async () => {
+      const prepaid = await createSampleShipmentDraft(sales);
+      await submitWithLatestQuote(prepaid, sales);
+      const expected = (await facts(prepaid)).shipments[0]!.shipping;
+      const { weightKg } = await db.orderShipment.findFirstOrThrow({ where: { orderId: prepaid } });
+
+      const orderId = await createSampleShipmentDraft(sales, true);
+      await submitWithLatestQuote(orderId, sales);
+      expect(await waivedBy(orderId)).toEqual([waived(sales.id, sales.id)]);
+      if (stored === '预估零元') await storeAsEstimatedZero(orderId);
+      const before = await facts(orderId);
+      const changed = await confirmFulfillment(orderId, [{ weightKg: weightKg!.toString() }]);
+      expect(changed.preview).toMatchObject({ canConfirm: true, issues: [], delta: expected });
+      await changed.confirm();
+      const result = await facts(orderId);
+      expect(result.shipments).toEqual([{ ...before.shipments[0]!, shipping: expected }]);
+      expect(result.total).toBe(result.details);
+    });
+
+    it(`快递费保存为${stored}的到付寄样单由销售取消到付后，管理员按原价目核定，不沿用零元`, async () => {
+      const orderId = await createSampleShipmentDraft(sales, true);
+      await submitWithLatestQuote(orderId, sales);
+      if (stored === '预估零元') await storeAsEstimatedZero(orderId);
+      await setOrderSfCollect(orderId, false, sales, [], await fulfillmentGuard(orderId));
+      const changed = await confirmFulfillment(orderId, [{ weightKg: '1' }]);
+      expect(changed.preview).toMatchObject({ canConfirm: true, issues: [] });
+      await changed.confirm();
+      const result = await facts(orderId);
+      expect(Number(result.shipments[0]!.shipping)).toBeGreaterThan(0);
+      expect(result.total).toBe(result.details);
     });
   }
 });

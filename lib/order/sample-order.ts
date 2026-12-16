@@ -319,6 +319,7 @@ export async function finalizeSampleOrderInTx(
             shipmentId: null,
             ruleCode: null,
             evidence: { purpose: 'PROOF' },
+            waived: false,
             firstWeightDefault: null,
           },
         ]
@@ -335,6 +336,7 @@ export async function finalizeSampleOrderInTx(
           )!.id,
           ruleCode: line.ruleCode,
           evidence: line,
+          waived: line.waived,
           firstWeightDefault:
             line.categoryCode === 'SHIPPING'
               ? firstWeightDefaults.get(line.shipmentKey) ?? null
@@ -363,12 +365,14 @@ export async function finalizeSampleOrderInTx(
       suggestedAmount: line.amount,
       shipmentId: line.shipmentId,
       status:
-        line.amount === null
-          ? ('PENDING_AMOUNT' as const)
-          : ('ESTIMATED' as const),
-      // 重新提交按新报价恢复为预估，须清除切换到付或分货时留下的免收确认人和时间。
-      finalizedById: null,
-      finalizedAt: null,
+        line.waived
+          ? ('WAIVED' as const)
+          : line.amount === null
+            ? ('PENDING_AMOUNT' as const)
+            : ('ESTIMATED' as const),
+      // 免收须记录确认人和时间；恢复为预估或待核时清除切换到付、分货留下的确认记录。
+      finalizedById: line.waived ? actorId : null,
+      finalizedAt: line.waived ? now : null,
       priceBookId:
         order.purpose === 'PROOF' ? null : snapshot.priceVersion.logistics.id,
       sourceRuleId: rule?.id ?? null,

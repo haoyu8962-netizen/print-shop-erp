@@ -360,6 +360,34 @@ describe('fulfilment charge confirmation', () => {
     expect(mocks.resolveCharges).not.toHaveBeenCalled();
   });
 
+  it('到付寄样单的免收零元曾被当作原快递费保留时，取消到付后按原价目计算', async () => {
+    const waivedQuote = { source: 'SAMPLE_ORDER_QUOTE', line: { waived: true, amount: '0.00' } };
+    const collect = order(); collect.isSfCollect = true;
+    collect.customerCharges[0]!.amount = new Decimal('0');
+    collect.customerCharges[0]!.status = 'ESTIMATED';
+    collect.customerCharges[0]!.pricingSnapshot = waivedQuote;
+    collect.totalAmount = new Decimal('147'); collect.confirmedFee = new Decimal('147');
+    const current = { ...order(), pricingStatus: 'PENDING_ADMIN_CONFIRMATION', confirmedFee: null };
+    Object.assign(current.customerCharges[0]!, { amount: new Decimal('0'), status: 'ESTIMATED', pricingSnapshot: {
+      source: 'FULFILLMENT_SHIPPING_PENDING', previousSnapshot: waivedQuote, preservedPrepaidShipping: {
+        id: 'shipping-1', orderId: 'order-1', shipmentId: 'shipment-1', businessKey: 'SHIPMENT:1:SHIPPING_FEE',
+        priceBookId: 'original-logistics', sourceRuleId: 'old-rule', amount: '0.00', suggestedAmount: '0.00', status: 'ESTIMATED',
+        overrideReason: null, pricingSnapshot: waivedQuote, destinationProvince: null, billableWeightKg: null,
+      },
+    } });
+    current.totalAmount = new Decimal('147');
+    mocks.tx.order.findUnique.mockResolvedValue(current);
+    mocks.tx.orderPricingRevision.findMany.mockResolvedValue([
+      revision(current, 5, 'PENDING_ADMIN_CONFIRMATION', 'SF_COLLECT_CHANGED_PENDING'), revision(collect, 4),
+    ]);
+    mocks.tx.orderLog.findMany.mockResolvedValue([{ changedFields: { isSfCollect: { before: true, after: false }, priceRevision: { before: 4, after: 5 } } }]);
+    mocks.resolveCharges.mockResolvedValue({ priceBook: { id: 'original-logistics' }, charges: [{
+      categoryCode: 'SHIPPING_FEE', categoryId: 'category-SHIPPING_FEE', businessKey: 'SHIPMENT:1:SHIPPING_FEE', sourceRuleId: 'original-rule',
+      suggestedAmount: '8.00', amount: '8.00', pricingSnapshot: { actual: { provisional: false, requiresAdminConfirmation: false } },
+    }] });
+    expect(await previewFulfillmentPricing({ orderId: current.id, isSfCollect: false }, admin)).toMatchObject({ canConfirm: true, issues: [], newTotal: '155.00' });
+  });
+
   it.each([false, true])('uses only the original logistics book and never its new packing output (unknown freight=%s)', async (unknown) => {
     const value = order(OrderStatus.COMPLETED);
     value.isSfCollect = true;

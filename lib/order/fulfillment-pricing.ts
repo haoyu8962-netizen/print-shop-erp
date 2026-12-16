@@ -341,6 +341,14 @@ type PlannedShipping = {
   issue: string | null;
 };
 
+/**
+ * 到付寄样单的快递费曾以预估零元保存，报价行仍标明免收。
+ * 这种零元不是已审核的寄付运费，改寄付时须按原价目计算。
+ */
+function quotedAsWaived(charge: JsonRecord): boolean {
+  return record(record(charge.pricingSnapshot).line).waived === true;
+}
+
 /** 更正后的计费省份和重量；未更正的沿用发货地址现值。 */
 function billingFacts(shipment: FulfillmentOrder['shipments'][number], correction: ShipmentCorrection | undefined) {
   return {
@@ -409,13 +417,13 @@ async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, 
         overrideReason: previous.overrideReason, pricingSnapshot: previous.pricingSnapshot,
         destinationProvince: shipment.destinationProvince, billableWeightKg: shipment.weightKg?.toString() ?? null,
       };
-    } else if (Object.keys(carried).length > 0) {
+    } else if (Object.keys(carried).length > 0 && !quotedAsWaived(carried)) {
       if (carried.id !== previous.id || carried.orderId !== order.id || carried.shipmentId !== previous.shipmentId ||
         String(carried.businessKey).toUpperCase() !== previous.businessKey.toUpperCase() || carried.priceBookId !== previous.priceBookId) {
         throw new FulfillmentPricingError('原非到付运费的审计身份不一致，请人工核查');
       }
       plan.prepaidEvidence = carried;
-    } else if (baselineRow && baselineRow.status !== OrderCustomerChargeStatus.WAIVED && baselineRow.amount !== null) {
+    } else if (baselineRow && baselineRow.status !== OrderCustomerChargeStatus.WAIVED && baselineRow.amount !== null && !quotedAsWaived(baselineRow)) {
       const baselineSnapshot = record(baselineRow.pricingSnapshot);
       const facts = Object.keys(record(baselineSnapshot.fulfillmentPricingConfirmation)).length > 0
         ? record(baselineSnapshot.fulfillmentPricingConfirmation) : record(record(baselineSnapshot.quote).basis);

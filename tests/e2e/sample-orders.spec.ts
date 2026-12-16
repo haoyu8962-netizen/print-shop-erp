@@ -182,8 +182,6 @@ for (const entry of ['/workbench', '/orders/new']) for (const purpose of ['寄�
       await adminPage.getByRole('button', { name: '编辑全部收费', exact: true }).click();
       const fees = adminPage.locator('#admin-fee-editor');
       await expect(fees.getByLabel('收费金额（元）').first()).toBeVisible();
-      const originalLastFee = await fees.getByLabel('收费金额（元）').last().inputValue();
-      const originalConfirmedFee = (await db.query('SELECT "confirmedFee"::text AS fee FROM "Order" WHERE id=$1', [orderId])).rows[0].fee;
       await fees.getByLabel('收费金额（元）').last().fill(purpose === '打样' ? '99.00' : '3.00');
       await fees.getByLabel('定价依据').fill('管理员调整样品收费');
       await fees.getByRole('button', { name: '保存收费', exact: true }).click();
@@ -209,22 +207,10 @@ for (const entry of ['/workbench', '/orders/new']) for (const purpose of ['寄�
         await shipment.getByRole('combobox', { name: '物流公司', exact: true }).selectOption('SF');
         await shipment.getByRole('button', { name: '确认该地址已发货', exact: true }).click();
         await adminPage.getByRole('alertdialog').getByRole('button', { name: '确认发货', exact: true }).click();
-        await expect(delivery.getByText('物流费用有变化，请先确认物流费用，再登记发货', { exact: true })).toBeVisible();
-        expect((await db.query('SELECT status FROM "Order" WHERE id=$1', [orderId])).rows[0].status).toBe(entry === '/orders/new' ? 'CONFIRMED' : 'PACKING');
-        expect((await db.query('SELECT status FROM "OrderShipment" WHERE "orderId"=$1', [orderId])).rows.every(row => row.status !== 'SHIPPED')).toBe(true);
-        // 本用例的任意改价先恢复为原价目簿费用，再验证正常直接发货。
-        if (await pricing.getAttribute('open') === null) await pricing.locator(':scope > summary').click();
-        await adminPage.getByRole('button', { name: '编辑全部收费', exact: true }).click();
-        await fees.getByLabel('收费金额（元）').last().fill(originalLastFee);
-        await fees.getByLabel('定价依据').fill('恢复已核对的原物流费用');
-        await fees.getByRole('button', { name: '保存收费', exact: true }).click();
-        await expect.poll(async () => (await db.query('SELECT "confirmedFee"::text AS fee FROM "Order" WHERE id=$1', [orderId])).rows[0].fee).toBe(originalConfirmedFee);
-        await adminPage.reload();
-        await shipment.getByRole('textbox', { name: '运单号', exact: true }).fill(`SF-SAMPLE-${Date.now()}`);
-        await shipment.getByRole('combobox', { name: '物流公司', exact: true }).selectOption('SF');
-        await shipment.getByRole('button', { name: '确认该地址已发货', exact: true }).click();
-        await adminPage.getByRole('alertdialog').getByRole('button', { name: '确认发货', exact: true }).click();
-        await expect.poll(async () => (await db.query('SELECT status FROM "Order" WHERE id=$1', [orderId])).rows[0].status).toBe('SETTLED');
+        // 发货沿用管理员核定的收费，按核定金额确认应收，不恢复为价目金额。
+        await expect.poll(async () => (await db.query('SELECT status, "settledFee"::text AS settled, "totalAmount"::text AS total FROM "Order" WHERE id=$1', [orderId])).rows[0]).toEqual({ status: 'SETTLED', settled: '3.00', total: '3.00' });
+        expect((await db.query('SELECT status FROM "OrderShipment" WHERE "orderId"=$1', [orderId])).rows.map(row => row.status)).toEqual(['SHIPPED']);
+        expect((await db.query('SELECT SUM(amount)::text AS total FROM "OrderCustomerCharge" WHERE "orderId"=$1', [orderId])).rows[0].total).toBe('3.00');
         expect((await db.query('SELECT id FROM "ProductionJob" WHERE "orderId"=$1', [orderId])).rowCount).toBe(0);
         expect((await db.query('SELECT id FROM "ProductionOperation" WHERE "orderId"=$1', [orderId])).rowCount).toBe(0);
       }

@@ -340,6 +340,43 @@ test('首票用中通发货后销售改为到付，首票仍为中通，管理�
   } finally { await context.close(); }
 });
 
+test('到付寄样单提交后快递费为免收，管理员填写重量改为寄付，按价目计算快递费', async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const sales = await context.newPage();
+    for (const current of [page, sales]) current.on('pageerror', error => errors.push(error.message));
+    await login(sales, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: '/orders/new' });
+    const id = await saveSampleDraftFromPage(sales, '寄样品', `到付改寄付 ${randomUUID().slice(0, 8)}`);
+    await sales.getByRole('button', { name: '标记顺丰到付', exact: true }).click();
+    await expect(sales.getByRole('button', { name: '取消顺丰到付', exact: true })).toBeVisible();
+    await sales.getByRole('button', { name: '提交工单', exact: true }).click();
+    await sales.getByRole('button', { name: '确认最新报价并提交', exact: true }).click();
+    const shipping = () => withDb(async db => (await db.query<{ status: string; amount: string; confirmer: string | null }>(`SELECT c.status::text, c.amount::text, u.username AS confirmer
+      FROM "OrderCustomerCharge" c JOIN "CustomerChargeCategory" k ON k.id=c."categoryId" LEFT JOIN "User" u ON u.id=c."finalizedById" WHERE c."orderId"=$1 AND k.code='SHIPPING_FEE'`, [id])).rows);
+    await expect.poll(shipping, { timeout: 30_000 }).toEqual([{ status: 'WAIVED', amount: '0.00', confirmer: E2E_USERS.sales.username }]);
+    const before = await freight(id);
+
+    await login(page, { from: '/orders' });
+    await page.goto(`/orders/${id}`);
+    await page.getByRole('link', { name: '更正物流费用', exact: true }).click();
+    const panel = page.locator('#fulfillment-pricing');
+    await panel.getByRole('combobox').first().selectOption('false');
+    await panel.getByRole('group', { name: '地址 1', exact: true }).getByLabel('计费重量（kg）').fill('1');
+    await panel.getByRole('button', { name: '预览费用差额', exact: true }).click();
+    const confirm = panel.getByRole('button', { name: '确认物流费用', exact: true });
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect.poll(async () => Number((await freight(id)).shipments[0]!.shipping)).toBeGreaterThan(0);
+    const after = await freight(id);
+    expect(after.shipments[0]!.carton).toBe(before.shipments[0]!.carton);
+    expect(Number(after.total) - Number(before.total)).toBeCloseTo(Number(after.shipments[0]!.shipping), 2);
+    expect(after.total).toBe(after.details);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
 test('寄样单的快递费和纸箱费等额反向调整后，确认发货不恢复原金额', async ({ page, browser }) => {
   test.setTimeout(240_000);
   const errors: string[] = [];
