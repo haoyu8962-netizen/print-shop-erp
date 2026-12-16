@@ -1,7 +1,7 @@
 'use server';
 
 import { DATABASE_BUSY_MESSAGE, isDatabaseBusyError } from '@/lib/database-errors';
-import { reportIdempotencyKey } from '@/lib/production/report-idempotency';
+import { resolveReportIdempotencyKey } from '@/lib/production/report-batch';
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/auth/permissions';
 import {
@@ -103,7 +103,7 @@ export async function reportProductionOperationAction(
         defectQty,
         reworkQty,
         workOrderProgressQuantity,
-        idempotencyKey: reportIdempotencyKey({ key: idempotencyKey, kind: 'operation', targetId: operationId, reporterId: actor.id, completedQty, defectQty, reworkQty, workOrderProgressQuantity }),
+        idempotencyKey: await resolveReportIdempotencyKey({ key: idempotencyKey, kind: 'operation', targetId: operationId, reporterId: actor.id, completedQty, defectQty, reworkQty, workOrderProgressQuantity }),
       },
       actor,
     );
@@ -206,7 +206,7 @@ export async function reportProductionProgressAction(
         completedQty,
         defectQty,
         reworkQty,
-        idempotencyKey: reportIdempotencyKey({ key: idempotencyKey, kind: 'progress', targetId: progressStepId, reporterId: actor.id, completedQty, defectQty, reworkQty }),
+        idempotencyKey: await resolveReportIdempotencyKey({ key: idempotencyKey, kind: 'progress', targetId: progressStepId, reporterId: actor.id, completedQty, defectQty, reworkQty }),
       },
       actor,
     );
