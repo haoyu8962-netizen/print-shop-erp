@@ -85,12 +85,13 @@ describe('OrderForm logistics quote authority', () => {
   it('keeps every address fact editable and updates provinces after paste parsing', () => {
     expect(formBSource).toContain('onReceiverNameChange');
     expect(formBSource).toContain('onReceiverPhoneChange');
+    for (const field of ['receiverName', 'receiverPhone', 'expressCode']) {
+      expect(source).toContain(`{ field: '${field}', label: `);
+    }
     expect(source).toContain(
-      '`additionalShipments.${shipmentIndex}.receiverName`',
+      '`additionalShipments.${shipmentIndex}.${field}` as const',
     );
-    expect(source).toContain(
-      '`additionalShipments.${shipmentIndex}.receiverPhone`',
-    );
+    expect(source).toContain('{...register(path)}');
     expect(source).toContain(
       '`additionalShipments.${shipmentIndex}.destinationProvince`',
     );

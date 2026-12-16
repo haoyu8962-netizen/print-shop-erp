@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import sharp from 'sharp';
 import { test, expect, type Locator } from '@playwright/test';
 import { Client } from 'pg';
@@ -316,6 +317,122 @@ test('建单地址没有写明省份时快递费待核价，补上省份后按�
   await expect(form.getByText('广东', { exact: true })).toBeVisible();
   await expect(shippingFee).toContainText('快递费 中通 · 广东');
   await expect(shippingFee.getByRole('definition')).toContainText(/¥\s*\d/, { timeout: 30_000 });
+});
+
+test('额外地址的联系信息过长或分配数量有误时说明原因并定位，改正后可以提交', async ({ page }) => {
+  test.setTimeout(150_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.route((url) => url.hostname.endsWith('.aliyuncs.com'), (route) =>
+    route.request().method() === 'PUT' ? route.abort('failed') : route.continue());
+  await login(page, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: '/orders/new' });
+  const name = `额外地址校验 ${randomUUID()}`;
+  const form = page.locator('[data-slot="order-form-b"]');
+  const extra = form.getByRole('group', { name: '多地址发货', exact: true });
+  await page.getByRole('textbox', { name: '工单名称', exact: true }).fill(name);
+  await form.getByRole('spinbutton', { name: '数量', exact: true }).fill('1000');
+  await form.getByRole('textbox', { name: '收货地址', exact: true }).fill('张三 13800138000 广东省佛山市南海区测试路1号');
+  await form.getByRole('button', { name: '添加地址 2', exact: true }).click();
+  await extra.getByLabel('详细地址').fill('李四 13900139000 江西省南昌市测试路2号');
+  await extra.getByRole('spinbutton').fill('400');
+  type Draft = { values: { customName: string; additionalShipments: Array<Record<string, unknown>> } };
+  const draftReady = () => page.evaluate((customName) => Object.values(localStorage).some((value) => {
+    if (typeof value !== 'string' || !value.includes(customName)) return false;
+    const draft = JSON.parse(value) as Draft;
+    return draft.values.additionalShipments[0]?.destinationProvince === '江西'
+      && JSON.stringify(draft.values.additionalShipments[0].itemQuantities) === '[400]';
+  }), name);
+  await expect.poll(draftReady).toBe(true);
+
+  // 本机草稿可能保存着超过长度限制的联系信息，恢复后必须能看到原因。
+  await page.goto('/orders');
+  await page.evaluate((customName) => {
+    for (const [key, value] of Object.entries(localStorage)) {
+      if (typeof value !== 'string' || !value.includes(customName)) continue;
+      const draft = JSON.parse(value) as Draft;
+      Object.assign(draft.values.additionalShipments[0], {
+        receiverName: '收'.repeat(65), receiverPhone: '1'.repeat(33), expressCode: 'K'.repeat(33),
+      });
+      localStorage.setItem(key, JSON.stringify(draft));
+    }
+  }, name);
+  await page.goto('/orders/new');
+  await expect(extra.getByLabel('联系电话')).toHaveValue('1'.repeat(33));
+  await form.locator('input[type="file"]').first().setInputFiles({ name: 'design.png', mimeType: 'image/png',
+    buffer: await sharp({ create: { width: 64, height: 64, channels: 3, background: 'white' } }).png().toBuffer() });
+  const submit = page.getByRole('button', { name: '创建并提交', exact: true });
+  const summary = page.locator('[data-slot="order-form-errors"]');
+  const review = page.getByRole('dialog');
+  await submit.click();
+  await expect(summary.getByRole('button')).toHaveText([
+    '地址 2：收货人过长（最多 64 个字符）',
+    '地址 2：收货电话过长（最多 32 个字符）',
+    '地址 2：快递代码过长（最多 32 个字符）',
+  ]);
+  await expect(extra.getByLabel('收货人')).toBeFocused();
+  const viewport = page.viewportSize()!;
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const [width, height] of [[375, 667], [1280, 800]]) {
+    await page.setViewportSize({ width, height });
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((value) => document.documentElement.classList.toggle('dark', value === 'dark'), theme);
+      await extra.scrollIntoViewIfNeeded();
+      await expect.poll(() => page.evaluate(() => document.getAnimations()
+        .filter((animation) => animation.playState === 'running' || animation.pending).length)).toBe(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      const { violations } = await new AxeBuilder({ page })
+        .include('fieldset[aria-label="多地址发货"]').include('[data-slot="order-form-errors"]')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+      expect(violations).toEqual([]);
+      await extra.screenshot({ path: test.info().outputPath(`extra-address-errors-${theme}-${width}.png`) });
+    }
+  }
+  await page.evaluate(() => document.documentElement.classList.remove('dark'));
+  await page.setViewportSize(viewport);
+  for (const [label, message, value] of [
+    ['收货人', '收货人过长（最多 64 个字符）', '李四'],
+    ['联系电话', '收货电话过长（最多 32 个字符）', '13900139000'],
+    ['快递代码', '快递代码过长（最多 32 个字符）', 'KD-1'],
+  ]) {
+    const field = extra.getByLabel(label);
+    await summary.getByRole('button', { name: message }).click();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await expect(field).toHaveAccessibleDescription(new RegExp(message.replace(/[（）]/g, '.')));
+    await field.fill(value);
+    await expect(field).toHaveAttribute('aria-invalid', 'false');
+  }
+  await expect(summary).toHaveCount(0);
+
+  const quantity = extra.getByRole('spinbutton');
+  for (const [value, message] of [
+    ['', '地址 2：款式 #1 的分配数量必须是非负整数'],
+    ['0', '地址 2：额外地址至少要分配一个款式的数量'],
+    ['1000', '主地址至少要保留一个款式的发货数量'],
+  ]) {
+    await quantity.fill(value);
+    await expect(submit).toBeEnabled();
+    await submit.click();
+    await expect(summary.getByRole('button', { name: message, exact: true })).toBeVisible();
+    await expect(quantity).toBeFocused();
+    await expect(quantity).toHaveAttribute('aria-invalid', 'true');
+    await expect(review).toHaveCount(0);
+  }
+  await quantity.fill('400');
+
+  // 手工输入不能超过保存时的长度限制。
+  await extra.getByLabel('联系电话').fill('2'.repeat(33));
+  await expect(extra.getByLabel('联系电话')).toHaveValue('2'.repeat(32));
+  await extra.getByLabel('联系电话').fill('13900139001');
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect(review).toContainText('地址 2 · 400 件');
+  await review.getByRole('button', { name: /^(确认提交并申请核价|确认无误，提交)$/ }).click();
+  await expect.poll(() => withDb(async (db) => (await db.query(
+    `SELECT s."receiverName",s."receiverPhone",s."expressCode" FROM "OrderShipment" s JOIN "Order" o ON o.id=s."orderId"
+     WHERE o."customName"=$1 AND s.sequence=2`, [name])).rows), { timeout: 30_000 })
+    .toEqual([{ receiverName: '李四', receiverPhone: '13900139001', expressCode: 'KD-1' }]);
+  expect(errors).toEqual([]);
 });
 
 test('外部销售建单页添加地址并纳入报价和提交复核', async ({ page }) => {

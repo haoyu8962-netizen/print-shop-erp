@@ -54,6 +54,7 @@ import {
 } from '@/lib/order/order-item-configuration';
 
 import { externalShipmentContactIssues } from '@/lib/order/external-shipment-contact';
+import { extraShipmentIssues } from './extra-shipment-issues';
 
 import {
   type BaseSyntheticEvent,
@@ -2715,6 +2716,7 @@ type CreateOrderSubmissionInput = Pick<
   ReturnType<typeof useOrderUploads> &
   ReturnType<typeof readOrderQuotePresentation> &
   ReturnType<typeof useOrderQuoteProjection>,
+  | 'handleSubmit'
   | 'setState'
   | 'setUploadError'
   | 'startSubmit'
@@ -2745,6 +2747,7 @@ type CreateOrderSubmissionInput = Pick<
 >;
 
 function createOrderSubmission({
+    handleSubmit,
     setState,
     setUploadError,
     startSubmit,
@@ -2958,19 +2961,26 @@ function createOrderSubmission({
           ? ADMIN_EXTERNAL_SALES_REQUIRED_MESSAGE
           : firstNameIssue ? designNameIssueSummary(firstNameIssue) : undefined,
       );
-      setErrorFocusRequest((current) => current + 1);
       return;
     }
     setErrorFocusMessage(undefined);
     setSubmissionValidationVisible(true);
-    setErrorFocusRequest((current) => current + 1);
+  };
+
+  const submitForm = async (event: BaseSyntheticEvent) => {
+    let rejected = false;
+    await handleSubmit(onValid, (invalid, submitEvent) => {
+      rejected = true;
+      onInvalid(invalid, submitEvent);
+    })(event);
+    // handleSubmit 完成后校验结果才进入错误摘要，此后再定位首个错误。
+    if (rejected) setErrorFocusRequest((current) => current + 1);
   };
 
   return {
     persistOrder,
     externalSubmissionIssues,
-    onValid,
-    onInvalid,
+    submitForm,
   };
 }
 
@@ -3260,6 +3270,7 @@ function readOrderFormPresentation({
         ];
       })
     : [];
+  const shipmentIssues = extraShipmentIssues(errors.additionalShipments, getValues('additionalShipments').length);
   const externalRHFOrderIssues = submissionValidationVisible
     ? [
         errors.externalSalesUserId?.message ?? null,
@@ -3277,6 +3288,7 @@ function readOrderFormPresentation({
         errors.receiverPhone?.message
           ? `收货电话：${errors.receiverPhone.message}`
           : null,
+        ...shipmentIssues.map((issue) => issue.summary),
       ].filter((message): message is string => Boolean(message))
     : [];
   const externalFieldErrors: OrderFormBErrors = {
@@ -3286,6 +3298,7 @@ function readOrderFormPresentation({
       ...Object.fromEntries(shownDesignNameIssues.map((issue) => [
         designNameIssueSummary(issue), { fieldId: `items.${issue.index}.name`, itemIndex: issue.index },
       ])),
+      ...Object.fromEntries(shipmentIssues.map((issue) => [issue.summary, { fieldId: issue.fieldId }])),
       [ADMIN_EXTERNAL_SALES_REQUIRED_MESSAGE]: { fieldId: 'externalSalesUserId' },
     },
     summary: [
@@ -3637,6 +3650,8 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
     watchedItems,
     watchedIsSfCollect,
   } = model;
+  const issues = extraShipmentIssues(errors.additionalShipments, shipmentsArray.fields.length);
+  const fieldIssue = (fieldId: string) => issues.find((issue) => issue.fieldId === fieldId)?.message;
   return {
     afterShipping: (<fieldset
                   disabled={orderFormControlsDisabled}
@@ -3698,66 +3713,38 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
                             </Button>
                           </div>
                           <div className="mt-3 grid min-w-0 grid-cols-1 gap-3 @min-[560px]:grid-cols-2">
-                            <div>
-                              <Label
-                                htmlFor={`additionalShipments.${shipmentIndex}.receiverName`}
-                              >
-                                收货人
-                              </Label>
-                              <Input
-                                id={`additionalShipments.${shipmentIndex}.receiverName`}
-                                required
-                                aria-invalid={submissionValidationVisible && !watchedShipments[shipmentIndex]?.receiverName?.trim()}
-                                aria-describedby={submissionValidationVisible && !watchedShipments[shipmentIndex]?.receiverName?.trim() ? `extra-${shipmentIndex}-receiverName-error` : undefined}
-                                className="mt-2 h-10"
-                                {...register(
-                                  `additionalShipments.${shipmentIndex}.receiverName`,
-                                )}
-                              />
-                              <FieldError id={`extra-${shipmentIndex}-receiverName-error`} reservedLines={1}>
-                                {submissionValidationVisible && !watchedShipments[shipmentIndex]?.receiverName?.trim() ? '请填写收件人' : undefined}
-                              </FieldError>
-                            </div>
-                            <div>
-                              <Label
-                                htmlFor={`additionalShipments.${shipmentIndex}.receiverPhone`}
-                              >
-                                联系电话
-                              </Label>
-                              <Input
-                                id={`additionalShipments.${shipmentIndex}.receiverPhone`}
-                                required
-                                aria-invalid={submissionValidationVisible && !watchedShipments[shipmentIndex]?.receiverPhone?.trim()}
-                                aria-describedby={submissionValidationVisible && !watchedShipments[shipmentIndex]?.receiverPhone?.trim() ? `extra-${shipmentIndex}-receiverPhone-error` : undefined}
-                                className="mt-2 h-10"
-                                {...register(
-                                  `additionalShipments.${shipmentIndex}.receiverPhone`,
-                                )}
-                              />
-                              <FieldError id={`extra-${shipmentIndex}-receiverPhone-error`} reservedLines={1}>
-                                {submissionValidationVisible && !watchedShipments[shipmentIndex]?.receiverPhone?.trim() ? '请填写联系电话' : undefined}
-                              </FieldError>
-                            </div>
-                            <div>
-                              <Label
-                                htmlFor={`additionalShipments.${shipmentIndex}.expressCode`}
-                              >
-                                快递代码
-                              </Label>
-                              <Input
-                                id={`additionalShipments.${shipmentIndex}.expressCode`}
-                                className="mt-2 h-10"
-                                {...register(
-                                  `additionalShipments.${shipmentIndex}.expressCode`,
-                                )}
-                              />
-                            </div>
+                            {([
+                              { field: 'receiverName', label: '收货人', maxLength: 64, missing: '请填写收件人' },
+                              { field: 'receiverPhone', label: '联系电话', maxLength: 32, missing: '请填写联系电话' },
+                              { field: 'expressCode', label: '快递代码', maxLength: 32, missing: null },
+                            ] as const).map(({ field, label, maxLength, missing }) => {
+                              const path = `additionalShipments.${shipmentIndex}.${field}` as const;
+                              const error = fieldIssue(path) ?? (missing && submissionValidationVisible
+                                && !watchedShipments[shipmentIndex]?.[field]?.trim() ? missing : undefined);
+                              return (
+                                <div key={field}>
+                                  <Label htmlFor={path}>{label}</Label>
+                                  <Input
+                                    id={path}
+                                    maxLength={maxLength}
+                                    required={Boolean(missing)}
+                                    aria-invalid={Boolean(error)}
+                                    aria-describedby={error ? `${path}-error` : undefined}
+                                    className="mt-2 h-10"
+                                    {...register(path)}
+                                  />
+                                  <FieldError id={`${path}-error`} reservedLines={1}>{error}</FieldError>
+                                </div>
+                              );
+                            })}
                             <div className="@min-[560px]:col-span-2">
                               <ReceiverAddressPasteField
                                 id={`additionalShipments.${shipmentIndex}.receiverAddress`}
                                 label="详细地址"
                                 value={watchedShipments[shipmentIndex]?.receiverAddress ?? ''}
-                                invalid={Boolean(errors.additionalShipments?.[shipmentIndex]?.receiverAddress)}
+                                invalid={Boolean(fieldIssue(`additionalShipments.${shipmentIndex}.receiverAddress`))}
+                                describedBy={fieldIssue(`additionalShipments.${shipmentIndex}.receiverAddress`)
+                                  ? `additionalShipments.${shipmentIndex}.receiverAddress-error` : undefined}
                                 showProvince={!watchedIsSfCollect}
                                 onChange={(next, change) => {
                                   setValue(`additionalShipments.${shipmentIndex}.receiverAddress`, next, {
@@ -3777,8 +3764,8 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
                                   });
                                 }}
                               />
-                              <FieldError reservedLines={1}>
-                                {errors.additionalShipments?.[shipmentIndex]?.receiverAddress?.message}
+                              <FieldError id={`additionalShipments.${shipmentIndex}.receiverAddress-error`} reservedLines={1}>
+                                {fieldIssue(`additionalShipments.${shipmentIndex}.receiverAddress`)}
                               </FieldError>
                             </div>
                           </div>
@@ -3800,6 +3787,9 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
                                     type="number"
                                     min={0}
                                     step={1}
+                                    aria-invalid={Boolean(fieldIssue(`additionalShipments.${shipmentIndex}.itemQuantities.${itemIndex}`))}
+                                    aria-describedby={fieldIssue(`additionalShipments.${shipmentIndex}.itemQuantities.${itemIndex}`)
+                                      ? `additionalShipments.${shipmentIndex}.itemQuantities-error` : undefined}
                                     className="mt-2 h-10"
                                     {...register(
                                       `additionalShipments.${shipmentIndex}.itemQuantities.${itemIndex}`,
@@ -3809,8 +3799,9 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
                                 </div>
                               ))}
                             </div>
-                            <FieldError reservedLines={2}>
-                              {errors.additionalShipments?.[shipmentIndex]?.itemQuantities?.message}
+                            <FieldError id={`additionalShipments.${shipmentIndex}.itemQuantities-error`} reservedLines={2}>
+                              {issues.filter((issue) => issue.fieldId.startsWith(`additionalShipments.${shipmentIndex}.itemQuantities.`))
+                                .map((issue) => issue.message).join('；') || undefined}
                             </FieldError>
                           </fieldset>
                         </li>
@@ -4127,9 +4118,7 @@ function OrderForm(props: OrderFormProps) {
     form,
     draftScope,
     leave,
-    handleSubmit,
-    onValid,
-    onInvalid,
+    submitForm,
     pendingState,
     workbenchTransferId,
     existingLocalDraftKey,
@@ -4194,7 +4183,7 @@ function OrderForm(props: OrderFormProps) {
 
   return (
     <form
-      onSubmit={handleSubmit(onValid, onInvalid)}
+      onSubmit={submitForm}
       className="space-y-4"
       noValidate
       aria-busy={pendingState.busy}
