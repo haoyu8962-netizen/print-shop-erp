@@ -5,7 +5,7 @@ import {
   createPackagingGroupIndex, createPackagingRows, orderPackagingSelection, summarizeCreatePackaging,
 } from '@/lib/order/create-packaging-selection';
 import type { OrderPackagingView } from './order-form-b/OrderPackagingSection';
-import { parsePastedReceiverAddress, pastedTextareaValue } from '@/lib/order/receiver-address-paste';
+import { parsePastedReceiverAddress } from '@/lib/order/receiver-address-paste';
 import { ReceiverAddressPasteField } from './ReceiverAddressPasteField';
 // Tests and older callers import the parser from here.
 export { parsePastedReceiverAddress } from '@/lib/order/receiver-address-paste';
@@ -3624,6 +3624,7 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
     orderFormControlsDisabled,
     errors,
     register,
+    getValues,
     setValue,
     itemsArray,
     submitting,
@@ -3754,18 +3755,19 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
                                 label="详细地址"
                                 value={watchedShipments[shipmentIndex]?.receiverAddress ?? ''}
                                 invalid={Boolean(errors.additionalShipments?.[shipmentIndex]?.receiverAddress)}
-                                onChange={(next, parsed) => {
+                                onChange={(next, change) => {
                                   setValue(`additionalShipments.${shipmentIndex}.receiverAddress`, next, {
                                     shouldDirty: true,
                                     shouldValidate: true,
                                   });
-                                  if (parsed.receiverName) {
-                                    setValue(`additionalShipments.${shipmentIndex}.receiverName`, parsed.receiverName, { shouldDirty: true });
+                                  for (const field of ['receiverName', 'receiverPhone'] as const) {
+                                    const path = `additionalShipments.${shipmentIndex}.${field}` as const;
+                                    const resolved = change.resolve(field, getValues(path));
+                                    if (resolved !== (getValues(path) ?? '')) {
+                                      setValue(path, resolved, { shouldDirty: true });
+                                    }
                                   }
-                                  if (parsed.receiverPhone) {
-                                    setValue(`additionalShipments.${shipmentIndex}.receiverPhone`, parsed.receiverPhone, { shouldDirty: true });
-                                  }
-                                  setValue(`additionalShipments.${shipmentIndex}.destinationProvince`, parsed.province, {
+                                  setValue(`additionalShipments.${shipmentIndex}.destinationProvince`, change.parsed.province, {
                                     shouldDirty: true,
                                     shouldValidate: true,
                                   });
@@ -3815,7 +3817,7 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
   };
 }
 
-function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController>): Pick<Parameters<typeof OrderFormB>[0], 'onActiveIndexChange' | 'onAdd' | 'onAddSpecification' | 'onDuplicate' | 'onRemove' | 'onRemoveDesign' | 'onCustomNameChange' | 'onPurposeChange' | 'onRouteChange' | 'onPaperChange' | 'onWeightChange' | 'onSpecificationChange' | 'onFoilSidesChange' | 'onBackFoilToggle' | 'onFoilTechniqueChange' | 'onCustomSizeChange' | 'onDimensionChange' | 'onPrintFoilModeChange' | 'onLaminationChange' | 'onQuantityChange' | 'onPackagingTypeChange' | 'onPackagingMixingChange' | 'onUnitsPerBagChange' | 'onPendingDesignsChange' | 'onReceiverAddressChange' | 'onReceiverAddressPaste' | 'onReceiverNameChange' | 'onReceiverPhoneChange' | 'onSfCollectChange'> {
+function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController>): Pick<Parameters<typeof OrderFormB>[0], 'onActiveIndexChange' | 'onAdd' | 'onAddSpecification' | 'onDuplicate' | 'onRemove' | 'onRemoveDesign' | 'onCustomNameChange' | 'onPurposeChange' | 'onRouteChange' | 'onPaperChange' | 'onWeightChange' | 'onSpecificationChange' | 'onFoilSidesChange' | 'onBackFoilToggle' | 'onFoilTechniqueChange' | 'onCustomSizeChange' | 'onDimensionChange' | 'onPrintFoilModeChange' | 'onLaminationChange' | 'onQuantityChange' | 'onPackagingTypeChange' | 'onPackagingMixingChange' | 'onUnitsPerBagChange' | 'onPendingDesignsChange' | 'onReceiverAddressChange' | 'onReceiverNameChange' | 'onReceiverPhoneChange' | 'onSfCollectChange'> {
   const {
     externalCreateOrderOptions,
     draftScope,
@@ -3926,44 +3928,20 @@ function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController
               const field = itemsArray.fields[expandedItem];
               if (field) updatePendingDesigns(field.id, images);
             }),
-    onReceiverAddressChange: ((value) => {
-              setValue('receiverAddress', value, {
-                shouldDirty: true,
-              });
-              const parsed = parsePastedReceiverAddress(value);
-              if (parsed.receiverName && !getValues('receiverName')) {
-                setValue('receiverName', parsed.receiverName, {
-                  shouldDirty: true,
-                });
+    onReceiverAddressChange: ((value, change) => {
+              const shouldValidate = change.source === 'paste';
+              setValue('receiverAddress', value, { shouldDirty: true, shouldValidate });
+              for (const field of ['receiverName', 'receiverPhone'] as const) {
+                const resolved = change.resolve(field, getValues(field));
+                if (resolved !== (getValues(field) ?? '')) {
+                  setValue(field, resolved, { shouldDirty: true });
+                }
               }
-              if (parsed.receiverPhone && !getValues('receiverPhone')) {
-                setValue('receiverPhone', parsed.receiverPhone, {
-                  shouldDirty: true,
-                });
-              }
-              setValue('destinationProvince', parsed.province, {
+              setValue('destinationProvince', change.parsed.province, {
                 shouldDirty: true,
+                shouldValidate,
               });
               setExternalInputRevision((current) => current + 1);
-            }),
-    onReceiverAddressPaste: ((event) => {
-              event.preventDefault();
-              const value = pastedTextareaValue(event);
-              const parsed = parsePastedReceiverAddress(value);
-              setValue('receiverAddress', value || null, {
-                shouldDirty: true,
-                shouldValidate: true,
-              });
-              setValue('receiverName', parsed.receiverName, {
-                shouldDirty: true,
-              });
-              setValue('receiverPhone', parsed.receiverPhone, {
-                shouldDirty: true,
-              });
-              setValue('destinationProvince', parsed.province, {
-                shouldDirty: true,
-                shouldValidate: true,
-              });
             }),
     onReceiverNameChange: ((value) => {
               setValue('receiverName', value, {

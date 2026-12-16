@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import { Client } from 'pg';
 import { randomUUID } from 'node:crypto';
 import Decimal from 'decimal.js';
@@ -8,6 +8,8 @@ import {
   E2E_PASSWORD,
   E2E_USERS,
   getUserIdByUsername,
+  selectExternalSalesForAdminOrder,
+  withDb,
 } from './_helpers';
 
 test('管理员添加分货地址，预览不落库，保存后详情与费用一致，旧页面不能重复保存', async ({
@@ -159,6 +161,87 @@ test('管理员添加分货地址，预览不落库，保存后详情与费用�
   } finally {
     await client.end();
   }
+});
+
+test('更正收件人和电话后，键入门牌或粘贴街道都保留更正内容', async ({ page }) => {
+  test.setTimeout(120_000);
+  const name = `收件信息更正 ${randomUUID()}`;
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await login(page, {
+    username: E2E_USERS.owner.username,
+    password: E2E_PASSWORD,
+    from: '/orders/new',
+  });
+  await selectExternalSalesForAdminOrder(page);
+  const form = page.locator('[data-slot="order-form-b"]');
+  await form.getByRole('textbox', { name: '工单名称', exact: true }).fill(name);
+  const remark = form.getByRole('textbox', { name: '工单备注', exact: true });
+  const expectContact = async (nameField: Locator, phoneField: Locator, expected: [string, string]) => {
+    await expect.soft(nameField).toHaveValue(expected[0]);
+    await expect.soft(phoneField).toHaveValue(expected[1]);
+  };
+  const pasteReplacing = async (target: Locator, text: string) => {
+    await remark.fill(text);
+    await remark.press('ControlOrMeta+a');
+    await remark.press('ControlOrMeta+c');
+    await target.press('ControlOrMeta+a');
+    await target.press('ControlOrMeta+v');
+    await expect(target).toHaveValue(text);
+  };
+
+  const address = form.getByRole('textbox', { name: '收货地址', exact: true });
+  const receiver = form.getByRole('textbox', { name: '收件人', exact: true });
+  const phone = form.getByRole('textbox', { name: '收货电话', exact: true });
+  await address.pressSequentially('王建国 13800138000 广东省佛山市南海区测试路1号');
+  await expectContact(receiver, phone, ['王建国', '13800138000']);
+  // 粘贴完整收件信息时，用识别到的新联系人替换原内容。
+  await pasteReplacing(address, '陈新人 13700137000 浙江省杭州市测试路6号');
+  await expectContact(receiver, phone, ['陈新人', '13700137000']);
+  await receiver.fill('李更正');
+  await phone.fill('13800138111');
+  await pasteReplacing(address, '广东省佛山市南海区新测试路8号');
+  await expectContact(receiver, phone, ['李更正', '13800138111']);
+
+  await form.getByRole('button', { name: '添加地址 2', exact: true }).click();
+  const extra = form.getByRole('group', { name: '多地址发货', exact: true });
+  const extraAddress = extra.getByRole('textbox', { name: '详细地址', exact: true });
+  const extraReceiver = extra.getByLabel('收货人', { exact: true });
+  const extraPhone = extra.getByLabel('联系电话', { exact: true });
+  await extraAddress.pressSequentially('赵第二 13900139000 江西省南昌市测试路2号');
+  await expectContact(extraReceiver, extraPhone, ['赵第二', '13900139000']);
+  await extra.getByRole('spinbutton').fill('400');
+  await extraReceiver.fill('周更正');
+  await extraPhone.fill('13900139222');
+  await extraAddress.press('ControlOrMeta+End');
+  await extraAddress.press('Backspace');
+  await extraAddress.press('Backspace');
+  await extraAddress.pressSequentially('3号');
+  await expect(extraAddress).toHaveValue('赵第二 13900139000 江西省南昌市测试路3号');
+  await expectContact(extraReceiver, extraPhone, ['周更正', '13900139222']);
+  // 粘贴的内容没有联系人时，只更新地址。
+  await pasteReplacing(extraAddress, '江西省南昌市测试路5号');
+  await expectContact(extraReceiver, extraPhone, ['周更正', '13900139222']);
+
+  await remark.fill('');
+  await form.getByRole('spinbutton', { name: '数量', exact: true }).fill('1000');
+  await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+  await page.waitForURL(/\/orders\/(?!new\b)[a-z0-9]+$/, { timeout: 45_000 });
+  const rows = await withDb(async (db) => (await db.query(
+    `SELECT s.sequence,s."receiverName",s."receiverPhone",s."receiverAddress",s."destinationProvince"
+     FROM "OrderShipment" s JOIN "Order" o ON o.id=s."orderId"
+     WHERE o."customName"=$1 ORDER BY s.sequence`,
+    [name],
+  )).rows);
+  expect(rows).toEqual([
+    { sequence: 1, receiverName: '李更正', receiverPhone: '13800138111',
+      receiverAddress: '广东省佛山市南海区新测试路8号', destinationProvince: '广东' },
+    { sequence: 2, receiverName: '周更正', receiverPhone: '13900139222',
+      receiverAddress: '江西省南昌市测试路5号', destinationProvince: '江西' },
+  ]);
+
+  await expect(page.getByText('江西省南昌市测试路5号').first()).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 test('外部销售建单页添加地址并纳入报价和提交复核', async ({ page }) => {

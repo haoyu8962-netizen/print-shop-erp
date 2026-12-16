@@ -10,7 +10,6 @@ import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Input } from '@/components/ui/input';
 import { ReceiverAddressPasteField } from './ReceiverAddressPasteField';
-import { applyParsedReceiverFact } from '@/lib/order/receiver-address-paste';
 import { orderItemRowLabel } from '@/lib/order/item-label';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { Label } from '@/components/ui/label';
@@ -191,13 +190,13 @@ export function AddOrderShipmentForm({
                     required
                     maxLength={256}
                     value={receiver.receiverAddress}
-                    onChange={(next, parsed, source) =>
+                    onChange={(next, change) =>
                       setReceiver((current) => ({
                         ...current,
                         receiverAddress: next,
-                        receiverName: applyParsedReceiverFact(current.receiverName, parsed.receiverName, source),
-                        receiverPhone: applyParsedReceiverFact(current.receiverPhone, parsed.receiverPhone, source),
-                        destinationProvince: applyParsedReceiverFact(current.destinationProvince, parsed.province, source),
+                        receiverName: change.resolve('receiverName', current.receiverName),
+                        receiverPhone: change.resolve('receiverPhone', current.receiverPhone),
+                        destinationProvince: change.resolve('province', current.destinationProvince),
                       }))
                     }
                   />

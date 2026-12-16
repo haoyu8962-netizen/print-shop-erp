@@ -94,7 +94,9 @@ describe('OrderForm logistics quote authority', () => {
     expect(source).toContain(
       '`additionalShipments.${shipmentIndex}.destinationProvince`',
     );
-    expect(source).toContain("setValue('destinationProvince', parsed.province");
+    expect(source).toContain("setValue('destinationProvince', change.parsed.province");
+    expect(source).toContain('destinationProvince`, change.parsed.province');
+    expect(source).not.toContain('if (change.parsed.province)');
     expect(source).not.toContain('if (parsed.province)');
   });
 

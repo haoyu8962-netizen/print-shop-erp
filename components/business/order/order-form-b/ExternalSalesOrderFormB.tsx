@@ -12,7 +12,9 @@ import { OrderItemCraftFields, OrderItemMaterialFields, OrderItemSpecificationFi
 
 import { OrderReceiverContactFields } from '../OrderReceiverContactFields';
 import { ReceiverAddressPasteField } from '../ReceiverAddressPasteField';
-import { parseExternalReceiverDisplay } from '@/lib/order/receiver-address-paste';
+import {
+  parseExternalReceiverDisplay, parseReceiverAddressInput, type ReceiverAddressChange,
+} from '@/lib/order/receiver-address-paste';
 
 import {
   useId,
@@ -21,7 +23,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type ClipboardEventHandler,
   type DragEventHandler,
   type ReactNode,
 } from 'react';
@@ -200,8 +201,7 @@ export type OrderFormBProps = {
   onPackagingMixingChange: (mixed: boolean) => void;
   onUnitsPerBagChange: (itemIndex: number, value: number) => void;
   onPendingDesignsChange: (images: PendingDesignImage[]) => void;
-  onReceiverAddressChange: (value: string) => void;
-  onReceiverAddressPaste?: ClipboardEventHandler<HTMLTextAreaElement>;
+  onReceiverAddressChange: (value: string, change: ReceiverAddressChange) => void;
   onReceiverNameChange: (value: string) => void;
   onReceiverPhoneChange: (value: string) => void;
   onSfCollectChange: (value: boolean) => void;
@@ -568,7 +568,6 @@ function useOrderFormBController({
   onUnitsPerBagChange,
   onPendingDesignsChange,
   onReceiverAddressChange,
-  onReceiverAddressPaste,
   onReceiverNameChange,
   onReceiverPhoneChange,
   onSfCollectChange,
@@ -599,7 +598,7 @@ function useOrderFormBController({
   const { rootRef, handledErrorFocusRequestRef, issueFocusTimerRef, removeButtonRef,
     styleNavRef, specificationNavRef, removeSpecificationRef, restoreDeleteFocusRef, cancelIssueFocus } = useOrderFormFocus(itemFields.length);
 
-  const parsedReceiver = parseExternalReceiverDisplay(values.receiverAddress);
+  const parsedReceiver = parseReceiverAddressInput(values.receiverAddress);
   const receiverPhoneInitialValue =
     values.receiverPhone || parsedReceiver.receiverPhone || '';
 
@@ -776,7 +775,6 @@ function useOrderFormBController({
     onUnitsPerBagChange,
     onPendingDesignsChange,
     onReceiverAddressChange,
-    onReceiverAddressPaste,
     onReceiverNameChange,
     onReceiverPhoneChange,
     onSfCollectChange,
@@ -1004,7 +1002,6 @@ function OrderFormBShippingFields({ model }: { model: NonNullable<ReturnType<typ
     fieldErrors,
     onAddSpecification,
     onReceiverAddressChange,
-    onReceiverAddressPaste,
     onReceiverNameChange,
     onReceiverPhoneChange,
     onSfCollectChange,
@@ -1032,8 +1029,7 @@ function OrderFormBShippingFields({ model }: { model: NonNullable<ReturnType<typ
             ? `${uid}-receiver-address-message`
             : undefined
         }
-        onPaste={onReceiverAddressPaste}
-        onChange={(value) => onReceiverAddressChange(value)}
+        onChange={onReceiverAddressChange}
         after={
           <FieldError id={`${uid}-receiver-address-message`} reservedLines={1}>
             {fieldErrors?.receiverAddress}

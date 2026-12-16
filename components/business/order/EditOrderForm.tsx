@@ -8,7 +8,6 @@ import { OrderExternalSalesField } from './OrderExternalSalesField';
 import type { EditableShipment } from '@/lib/order/edit-shipment-fields';
 import { OrderReceiverContactFields } from './OrderReceiverContactFields';
 import { ReceiverAddressPasteField } from './ReceiverAddressPasteField';
-import { applyParsedReceiverFact } from '@/lib/order/receiver-address-paste';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { ActionNotice } from '@/components/ui-business';
 import Link from 'next/link';
@@ -335,11 +334,11 @@ function OrderDeliveryFieldsSection({
                 maxLength={256}
                 disabled={disabled}
                 value={row.receiverAddress ?? ''}
-                onChange={(next, parsed, source) => {
+                onChange={(next, change) => {
                   changeDelivery(index, 'receiverAddress', next);
-                  const name = applyParsedReceiverFact(row.receiverName, parsed.receiverName, source);
+                  const name = change.resolve('receiverName', row.receiverName);
                   if (name !== (row.receiverName ?? '')) changeDelivery(index, 'receiverName', name);
-                  const phone = applyParsedReceiverFact(row.receiverPhone, parsed.receiverPhone, source);
+                  const phone = change.resolve('receiverPhone', row.receiverPhone);
                   if (phone !== (row.receiverPhone ?? '')) changeDelivery(index, 'receiverPhone', phone);
                 }}
               />
@@ -499,11 +498,11 @@ function OrderBasicFieldsSection({
                 value={mainReceiver.address}
                 invalid={fieldErrors(state, 'receiverAddress').length > 0}
                 describedBy={fieldErrors(state, 'receiverAddress')[0] ? 'receiverAddress-error' : undefined}
-                onChange={(next, parsed, source) =>
+                onChange={(next, change) =>
                   setMainReceiver((current) => ({
                     address: next,
-                    name: applyParsedReceiverFact(current.name, parsed.receiverName, source),
-                    phone: applyParsedReceiverFact(current.phone, parsed.receiverPhone, source),
+                    name: change.resolve('receiverName', current.name),
+                    phone: change.resolve('receiverPhone', current.phone),
                   }))
                 }
                 after={

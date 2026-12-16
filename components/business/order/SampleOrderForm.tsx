@@ -20,7 +20,6 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { ReceiverAddressPasteField } from './ReceiverAddressPasteField';
-import { applyParsedReceiverFact } from '@/lib/order/receiver-address-paste';
 import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ActionNotice } from '@/components/ui-business';
@@ -442,13 +441,13 @@ function SampleOrderFields({
         label="收货地址"
         className={purpose === 'SAMPLE_SHIPMENT' ? 'sm:col-span-2' : undefined}
         value={receiverAddress}
-        onChange={(next, parsed, source) =>
+        onChange={(next, change) =>
           onChange({
             ...value,
             receiverAddress: next,
-            receiverName: applyParsedReceiverFact(value.receiverName, parsed.receiverName, source),
-            receiverPhone: applyParsedReceiverFact(value.receiverPhone, parsed.receiverPhone, source),
-            province: applyParsedReceiverFact(value.province, parsed.province, source),
+            receiverName: change.resolve('receiverName', value.receiverName),
+            receiverPhone: change.resolve('receiverPhone', value.receiverPhone),
+            province: change.resolve('province', value.province),
           })
         }
       />

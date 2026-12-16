@@ -125,7 +125,8 @@ export function parseReceiverAddressInput(value: string): ParsedReceiverAddress 
   const facts = parsePastedReceiverAddress(value);
   const display = parseExternalReceiverDisplay(value);
   return {
-    receiverName: facts.receiverName ?? display.receiverName,
+    // 没有电话时，逗号前的文字也可能是楼栋或门店，不作为收货人。
+    receiverName: facts.receiverName ?? (facts.receiverPhone ? display.receiverName : null),
     receiverPhone: facts.receiverPhone ?? display.receiverPhone,
     province: facts.province,
     address: display.address,
@@ -133,21 +134,102 @@ export function parseReceiverAddressInput(value: string): ParsedReceiverAddress 
   };
 }
 
+const RECEIVER_NAME_LABEL = /收货人|联系人|姓名/;
+
 export type ReceiverFactSource = 'input' | 'paste';
 
 /**
- * One rule for every address form: a paste replaces the fact it produced,
- * typing only fills a blank. Keeps a chosen province (北京) from being
- * overwritten by a street name that mentions another one (广东大厦).
+ * 所有收货地址表单共用一条规则：粘贴内容替换它识别到的字段；键入只填空字段，
+ * 或更新仍等于上次识别结果（recognized）的字段。手工填写或更正过的内容不随地址文字变化。
  */
 export function applyParsedReceiverFact(
   current: string | null | undefined,
   candidate: string | null | undefined,
   source: ReceiverFactSource,
+  recognized?: string | null,
 ): string {
   const existing = current ?? '';
   if (!candidate) return existing;
-  return source === 'paste' || !existing.trim() ? candidate : existing;
+  return source === 'paste' || !existing.trim() || existing === recognized ? candidate : existing;
+}
+
+export type ReceiverFacts = PastedReceiverFacts & {
+  /** 去掉省份前缀的详细地址，供分栏保存省市区的表单使用。 */
+  addressDetail: string | null;
+};
+
+export type ReceiverAddressChange = {
+  source: ReceiverFactSource;
+  /** 整段地址文字的识别结果。 */
+  parsed: ParsedReceiverAddress;
+  /** 表单字段应保存的内容；current 为该字段现有内容。 */
+  resolve: (fact: keyof ReceiverFacts, current: string | null | undefined) => string;
+  /** 截至本次修改，各字段最近一次识别到的内容。 */
+  recognized: ReceiverFacts;
+};
+
+export function receiverFacts(parsed: ParsedReceiverAddress): ReceiverFacts {
+  return {
+    receiverName: parsed.receiverName,
+    receiverPhone: parsed.receiverPhone,
+    province: parsed.province,
+    addressDetail: stripProvincePrefix(parsed.address, parsed.province) || null,
+  };
+}
+
+/**
+ * 地址文字每次变化后的处理结果。pasted 为本次粘贴的原文，键入时为 null；
+ * previous 为修改前最近一次识别到的内容。
+ */
+export function receiverAddressChange(
+  next: string,
+  pasted: string | null,
+  previous: ReceiverFacts,
+): ReceiverAddressChange {
+  const parsed = parseReceiverAddressInput(next);
+  const facts = receiverFacts(parsed);
+  const supplied = pasted === null ? null : {
+    ...suppliedReceiverFacts(pasted),
+    addressDetail: facts.addressDetail,
+  };
+  // 从地址里删掉姓名后，剩下的楼栋名称不替换已经识别到的姓名。
+  const keepsPrevious = (fact: keyof ReceiverFacts) =>
+    fact === 'receiverName' && previous[fact] !== null && !confirmsReceiverName(next, facts);
+  const latest = (fact: keyof ReceiverFacts) =>
+    supplied?.[fact] ?? (keepsPrevious(fact) ? null : facts[fact]) ?? previous[fact];
+  return {
+    source: supplied ? 'paste' : 'input',
+    parsed,
+    resolve: (fact, current) => supplied?.[fact]
+      ? applyParsedReceiverFact(current, supplied[fact], 'paste')
+      : applyParsedReceiverFact(
+          current, facts[fact], 'input', keepsPrevious(fact) ? null : previous[fact],
+        ),
+    recognized: {
+      receiverName: latest('receiverName'),
+      receiverPhone: latest('receiverPhone'),
+      province: latest('province'),
+      addressDetail: latest('addressDetail'),
+    },
+  };
+}
+
+/** 地址中间的文字可能是楼栋或门店；有电话、有“收货人”标注或写在开头时才确认是姓名。 */
+function confirmsReceiverName(text: string, facts: PastedReceiverFacts): boolean {
+  if (!facts.receiverName) return false;
+  return Boolean(facts.receiverPhone) || RECEIVER_NAME_LABEL.test(text)
+    || text.trimStart().startsWith(facts.receiverName);
+}
+
+/** 粘贴原文自身带有的收件信息。单独粘贴的一段文字没有电话、省份或“收货人”标注，不能确定它是姓名。 */
+function suppliedReceiverFacts(pasted: string): PastedReceiverFacts {
+  const facts = parseReceiverAddressInput(pasted);
+  const complete = Boolean(facts.receiverPhone || facts.province || RECEIVER_NAME_LABEL.test(pasted));
+  return {
+    receiverName: complete && confirmsReceiverName(pasted, facts) ? facts.receiverName : null,
+    receiverPhone: facts.receiverPhone,
+    province: facts.province,
+  };
 }
 
 /**
