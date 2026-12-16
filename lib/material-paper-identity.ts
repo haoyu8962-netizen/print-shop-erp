@@ -14,6 +14,33 @@ const DUPLICATE_MESSAGE = '同名同克重纸张已存在，请在纸张管理�
 const REFERENCED_MESSAGE = '纸张身份仍被产品、价格、用料或历史订单引用，名称、克重或分类不可直接修改';
 const BOM_SPECIFICATION_MESSAGE = '这种纸张已用于空白封用料清单，规格只能填写克重和尺寸，例如 250g A4。请去掉其他文字后再保存';
 
+/**
+ * 启用纸张名称的唯一索引。索引建在表达式上，驱动从数据库报错中取到的字段
+ * 在第一个右括号处截断，所以除索引名外还要识别这段表达式。
+ */
+export const ACTIVE_PAPER_NAME_UNIQUE_TARGETS: readonly string[] = [
+  'Material_active_paper_name_unique',
+  'lower(btrim(name',
+];
+
+/** 按唯一索引的名称规则查找其他启用纸张；调用方须已持有价格写入锁。 */
+export async function activePaperNameConflict(
+  tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  name: string,
+  exceptId: string | null = null,
+): Promise<string | null> {
+  const [existing] = await tx.$queryRaw<{ code: string; specification: string | null }[]>`
+    SELECT code, specification
+      FROM "Material"
+     WHERE category = 'PAPER' AND "isActive"
+       AND lower(btrim(name)) = lower(btrim(${name}))
+       AND id IS DISTINCT FROM ${exceptId}
+     LIMIT 1`;
+  return existing
+    ? `已存在同名的启用纸张（编码 ${existing.code}，规格 ${existing.specification ?? '未填写'}），请在名称中写明克重等区别，或先停用原纸张`
+    : null;
+}
+
 function identityKeys(paper: PaperIdentityInput | null): Set<string> {
   return paper?.category === MaterialCategory.PAPER ? catalogPaperIdentityKeys(paper) : new Set();
 }

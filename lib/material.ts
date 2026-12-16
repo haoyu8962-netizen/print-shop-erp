@@ -28,7 +28,7 @@ import { parseCatalogPaperWeight } from './order/catalog-pricing-facts';
 import { hasPaperNameSeparator } from './price/blank-paper';
 import { acquirePriceRuleSnapshotWriteLock } from './price/rule-snapshot-lock';
 import { materialStockAlertForCrossing } from './material-stock-alert';
-import { paperIdentityMutationError } from './material-paper-identity';
+import { activePaperNameConflict, paperIdentityMutationError } from './material-paper-identity';
 
 export { MATERIAL_CATEGORY_LABELS } from './material-labels';
 
@@ -43,6 +43,13 @@ export class MaterialUnitChangeError extends MaterialInvariantError {
   constructor(message: string) {
     super(message);
     this.name = 'MaterialUnitChangeError';
+  }
+}
+
+export class MaterialNameConflictError extends MaterialInvariantError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MaterialNameConflictError';
   }
 }
 
@@ -390,6 +397,15 @@ function assertPaperWeightAvailable(next: PaperIdentity, previous: PaperIdentity
   throw new MaterialInvariantError(RETIRED_PAPER_MESSAGE);
 }
 
+async function assertActivePaperNameAvailable(
+  tx: Prisma.TransactionClient,
+  name: string,
+  exceptId: string | null = null,
+): Promise<void> {
+  const conflict = await activePaperNameConflict(tx, name, exceptId);
+  if (conflict) throw new MaterialNameConflictError(conflict);
+}
+
 export async function createMaterial(
   data: CreateMaterialData,
 ): Promise<MaterialSummary> {
@@ -400,6 +416,7 @@ export async function createMaterial(
     await acquirePriceRuleSnapshotWriteLock(tx);
     const identityError = await paperIdentityMutationError(tx, data);
     if (identityError) throw new MaterialInvariantError(identityError);
+    if (data.category === MaterialCategory.PAPER) await assertActivePaperNameAvailable(tx, data.name);
     return tx.material.create({
       data: {
         code,
@@ -447,6 +464,12 @@ export async function updateMaterial(
 
     const identityError = await paperIdentityMutationError(tx, data, target);
     if (identityError) throw new MaterialInvariantError(identityError);
+    if (
+      target.isActive && data.category === MaterialCategory.PAPER &&
+      (target.category !== data.category || target.name !== data.name)
+    ) {
+      await assertActivePaperNameAvailable(tx, data.name, id);
+    }
 
     return tx.material.update({
       where: { id },
@@ -489,6 +512,9 @@ export async function setMaterialActive(
       throw new MaterialInvariantError(RETIRED_PAPER_MESSAGE);
     }
     if (target.isActive === isActive) return target;
+    if (isActive && target.category === MaterialCategory.PAPER) {
+      await assertActivePaperNameAvailable(tx, target.name, id);
+    }
 
     return tx.material.update({
       where: { id },

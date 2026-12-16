@@ -77,7 +77,7 @@ beforeEach(() => {
   for (const fn of Object.values(dbMock.material)) fn.mockReset();
   dbMock.materialTransaction.create.mockReset();
   dbMock.$transaction.mockReset().mockImplementation((cb) => cb(txMock));
-  txMock.$queryRaw.mockReset();
+  txMock.$queryRaw.mockReset().mockResolvedValue([]);
   txMock.$executeRaw.mockReset().mockResolvedValue(undefined);
   txMock.warehouseLocation.findUnique.mockReset();
   txMock.warehouseLocation.findFirst.mockReset().mockResolvedValue({

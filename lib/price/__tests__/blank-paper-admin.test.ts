@@ -4,7 +4,7 @@ vi.mock('server-only', () => ({}));
 const mocks = vi.hoisted(() => ({
   validate: vi.fn(() => []),
   tx: {
-    $executeRaw: vi.fn(), customerPriceBook: { findUnique: vi.fn(), update: vi.fn() },
+    $executeRaw: vi.fn(), $queryRaw: vi.fn(), customerPriceBook: { findUnique: vi.fn(), update: vi.fn() },
     customerPriceRule: { findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
     customerChargeCategory: { findMany: vi.fn() }, material: { findMany: vi.fn(), create: vi.fn() },
     product: { findMany: vi.fn(), create: vi.fn(), update: vi.fn() }, businessAuditLog: { create: vi.fn() },
@@ -24,7 +24,7 @@ const existingRule = { category: { code: 'BASE_PROCESSING' }, exclusiveGroup: 'S
 const matrix = { priceBookId: 'draft', expectedUpdatedAt: time, cells: [{ paperId: 'paper', paperLabel: '160g测试纸', specificationKey: 'mid' as const, amount: '0.3251' }] };
 beforeEach(() => {
   vi.clearAllMocks(); mocks.tx.customerPriceBook.findUnique.mockResolvedValue(book);
-  mocks.tx.customerPriceRule.findMany.mockResolvedValue([]);
+  mocks.tx.customerPriceRule.findMany.mockResolvedValue([]); mocks.tx.$queryRaw.mockResolvedValue([]);
   mocks.tx.customerChargeCategory.findMany.mockResolvedValue([{ id: 'base-category' }]);
   mocks.tx.material.findMany.mockResolvedValue([paper]); mocks.tx.material.create.mockResolvedValue(paper);
   mocks.tx.customerPriceRule.create.mockImplementation(async ({ data }) => ({ id: 'rule-new', ...data }));
@@ -37,6 +37,12 @@ it('仅建立纸张与精确文本价格，不读取或写入 Product', async ()
   expect(data).toMatchObject({ productId: null, categoryId: 'base-category', triggerCondition: { paperTypes: ['160g测试纸'], specifications: ['中号封'] } });
   expect(data.amount.toString()).toBe('0.3251');
   expect(mocks.tx.product.create).not.toHaveBeenCalled(); expect(mocks.tx.product.findMany).not.toHaveBeenCalled();
+});
+it('新纸张与启用纸张重名但克重资料不同时拒绝，不写入纸张和价格', async () => {
+  mocks.tx.material.findMany.mockResolvedValue([]);
+  mocks.tx.$queryRaw.mockResolvedValue([{ code: 'MAT-1', specification: '180g' }]);
+  await expect(addBlankPaperDraft(input, actor)).rejects.toThrow('已存在同名的启用纸张（编码 MAT-1，规格 180g）');
+  expect(mocks.tx.material.create).not.toHaveBeenCalled(); expect(mocks.tx.customerPriceRule.create).not.toHaveBeenCalled();
 });
 it('没有规格价格时仅保存纸张资料', async () => {
   await addBlankPaperDraft({ ...input, specifications: [{ key: 'large', amount: null }] }, actor);

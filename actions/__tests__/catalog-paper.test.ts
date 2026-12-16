@@ -17,6 +17,12 @@ it.each([['红卡/珠光', '160'], ['180g红卡', '160'], ['红卡', '2001'], ['
   expect((await createCatalogPaperAction(null, form(name, weight))).status).not.toBe('success');
   expect(mocks.create).not.toHaveBeenCalled();
 });
+it('数据库按名称规则拒绝重名时，在名称处提示', async () => {
+  mocks.create.mockRejectedValue(Object.assign(new Error('重复'), {
+    code: 'P2002', meta: { driverAdapterError: { cause: { constraint: { fields: ['lower(btrim(name'] } } } },
+  }));
+  expect(await createCatalogPaperAction(null, form())).toEqual({ status: 'invalid', fieldErrors: { name: ['已存在同名纸张，请检查纸张资料'] } });
+});
 it('先授权再处理表单', async () => {
   mocks.permission.mockRejectedValue(new Error('forbidden'));
   await expect(createCatalogPaperAction(null, form())).rejects.toThrow('forbidden');

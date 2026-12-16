@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Material, Prisma } from '../../generated/prisma/client';
 import { writeAuditLogInTx, type AuditActor } from '../audit-log';
+import { activePaperNameConflict } from '../material-paper-identity';
 import { findCatalogPaperIdentityMatches } from '../order/catalog-paper-identity';
 import { isRetiredPaper, RETIRED_PAPER_MESSAGE } from '../rules/paper-availability';
 import { blankPaperFact, hasPaperNameSeparator, type AddBlankPaperInput } from './blank-paper';
@@ -58,6 +59,8 @@ export async function resolveBlankPaperInTx(
   }
   const hash = createHash('sha256').update(label).digest('hex').slice(0, 20);
   if (!paper) {
+    const conflict = await activePaperNameConflict(tx, label);
+    if (conflict) throw new BlankPaperCatalogError(conflict);
     paper = await tx.material.create({ data: {
       code: `PAPER-${hash}`, name: label, specification: `${fact.paperWeightGsm}g`, category: 'PAPER', unit: '张',
     } });

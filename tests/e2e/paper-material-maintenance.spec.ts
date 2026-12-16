@@ -37,11 +37,11 @@ async function saveSpecification(page: Page, paperId: string, specification: str
 const savedSpecification = (paperId: string) => withDb(async (db) =>
   (await db.query<{ specification: string | null }>('SELECT specification FROM "Material" WHERE id=$1', [paperId])).rows[0]!.specification);
 
-async function seedPaper(name: string, specification: string) {
+async function seedPaper(name: string, specification: string, isActive = true) {
   const id = suffix();
   const paperId = `e2e-paper-${id}`;
-  await withDb((db) => db.query(`INSERT INTO "Material" (id,code,name,category,specification,unit,"updatedAt") VALUES ($1,$2,$3,'PAPER',$4,'张',NOW())`,
-    [paperId, `E2E-PAPER-${id}`, name, specification]));
+  await withDb((db) => db.query(`INSERT INTO "Material" (id,code,name,category,specification,unit,"isActive","updatedAt") VALUES ($1,$2,$3,'PAPER',$4,'张',$5,NOW())`,
+    [paperId, `E2E-PAPER-${id}`, name, specification, isActive]));
   return paperId;
 }
 
@@ -81,6 +81,43 @@ test('车间用料不能新建或改成 120g 纸张，已有的 120g 纸张仍�
   await page.getByLabel('安全库存（选填）', { exact: true }).fill('20');
   await page.getByRole('button', { name: '保存修改', exact: true }).click();
   await expect.poll(() => papersNamed(`120g历史纸${id}`)).toEqual([{ specification: '120g', isActive: true, safetyStock: '20.00' }]);
+  expect(errors).toEqual([]);
+});
+
+test('新建、改名或启用与启用纸张重名时，在表单中提示原因并保留填写内容', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const id = suffix();
+  const name = `车间纸a${id}`;
+  const otherName = `另一种纸${id}`;
+  const other = await seedPaper(otherName, '200g');
+  const disabled = await seedPaper(` ${name.toUpperCase()}`, '230g', false);
+  await loginAsAdmin(page, '/foreman/materials/new');
+
+  await createPaper(page, name, '160g');
+  await expect(page.getByRole('heading', { name: `编辑物料：${name}`, exact: true })).toBeVisible();
+  const { code } = await withDb(async (db) => (await db.query<{ code: string }>('SELECT code FROM "Material" WHERE name=$1', [name])).rows[0]!);
+  const message = `已存在同名的启用纸张（编码 ${code}，规格 160g）`;
+
+  await createPaper(page, name, '180g');
+  const nameInput = page.getByLabel('物料名称', { exact: true });
+  await expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#name-message')).toContainText(message);
+  await expect(nameInput).toHaveValue(name);
+  await expect(page.getByLabel('规格（选填）', { exact: true })).toHaveValue('180g');
+  expect(await papersNamed(name)).toEqual([{ specification: '160g', isActive: true, safetyStock: null }]);
+
+  await page.goto(`/foreman/materials/${other}`);
+  await nameInput.fill(name.toUpperCase());
+  await page.getByRole('button', { name: '保存修改', exact: true }).click();
+  await expect(page.locator('#name-message')).toContainText(message);
+  expect(await papersNamed(otherName)).toHaveLength(1);
+
+  await page.goto(`/foreman/materials/${disabled}`);
+  await page.getByRole('button', { name: '启用物料', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '启用物料', exact: true }).click();
+  await expect(page.getByText(message)).toBeVisible();
+  expect(await papersNamed(` ${name.toUpperCase()}`)).toEqual([{ specification: '230g', isActive: false, safetyStock: null }]);
   expect(errors).toEqual([]);
 });
 

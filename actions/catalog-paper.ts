@@ -6,6 +6,7 @@ import { newCatalogPaperSchema } from '@/lib/auth/schemas';
 import { canonicalizeCreateOrderPaperFact } from '@/lib/price/create-order/canonical-facts';
 import { isRetiredPaper, RETIRED_PAPER_MESSAGE } from '@/lib/rules/paper-availability';
 import { createMaterial, MaterialInvariantError } from '@/lib/material';
+import { ACTIVE_PAPER_NAME_UNIQUE_TARGETS } from '@/lib/material-paper-identity';
 import { collectFieldErrors, revalidatePaths, mapPrismaUniqueViolation } from '@/lib/admin/action-helpers';
 import { appendReceipt } from '@/lib/admin/receipt';
 import type { MaterialMutationResult } from './owner-materials.types';
@@ -33,7 +34,7 @@ export async function createCatalogPaperAction(
     id = paper.id;
   } catch (error) {
     if (error instanceof MaterialInvariantError) return { status: 'error', message: error.message };
-    const unique = mapPrismaUniqueViolation(error, [{ field: 'name', targets: ['Material_active_paper_name_unique'], message: '已存在同名纸张，请检查纸张资料' }]);
+    const unique = mapPrismaUniqueViolation(error, [{ field: 'name', targets: ACTIVE_PAPER_NAME_UNIQUE_TARGETS, message: '已存在同名纸张，请检查纸张资料' }]);
     if (unique) return unique;
     throw error;
   }
