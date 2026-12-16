@@ -5,7 +5,6 @@ import { SupplementFields } from '@/components/business/form-drafts/FormDraftCon
 
 import { useActionState, useState, type ChangeEvent } from 'react';
 import { ReceiverAddressPasteField } from '@/components/business/order/ReceiverAddressPasteField';
-import { applyParsedReceiverFact, stripProvincePrefix } from '@/lib/order/receiver-address-paste';
 import { PartyType } from '../../../generated/prisma/enums';
 import type { PartyMutationResult } from '@/actions/owner-parties.types';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
@@ -239,20 +238,20 @@ export function PartyForm(props: Props) {
           label="粘贴收货信息（自动识别收货人、电话、省份和详细地址）"
           disabled={pending}
           value={receiverPaste}
-          onChange={(next, parsed, source) => {
+          onChange={(next, change) => {
             setReceiverPaste(next);
             // The four persisted fields are joined verbatim downstream. A pasted
             // full address (one that names a province) replaces the whole
             // structured address: city and district are cleared and the
             // province is not repeated in detail. A street-only paste keeps them.
-            const replacing = source === 'paste' && Boolean(parsed.province);
+            const replacing = change.source === 'paste' && Boolean(change.parsed.province);
             setReceiverDefaults((current) => ({
-              name: applyParsedReceiverFact(current.name, parsed.receiverName, source),
-              phone: applyParsedReceiverFact(current.phone, parsed.receiverPhone, source),
-              province: applyParsedReceiverFact(current.province, parsed.province, source),
+              name: change.resolve('receiverName', current.name),
+              phone: change.resolve('receiverPhone', current.phone),
+              province: change.resolve('province', current.province),
               city: replacing ? '' : current.city,
               district: replacing ? '' : current.district,
-              detail: applyParsedReceiverFact(current.detail, stripProvincePrefix(parsed.address, parsed.province) || null, source),
+              detail: change.resolve('addressDetail', current.detail),
             }));
           }}
         />

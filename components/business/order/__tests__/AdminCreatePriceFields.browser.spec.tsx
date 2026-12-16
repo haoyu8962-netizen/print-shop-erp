@@ -50,6 +50,44 @@ afterEach(() => {
   host.remove();
   document.documentElement.classList.remove('dark');
 });
+function StaleSuggestionFixture() {
+  const [value, setValue] = useState<Price>();
+  const [quoted, setQuoted] = useState(false);
+  return (
+    <>
+      <AdminCreatePriceFields
+        value={value}
+        onChange={setValue}
+        factsKey="2000"
+        disabled={false}
+        suggestedAmount={quoted ? '350.00' : null}
+        suggestedAmountStale={!quoted}
+      />
+      <Button onClick={() => setQuoted(true)}>返回新报价</Button>
+    </>
+  );
+}
+
+it('自动报价待更新时人工金额留空，新报价返回后可重新预填', async () => {
+  await page.viewport(375, 667);
+  flushSync(() => root.render(<StaleSuggestionFixture />));
+  const fields = page.getByRole('group', { name: '款式加工费' });
+  const manual = page.getByRole('button', { name: '人工定价', exact: true });
+  const amount = page.getByRole('textbox', { name: '本款加工费（元）' });
+  await expect.element(fields).toHaveTextContent('自动报价待更新');
+  await manual.click();
+  await expect.element(amount).toHaveValue('');
+  await page.getByRole('button', { name: '返回新报价' }).click();
+  await expect.element(fields).toHaveTextContent('自动报价 ¥ 350.00');
+  await expect.element(amount).toHaveValue('');
+  await page.getByRole('button', { name: '自动计价', exact: true }).click();
+  await manual.click();
+  await expect.element(amount).toHaveValue('350.00');
+  expect(
+    await commands.checkShellAccessibility('[data-testid="price-fixture"]'),
+  ).toEqual([]);
+});
+
 describe('administrator create pricing', () => {
   for (const theme of ['light', 'dark'])
     for (const [width, height] of [

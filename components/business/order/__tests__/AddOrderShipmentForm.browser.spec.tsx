@@ -125,6 +125,23 @@ describe('add delivery', () => {
       'save',
     );
   });
+  it('计费省份跟随地址，缺少省份或与地址不同时提示核对', async () => {
+    await open();
+    const address = page.getByRole('textbox', { name: '收货地址', exact: true });
+    const province = page.getByRole('textbox', { name: '计费省份', exact: true });
+    await address.fill('张广东 13800138000 新疆乌鲁木齐市测试路1号');
+    await expect.element(page.getByRole('textbox', { name: '收件人', exact: true })).toHaveValue('张广东');
+    await expect.element(province).toHaveValue('新疆');
+    await expect.element(province).not.toHaveAttribute('aria-describedby');
+    await address.fill('张广东 13800138000 乌鲁木齐市天山区测试路1号');
+    await expect.element(province).toHaveValue('');
+    await expect.element(province).toHaveAccessibleDescription('没有从地址中识别到省份，请补充省份后再核对费用。');
+    await address.fill('张广东 13800138000 新疆乌鲁木齐市测试路1号');
+    await province.fill('广东');
+    await expect.element(province).toHaveAccessibleDescription('地址中的省份是新疆，与当前填写的广东不同，请核对后再报价。');
+    await province.fill('新疆维吾尔自治区');
+    await expect.element(province).not.toHaveAttribute('aria-describedby');
+  });
   it('retains input on failure', async () => {
     await open();
     await fill();

@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import { Client } from 'pg';
 import { randomUUID } from 'node:crypto';
 import Decimal from 'decimal.js';
@@ -8,6 +8,8 @@ import {
   E2E_PASSWORD,
   E2E_USERS,
   getUserIdByUsername,
+  selectExternalSalesForAdminOrder,
+  withDb,
 } from './_helpers';
 
 test('管理员添加分货地址，预览不落库，保存后详情与费用一致，旧页面不能重复保存', async ({
@@ -159,6 +161,161 @@ test('管理员添加分货地址，预览不落库，保存后详情与费用�
   } finally {
     await client.end();
   }
+});
+
+test('更正收件人和电话后，键入门牌或粘贴街道都保留更正内容', async ({ page }) => {
+  test.setTimeout(120_000);
+  const name = `收件信息更正 ${randomUUID()}`;
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await login(page, {
+    username: E2E_USERS.owner.username,
+    password: E2E_PASSWORD,
+    from: '/orders/new',
+  });
+  await selectExternalSalesForAdminOrder(page);
+  const form = page.locator('[data-slot="order-form-b"]');
+  await form.getByRole('textbox', { name: '工单名称', exact: true }).fill(name);
+  const remark = form.getByRole('textbox', { name: '工单备注', exact: true });
+  const expectContact = async (nameField: Locator, phoneField: Locator, expected: [string, string]) => {
+    await expect.soft(nameField).toHaveValue(expected[0]);
+    await expect.soft(phoneField).toHaveValue(expected[1]);
+  };
+  const pasteReplacing = async (target: Locator, text: string) => {
+    await remark.fill(text);
+    await remark.press('ControlOrMeta+a');
+    await remark.press('ControlOrMeta+c');
+    await target.press('ControlOrMeta+a');
+    await target.press('ControlOrMeta+v');
+    await expect(target).toHaveValue(text);
+  };
+
+  const address = form.getByRole('textbox', { name: '收货地址', exact: true });
+  const receiver = form.getByRole('textbox', { name: '收件人', exact: true });
+  const phone = form.getByRole('textbox', { name: '收货电话', exact: true });
+  await address.pressSequentially('王建国 13800138000 广东省佛山市南海区测试路1号');
+  await expectContact(receiver, phone, ['王建国', '13800138000']);
+  // 粘贴完整收件信息时，用识别到的新联系人替换原内容。
+  await pasteReplacing(address, '陈新人 13700137000 浙江省杭州市测试路6号');
+  await expectContact(receiver, phone, ['陈新人', '13700137000']);
+  await receiver.fill('李更正');
+  await phone.fill('13800138111');
+  await pasteReplacing(address, '广东省佛山市南海区新测试路8号');
+  await expectContact(receiver, phone, ['李更正', '13800138111']);
+
+  await form.getByRole('button', { name: '添加地址 2', exact: true }).click();
+  const extra = form.getByRole('group', { name: '多地址发货', exact: true });
+  const extraAddress = extra.getByRole('textbox', { name: '详细地址', exact: true });
+  const extraReceiver = extra.getByLabel('收货人', { exact: true });
+  const extraPhone = extra.getByLabel('联系电话', { exact: true });
+  await extraAddress.pressSequentially('赵第二 13900139000 江西省南昌市测试路2号');
+  await expectContact(extraReceiver, extraPhone, ['赵第二', '13900139000']);
+  await extra.getByRole('spinbutton').fill('400');
+  await extraReceiver.fill('周更正');
+  await extraPhone.fill('13900139222');
+  await extraAddress.press('ControlOrMeta+End');
+  await extraAddress.press('Backspace');
+  await extraAddress.press('Backspace');
+  await extraAddress.pressSequentially('3号');
+  await expect(extraAddress).toHaveValue('赵第二 13900139000 江西省南昌市测试路3号');
+  await expectContact(extraReceiver, extraPhone, ['周更正', '13900139222']);
+  // 粘贴的内容没有联系人时，只更新地址。
+  await pasteReplacing(extraAddress, '江西省南昌市测试路5号');
+  await expectContact(extraReceiver, extraPhone, ['周更正', '13900139222']);
+
+  await remark.fill('');
+  await form.getByRole('spinbutton', { name: '数量', exact: true }).fill('1000');
+  await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+  await page.waitForURL(/\/orders\/(?!new\b)[a-z0-9]+$/, { timeout: 45_000 });
+  const rows = await withDb(async (db) => (await db.query(
+    `SELECT s.sequence,s."receiverName",s."receiverPhone",s."receiverAddress",s."destinationProvince"
+     FROM "OrderShipment" s JOIN "Order" o ON o.id=s."orderId"
+     WHERE o."customName"=$1 ORDER BY s.sequence`,
+    [name],
+  )).rows);
+  expect(rows).toEqual([
+    { sequence: 1, receiverName: '李更正', receiverPhone: '13800138111',
+      receiverAddress: '广东省佛山市南海区新测试路8号', destinationProvince: '广东' },
+    { sequence: 2, receiverName: '周更正', receiverPhone: '13900139222',
+      receiverAddress: '江西省南昌市测试路5号', destinationProvince: '江西' },
+  ]);
+
+  await expect(page.getByText('江西省南昌市测试路5号').first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('重新粘贴相同的收货信息后，保存的联系人与页面显示一致', async ({ page }) => {
+  test.setTimeout(120_000);
+  const name = `重新粘贴收件信息 ${randomUUID()}`;
+  const original = '王建国 13800138000 广东省佛山市南海区测试路1号';
+  await login(page, {
+    username: E2E_USERS.owner.username,
+    password: E2E_PASSWORD,
+    from: '/orders/new',
+  });
+  await selectExternalSalesForAdminOrder(page);
+  const form = page.locator('[data-slot="order-form-b"]');
+  await form.getByRole('textbox', { name: '工单名称', exact: true }).fill(name);
+  await form.getByRole('spinbutton', { name: '数量', exact: true }).fill('1000');
+  const address = form.getByRole('textbox', { name: '收货地址', exact: true });
+  const receiver = form.getByRole('textbox', { name: '收件人', exact: true });
+  const phone = form.getByRole('textbox', { name: '收货电话', exact: true });
+  await address.fill(original);
+  await receiver.fill('李正');
+  await receiver.press('ArrowLeft');
+  await receiver.pressSequentially('更');
+  await expect(receiver).toHaveValue('李更正');
+  await phone.fill('13800138111');
+
+  await address.press('ControlOrMeta+a');
+  await address.press('ControlOrMeta+c');
+  await address.press('ControlOrMeta+v');
+  await expect(address).toHaveValue(original);
+  // 粘贴的内容带有联系人，按识别结果替换更正过的内容。
+  await expect(receiver).toHaveValue('王建国');
+  await expect(phone).toHaveValue('13800138000');
+
+  // 清空后保持为空，不显示没有保存到表单的识别结果。
+  await receiver.fill('');
+  await expect(receiver).toHaveValue('');
+  await receiver.fill('李更正');
+  const shown = { receiverName: await receiver.inputValue(), receiverPhone: await phone.inputValue() };
+  await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+  await page.waitForURL(/\/orders\/(?!new\b)[a-z0-9]+$/, { timeout: 45_000 });
+  const saved = await withDb(async (db) => (await db.query(
+    `SELECT s."receiverName",s."receiverPhone",o."receiverPhone" AS "orderPhone"
+     FROM "OrderShipment" s JOIN "Order" o ON o.id=s."orderId" WHERE o."customName"=$1`,
+    [name],
+  )).rows);
+  expect(shown).toEqual({ receiverName: '李更正', receiverPhone: '13800138000' });
+  expect(saved).toEqual([{ ...shown, orderPhone: shown.receiverPhone }]);
+});
+
+test('建单地址没有写明省份时快递费待核价，补上省份后按该省报价', async ({ page }) => {
+  await login(page, {
+    username: E2E_USERS.owner.username,
+    password: E2E_PASSWORD,
+    from: '/orders/new',
+  });
+  await selectExternalSalesForAdminOrder(page);
+  const form = page.locator('[data-slot="order-form-b"]');
+  await form.getByRole('spinbutton', { name: '数量', exact: true }).fill('1000');
+  const address = form.getByRole('textbox', { name: '收货地址', exact: true });
+  const shippingFee = page.getByRole('region', { name: '费用明细', exact: true })
+    .locator('dl > div').filter({ has: page.getByRole('term').filter({ hasText: /^快递费/ }) });
+  await address.fill('张广东 13800138000 北京路88号');
+  await expect(form.getByText('未识别，请在地址中写明省市（如广东省佛山市），否则快递费待核价', { exact: true })).toBeVisible();
+  await expect(shippingFee).toContainText('省份待确认');
+  await expect(shippingFee.getByRole('definition')).toHaveText('待核价', { timeout: 30_000 });
+  await address.fill('张广东 13800138000 新疆乌鲁木齐市北京路88号');
+  await expect(form.getByText('新疆', { exact: true })).toBeVisible();
+  await expect(shippingFee).toContainText('快递费 中通 · 新疆');
+  await expect(shippingFee.getByRole('definition')).toContainText(/¥\s*\d/, { timeout: 30_000 });
+  // 地址末尾带公司名时，仍按写明的省份报价。
+  await address.fill('张三 13800138000 广东省佛山市南海区桂城街道测试路1号某某科技有限公司');
+  await expect(form.getByText('广东', { exact: true })).toBeVisible();
+  await expect(shippingFee).toContainText('快递费 中通 · 广东');
+  await expect(shippingFee.getByRole('definition')).toContainText(/¥\s*\d/, { timeout: 30_000 });
 });
 
 test('外部销售建单页添加地址并纳入报价和提交复核', async ({ page }) => {

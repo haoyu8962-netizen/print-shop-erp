@@ -20,7 +20,8 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { ReceiverAddressPasteField } from './ReceiverAddressPasteField';
-import { applyParsedReceiverFact } from '@/lib/order/receiver-address-paste';
+import { BillingProvinceMessage, billingProvinceA11yProps } from './BillingProvinceMessage';
+import { checkBillingProvince } from '@/lib/order/receiver-address-paste';
 import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ActionNotice } from '@/components/ui-business';
@@ -405,6 +406,10 @@ function SampleOrderFields({
   ) {
     onChange({ ...value, [key]: next });
   }
+  // 打样和顺丰到付不按省份计算快递费。
+  const provinceCheck = purpose === 'SAMPLE_SHIPMENT' && !collect
+    ? checkBillingProvince(receiverAddress, province)
+    : null;
   return (
     <fieldset
       disabled={busy}
@@ -442,13 +447,13 @@ function SampleOrderFields({
         label="收货地址"
         className={purpose === 'SAMPLE_SHIPMENT' ? 'sm:col-span-2' : undefined}
         value={receiverAddress}
-        onChange={(next, parsed, source) =>
+        onChange={(next, change) =>
           onChange({
             ...value,
             receiverAddress: next,
-            receiverName: applyParsedReceiverFact(value.receiverName, parsed.receiverName, source),
-            receiverPhone: applyParsedReceiverFact(value.receiverPhone, parsed.receiverPhone, source),
-            province: applyParsedReceiverFact(value.province, parsed.province, source),
+            receiverName: change.resolve('receiverName', value.receiverName),
+            receiverPhone: change.resolve('receiverPhone', value.receiverPhone),
+            province: change.resolveBillingProvince(value.province),
           })
         }
       />
@@ -474,6 +479,7 @@ function SampleOrderFields({
         <NativeSelect
           id={`${uid}-province`}
           value={province}
+          {...billingProvinceA11yProps(`${uid}-province`, provinceCheck)}
           onChange={(e) => change('province', e.target.value)}
         >
           <option value="">请选择省份</option>
@@ -483,6 +489,7 @@ function SampleOrderFields({
             </option>
           ))}
         </NativeSelect>
+        <BillingProvinceMessage fieldId={`${uid}-province`} check={provinceCheck} />
       </div>
       {purpose === 'SAMPLE_SHIPMENT' ? (
         <>

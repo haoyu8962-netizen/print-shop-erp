@@ -1,6 +1,6 @@
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
-import type { ComponentProps } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { commands, page } from 'vitest/browser';
 import '@/app/globals.css';
@@ -94,17 +94,22 @@ afterEach(() => {
 describe('complete order editing', () => {
   it('allows replacing or clearing parsed contacts without restoring their initial values', async () => {
     const changed = vi.fn();
-    flushSync(() =>
-      root.render(
+    function ContactFixture() {
+      const [receiver, setReceiver] = useState({ name: '解析的姓名', phone: '13800138000' });
+      return (
         <OrderReceiverContactFields
-          receiverName="解析的姓名"
-          receiverPhone="13800138000"
-          onNameChange={changed}
-          onPhoneChange={changed}
+          receiverName={receiver.name}
+          receiverPhone={receiver.phone}
+          onNameChange={(name) => setReceiver((current) => ({ ...current, name }))}
+          onPhoneChange={(phone) => {
+            changed(phone);
+            setReceiver((current) => ({ ...current, phone }));
+          }}
           required
-        />,
-      ),
-    );
+        />
+      );
+    }
+    flushSync(() => root.render(<ContactFixture />));
     await page
       .getByRole('textbox', { name: '收件人', exact: true })
       .fill('修正姓名');

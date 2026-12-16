@@ -502,6 +502,76 @@ describe('administrator edit design', () => {
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
+  describe('待补运费与当前内容保持一致', () => {
+    const editable = { canAdd: true, status: 'DRAFT' as const };
+    async function openPendingFreight() {
+      mocks.preview.mockResolvedValueOnce({
+        status: 'preview',
+        preview: {
+          oldTotal: '180.00', newTotal: null, quoteToken: 'pending', priceRevision: 2,
+          complete: false, changesRevision: true, blockers: [],
+          pendingCharges: [{
+            businessKey: 'SHIPMENT:1:SHIPPING_FEE', categoryCode: 'SHIPPING_FEE', shipmentId: 'shipment-1',
+            shipmentSequence: 1, destinationProvince: '广东', projectedQuantity: 2000,
+            description: '物流费待核', errors: [], amount: null, reason: null,
+          }],
+        },
+      });
+      await page.getByRole('button', { name: '保存修改…', exact: true }).click();
+      await page.getByRole('textbox', { name: '第 1 票运费金额' }).fill('30.00');
+      await page.getByRole('textbox', { name: '第 1 票运费依据' }).fill('物流商报价单');
+    }
+    const pricing = () => page.getByRole('region', { name: '核价结果', exact: true });
+
+    for (const [label, action] of [
+      ['还原款式', '还原第 1 款'],
+      ['添加款式', '添加款式（沿用第 1 款工艺和纸张）'],
+      ['移除添加的款式', '移除添加的款式'],
+    ] as const) {
+      it(`${label}后撤销待补运费，再次核价时重新填写`, async () => {
+        mount(editable);
+        if (action === '移除添加的款式') {
+          await page.getByRole('button', { name: '添加款式（沿用第 1 款工艺和纸张）' }).click();
+          await page.getByRole('textbox', { name: '第 2 款名称', exact: true }).fill('新增红包');
+        }
+        await page.getByRole('spinbutton', { name: '数量（个）', exact: true }).first().fill('2000');
+        await openPendingFreight();
+        await page.getByRole('button', { name: action, exact: true }).click();
+        await expect.element(pricing()).not.toBeInTheDocument();
+        await page.getByRole('textbox', { name: '第 1 款名称', exact: true }).fill('调整后的名称');
+        mocks.preview.mockClear();
+        await openPendingFreight();
+        expect(mocks.preview.mock.calls[0][0].items[0]).toEqual({
+          operation: 'UPDATE', itemId: 'item-1', name: '调整后的名称',
+          ...(action === '还原第 1 款' ? {} : { quantity: 2000 }),
+        });
+        expect(mocks.preview.mock.calls[0][0].items).toHaveLength(action.startsWith('添加款式') ? 2 : 1);
+        expect(mocks.preview.mock.calls[0][0].pendingChargeResolutions).toBeUndefined();
+      });
+    }
+
+    it('重新核价和保存前发现工单内容已变化时，要求重新核对', async () => {
+      mount();
+      await page.getByRole('spinbutton', { name: '数量（个）', exact: true }).fill('2000');
+      await openPendingFreight();
+      mount({ revision: 2 });
+      await page.getByRole('button', { name: '补齐运费并重新核价', exact: true }).click();
+      await expect.element(page.getByText('工单内容已变化，请点击「保存修改…」重新核对。')).toBeVisible();
+      await expect.element(pricing()).not.toBeInTheDocument();
+      expect(mocks.preview).toHaveBeenCalledTimes(1);
+
+      await page.getByRole('button', { name: '保存修改…', exact: true }).click();
+      await expect.element(page.getByRole('alertdialog')).toBeVisible();
+      expect(mocks.preview.mock.calls[1][0]).toMatchObject({ expectedRevision: 2 });
+      mount({ revision: 3 });
+      await page.getByRole('button', { name: '保存修改', exact: true }).click();
+      await expect.element(page.getByText('工单内容已变化，请点击「保存修改…」重新核对。')).toBeVisible();
+      await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument();
+      expect(mocks.save).not.toHaveBeenCalled();
+      await expect.element(page.getByRole('spinbutton', { name: '数量（个）', exact: true })).toHaveValue(2000);
+    });
+  });
+
   it('discards the previous quote when returning to edit and saves only the new preview', async () => {
     mount();
     const quantity = page.getByRole('spinbutton', { name: '数量（个）', exact: true });

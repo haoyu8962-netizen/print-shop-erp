@@ -12,7 +12,9 @@ import { OrderItemCraftFields, OrderItemMaterialFields, OrderItemSpecificationFi
 
 import { OrderReceiverContactFields } from '../OrderReceiverContactFields';
 import { ReceiverAddressPasteField } from '../ReceiverAddressPasteField';
-import { parseExternalReceiverDisplay } from '@/lib/order/receiver-address-paste';
+import {
+  parseExternalReceiverDisplay, type ReceiverAddressChange,
+} from '@/lib/order/receiver-address-paste';
 
 import {
   useId,
@@ -21,12 +23,12 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type ClipboardEventHandler,
   type DragEventHandler,
   type ReactNode,
 } from 'react';
 import { Button } from '@/components/ui/button';
-import { PageHeader, type PageHeaderProps } from '@/components/ui-business';
+import { ActionNotice, PageHeader, type PageHeaderProps } from '@/components/ui-business';
+import type { DesignSelectionIssue } from '@/lib/order/design-selection';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import {
@@ -171,6 +173,8 @@ export type OrderFormBProps = {
   /** Increment only after an explicit submit attempt fails. */
   errorFocusRequest?: number;
   errorFocusMessage?: string;
+  /** 当前设计款最近一次未执行的选择，显示在对应选项下方。 */
+  selectionIssue?: DesignSelectionIssue | null;
   rail: ReactNode;
   onActiveIndexChange: (index: number) => void;
   onAdd: () => void;
@@ -197,8 +201,7 @@ export type OrderFormBProps = {
   onPackagingMixingChange: (mixed: boolean) => void;
   onUnitsPerBagChange: (itemIndex: number, value: number) => void;
   onPendingDesignsChange: (images: PendingDesignImage[]) => void;
-  onReceiverAddressChange: (value: string) => void;
-  onReceiverAddressPaste?: ClipboardEventHandler<HTMLTextAreaElement>;
+  onReceiverAddressChange: (value: string, change: ReceiverAddressChange) => void;
   onReceiverNameChange: (value: string) => void;
   onReceiverPhoneChange: (value: string) => void;
   onSfCollectChange: (value: boolean) => void;
@@ -565,7 +568,6 @@ function useOrderFormBController({
   onUnitsPerBagChange,
   onPendingDesignsChange,
   onReceiverAddressChange,
-  onReceiverAddressPaste,
   onReceiverNameChange,
   onReceiverPhoneChange,
   onSfCollectChange,
@@ -595,10 +597,6 @@ function useOrderFormBController({
   );
   const { rootRef, handledErrorFocusRequestRef, issueFocusTimerRef, removeButtonRef,
     styleNavRef, specificationNavRef, removeSpecificationRef, restoreDeleteFocusRef, cancelIssueFocus } = useOrderFormFocus(itemFields.length);
-
-  const parsedReceiver = parseExternalReceiverDisplay(values.receiverAddress);
-  const receiverPhoneInitialValue =
-    values.receiverPhone || parsedReceiver.receiverPhone || '';
 
   const focusIssue = useCallback((message: string) => {
     cancelIssueFocus();
@@ -773,7 +771,6 @@ function useOrderFormBController({
     onUnitsPerBagChange,
     onPendingDesignsChange,
     onReceiverAddressChange,
-    onReceiverAddressPaste,
     onReceiverNameChange,
     onReceiverPhoneChange,
     onSfCollectChange,
@@ -797,8 +794,6 @@ function useOrderFormBController({
     removeSpecificationRef,
     restoreDeleteFocusRef,
     cancelIssueFocus,
-    parsedReceiver,
-    receiverPhoneInitialValue,
     focusIssue,
     putFile,
     appendCdrFiles,
@@ -912,7 +907,19 @@ function OrderFormBStyleNavigation({ model }: { model: NonNullable<ReturnType<ty
   </>);
 }
 
-function OrderFormBOrderFields({ model }: { model: NonNullable<ReturnType<typeof useOrderFormBController>> }) {
+function SelectionIssueNotice({ issue, field }: {
+  issue: DesignSelectionIssue | null | undefined;
+  field: DesignSelectionIssue['field'];
+}) {
+  return issue?.field === field
+    ? <ActionNotice tone="error" title={issue.message} description={issue.recovery} className="mt-4" />
+    : null;
+}
+
+function OrderFormBOrderFields({ model, selectionIssue }: {
+  model: NonNullable<ReturnType<typeof useOrderFormBController>>;
+  selectionIssue: OrderFormBProps['selectionIssue'];
+}) {
   const {
     values,
     customNameRequired,
@@ -972,6 +979,7 @@ function OrderFormBOrderFields({ model }: { model: NonNullable<ReturnType<typeof
         else if (value === 'STOCK_BLANK' || value === 'CUSTOM_SINGLE_FLAT_FOIL' || value === 'COLOR_PRINT') onRouteChange(value);
       }}
     /> : null}
+    <SelectionIssueNotice issue={selectionIssue} field="route" />
     </div>
   </>);
 }
@@ -988,13 +996,10 @@ function OrderFormBShippingFields({ model }: { model: NonNullable<ReturnType<typ
     fieldErrors,
     onAddSpecification,
     onReceiverAddressChange,
-    onReceiverAddressPaste,
     onReceiverNameChange,
     onReceiverPhoneChange,
     onSfCollectChange,
     uid,
-    parsedReceiver,
-    receiverPhoneInitialValue,
   } = model;
   return (<>
     <div className={onAddSpecification ? 'space-y-6 rounded-xl border bg-card p-4 @min-[560px]:p-5' : undefined}>
@@ -1016,8 +1021,8 @@ function OrderFormBShippingFields({ model }: { model: NonNullable<ReturnType<typ
             ? `${uid}-receiver-address-message`
             : undefined
         }
-        onPaste={onReceiverAddressPaste}
-        onChange={(value) => onReceiverAddressChange(value)}
+        showProvince={!values.isSfCollect}
+        onChange={onReceiverAddressChange}
         after={
           <FieldError id={`${uid}-receiver-address-message`} reservedLines={1}>
             {fieldErrors?.receiverAddress}
@@ -1025,10 +1030,9 @@ function OrderFormBShippingFields({ model }: { model: NonNullable<ReturnType<typ
         }
       >
         <OrderReceiverContactFields
-          key={`${uid}-contacts-${values.receiverAddress}`}
           idPrefix={uid}
-          receiverName={values.receiverName || parsedReceiver.receiverName}
-          receiverPhone={receiverPhoneInitialValue}
+          receiverName={values.receiverName}
+          receiverPhone={values.receiverPhone}
           nameRequired={receiverNameRequired}
           phoneRequired={receiverPhoneRequired}
           reserveErrorSpace
@@ -1168,7 +1172,7 @@ export function OrderFormB(props: Parameters<typeof useOrderFormBController>[0])
           data-slot="order-form-editor"
           className={cn('@container min-w-0', onAddSpecification ? 'space-y-6' : 'rounded-xl border bg-card p-5')}
         >
-          <OrderFormBOrderFields model={model} />
+          <OrderFormBOrderFields model={model} selectionIssue={props.selectionIssue} />
           <div data-slot="order-design-section" className={onAddSpecification ? 'min-w-0 rounded-xl border bg-card' : undefined}>
           {onAddSpecification ? <div className="space-y-3 rounded-t-xl bg-muted/30 px-4 pt-4 @min-[560px]:px-5">
             <div role="group" aria-label="设计款操作" className="flex flex-wrap items-start gap-2">
@@ -1227,6 +1231,7 @@ export function OrderFormB(props: Parameters<typeof useOrderFormBController>[0])
             onCustomSizeChange={onCustomSizeChange}
             onDimensionChange={onDimensionChange}
           />
+          <SelectionIssueNotice issue={props.selectionIssue} field="material" />
 
           <div data-slot="order-specification-section" className={onAddSpecification ? 'space-y-5 rounded-xl bg-muted/50 p-3 @min-[560px]:p-4' : undefined}>
           {onAddSpecification ? <OrderSpecificationTabs id={`${uid}-spec`}

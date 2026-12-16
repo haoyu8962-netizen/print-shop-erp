@@ -1,6 +1,7 @@
+import AxeBuilder from '@axe-core/playwright';
 import { Client } from 'pg';
-import { expect, test } from '@playwright/test';
-import { E2E_PASSWORD, E2E_USERS, login, openFirstOrderItemEditor, selectExternalSalesForAdminOrder } from './_helpers';
+import { expect, test, type Page } from '@playwright/test';
+import { E2E_PASSWORD, E2E_USERS, login, openFirstOrderItemEditor, selectExternalSalesForAdminOrder, withDb } from './_helpers';
 
 for (const role of ['owner', 'sales'] as const) {
   test(`${role} 设计、规格和批量工单互相独立并保留编辑内容`, async ({ page }) => {
@@ -100,6 +101,169 @@ test('管理员按材料和克重限制规格，切换克重后报价正常', as
   await expect(page.locator('form[aria-busy]')).toHaveAttribute('aria-busy', 'false');
   await expect(form.getByRole('group', { name: '克重', exact: true }).getByRole('button', { name: '230g', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText(/纸张名称与克重冲突|规格与建单产品.*不一致/)).toHaveCount(0);
+});
+
+/** 同一设计款的大号、中号各 1000 个，材料为艳红珠光纸，当前选中大号。 */
+async function fillLargeAndMediumDesign(page: Page, name: string) {
+  await login(page, { username: E2E_USERS.owner.username, password: E2E_PASSWORD, from: '/orders/new' });
+  await openFirstOrderItemEditor(page);
+  await selectExternalSalesForAdminOrder(page);
+  await page.getByRole('textbox', { name: '工单名称', exact: true }).fill(name);
+  await page.getByRole('textbox', { name: '收货地址', exact: true }).fill('张三 13800138000 广东省佛山市测试路一号');
+  await page.getByRole('group', { name: '纸张材质', exact: true }).getByRole('button', { name: '艳红珠光纸', exact: true }).click();
+  await page.getByRole('button', { name: '＋ 添加规格', exact: true }).click();
+  await page.getByRole('group', { name: '规格', exact: true }).getByRole('button', { name: '中号封', exact: true }).click();
+  const specs = page.getByRole('tablist', { name: '规格明细' }).getByRole('tab');
+  await expect(specs.nth(1)).toContainText('中号封');
+  await specs.first().click();
+  await expect(specs.first()).toContainText('大号封');
+}
+
+async function savedDesignItems(name: string) {
+  return withDb(async (db) => (await db.query<{
+    pricingRoute: string; specification: string; width: number; height: number; paperType: string; quantity: number;
+  }>(`SELECT i."pricingRoute", i.specification, i."actualWidthMm"::float8 AS width, i."actualHeightMm"::float8 AS height, i."paperType", i.quantity
+      FROM "Order" o JOIN "OrderItem" i ON i."orderId"=o.id WHERE o."customName"=$1 ORDER BY i.sequence`, [name])).rows);
+}
+
+test('同设计款换成不供应中号的纸张时，保存后各规格仍为原尺寸和原纸张', async ({ page }) => {
+  const name = `换纸保留规格 ${Date.now()}`;
+  await fillLargeAndMediumDesign(page, name);
+  await page.getByRole('group', { name: '纸张材质', exact: true }).getByRole('button', { name: '杂色珠光纸', exact: true }).click();
+  await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+  await expect.poll(() => savedDesignItems(name)).toEqual([
+    { pricingRoute: 'STOCK_BLANK', specification: '大号封90×165', width: 90, height: 165, paperType: '160g珠光艳闪', quantity: 1000 },
+    { pricingRoute: 'STOCK_BLANK', specification: '中号封80×115', width: 80, height: 115, paperType: '160g珠光艳闪', quantity: 1000 },
+  ]);
+});
+
+test('同设计款切换工单类型时，各规格保留原尺寸；类型不提供这些规格时不更改', async ({ page }) => {
+  const name = `换类型保留规格 ${Date.now()}`;
+  await fillLargeAndMediumDesign(page, name);
+  const types = page.getByRole('group', { name: '工单类型', exact: true });
+  await types.getByRole('button', { name: '专版烫金', exact: true }).click();
+  await expect(types.getByRole('button', { name: '专版烫金', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await types.getByRole('button', { name: '彩印', exact: true }).click();
+  await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+  await expect.poll(() => savedDesignItems(name)).toMatchObject([
+    { pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL', specification: '大号封90×165', width: 90, height: 165, quantity: 1000 },
+    { pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL', specification: '中号封80×115', width: 80, height: 115, quantity: 1000 },
+  ]);
+});
+
+test('未更换的纸张、克重和工单类型在选项下方说明原因，移除规格后可以更换', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const name = `选择提示 ${Date.now()}`;
+  await fillLargeAndMediumDesign(page, name);
+  const choice = (group: string, option: string) =>
+    page.getByRole('group', { name: group, exact: true }).getByRole('button', { name: option, exact: true });
+  const issue = page.locator('[data-slot="order-form-editor"]').getByRole('alert');
+
+  await choice('纸张材质', '杂色珠光纸').click();
+  await expect(issue).toHaveCount(1);
+  await expect(issue).toContainText('「中号封80×115」没有所选纸张');
+  await expect(issue).toContainText('请先移除或调整这些规格，或添加设计款分开填写。');
+  await expect(issue).toBeInViewport();
+  await expect(choice('纸张材质', '艳红珠光纸')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('tablist', { name: '规格明细' }).getByRole('tab')).toHaveText([/大号封/, /中号封/]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const [width, height] of [[320, 568], [375, 667], [1280, 800]]) {
+    await page.setViewportSize({ width, height });
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((value) => document.documentElement.classList.toggle('dark', value === 'dark'), theme);
+      await issue.scrollIntoViewIfNeeded();
+      await expect.poll(() => page.evaluate(() => document.getAnimations()
+        .filter((animation) => animation.playState === 'running' || animation.pending).length)).toBe(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      const { violations } = await new AxeBuilder({ page })
+        .include('[data-slot="order-form-editor"]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+      expect(violations).toEqual([]);
+      await page.screenshot({ path: test.info().outputPath(`selection-issue-${theme}-${width}.png`) });
+    }
+  }
+  await page.evaluate(() => document.documentElement.classList.remove('dark'));
+
+  await choice('纸张材质', '红卡纸').click();
+  await expect(issue).toHaveCount(0);
+  await choice('克重', '230g').click();
+  await expect(choice('克重', '230g')).toHaveAttribute('aria-pressed', 'true');
+
+  await choice('工单类型', '彩印').click();
+  await expect(issue).toContainText('「大号封90×165」「中号封80×115」不能改为所选工单类型');
+  await expect(issue).toBeInViewport();
+  await expect(choice('工单类型', '局部烫金')).toHaveAttribute('aria-pressed', 'true');
+
+  await choice('纸张材质', '杂色珠光纸').click();
+  await page.getByRole('tablist', { name: '规格明细' }).getByRole('tab').last().click();
+  await expect(issue).toContainText('「中号封80×115」没有所选纸张');
+  await page.getByRole('button', { name: '移除当前规格', exact: true }).click();
+  await expect(issue).toHaveCount(0);
+  await choice('纸张材质', '杂色珠光纸').click();
+  await expect(choice('纸张材质', '杂色珠光纸')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+  await expect.poll(() => savedDesignItems(name)).toEqual([
+    { pricingRoute: 'STOCK_BLANK', specification: '大号封90×165', width: 90, height: 165, paperType: '160g杂色珠光', quantity: 1000 },
+  ]);
+  expect(errors).toEqual([]);
+});
+
+test('重选当前工单类型或从寄样返回后，保存的尺寸和颜色不变，收货资料随寄样更新', async ({ page }) => {
+  const name = `返回保留尺寸 ${Date.now()}`;
+  await login(page, { username: E2E_USERS.owner.username, password: E2E_PASSWORD, from: '/orders/new' });
+  await openFirstOrderItemEditor(page);
+  await selectExternalSalesForAdminOrder(page);
+  await page.getByRole('textbox', { name: '工单名称', exact: true }).fill(name);
+  await page.getByRole('textbox', { name: '收货地址', exact: true }).fill('张三 13800138000 广东省佛山市测试路一号');
+  const type = (option: string) =>
+    page.getByRole('group', { name: '工单类型', exact: true }).getByRole('button', { name: option, exact: true });
+  const custom = page.getByRole('checkbox', { name: '改尺寸（转管理员终价）' });
+  await type('专版烫金').click();
+  await page.getByRole('button', { name: '红金', exact: true }).click();
+  await custom.check();
+  await page.getByRole('spinbutton', { name: '宽度', exact: true }).fill('88');
+  await page.getByRole('spinbutton', { name: '高度', exact: true }).fill('162');
+  await type('专版烫金').click();
+  await expect(custom).toBeChecked();
+
+  await type('寄样品').click();
+  await page.getByLabel('收货人', { exact: true }).fill('李四');
+  await page.getByLabel('手机号', { exact: true }).fill('13900139000');
+  await page.getByLabel('收件省份').selectOption('浙江');
+  await page.getByLabel('收货地址', { exact: true }).fill('浙江省杭州市测试路二号');
+  await type('专版烫金').click();
+  await expect(custom).toBeChecked();
+  await expect(page.getByRole('spinbutton', { name: '宽度', exact: true })).toHaveValue('88');
+  await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+  await expect.poll(() => withDb(async (db) => (await db.query(
+    `SELECT o."receiverName", o."receiverPhone", o."receiverAddress", i."pricingRoute", i."customSizeRequested",
+        i."actualWidthMm"::float8 AS width, i."actualHeightMm"::float8 AS height, i."frontFoilColors"
+      FROM "Order" o JOIN "OrderItem" i ON i."orderId"=o.id WHERE o."customName"=$1`, [name])).rows)).toEqual([{
+    receiverName: '李四', receiverPhone: '13900139000', receiverAddress: '浙江省杭州市测试路二号',
+    pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL', customSizeRequested: true, width: 88, height: 162,
+    frontFoilColors: ['亚金', '红色'],
+  }]);
+});
+
+test('多规格设计款从寄样改选不提供原规格的类型时，返回后说明原因并保留各规格', async ({ page }) => {
+  const name = `寄样返回保留规格 ${Date.now()}`;
+  await fillLargeAndMediumDesign(page, name);
+  const type = (option: string) =>
+    page.getByRole('group', { name: '工单类型', exact: true }).getByRole('button', { name: option, exact: true });
+  await type('寄样品').click();
+  await expect(page.getByLabel('收货人', { exact: true })).toBeVisible();
+  await type('彩印').click();
+  await expect(type('局部烫金')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-slot="order-form-editor"]').getByRole('alert'))
+    .toContainText('「大号封90×165」「中号封80×115」不能改为所选工单类型');
+  await type('局部烫金').click();
+  await expect(page.locator('[data-slot="order-form-editor"]').getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+  await expect.poll(() => savedDesignItems(name)).toEqual([
+    { pricingRoute: 'STOCK_BLANK', specification: '大号封90×165', width: 90, height: 165, paperType: '160g珠光艳闪', quantity: 1000 },
+    { pricingRoute: 'STOCK_BLANK', specification: '中号封80×115', width: 80, height: 115, paperType: '160g珠光艳闪', quantity: 1000 },
+  ]);
 });
 
 test('批量逐张保存，规格分组持久化，刷新后不会重新创建', async ({ page }) => {

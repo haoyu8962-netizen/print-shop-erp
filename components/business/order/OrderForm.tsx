@@ -5,7 +5,7 @@ import {
   createPackagingGroupIndex, createPackagingRows, orderPackagingSelection, summarizeCreatePackaging,
 } from '@/lib/order/create-packaging-selection';
 import type { OrderPackagingView } from './order-form-b/OrderPackagingSection';
-import { parsePastedReceiverAddress, pastedTextareaValue } from '@/lib/order/receiver-address-paste';
+import { parsePastedReceiverAddress } from '@/lib/order/receiver-address-paste';
 import { ReceiverAddressPasteField } from './ReceiverAddressPasteField';
 // Tests and older callers import the parser from here.
 export { parsePastedReceiverAddress } from '@/lib/order/receiver-address-paste';
@@ -41,7 +41,8 @@ import { WorkbenchOrderTransfer } from './WorkbenchOrderTransfer';
 import { LocalOrderDrafts } from './LocalOrderDrafts';
 import { ActionNotice } from '@/components/ui-business';
 import type { WorkbenchItemQuoteInput } from '@/lib/workbench/item-quote';
-import { orderItemSelectionUpdate, type OrderItemSelectionChange } from '@/lib/order/order-item-selection';
+import type { OrderItemSelectionChange } from '@/lib/order/order-item-selection';
+import { designSelectionFacts, updateDesignSelection, type DesignSelectionIssue } from '@/lib/order/design-selection';
 import { OrderItemProductField } from './order-form-b/OrderItemFields';
 import { FieldError, FieldLabel } from './order-form-b/OrderFieldPrimitives';
 import { externalOrderCatalogCandidates } from '@/lib/order/order-item-catalog';
@@ -755,6 +756,8 @@ function useOrderFormState({
     name: 'destinationProvince',
   });
   const [state, setState] = useState<CreateOrderMutationResult | null>(null);
+  const [selectionIssue, setSelectionIssue] =
+    useState<(DesignSelectionIssue & { facts: string }) | null>(null);
   const [pendingDesigns, setPendingDesigns] = useState<
     Record<string, PendingDesignImage[]>
   >(() => Object.fromEntries(itemsArray.fields.map((field, index) => [field.id, initialEditor?.files[index] ?? []])));
@@ -873,6 +876,8 @@ function useOrderFormState({
     watchedDestinationProvince,
     state,
     setState,
+    selectionIssue,
+    setSelectionIssue,
     pendingDesigns,
     setPendingDesigns,
     createdDraft,
@@ -1534,7 +1539,7 @@ type CreateOrderItemSelectionInput = Pick<
   | 'products'
   | 'handNamedDesignsRef'
   | 'form'
-  | 'setState'
+  | 'setSelectionIssue'
 >;
 
 function createOrderItemSelection({
@@ -1545,17 +1550,11 @@ function createOrderItemSelection({
     products,
     handNamedDesignsRef,
     form,
-    setState,
+    setSelectionIssue,
 }: CreateOrderItemSelectionInput) {
-  function commitExternalItem(
+  function commitOrderFormBItem(
     index: number,
     item: CreateOrderInput['items'][number],
-    options: {
-      paperKey?: ExternalOrderPaperKey;
-      resetPaper?: boolean;
-      resetSpecification?: boolean;
-      preserveCustomSize?: boolean;
-    } = {},
   ) {
     setValue(
       `items.${index}`,
@@ -1564,49 +1563,13 @@ function createOrderItemSelection({
         crafts,
         products,
         paperMaterials: externalCreateOrderOptions?.papers,
-        ...options,
-        preserveCustomSize: options.preserveCustomSize ?? true,
+        preserveCustomSize: true,
         preserveName: true,
       }),
       { shouldDirty: true, shouldValidate: true },
     );
   }
 
-  function commitOrderFormBItem(
-    index: number,
-    item: CreateOrderInput['items'][number],
-    options: {
-      paperKey?: ExternalOrderPaperKey;
-      resetPaper?: boolean;
-      resetSpecification?: boolean;
-      preserveCustomSize?: boolean;
-    } = {},
-  ) {
-    commitExternalItem(index, item, {
-      paperKey: options.paperKey,
-      resetPaper: options.resetPaper,
-      resetSpecification: options.resetSpecification,
-      preserveCustomSize: options.preserveCustomSize,
-    });
-  }
-
-  function applyItemSelection(index: number, change: OrderItemSelectionChange) {
-    const selected = orderItemSelectionUpdate(
-      getValues(`items.${index}`),
-      change,
-      products,
-      externalCreateOrderOptions,
-    );
-    if (!selected) return;
-    if (change.type === 'customSize' || change.type === 'dimension') {
-      setValue(`items.${index}`, selected.item, {
-        shouldDirty: true,
-        shouldValidate: true,
-      });
-    } else {
-      commitOrderFormBItem(index, selected.item, selected.options);
-    }
-  }
   function changeDesignText(index: number, field: 'name' | 'artworkVersion', value: string) {
     const items = getValues('items');
     if (field === 'name') {
@@ -1641,36 +1604,15 @@ function createOrderItemSelection({
   }
 
   function changeItemSelection(index: number, change: OrderItemSelectionChange) {
-    const indexes = change.type === 'specification' || change.type === 'customSize' || change.type === 'dimension'
-      ? [index] : designItemIndexes(getValues('items'), index);
-    if (change.type === 'specification') {
-      // A specification is local to one line, but normalizing it may move the
-      // paper/weight; the design group must keep one material (schema refines
-      // designGroupKey on that), so refuse instead of silently diverging.
-      const sibling = designItemIndexes(getValues('items'), index).find((member) => member !== index);
-      if (sibling !== undefined) {
-        const selected = orderItemSelectionUpdate(getValues(`items.${index}`), change, products, externalCreateOrderOptions);
-        const candidate = selected ? normalizeExternalOrderItem({ item: selected.item, crafts, products,
-          paperMaterials: externalCreateOrderOptions?.papers, ...selected.options }) : null;
-        const other = getValues(`items.${sibling}`);
-        if (!candidate || candidate.paperType !== other.paperType || candidate.paperWeightGsm !== other.paperWeightGsm) {
-          setState({ status: 'error', message: '该规格在当前材料或克重下不可用，无法与设计款的其他规格共用，请先调整材料或增加独立设计款。' });
-          return;
-        }
-      }
-    }
-    if (indexes.length > 1 && (change.type === 'paper' || change.type === 'weight')) {
-      const candidates = indexes.map((member) => {
-        const selected = orderItemSelectionUpdate(getValues(`items.${member}`), change, products, externalCreateOrderOptions);
-        return selected ? normalizeExternalOrderItem({ item: selected.item, crafts, products,
-          paperMaterials: externalCreateOrderOptions?.papers, ...selected.options }) : null;
-      });
-      if (candidates.some((candidate) => !candidate || candidate.paperType !== candidates[0]?.paperType || candidate.paperWeightGsm !== candidates[0]?.paperWeightGsm)) {
-        setState({ status: 'error', message: '该材料或克重无法同时用于当前设计款的所有规格，请先调整规格或增加独立设计款。' });
-        return;
-      }
-    }
-    for (const member of indexes) applyItemSelection(member, change);
+    const items = getValues('items');
+    const result = updateDesignSelection({
+      items, index, change, catalog: { crafts, products, options: externalCreateOrderOptions },
+    });
+    setSelectionIssue(result.status === 'rejected'
+      ? { ...result.issue, facts: designSelectionFacts(items, index) } : null);
+    if (result.status !== 'updated') return;
+    for (const { index: member, item } of result.items)
+      setValue(`items.${member}`, item, { shouldDirty: true, shouldValidate: true });
   }
   const changeExternalRoute = (index: number, value: OrderItemPricingRoute) =>
     changeItemSelection(index, { type: 'route', value });
@@ -2616,6 +2558,9 @@ function readOrderQuotePresentation({
         item.quoteStatus === 'complete'
           ? (result?.suggestedSubtotal ?? null)
           : null),
+      // 只有与当前款式条件一致的自动报价才能作为人工定价的起始金额。
+      suggestedAmount: result?.suggestedSubtotal ?? null,
+      suggestedAmountStale: Boolean(view) && !current,
       components:
         !manualPrice && item.quoteStatus === 'complete'
             ? (result?.components ?? []).map((component) => ({
@@ -2667,7 +2612,7 @@ function readOrderQuotePresentation({
           ? '快递费 · 顺丰到付'
           : watchedShipments.length > 0
             ? `快递费 中通 · ${watchedShipments.length + 1} 个地址`
-          : `快递费 中通${watchedDestinationProvince ? ` · ${watchedDestinationProvince}` : ' · 未填地址'}${typeof billableWeight === 'string' || typeof billableWeight === 'number' ? ` · ${billableWeight}kg` : ''}`,
+          : `快递费 中通 · ${watchedDestinationProvince || (watchedReceiverAddress?.trim() ? '省份待确认' : '未填地址')}${typeof billableWeight === 'string' || typeof billableWeight === 'number' ? ` · ${billableWeight}kg` : ''}`,
         packagingLabel: `纸箱耗材 ${totalQuantity.toLocaleString('zh-CN')}个`,
         message:
           logisticsQuote?.error ??
@@ -2750,6 +2695,7 @@ function readOrderQuotePresentation({
     railQuoteItems,
     railLogistics,
     currentPackagingResult,
+    packagingQuoteStale,
     railPackaging,
     currentExternalOrderQuote,
     currentCreateOrderQuote,
@@ -3470,6 +3416,7 @@ function renderOrderFormExtras(model: ReturnType<typeof useOrderFormController>)
     expandedWatchedItem,
     adminPriceFacts,
     adminPrices,
+    railQuoteItems,
     externalQuoteQuoting,
     setExternalOrderQuote,
     watchedPackagingGroups,
@@ -3477,6 +3424,7 @@ function renderOrderFormExtras(model: ReturnType<typeof useOrderFormController>)
     packagingRows,
     packagingRowLabel,
     currentPackagingResult,
+    packagingQuoteStale,
     adminPackagingPrices,
   } = model;
   return {
@@ -3616,7 +3564,8 @@ function renderOrderFormExtras(model: ReturnType<typeof useOrderFormController>)
                 value={expandedWatchedItem.adminPrice}
                 factsKey={adminPriceFacts(expandedWatchedItem)}
                 disabled={orderFormControlsDisabled}
-                suggestedAmount={quoteViews[itemsArray.fields[expandedItem]?.id]?.result?.suggestedSubtotal}
+                suggestedAmount={railQuoteItems[expandedItem]?.suggestedAmount}
+                suggestedAmountStale={railQuoteItems[expandedItem]?.suggestedAmountStale}
                 error={adminPrices[expandedItem]?.error}
                 onChange={(price) => setValue(`items.${expandedItem}.adminPrice`, price, { shouldDirty: true, shouldValidate: true })}
               /> : null}
@@ -3631,6 +3580,7 @@ function renderOrderFormExtras(model: ReturnType<typeof useOrderFormController>)
                     scope={packagingRows.flatMap((row, item) => row.groupIndex === index ? [packagingRowLabel(item)] : []).join('、')}
                     note={packagingBoxType(group.mode) ? '包含盒子和装盒费用。' : ''}
                     suggestedAmount={currentPackagingResult?.groups[index]?.suggestedUnitPrice}
+                    suggestedAmountStale={packagingQuoteStale}
                     error={adminPackagingPrices[index]?.error}
                     onChange={(price) => setValue(`packagingGroups.${index}.adminPrice`, price, { shouldDirty: true, shouldValidate: true })}
                   />
@@ -3674,6 +3624,7 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
     orderFormControlsDisabled,
     errors,
     register,
+    getValues,
     setValue,
     itemsArray,
     submitting,
@@ -3682,6 +3633,7 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
     submissionValidationVisible,
     watchedShipments,
     watchedItems,
+    watchedIsSfCollect,
   } = model;
   return {
     afterShipping: (<fieldset
@@ -3804,18 +3756,20 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
                                 label="详细地址"
                                 value={watchedShipments[shipmentIndex]?.receiverAddress ?? ''}
                                 invalid={Boolean(errors.additionalShipments?.[shipmentIndex]?.receiverAddress)}
-                                onChange={(next, parsed) => {
+                                showProvince={!watchedIsSfCollect}
+                                onChange={(next, change) => {
                                   setValue(`additionalShipments.${shipmentIndex}.receiverAddress`, next, {
                                     shouldDirty: true,
                                     shouldValidate: true,
                                   });
-                                  if (parsed.receiverName) {
-                                    setValue(`additionalShipments.${shipmentIndex}.receiverName`, parsed.receiverName, { shouldDirty: true });
+                                  for (const field of ['receiverName', 'receiverPhone'] as const) {
+                                    const path = `additionalShipments.${shipmentIndex}.${field}` as const;
+                                    const resolved = change.resolve(field, getValues(path));
+                                    if (resolved !== (getValues(path) ?? '')) {
+                                      setValue(path, resolved, { shouldDirty: true });
+                                    }
                                   }
-                                  if (parsed.receiverPhone) {
-                                    setValue(`additionalShipments.${shipmentIndex}.receiverPhone`, parsed.receiverPhone, { shouldDirty: true });
-                                  }
-                                  setValue(`additionalShipments.${shipmentIndex}.destinationProvince`, parsed.province, {
+                                  setValue(`additionalShipments.${shipmentIndex}.destinationProvince`, change.parsed.province, {
                                     shouldDirty: true,
                                     shouldValidate: true,
                                   });
@@ -3865,7 +3819,7 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
   };
 }
 
-function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController>): Pick<Parameters<typeof OrderFormB>[0], 'onActiveIndexChange' | 'onAdd' | 'onAddSpecification' | 'onDuplicate' | 'onRemove' | 'onRemoveDesign' | 'onCustomNameChange' | 'onPurposeChange' | 'onRouteChange' | 'onPaperChange' | 'onWeightChange' | 'onSpecificationChange' | 'onFoilSidesChange' | 'onBackFoilToggle' | 'onFoilTechniqueChange' | 'onCustomSizeChange' | 'onDimensionChange' | 'onPrintFoilModeChange' | 'onLaminationChange' | 'onQuantityChange' | 'onPackagingTypeChange' | 'onPackagingMixingChange' | 'onUnitsPerBagChange' | 'onPendingDesignsChange' | 'onReceiverAddressChange' | 'onReceiverAddressPaste' | 'onReceiverNameChange' | 'onReceiverPhoneChange' | 'onSfCollectChange'> {
+function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController>): Pick<Parameters<typeof OrderFormB>[0], 'onActiveIndexChange' | 'onAdd' | 'onAddSpecification' | 'onDuplicate' | 'onRemove' | 'onRemoveDesign' | 'onCustomNameChange' | 'onPurposeChange' | 'onRouteChange' | 'onPaperChange' | 'onWeightChange' | 'onSpecificationChange' | 'onFoilSidesChange' | 'onBackFoilToggle' | 'onFoilTechniqueChange' | 'onCustomSizeChange' | 'onDimensionChange' | 'onPrintFoilModeChange' | 'onLaminationChange' | 'onQuantityChange' | 'onPackagingTypeChange' | 'onPackagingMixingChange' | 'onUnitsPerBagChange' | 'onPendingDesignsChange' | 'onReceiverAddressChange' | 'onReceiverNameChange' | 'onReceiverPhoneChange' | 'onSfCollectChange'> {
   const {
     externalCreateOrderOptions,
     draftScope,
@@ -3976,44 +3930,20 @@ function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController
               const field = itemsArray.fields[expandedItem];
               if (field) updatePendingDesigns(field.id, images);
             }),
-    onReceiverAddressChange: ((value) => {
-              setValue('receiverAddress', value, {
-                shouldDirty: true,
-              });
-              const parsed = parsePastedReceiverAddress(value);
-              if (parsed.receiverName && !getValues('receiverName')) {
-                setValue('receiverName', parsed.receiverName, {
-                  shouldDirty: true,
-                });
+    onReceiverAddressChange: ((value, change) => {
+              const shouldValidate = change.source === 'paste';
+              setValue('receiverAddress', value, { shouldDirty: true, shouldValidate });
+              for (const field of ['receiverName', 'receiverPhone'] as const) {
+                const resolved = change.resolve(field, getValues(field));
+                if (resolved !== (getValues(field) ?? '')) {
+                  setValue(field, resolved, { shouldDirty: true });
+                }
               }
-              if (parsed.receiverPhone && !getValues('receiverPhone')) {
-                setValue('receiverPhone', parsed.receiverPhone, {
-                  shouldDirty: true,
-                });
-              }
-              setValue('destinationProvince', parsed.province, {
+              setValue('destinationProvince', change.parsed.province, {
                 shouldDirty: true,
+                shouldValidate,
               });
               setExternalInputRevision((current) => current + 1);
-            }),
-    onReceiverAddressPaste: ((event) => {
-              event.preventDefault();
-              const value = pastedTextareaValue(event);
-              const parsed = parsePastedReceiverAddress(value);
-              setValue('receiverAddress', value || null, {
-                shouldDirty: true,
-                shouldValidate: true,
-              });
-              setValue('receiverName', parsed.receiverName, {
-                shouldDirty: true,
-              });
-              setValue('receiverPhone', parsed.receiverPhone, {
-                shouldDirty: true,
-              });
-              setValue('destinationProvince', parsed.province, {
-                shouldDirty: true,
-                shouldValidate: true,
-              });
             }),
     onReceiverNameChange: ((value) => {
               setValue('receiverName', value, {
@@ -4049,6 +3979,7 @@ function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController
 
 function OrderFormFields({ model }: { model: ReturnType<typeof useOrderFormController> }) {
   const {
+    selectionIssue,
     externalCreateOrderOptions,
     canAssignExternalSales,
     expandedItem,
@@ -4146,6 +4077,7 @@ function OrderFormFields({ model }: { model: ReturnType<typeof useOrderFormContr
           fieldErrors={externalFieldErrors}
           errorFocusRequest={errorFocusRequest}
           errorFocusMessage={errorFocusMessage}
+          selectionIssue={selectionIssue?.facts === designSelectionFacts(watchedItems, expandedItem) ? selectionIssue : null}
           rail={
             <OrderFormBRail allowEditFees={canAssignExternalSales}
               itemCount={itemsArray.fields.length}
