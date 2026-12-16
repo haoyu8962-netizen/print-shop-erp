@@ -15,6 +15,7 @@ import Form from 'next/form';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ConfirmActionController, ConfirmActionDialog } from '@/components/ui-business';
+import { onHistoryTraversal } from '@/lib/navigation/history-traversal';
 
 type UnsavedTierState = {
   registered: boolean;
@@ -73,8 +74,11 @@ export function PriceWorkspaceNavigationGuardProvider({
   const [unsaved, setUnsaved] = useState<UnsavedTierState>(
     EMPTY_UNSAVED_STATE,
   );
-  const [pendingHref, setPendingHref] = useState<string | null>(null);
-  const pendingLinkRef = useRef<HTMLAnchorElement | null>(null);
+  const [pendingLeave, setPendingLeave] = useState<
+    { href: string } | 'traversal' | null
+  >(null);
+  const focusReturnRef = useRef<HTMLElement | null>(null);
+  const traversalConfirmedRef = useRef(false);
 
   const reportTierChanges = useCallback((tierCount: number) => {
     const normalizedCount = Math.max(0, Math.floor(tierCount));
@@ -135,8 +139,8 @@ export function PriceWorkspaceNavigationGuardProvider({
 
       event.preventDefault();
       event.stopPropagation();
-      pendingLinkRef.current = anchor;
-      setPendingHref(destination);
+      focusReturnRef.current = anchor;
+      setPendingLeave({ href: destination });
     };
 
     // The price editor is rendered inside the page while the global admin
@@ -144,6 +148,29 @@ export function PriceWorkspaceNavigationGuardProvider({
     // moving section navigation into that sidebar does not bypass draft safety.
     document.addEventListener('click', onDocumentClick, true);
     return () => document.removeEventListener('click', onDocumentClick, true);
+  }, [unsaved.tierCount]);
+
+  useEffect(() => {
+    if (unsaved.tierCount === 0) return;
+
+    const current = {
+      state: window.history.state as unknown,
+      href: window.location.href,
+    };
+    // 拦下前进后退后，把当前页补到目标页之后；确认离开时再后退一步就到目标页。
+    return onHistoryTraversal((event) => {
+      if (traversalConfirmedRef.current) {
+        traversalConfirmedRef.current = false;
+        return;
+      }
+      if (!guardedPriceWorkspaceDestination(current.href, window.location.href)) return;
+      event.preventDefault();
+      window.history.pushState(current.state, '', current.href);
+      focusReturnRef.current = document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+      setPendingLeave('traversal');
+    });
   }, [unsaved.tierCount]);
 
   const value = useMemo<NavigationGuardContextValue>(
@@ -165,14 +192,17 @@ export function PriceWorkspaceNavigationGuardProvider({
     <NavigationGuardContext.Provider value={value}>
       {children}
       <ConfirmActionController level="L2"
-        open={pendingHref !== null}
+        open={pendingLeave !== null}
         onOpenChange={(open) => {
-          if (!open) setPendingHref(null);
+          if (!open) setPendingLeave(null);
         }}
-        focusReturnRef={pendingLinkRef}
+        focusReturnRef={focusReturnRef}
         cancelLabel="继续编辑"
         onConfirm={() => {
-          if (pendingHref) router.push(pendingHref);
+          if (pendingLeave === 'traversal') {
+            traversalConfirmedRef.current = true;
+            window.history.back();
+          } else if (pendingLeave) router.push(pendingLeave.href);
         }}>
         <ConfirmActionDialog action="放弃未保存修改并离开" changes={[]} consequences={[
           `${unsaved.tierCount.toLocaleString('zh-CN')} 个未保存档位修改将丢失。`,

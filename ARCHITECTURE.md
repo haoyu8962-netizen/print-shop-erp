@@ -207,6 +207,8 @@ HTTP 接口只用于 Auth.js、健康检查、cron、下载、导出和少量查
 
 销售编辑页的新增地址复用 `add-shipment` 领域事务，与管理员共用分货守恒、自动物流报价、预览令牌及版本校验；销售权限在锁内按工单创建人限制，禁止手工指定费用。`SalesOrderEditGuard` 统一协调编辑页全部表单、页头操作、路由离开与弹窗的未保存内容；通过表单快照和提交状态阻止其他操作刷新覆盖输入。
 
+调价页的 `PriceWorkspaceNavigationGuard` 在链接、筛选、关闭页面之外也拦截浏览器前进后退。[`instrumentation-client.ts`](./instrumentation-client.ts) 在 Next 路由之前注册监听，有未保存内容的页面通过 `lib/navigation/history-traversal.ts` 阻止切换并弹出确认；改成在组件内直接监听 `popstate` 会晚于路由，拦不住切换。
+
 ### 发布验证进程隔离（2026-09-11）
 
 仓库 Playwright 配置在启动服务及 globalSetup 首次连接前预检独立 E2E 数据库和显式库名确认。开发测试、生产构建测试与 durable worker 测试使用独立服务端口和构建产物；禁止复用日常开发服务。测试工价经正式发布服务建立并标明非生产，不能作为正式业务定价。命令与环境规则只在 [开发指南](./DEVELOPMENT.md#测试环境约束) 维护，远端 CI/生产验收证据在 [整改台账](./docs/release-remediation-2026-09-10.md) 跟踪。
