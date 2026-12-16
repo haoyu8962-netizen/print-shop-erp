@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { db } from '@/lib/db';
+import type { Prisma } from '@/generated/prisma/client';
 import { OrderStatus, Role, ShipmentStatus } from '@/generated/prisma/enums';
 import { OrderInvariantError, assertShipOrderReadinessInTx, shipOrder } from '@/lib/order';
 import { settleFactoryOrder } from './admin-workflow';
@@ -26,6 +27,12 @@ export async function normalizeShipmentImage(bytes: Uint8Array): Promise<Uint8Ar
   } catch {
     throw new OrderInvariantError('图片无法读取，请换用 JPG、PNG 或 WebP 图片');
   }
+}
+
+/** 按业务键排序的全部收费金额，供发货前后比较。 */
+async function chargeAmountsInTx(tx: Prisma.TransactionClient, orderId: string): Promise<string> {
+  const charges = await tx.orderCustomerCharge.findMany({ where: { orderId }, select: { businessKey: true, amount: true }, orderBy: { businessKey: 'asc' } });
+  return JSON.stringify(charges.map((charge) => [charge.businessKey, charge.amount?.toFixed(2) ?? null]));
 }
 
 export async function registerShipment(raw: ShipmentRegistrationInput, actor: { id: string; role: Role }, rawPhoto?: Uint8Array) {
@@ -95,6 +102,7 @@ export async function registerShipment(raw: ShipmentRegistrationInput, actor: { 
     const all = order.shipments.map((row) => row.id === shipment.id ? updated : row);
     const completed = input.confirm && all.every((row) => row.status === ShipmentStatus.SHIPPED);
     if (completed) {
+      const confirmedCharges = await chargeAmountsInTx(tx, order.id);
       await shipOrder(order.id, actor, {
         expectedRevision: order.revision, expectedEditVersion: order.editVersion,
         expectedWorkOrderVersion: order.workOrderVersion, expectedPriceRevision: order.priceRevision,
@@ -102,7 +110,8 @@ export async function registerShipment(raw: ShipmentRegistrationInput, actor: { 
         shipments: all.map((row) => ({ shipmentId: row.id, trackingNo: row.trackingNo, weightKg: row.weightKg?.toString() ?? null })),
       }, now, tx);
       const current = await tx.order.findUniqueOrThrow({ where: { id: order.id }, select: { revision: true, workOrderVersion: true, confirmedFee: true } });
-      if (!current.confirmedFee?.equals(order.confirmedFee!)) throw new OrderInvariantError('物流费用有变化，请先确认物流费用，再登记发货');
+      // 逐项核对：各项增减相抵时合计不变，分项仍可能已改变。
+      if (!current.confirmedFee?.equals(order.confirmedFee!) || await chargeAmountsInTx(tx, order.id) !== confirmedCharges) throw new OrderInvariantError('物流费用有变化，请先确认物流费用，再登记发货');
       await settleFactoryOrder({ orderId: order.id, expectedRevision: current.revision, expectedWorkOrderVersion: current.workOrderVersion }, actor, tx);
     } else {
       await tx.order.update({ where: { id: order.id }, data: { revision: { increment: 1 }, ...(shipment.sequence === 1 ? { trackingNo: updated.trackingNo } : {}) } });

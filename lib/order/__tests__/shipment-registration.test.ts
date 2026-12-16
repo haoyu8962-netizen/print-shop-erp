@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
 import { Decimal } from '@/generated/prisma/internal/prismaNamespace';
 import { Role } from '@/generated/prisma/enums';
-const mocks = vi.hoisted(() => ({ tx: { $executeRaw: vi.fn(), order: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn() }, orderShipment: { update: vi.fn() }, orderShipmentLabel: { create: vi.fn() }, orderLog: { findFirst: vi.fn(), create: vi.fn() } }, ship: vi.fn(), settle: vi.fn(), ready: vi.fn() }));
+const mocks = vi.hoisted(() => ({ tx: { $executeRaw: vi.fn(), order: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn() }, orderShipment: { update: vi.fn() }, orderShipmentLabel: { create: vi.fn() }, orderCustomerCharge: { findMany: vi.fn() }, orderLog: { findFirst: vi.fn(), create: vi.fn() } }, ship: vi.fn(), settle: vi.fn(), ready: vi.fn() }));
 vi.mock('@/lib/notification/dispatch', () => ({ dispatchNotification: vi.fn() }));
 vi.mock('@/lib/db', () => ({ db: { $transaction: (work: (tx: typeof mocks.tx) => unknown) => work(mocks.tx) } }));
 vi.mock('@/lib/order', () => ({ OrderInvariantError: class extends Error {}, shipOrder: mocks.ship, assertShipOrderReadinessInTx: mocks.ready }));
@@ -18,7 +18,11 @@ beforeEach(() => {
   mocks.tx.order.findUnique.mockResolvedValue({ id: 'order', orderNo: 'GD1', shipments: [row], status: 'PACKING', pricingStatus: 'AUTO_CONFIRMED', confirmedFee: new Decimal(25), revision: 1, editVersion: 1, workOrderVersion: 1, priceRevision: 1 });
   mocks.tx.order.findUniqueOrThrow.mockResolvedValue({ revision: 2, workOrderVersion: 1, confirmedFee: new Decimal(25) });
   mocks.tx.orderShipment.update.mockImplementation(({ data }) => ({ ...row, ...data }));
+  mocks.tx.orderCustomerCharge.findMany.mockResolvedValue(charges('20', '5'));
 });
+const charges = (shipping: string, packing: string) => [
+  { businessKey: 'SHIPMENT:1:PACKING_MATERIAL', amount: new Decimal(packing) }, { businessKey: 'SHIPMENT:1:SHIPPING_FEE', amount: new Decimal(shipping) },
+];
 describe('shipment registration', () => {
   it('rejects non administrators before accessing data', async () => {
     await expect(registerShipment(input, { ...actor, role: Role.SALES })).rejects.toThrow();
@@ -82,6 +86,11 @@ describe('shipment registration', () => {
   });
   it('does not settle when final shipping changes the confirmed charge', async () => {
     mocks.tx.order.findUniqueOrThrow.mockResolvedValue({ revision: 2, workOrderVersion: 1, confirmedFee: new Decimal(30) });
+    await expect(registerShipment(input, actor)).rejects.toThrow('物流费用有变化');
+    expect(mocks.settle).not.toHaveBeenCalled();
+  });
+  it('发货后快递费和纸箱费增减相抵、合计不变时也不结算', async () => {
+    mocks.tx.orderCustomerCharge.findMany.mockResolvedValueOnce(charges('20', '5')).mockResolvedValueOnce(charges('21', '4'));
     await expect(registerShipment(input, actor)).rejects.toThrow('物流费用有变化');
     expect(mocks.settle).not.toHaveBeenCalled();
   });
