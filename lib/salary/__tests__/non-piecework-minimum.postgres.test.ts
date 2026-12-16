@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import type { Prisma } from '@/generated/prisma/client';
 import { db } from '@/lib/db';
 import { todayShanghai } from '@/lib/dashboard/shanghai-clock';
 import { publishProductionDispatch } from '@/lib/production/dispatch';
@@ -19,6 +20,8 @@ const prefix = `progress_floor_${randomUUID().replaceAll('-', '')}`;
 const admin = { id: `${prefix}_admin`, role: 'ADMIN' as const, displayName: '日薪管理员', username: `${prefix}_admin` };
 const day = todayShanghai();
 const tomorrow = () => new Date(Date.now() + 86400000);
+/** 批量锁定会结算全库当日所有师傅，只能用其他套件不使用的过去日期。 */
+const batchDay = '2026-11-03';
 
 async function newWorker() {
   const id = `${prefix}_${randomUUID()}`;
@@ -44,6 +47,13 @@ async function released(craftCode: string, foilWorker: { id: string }, craftWork
 
 const complete = (job: { id: string; revision: number }, worker: { id: string; role: 'WORKER' }) =>
   registerProductionCompletion({ jobId: job.id, revision: job.revision, quantity: '5000', mode: 'COMPLETE', reason: '' }, worker);
+
+/** 把任务的下发时间前移到批量日期，再由管理员按该日补登记。 */
+async function backfillOnBatchDay(job: { id: string; revision: number }) {
+  const { snapshot } = await db.productionJob.findUniqueOrThrow({ where: { id: job.id }, select: { snapshot: true } });
+  await db.productionJob.update({ where: { id: job.id }, data: { snapshot: { ...(snapshot as Prisma.JsonObject), productionStartedAt: `${batchDay}T01:00:00.000Z` } } });
+  await registerProductionCompletion({ jobId: job.id, revision: job.revision, quantity: '5000', mode: 'BACKFILL', workDate: batchDay, reason: '补录当日生产' }, admin);
+}
 
 async function completeAtPlan(orderId: string) {
   const order = await db.order.findUniqueOrThrow({ where: { id: orderId } });
@@ -78,12 +88,17 @@ pg.sequential('非计件生产的日薪保底 · isolated PostgreSQL', { timeout
   it('批量锁定能发现只有非计件生产的师傅，重复执行不再计入', async () => {
     const worker = await newWorker();
     const { craftJob } = await released('EMBOSS', await newWorker(), worker);
-    await complete(craftJob, worker);
-    const first = await lockPieceworkSettlementsForDate({ workDate: day, actor: admin, now: tomorrow() });
+    await backfillOnBatchDay(craftJob);
+    // 当天刚登记的其他师傅不在批量日期内，工资不能被锁定。
+    const bystander = await newWorker();
+    const today = await released('EMBOSS', await newWorker(), bystander);
+    await complete(today.craftJob, bystander);
+    const first = await lockPieceworkSettlementsForDate({ workDate: batchDay, actor: admin });
     expect(first.settled.find(row => row.reporterId === worker.id)).toMatchObject({ payableAmount: '100.00' });
-    const second = await lockPieceworkSettlementsForDate({ workDate: day, actor: admin, now: tomorrow() });
+    const second = await lockPieceworkSettlementsForDate({ workDate: batchDay, actor: admin });
     expect(second.settled.some(row => row.reporterId === worker.id)).toBe(false);
     expect(await db.pieceworkSettlement.count({ where: { reporterId: worker.id } })).toBe(1);
+    expect(await db.pieceworkSettlement.count({ where: { reporterId: bystander.id } })).toBe(0);
   });
 
   it('只派工未完成，或误登记已撤销的师傅不领取日薪', async () => {
