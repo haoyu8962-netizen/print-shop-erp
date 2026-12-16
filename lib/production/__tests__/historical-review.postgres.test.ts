@@ -255,7 +255,8 @@ pg.sequential('历史生产核对 · isolated PostgreSQL', { timeout: 60_000 }, 
       }
       if (order === '旧数据已把标志存入原证据') {
         const stored = await reviewOf(first.id);
-        const { projectionPending: _pending, ...evidence } = stored.evidence as Record<string, object>;
+        const evidence = { ...(stored.evidence as Record<string, object>) };
+        delete evidence.projectionPending;
         await db.productionFactReview.update({ where: { id: stored.id }, data: { evidence, revision: { increment: 1 } } });
       }
       await review(second.id, 'UNPRODUCED');
@@ -275,7 +276,8 @@ pg.sequential('历史生产核对 · isolated PostgreSQL', { timeout: 60_000 }, 
       const facts = await recoveredWithOpenSibling();
       await review(facts.first.id, 'DISMISS_WAGE');
       const { id, evidence } = await reviewOf(facts.first.id);
-      const { projectionPending: _pending, ...legacy } = evidence as Record<string, object>;
+      const legacy = { ...(evidence as Record<string, object>) };
+      delete legacy.projectionPending;
       const store = (value: object) => db.productionFactReview.update({ where: { id }, data: { evidence: value, revision: { increment: 1 } } });
       await store({ ...legacy, projectionPending: false });
       await review(facts.second.id, 'UNPRODUCED');

@@ -8,8 +8,7 @@ type NonPieceworkProduction = {
   orderId: string;
   label: string;
   completedQty: string;
-  recordSource: string | null;
-} & ({ jobId: string } | { progressReportId: string });
+} & ({ jobId: string; recordSource: string | null } | { progressReportId: string; recordSource: null });
 
 /**
  * 本人当日已完成且未撤销的非计件生产（浮雕、激凸等）。这类工艺不产生提成行，
