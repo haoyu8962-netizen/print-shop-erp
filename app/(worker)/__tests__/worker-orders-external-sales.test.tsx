@@ -47,6 +47,9 @@ function listRow(id: string, externalSalesName: string | null) {
     operationCount: 1,
     completedOperationCount: 0,
     pieceworkAmount: '0.00',
+    pendingPricingCount: 0,
+    wagesDueCount: 0,
+    closedWagesCount: 0,
   };
 }
 

@@ -25,7 +25,7 @@ export function assignedProduction(name: string) {
   }
 
   async function newWorker(displayName = '生产师傅'): Promise<Worker> {
-    const id = `${prefix}_${randomUUID()}`;
+    const id = `worker-${randomUUID()}`;
     await db.user.create({ data: { id, username: id, password: 'not-a-login-hash', displayName, role: 'WORKER', workerType: 'MACHINE', machineType: 'HAND_PRESS', employmentType: 'FULL_TIME' } });
     await db.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('print-shop-erp:piecework-price-book:publish'))`;
@@ -40,13 +40,13 @@ export function assignedProduction(name: string) {
     return { id, role: 'WORKER' };
   }
 
-  /** 每款 1,000 个局部烫金（提成 200 元）、各派一名师傅；生产明细的下发时间改为指定日期。 */
+  /** 每款 1,000 个局部烫金、各派一名师傅，首款单色提成 200 元，次款双色；同烫次的款式会合成一个任务，最多两款。生产明细的下发时间改为指定日期。 */
   async function releasedOrder(workers: Worker[], releasedDay: string) {
     const craft = await db.craft.findUniqueOrThrow({ where: { code: 'FLAT_FOIL_PARTIAL' } });
     const order = await db.order.create({ data: { orderNo: `${name}-${randomUUID()}`, customName: '单人生产验收', submitterId: sales.id, createdById: admin.id, submitterRole: 'SALES', settlementType: 'EXTERNAL_SALES',
       status: 'CONFIRMED', pricingStatus: 'ADMIN_CONFIRMED', pricingConfirmedAt: new Date(), pricingConfirmedById: admin.id, confirmedFee: '100', totalAmount: '100',
       items: { create: workers.map((_, index) => ({ name: `验收款${index + 1}`, sequence: index + 1, quantity: 1000, craft: 'PARTIAL' as const, pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL' as const,
-        productStructure: 'STANDARD_ENVELOPE' as const, foilTechnique: 'FLAT' as const, frontFoilColors: [index ? '红金' : '亚金'], crafts: [craft.id], paperType: '珠光纸' })) } }, include: { items: { orderBy: { sequence: 'asc' } } } });
+        productStructure: 'STANDARD_ENVELOPE' as const, foilTechnique: 'FLAT' as const, frontFoilColors: ['亚金', '红金'].slice(0, index + 1), crafts: [craft.id], paperType: '珠光纸' })) } }, include: { items: { orderBy: { sequence: 'asc' } } } });
     for (const item of order.items) await db.orderPackagingGroup.create({ data: { orderId: order.id, sequence: item.sequence, mode: 'SINGLE_STYLE', actualBagCount: 1000, lines: { create: { orderItemId: item.id, unitsPerBag: 1 } } } });
     const { targets } = await currentDispatchTargets(db, order.id);
     const ownerOf = (itemId: string) => workers[order.items.findIndex(item => item.id === itemId)].id;
