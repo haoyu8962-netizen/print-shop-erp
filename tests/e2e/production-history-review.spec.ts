@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { todayShanghai } from '../../lib/dashboard/shanghai-clock';
 import { seedProductionDispatchFixture } from '../visual/production-dispatch-fixture';
+import { prepareAssignedProduction } from './_assigned-production';
 import { E2E_PASSWORD, login, withDb } from './_helpers';
 
 type Job = { id: string; version: number; status: string; planned: number; completed: number | null; review: string | null; wages: string[] };
@@ -170,6 +171,29 @@ test('已包含旧产量的登记不能更正为没有实际生产', async ({ pa
     { id: oldId, version: 1, status: 'CANCELLED', planned: 1000, completed: null, review: 'RESOLVED', wages: [] },
     { id: nextId, version: 2, status: 'COMPLETED', planned: 1300, completed: 1300, review: null, wages: ['260.00'] },
   ]);
+});
+
+test('只改交期后，按原下发日补登记的待补工资可以关闭', async ({ page }) => {
+  const day = '2026-11-10';
+  const { orderId, jobId } = prepareAssignedProduction<{ orderId: string; jobId: string }>(`
+    const worker = await facts.newWorker('核对师傅');
+    const { orderId } = await facts.releasedOrder([worker], '${day}');
+    const [job] = await facts.changePromisedDate(orderId, '2026-12-28');
+    await facts.attendance(worker.id, '${day}');
+    await lockDay(worker.id, '${day}');
+    return { orderId, jobId: job.id };`);
+  await page.goto(`/orders/${orderId}#production-job-${jobId}`);
+  const job = panel(page, jobId);
+  await job.getByLabel('实际生产日期').fill(day);
+  await job.getByLabel('核定或补登记说明').fill('原始记录显示当天已完成');
+  await job.getByRole('checkbox', { name: /原日工资已结算，仅登记实际生产及待补工资/ }).click();
+  await job.getByRole('button', { name: '补登记完成', exact: true }).click();
+  await expect(job).toContainText('本次工资待补发');
+  await job.locator('form').filter({ has: page.getByRole('button', { name: '据证关闭待补工资' }) }).getByLabel('核对依据').fill('已凭签收单线下付清');
+  await job.getByRole('button', { name: '据证关闭待补工资' }).click();
+  await expect(job).not.toContainText('本次工资待补发');
+  expect(await withDb(async db => (await db.query(`SELECT status, "periodStart"::date::text AS start, "periodEnd"::date::text AS end FROM "ProductionFactReview" WHERE "jobId" = $1`, [jobId])).rows))
+    .toEqual([{ status: 'DISMISSED', start: day, end: day }]);
 });
 
 test('新版有待审数量申请时先核定申请，再核对旧产量', async ({ page, browser }) => {
