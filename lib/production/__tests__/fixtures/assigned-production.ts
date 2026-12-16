@@ -54,20 +54,25 @@ export function assignedProduction(name: string) {
     });
   }
 
-  /** 每款 1,000 个局部烫金、各派一名师傅，首款单色提成 200 元，次款双色；同烫次的款式会合成一个任务，最多两款。生产明细的下发时间改为指定日期。 */
+  /** 各派一名师傅，首款单色提成 200 元，次款双色，最多两款。生产明细的下发时间改为指定日期。 */
   async function releasedOrder(workers: Worker[], releasedDay: string) {
+    const { orderId, jobs } = await releasedStyles(workers.map((worker, index) => ({ worker, foilColors: ['亚金', '红金'].slice(0, index + 1) })), releasedDay);
+    return { orderId, jobs: workers.map(worker => jobs.find(row => row.workerId === worker.id)!) };
+  }
+
+  /** 每款 1,000 个局部烫金；过版次数相同的款式合成一个任务，派给其中第一款的师傅。 */
+  async function releasedStyles(styles: Array<{ worker: Worker; foilColors: string[] }>, releasedDay: string) {
     const craft = await db.craft.findUniqueOrThrow({ where: { code: 'FLAT_FOIL_PARTIAL' } });
     const order = await db.order.create({ data: { orderNo: `${name}-${randomUUID()}`, customName: '单人生产验收', submitterId: sales.id, createdById: admin.id, submitterRole: 'SALES', settlementType: 'EXTERNAL_SALES',
       status: 'CONFIRMED', pricingStatus: 'ADMIN_CONFIRMED', pricingConfirmedAt: new Date(), pricingConfirmedById: admin.id, confirmedFee: '100', totalAmount: '100',
-      items: { create: workers.map((_, index) => ({ name: `验收款${index + 1}`, sequence: index + 1, quantity: 1000, craft: 'PARTIAL' as const, pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL' as const,
-        productStructure: 'STANDARD_ENVELOPE' as const, foilTechnique: 'FLAT' as const, frontFoilColors: ['亚金', '红金'].slice(0, index + 1), crafts: [craft.id], paperType: '珠光纸' })) } }, include: { items: { orderBy: { sequence: 'asc' } } } });
+      items: { create: styles.map((style, index) => ({ name: `验收款${index + 1}`, sequence: index + 1, fig: index + 1, quantity: 1000, craft: 'PARTIAL' as const, pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL' as const,
+        productStructure: 'STANDARD_ENVELOPE' as const, foilTechnique: 'FLAT' as const, frontFoilColors: style.foilColors, crafts: [craft.id], paperType: '珠光纸' })) } }, include: { items: { orderBy: { sequence: 'asc' } } } });
     for (const item of order.items) await db.orderPackagingGroup.create({ data: { orderId: order.id, sequence: item.sequence, mode: 'SINGLE_STYLE', actualBagCount: 1000, lines: { create: { orderItemId: item.id, unitsPerBag: 1 } } } });
     const { targets } = await currentDispatchTargets(db, order.id);
-    const ownerOf = (itemId: string) => workers[order.items.findIndex(item => item.id === itemId)].id;
-    await publishProductionDispatch({ requestKey: randomUUID(), orders: [{ id: order.id, revision: order.revision, version: order.workOrderVersion, assignments: Object.fromEntries(targets.map(target => [target.key, ownerOf(target.itemIds[0])])) }] }, admin);
+    const ownerOf = (itemIds: string[]) => styles[order.items.findIndex(item => itemIds.includes(item.id))].worker.id;
+    await publishProductionDispatch({ requestKey: randomUUID(), orders: [{ id: order.id, revision: order.revision, version: order.workOrderVersion, assignments: Object.fromEntries(targets.map(target => [target.key, ownerOf(target.itemIds)])) }] }, admin);
     await db.productionOperation.updateMany({ where: { orderId: order.id }, data: { createdAt: new Date(`${releasedDay}T09:00:00+08:00`) } });
-    const rows = await db.productionJob.findMany({ where: { orderId: order.id } });
-    return { orderId: order.id, jobs: workers.map(worker => rows.find(row => row.workerId === worker.id)!) };
+    return { orderId: order.id, itemIds: order.items.map(item => item.id), jobs: await db.productionJob.findMany({ where: { orderId: order.id }, orderBy: { createdAt: 'asc' } }) };
   }
 
   async function register(jobId: string, mode: Completion['mode'], workDate: string, extra: Partial<Completion> = {}) {
@@ -89,5 +94,5 @@ export function assignedProduction(name: string) {
     return db.productionJob.findMany({ where: { orderId, workOrderVersion: after.workOrderVersion }, orderBy: { sourceKey: 'asc' } });
   }
 
-  return { admin, sales, createAccounts, newWorker, newPacker, releasedOrder, register, correct, attendance, changePromisedDate, jobOf };
+  return { admin, sales, createAccounts, newWorker, newPacker, releasedOrder, releasedStyles, register, correct, attendance, changePromisedDate, jobOf };
 }
