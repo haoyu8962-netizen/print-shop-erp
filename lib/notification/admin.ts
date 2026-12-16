@@ -549,6 +549,14 @@ export class RuleNotFoundError extends Error {
   }
 }
 
+/** 打开编辑页之后，规则已被其他人保存过。 */
+export class RuleChangedError extends Error {
+  constructor(public readonly eventType: string) {
+    super(`通知规则 ${eventType} 在打开编辑页后已被修改`);
+    this.name = 'RuleChangedError';
+  }
+}
+
 export class StaleChannelIdsError extends Error {
   constructor(public readonly invalidIds: readonly string[]) {
     super(`channelIds 含已删除/不存在的 channel：${invalidIds.join(', ')}`);
@@ -587,6 +595,8 @@ export class IneligibleChannelBindError extends Error {
  *    URL 直接传 `/owner/notifications/rules/INVALID_EVENT`）。
  * 2. channelIds 引用的 channel 必须全部存在（避免悬空 ID）。
  * 3. isActive=true 时 channelIds 不能空（业务校验，schema 跨字段约束）。
+ * 4. 打开编辑页之后规则没有被其他人保存过（expectedUpdatedAt）。内容完全
+ *    相同的重复提交视为已保存。
  *
  * 注：notify.ts 自己也容忍 stale ID（写 console.warn），但 UI 这里
  * 严格挡，因为 owner 是手动选的，stale 一定是 race（其他 admin 同时
@@ -595,6 +605,7 @@ export class IneligibleChannelBindError extends Error {
 export async function updateRule(
   eventType: string,
   input: UpdateRuleInput,
+  expectedUpdatedAt: Date,
 ): Promise<void> {
   // 1. event 合法性
   const valid = (Object.values(NOTIFICATION_EVENTS) as string[]).includes(
@@ -606,13 +617,30 @@ export async function updateRule(
 
   await db.$transaction(async (tx) => {
     // 2. rule 存在性（lazy upsert 不在这条路径——seed 已建好）+ 拿
-    //    OLD channelIds 用于"新增的 channelId 必须 active"校验
+    //    OLD channelIds 用于"新增的 channelId 必须 active"校验。
+    //    先锁定规则再读取：启用状态与旧绑定决定能否保留不可用的群，
+    //    必须是上一次保存之后的值。
+    await tx.$queryRaw`
+      SELECT id FROM "NotificationRule"
+      WHERE "eventType" = ${eventType}
+      FOR UPDATE
+    `;
     const rule = await tx.notificationRule.findUnique({
       where: { eventType },
-      select: { eventType: true, channelIds: true, isActive: true },
+      select: {
+        eventType: true,
+        channelIds: true,
+        messageTemplate: true,
+        isActive: true,
+        updatedAt: true,
+      },
     });
     if (!rule) {
       throw new RuleNotFoundError(eventType);
+    }
+    if (rule.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
+      if (isSameRuleContent(rule, input)) return;
+      throw new RuleChangedError(eventType);
     }
 
     // 3. channelIds 合法性
@@ -690,9 +718,27 @@ export async function updateRule(
 
     await tx.notificationRule.update({
       where: { eventType },
-      data: input,
+      // 同一毫秒内的两次保存也要得到不同的更新时间。
+      data: {
+        ...input,
+        updatedAt: new Date(Math.max(Date.now(), rule.updatedAt.getTime() + 1)),
+      },
     });
   });
+}
+
+function isSameRuleContent(
+  saved: UpdateRuleInput,
+  input: UpdateRuleInput,
+): boolean {
+  const savedChannels = new Set(saved.channelIds);
+  const inputChannels = new Set(input.channelIds);
+  return (
+    saved.isActive === input.isActive &&
+    saved.messageTemplate === input.messageTemplate &&
+    savedChannels.size === inputChannels.size &&
+    [...inputChannels].every((id) => savedChannels.has(id))
+  );
 }
 
 export class EmptyChannelIdsError extends Error {
@@ -710,6 +756,7 @@ export class EmptyChannelIdsError extends Error {
 export async function updateRuleWithGuard(
   eventType: string,
   input: UpdateRuleInput,
+  expectedUpdatedAt: Date,
 ): Promise<void> {
   if (
     input.isActive &&
@@ -718,7 +765,7 @@ export async function updateRuleWithGuard(
   ) {
     throw new EmptyChannelIdsError(eventType);
   }
-  return updateRule(eventType, input);
+  return updateRule(eventType, input, expectedUpdatedAt);
 }
 
 // ─────────────────────────────────────────────────────────────────────

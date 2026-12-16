@@ -2,7 +2,7 @@
 
 import { AMOUNT_PAYLOAD_FIELD, payloadFieldLabel } from './payload-field-labels';
 import Link from 'next/link';
-import { useActionState } from 'react';
+import { useActionState, useState } from 'react';
 import { buttonVariants } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -34,6 +34,8 @@ type Props = {
     messageTemplate: string;
     channelIds: string[];
     isActive: boolean;
+    /** 规则的更新时间（ISO），随表单提交以发现其他人的保存。 */
+    updatedAt: string;
   };
   channels: readonly ChannelOption[];
   // payloadFields: 提示 owner 这个事件支持哪些 placeholder（来自
@@ -56,6 +58,8 @@ export function RuleForm({
     NotificationMutationResult | null,
     FormData
   >(action, null);
+  // 与表单里的初始内容同一时刻：页面数据在后台更新时，表单内容不会跟着变，更新时间也不能变。
+  const [openedUpdatedAt] = useState(initial.updatedAt);
   const fieldErrors =
     state?.status === 'invalid' ? state.fieldErrors : undefined;
   const selected = new Set(initial.channelIds);
@@ -66,6 +70,7 @@ export function RuleForm({
 
   return (
     <form action={formAction} aria-busy={pending} className="space-y-5">
+      <input type="hidden" name="expectedUpdatedAt" value={openedUpdatedAt} />
       <div className="space-y-2">
         <Label>事件</Label>
         <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm">

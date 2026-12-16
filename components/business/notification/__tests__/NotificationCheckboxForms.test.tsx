@@ -21,6 +21,7 @@ import { ChannelForm } from '../ChannelForm';
 import { RuleForm } from '../RuleForm';
 
 const action = vi.fn(async () => ({ status: 'success' as const }));
+const RULE_UPDATED_AT = '2026-09-04T01:00:00.000Z';
 
 function checkboxRoots(html: string): string[] {
   return html.match(/<span[^>]*role="checkbox"[^>]*>/g) ?? [];
@@ -93,6 +94,7 @@ describe('notification form checkbox contracts', () => {
           messageTemplate: '工单 {orderNo}',
           channelIds: ['inactive-selected'],
           isActive: true,
+          updatedAt: RULE_UPDATED_AT,
         }}
         channels={[
           {
@@ -143,6 +145,9 @@ describe('notification form checkbox contracts', () => {
     expect(html).toContain('aria-label="启用此规则"');
     expect(namedInputs(html, 'isActive')).toHaveLength(1);
     expect(namedInputs(html, 'isActive')[0]).not.toContain('value=');
+    expect(namedInputs(html, 'expectedUpdatedAt')).toEqual([
+      expect.stringContaining(`value="${RULE_UPDATED_AT}"`),
+    ]);
   });
 
   it('显示 Bot 身份不一致原因并禁止新绑，但允许保留旧绑定', () => {
@@ -154,6 +159,7 @@ describe('notification form checkbox contracts', () => {
             messageTemplate: '工单 {orderNo}',
             channelIds: selected ? ['smart-old'] : [],
             isActive: false,
+            updatedAt: RULE_UPDATED_AT,
           }}
           channels={[
             {
@@ -194,6 +200,7 @@ describe('notification form checkbox contracts', () => {
           messageTemplate: '工单 {orderNo}',
           channelIds: [],
           isActive: false,
+          updatedAt: RULE_UPDATED_AT,
         }}
         channels={[
           {
@@ -222,7 +229,7 @@ describe('notification form checkbox contracts', () => {
 
   it('旧版目标不再作为新选项出现，已有选中项仍可取消', () => {
     const render = (selected: boolean) => renderToStaticMarkup(
-      <RuleForm eventType="URGENT_ORDER" initial={{ messageTemplate: 'x', channelIds: selected ? ['legacy'] : [], isActive: false }}
+      <RuleForm eventType="URGENT_ORDER" initial={{ messageTemplate: 'x', channelIds: selected ? ['legacy'] : [], isActive: false, updatedAt: RULE_UPDATED_AT }}
         channels={[{ id: 'legacy', channelName: '历史群', isActive: true, selectionIssue: 'LEGACY_TRANSPORT' }]}
         payloadFields={[]} action={action} />,
     );
@@ -265,6 +272,7 @@ describe('notification form checkbox contracts', () => {
           messageTemplate: '工单 {orderNo}',
           channelIds: ['legacy-channel'],
           isActive: true,
+          updatedAt: RULE_UPDATED_AT,
         }}
         channels={[
           {

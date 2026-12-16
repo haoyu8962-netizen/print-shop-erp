@@ -151,19 +151,27 @@ it.each([undefined, null, 'WECOM_GROUP_WEBHOOK'])('新建和编辑都拒绝旧�
 });
 
 describe('updateNotificationRuleSchema', () => {
+  const valid = {
+    messageTemplate: 'x',
+    channelIds: [],
+    isActive: false,
+    expectedUpdatedAt: '2026-09-04T01:00:00.123Z',
+  };
+
   it('合法 → ok', () => {
     const r = updateNotificationRuleSchema.safeParse({
+      ...valid,
       messageTemplate: '工单 {orderNo} 提交',
       channelIds: ['c1', 'c2'],
       isActive: true,
     });
-    expect(r.success).toBe(true);
+    expect(r.data?.expectedUpdatedAt).toEqual(new Date(valid.expectedUpdatedAt));
   });
 
   it('channelIds 缺省 → []（不挂在 schema 层；跨字段 isActive=true && empty 由 action 层挡）', () => {
     const r = updateNotificationRuleSchema.safeParse({
-      messageTemplate: 'x',
-      isActive: false,
+      ...valid,
+      channelIds: undefined,
     });
     expect(r.success).toBe(true);
     if (r.success) expect(r.data.channelIds).toEqual([]);
@@ -171,33 +179,29 @@ describe('updateNotificationRuleSchema', () => {
 
   it('messageTemplate 空 → 拒', () => {
     const r = updateNotificationRuleSchema.safeParse({
+      ...valid,
       messageTemplate: '   ',
-      channelIds: [],
-      isActive: false,
     });
     expect(r.success).toBe(false);
   });
 
   it('messageTemplate 恰好 4096 个 ASCII 字节 → ok', () => {
     const r = updateNotificationRuleSchema.safeParse({
+      ...valid,
       messageTemplate: 'a'.repeat(4096),
-      channelIds: [],
-      isActive: false,
     });
     expect(r.success).toBe(true);
   });
 
   it('messageTemplate 超过 4096 个 UTF-8 字节 → 拒', () => {
     const ascii = updateNotificationRuleSchema.safeParse({
+      ...valid,
       messageTemplate: 'a'.repeat(4097),
-      channelIds: [],
-      isActive: false,
     });
     const chinese = updateNotificationRuleSchema.safeParse({
+      ...valid,
       // 1366 个中文字符是 4098 个 UTF-8 字节。
       messageTemplate: '中'.repeat(1366),
-      channelIds: [],
-      isActive: false,
     });
 
     expect(ascii.success).toBe(false);
@@ -206,19 +210,24 @@ describe('updateNotificationRuleSchema', () => {
 
   it('messageTemplate 4095 个中文 UTF-8 字节 → ok', () => {
     const r = updateNotificationRuleSchema.safeParse({
+      ...valid,
       messageTemplate: '中'.repeat(1365),
-      channelIds: [],
-      isActive: false,
     });
     expect(r.success).toBe(true);
   });
 
   it('channelIds 含空 string → 拒（每个元素至少 1 字符）', () => {
     const r = updateNotificationRuleSchema.safeParse({
-      messageTemplate: 'x',
+      ...valid,
       channelIds: ['c1', ''],
-      isActive: false,
     });
     expect(r.success).toBe(false);
+  });
+
+  it.each([null, undefined, '', '昨天'])('缺少打开页面时的更新时间（%s）→ 提示刷新', (expectedUpdatedAt) => {
+    const r = updateNotificationRuleSchema.safeParse({ ...valid, expectedUpdatedAt });
+    expect(r.error?.issues).toEqual([
+      expect.objectContaining({ path: ['expectedUpdatedAt'], message: '页面信息不完整，请刷新后重试' }),
+    ]);
   });
 });

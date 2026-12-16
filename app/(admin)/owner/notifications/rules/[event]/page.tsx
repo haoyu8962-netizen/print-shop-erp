@@ -59,6 +59,7 @@ export default async function EditRulePage({
           messageTemplate: rule.messageTemplate,
           channelIds: rule.channelIds,
           isActive: rule.isActive,
+          updatedAt: rule.updatedAt.toISOString(),
         }}
         channels={channels.map((c) => ({
           id: c.id,

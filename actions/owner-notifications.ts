@@ -16,6 +16,7 @@ import {
   EmptyChannelIdsError,
   InactiveChannelBindError,
   IneligibleChannelBindError,
+  RuleChangedError,
   RuleNotFoundError,
   SmartBotBindingError,
   SmartBotIdentityMismatchError,
@@ -267,17 +268,26 @@ export async function updateRuleAction(
       (v): v is string => typeof v === 'string',
     ),
     isActive: formData.get('isActive'),
+    expectedUpdatedAt: formData.get('expectedUpdatedAt'),
   });
   if (!parsed.success) {
-    return {
-      status: 'invalid',
-      fieldErrors: collectFieldErrors(parsed.error.issues),
-    };
+    const fieldErrors = collectFieldErrors(parsed.error.issues);
+    if (fieldErrors.expectedUpdatedAt?.[0]) {
+      return { status: 'error', message: fieldErrors.expectedUpdatedAt[0] };
+    }
+    return { status: 'invalid', fieldErrors };
   }
 
+  const { expectedUpdatedAt, ...input } = parsed.data;
   try {
-    await updateRuleWithGuard(eventType, parsed.data);
+    await updateRuleWithGuard(eventType, input, expectedUpdatedAt);
   } catch (err) {
+    if (err instanceof RuleChangedError) {
+      return {
+        status: 'error',
+        message: '这条规则刚被其他人修改过，本次没有保存。请刷新页面核对最新设置，再重新修改。',
+      };
+    }
     if (err instanceof EmptyChannelIdsError) {
       return {
         status: 'invalid',
