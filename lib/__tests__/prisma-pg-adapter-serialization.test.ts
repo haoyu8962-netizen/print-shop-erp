@@ -141,3 +141,46 @@ describe('@prisma/adapter-pg single-connection query serialization', () => {
     await adapter.dispose();
   });
 });
+
+describe('@prisma/adapter-pg 事务连接归还', () => {
+  async function startedTransaction(rejectedSql?: string) {
+    const { adapter, pool } = await connectedAdapter();
+    const started: string[] = [];
+    const connection = mockPoolClient(vi.fn(async ({ text }: { text: string }) => {
+      started.push(text);
+      if (text === rejectedSql) throw new Error(`${text} 执行失败`);
+      return emptyResult;
+    }));
+    connection.release.mockImplementation(() => { started.push('release'); });
+    setPoolConnection(pool, connection as unknown as pg.PoolClient);
+    return { transaction: await adapter.startTransaction(), connection, started };
+  }
+
+  it('尚未结束的事务先执行 ROLLBACK 再归还连接', async () => {
+    const { transaction, connection, started } = await startedTransaction();
+    await transaction.rollback();
+    expect(started).toEqual(['BEGIN', 'ROLLBACK', 'release']);
+    expect(connection.release).toHaveBeenCalledExactlyOnceWith(undefined);
+  });
+
+  it.each(['COMMIT', 'ROLLBACK'])('%s 已执行时直接归还连接', async (sql) => {
+    const { transaction, started } = await startedTransaction();
+    await transaction.executeRaw(query(sql));
+    await (sql === 'COMMIT' ? transaction.commit() : transaction.rollback());
+    expect(started).toEqual(['BEGIN', sql, 'release']);
+  });
+
+  it('COMMIT 失败后执行 ROLLBACK 再归还连接', async () => {
+    const { transaction, started } = await startedTransaction('COMMIT');
+    await expect(transaction.executeRaw(query('COMMIT'))).rejects.toBeDefined();
+    await transaction.rollback();
+    expect(started).toEqual(['BEGIN', 'COMMIT', 'ROLLBACK', 'release']);
+  });
+
+  it('ROLLBACK 失败时要求连接池销毁该连接', async () => {
+    const { transaction, connection, started } = await startedTransaction('ROLLBACK');
+    await transaction.rollback();
+    expect(started).toEqual(['BEGIN', 'ROLLBACK', 'release']);
+    expect(connection.release).toHaveBeenCalledExactlyOnceWith(expect.anything());
+  });
+});

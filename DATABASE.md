@@ -132,6 +132,7 @@ applies_to: repository source at last_verified
 - Prisma 7.7.0，使用 `prisma-client` generator，生成目录为 `generated/prisma/`。
 - Prisma CLI 从 [`prisma.config.ts`](./prisma.config.ts) 读取 `DATABASE_URL`。
 - 运行时 [`lib/db.ts`](./lib/db.ts) 通过 `@prisma/adapter-pg` 创建 client，并在非生产热更新中复用单例。
+- `patches/@prisma__adapter-pg@7.7.0.patch` 为驱动补充两项保证：同一事务连接内的查询依次执行；事务归还连接前，COMMIT 或 ROLLBACK 必须已执行成功，ROLLBACK 失败的连接由连接池关闭。升级 Prisma 时，`lib/__tests__/prisma-pg-adapter-serialization.test.ts` 与 `lib/__tests__/database-transaction-timeout.postgres.test.ts` 在新版驱动上全部通过后才能移除补丁。
 - 截至 `last_verified`，仓库有 83 个 migration 目录，最后一项是
   `20260822112100_create_notification_log_query_index`。这是仓库快照，不声明任何生产数据库已应用到该位置。
 
@@ -470,3 +471,11 @@ LATERAL 查询每个候选工单最新真实 READY 包，仅返回最多100条�
 ### 取消工单结算凭据
 
 `20261002100000_agent_bill_cancellation_detail` 前向扩展 `AgentMonthlyBillItem_detail_object_check`，允许版本 2 的取消结算凭据保存结算金额与当时工单名称。版本 1 的加工费及对客收费分项继续可读，已确认账单不改写。取消结算按已确认的 `settledFee` 核对，不使用取消前尚未定价的收费；正常结算分项排除 `WAIVED`，非免收的缺失金额仍阻止入账。先应用迁移，再部署新写入代码。
+
+### 生产版本的外协范围（2026-12-17）
+
+`20261217002200_order_outsource_scope` 为 `Order` 增加 `outsourceCraftIds`（非空 `TEXT[]`，默认空）与 `outsourceScopeVersion`（可空整数）。生成生产版本时与 `requiresOutsource` 一起写入；`outsourceScopeVersion` 等于 `workOrderVersion` 时以这份范围为准，否则按工艺字典当前的外协标记判断。已投产的工单批准修改并升版时，新版本沿用上一版本的范围，不重新读取字典标记；上一版本没有范围时才按字典确定。
+
+- **回填**：只处理履约中的工单（排产中、生产中、已完工、已下发、烫金中、待发货，以及投产后暂停的工单）。范围取字典当前的外协工艺，排除当前版本已有进度步骤的工艺；已完工的工单再排除没有足额回货的工艺。已发货、已结算、已取消和未投产的工单不写入，也不修改工单状态、外协单或工资。
+- **回填的边界**：迁移之前已经取消外协标记的工艺无法从现有数据还原。部署前可按 `requiresOutsource = true`、尚未完工、且有款式既无进度步骤也无有效外协单的条件只读查询，逐单与外协厂核对。
+- **发布与回退**：先应用迁移，再切换 Web 与 worker。旧代码忽略新列；回退代码时保留两列。旧代码在回退期间生成的新版本不写入范围，会按工艺字典判断。

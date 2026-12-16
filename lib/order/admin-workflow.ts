@@ -48,6 +48,7 @@ export class AdminOrderWorkflowError extends Error {
       | 'ORDER_NOT_FOUND'
       | 'INVALID_STATUS'
       | 'STALE_VERSION'
+      | 'HOLD_CHANGED'
       | 'PREFLIGHT_FAILED'
       | 'IDEMPOTENCY_CONFLICT',
     message: string,
@@ -421,6 +422,8 @@ export async function holdFactoryOrder(
 export async function resumeFactoryOrder(
   input: {
     orderId: string;
+    /** 填写恢复说明时看到的暂停记录；必须仍是最新一次暂停。 */
+    holdDecisionId: string;
     recoveryEvidence: Record<string, string>;
     note?: string | null;
     idempotencyKey: string;
@@ -468,12 +471,18 @@ export async function resumeFactoryOrder(
     const hold = await tx.orderWorkflowDecision.findFirst({
       where: { orderId: order.id, action: OrderWorkflowAction.HOLD },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { fromStatus: true },
+      select: { id: true, fromStatus: true },
     });
     if (!hold) {
       throw new AdminOrderWorkflowError(
         'PREFLIGHT_FAILED',
         '暂停工单缺少原状态裁决记录，禁止猜测恢复',
+      );
+    }
+    if (hold.id !== input.holdDecisionId) {
+      throw new AdminOrderWorkflowError(
+        'HOLD_CHANGED',
+        '暂停原因已变化，本次没有恢复生产。请核对当前暂停原因后重新填写。',
       );
     }
     transitionOrder(order.status, hold.fromStatus);

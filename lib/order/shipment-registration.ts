@@ -76,12 +76,12 @@ export async function registerShipment(raw: ShipmentRegistrationInput, actor: { 
         order = await tx.order.findUniqueOrThrow({ where: { id: input.orderId }, include: { shipments: { orderBy: { sequence: 'asc' } } } });
         // Production is registered but the order is still held (e.g. outsourcing): surface the specific reason.
         if (order.status !== OrderStatus.PACKING && order.status !== OrderStatus.COMPLETED) {
-          await assertShipOrderReadinessInTx(tx, { orderId: order.id, workOrderVersion: order.workOrderVersion, settlementType: order.settlementType, isVersionedCommand: true, hasSubmittedShipmentDetails: true, simpleProduction: order.simpleProduction, requiresOutsource: order.requiresOutsource });
+          await assertShipOrderReadinessInTx(tx, { orderId: order.id, workOrderVersion: order.workOrderVersion, settlementType: order.settlementType, isVersionedCommand: true, hasSubmittedShipmentDetails: true, simpleProduction: order.simpleProduction, requiresOutsource: order.requiresOutsource, outsourceCraftIds: order.outsourceCraftIds, outsourceScopeVersion: order.outsourceScopeVersion });
         }
       }
       if (order.status !== OrderStatus.PACKING && order.status !== OrderStatus.COMPLETED) throw new OrderInvariantError('工单尚未完工，请完工后确认发货');
       if (order.confirmedFee === null || !['ADMIN_CONFIRMED', 'AUTO_CONFIRMED', 'LEGACY_CONFIRMED'].includes(order.pricingStatus)) throw new OrderInvariantError('费用尚未确认，请先核价');
-      await assertShipOrderReadinessInTx(tx, { orderId: order.id, workOrderVersion: order.workOrderVersion, settlementType: order.settlementType, isVersionedCommand: true, hasSubmittedShipmentDetails: true, simpleProduction: order.simpleProduction, requiresOutsource: order.requiresOutsource });
+      await assertShipOrderReadinessInTx(tx, { orderId: order.id, workOrderVersion: order.workOrderVersion, settlementType: order.settlementType, isVersionedCommand: true, hasSubmittedShipmentDetails: true, simpleProduction: order.simpleProduction, requiresOutsource: order.requiresOutsource, outsourceCraftIds: order.outsourceCraftIds, outsourceScopeVersion: order.outsourceScopeVersion });
     }
     // Do not clear previously registered logistics when saving corrections after shipment.
     if (shipment.status === ShipmentStatus.SHIPPED && (!input.trackingNo || !input.carrierCode || (input.carrierCode === 'OTHER' && !input.carrierName))) throw new OrderInvariantError('已发货地址须保留完整物流资料');

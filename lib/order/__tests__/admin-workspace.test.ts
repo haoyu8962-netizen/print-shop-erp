@@ -978,6 +978,14 @@ describe('admin order workspace predicates', () => {
     expect(detail?.promisedDaysLeft).toBe(8);
   });
 
+  it('只在暂停中的工单上返回当前暂停记录', async () => {
+    const decision = { id: 'hold-2', toStatus: OrderStatus.ON_HOLD, reasonCode: 'DESIGN_ERROR', reasonNote: '第二款文字有误' };
+    dbMock.order.findFirst.mockResolvedValue(adminOrderRecord({ status: OrderStatus.ON_HOLD, workflowDecisions: [decision] }));
+    expect((await getAdminOrderByOrderNo(actor, 'GD-260902-001'))?.currentHold).toEqual({ id: 'hold-2', reasonCode: 'DESIGN_ERROR', reasonNote: '第二款文字有误' });
+    dbMock.order.findFirst.mockResolvedValue(adminOrderRecord({ status: OrderStatus.RELEASED, workflowDecisions: [decision] }));
+    expect((await getAdminOrderByOrderNo(actor, 'GD-260902-001'))?.currentHold).toBeNull();
+  });
+
   it('does not use an unrelated workflow reason or keep countdowns on shipped orders', async () => {
     dbMock.order.findFirst.mockResolvedValue(adminOrderRecord({
       status: OrderStatus.REJECTED,

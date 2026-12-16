@@ -1,0 +1,141 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { expect, test, type Page } from '@playwright/test';
+import { assertActivatedE2eDatabase } from '../../scripts/lib/e2e-environment';
+import { E2E_PASSWORD, E2E_USERS, login, withDb } from './_helpers';
+
+const exec = promisify(execFile);
+const EDIT_ROUTE = '/owner/rules/customer-pricing?section=ship&purpose=logistics';
+const HIGH_RISK = '我已逐条核对高风险变更，确认按当前新规则发布';
+const CONFLICT = '草稿已被其他管理员修改，请刷新后重试';
+
+/** 取消计划版本、放弃草稿，使两个价目都只剩当前版本；create 时再各建一份草稿。 */
+async function resetPriceDrafts(create: boolean): Promise<{ PROCESSING: string; LOGISTICS: string }> {
+  assertActivatedE2eDatabase();
+  const { stdout } = await exec(process.execPath, ['--conditions=react-server', '--import', 'tsx', '-e', `
+    const {db}=require('./lib/db.ts'); const admin=require('./lib/price/customer-price-book-admin.ts');
+    (async()=>{
+      const actor=await db.user.findUniqueOrThrow({where:{username:'e2e-owner'}});
+      for(const book of await admin.listCustomerPriceBookVersionsAndDrafts()){
+        if(book.status==='SCHEDULED') await admin.cancelScheduledCustomerPriceBook({
+          priceBookId:book.id,expectedUpdatedAt:new Date(book.updatedAt),reason:'清理发布确认测试'},actor);
+        if(book.status==='DRAFT') await admin.discardCustomerPriceBookDraft({
+          priceBookId:book.id,expectedDraftUpdatedAt:new Date(book.updatedAt)},actor);
+      }
+      const ids={};
+      if(${create}) for(const purpose of ['PROCESSING','LOGISTICS']){
+        ids[purpose]=(await admin.createCustomerPriceBookDraft({purpose,changeReason:'检查发布前确认'},actor)).id;
+      }
+      console.log(JSON.stringify(ids));
+    })().finally(()=>db.$disconnect());`], { env: process.env });
+  return JSON.parse(stdout) as { PROCESSING: string; LOGISTICS: string };
+}
+
+async function saveDraftPrice(page: Page, label: RegExp, amount: string) {
+  await page.goto(EDIT_ROUTE);
+  const price = page.getByRole('spinbutton', { name: label }).first();
+  const save = page.getByRole('button', { name: '保存调价草稿', exact: true });
+  // 页面可交互之前填写的内容不会启用保存按钮，清空后重新填写。
+  await expect(async () => {
+    await price.fill('');
+    await price.fill(amount);
+    await expect(save).toBeEnabled({ timeout: 1_000 });
+  }).toPass();
+  await save.click();
+  await expect(page.getByText('调价草稿已保存。', { exact: true })).toBeVisible();
+}
+
+const publishForm = (page: Page) => page.getByRole('form', { name: '发布价目草稿' });
+
+async function fillPublishForm(page: Page, effectiveFrom: string, note: string) {
+  const form = publishForm(page);
+  await form.getByRole('checkbox', { name: HIGH_RISK }).check();
+  await form.getByText('预约生效或补充发布说明（可选）', { exact: true }).click();
+  await form.getByLabel('预约生效时间（上海时间）').fill(effectiveFrom);
+  await form.getByLabel('补充发布说明（可选）').fill(note);
+}
+
+async function expectUnconfirmed(page: Page) {
+  const form = publishForm(page);
+  await expect(form.getByRole('checkbox', { name: HIGH_RISK })).not.toBeChecked();
+  await expect(form.getByLabel('预约生效时间（上海时间）')).toHaveValue('');
+  await expect(form.getByLabel('补充发布说明（可选）')).toHaveValue('');
+  await expect(form.getByRole('button', { name: '确认并立即发布', exact: true })).toBeDisabled();
+}
+
+async function storedBook(id: string) {
+  return withDb(async (client) => {
+    const { rows } = await client.query<{
+      isActive: boolean; scheduled: boolean; publishNote: string | null; bagFee: string | null;
+    }>(`SELECT book."isActive", book."isActive" AND book."effectiveFrom" > now() AT TIME ZONE 'UTC' AS scheduled,
+          book.notes->'workflow'->>'publishNote' AS "publishNote",
+          (SELECT trim_scale(rule.amount)::text FROM "CustomerPriceRule" rule
+            WHERE rule."priceBookId" = book.id AND rule.code = 'PACKAGING_SINGLE_STYLE_PER_BAG') AS "bagFee"
+        FROM "CustomerPriceBook" book WHERE book.id = $1`, [id]);
+    return rows[0];
+  });
+}
+
+test.describe('价目草稿发布前的确认', () => {
+  let errors: string[];
+
+  test.beforeEach(({ page }) => {
+    test.setTimeout(180_000);
+    errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+  });
+  test.afterEach(async () => {
+    await resetPriceDrafts(false);
+    expect(errors).toEqual([]);
+  });
+
+  test('切换到另一份草稿后，高风险确认、预约时间和说明都要重新填写', async ({ page }) => {
+    const drafts = await resetPriceDrafts(true);
+    await login(page, { from: EDIT_ROUTE, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+    await saveDraftPrice(page, /^单款入袋/, '0.2');
+    await saveDraftPrice(page, /首重费用/, '6.6');
+
+    await page.goto(`/owner/rules/price-versions?draft=${drafts.PROCESSING}`);
+    await fillPublishForm(page, '2090-02-10T09:00', '加工费按新价执行');
+    await expect(publishForm(page).getByRole('button', { name: '确认预约发布', exact: true })).toBeEnabled();
+
+    await page.getByRole('navigation', { name: '价格用途' }).getByRole('link', { name: /^物流费/ }).click();
+    await expect(page.getByRole('heading', { name: '物流费调价草稿', exact: true })).toBeVisible();
+    await expectUnconfirmed(page);
+
+    await fillPublishForm(page, '2090-03-10T09:00', '物流费按新价执行');
+    await publishForm(page).getByRole('button', { name: '确认预约发布', exact: true }).click();
+    await expect.poll(async () => (await storedBook(drafts.LOGISTICS))?.scheduled).toBe(true);
+    expect((await storedBook(drafts.LOGISTICS))?.publishNote).toBe('物流费按新价执行');
+    expect((await storedBook(drafts.PROCESSING))?.isActive).toBe(false);
+  });
+
+  test('其他页面改价后，旧页面不能发布，刷新后要重新核对新价格', async ({ page, context }) => {
+    const drafts = await resetPriceDrafts(true);
+    await login(page, { from: EDIT_ROUTE, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+    await saveDraftPrice(page, /^单款入袋/, '0.2');
+    await page.goto(`/owner/rules/price-versions?draft=${drafts.PROCESSING}`);
+    const changes = page.getByRole('table', { name: '草稿价格变更明细' });
+    await expect(changes).toContainText('¥ 0.20 / 袋');
+    await fillPublishForm(page, '2090-02-10T09:00', '入袋按 0.2 元执行');
+
+    const other = await context.newPage();
+    other.on('pageerror', (error) => errors.push(error.message));
+    await saveDraftPrice(other, /^单款入袋/, '0.3');
+
+    await publishForm(page).getByRole('button', { name: '确认预约发布', exact: true }).click();
+    await expect(page.getByText(CONFLICT, { exact: true })).toBeVisible();
+    expect(await storedBook(drafts.PROCESSING)).toMatchObject({ isActive: false, bagFee: '0.3' });
+
+    await page.getByRole('button', { name: '刷新最新内容', exact: true }).click();
+    await expect(changes).toContainText('¥ 0.30 / 袋');
+    await expectUnconfirmed(page);
+    await expect(page.getByText(CONFLICT, { exact: true })).toHaveCount(0);
+
+    await fillPublishForm(page, '2090-02-10T09:00', '入袋按 0.3 元执行');
+    await publishForm(page).getByRole('button', { name: '确认预约发布', exact: true }).click();
+    await expect.poll(() => storedBook(drafts.PROCESSING)).toEqual({
+      isActive: true, scheduled: true, publishNote: '入袋按 0.3 元执行', bagFee: '0.3',
+    });
+  });
+});

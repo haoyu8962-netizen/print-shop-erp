@@ -92,6 +92,9 @@ async function assigned() {
   const job = await db.productionJob.findFirstOrThrow({ where: { orderId: f.order.id } });
   return { ...f, job };
 }
+async function latestHoldId(orderId: string) {
+  return (await db.orderWorkflowDecision.findFirstOrThrow({ where: { orderId, action: 'HOLD' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] })).id;
+}
 function completion(job: { id: string; revision: number }, quantity = '1000') { return { jobId: job.id, revision: job.revision, quantity, mode: 'COMPLETE' as const, reason: '' }; }
 pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
   beforeAll(async () => {
@@ -298,7 +301,7 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     const f = await readyPending();
     const craft = await db.craft.create({ data: { code: `OUT_${randomUUID()}`, name: `验收外协${randomUUID()}`, isOutsource: true } });
     await db.orderItem.updateMany({ where: { orderId: f.order.id }, data: { craft: 'PRINT', crafts: [craft.id], hasLocalFoil: false, frontFoilColors: [] } });
-    const input = { idempotencyKey: randomUUID(), orderId: f.order.id, orderItemIds: [f.order.items[0].id], supplierName: '隔离测试供应商', craftDescription: '外协印刷', amount: '50', supplierContact: null, specialRequirement: null, totalQty: null, expectedDate: null, remark: null };
+    const input = { idempotencyKey: randomUUID(), orderId: f.order.id, orderItemIds: [f.order.items[0].id], itemQuantities: [{ orderItemId: f.order.items[0].id, quantity: f.order.items[0].quantity }], supplierName: '隔离测试供应商', craftDescription: '外协印刷', amount: '50', supplierContact: null, specialRequirement: null, totalQty: null, expectedDate: null, remark: null };
     const created = await createOutsourceOrder(input, admin);
     await expect(createOutsourceOrder(input, admin)).resolves.toEqual(created);
     expect((await db.order.findUniqueOrThrow({ where: { id: f.order.id } })).status).toBe('RELEASED');
@@ -311,7 +314,7 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     await db.$transaction(tx => prepareOrderForProductionInTx(tx, f.order.id, admin, new Date()));
     await db.productionOperation.updateMany({ where: { orderId: f.order.id }, data: { plannedQty: '999' } });
     const before = await db.order.update({ where: { id: f.order.id }, data: { status: 'CONFIRMED' } });
-    const input = { idempotencyKey: randomUUID(), orderId: f.order.id, orderItemIds: [f.order.items[0].id], supplierName: '隔离测试供应商', craftDescription: '外协印刷', amount: '50', supplierContact: null, specialRequirement: null, totalQty: null, expectedDate: null, remark: null };
+    const input = { idempotencyKey: randomUUID(), orderId: f.order.id, orderItemIds: [f.order.items[0].id], itemQuantities: [{ orderItemId: f.order.items[0].id, quantity: f.order.items[0].quantity }], supplierName: '隔离测试供应商', craftDescription: '外协印刷', amount: '50', supplierContact: null, specialRequirement: null, totalQty: null, expectedDate: null, remark: null };
     const created = await createOutsourceOrder(input, admin);
     await expect(createOutsourceOrder(input, admin)).resolves.toEqual(created);
     expect(await db.outsourceOrder.count({ where: { orderId: f.order.id } })).toBe(1);
@@ -662,7 +665,7 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     expect(job.workerId).toBe(worker.id); expect(job.manualPricing).toBe(true);
     await registerProductionCompletion(completion(job, '200'), worker);
     expect((await db.productionWage.findFirstOrThrow({ where: { jobId: job.id } })).amount).toBeNull();
-    await db.$transaction(async tx => { await expect(assertShipOrderReadinessInTx(tx, { orderId: redo.order.id, workOrderVersion: 1, settlementType: 'NO_CHARGE', isVersionedCommand: false, hasSubmittedShipmentDetails: true, simpleProduction: true, requiresOutsource: false })).resolves.toHaveLength(1); });
+    await db.$transaction(async tx => { await expect(assertShipOrderReadinessInTx(tx, { orderId: redo.order.id, workOrderVersion: 1, settlementType: 'NO_CHARGE', isVersionedCommand: false, hasSubmittedShipmentDetails: true, simpleProduction: true, requiresOutsource: false, outsourceCraftIds: [], outsourceScopeVersion: null })).resolves.toHaveLength(1); });
     const ready = await db.order.findUniqueOrThrow({ where: { id: redo.order.id }, include: { shipments: true } });
     const shipmentInput = { orderId: ready.id, shipmentId: ready.shipments[0].id, expectedVersion: ready.shipments[0].registrationVersion, expectedRevision: ready.revision, expectedEditVersion: ready.editVersion, expectedWorkOrderVersion: ready.workOrderVersion, expectedPriceRevision: ready.priceRevision, idempotencyKey: randomUUID(), trackingNo: 'TEST12345', carrierCode: 'ZTO' as const, carrierName: '', confirm: true };
     await registerShipment(shipmentInput, admin); await registerShipment(shipmentInput, admin);
@@ -812,7 +815,7 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     const pending = await db.productionJob.findUniqueOrThrow({ where: { id: f.job.id } });
     await registerProductionCompletion({ ...completion(pending, '990'), mode: 'APPROVE', reason: '实际核定' }, admin);
     expect((await db.order.findUniqueOrThrow({ where: { id: f.order.id } })).status).toBe('ON_HOLD');
-    const result = await resumeFactoryOrder({ orderId: f.order.id, recoveryEvidence: { production: '数量已核实' }, idempotencyKey: randomUUID() }, admin);
+    const result = await resumeFactoryOrder({ orderId: f.order.id, holdDecisionId: await latestHoldId(f.order.id), recoveryEvidence: { production: '数量已核实' }, idempotencyKey: randomUUID() }, admin);
     expect(result.status).toBe('PACKING');
     expect((await db.productionWage.findFirstOrThrow({ where: { jobId: f.job.id } })).amount?.toString()).toBe('198');
   });
@@ -1190,7 +1193,7 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     const order = await db.order.findUniqueOrThrow({ where: { id: f.order.id } }); const sales = { id: order.submitterId, role: 'SALES' as const };
     const request = await createOrderChangeRequest({ orderId: order.id, expectedRevision: order.revision, expectedWorkOrderVersion: order.workOrderVersion, type: 'CANCEL', reason: '先核实生产', items: [] }, sales);
     await registerProductionCompletion({ ...completion(f.job), mode: 'BACKFILL', workDate: todayShanghai(), reason: '暂停前已经生产' }, admin);
-    await resumeFactoryOrder({ orderId: order.id, recoveryEvidence: { production: '实际数量已核定，取消待审批' }, idempotencyKey: randomUUID() }, admin);
+    await resumeFactoryOrder({ orderId: order.id, holdDecisionId: await latestHoldId(order.id), recoveryEvidence: { production: '实际数量已核定，取消待审批' }, idempotencyKey: randomUUID() }, admin);
     expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('RELEASED');
     expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).completedAt).toBeNull();
     await withdrawOrderChangeRequest({ requestId: request.id }, sales);

@@ -168,6 +168,8 @@ export type CustomerPriceBookDraftImpactChangeDto = {
 
 export type CustomerPriceBookDraftPublishPreviewDto = {
   priceBookId: string;
+  /** 与差异在同一次读取中取得；发布或放弃时据此确认管理员看到的就是当前草稿。 */
+  draftUpdatedAt: string;
   purpose: CustomerPriceBookPurpose;
   version: number;
   basedOnVersion: number;
@@ -1270,6 +1272,7 @@ export async function getCustomerPriceBookDraftPublishPreview(
         version: true,
         isActive: true,
         notes: true,
+        updatedAt: true,
         rules: {
           select: IMPACT_RULE_SELECT,
           orderBy: [{ categoryId: 'asc' }, { priority: 'desc' }, { code: 'asc' }],
@@ -1381,6 +1384,7 @@ export async function getCustomerPriceBookDraftPublishPreview(
 
     return {
       priceBookId: draft.id,
+      draftUpdatedAt: draft.updatedAt.toISOString(),
       purpose: draft.purpose,
       version: draft.version,
       basedOnVersion: workflow.basedOn.version,

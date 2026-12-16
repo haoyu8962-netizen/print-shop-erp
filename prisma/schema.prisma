@@ -429,6 +429,8 @@ model Order {
   reworkCause               ReworkCause?
   reworkReason              String?
   requiresOutsource         Boolean                     @default(false) // 排产时快照：工单含外协工艺
+  outsourceCraftIds         String[]                    @default([]) // 生成生产版本时固定的外协工艺ID
+  outsourceScopeVersion     Int? // 上列对应的 workOrderVersion；不等于当前版本时按工艺字典判断
   isUrgent                  Boolean                     @default(false)
   customName                String? // 录单人自定义的工单识别名称
   customerRef               String? // 客户名称/简称，如"苹果福"

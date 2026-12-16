@@ -20,7 +20,7 @@ versionList.push({ ...versionList[0]!, id: 'logistics-ui', purpose: CustomerPric
 export function versionPreview(state: 'ready' | 'empty' | 'invalid' | 'risk' = 'ready'): CustomerPriceBookDraftPublishPreviewDto {
   const empty = state === 'empty';
   return {
-    priceBookId: versionDraft.id, purpose: versionDraft.purpose, version: 10, basedOnVersion: 9,
+    priceBookId: versionDraft.id, draftUpdatedAt: versionDraft.updatedAt, purpose: versionDraft.purpose, version: 10, basedOnVersion: 9,
     totalRuleCount: 150, activeRuleCount: 150, changedItemCount: empty ? 0 : 1, changedRuleCount: empty ? 0 : 1,
     increasedRuleCount: empty ? 0 : 1, decreasedRuleCount: 0, highRiskRuleCount: state === 'risk' ? 1 : 0,
     highRiskDeltaPercentThreshold: '50', deltaPercentMin: empty ? null : '0.03', deltaPercentMax: empty ? null : '0.03',

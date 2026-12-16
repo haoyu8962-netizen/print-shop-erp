@@ -61,6 +61,7 @@ import {
   orderExternalSalesName,
 } from './order/external-sales-name';
 import {
+  applyOutsourceScope,
   collectOutsourceCraftIds,
   findUndercoveredOutsourceItems,
   outsourceCoverageApplies,
@@ -1113,6 +1114,8 @@ type StatusTxClient = {
           purpose?: string;
           simpleProduction?: boolean;
           requiresOutsource?: boolean;
+          outsourceCraftIds?: string[];
+          outsourceScopeVersion?: number | null;
           submitterId: string;
           receiverAddress: string | null;
           receiverPhone: string | null;
@@ -1261,6 +1264,8 @@ type TransitionOptions = {
       purpose?: string;
       simpleProduction?: boolean;
       requiresOutsource?: boolean;
+      outsourceCraftIds?: string[];
+      outsourceScopeVersion?: number | null;
       settlementType: OrderSettlementType;
       pricingStatus: string;
       workOrderVersion: number;
@@ -1315,6 +1320,8 @@ async function transitionWithLog(
         submitterId: true,
         simpleProduction: true,
         requiresOutsource: true,
+        outsourceCraftIds: true,
+        outsourceScopeVersion: true,
         receiverAddress: true,
         receiverPhone: true,
         settlementType: true,
@@ -1981,6 +1988,9 @@ export async function assertShipOrderReadinessInTx(
     simpleProduction?: boolean;
     /** Order.requiresOutsource snapshot; drives the shared outsource completion gate. */
     requiresOutsource: boolean;
+    /** 当前生产版本固定的外协工艺，见 applyOutsourceScope。 */
+    outsourceCraftIds: readonly string[] | undefined;
+    outsourceScopeVersion: number | null | undefined;
   },
 ): Promise<StoredShipOrderShipment[]> {
   if (input.simpleProduction) {
@@ -2103,7 +2113,7 @@ export async function assertShipOrderReadinessInTx(
   const outsourceBlocker = await findRequiredOutsourceBlocker(
     tx as unknown as ProductionCompletionTx,
     input.orderId,
-    { requiresOutsource: input.requiresOutsource },
+    input,
   );
   if (outsourceBlocker?.blockedBy === 'OUTSOURCE_MISSING') {
     throw new OrderInvariantError('该工单含外协工艺但尚无外协单，外协收货后才能发货');
@@ -2466,9 +2476,10 @@ export async function shipOrder(
         }
         if (!completion) return null;
         if (completion.status !== OrderStatus.PACKING && completion.status !== OrderStatus.COMPLETED) {
-          const held = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { workOrderVersion: true, settlementType: true, simpleProduction: true, requiresOutsource: true } });
+          const held = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { workOrderVersion: true, settlementType: true, simpleProduction: true, requiresOutsource: true, outsourceCraftIds: true, outsourceScopeVersion: true } });
           await assertShipOrderReadinessInTx(tx, { orderId, workOrderVersion: held.workOrderVersion, settlementType: held.settlementType, isVersionedCommand: true,
-            hasSubmittedShipmentDetails: requestedShipments.length > 0, simpleProduction: held.simpleProduction, requiresOutsource: held.requiresOutsource });
+            hasSubmittedShipmentDetails: requestedShipments.length > 0, simpleProduction: held.simpleProduction, requiresOutsource: held.requiresOutsource,
+            outsourceCraftIds: held.outsourceCraftIds, outsourceScopeVersion: held.outsourceScopeVersion });
           throw new OrderInvariantError(completion.completedJobCount === 0
             ? '没有待登记的生产任务，工单仍未完工，暂不能发货'
             : '工单仍未完工，暂不能发货；本次生产登记未保存');
@@ -2486,6 +2497,8 @@ export async function shipOrder(
           hasSubmittedShipmentDetails: requestedShipments.length > 0,
           simpleProduction: pricingOrder.simpleProduction,
           requiresOutsource: pricingOrder.requiresOutsource === true,
+          outsourceCraftIds: pricingOrder.outsourceCraftIds,
+          outsourceScopeVersion: pricingOrder.outsourceScopeVersion,
         });
         if (requestedShipments.length > 0) {
           await applyShipOrderShipmentFactsInTx(prismaTx, {
@@ -4003,7 +4016,7 @@ export async function getOrderDetail(id: string, user: { id: string; role: Role 
           quantity: item.quantity,
           crafts: item.crafts,
         })),
-        collectOutsourceCraftIds(crafts),
+        collectOutsourceCraftIds(applyOutsourceScope(order, crafts)),
         order.outsourceOrders.filter(
           (row) => row.status !== OutsourceStatus.CANCELLED,
         ),

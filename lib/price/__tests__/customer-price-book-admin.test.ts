@@ -352,6 +352,7 @@ describe('customer price-book draft lifecycle', () => {
         version: 2,
         isActive: false,
         notes: draftNotes(),
+        updatedAt: now,
         rules: [
           impactRule('0.1500', 'draft-rule-a', {
             exclusiveGroup: 'PRODUCT_SCOPE',
@@ -376,6 +377,7 @@ describe('customer price-book draft lifecycle', () => {
 
     expect(preview).toMatchObject({
       priceBookId: 'book-v2-draft',
+      draftUpdatedAt: now.toISOString(),
       basedOnVersion: 1,
       totalRuleCount: 1,
       activeRuleCount: 1,
@@ -424,6 +426,7 @@ describe('customer price-book draft lifecycle', () => {
         version: 2,
         isActive: false,
         notes: draftNotes(),
+        updatedAt: now,
         rules: [impactRule('0.8000', 'draft-rule-a')],
       })
       .mockResolvedValueOnce({
@@ -463,6 +466,7 @@ describe('customer price-book draft lifecycle', () => {
         version: 2,
         isActive: false,
         notes: draftNotes(),
+        updatedAt: now,
         rules: [impactRule(draftAmount, 'draft-rule-a')],
       })
       .mockResolvedValueOnce({
@@ -504,6 +508,7 @@ describe('customer price-book draft lifecycle', () => {
         version: 2,
         isActive: false,
         notes: draftNotes(),
+        updatedAt: now,
         rules: [impactRule('0.1300', 'draft-rule-a')],
       })
       .mockResolvedValueOnce({
@@ -538,6 +543,7 @@ describe('customer price-book draft lifecycle', () => {
         version: 2,
         isActive: false,
         notes: draftNotes(),
+        updatedAt: now,
         rules: [impactRule('0.1350', 'draft-rule-a')],
       })
       .mockResolvedValueOnce({
@@ -581,6 +587,7 @@ describe('customer price-book draft lifecycle', () => {
         version: 2,
         isActive: false,
         notes: draftNotes(),
+        updatedAt: now,
         rules: [impactRule('0.1500', 'draft-rule-a')],
       })
       .mockResolvedValueOnce({

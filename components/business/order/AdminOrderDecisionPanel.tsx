@@ -83,6 +83,13 @@ function DecisionConfirmation({
   </ConfirmActionController>;
 }
 
+function currentHoldReason(order: AdminOrderWorkspaceRow): string | null {
+  const hold = order.currentHold;
+  if (!hold) return null;
+  const label = HOLD_REASONS.find(([code]) => code === hold.reasonCode)?.[1];
+  return [label, hold.reasonNote?.trim()].filter(Boolean).join('，') || '未填写';
+}
+
 /** 裁决确认层的关闭按钮文案：写清「不做」后工单怎样，避免与「取消工单」混淆。 */
 const DECISION_CANCEL_LABELS: Partial<Record<NonNullable<FormMode>, string>> = {
   reject: '暂不驳回',
@@ -326,6 +333,7 @@ function AdminDecisionForm({
     'change-approve': '取消并结算工单', 'change-deny': '拒绝取消申请',
   } as const;
   const actionLabel = labels[mode];
+  const holdReason = mode === 'resume' ? currentHoldReason(order) : null;
   const impactItems = [
     `工单 ${order.orderNo}，版本 v${order.workOrderVersion}。`,
     ...(mode === 'change-approve' ? [
@@ -341,6 +349,7 @@ function AdminDecisionForm({
       `暂停原因：${HOLD_REASONS.find(([code]) => code === reasonCode)?.[1] ?? reasonCode}。`,
       '工单进入已暂停状态，恢复生产前需核对问题排除证据。',
     ] : [
+      ...(holdReason ? [`当前暂停原因：${holdReason}`] : []),
       '核对已排除问题的证据后，恢复这张工单的生产流程。',
     ]),
     ...((mode === 'reject' || mode === 'hold') && figs.trim() ? [`涉及款号：${figs.trim()}。`] : []),
@@ -349,6 +358,7 @@ function AdminDecisionForm({
 
   return (
     <div className="mt-3 space-y-2 border-t pt-3">
+      {holdReason ? <p className="text-sm break-words">当前暂停原因：{holdReason}</p> : null}
       {mode === 'reject' || mode === 'hold' ? (
         <>
           <label className="block text-xs font-medium" htmlFor="decision-reason">
@@ -524,9 +534,15 @@ function submitAdminOrderDecision({
       setMessage('请填写已排除问题的证据');
       return;
     }
+    const holdDecisionId = order.currentHold?.id;
+    if (!holdDecisionId) {
+      setMessage('没有找到本次暂停的记录，请刷新页面后重试。');
+      return;
+    }
     run(() =>
       resumeFactoryOrderAction({
         orderId: order.id,
+        holdDecisionId,
         recoveryEvidence: { resolution: note.trim() },
         note: note.trim(),
         idempotencyKey: operationKey('drawer-resume'),
@@ -612,7 +628,7 @@ function AdminOrderDecisionSession({ order, compact, hideHeading }: {
   }, []);
   return <>
     <AdminOrderDecisionPanelContent
-      key={`${order.revision}:${order.workOrderVersion}:${order.pendingChangeRequest?.id ?? ''}`}
+      key={`${order.revision}:${order.workOrderVersion}:${order.pendingChangeRequest?.id ?? ''}:${order.currentHold?.id ?? ''}`}
       order={order}
       compact={compact}
       hideHeading={hideHeading}
@@ -703,6 +719,12 @@ function AdminOrderDecisionPanelContent({ order, compact, hideHeading, onComplet
         Object.values(result.fieldErrors).flat().join('；') ||
           '请检查裁决字段',
       );
+      return;
+    }
+    if ('code' in result && result.code === 'HOLD_CHANGED') {
+      // 原说明只针对上一次暂停，清空后按新原因重新填写；提示放在面板外，工单刷新后仍可见。
+      closeMode();
+      onCompleted(result.message, 'warning');
       return;
     }
     setMessage(result.message);

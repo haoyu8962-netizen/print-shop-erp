@@ -169,6 +169,8 @@ describe('activateProductionOperationsInTx', () => {
         status: OrderStatus.SCHEDULING,
         scheduledAt: AT,
         requiresOutsource: false,
+        outsourceCraftIds: [],
+        outsourceScopeVersion: 1,
       },
     });
   });
@@ -240,6 +242,8 @@ describe('activateProductionOperationsInTx', () => {
         status: OrderStatus.RELEASED,
         scheduledAt: AT,
         requiresOutsource: false,
+        outsourceCraftIds: [],
+        outsourceScopeVersion: 2,
       },
     });
   });
@@ -387,6 +391,8 @@ describe('activateProductionOperationsInTx', () => {
         status: OrderStatus.SCHEDULING,
         scheduledAt: AT,
         requiresOutsource: false,
+        outsourceCraftIds: [],
+        outsourceScopeVersion: 1,
       },
     });
   });
@@ -463,6 +469,8 @@ describe('activateProductionOperationsInTx', () => {
         status: OrderStatus.SCHEDULING,
         scheduledAt: AT,
         requiresOutsource: true,
+        outsourceCraftIds: ['craft-uv'],
+        outsourceScopeVersion: 1,
       },
     });
   });

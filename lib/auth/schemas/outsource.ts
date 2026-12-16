@@ -1,6 +1,7 @@
 // 外协单（SPEC §3.2）
 // 由 lib/auth/schemas.ts 按域拆出（2026-09-14）；对外仍通过 lib/auth/schemas.ts 统一导出。
 import { z } from 'zod';
+import { coversSelectedOutsourceItems } from '../../outsource/quantity-changes';
 import { decimalStringToScaledInteger, optionalDateField, optionalTrimmedText, parseStrictShanghaiDateTimeLocal, safeId } from './shared';
 
 const moneyField = z.preprocess(
@@ -42,6 +43,8 @@ const optionalIntField = (label: string, max: number) =>
       .nullable(),
   );
 
+const incompleteItemQuantities = '款式数量不完整，请刷新页面后重新勾选';
+
 export const createOutsourceSchema = z.object({
   idempotencyKey: z.string().uuid('外协创建请求标识格式非法'),
   orderId: safeId('工单 id'),
@@ -52,6 +55,13 @@ export const createOutsourceSchema = z.object({
     .refine((ids) => new Set(ids).size === ids.length, {
       message: '不能重复选择同一款式',
     }),
+  // 提交时页面显示的逐款数量，创建前与工单当前数量逐款核对。
+  itemQuantities: z
+    .array(z.object({
+      orderItemId: safeId('款式 id'),
+      quantity: z.number().int(),
+    }), { error: incompleteItemQuantities })
+    .max(50),
   supplierName: z
     .string()
     .trim()
@@ -67,7 +77,10 @@ export const createOutsourceSchema = z.object({
   expectedDate: optionalDateField,
   amount: moneyField,
   remark: optionalTrimmedText('备注', 500),
-});
+}).refine(
+  ({ orderItemIds, itemQuantities }) => coversSelectedOutsourceItems(itemQuantities, orderItemIds),
+  { path: ['itemQuantities'], message: incompleteItemQuantities },
+);
 
 export type CreateOutsourceInput = z.infer<typeof createOutsourceSchema>;
 

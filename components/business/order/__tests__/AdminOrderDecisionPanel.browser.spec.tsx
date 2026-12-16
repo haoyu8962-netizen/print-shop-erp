@@ -251,6 +251,7 @@ describe('admin order decisions require review before mutation', () => {
   ] as const)('$action confirms the existing reason without asking for a new server field', async ({ action, trigger, label }) => {
     const order = baseOrder();
     order.capabilities[action] = true;
+    if (action === 'resume') order.currentHold = { id: 'hold-1', reasonCode: 'PAPER_OUT', reasonNote: '缺少铜版纸' };
     renderOrder(order);
     await page.getByRole('region', { name: '待你处理' }).getByRole('button', { name: trigger, exact: true }).click();
     await expect.element(page.getByRole('button', { name: label, exact: true })).toBeDisabled();
@@ -263,8 +264,34 @@ describe('admin order decisions require review before mutation', () => {
     await dialog.getByRole('button', { name: label, exact: true }).click();
     await expect.poll(() => actions[action].mock.calls.length).toBe(1);
     expect(actions[action].mock.calls[0][0]).toMatchObject(action === 'resume'
-      ? { recoveryEvidence: { resolution: '已与客户核对本次处理依据' } }
+      ? { holdDecisionId: 'hold-1', recoveryEvidence: { resolution: '已与客户核对本次处理依据' } }
       : { reasonNote: '已与客户核对本次处理依据' });
+  });
+
+  it('暂停原因变化后清空原说明，提示保留到工单刷新后，并按新的暂停记录提交', async () => {
+    actions.resume.mockResolvedValueOnce({ status: 'error', code: 'HOLD_CHANGED', message: '暂停原因已变化，本次没有恢复生产。' });
+    const held = { ...baseOrder(), status: OrderStatus.ON_HOLD, currentHold: { id: 'hold-1', reasonCode: 'PAPER_OUT', reasonNote: '缺少铜版纸' } };
+    held.capabilities.resume = true;
+    renderOrder(held);
+    const open = page.getByRole('button', { name: '恢复生产', exact: true });
+    const confirm = page.getByRole('button', { name: '确认恢复生产', exact: true });
+    const note = page.getByRole('textbox', { name: '裁决说明' });
+    await open.click();
+    await expect.element(page.getByText('当前暂停原因：纸张库存不足，缺少铜版纸', { exact: true })).toBeVisible();
+    await note.fill('纸张已经到厂');
+    await confirm.click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '确认恢复生产', exact: true }).click();
+    await expect.element(page.getByText('暂停原因已变化，本次没有恢复生产。', { exact: true })).toBeVisible();
+    renderOrder({ ...held, currentHold: { id: 'hold-2', reasonCode: 'DESIGN_ERROR', reasonNote: '第二款文字有误' } });
+    await expect.element(page.getByText('暂停原因已变化，本次没有恢复生产。', { exact: true })).toBeVisible();
+    await open.click();
+    await expect.element(page.getByText('当前暂停原因：设计图有误，第二款文字有误', { exact: true })).toBeVisible();
+    await expect.element(note).toHaveValue('');
+    await note.fill('已更换正确设计图');
+    await confirm.click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '确认恢复生产', exact: true }).click();
+    await expect.poll(() => actions.resume.mock.calls.length).toBe(2);
+    expect(actions.resume.mock.calls[1][0]).toMatchObject({ holdDecisionId: 'hold-2', recoveryEvidence: { resolution: '已更换正确设计图' } });
   });
 
   it('shows pending and failed results visibly while a confirmed action is running', async () => {
