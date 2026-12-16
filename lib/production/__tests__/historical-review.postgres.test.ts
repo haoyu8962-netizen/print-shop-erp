@@ -234,7 +234,7 @@ pg.sequential('历史生产核对 · isolated PostgreSQL', { timeout: 60_000 }, 
       await register(first.id, 'RECOVER', quantity, { confirmedSettledDay: true });
       expect((await reviewOf(first.id)).status).toBe('WAGES_DUE');
       const successor = (source: typeof first) => next.find(job => job.sourceKey === source.sourceKey)!.id;
-      return { first, second, firstNext: successor(first), secondNext: successor(second) };
+      return { orderId, first, second, firstNext: successor(first), secondNext: successor(second) };
     }
     const plan = async (id: string) => { const job = await jobOf(id); return [job.plannedQty.toString(), job.manualPricing]; };
 
@@ -268,6 +268,44 @@ pg.sequential('历史生产核对 · isolated PostgreSQL', { timeout: 60_000 }, 
 
       await register(firstNext, 'BACKFILL', '310', { confirmedSettledDay: true });
       expect((await reviewOf(firstNext)).evidence).toMatchObject({ mode: 'MANUAL_REVISION', lateCommissionAmount: null });
+    });
+
+    /** 旧版本已核对完的数据：甲款标志只在原证据中，新版余量没有扣减。 */
+    async function closedWithoutProjection() {
+      const facts = await recoveredWithOpenSibling();
+      await review(facts.first.id, 'DISMISS_WAGE');
+      const { id, evidence } = await reviewOf(facts.first.id);
+      const { projectionPending: _pending, ...legacy } = evidence as Record<string, object>;
+      const store = (value: object) => db.productionFactReview.update({ where: { id }, data: { evidence: value, revision: { increment: 1 } } });
+      await store({ ...legacy, projectionPending: false });
+      await review(facts.second.id, 'UNPRODUCED');
+      await store(legacy);
+      expect(await plan(facts.firstNext)).toEqual(['1300', false]);
+      return facts;
+    }
+    const factsOf = async (jobId: string) => ({ job: await jobOf(jobId), review: await reviewOf(jobId), wages: await db.productionWage.findMany({ where: { jobId } }) });
+
+    it.each(['确认已包含', '核定额外生产', '核实未生产'] as const)('旧数据的甲款新版已登记完成，乙款重新核对后仍可%s', async resolution => {
+      const { first, second, firstNext, secondNext, orderId } = await closedWithoutProjection();
+      await register(firstNext, 'BACKFILL', '1300', { confirmedSettledDay: true });
+      await register(secondNext, 'BACKFILL', '1300');
+      await review(second.id, 'OPEN');
+      const before = [await factsOf(first.id), await factsOf(firstNext)];
+      if (resolution === '确认已包含') await review(second.id, 'INCLUDED_LATER', { relatedJobId: secondNext, quantity: '990', workDate: today, confirmedIncluded: true });
+      else if (resolution === '核定额外生产') await register(second.id, 'RECOVER', '990', { confirmedAdditionalProduction: true });
+      else await review(second.id, 'UNPRODUCED');
+      expect((await reviewOf(second.id)).status).toBe(resolution === '核实未生产' ? 'UNPRODUCED' : 'RESOLVED');
+      expect([await factsOf(first.id), await factsOf(firstNext)]).toEqual(before);
+      expect(await db.orderLog.count({ where: { orderId, action: 'PRODUCTION_RECOVERY_RECONCILED' } })).toBe(0);
+      expect((await db.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe('PACKING');
+    });
+
+    it('旧数据的甲款新版仍待生产时，乙款新版据证恢复登记不受影响，甲款余量同时扣减', async () => {
+      const { firstNext, secondNext } = await closedWithoutProjection();
+      await review(secondNext, 'OPEN');
+      await register(secondNext, 'RECOVER', '1300');
+      expect(await jobOf(secondNext)).toMatchObject({ status: 'COMPLETED' });
+      expect(await plan(firstNext)).toEqual(['310', true]);
     });
   });
 });
