@@ -20,7 +20,8 @@ test('销售只改每袋数量，管理员在待办、审批、确认和变更�
   await submitDraftOrderAndWait(page);
   expect(await facts(id)).toEqual({ status: null, bags: 100, units: 10 });
 
-  await page.goto(`/orders/${id}#change-request`);
+  // 只改变锚点不会重新打开页面，提交后的刷新可能清空刚填写的申请。
+  await page.reload();
   const section = page.locator('#change-request');
   await section.getByRole('checkbox', { name: /^选择款式 1：/ }).check();
   await section.getByLabel('每袋数量', { exact: true }).fill('5');

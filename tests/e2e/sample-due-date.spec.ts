@@ -19,7 +19,8 @@ test('寄样申请改交期后暂停，仍可批准并恢复发货，不产生�
   const before = await facts(id);
   expect(before).toMatchObject({ due: null, completed: false, completedLogs: 0 });
 
-  await page.goto(`/orders/${id}#change-request`);
+  // 只改变锚点不会重新打开页面，提交后的刷新可能清空刚填写的申请。
+  await page.reload();
   const section = page.locator('#change-request');
   await section.getByLabel(/^修改类别/).selectOption('DUE_DATE');
   await section.getByLabel(/^新的承诺交期/).fill('2027-02-02');
