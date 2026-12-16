@@ -91,6 +91,8 @@ export type AdminOrderWorkspaceRow = {
   status: OrderStatus;
   statusSummary: string | null;
   productionOwners?: string[];
+  /** 当前版本待完成任务及其版本，批量完成生产时随确认一并提交。 */
+  pendingProductionJobs?: Array<{ id: string; revision: number }>;
   productionReviews?: Array<{ id: string; label: string; workerName: string; version: number }>;
   pendingProductionWages?: boolean;
   simpleProduction?: boolean;
@@ -405,7 +407,7 @@ const adminOrderSelect = {
   },
   simpleProduction: true,
   requiresOutsource: true,
-  productionJobs: { select: { id: true, label: true, status: true, factReview: { select: { status: true } }, workerName: true, workOrderVersion: true, operationId: true, progressStepId: true, wages: { select: { amount: true } } } },
+  productionJobs: { select: { id: true, revision: true, label: true, status: true, factReview: { select: { status: true } }, workerName: true, workOrderVersion: true, operationId: true, progressStepId: true, wages: { select: { amount: true } } } },
   productionOperations: {
     select: { id: true, workOrderVersion: true, status: true, operationType: true },
   },
@@ -930,7 +932,8 @@ function mapAdminOrderRow(
   return {
     canAssignProduction,
     simpleProduction: row.simpleProduction,
-    productionOwners: [...new Set((row.productionJobs ?? []).filter(job => job.workOrderVersion === row.workOrderVersion).map(job => job.workerName))],
+    productionOwners: [...new Set(currentJobs.map(job => job.workerName))],
+    pendingProductionJobs: currentJobs.filter(job => job.status === 'PENDING').map(job => ({ id: job.id, revision: job.revision })),
     productionReviews: (row.productionJobs ?? []).filter(job => job.status === 'REQUESTED' || (job.factReview && ['OPEN', 'CONFLICT'].includes(job.factReview.status)))
       .map(job => ({ id: job.id, label: job.label, workerName: job.workerName, version: job.workOrderVersion })),
     pendingProductionWages: (row.productionJobs ?? []).some(job => job.wages.some(wage => wage.amount === null)),

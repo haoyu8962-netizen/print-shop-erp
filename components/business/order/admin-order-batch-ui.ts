@@ -41,6 +41,7 @@ export type BatchOrderSnapshot = {
   pendingPrintJobId: string | null;
   confirmedFee: string | null;
   productionOwners: string[];
+  pendingProductionJobs: Array<{ id: string; revision: number }>;
   eligible: boolean;
   reason: string | null;
 };
@@ -72,6 +73,7 @@ export function snapshotBatchSelection(
       pendingPrintJobId: order?.pendingPrintJobId ?? null,
       confirmedFee: order?.feeStages.confirmed ?? null,
       productionOwners: order?.productionOwners ?? [],
+      pendingProductionJobs: order?.pendingProductionJobs ?? [],
       eligible: reason === null,
       reason,
     };
@@ -122,7 +124,7 @@ export function batchFailureReason(code: string | undefined): string {
 }
 
 /** PlannedCompletionError messages are curated and name the worker or task to fix. */
-const PLANNED_COMPLETION_CODES = new Set(['NOT_SIMPLE_PRODUCTION', 'CHANGE_PENDING', 'QUANTITY_PENDING', 'UNASSIGNED_PRODUCTION', 'WORKER_UNAVAILABLE', 'NOTHING_TO_COMPLETE', 'REGISTRATION_FAILED']);
+const PLANNED_COMPLETION_CODES = new Set(['NOT_SIMPLE_PRODUCTION', 'CHANGE_PENDING', 'QUANTITY_PENDING', 'UNASSIGNED_PRODUCTION', 'WORKER_UNAVAILABLE', 'NOTHING_TO_COMPLETE', 'REGISTRATION_FAILED', 'PRODUCTION_CHANGED']);
 
 export type BatchReceiptRow = {
   order: BatchOrderSnapshot;

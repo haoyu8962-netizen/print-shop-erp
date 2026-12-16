@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Prisma } from '@/generated/prisma/client';
 import { db } from '@/lib/db';
 import { databaseClockNow } from '@/lib/background-jobs/clock';
@@ -22,7 +23,8 @@ import type { ProductionActor } from './dispatch';
 export class PlannedCompletionError extends Error {
   constructor(
     readonly code: 'ORDER_NOT_FOUND' | 'STALE_VERSION' | 'NOT_SIMPLE_PRODUCTION' | 'INVALID_STATUS' | 'CHANGE_PENDING'
-      | 'QUANTITY_PENDING' | 'UNASSIGNED_PRODUCTION' | 'WORKER_UNAVAILABLE' | 'NOTHING_TO_COMPLETE' | 'REGISTRATION_FAILED',
+      | 'QUANTITY_PENDING' | 'UNASSIGNED_PRODUCTION' | 'WORKER_UNAVAILABLE' | 'NOTHING_TO_COMPLETE' | 'REGISTRATION_FAILED'
+      | 'PRODUCTION_CHANGED' | 'IDEMPOTENCY_CONFLICT',
     message: string,
   ) {
     super(message);
@@ -35,6 +37,10 @@ const REASONS: Record<PlannedCompletionRecordSource, string> = {
   ADMIN_BATCH: '管理员批量完成，按计划数量登记',
   SHIPMENT_AUTO: '确认发货，按计划数量自动登记完成',
 };
+
+/** 管理员确认时看到的待完成任务及其版本。 */
+export type ReviewedProductionJob = { id: string; revision: number };
+const PRODUCTION_CHANGED_MESSAGE = '生产登记已变化，请打开工单核对是否实际生产，再重新选择';
 
 type Client = Pick<Prisma.TransactionClient, 'productionJob' | 'productionOperation' | 'productionProgressStep'>;
 
@@ -74,8 +80,9 @@ export async function getPlannedCompletionPreview(orderId: string, workOrderVers
  * Completes every pending current-version job at its planned quantity inside the
  * caller's transaction. All-or-nothing: any blocker throws and the caller rolls back.
  * Returns the order-completion notification for the caller to dispatch after commit.
+ * 传入 reviewedJobs 时，只登记管理员核对过且此后没有变化的任务。
  */
-export async function completePlannedProductionInTx(tx: Prisma.TransactionClient, orderId: string, actor: ProductionActor, source: PlannedCompletionRecordSource) {
+export async function completePlannedProductionInTx(tx: Prisma.TransactionClient, orderId: string, actor: ProductionActor, source: PlannedCompletionRecordSource, reviewedJobs?: readonly ReviewedProductionJob[]) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orderCascadeLockKey(orderId)}))`;
   const order = await tx.order.findUnique({ where: { id: orderId }, select: { simpleProduction: true, status: true, workOrderVersion: true } });
   if (!order) throw new PlannedCompletionError('ORDER_NOT_FOUND', '工单不存在，请刷新后核对');
@@ -85,6 +92,10 @@ export async function completePlannedProductionInTx(tx: Prisma.TransactionClient
   const plan = await loadPlannedCompletion(tx, orderId, order.workOrderVersion);
   if (plan.requested.length) throw new PlannedCompletionError('QUANTITY_PENDING', `有 ${plan.requested.length} 个生产任务数量待审批，请先审批`);
   if (plan.unassignedUnits) throw new PlannedCompletionError('UNASSIGNED_PRODUCTION', '仍有未安排师傅的生产，请先排单');
+  // 更正误登记、驳回数量申请和改派都会推进任务版本；之前的确认不能代替重新核对。
+  if (reviewedJobs && plan.pending.some(job => !reviewedJobs.some(reviewed => reviewed.id === job.id && reviewed.revision === job.revision))) {
+    throw new PlannedCompletionError('PRODUCTION_CHANGED', PRODUCTION_CHANGED_MESSAGE);
+  }
   const today = todayShanghai(await databaseClockNow(tx));
   const workDate = parseStrictYmd(today)!;
   // Every registration below takes worker lock → price-book → day gate → worker day.
@@ -114,17 +125,39 @@ export async function completePlannedProductionInTx(tx: Prisma.TransactionClient
   return { completedJobs: plan.pending.map(job => ({ id: job.id, label: job.label, workerName: job.workerName, plannedQty: job.plannedQty.toString() })), notification };
 }
 
-/** Batch entry: one order per transaction, guarded by the reviewed revision. */
-export async function completeOrderProductionAtPlan(input: { orderId: string; expectedRevision: number; expectedWorkOrderVersion: number }, actor: ProductionActor) {
+type CompletedPlannedJob = { id: string; label: string; workerName: string; plannedQty: string };
+
+/**
+ * 同一请求只登记一次：生产仍为已完成时返回原结果；登记已被更正则要求重新核对，不再写入。
+ * 调用方已持有工单锁。
+ */
+async function readBatchReplay(tx: Prisma.TransactionClient, key: string, requestHash: string, actor: ProductionActor) {
+  const replay = await tx.productionDispatchBatch.findUnique({ where: { id: key } });
+  if (!replay) return null;
+  if (replay.actorId !== actor.id || replay.requestHash !== requestHash) throw new PlannedCompletionError('IDEMPOTENCY_CONFLICT', '提交内容已变化，请刷新后重新选择');
+  const { completedJobs } = replay.result as { completedJobs: CompletedPlannedJob[] };
+  const completed = await tx.productionJob.count({ where: { id: { in: completedJobs.map(job => job.id) }, status: 'COMPLETED' } });
+  if (completed !== completedJobs.length) throw new PlannedCompletionError('PRODUCTION_CHANGED', PRODUCTION_CHANGED_MESSAGE);
+  return { completedJobs, notification: undefined };
+}
+
+/** Batch entry: one order per transaction, guarded by the reviewed revision and pending jobs. */
+export async function completeOrderProductionAtPlan(input: { orderId: string; expectedRevision: number; expectedWorkOrderVersion: number;
+  expectedProductionJobs: readonly ReviewedProductionJob[]; idempotencyKey: string }, actor: ProductionActor) {
+  const requestHash = createHash('sha256').update(JSON.stringify([input.orderId, input.expectedRevision, input.expectedWorkOrderVersion,
+    input.expectedProductionJobs.map(job => [job.id, job.revision]).sort()])).digest('hex');
   const result = await db.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orderCascadeLockKey(input.orderId)}))`;
+    const replay = await readBatchReplay(tx, input.idempotencyKey, requestHash, actor);
+    if (replay) return replay;
     const order = await tx.order.findUnique({ where: { id: input.orderId }, select: { revision: true, workOrderVersion: true } });
     if (!order) throw new PlannedCompletionError('ORDER_NOT_FOUND', '工单不存在，请刷新后核对');
     if (order.revision !== input.expectedRevision || order.workOrderVersion !== input.expectedWorkOrderVersion) {
       throw new PlannedCompletionError('STALE_VERSION', '工单已更新，请刷新后重新选择');
     }
-    const completed = await completePlannedProductionInTx(tx, input.orderId, actor, 'ADMIN_BATCH');
+    const completed = await completePlannedProductionInTx(tx, input.orderId, actor, 'ADMIN_BATCH', input.expectedProductionJobs);
     if (!completed.completedJobs.length) throw new PlannedCompletionError('NOTHING_TO_COMPLETE', '没有待完成的生产任务');
+    await tx.productionDispatchBatch.create({ data: { id: input.idempotencyKey, requestHash, actorId: actor.id, result: { orderId: input.orderId, completedJobs: completed.completedJobs } } });
     return completed;
   });
   if (result.notification) await dispatchProductionCompletionNotification(result.notification);

@@ -57,7 +57,8 @@ async function backfillOnBatchDay(job: { id: string; revision: number }) {
 
 async function completeAtPlan(orderId: string) {
   const order = await db.order.findUniqueOrThrow({ where: { id: orderId } });
-  return completeOrderProductionAtPlan({ orderId, expectedRevision: order.revision, expectedWorkOrderVersion: order.workOrderVersion }, admin);
+  const expectedProductionJobs = await db.productionJob.findMany({ where: { orderId, workOrderVersion: order.workOrderVersion, status: 'PENDING' }, select: { id: true, revision: true } });
+  return completeOrderProductionAtPlan({ orderId, expectedRevision: order.revision, expectedWorkOrderVersion: order.workOrderVersion, expectedProductionJobs, idempotencyKey: randomUUID() }, admin);
 }
 
 async function fullDayLeave(workerId: string) {
