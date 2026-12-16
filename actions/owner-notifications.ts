@@ -501,7 +501,7 @@ function mapUnknownResolutionError(
     case 'JOB_NOT_READY':
       return {
         status: 'error',
-        message: '原后台任务尚未进入可人工重发的死信状态，请稍后刷新',
+        message: '该通知的后台任务还没有结束，请稍后刷新再处理',
       };
     case 'INVALID_REASON':
       return { status: 'error', message: '请填写 1–500 字的忽略理由' };

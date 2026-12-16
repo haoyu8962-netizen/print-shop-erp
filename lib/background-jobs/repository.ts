@@ -430,13 +430,20 @@ export async function failBackgroundJob(
           updatedAt: at,
         },
       });
-      if (stranded.count > 0) {
+      // 以日志为准：此前写成 UNKNOWN 的群没有核对前，任务不能按其他错误重试或结束。
+      const unresolved = await tx.notificationLog.count({
+        where: {
+          deliveryKey: job.dedupeKey,
+          status: NotificationStatus.UNKNOWN,
+        },
+      });
+      if (stranded.count > 0 || unresolved > 0) {
         exhausted = true;
         errorCode = NOTIFICATION_DELIVERY_UNKNOWN_ERROR_CODE;
-        partialResult = addStrandedUnknowns(
-          partialResult,
-          stranded.count,
-        );
+        partialResult = addUnresolvedUnknowns(partialResult, {
+          stranded: stranded.count,
+          unresolved,
+        });
       }
     }
     const updated = await tx.backgroundJob.updateMany({
@@ -718,9 +725,9 @@ function backgroundJobPartialResult(
   return error.partialResult as Prisma.InputJsonValue;
 }
 
-function addStrandedUnknowns(
+function addUnresolvedUnknowns(
   partialResult: Prisma.InputJsonValue | undefined,
-  count: number,
+  counts: { stranded: number; unresolved: number },
 ): Prisma.InputJsonObject {
   const base: Prisma.InputJsonObject =
     partialResult &&
@@ -738,10 +745,12 @@ function addStrandedUnknowns(
     : [];
   return {
     ...base,
-    unknown: priorUnknown + count,
-    errorCodes: priorErrorCodes.includes(STRANDED_NOTIFICATION_DELIVERY_ERROR)
-      ? priorErrorCodes
-      : [...priorErrorCodes, STRANDED_NOTIFICATION_DELIVERY_ERROR],
+    unknown: Math.max(priorUnknown + counts.stranded, counts.unresolved),
+    errorCodes:
+      counts.stranded === 0 ||
+      priorErrorCodes.includes(STRANDED_NOTIFICATION_DELIVERY_ERROR)
+        ? priorErrorCodes
+        : [...priorErrorCodes, STRANDED_NOTIFICATION_DELIVERY_ERROR],
   };
 }
 

@@ -51,6 +51,7 @@ type ClaimInput = {
  * Before a new job generation makes any business-rule early return, expose
  * reservations left by an older generation. Returning channel IDs lets the
  * caller count them exactly once even if it later inspects the same rows.
+ * 返回值包含此前已写成 UNKNOWN 的群：上一次执行可能在写入日志后、更新任务前中断。
  */
 export async function reconcileAbandonedDurableDeliveries(input: {
   deliveryKey: string;
@@ -60,21 +61,29 @@ export async function reconcileAbandonedDurableDeliveries(input: {
     throw new NotificationDeliveryLedgerError('invalid background job attempt');
   }
   const rows = await db.$queryRaw<Array<{ channelId: string }>>(Prisma.sql`
-    UPDATE "NotificationLog"
-       SET "status" = 'UNKNOWN'::"NotificationStatus",
-           "errorMessage" = 'worker lease ended before delivery was finalized',
-           "deliveryAttemptId" = NULL,
-           "deliveryJobAttempt" = NULL,
-           "deliveryStateVersion" = "deliveryStateVersion" + 1,
-           "lastAttemptAt" = clock_timestamp(),
-           "updatedAt" = clock_timestamp()
+    WITH "abandoned" AS (
+      UPDATE "NotificationLog"
+         SET "status" = 'UNKNOWN'::"NotificationStatus",
+             "errorMessage" = 'worker lease ended before delivery was finalized',
+             "deliveryAttemptId" = NULL,
+             "deliveryJobAttempt" = NULL,
+             "deliveryStateVersion" = "deliveryStateVersion" + 1,
+             "lastAttemptAt" = clock_timestamp(),
+             "updatedAt" = clock_timestamp()
+       WHERE "deliveryKey" = ${input.deliveryKey}
+         AND "status" = 'SENDING'::"NotificationStatus"
+         AND (
+           "deliveryJobAttempt" IS NULL
+           OR "deliveryJobAttempt" < ${input.jobAttempt}
+         )
+      RETURNING "channelId"
+    )
+    SELECT "channelId" FROM "abandoned"
+    UNION
+    SELECT "channelId"
+      FROM "NotificationLog"
      WHERE "deliveryKey" = ${input.deliveryKey}
-       AND "status" = 'SENDING'::"NotificationStatus"
-       AND (
-         "deliveryJobAttempt" IS NULL
-         OR "deliveryJobAttempt" < ${input.jobAttempt}
-       )
-    RETURNING "channelId"
+       AND "status" = 'UNKNOWN'::"NotificationStatus"
   `);
   return rows.map((row) => row.channelId);
 }

@@ -1155,6 +1155,18 @@ export async function replayDurableNotificationLogs(
     const smartBotSender =
       options.smartBotSender ?? (mock ? mockSmartBotSender : sendSmartBot);
 
+    // 重发目标之外、或因业务变化不再发送的群也可能留有未核对的记录。
+    const unresolvedChannelIds = new Set(
+      await reconcileAbandonedDurableDeliveries({
+        deliveryKey: options.deliveryKey,
+        jobAttempt: options.deliveryAttempt,
+      }),
+    );
+    if (unresolvedChannelIds.size > 0) {
+      outcome.unknown += unresolvedChannelIds.size;
+      recordErrorCode(outcome, 'delivery outcome requires owner review');
+    }
+
     for (const target of options.targets) {
       await options.assertLease?.();
       options.signal?.throwIfAborted();
@@ -1218,6 +1230,7 @@ export async function replayDurableNotificationLogs(
         continue;
       }
       if (log.status !== NotificationStatus.RETRYING) {
+        if (unresolvedChannelIds.has(log.channel.id)) continue;
         outcome.unknown += 1;
         recordErrorCode(outcome, 'delivery outcome requires owner review');
         continue;

@@ -15,7 +15,7 @@ const { dbMock } = vi.hoisted(() => ({
       create: vi.fn(),
       update: vi.fn(),
     },
-    notificationLog: { updateMany: vi.fn() },
+    notificationLog: { updateMany: vi.fn(), count: vi.fn() },
     designBundle: { updateMany: vi.fn() },
     orderExport: { updateMany: vi.fn() },
     agentMonthlyBillExport: { updateMany: vi.fn() },
@@ -88,6 +88,7 @@ beforeEach(() => {
   dbMock.orderExport.updateMany.mockResolvedValue({ count: 0 });
   dbMock.agentMonthlyBillExport.updateMany.mockResolvedValue({ count: 0 });
   dbMock.notificationLog.updateMany.mockResolvedValue({ count: 0 });
+  dbMock.notificationLog.count.mockResolvedValue(0);
   dbMock.$executeRaw.mockReset().mockResolvedValue(0);
   dbMock.$queryRaw.mockReset().mockResolvedValue([{ now: DB_NOW }]);
   dbMock.$transaction.mockReset().mockImplementation(async (callback) =>

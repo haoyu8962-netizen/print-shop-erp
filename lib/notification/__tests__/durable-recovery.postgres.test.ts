@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BackgroundJobStatus, NotificationStatus, Role } from '@/generated/prisma/enums';
+import { BackgroundJobQueue, BackgroundJobStatus, NotificationStatus, Role } from '@/generated/prisma/enums';
 import type { AuditActor } from '@/lib/audit-log';
+import { reconcileExpiredBackgroundJobLeases } from '@/lib/background-jobs/lease-reaper';
+import { handleNotificationJob } from '@/lib/background-jobs/notification';
+import { failBackgroundJob } from '@/lib/background-jobs/repository';
 import { db } from '@/lib/db';
 import { createFixtureUser, disposableDatabase } from '@/lib/order/__tests__/fixtures/external-order';
 import { resolveUnknownNotification, type UnknownNotificationResolution } from '../resolve';
 import type { WebhookResult } from '../webhook';
-import { createGroup, createNotificationJob, deliveryLog, deliveryLogs, replaceRule, runJobOnce } from './fixtures/durable-delivery';
+import { claimJob, createGroup, createNotificationJob, deliveryLog, deliveryLogs, replaceRule, runJobOnce } from './fixtures/durable-delivery';
 
 const { transport } = vi.hoisted(() => ({ transport: { prepare: vi.fn(), send: vi.fn() } }));
 
@@ -113,6 +116,78 @@ postgres('通知投递中断后的恢复', () => {
       expect(await deliveryLog(job.dedupeKey, first.id)).toMatchObject({ status: NotificationStatus.SUCCESS });
       expect(await deliveryLog(job.dedupeKey, second.id)).toMatchObject({
         status: NotificationStatus.FAILED, errorMessage: 'notification target removed before send' });
+    });
+  });
+
+  describe('回执未知写入后执行中断', () => {
+    /** 第一群回执未知已写入，任务状态没来得及写回。 */
+    async function interruptedAfterUnknown(maxAttempts: number) {
+      const groups = await twoGroups();
+      const { first, job } = groups;
+      await db.backgroundJob.update({ where: { id: job.id }, data: { maxAttempts } });
+      transport.send.mockResolvedValueOnce(unknown);
+      const claimed = await claimJob(job.id);
+      await expect(handleNotificationJob(claimed)).rejects.toMatchObject({ name: 'NotificationDeliveryUnknownError' });
+      expect(await deliveryLog(job.dedupeKey, first.id)).toMatchObject({ status: NotificationStatus.UNKNOWN });
+      return { ...groups, claimed };
+    }
+
+    const expectAwaitingOwner = async (jobId: string) =>
+      expect(await db.backgroundJob.findUniqueOrThrow({ where: { id: jobId } })).toMatchObject({
+        status: BackgroundJobStatus.DEAD, lastErrorCode: 'NotificationDeliveryUnknownError', result: { unknown: 1 } });
+
+    it.each([
+      ['DELIVERED', BackgroundJobStatus.SUCCEEDED, NotificationStatus.SUCCESS],
+      ['NOT_DELIVERED_RETRY', BackgroundJobStatus.PENDING, NotificationStatus.RETRYING],
+      ['IGNORED', BackgroundJobStatus.SUCCEEDED, NotificationStatus.FAILED],
+    ] as const)('最后一次执行租期过期后，可以人工处置为 %s', async (resolution, jobStatus, logStatus) => {
+      const { first, job } = await interruptedAfterUnknown(1);
+      await db.backgroundJob.update({ where: { id: job.id }, data: { lockedAt: new Date('2000-01-01'), heartbeatAt: new Date('2000-01-01') } });
+      await reconcileExpiredBackgroundJobLeases({ queue: BackgroundJobQueue.LIGHT, leaseMs: 300_000 });
+
+      await expectAwaitingOwner(job.id);
+      await resolve(job.dedupeKey, first.id, resolution);
+      expect(await db.backgroundJob.findUniqueOrThrow({ where: { id: job.id } })).toMatchObject({ status: jobStatus });
+      expect(await deliveryLog(job.dedupeKey, first.id)).toMatchObject({ status: logStatus });
+    });
+
+    it('停用规则后重新领取，任务仍停在待人工核对', async () => {
+      const { first, job } = await interruptedAfterUnknown(4);
+      await db.notificationRule.update({ where: { eventType: 'STOCK_ALERT' }, data: { isActive: false } });
+
+      await runJobOnce(job.id);
+
+      await expectAwaitingOwner(job.id);
+      expect(await resolve(job.dedupeKey, first.id, 'DELIVERED')).toMatchObject({ completed: true });
+    });
+
+    it('重新领取后其他群照常投递，未知的群只计一次', async () => {
+      const { first, second, job } = await interruptedAfterUnknown(4);
+
+      await runJobOnce(job.id);
+
+      await expectAwaitingOwner(job.id);
+      expect(sent().map(({ url }) => url)).toEqual([first.webhookUrl, second.webhookUrl]);
+    });
+
+    it('执行以其他错误结束时，同样转为待人工核对', async () => {
+      const { job, claimed } = await interruptedAfterUnknown(4);
+
+      await failBackgroundJob(claimed, new Error('database unavailable'));
+
+      await expectAwaitingOwner(job.id);
+    });
+
+    it.each([
+      [BackgroundJobStatus.SUCCEEDED, null],
+      [BackgroundJobStatus.DEAD, 'WorkerLeaseExpired'],
+    ])('升级前已按 %s 结束的任务，遗留的未知记录仍可核对', async (status, lastErrorCode) => {
+      const { first, job } = await interruptedAfterUnknown(4);
+      await db.backgroundJob.update({ where: { id: job.id }, data: { status, lastErrorCode, finishedAt: new Date(), lockedBy: null, lockedAt: null, heartbeatAt: null } });
+
+      expect(await resolve(job.dedupeKey, first.id, 'NOT_DELIVERED_RETRY')).toMatchObject({ rearmed: true });
+      expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
+      expect(await deliveryLog(job.dedupeKey, first.id)).toMatchObject({ status: NotificationStatus.SUCCESS });
     });
   });
 });

@@ -6,11 +6,7 @@ import {
 } from '../../generated/prisma/enums';
 import { writeAuditLogInTx, type AuditActor } from '../audit-log';
 import { databaseNow } from '../background-jobs/clock';
-import {
-  NOTIFICATION_DELIVERY_UNKNOWN_ERROR_CODE,
-  NOTIFICATION_REPLAY_TERMINAL_ERROR_CODE,
-  backgroundJobRequiresOwnerResolution,
-} from '../background-jobs/terminal-policy';
+import { NOTIFICATION_REPLAY_TERMINAL_ERROR_CODE } from '../background-jobs/terminal-policy';
 import { BACKGROUND_JOB_TYPES } from '../background-jobs/types';
 import { db } from '../db';
 import { isNotificationEvent } from './events';
@@ -134,9 +130,11 @@ export async function resolveUnknownNotification(
     if (notificationEventFromPayload(job.payload) !== log.eventType) {
       throw new UnknownNotificationResolutionError('PAYLOAD_MISMATCH');
     }
+    // 待核对与否以日志为准。旧版本可能把仍有未知记录的任务记成普通超时或成功，
+    // 只要任务已经结束、不会再有发送在途，就允许核对。
     if (
-      job.status !== BackgroundJobStatus.DEAD ||
-      !backgroundJobRequiresOwnerResolution(job)
+      job.status !== BackgroundJobStatus.DEAD &&
+      job.status !== BackgroundJobStatus.SUCCEEDED
     ) {
       throw new UnknownNotificationResolutionError('JOB_NOT_READY');
     }
@@ -434,10 +432,10 @@ function backgroundJobResolutionCas(job: ResolutionJob) {
   return {
     id: job.id,
     type: BACKGROUND_JOB_TYPES.NOTIFICATION,
-    status: BackgroundJobStatus.DEAD,
+    status: job.status,
     attempts: job.attempts,
     maxAttempts: job.maxAttempts,
-    lastErrorCode: NOTIFICATION_DELIVERY_UNKNOWN_ERROR_CODE,
+    lastErrorCode: job.lastErrorCode,
   };
 }
 
