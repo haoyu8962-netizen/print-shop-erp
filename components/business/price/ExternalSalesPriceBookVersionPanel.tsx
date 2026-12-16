@@ -600,6 +600,8 @@ export function ExternalSalesPriceBookVersionPanel({
 
       {draft && preview ? (
         <DraftPublishPanel
+          // 高风险确认、预约时间和说明只对当时核对的草稿内容有效。
+          key={`${draft.id}:${preview.draftUpdatedAt}`}
           draft={draft}
           preview={preview}
           defaultPublishAt={defaultPublishAt}
