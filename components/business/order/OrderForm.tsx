@@ -147,12 +147,12 @@ import {
 } from './order-form-gaps';
 import {
   LocalOrderFormDraft,
-  localOrderFormDraftStorageKey,
   needsOrderItemLaminationSelection,
-  parseLocalOrderFormDraft,
   resolveNextOrderItemFig,
-  serializeLocalOrderFormDraft,
 } from './order-form-local-draft';
+import { orderDraftKey } from './order-draft-store';
+import { useStoredOrderDraft } from './use-stored-order-draft';
+import { LocalDraftConflictNotice } from './LocalDraftConflictNotice';
 import {
   ORDER_PRICING_ROUTE_LABELS,
   isLegacyStockFoilCraft,
@@ -222,7 +222,7 @@ export type OrderFormProps = {
   registerEditor?: (editor: OrderCreationEditor | null) => void;
   /**
    * 批量建单保活（审查 #47）：非当前工单的实例保持挂载但不在文档中，
-   * 此时不登记 editor、不挂离开守卫；草稿自动保存照常（各自独立的 draftScope）。
+   * 此时不登记 editor、不挂离开守卫；草稿自动保存照常（各自独立的 draftEntryId）。
    */
   active?: boolean;
   lifecycle?: OrderCreationLifecycle;
@@ -233,7 +233,10 @@ export type OrderFormProps = {
   externalSalesAccounts?: readonly ExternalSalesAccountOption[];
   externalCreateOrderOptions?: ExternalCreateOrderOptions;
   initialExternalPriceSnapshot?: ExternalCreateOrderPriceSnapshot;
+  /** 本机草稿所属账号。 */
   draftScope: string;
+  /** 批量建单中每张工单的草稿编号，各自保存，互不覆盖。 */
+  draftEntryId?: string;
 };
 
 type QuoteViewState = {
@@ -443,12 +446,12 @@ function formatChineseInteger(value: number): string {
   return result.replace(/^一十/, '十');
 }
 
-const LOCAL_DRAFT_STORAGE_UNAVAILABLE = '__local-draft-storage-unavailable__';
-
-function subscribeToBrowserStorage(onStoreChange: () => void) {
-  window.addEventListener('storage', onStoreChange);
-  return () => window.removeEventListener('storage', onStoreChange);
-}
+const LOCAL_DRAFT_FAILURE_TEXT: Record<LocalDraftSaveFailure, string> = {
+  unserializable: '本机草稿未保存，请留在本页，检查填写内容后重试。',
+  storage: '本地草稿保存失败，请不要在创建工单前关闭页面。',
+  unavailable: '本地草稿保存失败，请不要在创建工单前关闭页面。',
+  conflict: '草稿已在其他标签页改动，本页修改未保存。',
+};
 
 function subscribeToHydration() {
   return () => undefined;
@@ -462,10 +465,6 @@ function getServerHydratedSnapshot() {
   // Keep controls inert until React can reconcile browser-local drafts and
   // attach handlers; getHydratedSnapshot enables them after hydration.
   return false;
-}
-
-function getServerLocalDraftSnapshot(): string | null {
-  return null;
 }
 
 export function quoteFactsKey(
@@ -662,16 +661,18 @@ function useOrderFormState({
   externalCreateOrderOptions,
   initialExternalPriceSnapshot,
   draftScope,
+  draftEntryId,
   workbenchTransferId,
   initialEditor,
   submissionId,
   registerEditor, active = true,
   lifecycle,
 }: OrderFormProps) {
+  const entryDraftScope = draftEntryId ? `${draftScope}:batch:${draftEntryId}` : draftScope;
   const sampleEditorRef = useRef(initialEditor?.sample);
   const [restoredSample, setRestoredSample] = useState(initialEditor?.sample);
   const { samplePurpose, chooseSamplePurpose: persistSamplePurpose } = useSampleOrderEntry(
-    draftScope, workbenchTransferId, initialEditor ? initialEditor.sample?.purpose ?? null : undefined,
+    entryDraftScope, workbenchTransferId, initialEditor ? initialEditor.sample?.purpose ?? null : undefined,
   );
   const captureSampleEditor = useCallback((snapshot: SampleOrderEditorSnapshot) => {
     sampleEditorRef.current = snapshot;
@@ -840,6 +841,8 @@ function useOrderFormState({
     externalCreateOrderOptions,
     initialExternalPriceSnapshot,
     draftScope,
+    draftEntryId,
+    entryDraftScope,
     workbenchTransferId,
     initialEditor,
     registerEditor,
@@ -941,6 +944,7 @@ type UseOrderLocalDraftsInput = Pick<
   ReturnType<typeof useOrderFormState>,
   | 'workbenchTransferId'
   | 'draftScope'
+  | 'draftEntryId'
   | 'isExternalSalesActor'
   | 'localDraftDecisionComplete'
   | 'watchedItems'
@@ -985,6 +989,7 @@ type UseOrderLocalDraftsInput = Pick<
 function useOrderLocalDrafts({
     workbenchTransferId,
     draftScope,
+    draftEntryId,
     isExternalSalesActor,
     localDraftDecisionComplete,
     watchedItems,
@@ -1026,53 +1031,29 @@ function useOrderLocalDrafts({
     watchedFormValues,
 }: UseOrderLocalDraftsInput) {
   const [transferReady, setTransferReady] = useState(!workbenchTransferId);
-  const existingLocalDraftKey = localOrderFormDraftStorageKey(
-    draftScope,
-    isExternalSalesActor,
-  );
-  const localDraftStorageKey = workbenchTransferId
-    ? `${existingLocalDraftKey}:workbench:${workbenchTransferId}`
-    : existingLocalDraftKey;
   const localDraftPricingScope = isExternalSalesActor
     ? 'external-sales' as const
     : 'internal' as const;
-  const getLocalDraftSnapshot = useCallback(() => {
-    try {
-      return window.localStorage.getItem(localDraftStorageKey);
-    } catch {
-      return LOCAL_DRAFT_STORAGE_UNAVAILABLE;
-    }
-  }, [localDraftStorageKey]);
+  const draftAccount = { scope: draftScope, pricingScope: localDraftPricingScope };
+  const accountDraftKey = orderDraftKey(draftAccount);
+  const localDraftStorageKey = orderDraftKey(draftAccount, { entryId: draftEntryId, transferId: workbenchTransferId });
   const hydrated = useSyncExternalStore(
     subscribeToHydration,
     getHydratedSnapshot,
     getServerHydratedSnapshot,
   );
-  const localDraftSnapshot = useSyncExternalStore(
-    subscribeToBrowserStorage,
-    getLocalDraftSnapshot,
-    getServerLocalDraftSnapshot,
-  );
-  const storedLocalDraft = useMemo(
-    () =>
-      localDraftSnapshot &&
-      localDraftSnapshot !== LOCAL_DRAFT_STORAGE_UNAVAILABLE
-        ? parseLocalOrderFormDraft(localDraftSnapshot, localDraftPricingScope)
-        : null,
-    [localDraftPricingScope, localDraftSnapshot],
-  );
-  const pendingLocalDraft = localDraftDecisionComplete
-    ? null
-    : storedLocalDraft;
+  const storedDraft = useStoredOrderDraft({ storageKey: localDraftStorageKey, pricingScope: localDraftPricingScope,
+    submissionId: clientSubmissionId, decided: localDraftDecisionComplete });
+  const pendingLocalDraft = storedDraft.pending;
   const localDraftReady = hydrated && pendingLocalDraft === null && transferReady;
   const missingLaminationIndex = watchedItems.findIndex(
     needsOrderItemLaminationSelection,
   );
   const detectedLocalDraftError = !hydrated
     ? null
-    : localDraftSnapshot === LOCAL_DRAFT_STORAGE_UNAVAILABLE
+    : storedDraft.unavailable
       ? '浏览器暂时无法使用本地草稿；本次填写不会自动保存在本机。'
-      : localDraftSnapshot && !storedLocalDraft
+      : storedDraft.unreadable
         ? '旧草稿无法恢复，请重新填写。'
         : null;
   const localDraftStatusError = localDraftError ?? detectedLocalDraftError;
@@ -1089,41 +1070,58 @@ function useOrderLocalDrafts({
     (total, queue) => total + queue.length,
     0,
   );
-  const [persistedValues, setPersistedValues] = useState<CreateOrderInput>(() => initialEditor?.persistedValues ?? structuredClone(getValues()));
+  const [persistedValues, setPersistedValues] = useState<CreateOrderInput | null>(() => (
+    initialEditor?.persistedValues === undefined ? structuredClone(getValues()) : initialEditor.persistedValues));
   const persistedValuesRef = useRef(persistedValues);
   const unsavedContent = JSON.stringify(getValues()) !== JSON.stringify(persistedValues);
   const [completion, setCompletion] = useState<{ draft: NonNullable<typeof createdDraft>; manualQuote: boolean; readyForProduction: boolean } | null>(null);
   const draftFailureRef = useRef<LocalDraftSaveFailure>('storage');
+  const { save: saveStoredDraft, remove: removeStoredDraft, readLatest: readLatestDraft } = storedDraft;
   const persistLocalDraftValues = useCallback(
-    (values: CreateOrderInput) => {
+    (values: CreateOrderInput, submissionStarted?: boolean) => {
       const savedAt = new Date();
-      const serialized = serializeLocalOrderFormDraft(
-        { ...values, nextItemFig: nextItemFigRef.current },
-        localDraftPricingScope,
-        savedAt,
-      );
-      if (!serialized) {
-        draftFailureRef.current = 'unserializable';
-        setLocalDraftError('本机草稿未保存，请留在本页，检查填写内容后重试。');
+      const failure = saveStoredDraft({ ...values, nextItemFig: nextItemFigRef.current }, savedAt, submissionStarted);
+      if (failure) {
+        draftFailureRef.current = failure;
+        setLocalDraftError(LOCAL_DRAFT_FAILURE_TEXT[failure]);
         return false;
       }
-      try {
-        window.localStorage.setItem(localDraftStorageKey, serialized);
-        setLocalDraftDecisionComplete(true);
-        setLastLocalDraftSavedAt(savedAt.toISOString());
-        setLocalDraftError(null);
-        persistedValuesRef.current = structuredClone(values);
-        setPersistedValues(persistedValuesRef.current);
-        return true;
-      } catch {
-        draftFailureRef.current = 'storage';
-        setLocalDraftError('本地草稿保存失败，请不要在创建工单前关闭页面。');
-        return false;
-      }
+      setLocalDraftDecisionComplete(true);
+      setLastLocalDraftSavedAt(savedAt.toISOString());
+      setLocalDraftError(null);
+      persistedValuesRef.current = structuredClone(values);
+      setPersistedValues(persistedValuesRef.current);
+      return true;
     },
-    [localDraftPricingScope, localDraftStorageKey, nextItemFigRef,
-      setLastLocalDraftSavedAt, setLocalDraftDecisionComplete, setLocalDraftError],
+    [saveStoredDraft, nextItemFigRef, setLastLocalDraftSavedAt, setLocalDraftDecisionComplete, setLocalDraftError],
   );
+  /** 带着建单编号写入草稿后再请求建单。只有草稿已被其他标签页改动时才停止。 */
+  function startDraftSubmission() {
+    return persistLocalDraftValues(getValues(), true) || draftFailureRef.current !== 'conflict';
+  }
+  const applyStoredDraft = useCallback((draft: LocalOrderFormDraft) => {
+    nextItemFigRef.current = resolveNextOrderItemFig(draft.values);
+    const restored = draft.values as unknown as CreateOrderInput;
+    handNamedDesignsRef.current.clear();
+    reset({ ...restored, items: unifyDesignNames(restored.items), clientSubmissionId });
+    persistedValuesRef.current = structuredClone(getValues());
+    setPersistedValues(persistedValuesRef.current);
+    setQuoteViews({});
+    setLogisticsQuote(null);
+    setPackagingQuote(null);
+    setExternalOrderQuote(null);
+    setPendingDesigns({});
+    setExpandedItem(0);
+    setLastLocalDraftSavedAt(draft.savedAt);
+    setLocalDraftDecisionComplete(true);
+    setLocalDraftError(null);
+  }, [clientSubmissionId, getValues, reset, handNamedDesignsRef, nextItemFigRef, setExpandedItem, setExternalOrderQuote,
+    setLastLocalDraftSavedAt, setLocalDraftDecisionComplete, setLocalDraftError,
+    setLogisticsQuote, setPackagingQuote, setPendingDesigns, setQuoteViews]);
+  function loadLatestDraft() {
+    const latest = readLatestDraft();
+    if (latest) applyStoredDraft(latest);
+  }
   // 离开保护由工作台统一管理（order-creation-leave）；这里只上报本单状态并取页头返回。
   const leave = useOrderLeaveReport(clientSubmissionId, { active, dirty: unsavedContent, pendingFileCount: pendingDesignFileCount,
     submitted: Boolean(submittedOrder), busy: submitting || uploading }, () => (persistLocalDraftValues(getValues()) ? null : draftFailureRef.current));
@@ -1136,9 +1134,10 @@ function useOrderLocalDrafts({
         const values = getValues();
         return { persistedValues: structuredClone(persistedValuesRef.current), sample: samplePurpose ? structuredClone(sampleEditorRef.current) : undefined, values: structuredClone(values), files: itemsArray.fields.map((field) => selectedDesignQueues[field.id] ?? []) };
       },
+      discardDraft: () => { try { return removeStoredDraft(); } catch { return null; } },
     });
     return () => registerEditor(null);
-  }, [registerEditor, active, getValues, persistedValues, itemsArray.fields, selectedDesignQueues, samplePurpose, sampleEditorRef,
+  }, [registerEditor, removeStoredDraft, active, getValues, persistedValues, itemsArray.fields, selectedDesignQueues, samplePurpose, sampleEditorRef,
     localDraftReady, submitting, uploading, createdDraft, pendingSubmission]);
 
   useEffect(() => {
@@ -1149,32 +1148,9 @@ function useOrderLocalDrafts({
     // 只有外部销售账号自动恢复；管理员（代建）须在恢复/放弃提示里明确选择，
     // 该提示同时说明图片和 CDR 文件不会保存在本地草稿中。
     if (!isExternalSalesActor || !pendingLocalDraft || !transferReady) return;
-    const timer = window.setTimeout(() => {
-      nextItemFigRef.current = resolveNextOrderItemFig(
-        pendingLocalDraft.values,
-      );
-      const restored = pendingLocalDraft.values as unknown as CreateOrderInput;
-      handNamedDesignsRef.current.clear();
-      reset({
-        ...restored,
-        items: unifyDesignNames(restored.items),
-        clientSubmissionId,
-      });
-      setQuoteViews({});
-      setLogisticsQuote(null);
-      setPackagingQuote(null);
-      setExternalOrderQuote(null);
-      setPendingDesigns({});
-      setExpandedItem(0);
-      setLastLocalDraftSavedAt(pendingLocalDraft.savedAt);
-      setLocalDraftDecisionComplete(true);
-      setLocalDraftError(null);
-    }, 0);
+    const timer = window.setTimeout(() => applyStoredDraft(pendingLocalDraft), 0);
     return () => window.clearTimeout(timer);
-  }, [clientSubmissionId, isExternalSalesActor, pendingLocalDraft, reset, transferReady,
-    handNamedDesignsRef, nextItemFigRef, setExpandedItem, setExternalOrderQuote,
-    setLastLocalDraftSavedAt, setLocalDraftDecisionComplete, setLocalDraftError,
-    setLogisticsQuote, setPackagingQuote, setPendingDesigns, setQuoteViews]);
+  }, [applyStoredDraft, isExternalSalesActor, pendingLocalDraft, transferReady]);
 
   useEffect(() => {
     if (!localDraftReady || pendingLocalDraft || createdDraft || !unsavedContent) {
@@ -1201,9 +1177,14 @@ function useOrderLocalDrafts({
 
   return {
     setTransferReady,
-    existingLocalDraftKey,
+    accountDraftKey,
     localDraftStorageKey,
     localDraftPricingScope,
+    localDraftConflict: storedDraft.conflict,
+    removeStoredDraft,
+    startDraftSubmission,
+    applyStoredDraft,
+    loadLatestDraft,
     pendingLocalDraft,
     localDraftReady,
     missingLaminationIndex,
@@ -1410,16 +1391,10 @@ type CreateOrderDraftCommandsInput = Pick<
   | 'setLocalDraftDecisionComplete'
   | 'setTransferReady'
   | 'pendingLocalDraft'
-  | 'nextItemFigRef'
-  | 'setQuoteViews'
-  | 'setLogisticsQuote'
-  | 'setPackagingQuote'
-  | 'setExternalOrderQuote'
-  | 'setPendingDesigns'
-  | 'setExpandedItem'
+  | 'applyStoredDraft'
+  | 'removeStoredDraft'
   | 'setLastLocalDraftSavedAt'
   | 'setLocalDraftError'
-  | 'localDraftStorageKey'
 >;
 
 function createOrderDraftCommands({
@@ -1433,16 +1408,10 @@ function createOrderDraftCommands({
     setLocalDraftDecisionComplete,
     setTransferReady,
     pendingLocalDraft,
-    nextItemFigRef,
-    setQuoteViews,
-    setLogisticsQuote,
-    setPackagingQuote,
-    setExternalOrderQuote,
-    setPendingDesigns,
-    setExpandedItem,
+    applyStoredDraft,
+    removeStoredDraft,
     setLastLocalDraftSavedAt,
     setLocalDraftError,
-    localDraftStorageKey,
 }: CreateOrderDraftCommandsInput) {
   function applyWorkbenchTransfer(input: WorkbenchItemQuoteInput): string | null {
     const requested = { ...createBlankItem(crafts), ...input.item };
@@ -1486,31 +1455,12 @@ function createOrderDraftCommands({
   }
 
   function restoreLocalDraft() {
-    if (!pendingLocalDraft) return;
-    nextItemFigRef.current = resolveNextOrderItemFig(
-      pendingLocalDraft.values,
-    );
-    const restored = pendingLocalDraft.values as unknown as CreateOrderInput;
-    handNamedDesignsRef.current.clear();
-    reset({
-      ...restored,
-      items: unifyDesignNames(restored.items),
-      clientSubmissionId,
-    });
-    setQuoteViews({});
-    setLogisticsQuote(null);
-    setPackagingQuote(null);
-    setExternalOrderQuote(null);
-    setPendingDesigns({});
-    setExpandedItem(0);
-    setLastLocalDraftSavedAt(pendingLocalDraft.savedAt);
-    setLocalDraftDecisionComplete(true);
-    setLocalDraftError(null);
+    if (pendingLocalDraft) applyStoredDraft(pendingLocalDraft);
   }
 
   function discardLocalDraft() {
     try {
-      window.localStorage.removeItem(localDraftStorageKey);
+      removeStoredDraft();
       setLocalDraftError(null);
     } catch {
       setLocalDraftError(
@@ -1523,7 +1473,7 @@ function createOrderDraftCommands({
 
   function clearLocalDraftAfterServerCreate() {
     try {
-      window.localStorage.removeItem(localDraftStorageKey);
+      removeStoredDraft();
       setLocalDraftError(null);
     } catch {
       setLocalDraftError('工单草稿已创建，但本机的表单草稿未能清除。');
@@ -2754,6 +2704,7 @@ type CreateOrderSubmissionInput = Pick<
   | 'persistedValuesRef'
   | 'getValues'
   | 'setPersistedValues'
+  | 'startDraftSubmission'
   | 'clearLocalDraftAfterServerCreate'
   | 'setCreatedDraft'
   | 'finishCreatedOrder'
@@ -2786,6 +2737,7 @@ function createOrderSubmission({
     persistedValuesRef,
     getValues,
     setPersistedValues,
+    startDraftSubmission,
     clearLocalDraftAfterServerCreate,
     setCreatedDraft,
     finishCreatedOrder,
@@ -2814,6 +2766,13 @@ function createOrderSubmission({
   ) {
     setState(null);
     setUploadError(null);
+    // 草稿已在其他标签页改动时，先由使用者选定保留哪一份，再用对应的编号建单。
+    if (!startDraftSubmission()) {
+      setPendingSubmission(null);
+      setState({ status: 'error', message: '草稿已在其他标签页改动，请先在表单上方选择保留哪一份，再创建工单。' });
+      setErrorFocusRequest((current) => current + 1);
+      return;
+    }
     startSubmit(async () => {
       const submittedData: CreateOrderInput = {
         ...data,
@@ -3861,7 +3820,7 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
 function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController>): Pick<Parameters<typeof OrderFormB>[0], 'onActiveIndexChange' | 'onAdd' | 'onAddSpecification' | 'onDuplicate' | 'onRemove' | 'onRemoveDesign' | 'onCustomNameChange' | 'onPurposeChange' | 'onRouteChange' | 'onPaperChange' | 'onWeightChange' | 'onSpecificationChange' | 'onFoilSidesChange' | 'onBackFoilToggle' | 'onFoilTechniqueChange' | 'onCustomSizeChange' | 'onDimensionChange' | 'onPrintFoilModeChange' | 'onLaminationChange' | 'onQuantityChange' | 'onPackagingTypeChange' | 'onPackagingMixingChange' | 'onUnitsPerBagChange' | 'onPendingDesignsChange' | 'onReceiverAddressChange' | 'onReceiverNameChange' | 'onReceiverPhoneChange' | 'onSfCollectChange'> {
   const {
     externalCreateOrderOptions,
-    draftScope,
+    entryDraftScope,
     expandedItem,
     chooseSamplePurpose,
     changeExternalRoute,
@@ -3918,7 +3877,7 @@ function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController
               setExternalInputRevision((current) => current + 1);
             }),
     onPurposeChange: (externalCreateOrderOptions && !createdDraft ? (purpose) => {
-              prepareSampleOrderEntry(getValues(), expandedItem, draftScope, purpose);
+              prepareSampleOrderEntry(getValues(), expandedItem, entryDraftScope, purpose);
               chooseSamplePurpose(purpose);
             } : undefined),
     onRouteChange: ((route) =>
@@ -4147,13 +4106,17 @@ function OrderForm(props: OrderFormProps) {
   const {
     form,
     draftScope,
+    entryDraftScope,
     leave,
     submitForm,
     pendingState,
     workbenchTransferId,
-    existingLocalDraftKey,
+    accountDraftKey,
     localDraftStorageKey,
     localDraftPricingScope,
+    localDraftConflict,
+    loadLatestDraft,
+    submitting,
     applyWorkbenchTransfer,
     setTransferReady,
     createdDraft,
@@ -4186,7 +4149,7 @@ function OrderForm(props: OrderFormProps) {
   } = model;
   if (samplePurpose && externalCreateOrderOptions) {
     return <OrderSampleEntry orderKey={clientSubmissionId} active={active} editorSnapshot={restoredSample} onEditorSnapshot={captureSampleEditor} lifecycle={lifecycle} canEditFees={canAssignExternalSales} form={form} purpose={samplePurpose} options={externalCreateOrderOptions}
-      crafts={crafts} draftScope={draftScope} itemIndex={expandedItem}
+      crafts={crafts} draftScope={entryDraftScope} itemIndex={expandedItem}
       initialItem={initialItem} choosePurpose={chooseSamplePurpose} onRouteChange={changeExternalRoute}
       externalSalesAccounts={externalSalesAccounts} onExternalSalesChange={changeExternalSales} />;
   }
@@ -4206,7 +4169,6 @@ function OrderForm(props: OrderFormProps) {
         <WorkbenchOrderTransfer
           id={workbenchTransferId}
           scope={draftScope}
-          existingDraftKey={existingLocalDraftKey}
           transferDraftKey={localDraftStorageKey}
           pricingScope={localDraftPricingScope}
           onApply={applyWorkbenchTransfer}
@@ -4215,11 +4177,15 @@ function OrderForm(props: OrderFormProps) {
       ) : null}
       {!createdDraft ? (
         <LocalOrderDrafts
-          baseKey={existingLocalDraftKey}
+          baseKey={accountDraftKey}
           pricingScope={localDraftPricingScope}
           currentId={workbenchTransferId}
           onNavigate={(href, event) => leave.guard?.(href)(event)}
         />
+      ) : null}
+      {localDraftConflict && !createdDraft ? (
+        <LocalDraftConflictNotice conflict={localDraftConflict} disabled={submitting}
+          onLoadLatest={loadLatestDraft} onSaveAsNew={lifecycle?.onSaveAsNew} />
       ) : null}
       {localDraftReady && missingLaminationIndex >= 0 ? (
         <ActionNotice

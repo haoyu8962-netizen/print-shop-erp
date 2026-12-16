@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { OrderQuotedFeeCompleteness, OrderStatus, Role } from '../../../generated/prisma/enums';
 
-const findFirst = vi.hoisted(() => vi.fn());
-vi.mock('../../db', () => ({ db: { order: { findFirst } } }));
+const { findFirst, findMany } = vi.hoisted(() => ({ findFirst: vi.fn(), findMany: vi.fn() }));
+vi.mock('../../db', () => ({ db: { order: { findFirst, findMany } } }));
 
-import { readOrderSubmissionResult } from '../submission-result';
+import { findOrdersBySubmissionIds, readOrderSubmissionResult } from '../submission-result';
 
 const sales = { id: 'sales-1', role: Role.SALES };
 
@@ -30,4 +30,12 @@ describe('核对原工单的提交结果', () => {
     await readOrderSubmissionResult('order-1', { id: 'admin-1', role: Role.ADMIN });
     expect(findFirst.mock.calls[1][0].where).toEqual({ id: 'order-1' });
   });
+});
+
+it('按建单编号只找回本人创建的工单', async () => {
+  findMany.mockResolvedValue([{ id: 'order-1', orderNo: 'GD-1', clientSubmissionId: 'submission-1' }]);
+  expect(await findOrdersBySubmissionIds(['submission-1', 'submission-2'], sales))
+    .toEqual([{ submissionId: 'submission-1', orderId: 'order-1', orderNo: 'GD-1' }]);
+  expect(findMany.mock.calls[0][0].where)
+    .toEqual({ clientSubmissionId: { in: ['submission-1', 'submission-2'] }, createdById: 'sales-1' });
 });

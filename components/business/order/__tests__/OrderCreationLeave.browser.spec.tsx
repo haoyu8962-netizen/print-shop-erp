@@ -37,7 +37,7 @@ vi.mock('next/link', () => ({
     }} />;
   },
 }));
-vi.mock('@/actions/order', () => ({ createOrderAction: mocks.create, submitOrderAction: mocks.submit, readOrderSubmissionResultAction: vi.fn() }));
+vi.mock('@/actions/order', () => ({ createOrderAction: mocks.create, submitOrderAction: mocks.submit, readOrderSubmissionResultAction: vi.fn(), findCreatedOrdersAction: vi.fn().mockResolvedValue([]) }));
 vi.mock('@/actions/create-order-quote', () => ({
   quoteExternalCreateOrderAction: vi.fn().mockResolvedValue({ status: 'error', message: '测试不请求报价' }),
   quoteSampleOrderAction: mocks.quote,
@@ -269,11 +269,10 @@ it('restoring a quote draft checks files in every batch order', async () => {
   await orderName().fill('报价草稿');
   selectCdr('整批保护.cdr');
   await page.getByRole('button', { name: '＋ 添加工单' }).click();
-  const base = localOrderFormDraftStorageKey(SCOPE, true);
-  const saved = localStorage.getItem(base)!;
+  const firstId = JSON.parse(sessionStorage.getItem(`order-creation-batch:v1:${SCOPE}:new`)!)[0].id;
+  const saved = localStorage.getItem(localOrderFormDraftStorageKey(`${SCOPE}:batch:${firstId}`, true))!;
   const id = crypto.randomUUID();
-  const currentId = JSON.parse(sessionStorage.getItem(`order-creation-batch:v1:${SCOPE}:new`)!).at(-1).id;
-  localStorage.setItem(`${localOrderFormDraftStorageKey(`${SCOPE}:batch:${currentId}`, true)}:workbench:${id}`, saved);
+  localStorage.setItem(`${localOrderFormDraftStorageKey(SCOPE, true)}:workbench:${id}`, saved);
   window.dispatchEvent(new StorageEvent('storage'));
   await page.getByText('报价工单草稿（1）', { exact: true }).click();
   await page.getByRole('link', { name: '恢复草稿', exact: true }).click();

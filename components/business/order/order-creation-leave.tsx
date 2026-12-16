@@ -6,7 +6,7 @@ import { ActionNotice, ConfirmActionController, ConfirmActionDialog, type PageHe
 import { Button } from '@/components/ui/button';
 import { useOrderFormLeaveGuard } from './use-order-form-leave-guard';
 
-export type LocalDraftSaveFailure = 'unserializable' | 'storage' | 'unavailable';
+export type LocalDraftSaveFailure = 'unserializable' | 'storage' | 'conflict' | 'unavailable';
 export type OrderLeaveState = {
   /** Visibility never implies persistence. Hidden editors retain their reports. */
   active: boolean;
@@ -29,6 +29,7 @@ const OrderCreationLeaveContext = createContext<LeaveContextValue | null>(null);
 const FAILURE_TEXT: Record<LocalDraftSaveFailure, string> = {
   storage: '浏览器无法写入本机草稿（存储已关闭或空间已满）',
   unserializable: '表单内容无法存为本机草稿',
+  conflict: '这份草稿已在其他标签页改动，请先在表单上方选择保留哪一份',
   unavailable: '当前内容暂时无法保存，请留在本页重试',
 };
 const subject = (label: string) => (label === '本单' ? label : `${label} `);

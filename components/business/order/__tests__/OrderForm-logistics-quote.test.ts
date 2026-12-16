@@ -13,6 +13,9 @@ const source = readFileSync(
   path.join(process.cwd(), 'components', 'business', 'order', 'OrderForm.tsx'),
   'utf8',
 );
+const storedDraftSource = readFileSync(
+  path.join(process.cwd(), 'components/business/order/use-stored-order-draft.ts'), 'utf8',
+);
 const railSource = readFileSync(
   path.join(
     process.cwd(),
@@ -224,10 +227,9 @@ describe('OrderForm local draft recovery', () => {
     expect(source).toContain(
       'if (!isExternalSalesActor || !pendingLocalDraft || !transferReady) return;',
     );
-    expect(source).toContain('const restored = pendingLocalDraft.values as unknown as CreateOrderInput;');
+    expect(source).toContain('const restored = draft.values as unknown as CreateOrderInput;');
     // 旧草稿里同一设计款的规格行可能是不同的自动款名，恢复时统一为首行名称。
-    expect(source).toContain('items: unifyDesignNames(restored.items),');
-    expect(source).toContain('clientSubmissionId,');
+    expect(source).toContain('reset({ ...restored, items: unifyDesignNames(restored.items), clientSubmissionId });');
     expect(source).toMatch(
       /<fieldset[\s\S]{0,120}disabled=\{orderFormControlsDisabled\}/,
     );
@@ -235,15 +237,14 @@ describe('OrderForm local draft recovery', () => {
   });
 
   it('throttles serializable RHF saves, shows the timestamp, and clears after server creation', () => {
-    expect(source).toContain('serializeLocalOrderFormDraft(');
+    expect(storedDraftSource).toContain('serializeLocalOrderFormDraft(');
     expect(source).toContain('localDraftPricingScope');
     expect(source).toContain('watchedFormValues');
     expect(source).toContain('}, 900);');
     expect(source).toContain('草稿已保存 ${formatLocalDraftTime');
     expect(source).toContain('clearLocalDraftAfterServerCreate();');
-    expect(source).toContain(
-      'window.localStorage.removeItem(localDraftStorageKey)',
-    );
+    expect(source).toContain('removeStoredDraft();');
+    expect(storedDraftSource).toContain('window.localStorage.removeItem(storageKey)');
   });
 });
 

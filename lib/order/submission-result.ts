@@ -27,3 +27,19 @@ export async function readOrderSubmissionResult(
     quotedFeeCompleteness: order.quotedFeeCompleteness,
   };
 }
+
+export type CreatedOrderMatch = { submissionId: string; orderId: string; orderNo: string };
+
+/** 按建单编号找回本人已建的工单，供建单页恢复本机草稿时核对。 */
+export async function findOrdersBySubmissionIds(
+  submissionIds: string[],
+  actor: { id: string },
+): Promise<CreatedOrderMatch[]> {
+  const rows = await db.order.findMany({
+    where: { clientSubmissionId: { in: submissionIds }, createdById: actor.id },
+    select: { id: true, orderNo: true, clientSubmissionId: true },
+  });
+  return rows.flatMap(({ id, orderNo, clientSubmissionId }) => (
+    clientSubmissionId ? [{ submissionId: clientSubmissionId, orderId: id, orderNo }] : []
+  ));
+}

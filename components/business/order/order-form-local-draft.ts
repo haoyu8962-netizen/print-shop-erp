@@ -20,6 +20,15 @@ export type LocalOrderFormDraft = {
   pricingScope: LocalOrderFormDraftPricingScope;
   savedAt: string;
   values: JsonObject;
+} & LocalDraftSubmission;
+
+/** 随草稿保存的建单编号，换标签页恢复后仍按同一编号建单。 */
+export type LocalDraftSubmission = {
+  submissionId?: string;
+  /** 已用该编号请求过建单；恢复时先核对工单是否已存在。 */
+  submissionStarted?: boolean;
+  /** 草稿开始填写的时间，决定批量恢复时的排列顺序。 */
+  startedAt?: string;
 };
 
 // 客户名称/简称与关联客户已退役（业主 2026-09-27）：customerRef / customerPartyId
@@ -263,15 +272,23 @@ export function serializeLocalOrderFormDraft(
   values: unknown,
   pricingScope: LocalOrderFormDraftPricingScope,
   now: Date = new Date(),
+  submission: LocalDraftSubmission = {},
 ): string | null {
   const sanitized = sanitizeOrderFormDraftValues(values, pricingScope);
   if (!sanitized || Number.isNaN(now.getTime())) return null;
   return JSON.stringify({
+    ...submission,
     version: LOCAL_ORDER_DRAFT_VERSION,
     pricingScope,
     savedAt: now.toISOString(),
     values: sanitized,
   } satisfies LocalOrderFormDraft);
+}
+
+const ORDER_SUBMISSION_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
+export function isOrderSubmissionId(value: unknown): value is string {
+  return typeof value === 'string' && ORDER_SUBMISSION_ID.test(value);
 }
 
 export function parseLocalOrderFormDraft(
@@ -300,6 +317,9 @@ export function parseLocalOrderFormDraft(
     );
     if (!values) return null;
     return {
+      ...(isOrderSubmissionId(parsed.submissionId) ? { submissionId: parsed.submissionId } : {}),
+      ...(parsed.submissionStarted === true ? { submissionStarted: true } : {}),
+      ...(typeof parsed.startedAt === 'string' && Number.isFinite(Date.parse(parsed.startedAt)) ? { startedAt: parsed.startedAt } : {}),
       version: LOCAL_ORDER_DRAFT_VERSION,
       pricingScope: expectedPricingScope,
       savedAt: parsed.savedAt,
