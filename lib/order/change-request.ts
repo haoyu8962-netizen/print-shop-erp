@@ -5,7 +5,8 @@ import { canConfirmHistoricalBlankPrice } from './historical-blank-price-input';
 import { sameHistoricalBlankIdentity } from './historical-blank-price';
 import { assertBlankPriceAdmissionInTx, BlankPriceAdmissionError } from './blank-price-admission';
 import { subtotalReconciles } from './subtotal-reconciliation';
-import { packagingBoxType } from './packaging-mode';
+import { isMixedPackaging, packagingBoxType } from './packaging-mode';
+import { calculatePackagingBagCount } from './packaging-bag-count';
 import { isAwaitingFactoryConfirmation } from './factory-confirmation-preflight';
 import { prepareOrderForProductionInTx } from './production-readiness';
 import { dispatchPreparedProduction, type PreparedProductionNotification } from '../production/preparation-notification';
@@ -4596,7 +4597,7 @@ export async function previewFactoryConfirmationPriceDiff(
 export type CancellationSettlementReference = {
   referenceSettleFee: string;
   calculation: 'CURRENT_PUBLISHED_ENGINE_V1' | 'PERSISTED_ITEM_FORMULA_V1' | 'ZERO_PRODUCTION'
-    | 'PROOF_ORDER_TOTAL_V1' | 'PROOF_PARTIAL_MANUAL_V1';
+    | 'PROOF_ORDER_TOTAL_V1' | 'PROOF_PARTIAL_MANUAL_V1' | 'MIXED_PACKAGING_MANUAL_V1';
   components: {
     itemProcessing: string;
     bagging: string;
@@ -4803,6 +4804,33 @@ function validateCancellationProducedQuantity(
   return value;
 }
 
+/**
+ * 已产款式的包装组。混装各款已产数量对应的袋数不同，或只有一款已产时，逐款数量不能说明实际装了多少袋；
+ * 该组按不包装计 0 元，由管理员清点后核定金额。
+ */
+function producedPackagingGroups(
+  groups: CancellationRequest['order']['packagingGroups'],
+  producedByItem: ReadonlyMap<string, number>,
+) {
+  let requiresManualCount = false;
+  const produced = groups.flatMap((group) => {
+    const lines = group.lines.filter((line) => (producedByItem.get(line.orderItemId) ?? 0) > 0);
+    if (lines.length === 0) return [];
+    const uncountable = isMixedPackaging(group.mode) && !calculatePackagingBagCount({
+      mode: group.mode,
+      itemQuantities: lines.map((line) => producedByItem.get(line.orderItemId)!),
+      itemUnitsPerBag: lines.map((line) => line.unitsPerBag),
+    }).complete;
+    requiresManualCount ||= uncountable;
+    return [{
+      groupKey: group.id,
+      mode: uncountable ? OrderPackagingMode.UNPACKED : group.mode,
+      items: lines.map((line) => ({ itemKey: line.orderItemId, unitsPerBag: line.unitsPerBag })),
+    }];
+  });
+  return { groups: produced, requiresManualCount };
+}
+
 async function cancellationSettlementReferenceInTx(
   tx: Prisma.TransactionClient,
   request: CancellationRequest,
@@ -4877,6 +4905,7 @@ async function cancellationSettlementReferenceInTx(
   const active = projected.filter(
     (item) => (allocationById.get(item.sourceItemId) ?? 0) > 0,
   );
+  const packaging = producedPackagingGroups(request.order.packagingGroups, allocationById);
   let calculation: CatalogCreateOrderQuoteCalculation;
   try {
     calculation = await calculateCreateOrderQuoteFromCatalogInTx(tx, {
@@ -4887,21 +4916,7 @@ async function cancellationSettlementReferenceInTx(
           ...item.facts,
           quantity: allocationById.get(item.sourceItemId)!,
         })),
-        packagingGroups: request.order.packagingGroups.flatMap((group) => {
-          const lines = group.lines.filter(
-            (line) => (allocationById.get(line.orderItemId) ?? 0) > 0,
-          );
-          return lines.length === 0
-            ? []
-            : [{
-                groupKey: group.id,
-                mode: group.mode,
-                items: lines.map((line) => ({
-                  itemKey: line.orderItemId,
-                  unitsPerBag: line.unitsPerBag,
-                })),
-              }];
-        }),
+        packagingGroups: packaging.groups,
         isSfCollect: request.order.isSfCollect,
         shipments: [
           {
@@ -4932,11 +4947,12 @@ async function cancellationSettlementReferenceInTx(
         ),
     )
     .reduce((sum, charge) => sum.plus(charge.amount ?? 0), new Decimal(0));
-  return cancellationReferenceFromCalculation({
+  const reference = cancellationReferenceFromCalculation({
     calculation,
     preservedManualCharges,
     allocation,
   });
+  return packaging.requiresManualCount ? { ...reference, calculation: 'MIXED_PACKAGING_MANUAL_V1' } : reference;
 }
 
 export async function previewOrderCancellationSettlement(
@@ -5106,6 +5122,9 @@ async function reviewOrderCancellationRequest(
     const adjustmentReason = input.settleFeeAdjustmentReason?.trim() || null;
     if (reference.calculation === 'PROOF_PARTIAL_MANUAL_V1' && (input.settleFee == null || !adjustmentReason)) {
       throw new OrderChangeRequestError('打样只完成部分数量，请核定最终结算金额并填写依据');
+    }
+    if (reference.calculation === 'MIXED_PACKAGING_MANUAL_V1' && (input.settleFee == null || !adjustmentReason)) {
+      throw new OrderChangeRequestError('混装各款已产数量不能换算包装数量，请清点已装数量，核定最终结算金额并填写依据');
     }
     if (!settlementDelta.isZero() && !adjustmentReason) {
       throw new OrderChangeRequestError('调整参考结算金额必须填写原因');

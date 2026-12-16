@@ -4,10 +4,10 @@ import { openFirstOrderItemEditor, withDb } from './_helpers';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aMioAAAAASUVORK5CYII=';
 
-/** 隔离环境没有对象存储，设计图直接登记；其余写入都经过真实页面。 */
+/** 隔离环境没有对象存储，每款设计图直接登记；其余写入都经过真实页面。 */
 export async function addDesignToOrder(id: string): Promise<void> {
   await withDb(db => db.query(`INSERT INTO "OrderItemDesign" (id,"orderItemId","fileType","fileUrl","fileName","fileSize","uploadedBy")
-    SELECT $1,i.id,'IMAGE',$2,'fixture.png',68,o."createdById" FROM "OrderItem" i JOIN "Order" o ON o.id=i."orderId" WHERE o.id=$3`,
+    SELECT $1::text || '-' || i.sequence,i.id,'IMAGE',$2,'fixture.png',68,o."createdById" FROM "OrderItem" i JOIN "Order" o ON o.id=i."orderId" WHERE o.id=$3`,
   [randomUUID(), `data:image/png;base64,${png}`, id]));
 }
 

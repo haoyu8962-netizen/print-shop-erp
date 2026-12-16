@@ -32,7 +32,7 @@ import {
   DisabledReason,
 } from '@/components/ui-business';
 import { OrderChangeReviewForm } from './OrderChangeReviewForm';
-import { cancellationReviewIssue, initialSettlementFee, isPartialProofSettlement } from './admin-order-cancellation-review';
+import { cancellationReviewIssue, initialSettlementFee, manualSettlementCause } from './admin-order-cancellation-review';
 import { AdminOrderInlineOperations } from './AdminOrderInlineOperations';
 import { PrintPageLink } from './PrintPageLink';
 
@@ -242,7 +242,7 @@ function SettlementReferenceSummary({ preview }: { preview: CancellationSettleme
       <div className="rounded-md bg-muted/50 p-2 text-xs">
         <p className="font-semibold">打样整单价 {formatMoney(referenceSettleFee)}</p>
         <p className="mt-1 text-muted-foreground">
-          {isPartialProofSettlement(preview)
+          {calculation === 'PROOF_PARTIAL_MANUAL_V1'
             ? '已含加工、装袋、纸箱和运费。只完成部分数量时不能按数量推算，请核定最终结算金额并填写依据。'
             : '已含加工、装袋、纸箱和运费，全部完工按整单价结算。'}
         </p>
@@ -260,6 +260,11 @@ function SettlementReferenceSummary({ preview }: { preview: CancellationSettleme
         纸箱 {formatMoney(components.carton)} ·
         运费 {formatMoney(0)}
       </p>
+      {calculation === 'MIXED_PACKAGING_MANUAL_V1' ? (
+        <p className="mt-1">
+          混装各款已产数量不能换算包装数量，参考价未计入这部分包装费。请清点已装数量，核定最终结算金额并填写依据。
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -435,7 +440,7 @@ function AdminDecisionForm({
               onChange={(event) =>
                 setSettleFeeAdjustmentReason(event.target.value)
               }
-              placeholder={settlementPreview && isPartialProofSettlement(settlementPreview)
+              placeholder={settlementPreview && manualSettlementCause(settlementPreview)
                 ? '必填最终结算金额的核定依据'
                 : '最终金额与参考价不同时必填调整原因'}
               aria-label="结算调整原因"
@@ -832,7 +837,7 @@ function AdminOrderDecisionPanelContent({ order, compact, hideHeading, onComplet
           setSettlementPreviewQuantity(parsedProduced);
           setSettleFee(initialSettlementFee(result.preview));
           setSettleFeeAdjustmentReason('');
-          setMessage(isPartialProofSettlement(result.preview)
+          setMessage(manualSettlementCause(result.preview)
             ? '已产数量已核对，请核定最终结算金额并填写依据。'
             : '参考价已更新，请核对最终结算金额。', 'success');
           return;
