@@ -467,7 +467,7 @@ LATERAL 查询每个候选工单最新真实 READY 包，仅返回最多100条�
 
 ### 生产版本的外协范围（2026-12-17）
 
-`20261217002200_order_outsource_scope` 为 `Order` 增加 `outsourceCraftIds`（非空 `TEXT[]`，默认空）与 `outsourceScopeVersion`（可空整数）。生成生产版本时与 `requiresOutsource` 一起写入；`outsourceScopeVersion` 等于 `workOrderVersion` 时以这份范围为准，否则按工艺字典当前的外协标记判断。
+`20261217002200_order_outsource_scope` 为 `Order` 增加 `outsourceCraftIds`（非空 `TEXT[]`，默认空）与 `outsourceScopeVersion`（可空整数）。生成生产版本时与 `requiresOutsource` 一起写入；`outsourceScopeVersion` 等于 `workOrderVersion` 时以这份范围为准，否则按工艺字典当前的外协标记判断。已投产的工单批准修改并升版时，新版本沿用上一版本的范围，不重新读取字典标记；上一版本没有范围时才按字典确定。
 
 - **回填**：只处理履约中的工单（排产中、生产中、已完工、已下发、烫金中、待发货，以及投产后暂停的工单）。范围取字典当前的外协工艺，排除当前版本已有进度步骤的工艺；已完工的工单再排除没有足额回货的工艺。已发货、已结算、已取消和未投产的工单不写入，也不修改工单状态、外协单或工资。
 - **回填的边界**：迁移之前已经取消外协标记的工艺无法从现有数据还原。部署前可按 `requiresOutsource = true`、尚未完工、且有款式既无进度步骤也无有效外协单的条件只读查询，逐单与外协厂核对。

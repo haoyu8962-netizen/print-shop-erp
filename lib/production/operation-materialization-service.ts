@@ -12,7 +12,7 @@ import {
 import { databaseNow } from '../background-jobs/clock';
 import { supersedePreviousProductionGenerationInTx } from './generation-supersede';
 import { orderCascadeLockKey } from '../order/locks';
-import { applyOutsourceScope, collectOutsourceCraftIds } from '../outsource/coverage';
+import { applyOutsourceScope, collectOutsourceCraftIds, inheritOutsourceScope } from '../outsource/coverage';
 import { transitionOrder } from '../order/status-machine';
 import {
   deriveProductionOperationPlan,
@@ -355,7 +355,8 @@ export async function activateProductionOperationsInTx(
     );
   }
 
-  const { craftFacts,progressPlan }=await loadProductionProgressPlan(order,tx);
+  const { craftFacts, progressPlan } = await loadProductionProgressPlan(
+    options.allowVersionRematerialization ? inheritOutsourceScope(order) : order, tx);
   const outsourceCraftIds = [...collectOutsourceCraftIds(craftFacts)].sort();
   const requiresOutsource = outsourceCraftIds.length > 0;
   const outsourceScope = { requiresOutsource, outsourceCraftIds, outsourceScopeVersion: order.workOrderVersion };
@@ -581,7 +582,7 @@ async function loadProductionProgressPlan(
             isOutsource: true,
           },
         });
-  // 复用同一生产版本时沿用已固定的外协范围；新版本取字典当前值。
+  // 复用或升级已投产版本时沿用已固定的外协范围；首次投产取字典当前值。
   const craftFacts = applyOutsourceScope(order, dictionary);
   const progressPlan = deriveProductionProgressPlan({
     items: order.items,

@@ -53,7 +53,7 @@ export type OutsourceScopeFacts = {
 /**
  * 以当前生产版本固定的外协工艺覆盖字典里的 isOutsource。
  * 完工、详情、发货、派工和履约去向都必须经过这里，修改工艺字典只影响之后
- * 生成的生产版本。尚未投产、或没有固定范围的历史工单沿用字典当前值。
+ * 首次投产的工单。尚未投产、或没有固定范围的历史工单沿用字典当前值。
  */
 export function applyOutsourceScope<T extends { id: string; isOutsource: boolean }>(
   order: OutsourceScopeFacts,
@@ -67,6 +67,19 @@ export function applyOutsourceScope<T extends { id: string; isOutsource: boolean
   }
   const fixed = new Set(order.outsourceCraftIds ?? []);
   return crafts.map((craft) => ({ ...craft, isOutsource: fixed.has(craft.id) }));
+}
+
+/**
+ * 已投产的工单升版时沿用上一版本的外协范围：已完成的厂内工艺不会变成待外协，
+ * 已回货的外协工艺也不会变成待做的厂内任务。
+ * 修改申请不能给工单增加新的工艺，新增款式沿用参考款式的工艺，所以上一版本的
+ * 范围覆盖新版本的全部工艺。以后若允许修改工艺，新增的工艺要在这里取字典当前标记。
+ */
+export function inheritOutsourceScope<T extends OutsourceScopeFacts>(order: T): T {
+  return typeof order.workOrderVersion === 'number' &&
+    order.outsourceScopeVersion === order.workOrderVersion - 1
+    ? { ...order, outsourceScopeVersion: order.workOrderVersion }
+    : order;
 }
 
 // 字典里查不到的 craftId（直连 SQL 删过工艺留下的脏数据）不会进
