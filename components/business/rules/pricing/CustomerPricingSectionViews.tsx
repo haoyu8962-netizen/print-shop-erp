@@ -867,14 +867,14 @@ export function CustomerShipPricingSectionView({
               label="单款入袋"
               field={bag.normalFee}
               unit="元/袋"
-              step="0.05"
+              step="0.0001"
             />
             <ParameterRow
               label="混装"
               description="款数 ≥ 2 才可选"
               field={bag.mixedFee}
               unit="元/袋"
-              step="0.05"
+              step="0.0001"
             />
           </div>
         </CardContent>

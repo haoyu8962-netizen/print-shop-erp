@@ -138,6 +138,36 @@ test.describe('价目草稿发布前的确认', () => {
     await expect(page.getByText('-20% 〜 +25%', { exact: true })).toBeVisible();
   });
 
+  test('单款和混装入袋费可以保存四位小数，重新打开后保持不变', async ({ page }) => {
+    const drafts = await resetPriceDrafts(true);
+    const bagRoute = '/owner/rules/customer-pricing?section=ship';
+    await login(page, { from: bagRoute, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+    await page.goto(bagRoute);
+    const single = page.getByRole('spinbutton', { name: /^单款入袋/ });
+    const mixed = page.getByRole('spinbutton', { name: /^混装/ });
+    const save = page.getByRole('button', { name: '保存调价草稿', exact: true });
+    await expect(async () => {
+      await single.fill('');
+      await single.fill('0.12');
+      await expect(save).toBeEnabled({ timeout: 1_000 });
+    }).toPass();
+    await mixed.fill('0.1234');
+    await save.click();
+    await expect(page.getByText('调价草稿已保存。', { exact: true })).toBeVisible();
+    const stored = await withDb(async (client) => (await client.query<{ code: string; amount: string }>(
+      `SELECT code, trim_scale(amount)::text AS amount FROM "CustomerPriceRule"
+        WHERE "priceBookId" = $1 AND code IN ('PACKAGING_SINGLE_STYLE_PER_BAG', 'PACKAGING_MIXED_STYLE_PER_BAG')
+        ORDER BY code DESC`, [drafts.PROCESSING],
+    )).rows);
+    expect(stored).toEqual([
+      { code: 'PACKAGING_SINGLE_STYLE_PER_BAG', amount: '0.12' },
+      { code: 'PACKAGING_MIXED_STYLE_PER_BAG', amount: '0.1234' },
+    ]);
+    await page.goto(bagRoute);
+    await expect(single).toHaveValue('0.12');
+    await expect(mixed).toHaveValue('0.1234');
+  });
+
   test('其他页面改价后，旧页面不能发布，刷新后要重新核对新价格', async ({ page, context }) => {
     const drafts = await resetPriceDrafts(true);
     await login(page, { from: EDIT_ROUTE, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
