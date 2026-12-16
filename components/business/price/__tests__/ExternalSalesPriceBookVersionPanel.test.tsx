@@ -179,6 +179,7 @@ describe('ExternalSalesPriceBookVersionPanel', () => {
     };
     const preview: CustomerPriceBookDraftPublishPreviewDto = {
       priceBookId: draft.id,
+      draftUpdatedAt: draft.updatedAt,
       purpose: draft.purpose,
       version: draft.version,
       basedOnVersion: 1,

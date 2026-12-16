@@ -342,6 +342,7 @@ const processingDraft = {
 
 const processingPublishPreview = {
   priceBookId: 'processing-draft',
+  draftUpdatedAt: '2026-08-09T00:30:00.000Z',
   purpose: CustomerPriceBookPurpose.PROCESSING,
   version: 4,
   basedOnVersion: 3,

@@ -481,7 +481,7 @@ function DraftPublishPanel({
             调价原因：{draft.changeReason}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            更新于 {formatShanghaiDateTime(draft.updatedAt)}
+            更新于 {formatShanghaiDateTime(preview.draftUpdatedAt)}
           </p>
         </div>
         <Link
@@ -498,7 +498,7 @@ function DraftPublishPanel({
         <aside className="min-w-0">
           <PublishCustomerPriceBookDraftForm
             priceBookId={draft.id}
-            expectedDraftUpdatedAt={draft.updatedAt}
+            expectedDraftUpdatedAt={preview.draftUpdatedAt}
             defaultEffectiveFrom={defaultPublishAt}
             changeReason={draft.changeReason}
             impact={{
@@ -538,7 +538,7 @@ function DraftPublishPanel({
         <div className="border-t pt-3">
           <DiscardCustomerPriceBookDraftForm
             priceBookId={draft.id}
-            expectedDraftUpdatedAt={draft.updatedAt}
+            expectedDraftUpdatedAt={preview.draftUpdatedAt}
           />
         </div>
       </Disclosure>
