@@ -7,7 +7,7 @@ import { enqueueNotificationJob, handleNotificationJob } from '@/lib/background-
 import { failBackgroundJob, retryDeadBackgroundJob } from '@/lib/background-jobs/repository';
 import { db } from '@/lib/db';
 import { createExternalDraft, createFixtureUser, disposableDatabase, submitWithLatestQuote } from '@/lib/order/__tests__/fixtures/external-order';
-import { closeUndeliveredNotification, resolveUnknownNotification, type UnknownNotificationResolution } from '../resolve';
+import { closeUndeliveredNotification, resolveUnknownNotification } from '../resolve';
 import type { WebhookResult } from '../webhook';
 import { claimJob, createGroup, createNotificationJob, deliveryLog, deliveryLogs, replaceRule, runJobOnce } from './fixtures/durable-delivery';
 
@@ -43,7 +43,7 @@ async function twoGroups(template = '库存预警 {materialName}') {
   return { first, second, job };
 }
 
-async function resolve(deliveryKey: string, channelId: string, resolution: UnknownNotificationResolution) {
+async function resolve(deliveryKey: string, channelId: string, resolution: Parameters<typeof resolveUnknownNotification>[1]) {
   const log = await deliveryLog(deliveryKey, channelId);
   return resolveUnknownNotification(log.id, resolution, owner, log.deliveryStateVersion, resolution === 'IGNORED' ? '已电话确认' : null);
 }
