@@ -41,9 +41,9 @@ function render() {
         },
       ]}
       locations={[
-        { id: 'l1', name: 'A-01', warehouseName: '主仓' },
-        { id: 'l2', name: 'A-02', warehouseName: '主仓' },
-      ] as never}
+        { id: 'l1', warehouseId: 'w1', code: 'A01', name: '一号架', warehouseCode: 'WH01', warehouseName: '主仓', isDefault: true },
+        { id: 'l2', warehouseId: 'w1', code: 'A02', name: '一号架', warehouseCode: 'WH01', warehouseName: '主仓', isDefault: false },
+      ]}
       locationStocks={[]}
       initialIdempotencyKey="k-1"
     />,

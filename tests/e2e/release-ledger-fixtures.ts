@@ -35,7 +35,7 @@ export async function seedInventoryLedgerFixture() {
     const fixture = {
       materialId: `e2e-inventory-material-${suffix}`, materialCode: `E2E-LEDGER-${suffix}`,
       materialName: `库存验收物料${suffix}`, warehouseId: `e2e-ledger-warehouse-${suffix}`,
-      warehouseName: `验收仓${suffix}`, sourceId: `e2e-ledger-source-${suffix}`,
+      warehouseCode: `E2E-${suffix}`, warehouseName: `验收仓${suffix}`, sourceId: `e2e-ledger-source-${suffix}`,
       destinationId: `e2e-ledger-destination-${suffix}`,
     };
     await db.query('BEGIN');
@@ -44,7 +44,7 @@ export async function seedInventoryLedgerFixture() {
       await db.query(`INSERT INTO "Material" (id,code,name,category,unit,"currentStock","updatedAt")
         VALUES ($1,$2,$3,'OTHER','个',0,NOW())`, [fixture.materialId, fixture.materialCode, fixture.materialName]);
       await db.query(`INSERT INTO "Warehouse" (id,code,name,"updatedAt") VALUES ($1,$2,$3,NOW())`,
-        [fixture.warehouseId, `E2E-${suffix}`, fixture.warehouseName]);
+        [fixture.warehouseId, fixture.warehouseCode, fixture.warehouseName]);
       for (const [id, code, name] of [[fixture.sourceId, 'SOURCE', '来源'], [fixture.destinationId, 'DEST', '目标']]) {
         await db.query(`INSERT INTO "WarehouseLocation" (id,"warehouseId",code,name,"updatedAt") VALUES ($1,$2,$3,$4,NOW())`,
           [id, fixture.warehouseId, code, name]);

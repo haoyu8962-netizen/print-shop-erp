@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/input';
 import { ActionNotice, ConfirmActionController, ConfirmActionDialog, DisabledReason, FormErrorSummary, FormMessage, TableScrollArea, formMessageA11yProps, type FormErrorSummaryItem } from '@/components/ui-business';
 import type { InventoryCountMutationResult } from '@/actions/owner-inventory.types';
 import type { InventoryCountMaterialRow } from '@/lib/inventory-count';
+import { warehouseLocationLabel } from '@/lib/warehouse-location-label';
 import {
   INVENTORY_COUNT_SUBMIT_LIMIT,
   buildSubmittedItems,
@@ -594,7 +595,7 @@ export function InventoryCountClient(props: Parameters<typeof useInventoryCountC
                             className="ml-auto w-28 text-right font-sans tabular-nums text-xs"
                             aria-label={row.locations.length === 1
                               ? `${externalPriceBusinessText(row.name)} 实盘数`
-                              : `${externalPriceBusinessText(row.name)} ${location.warehouseName}/${location.locationName} 实盘数`}
+                              : `${externalPriceBusinessText(row.name)} ${warehouseLocationLabel({ ...location, code: location.locationCode, name: location.locationName })} 实盘数`}
                           />
                           {staleKeySet.has(key) ? (
                             <div className="mt-1 text-xs text-warning-foreground">
