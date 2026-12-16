@@ -4,7 +4,7 @@ import { useActionState, useState } from 'react';
 import {
   generateAgentMonthlyBillsAction,
 } from '@/actions/agent-monthly-bill';
-import type { AgentMonthlyBillActionResult } from '@/actions/agent-monthly-bill.types';
+import type { AgentMonthlyBillActionResult, AgentMonthlyBillCreditEntry } from '@/actions/agent-monthly-bill.types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatMoney } from '@/lib/dashboard/format';
@@ -169,6 +169,21 @@ function UnfinishedCreditForm({
   );
 }
 
+/** 文案由所在表单当前选中的类型决定，脚本未就绪时也与选项和提交方向一致。 */
+function DirectionText({ credit, surcharge }: { credit: string; surcharge: string }) {
+  return (
+    <>
+      <span className="group-has-[[value=SURCHARGE]:checked]/entry:hidden">{credit}</span>
+      <span className="hidden group-has-[[value=SURCHARGE]:checked]/entry:inline">{surcharge}</span>
+    </>
+  );
+}
+
+/** 脚本未就绪时提交会重新载入页面，未保存的输入由提交结果带回。 */
+function submittedEntry(state: AgentMonthlyBillActionResult | null): AgentMonthlyBillCreditEntry | undefined {
+  return state?.status === 'invalid' || state?.status === 'error' ? state.entry : undefined;
+}
+
 export function CreateAgentMonthlyBillCreditForm({
   submitAction,
   resumeAction,
@@ -195,11 +210,12 @@ export function CreateAgentMonthlyBillCreditForm({
     AgentMonthlyBillActionResult | null,
     FormData
   >(resumeAction, null);
-  // 多收款通过抵扣冲减应收，少收款通过补收追加应收。
-  const [direction, setDirection] = useState<'CREDIT' | 'SURCHARGE'>(initialDirection);
-  const [amount, setAmount] = useState('');
-  const [reason, setReason] = useState('');
-  // 记录保存后恢复本页默认类型并清空；未保存时保留全部输入。
+  // 类型、金额和原因以页面控件为准，脚本就绪前填写的内容不会被覆盖。
+  // 记录保存后更换 key 重建控件，恢复本页默认类型并清空；未保存时保留全部输入。
+  const [entry, setEntry] = useState<{ key: number } & AgentMonthlyBillCreditEntry>(() => ({
+    key: 0,
+    ...(submittedEntry(state) ?? { direction: initialDirection, amount: '', reason: '' }),
+  }));
   const [handledState, setHandledState] = useState(state);
   const [handledResumeState, setHandledResumeState] = useState(resumeState);
   const [feedback, setFeedback] = useState(state ?? resumeState);
@@ -207,9 +223,7 @@ export function CreateAgentMonthlyBillCreditForm({
     setHandledState(state);
     setFeedback(state);
     if (state?.status === 'success' || (state?.status === 'error' && state.adjustmentSaved)) {
-      setDirection(initialDirection);
-      setAmount('');
-      setReason('');
+      setEntry({ key: entry.key + 1, direction: initialDirection, amount: '', reason: '' });
     }
   }
   if (resumeState !== handledResumeState) {
@@ -224,18 +238,17 @@ export function CreateAgentMonthlyBillCreditForm({
     feedback?.status === 'error' && feedback.adjustmentSaved
       ? { status: 'success', message: '上一笔已保存，无需重新录入' }
       : feedback;
-  const kind = direction === 'SURCHARGE' ? '补收' : '抵扣';
   return (
     <form
       action={action}
-      // 提交结束时浏览器重置会单独改动类型选项，使其与按钮文案和实际提交方向不一致。
+      // 提交结束时浏览器重置会清空未保存的输入。
       onReset={(event) => event.preventDefault()}
       aria-busy={pending}
-      className="mt-3 grid items-end gap-2 rounded-lg bg-muted/40 p-3 sm:grid-cols-[9rem_1fr_auto]"
+      className="group/entry mt-3 grid items-end gap-2 rounded-lg bg-muted/40 p-3 sm:grid-cols-[9rem_1fr_auto]"
     >
       <input type="hidden" name="idempotencyKey" value={initialIdempotencyKey} />
       <input type="hidden" name="sourceItemId" value={sourceItemId} />
-      <fieldset className="sm:col-span-3">
+      <fieldset key={`direction-${entry.key}`} className="sm:col-span-3">
         <legend className="text-xs text-muted-foreground">类型</legend>
         <div className="flex flex-wrap gap-x-4">
           {([
@@ -247,8 +260,7 @@ export function CreateAgentMonthlyBillCreditForm({
                 type="radio"
                 name="direction"
                 value={value}
-                checked={direction === value}
-                onChange={() => setDirection(value)}
+                defaultChecked={entry.direction === value}
                 className="peer absolute inset-0 size-full cursor-pointer opacity-0"
               />
               <span
@@ -262,15 +274,15 @@ export function CreateAgentMonthlyBillCreditForm({
       </fieldset>
       <div className="space-y-1">
         <label htmlFor={`credit-amount-${sourceItemId}`} className="text-xs text-muted-foreground">
-          {direction === 'SURCHARGE' ? '补收金额' : `抵扣金额（剩余上限 ${formatMoney(sourceAmount)}）`}
+          <DirectionText credit={`抵扣金额（剩余上限 ${formatMoney(sourceAmount)}）`} surcharge="补收金额" />
         </label>
         <Input
+          key={entry.key}
           id={`credit-amount-${sourceItemId}`}
           name="amount"
           inputMode="decimal"
           placeholder="0.00"
-          value={amount}
-          onChange={(event) => setAmount(event.target.value)}
+          defaultValue={entry.amount}
           required
         />
       </div>
@@ -279,16 +291,16 @@ export function CreateAgentMonthlyBillCreditForm({
           原因
         </label>
         <Input
+          key={entry.key}
           id={`credit-reason-${sourceItemId}`}
           name="reason"
           maxLength={500}
-          value={reason}
-          onChange={(event) => setReason(event.target.value)}
+          defaultValue={entry.reason}
           required
         />
       </div>
       <Button type="submit" variant="outline" disabled={pending} className="self-end">
-        {pending ? '正在记录…' : `录入${kind}`}
+        {pending ? '正在记录…' : <DirectionText credit="录入抵扣" surcharge="录入补收" />}
       </Button>
       <div className="sm:col-span-3">
         <Feedback state={entryFeedback} />

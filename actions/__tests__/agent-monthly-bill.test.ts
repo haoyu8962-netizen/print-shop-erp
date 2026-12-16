@@ -40,7 +40,7 @@ import {
   markAgentMonthlyBillPaidAction,
   resumeAgentMonthlyBillCreditAction,
 } from '../agent-monthly-bill';
-import { AgentMonthlyBillAllocationUnfinishedError } from '@/lib/agent-monthly-billing/errors';
+import { AgentMonthlyBillAllocationUnfinishedError, AgentMonthlyBillingError } from '@/lib/agent-monthly-billing/errors';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -129,12 +129,14 @@ describe('agent monthly bill actions', () => {
     expect(JSON.stringify(command.mock.calls)).not.toContain('$ACTION_');
   });
 
-  it.each(cases)('rejects unknown business keys with Chinese feedback when attempting to $name', async ({ submit, values, command }) => {
+  it.each(cases)('rejects unknown business keys with Chinese feedback when attempting to $name', async ({ name, submit, values, command }) => {
     const input = form(values);
     input.set('unknownBusinessKey', 'untrusted');
     await expect(submit(null, input)).resolves.toEqual({
       status: 'invalid',
       fieldErrors: { _: ['提交内容包含页面不支持的字段，请刷新后重试'] },
+      // 只有抵扣或补收录入会带回未保存的输入。
+      ...(name === 'record credit' ? { entry: { direction: 'CREDIT', amount: '10.00', reason: '质量调整' } } : {}),
     });
     expect(command).not.toHaveBeenCalled();
     expect(revalidatePathMock).not.toHaveBeenCalled();
@@ -248,6 +250,25 @@ describe('agent monthly bill actions', () => {
     form.set('idempotencyKey', 'surcharge-2');
     await expect(createAgentMonthlyBillCreditAction('bound-bill', null, form))
       .resolves.toMatchObject({ status: 'invalid' });
+  });
+});
+
+it('抵扣或补收未保存时原样带回类型、金额和原因', async () => {
+  const form = new FormData();
+  for (const [key, value] of Object.entries({ idempotencyKey: 'surcharge-8', sourceItemId: 'item-1', direction: 'SURCHARGE', amount: '10.001', reason: ' 少收快递费' })) form.set(key, value);
+  await expect(createAgentMonthlyBillCreditAction('bill-1', null, form)).resolves.toEqual({
+    status: 'invalid',
+    fieldErrors: { amount: ['金额无效，请填写最多两位小数的正数'] },
+    entry: { direction: 'SURCHARGE', amount: '10.001', reason: ' 少收快递费' },
+  });
+  expect(createCreditMock).not.toHaveBeenCalled();
+
+  form.set('amount', '9999999999');
+  createCreditMock.mockRejectedValueOnce(new AgentMonthlyBillingError('补收金额过大，超出账单金额上限，请核对后重新录入'));
+  await expect(createAgentMonthlyBillCreditAction('bill-1', null, form)).resolves.toEqual({
+    status: 'error',
+    message: '补收金额过大，超出账单金额上限，请核对后重新录入',
+    entry: { direction: 'SURCHARGE', amount: '9999999999', reason: ' 少收快递费' },
   });
 });
 

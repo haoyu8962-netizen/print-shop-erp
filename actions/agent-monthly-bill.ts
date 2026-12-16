@@ -16,7 +16,7 @@ import {
 } from '@/lib/agent-monthly-billing/errors';
 import { billAdjustmentKind } from '@/lib/agent-monthly-billing/presentation';
 import { generateAgentMonthlyBillsForPeriod } from '@/lib/agent-monthly-billing/generation';
-import type { AgentMonthlyBillActionResult } from './agent-monthly-bill.types';
+import type { AgentMonthlyBillActionResult, AgentMonthlyBillCreditEntry } from './agent-monthly-bill.types';
 
 const idempotencyKey = z.string().trim().min(1).max(128);
 const generateSchema = z.object({
@@ -57,14 +57,26 @@ function formObject(formData: FormData): Record<string, FormDataEntryValue> {
   );
 }
 
-function mappedError(error: unknown): AgentMonthlyBillActionResult | null {
+function submittedCreditEntry(formData: FormData): AgentMonthlyBillCreditEntry {
+  const text = (name: string) => {
+    const value = formData.get(name);
+    return typeof value === 'string' ? value : '';
+  };
+  return {
+    direction: text('direction') === 'SURCHARGE' ? 'SURCHARGE' : 'CREDIT',
+    amount: text('amount'),
+    reason: text('reason'),
+  };
+}
+
+function mappedError(error: unknown): Extract<AgentMonthlyBillActionResult, { status: 'error' }> | null {
   if (error instanceof AgentMonthlyBillingError) {
     return { status: 'error', message: error.message };
   }
   return null;
 }
 
-function invalid(error: z.ZodError): AgentMonthlyBillActionResult {
+function invalid(error: z.ZodError): Extract<AgentMonthlyBillActionResult, { status: 'invalid' }> {
   const messages: Readonly<Record<string, string>> = {
     period: '账期无效，请选择有效月份',
     idempotencyKey: '表单已失效，请刷新页面后重试',
@@ -225,7 +237,7 @@ export async function createAgentMonthlyBillCreditAction(
 ): Promise<AgentMonthlyBillActionResult> {
   const actor = await requirePermission('bill:manage');
   const parsed = creditSchema.safeParse(formObject(formData));
-  if (!parsed.success) return invalid(parsed.error);
+  if (!parsed.success) return { ...invalid(parsed.error), entry: submittedCreditEntry(formData) };
   try {
     const result = await createAgentMonthlyBillCredit(
       { ...parsed.data, expectedBillId: billId },
@@ -237,8 +249,10 @@ export async function createAgentMonthlyBillCreditAction(
       result,
     );
   } catch (error) {
-    const mapped = unfinishedAllocation(billId, error) ?? mappedError(error);
-    if (mapped) return mapped;
+    const unfinished = unfinishedAllocation(billId, error);
+    if (unfinished) return unfinished;
+    const mapped = mappedError(error);
+    if (mapped) return { ...mapped, entry: submittedCreditEntry(formData) };
     throw error;
   }
 }

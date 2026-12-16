@@ -81,19 +81,48 @@ async function expectDirection(page: Page, kind: '抵扣' | '补收') {
   await expect(page.getByRole('radio', { name: new RegExp(`^${kind}`) })).toBeChecked();
   await expect(page.getByRole('radio', { name: new RegExp(`^${other}`) })).not.toBeChecked();
   await expect(page.getByRole('button', { name: `录入${kind}`, exact: true })).toBeEnabled();
-  await expect(page.getByLabel(new RegExp(`^${kind}金额`))).toBeVisible();
+  await expect(amountInput(page, kind)).toBeVisible();
+}
+
+/** 按当前显示的金额标题定位。 */
+function amountInput(page: Page, kind: '抵扣' | '补收') {
+  return page.getByRole('textbox', { name: new RegExp(`^${kind}金额`) });
 }
 
 async function submitInvalidAmount(page: Page, kind: '抵扣' | '补收') {
-  await page.getByLabel(new RegExp(`^${kind}金额`)).fill('10.001');
+  await amountInput(page, kind).fill('10.001');
   await page.getByLabel('原因', { exact: true }).fill('核对后调整');
   await page.getByRole('button', { name: `录入${kind}`, exact: true }).click();
   await expect(page.getByText('金额无效，请填写最多两位小数的正数', { exact: true })).toBeVisible();
 }
 
+/** 页面脚本暂不返回：内容已显示并可填写，但尚未由脚本接管。 */
+async function holdScripts(page: Page) {
+  const held: Array<() => Promise<void>> = [];
+  let holding = true;
+  await page.route(/\/_next\/static\/.*\.js(?:\?|$)/, async (route) => {
+    if (holding) await new Promise<void>((resolve) => { held.push(async () => resolve()); });
+    await route.continue().catch(() => undefined);
+  });
+  return {
+    count: () => held.length,
+    release: async () => {
+      holding = false;
+      await Promise.all(held.splice(0).map((resume) => resume()));
+    },
+  };
+}
+
+/** 等待录入表单由脚本接管；React 接管后会在元素上记录属性引用。 */
+async function waitForFormReady(page: Page) {
+  await expect.poll(() => page.locator('input[name="reason"]').evaluate(
+    (input) => Object.keys(input).some((key) => key.startsWith('__reactProps$')),
+  ), { timeout: 30_000 }).toBe(true);
+}
+
 async function fillSurcharge(page: Page) {
   await page.getByText('补收（少收了，追加应收）', { exact: true }).click();
-  await page.getByLabel(/^补收金额/).fill('10.00');
+  await amountInput(page, '补收').fill('10.00');
   await page.getByLabel('原因', { exact: true }).fill('少收快递费');
 }
 
@@ -128,7 +157,7 @@ async function expectUnfinishedSurcharge(page: Page) {
   await expect(unfinished).toContainText('补收 ¥ 10.00');
   await expect(unfinished).toContainText('少收快递费');
   await expect(page.getByRole('button', { name: /^录入/ })).toHaveCount(0);
-  await expect(page.getByLabel(/^补收金额|^抵扣金额/)).toHaveCount(0);
+  await expect(page.locator('input[name="amount"]')).toHaveCount(0);
 }
 
 test('补收已保存而计入次月超时，在原页继续计入只记一次，之后仍可登记独立的同额补收', async ({ page }) => {
@@ -148,7 +177,7 @@ test('补收已保存而计入次月超时，在原页继续计入只记一次�
 
   // 恢复后的录入表单不保留上一笔内容；金额和原因相同的另一笔仍能单独登记。
   await expectDirection(page, '抵扣');
-  await expect(page.getByLabel(/^抵扣金额/)).toHaveValue('');
+  await expect(amountInput(page, '抵扣')).toHaveValue('');
   await expect(page.getByLabel('原因', { exact: true })).toHaveValue('');
   await fillSurcharge(page);
   await page.getByRole('button', { name: '录入补收', exact: true }).click();
@@ -231,18 +260,78 @@ test('补收金额校验失败后重填，仍按补收计入次月账单', async
   expect(await readLedger(bills)).toEqual({ credits: [], allocations: [], targetTotal: '20.00' });
 
   await expectDirection(page, '补收');
-  await expect(page.getByLabel(/^补收金额/)).toHaveValue('10.001');
+  await expect(amountInput(page, '补收')).toHaveValue('10.001');
   await expect(page.getByLabel('原因', { exact: true })).toHaveValue('核对后调整');
-  await page.getByLabel(/^补收金额/).fill('10');
+  await amountInput(page, '补收').fill('10');
   await page.getByRole('button', { name: '录入补收', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText('补收已记录，已计入后续账单');
   expect(await readLedger(bills)).toEqual({ credits: ['10.00'], allocations: ['10.00'], targetTotal: '30.00' });
 
   // 登记成功后表单回到默认类型并清空，可继续录入下一笔。
   await expectDirection(page, '抵扣');
-  await expect(page.getByLabel(/^抵扣金额/)).toHaveValue('');
+  await expect(amountInput(page, '抵扣')).toHaveValue('');
   await expect(page.getByLabel('原因', { exact: true })).toHaveValue('');
   expect(pageErrors).toEqual([]);
+});
+
+test('脚本就绪前选补收并填写金额，之后继续填写、校验失败再重填，仍按补收计入', async ({ page }) => {
+  test.setTimeout(120_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  const bills = await prepareBills(page);
+  const scripts = await holdScripts(page);
+  await page.goto(bills.entryPath, { waitUntil: 'commit' });
+  await page.getByText('补收（少收了，追加应收）', { exact: true }).click();
+  await page.locator('input[name="amount"]').fill('10.001');
+  expect(scripts.count()).toBeGreaterThan(0);
+  expect(await page.locator('input[name="reason"]').evaluate((input) => Object.keys(input))).toEqual([]);
+  await expectDirection(page, '补收');
+
+  await scripts.release();
+  await waitForFormReady(page);
+  await expectDirection(page, '补收');
+  await page.getByLabel('原因', { exact: true }).fill('少收快递费');
+  await expectDirection(page, '补收');
+  await expect(amountInput(page, '补收')).toHaveValue('10.001');
+  await page.getByRole('button', { name: '录入补收', exact: true }).click();
+  await expect(page.getByText('金额无效，请填写最多两位小数的正数', { exact: true })).toBeVisible();
+  await expectDirection(page, '补收');
+  await expect(amountInput(page, '补收')).toHaveValue('10.001');
+  await expect(page.getByLabel('原因', { exact: true })).toHaveValue('少收快递费');
+  expect(await readLedger(bills)).toEqual({ credits: [], allocations: [], targetTotal: '20.00' });
+
+  await amountInput(page, '补收').fill('10');
+  await page.getByRole('button', { name: '录入补收', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('补收已记录，已计入后续账单');
+  expect(await readLedger(bills)).toEqual({ credits: ['10.00'], allocations: ['10.00'], targetTotal: '30.00' });
+  await expectDirection(page, '抵扣');
+  await expect(amountInput(page, '抵扣')).toHaveValue('');
+  await expect(page.getByLabel('原因', { exact: true })).toHaveValue('');
+  expect(pageErrors).toEqual([]);
+});
+
+test('脚本未就绪时提交补收，校验失败保留类型、金额和原因，重填后仍按补收计入', async ({ page }) => {
+  test.setTimeout(120_000);
+  const bills = await prepareBills(page);
+  const scripts = await holdScripts(page);
+  await page.goto(bills.entryPath, { waitUntil: 'commit' });
+  await page.getByText('补收（少收了，追加应收）', { exact: true }).click();
+  await submitInvalidAmount(page, '补收');
+  await expectDirection(page, '补收');
+  await expect(amountInput(page, '补收')).toHaveValue('10.001');
+  await expect(page.getByLabel('原因', { exact: true })).toHaveValue('核对后调整');
+
+  // 结果页由脚本接管后内容不变；只重填金额即可提交。
+  await scripts.release();
+  await waitForFormReady(page);
+  await amountInput(page, '补收').fill('10');
+  await expectDirection(page, '补收');
+  await expect(page.getByLabel('原因', { exact: true })).toHaveValue('核对后调整');
+  await page.getByRole('button', { name: '录入补收', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('补收已记录，已计入后续账单');
+  expect(await readLedger(bills)).toEqual({ credits: ['10.00'], allocations: ['10.00'], targetTotal: '30.00' });
+  await expectDirection(page, '抵扣');
+  await expect(amountInput(page, '抵扣')).toHaveValue('');
 });
 
 test('抵扣金额校验失败后重填，按抵扣计入；抵扣用尽后默认改为补收', async ({ page }) => {
@@ -251,14 +340,14 @@ test('抵扣金额校验失败后重填，按抵扣计入；抵扣用尽后默�
   await page.goto(bills.entryPath);
   await submitInvalidAmount(page, '抵扣');
   await expectDirection(page, '抵扣');
-  await page.getByLabel(/^抵扣金额/).fill('10');
+  await amountInput(page, '抵扣').fill('10');
   await page.getByRole('button', { name: '录入抵扣', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText('抵扣已记录，已计入后续账单');
   expect(await readLedger(bills)).toEqual({ credits: ['-10.00'], allocations: ['-10.00'], targetTotal: '10.00' });
 
   // 剩余 90 元全部抵扣后只能补收，表单的默认类型随之改变。
-  await expect(page.getByLabel(/^抵扣金额/)).toHaveAccessibleName(/90\.00/);
-  await page.getByLabel(/^抵扣金额/).fill('90');
+  await expect(amountInput(page, '抵扣')).toHaveAccessibleName(/90\.00/);
+  await amountInput(page, '抵扣').fill('90');
   await page.getByLabel('原因', { exact: true }).fill('整单退回');
   await page.getByRole('button', { name: '录入抵扣', exact: true }).click();
   await expect(page.getByText('该工单已无可抵扣金额，只能录补收。', { exact: true })).toBeVisible();
@@ -269,7 +358,7 @@ test('抵扣金额校验失败后重填，按抵扣计入；抵扣用尽后默�
   await page.reload();
   await submitInvalidAmount(page, '补收');
   await expectDirection(page, '补收');
-  await page.getByLabel(/^补收金额/).fill('10');
+  await amountInput(page, '补收').fill('10');
   await page.getByRole('button', { name: '录入补收', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText('补收已记录，已计入后续账单');
   const ledger = await readLedger(bills);
