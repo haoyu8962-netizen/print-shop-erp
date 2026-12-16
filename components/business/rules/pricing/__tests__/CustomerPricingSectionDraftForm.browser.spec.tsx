@@ -2,7 +2,7 @@ import type { ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import '@/app/globals.css';
 // Link is a framework boundary; Vite does not inject Next's process definitions.
 vi.mock('next/link', () => ({
@@ -81,4 +81,22 @@ it('草稿未变时刷新保留已填价格，草稿更新后改为最新价格�
 
   await single().fill('0.4');
   await expect.element(save()).toBeEnabled();
+});
+
+it('等待保存结果时停用全部价格，被拒后焦点回到原输入框', async () => {
+  let reject = () => {};
+  saveAction.mockImplementation(() => new Promise((resolve) => {
+    reject = () => resolve({ status: 'error', message: REJECTED });
+  }));
+  render('draft:1', '0.15', '0.2');
+  await mixed().fill('-1');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(page.getByRole('button', { name: '正在保存…', exact: true })).toBeDisabled();
+  await expect.element(single()).toBeDisabled();
+  await expect.element(mixed()).toBeDisabled();
+
+  reject();
+  await expect.element(page.getByRole('alert')).toHaveTextContent(REJECTED);
+  await expect.element(single()).toBeEnabled();
+  await expect.element(mixed()).toHaveFocus();
 });

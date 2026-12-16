@@ -140,6 +140,41 @@ test.describe('调价分区未保存的输入', () => {
     }
   });
 
+  test('保存期间不能继续改价，保存后再改的价格仍提醒未保存', async ({ page }) => {
+    await openShipSection(page);
+    const mixedFee = priceInput(page, /^混装/);
+    await fillWhenReady(page, bagFee(page), '0.35');
+    await mixedFee.fill('0.21');
+
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route(SHIP_URL, async (route) => {
+      if (route.request().method() === 'POST') await held;
+      await route.continue();
+    });
+    await saveButton(page).click();
+    await expect(page.getByRole('button', { name: '正在保存…', exact: true })).toBeDisabled();
+    await expect(mixedFee).toBeDisabled();
+    await expect(bagFee(page)).toBeDisabled();
+    release();
+    await expect(page.getByText('调价草稿已保存。', { exact: true })).toBeVisible();
+    await page.unrouteAll({ behavior: 'wait' });
+    await expect(bagFee(page)).toHaveValue('0.35');
+    await expect(mixedFee).toHaveValue('0.21');
+
+    await mixedFee.fill('0.22');
+    await expect(saveButton(page)).toBeEnabled();
+    await page.evaluate(() => window.history.back());
+    await expect(leaveDialog(page)).toBeVisible();
+    await leaveDialog(page).getByRole('button', { name: '继续编辑', exact: true }).click();
+    await saveButton(page).click();
+    await expect(saveButton(page)).toBeDisabled();
+    await expect(page.getByText('调价草稿已保存。', { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(bagFee(page)).toHaveValue('0.35');
+    await expect(mixedFee).toHaveValue('0.22');
+  });
+
   test('发布被拒后保留预约时间、说明和确认，草稿不变', async ({ page }) => {
     await login(page, { from: '/owner/rules', username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
     await page.goto('/owner/rules/customer-pricing?section=ship&purpose=logistics');

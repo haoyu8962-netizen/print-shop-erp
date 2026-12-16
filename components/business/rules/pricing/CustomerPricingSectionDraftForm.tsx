@@ -88,6 +88,17 @@ export function CustomerPricingSectionDraftForm({
     shownVersionRef.current = draftVersion;
   }, [draftVersion]);
 
+  // 停用输入框会丢失焦点，收到结果后还给提交时所在的控件。
+  const submitFocusRef = useRef<Element | null>(null);
+  useEffect(() => {
+    if (pending) return;
+    const target = submitFocusRef.current;
+    submitFocusRef.current = null;
+    if (target instanceof HTMLElement && document.activeElement === document.body) {
+      target.focus({ preventScroll: true });
+    }
+  }, [pending]);
+
   if (!saveAction) return children;
 
   return (
@@ -96,13 +107,19 @@ export function CustomerPricingSectionDraftForm({
       action={formAction}
       aria-busy={pending}
       className="min-w-0"
+      onSubmit={() => {
+        submitFocusRef.current = document.activeElement;
+      }}
       onChange={() => setEditedVersion(draftVersion)}
       // 表单提交完成后会自动重置。被拒时保留已填价格；保存成功或草稿已更新时按最新价格显示。
       onReset={(event) => {
         if (!saved && shownVersionRef.current === draftVersion) event.preventDefault();
       }}
     >
-      {children}
+      {/* 等待结果时改动的价格不在本次提交内，收到结果后才能继续填写。 */}
+      <fieldset disabled={pending} className="min-w-0">
+        {children}
+      </fieldset>
       <div className="sticky bottom-3 z-10 mt-4 flex min-w-0 flex-col gap-3 rounded-xl border bg-background/95 p-3 shadow-sm backdrop-blur sm:flex-row sm:items-center sm:justify-between">
         <MutationFeedback
           state={saved || submission?.draftVersion === draftVersion
