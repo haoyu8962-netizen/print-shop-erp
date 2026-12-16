@@ -529,6 +529,7 @@ export function CreateCustomerPriceBookDraftForm({
     <form
       ref={formRef}
       action={formAction}
+      onReset={(event) => event.preventDefault()}
       aria-busy={pending}
       aria-label={`创建${
         purposeLabel ??
@@ -675,6 +676,8 @@ export function PublishCustomerPriceBookDraftForm({
     <form
       ref={formRef}
       action={formAction}
+      // 被拒后保留已填内容；草稿编号或更新时间变化时由发布页重建本表单。
+      onReset={(event) => event.preventDefault()}
       aria-busy={pending}
       aria-label="发布价目草稿"
       className="min-w-0 space-y-4 rounded-xl border bg-card p-5"

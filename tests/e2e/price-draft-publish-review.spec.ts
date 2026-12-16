@@ -238,6 +238,7 @@ test.describe('价目草稿发布前的确认', () => {
     await publishForm(page).getByRole('button', { name: '确认预约发布', exact: true }).click();
     await expect(page.getByText(CONFLICT, { exact: true })).toBeVisible();
     expect(await storedBook(drafts.PROCESSING)).toMatchObject({ isActive: false, bagFee: '0.3' });
+    await expect(publishForm(page).getByLabel('补充发布说明（可选）')).toHaveValue('入袋按 0.2 元执行');
 
     await page.getByRole('button', { name: '刷新最新内容', exact: true }).click();
     await expect(changes).toContainText('¥ 0.30 / 袋');

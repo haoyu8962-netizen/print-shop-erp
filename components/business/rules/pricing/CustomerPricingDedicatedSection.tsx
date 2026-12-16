@@ -1369,7 +1369,12 @@ export function CustomerPricingDedicatedSection({
         {focusTargetId ? (
           <CustomerPricingRuleFocus targetId={focusTargetId} />
         ) : null}
-        <CustomerPricingSectionDraftForm saveAction={saveAction}>
+        <CustomerPricingSectionDraftForm
+          draftVersion={workspace.sources
+            .map(({ draft }) => draft ? `${draft.id}:${draft.updatedAt}` : '')
+            .join('|')}
+          saveAction={saveAction}
+        >
           {sectionViewWithStatus}
         </CustomerPricingSectionDraftForm>
         <SelectedCreateDraftDialog

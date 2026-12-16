@@ -1,15 +1,21 @@
 'use client';
 
-import { useActionState, useCallback, useState, type ReactNode } from 'react';
+import { useActionState, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, Save } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { CustomerPriceBookMutationResult } from '@/actions/customer-price-books.types';
 import { usePriceWorkspaceUnsavedTierChanges } from '@/components/business/price/PriceWorkspaceNavigationGuard';
 
 type FormState = CustomerPriceBookMutationResult | null;
+type Submission = {
+  draftVersion: string;
+  result: CustomerPriceBookMutationResult;
+} | null;
 
 export type CustomerPricingSectionDraftFormProps = {
   children: ReactNode;
+  /** 本页草稿的编号和更新时间。变化后，按旧草稿填写的价格和提示不再保留。 */
+  draftVersion: string;
   saveAction?: (
     previousState: FormState,
     formData: FormData,
@@ -50,39 +56,59 @@ function MutationFeedback({ state }: { state: FormState }) {
 
 export function CustomerPricingSectionDraftForm({
   children,
+  draftVersion,
   saveAction,
 }: CustomerPricingSectionDraftFormProps) {
-  const [dirty, setDirty] = useState(false);
+  const [editedVersion, setEditedVersion] = useState<string | null>(null);
+  const dirty = editedVersion === draftVersion;
   const clearUnsavedChanges = usePriceWorkspaceUnsavedTierChanges(dirty ? 1 : 0);
   const submitAction = useCallback(
-    async (previousState: FormState, formData: FormData) => {
+    async (previous: Submission, formData: FormData): Promise<Submission> => {
       if (!saveAction) return null;
-      const result = await saveAction(previousState, formData);
+      const result = await saveAction(previous?.result ?? null, formData);
       if (result.status === 'success') {
-        setDirty(false);
+        setEditedVersion(null);
         clearUnsavedChanges();
       }
-      return result;
+      return { draftVersion, result };
     },
-    [clearUnsavedChanges, saveAction],
+    [clearUnsavedChanges, draftVersion, saveAction],
   );
-  const [state, formAction, pending] = useActionState<FormState, FormData>(
+  const [submission, formAction, pending] = useActionState<Submission, FormData>(
     submitAction,
     null,
   );
+  const saved = submission?.result.status === 'success';
+
+  const formRef = useRef<HTMLFormElement>(null);
+  const shownVersionRef = useRef(draftVersion);
+  useEffect(() => {
+    if (shownVersionRef.current === draftVersion) return;
+    formRef.current?.reset();
+    shownVersionRef.current = draftVersion;
+  }, [draftVersion]);
 
   if (!saveAction) return children;
 
   return (
     <form
+      ref={formRef}
       action={formAction}
       aria-busy={pending}
       className="min-w-0"
-      onChange={() => setDirty(true)}
+      onChange={() => setEditedVersion(draftVersion)}
+      // 表单提交完成后会自动重置。被拒时保留已填价格；保存成功或草稿已更新时按最新价格显示。
+      onReset={(event) => {
+        if (!saved && shownVersionRef.current === draftVersion) event.preventDefault();
+      }}
     >
       {children}
       <div className="sticky bottom-3 z-10 mt-4 flex min-w-0 flex-col gap-3 rounded-xl border bg-background/95 p-3 shadow-sm backdrop-blur sm:flex-row sm:items-center sm:justify-between">
-        <MutationFeedback state={state} />
+        <MutationFeedback
+          state={saved || submission?.draftVersion === draftVersion
+            ? submission?.result ?? null
+            : null}
+        />
         <Button
           type="submit"
           className="min-h-11 shrink-0"
