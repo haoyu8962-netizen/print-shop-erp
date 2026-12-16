@@ -3,6 +3,7 @@ import Decimal from 'decimal.js';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Role } from '@/generated/prisma/enums';
 import { db } from '@/lib/db';
+import { setOrderSfCollect } from '@/lib/order';
 import { addOrderShipment } from '../add-shipment';
 import type { AddOrderShipmentInput } from '../add-shipment-schema';
 import { adminFeeRows, feeEditorCommand } from '../admin-fee-draft';
@@ -23,10 +24,22 @@ beforeAll(async () => {
   sales = await createFixtureUser(`${prefix}_sales`, Role.SALES, '分货运费销售');
 });
 
-async function submittedOrder(quantity: number) {
-  const orderId = await createExternalDraft(sales, { quantity, unitsPerBag: 10 });
+async function submittedOrder(quantity: number, options: Partial<Parameters<typeof createExternalDraft>[1]> = {}) {
+  const orderId = await createExternalDraft(sales, { quantity, unitsPerBag: 10, ...options });
   await submitWithLatestQuote(orderId, sales);
   return orderId;
+}
+
+/** 某一票快递费保存后的状态、金额与说明。 */
+async function shippingCharge(orderId: string, sequence: number) {
+  const charge = await db.orderCustomerCharge.findFirstOrThrow({ where: { orderId, businessKey: `SHIPMENT:${sequence}:SHIPPING_FEE` } });
+  return { status: charge.status, amount: charge.amount?.toFixed(2) ?? null, suggestedAmount: charge.suggestedAmount?.toFixed(2) ?? null, overrideReason: charge.overrideReason };
+}
+
+/** 核价表单各票快递费的预填值；空字符串表示须由管理员填写。 */
+async function prefilledShipping(orderId: string) {
+  const review = await previewOrderPricingReview(orderId, admin, new Date(), true);
+  return { review, values: adminFeeRows(review).filter((row) => row.key.endsWith(':shipping')).map((row) => row.fields[0]!.value) };
 }
 
 /** 从指定地址分货：预览后沿用同一凭证保存，返回预览。 */
@@ -121,5 +134,73 @@ postgres.sequential('多地址再次分货按整单计费 · 真实数据库', {
       { quantity: 250, shipping: '4.30', carton: '0.00' },
     ]);
     expect(result.total).toBe(result.details);
+  });
+});
+
+const pendingFreight = { status: 'PENDING_AMOUNT', amount: null, suggestedAmount: null, overrideReason: null };
+
+postgres.sequential('未填写且无法自动计算的快递费保持待核 · 真实数据库', { timeout: 60_000 }, () => {
+  it('新地址只填纸箱费时快递费待核，再次从该地址分货也不变成零元', async () => {
+    const orderId = await submittedOrder(1000);
+    const preview = await split(orderId, 1, 500, { destinationProvince: '香港', packingMaterialFee: '3.00', overrideReason: '加固纸箱' });
+    expect(preview.charges[1]).toEqual({ sequence: 2, shippingFee: null, packingMaterialFee: '3.00' });
+    expect(await shippingCharge(orderId, 2)).toEqual(pendingFreight);
+    expect((await facts(orderId)).shipments[1]).toEqual({ quantity: 500, shipping: 'PENDING_AMOUNT', carton: '3.00' });
+
+    await split(orderId, 2, 200);
+    expect(await shippingCharge(orderId, 2)).toEqual(pendingFreight);
+    expect((await facts(orderId)).shipments.map((row) => row.carton)).toEqual(['3.00', '3.00', '0.00']);
+
+    const { review, values } = await prefilledShipping(orderId);
+    expect(values).toEqual(['5.80', '', '4.30']);
+    await expect(finalizeOrderPricing(feeEditorCommand(review, {}, '核对费用'), admin)).rejects.toThrow('地址 2 的快递费必须由管理员填写');
+    await finalizeOrderPricing(feeEditorCommand(review, { [`${review.shipments[1]!.shipmentId}:shipping`]: '46.00' }, '香港专线报价'), admin);
+    const result = await facts(orderId);
+    expect(result.shipments[1]!.shipping).toBe('46.00');
+    expect(result.total).toBe(result.details);
+  });
+
+  it('装盒工单未称重，分货时只填纸箱费，两票快递费都待核', async () => {
+    const orderId = await submittedOrder(101, { packagingMode: 'BOX_RED_CARD' });
+    const preview = await split(orderId, 1, 3, { packingMaterialFee: '5.00', overrideReason: '单独装箱' });
+    expect(preview.charges.map((row) => row.shippingFee)).toEqual([null, null]);
+    expect(await shippingCharge(orderId, 1)).toEqual(pendingFreight);
+    expect(await shippingCharge(orderId, 2)).toEqual(pendingFreight);
+    expect((await prefilledShipping(orderId)).values).toEqual(['', '']);
+  });
+
+  it('管理员明确填写零元快递费时按零元保存并保留说明', async () => {
+    const orderId = await submittedOrder(1000);
+    const preview = await split(orderId, 1, 500, { destinationProvince: '香港', shippingFee: '0', overrideReason: '客户自提' });
+    expect(preview.charges[1]!.shippingFee).toBe('0.00');
+    expect(await shippingCharge(orderId, 2)).toEqual({ status: 'ESTIMATED', amount: '0.00', suggestedAmount: null, overrideReason: '客户自提' });
+  });
+
+  it('2,200 件标记到付再取消，快递费恢复待核，核价须填写金额', async () => {
+    const orderId = await submittedOrder(2200);
+    const before = await facts(orderId);
+    await setOrderSfCollect(orderId, true, sales);
+    expect(await shippingCharge(orderId, 1)).toMatchObject({ status: 'WAIVED', amount: '0.00' });
+    await setOrderSfCollect(orderId, false, sales);
+    expect(await shippingCharge(orderId, 1)).toEqual(pendingFreight);
+    expect(await facts(orderId)).toEqual(before);
+
+    const { review, values } = await prefilledShipping(orderId);
+    expect(values).toEqual(['']);
+    await expect(finalizeOrderPricing(feeEditorCommand(review, {}, '核对费用'), admin)).rejects.toThrow('地址 1 的快递费必须由管理员填写');
+    await finalizeOrderPricing(feeEditorCommand(review, { [`${review.shipments[0]!.shipmentId}:shipping`]: '28.00' }, '物流报价单'), admin);
+    const result = await facts(orderId);
+    expect(new Decimal(result.total).minus(before.total).toFixed(2)).toBe('28.00');
+    expect(result.total).toBe(result.details);
+  });
+
+  it('取消到付不改动已核定的纸箱费及其说明', async () => {
+    const orderId = await submittedOrder(2200);
+    await split(orderId, 1, 1100, { packingMaterialFee: '3.00', overrideReason: '加固纸箱' });
+    await setOrderSfCollect(orderId, true, sales);
+    await setOrderSfCollect(orderId, false, sales);
+    const carton = await db.orderCustomerCharge.findFirstOrThrow({ where: { orderId, businessKey: 'SHIPMENT:2:PACKING_MATERIAL' } });
+    expect({ amount: carton.amount!.toFixed(2), overrideReason: carton.overrideReason }).toEqual({ amount: '3.00', overrideReason: '加固纸箱' });
+    expect(await shippingCharge(orderId, 2)).toEqual(pendingFreight);
   });
 });

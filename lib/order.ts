@@ -80,6 +80,7 @@ import { ADMIN_EXTERNAL_SALES_REQUIRED_MESSAGE, hasLogisticsChargeRows, LOGISTIC
 import {
   OrderCustomerChargeError,
   resolveExternalOrderChargesForFinalization,
+  type ResolvedExternalOrderCharges,
 } from './price/order-charge-service';
 import { deriveExternalOrderChargeShipments } from './price/external-order-charge-facts';
 import {
@@ -3324,9 +3325,7 @@ async function repriceSfCollectChargesInTx(
       prismaTx, orderId, order.status, isSfCollect, trustedCorrections,
     );
 
-  let repriced: Awaited<
-    ReturnType<typeof resolveExternalOrderChargesForFinalization>
-  >;
+  let repriced: ResolvedExternalOrderCharges;
   try {
     const shipmentChargeFacts = deriveExternalOrderChargeShipments({
       isSfCollect,
@@ -3392,12 +3391,9 @@ async function repriceSfCollectChargesInTx(
               ? '0.00'
               : correction?.shippingFee ?? null,
             packingMaterialFee: packing?.amount?.toString() ?? null,
-            overrideReason: isSfCollect
-              ? packing?.overrideReason ?? null
-              : correction?.customerChargeOverrideReason ??
-                (shipment.status !== ShipmentStatus.SHIPPED
-                  ? '取消顺丰到付，快递费待发货时确认'
-                  : packing?.overrideReason ?? null),
+            overrideReason: correction?.customerChargeOverrideReason ?? null,
+            // 切换配送方式不改纸箱费，沿用它自己的说明。
+            packingMaterialOverrideReason: packing?.overrideReason ?? null,
           };
         }),
       },
@@ -3444,11 +3440,12 @@ async function repriceSfCollectChargesInTx(
       data: {
         categoryId: charge.categoryId,
         sourceRuleId: charge.sourceRuleId,
+        // 未发货时沿用计价结果：有金额为预估，缺价为待核。
         status: isSfCollect
           ? OrderCustomerChargeStatus.WAIVED
           : finalized
             ? OrderCustomerChargeStatus.FINAL
-            : OrderCustomerChargeStatus.ESTIMATED,
+            : charge.status,
         description: charge.description,
         quantity: charge.quantity,
         unit: charge.unit,

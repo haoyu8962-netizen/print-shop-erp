@@ -5776,9 +5776,10 @@ describe('setOrderSfCollect — 后期履约标识', () => {
       where: { id: 'charge-shipping' },
       data: expect.objectContaining({
         sourceRuleId: null,
+        status: 'PENDING_AMOUNT',
         suggestedAmount: null,
-        amount: '0.00',
-        overrideReason: '取消顺丰到付，快递费待发货时确认',
+        amount: null,
+        overrideReason: null,
       }),
     });
     expect(dbMock.orderShipment.update).not.toHaveBeenCalled();

@@ -49,7 +49,7 @@ const freight = (id: string) => withDb(async db => {
 });
 
 /** 在编辑页从指定地址分出部分数量并预览费用，返回表单区域。 */
-async function previewSplit(page: Page, id: string, source: number, sequence: number, quantity: number): Promise<Locator> {
+async function previewSplit(page: Page, id: string, source: number, sequence: number, quantity: number, options: { province?: string; carton?: string; reason?: string } = {}): Promise<Locator> {
   await page.goto(`/orders/${id}/edit`);
   await page.getByRole('button', { name: `添加地址 ${sequence}`, exact: true }).click();
   const form = page.getByRole('region', { name: '添加收货地址' });
@@ -57,9 +57,15 @@ async function previewSplit(page: Page, id: string, source: number, sequence: nu
   await select.selectOption(await select.locator('option').filter({ hasText: `地址 ${source} ·` }).getAttribute('value'));
   await form.getByLabel('收件人', { exact: true }).fill('分货收件人');
   await form.getByLabel('收货电话', { exact: true }).fill('13900139000');
-  await form.getByRole('textbox', { name: '收货地址', exact: true }).fill('广东省广州市天河区测试路2号');
-  await form.getByLabel('计费省份').fill('广东');
+  const province = options.province ?? '广东';
+  await form.getByRole('textbox', { name: '收货地址', exact: true }).fill(province === '广东' ? '广东省广州市天河区测试路2号' : `${province}测试路2号`);
+  await form.getByLabel('计费省份').fill(province);
   await form.getByRole('spinbutton').fill(String(quantity));
+  if (options.carton) {
+    await form.locator('summary').filter({ hasText: '人工物流费用（选填）' }).click();
+    await form.getByLabel('新地址纸箱费', { exact: true }).fill(options.carton);
+    await form.getByLabel('人工费用说明', { exact: true }).fill(options.reason ?? '');
+  }
   await form.getByRole('button', { name: '预览费用', exact: true }).click();
   await expect(form.getByRole('button', { name: '保存地址', exact: true })).toBeVisible();
   return form;
@@ -69,6 +75,63 @@ async function saveSplit(form: Locator, id: string, shipments: number) {
   await form.getByRole('button', { name: '保存地址', exact: true }).click();
   await expect.poll(async () => (await freight(id)).shipments.length).toBe(shipments);
 }
+
+/** 打开全部收费编辑器：待核的快递费必须留空，填写后才能保存。 */
+async function confirmPendingFreight(page: Page, id: string, sequence: number, amount: string, reason: string) {
+  await page.goto(`/orders/${id}`);
+  await page.getByRole('button', { name: '编辑全部收费', exact: true }).click();
+  const editor = page.locator('#admin-fee-editor');
+  const field = editor.locator('div.rounded-lg').filter({ has: page.getByRole('heading', { name: `地址 ${sequence} · 快递费`, exact: true }) })
+    .getByLabel('收费金额（元）');
+  await expect(field).toHaveValue('');
+  await editor.getByLabel('定价依据').fill(reason);
+  const save = editor.getByRole('button', { name: '保存收费', exact: true });
+  await expect(editor).toContainText('待填写');
+  await expect(save).toBeDisabled();
+  await field.fill(amount);
+  await save.click();
+  await expect.poll(async () => (await freight(id)).shipments[sequence - 1]!.shipping).toBe(amount);
+  const result = await freight(id);
+  expect(result.total).toBe(result.details);
+}
+
+test('新地址只填纸箱费时快递费待核价，管理员填写后才能确认', async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const sales = await context.newPage();
+    for (const current of [page, sales]) current.on('pageerror', error => errors.push(error.message));
+    const id = await submitOrder(sales, 1000);
+    await login(page, { from: '/orders' });
+    const form = await previewSplit(page, id, 1, 2, 500, { province: '香港', carton: '3.00', reason: '加固纸箱' });
+    await expect(form.getByRole('status')).toContainText('地址 2 · 快递费 待核价 · 纸箱费 ¥ 3.00');
+    await saveSplit(form, id, 2);
+    expect((await freight(id)).shipments[1]).toEqual({ quantity: 500, shipping: 'PENDING_AMOUNT', carton: '3.00' });
+    await confirmPendingFreight(page, id, 2, '46.00', '香港专线报价');
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('2,200 件标记到付再取消后快递费待核价，管理员填写后才能确认', async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const sales = await context.newPage();
+    for (const current of [page, sales]) current.on('pageerror', error => errors.push(error.message));
+    const id = await submitOrder(sales, 2200);
+    expect((await freight(id)).shipments[0]!.shipping).toBe('PENDING_AMOUNT');
+    await sales.goto(`/orders/${id}`);
+    await sales.getByRole('button', { name: '标记顺丰到付', exact: true }).click();
+    await expect.poll(async () => (await freight(id)).shipments[0]!.shipping).toBe('0.00');
+    await sales.getByRole('button', { name: '取消顺丰到付', exact: true }).click();
+    await expect.poll(async () => (await freight(id)).shipments[0]!.shipping).toBe('PENDING_AMOUNT');
+    await login(page, { from: '/orders' });
+    await confirmPendingFreight(page, id, 1, '28.00', '物流报价单');
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
 
 test('同一工单再次分货时，纸箱费按整单只收一次', async ({ page, browser }) => {
   test.setTimeout(180_000);

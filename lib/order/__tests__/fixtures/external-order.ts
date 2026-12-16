@@ -25,6 +25,7 @@ export async function createFixtureUser(id: string, role: Role, displayName: str
 /** 大号封局部烫哑金，160g 珠光艳闪；经外部销售建单入口保存草稿并补设计图。 */
 export async function createExternalDraft(sales: FixtureActor, input: {
   purpose?: CreateOrderInput['purpose']; quantity: number; unitsPerBag: number; isSfCollect?: boolean;
+  packagingMode?: CreateOrderInput['packagingGroups'][number]['mode'];
 }) {
   const { options } = await loadExternalCreateOrderBootstrap();
   const item = { ...createExternalOrderItem(await listActiveCraftOrderOptions(), options.products, options.papers, '亚金'), quantity: input.quantity };
@@ -33,7 +34,7 @@ export async function createExternalDraft(sales: FixtureActor, input: {
     receiverName: '测试收件人', receiverPhone: '13800000000', receiverAddress: '广东省佛山市测试路1号', destinationProvince: '广东',
     expressCode: null, packageRequirement: null, remark: null, isUrgent: false, isSfCollect: input.isSfCollect ?? false,
     items: [item], additionalShipments: [],
-    packagingGroups: [{ name: null, mode: 'SINGLE_STYLE', actualBagCount: Math.ceil(input.quantity / input.unitsPerBag), itemUnitsPerBag: [input.unitsPerBag] }],
+    packagingGroups: [{ name: null, mode: input.packagingMode ?? 'SINGLE_STYLE', actualBagCount: Math.ceil(input.quantity / input.unitsPerBag), itemUnitsPerBag: [input.unitsPerBag] }],
   });
   const command = parseExternalCreateOrderCommand(buildExternalCreateOrderPayload(parsed));
   if (!command.success) throw new Error(JSON.stringify(command));

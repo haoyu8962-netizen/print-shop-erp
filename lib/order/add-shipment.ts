@@ -26,18 +26,10 @@ function requiresAdminConfirmation(charge: ResolvedOrderCustomerCharge): boolean
   return actual?.requiresAdminConfirmation === true;
 }
 
-function isPendingCharge(charge: ResolvedOrderCustomerCharge): boolean {
-  return charge.suggestedAmount === null && !charge.overrideReason && requiresAdminConfirmation(charge);
-}
-
 /** 已定稿、免收或经人工核定的收费，分货时保留金额与依据。 */
 function isConfirmedCharge(charge: ShipmentOrder['customerCharges'][number]): boolean {
   return charge.amount !== null &&
     (charge.status === 'FINAL' || charge.status === 'WAIVED' || Boolean(charge.overrideReason));
-}
-
-function previewChargeAmount(charge: ResolvedOrderCustomerCharge): string | null {
-  return isPendingCharge(charge) ? null : charge.amount;
 }
 
 /** Split one unregistered delivery; never rewrite existing fulfillment evidence. */
@@ -233,16 +225,16 @@ export async function addOrderShipment(
       charges: quote
         ? [source.sequence, sequence].map((seq) => ({
             sequence: seq,
-            shippingFee: previewChargeAmount(quote.charges.find(
+            shippingFee: quote.charges.find(
               (charge) =>
                 charge.shipmentKey === String(seq) &&
                 charge.categoryCode === 'SHIPPING_FEE',
-            )!),
-            packingMaterialFee: previewChargeAmount(quote.charges.find(
+            )!.amount,
+            packingMaterialFee: quote.charges.find(
               (charge) =>
                 charge.shipmentKey === String(seq) &&
                 charge.categoryCode === 'PACKING_MATERIAL',
-            )!),
+            )!.amount,
           }))
         : [],
     };
@@ -336,7 +328,7 @@ async function quoteSplitShipments(
   return {
     priceBook: quote.priceBook,
     charges,
-    totalAmount: charges.reduce((sum, charge) => sum.plus(charge.amount), new Decimal(0)).toFixed(2),
+    totalAmount: charges.reduce((sum, charge) => (charge.amount === null ? sum : sum.plus(charge.amount)), new Decimal(0)).toFixed(2),
     requiresAdminConfirmation: charges.some(requiresAdminConfirmation),
   };
 }
@@ -446,18 +438,7 @@ async function persistAddedShipment(
     data: { quotedWeightKg: null },
   });
   for (const charge of quote?.charges ?? []) {
-    const { shipmentKey, categoryCode, ...quotedData } = charge;
-    const snapshot = quotedData.pricingSnapshot as Prisma.InputJsonObject;
-    const actual = snapshot.actual as Prisma.InputJsonObject;
-    const pending = isPendingCharge(charge);
-    const data = pending
-      ? {
-          ...quotedData,
-          amount: null,
-          status: 'PENDING_AMOUNT' as const,
-          pricingSnapshot: { ...snapshot, actual: { ...actual, amount: null } },
-        }
-      : quotedData;
+    const { shipmentKey, categoryCode, ...data } = charge;
     void categoryCode;
     const existing = affected.find(
       (row) => row.businessKey.toUpperCase() === charge.businessKey,
