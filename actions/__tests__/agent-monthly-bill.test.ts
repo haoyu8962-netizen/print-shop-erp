@@ -7,8 +7,10 @@ const {
   confirmMock,
   generateMock,
   markPaidMock,
+  resumeCreditMock,
   revalidatePathMock,
 } = vi.hoisted(() => ({
+  resumeCreditMock: vi.fn(),
   requirePermissionMock: vi.fn(),
   createCreditMock: vi.fn(),
   confirmMock: vi.fn(),
@@ -24,6 +26,7 @@ vi.mock('@/lib/agent-monthly-billing/commands', () => ({
   confirmAgentMonthlyBill: confirmMock,
   createAgentMonthlyBillCredit: createCreditMock,
   markAgentMonthlyBillPaid: markPaidMock,
+  resumeAgentMonthlyBillCreditAllocation: resumeCreditMock,
 }));
 vi.mock('@/lib/agent-monthly-billing/generation', () => ({
   generateAgentMonthlyBillsForPeriod: generateMock,
@@ -35,7 +38,9 @@ import {
   confirmAgentMonthlyBillAction,
   generateAgentMonthlyBillsAction,
   markAgentMonthlyBillPaidAction,
+  resumeAgentMonthlyBillCreditAction,
 } from '../agent-monthly-bill';
+import { AgentMonthlyBillAllocationUnfinishedError } from '@/lib/agent-monthly-billing/errors';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -53,6 +58,12 @@ beforeEach(() => {
     requestedAmount: '-10.00',
     allocatedBillIds: [],
     creditAllocated: false,
+  });
+  resumeCreditMock.mockResolvedValue({
+    creditId: 'credit-1',
+    requestedAmount: '10.00',
+    allocatedBillIds: ['draft-1'],
+    creditAllocated: true,
   });
 });
 
@@ -90,6 +101,13 @@ describe('agent monthly bill actions', () => {
       submit: createAgentMonthlyBillCreditAction.bind(null, 'bill-1'),
       values: { idempotencyKey: 'credit-1', sourceItemId: 'item-1', amount: '10.00', reason: '质量调整' },
       command: createCreditMock,
+      permission: 'bill:manage',
+    },
+    {
+      name: 'resume credit allocation',
+      submit: resumeAgentMonthlyBillCreditAction.bind(null, 'bill-1'),
+      values: { creditId: 'credit-1' },
+      command: resumeCreditMock,
       permission: 'bill:manage',
     },
   ];
@@ -231,6 +249,27 @@ describe('agent monthly bill actions', () => {
     await expect(createAgentMonthlyBillCreditAction('bound-bill', null, form))
       .resolves.toMatchObject({ status: 'invalid' });
   });
+});
+
+it('保存成功但计入失败时说明已保存并刷新页面，继续计入只提交原记录', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const unfinished = new AgentMonthlyBillAllocationUnfinishedError('credit-9', '补收', { cause: new Error('事务超时') });
+  const form = new FormData();
+  for (const [key, value] of Object.entries({ idempotencyKey: 'surcharge-9', sourceItemId: 'item-1', direction: 'SURCHARGE', amount: '10.00', reason: '少收快递费' })) form.set(key, value);
+  createCreditMock.mockRejectedValueOnce(unfinished);
+  const expected = { status: 'error', message: '补收已保存，无需重新录入；计入后续账单未完成，请重试计入', adjustmentSaved: true };
+  await expect(createAgentMonthlyBillCreditAction('bill-1', null, form)).resolves.toEqual(expected);
+  expect(revalidatePathMock).toHaveBeenCalledWith('/owner/agent-bills/[id]/credits/[itemId]/new', 'page');
+  expect(log).toHaveBeenCalledWith('[agent-bill:credit] allocation unfinished', expect.objectContaining({ creditId: 'credit-9', message: '事务超时' }));
+
+  const resume = new FormData();
+  resume.set('creditId', 'credit-9');
+  resumeCreditMock.mockRejectedValueOnce(unfinished);
+  await expect(resumeAgentMonthlyBillCreditAction('bill-1', null, resume)).resolves.toEqual(expected);
+  await expect(resumeAgentMonthlyBillCreditAction('bill-1', null, resume)).resolves.toEqual({ status: 'success', message: '补收已记录，已计入后续账单' });
+  expect(resumeCreditMock).toHaveBeenLastCalledWith({ creditId: 'credit-9', expectedBillId: 'bill-1' }, { id: 'admin-1', role: Role.ADMIN });
+  expect(createCreditMock).toHaveBeenCalledTimes(1);
+  log.mockRestore();
 });
 
 it('shows partial billing failures instead of a success receipt', async () => {
