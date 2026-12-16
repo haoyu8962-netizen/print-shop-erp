@@ -11,13 +11,15 @@ import { salaryIdentityLockKey } from './hourly-lock';
 import { employmentCoversDate } from './employment';
 import { isCorrectedWage } from './daily-minimum';
 import { lateDailyMinimumEvidence } from './late-daily-minimum';
-import { settledAllocationBaseline, settledAllocationIncrease } from './settled-day-allocation';
+import { correctedCollaboratorIds, settledAllocationBaseline, settledAllocationIncrease } from './settled-day-allocation';
 
 export const productionWageSchema = z.object({
   jobId: z.string().min(1), requestKey: z.string().min(8).max(100), reason: z.string().trim().min(1).max(500),
   allocations: z.array(z.object({ workerId: z.string().min(1), amount: z.string().regex(/^\d{1,10}(\.\d{1,2})?$/), expectedRevision: z.number().int().min(-1),
     // 业主 2026-12-04 规则 4：该参与人该日已结算时，页面核对时看到的已计基线。
-    expectedSettledAmount: z.string().regex(/^\d{1,10}(\.\d{1,2})?$/).nullable().optional() }).strict()).min(1).max(20),
+    expectedSettledAmount: z.string().regex(/^\d{1,10}(\.\d{1,2})?$/).nullable().optional(),
+    // 登记已更正为未实际生产的人员，须由管理员明确确认重新参加才恢复发薪依据。
+    rejoined: z.literal(true).optional() }).strict()).min(1).max(20),
 }).strict();
 type ProductionWageInput = z.infer<typeof productionWageSchema>;
 /** Final amounts, never extra whole amounts on top of an automatic wage. */
@@ -41,7 +43,8 @@ export async function allocateProductionWages(raw: ProductionWageInput, actor: P
     if (job.factReview && ['OPEN', 'CONFLICT'].includes(job.factReview.status)) throw new ProductionInputError('历史生产待核对，请先核对后再登记提成');
     const currentWages = job.wages.filter(wage => wage.workDate.getTime() === job.workDate!.getTime());
     const currentSupplements = job.wageSupplements.filter(row => row.workDate.getTime() === job.workDate!.getTime());
-    const participants = new Set([...currentWages.map(wage => wage.workerId), ...currentSupplements.map(row => row.workerId)]);
+    const corrected = new Set(correctedCollaboratorIds(job));
+    const participants = new Set([...currentWages.map(wage => wage.workerId).filter(id => !corrected.has(id)), ...currentSupplements.map(row => row.workerId)]);
     if (!allocations.some(row => row.workerId === job.workerId) || [...participants].some(workerId => !allocations.some(row => row.workerId === workerId))) throw new ProductionInputError('请核对生产师傅及全部已登记参与人的最终提成');
     // Same sorted identity -> day -> worker/day order as account/report/settlement writers.
     for (const row of allocations) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${salaryIdentityLockKey(row.workerId)}))`;
@@ -57,6 +60,9 @@ export async function allocateProductionWages(raw: ProductionWageInput, actor: P
       const worker = await tx.user.findUnique({ where: { id: row.workerId } });
       if (!worker || worker.role !== 'WORKER' || !employmentCoversDate(job.workDate, worker)) throw new ProductionInputError('参与人或生产日期无效，请核对实际参与师傅');
       const amount = new Decimal(row.amount).toFixed(2);
+      if (row.rejoined && !corrected.has(row.workerId)) throw stale();
+      const absent = corrected.has(row.workerId) && !row.rejoined;
+      if (absent && !new Decimal(amount).isZero()) throw new ProductionInputError(`${worker.displayName} 已核实未参加本次生产；如确已重新参加，请先勾选确认重新参加，再登记提成`);
       if (settlement) {
         // 业主 2026-12-04 规则 4：该日已结算（生产师傅本人与协作者），原结算与工资行不动，增加部分另记待补发。
         const prior = currentSupplements.filter(item => item.workerId === row.workerId).map(item => item.commissionAmount.toString());
@@ -64,6 +70,7 @@ export async function allocateProductionWages(raw: ProductionWageInput, actor: P
         if (baseline === null) throw new ProductionInputError('原补登记提成待核定，暂不能在该日登记提成');
         if (row.expectedSettledAmount == null || !new Decimal(row.expectedSettledAmount).eq(baseline)) throw stale();
         const increase = settledAllocationIncrease(baseline, amount);
+        if (increase === null && row.rejoined) throw new ProductionInputError(`${worker.displayName} 该日工资已结算，重新参加须填写增加的提成；没有增加请取消勾选`);
         if (increase === null) continue;
         // 业主 2026-12-04 规则 4 选项 A：生产师傅本人与协作者同样处理，增加部分记待补发。
         const minimum = await lateDailyMinimumEvidence(tx, { workerId: row.workerId, workDate: job.workDate, recordSource: job.recordSource, amount: increase, settlement });
@@ -82,8 +89,9 @@ export async function allocateProductionWages(raw: ProductionWageInput, actor: P
       const difference = new Decimal(amount).minus(existing?.amount?.toString() ?? '0').toFixed(2);
       const snapshot: Prisma.InputJsonObject = { schemaVersion: 1, mode: 'MANUAL_ALLOCATION', jobId: job.id, workerName: worker.displayName, productionOwnerId: job.workerId,
         completedQty: job.completedQty.toString(), workDate, before: existing?.amount?.toString() ?? null, after: amount, reason: input.reason, actorId: actor.id,
-        // A reversed participant kept at 0 is still "not actually produced"; dropping the marker would re-qualify the daily minimum.
-        ...(existing && new Decimal(amount).isZero() && isCorrectedWage(existing.snapshot) ? { correction: (existing.snapshot as Prisma.JsonObject).correction } : {}) };
+        // 未确认重新参加的人员保留更正记录，0 元行不能成为发薪依据；确认后另存原更正备查。
+        ...(absent ? { correction: (existing!.snapshot as Prisma.JsonObject).correction }
+          : row.rejoined ? { rejoined: { actorId: actor.id, reason: input.reason, previousCorrection: (existing!.snapshot as Prisma.JsonObject).correction } } : {}) };
       const wage = existing ? await tx.productionWage.update({ where: { id: existing.id }, data: { amount, revision: { increment: 1 }, snapshot } })
         : await tx.productionWage.create({ data: { jobId: job.id, workerId: row.workerId, workDate: job.workDate, amount, snapshot } });
       await tx.productionWageEntry.create({ data: { wageId: wage.id, amount: difference, actorId: actor.id, reason: input.reason, requestKey: `${input.requestKey}:${row.workerId}`, snapshot } });

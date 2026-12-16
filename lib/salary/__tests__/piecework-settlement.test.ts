@@ -19,6 +19,7 @@ const { dbMock, databaseClockNowMock, databaseNowMock } = vi.hoisted(() => ({
       update: vi.fn(),
     },
     productionReport: { findMany: vi.fn() },
+    productionProgressReport: { findMany: vi.fn().mockResolvedValue([]) },
     productionJob: { count: vi.fn().mockResolvedValue(0), findMany: vi.fn().mockResolvedValue([]) },
     productionFactReview: { count: vi.fn().mockResolvedValue(0) },
     productionWageSupplement: { findMany: vi.fn().mockResolvedValue([]) },

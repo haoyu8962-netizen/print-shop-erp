@@ -628,6 +628,17 @@ describe('admin order workspace predicates', () => {
     expect(detail?.pendingChangeRequest?.approvalBlockedReason).toBeNull();
   });
 
+  it('只把当前版本待完成的生产任务及其版本交给批量完成确认', async () => {
+    const job = (id: string, status: string, revision: number, workOrderVersion = 2) => ({ id, revision, label: '烫金', status, factReview: null,
+      workerName: '王师傅', workOrderVersion, operationId: null, progressStepId: null, wages: [] });
+    dbMock.order.findFirst.mockResolvedValue(adminOrderRecord({ status: OrderStatus.RELEASED, workOrderVersion: 2, simpleProduction: true,
+      productionJobs: [job('pending', 'PENDING', 3), job('done', 'COMPLETED', 1), job('requested', 'REQUESTED', 1), job('cancelled', 'CANCELLED', 1), job('old', 'PENDING', 0, 1)] }));
+
+    const detail = await getAdminOrderByOrderNo(actor, 'GD-260902-001');
+
+    expect(detail?.pendingProductionJobs).toEqual([{ id: 'pending', revision: 3 }]);
+  });
+
   it('keeps missing-delivery guidance actionable in packing', async () => {
     dbMock.order.findFirst.mockResolvedValue(adminOrderRecord({ status: OrderStatus.PACKING, _count: { shipments: 0 } }));
 

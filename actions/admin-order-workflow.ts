@@ -77,6 +77,7 @@ const batchSchema = z.object({
     .array(
       versionedSchema.extend({
         requestJobId: z.string().trim().min(1).max(128).optional(),
+        expectedProductionJobs: z.array(z.object({ id: z.string().min(1).max(128), revision: z.number().int().nonnegative() })).max(500).optional(),
       }),
     )
     .min(1)

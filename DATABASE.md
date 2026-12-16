@@ -11,6 +11,13 @@ applies_to: repository source at last_verified
 
 > 2026-10-04 局部核对：仓库迁移链共 **188** 项；最近已记录生产 `f084d34e` 同为 188 项且摘要匹配，见 [发布记录](docs/audits/2026-10-04-production-release-f084d34e.md)。下文“本轮 148／175／179 项”“未部署”均指当日验证，不是当前迁移状态。下一次操作须重新比较实际待迁移文件；不重放已应用 SQL、seed 或历史修复。近期模型与契约入口见 [当前开发入口](docs/当前开发入口.md)。
 
+## 2026-12-17 历史生产核对的数据库保护
+
+以下前向迁移只更新触发器，不改表结构、不回填或改写已有数据。
+
+- `20261217000500_allow_request_decision_during_history_review` 更新 `guard_production_fact_write()`：旧版核对未决时，当前版本已有的 `REQUESTED` 记录可以转为 `COMPLETED` 或 `PENDING`，原日期、申请量和未生产驳回依据的校验保留；新的登记和数量申请仍须等旧版核对完成。
+- `20261217001500_protect_included_history_registration` 新增触发器 `ProductionJob_included_history_guard`：已被旧版核对以 `INCLUDED_LATER` 关联的完成登记不能改回未完成。
+
 ## 2026-12-04 锁定日提成待补发（ProductionWageSupplement）
 
 前向迁移 `20261204120000_production_wage_supplement` 只新增一张表、两个触发器函数与两个触发器，不改已有表、不回填数据、不重定义已有函数。业主 2026-12-04 规则 4：某参与人某工作日的计件日结（`PieceworkSettlement`）锁定后，再补登或上调的提成（协作者；选项 A 起也含生产师傅本人）不改原结算与原 `ProductionWage`，另记一行待补发。
@@ -61,7 +68,7 @@ applies_to: repository source at last_verified
 
 本任务追加 `20260928120000`、`20260928121000`、`20260928122000`、`20260928123000` 四个前向迁移，完整链增至 **175 项**。没有修改既有 171 项迁移。`Order.simpleProduction` 默认为 false；已有生产、包装、工资和物流均保持原状，新排单发布才切换。关联新流程的重做单在物化时继承策略。
 
-新增表：`ProductionDispatchBatch` 保存请求哈希/操作者/结果；`ProductionJob` 保存版本、单一负责人、任务来源、物理生产快照、数量申请、实际完成与来源；`ProductionWage` 是按任务/受益人/实际工作日唯一的净金额投影（NULL 表示待补价）；`ProductionWageEntry` 是不可改删的差额流水。`PieceworkSettlement` 关联新工资事实，旧报告关系保留。
+新增表：`ProductionDispatchBatch` 保存请求哈希/操作者/结果，生产安排每批一行，批量完成生产每张工单一行（id 以 `admin-order-batch:` 开头）；`ProductionJob` 保存版本、单一负责人、任务来源、物理生产快照、数量申请、实际完成与来源；`ProductionWage` 是按任务/受益人/实际工作日唯一的净金额投影（NULL 表示待补价）；`ProductionWageEntry` 是不可改删的差额流水。`PieceworkSettlement` 关联新工资事实，旧报告关系保留。
 
 任务与对应工序/进度的 orderId、workOrderVersion 一致，排除 PACKING；任务来源键与目标唯一。完成事实禁止普通改写，任务禁止删除；只有对应原因审计、同一负责人和未结算零净额条件齐全时允许误登记重新开放。工资身份、已结算记录和流水不可改删；延迟约束核对净额与流水合计。零余额历史仍保留，更正后新日期工资另立记录。
 

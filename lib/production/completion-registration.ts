@@ -107,7 +107,8 @@ export async function registerProductionCompletionInTx(tx: Prisma.TransactionCli
       return { orderId: job.orderId, status: 'CONFLICT', conflict };
     }
   } else if (historical && !['APPROVE', 'REJECT'].includes(input.mode)) throw new ProductionInputError('请从历史生产核对入口处理');
-  if (!['RECOVER', 'REJECT'].includes(input.mode)) await assertNoHistoricalProductionReview(tx, job.orderId, job.id);
+  // 已提交的申请必须能先核定或驳回，旧版核对要等它有结论后才能继续；新的登记仍须等旧版核对完成。
+  if (!['RECOVER', 'REJECT', 'APPROVE'].includes(input.mode)) await assertNoHistoricalProductionReview(tx, job.orderId, job.id);
   if (!['PENDING', 'REQUESTED'].includes(job.status) && !(job.status === 'CANCELLED' && (input.mode === 'RECOVER' || (input.mode === 'REJECT' && job.requestedQty && job.factReview && ['OPEN', 'CONFLICT'].includes(job.factReview.status))))) throw new ProductionInputError('该生产任务已经处理，请刷新查看');
   if (input.mode === 'REJECT') {
     if (!job.requestedQty || !input.reason || input.notActuallyProduced !== true || !job.workDate) throw new ProductionInputError('请确认没有实际生产，并填写驳回依据；已生产但数量有误请核定正确数量');
@@ -157,9 +158,11 @@ export async function registerProductionCompletionInTx(tx: Prisma.TransactionCli
     snapshot: { ...snapshot, registrationPricing: basis, registrationRequestHash: requestHash, actualItemQuantities: actualByItem,
       fulfilledQuantities: Object.fromEntries(items.map(item => [item.id, String(item.quantity)])) },
     recordedById: actor.id, recordSource, revision: { increment: 1 } } });
-  if (settlement && job.operationId) {
-    const evidence = { ...wageSnapshot, settlementId: settlement.id,
-      ...await lateDailyMinimumEvidence(tx, { workerId: job.workerId, workDate, jobId: job.id, recordSource, amount, settlement }) };
+  const late = settlement && await lateDailyMinimumEvidence(tx, { workerId: job.workerId, workDate, jobId: job.id, recordSource, amount: job.operationId ? amount : '0.00', settlement });
+  // 非计件登记没有提成；只有让请假冻结日的保底生效并产生差额时才形成待补发。
+  const wagesDue = !!late && (!!job.operationId || ('floorAfter' in late && late.floorAfter && !late.floorBefore && late.expectedAmount !== '0.00'));
+  if (settlement && wagesDue) {
+    const evidence = { ...wageSnapshot, settlementId: settlement.id, ...late };
     await tx.productionFactReview.upsert({ where: { jobId: job.id }, create: { jobId: job.id, jobRevision: job.revision + 1, status: 'WAGES_DUE', periodStart: workDate, periodEnd: workDate, reason: input.reason, evidence, createdById: actor.id, resolvedById: actor.id, resolvedAt: now },
       update: { jobRevision: job.revision + 1, status: 'WAGES_DUE', periodStart: workDate, periodEnd: workDate, reason: input.reason, evidence, resolvedById: actor.id, resolvedAt: now, revision: { increment: 1 } } });
   } else {
@@ -174,7 +177,7 @@ export async function registerProductionCompletionInTx(tx: Prisma.TransactionCli
   }
   await tx.orderLog.create({ data: { orderId: job.orderId, operatorId: actor.id, action: 'PRODUCTION_REGISTERED', remark: input.reason || null,
     changedFields: { jobId: job.id, workerId: job.workerId, workerName: job.workerName, plannedQty: job.plannedQty.toString(), requestedQty: job.requestedQty?.toString() ?? null,
-      actualQty: quantity.toString(), actualItemQuantities: actualByItem, workDate: day, source: options.recordSource ?? input.mode, settledDayWagesDue: !!settlement && !!job.operationId } } });
+      actualQty: quantity.toString(), actualItemQuantities: actualByItem, workDate: day, source: options.recordSource ?? input.mode, settledDayWagesDue: wagesDue } } });
   if (input.mode === 'RECOVER') await reconcileResolvedHistoryInTx(tx, job.orderId, actor.id);
   const completed = await reconcileProductionOrderInTx(tx, job.orderId, actor.id, now);
   return { orderId: job.orderId, status: 'COMPLETED', notification: completed.notification };

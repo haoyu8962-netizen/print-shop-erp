@@ -12,3 +12,8 @@ export function productionScopesOverlap(left: ProductionScope, right: Production
   const a = scope(left); const b = scope(right);
   return a.lane === b.lane && a.ids.some(id => b.ids.includes(id));
 }
+
+/** 后续版本同工序同款的待审数量申请；它与旧版核对互为前提，须先有结论。 */
+export function findLaterQuantityRequest<T extends ProductionScope & { status: string; workOrderVersion: number }>(job: ProductionScope & { workOrderVersion: number }, jobs: readonly T[]): T | undefined {
+  return jobs.find(next => next.status === 'REQUESTED' && next.workOrderVersion > job.workOrderVersion && productionScopesOverlap(job, next));
+}

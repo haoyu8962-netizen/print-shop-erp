@@ -26,12 +26,13 @@ export async function ProductionJobPanel({ orderId }: { orderId: string }) {
       const settledDay = !!job.workDate && job.settledWorkDates.includes(job.workDate.toISOString().slice(0, 10));
       const needsReview = !!job.factReview && ['OPEN', 'CONFLICT'].includes(job.factReview.status);
       const resolution = (job.factReview?.evidence as { resolution?: string } | undefined)?.resolution;
+      const canOpenReview = job.historical && (!job.factReview || job.factReview.status === 'UNPRODUCED') && ['PENDING', 'REQUESTED', 'CANCELLED'].includes(job.status);
       const laterJobs = jobs.filter(next => next.workOrderVersion > job.workOrderVersion && next.status === 'COMPLETED');
       // 业主 2026-12-04 规则 4（含选项 A）：锁定日也可上调提成；生产师傅基线未知时不显示表单。
       const canAllocate = job.status === 'COMPLETED' && !!job.workDate && !needsReview && !job.ownerBaselineUnknown;
       const supplementOnly = [...new Set(job.wageSupplements.filter(row => row.workDate.getTime() === job.workDate?.getTime()).map(row => row.workerId))]
         .filter(workerId => !currentWages.some(wage => wage.workerId === workerId));
-      const allocationRows = [...currentWages.map(wage => ({ workerId: wage.workerId, name: wage.worker.displayName, amount: job.settledBaselines[wage.workerId] ?? wage.amount?.toString() ?? '', revision: wage.revision })),
+      const allocationRows = [...currentWages.map(wage => ({ workerId: wage.workerId, name: wage.worker.displayName, amount: job.settledBaselines[wage.workerId] ?? wage.amount?.toString() ?? '', revision: wage.revision, corrected: job.correctedWorkerIds.includes(wage.workerId) })),
         ...supplementOnly.map(workerId => ({ workerId, name: job.wageSupplements.find(row => row.workerId === workerId)!.worker.displayName, amount: job.settledBaselines[workerId] ?? '', revision: -1 }))];
       const snapshot = job.snapshot as { items?: Array<{ id: string; name: string; quantity: number }>; productionQuantities?: Record<string, string> };
       return <Disclosure key={job.id} id={`production-job-${job.id}`} tabIndex={-1} className="min-w-0 rounded-lg border p-3" open={job.status === 'REQUESTED' || needsReview || job.workOrderVersion === jobs[0]?.workOrderVersion || job.wages.some(wage => wage.amount === null) || job.wageSupplements.some(row => row.status === 'DUE')}>
@@ -47,7 +48,8 @@ export async function ProductionJobPanel({ orderId }: { orderId: string }) {
         {resolution === 'CONTINUED' && <p className="text-sm">资料改版前的生产已由新版原师傅继续承接，实际完成后登记一次。</p>}
         {resolution === 'INCLUDED_LATER' && <p className="text-sm">已核实计入后续登记，未新增产量或工资。</p>}
         {['PENDING', 'CANCELLED'].includes(job.status) && !job.requestedQty && !['CONTINUED', 'INCLUDED_LATER'].includes(resolution ?? '') && <ProductionFactReviewForm key={`verify:${job.revision}:${job.factReview?.revision}`} jobId={job.id} jobRevision={job.revision} reviewRevision={job.factReview?.revision ?? -1} mode="UNPRODUCED" />}
-        {job.historical && (!job.factReview || job.factReview.status === 'UNPRODUCED') && ['PENDING', 'REQUESTED', 'CANCELLED'].includes(job.status) && <ProductionFactReviewForm key={`open:${job.factReview?.revision}`} jobId={job.id} jobRevision={job.revision} reviewRevision={job.factReview?.revision ?? -1} mode="OPEN" />}
+        {canOpenReview && job.laterQuantityRequest && <p className="text-sm">后续同款生产有数量申请待审批，<Link className="inline-flex min-h-11 items-center underline" href={`#production-job-${job.laterQuantityRequest.id}`}>先核定工单 v{job.laterQuantityRequest.version} 的申请</Link>后才能建立历史核对记录。</p>}
+        {canOpenReview && !job.laterQuantityRequest && <ProductionFactReviewForm key={`open:${job.factReview?.revision}`} jobId={job.id} jobRevision={job.revision} reviewRevision={job.factReview?.revision ?? -1} mode="OPEN" />}
         {job.historical && needsReview && laterJobs.length > 0 && <ProductionFactReviewForm key={`included:${job.factReview?.revision}`} jobId={job.id} jobRevision={job.revision} reviewRevision={job.factReview!.revision} mode="INCLUDED_LATER"
           quantity={job.requestedQty?.toString() ?? job.plannedQty.toString()} quantityLocked={!!job.requestedQty} workDate={job.workDate?.toISOString().slice(0, 10)} laterJobs={laterJobs.filter(next => next.workerId === job.workerId).map(next => ({ id: next.id, label: `v${next.workOrderVersion} · ${next.workerName} · ${next.completedQty} 个 · ${next.workDate?.toISOString().slice(0, 10)}` }))} />}
         {job.factReview?.status === 'WAGES_DUE' && <div className="space-y-3"><p role="status" className="text-sm text-warning-foreground">实际生产已核定，原日工资已结算，本次工资待补发。</p>
@@ -62,7 +64,8 @@ export async function ProductionJobPanel({ orderId }: { orderId: string }) {
         </div>)}
         {canAllocate && <ProductionWageForm key={`${currentWages.map(wage => `${wage.id}:${wage.revision}`).join(',')}|${job.wageSupplements.length}`} jobId={job.id} owner={{ id: job.workerId, name: job.workerName }}
           wages={allocationRows} workers={workers.map(worker => ({ id: worker.id, name: worker.displayName }))} lockedWorkerIds={job.lockedWorkerIds} settledBaselines={job.settledBaselines} />}
-        {job.status === 'COMPLETED' && !job.historical && !settledDay && !job.wages.some(wage => wage.settlementId) && job.wageSupplements.length === 0 && <CorrectRegistrationButton jobId={job.id} revision={job.revision} quantity={job.completedQty?.toString() ?? '0'} />}
+        {job.includedHistory.length > 0 && <p className="text-sm">本次登记已包含{job.includedHistory.map(row => `工单 v${row.version} 核实的旧产量 ${row.quantity} 个`).join('、')}，不能更正为没有实际生产。</p>}
+        {job.status === 'COMPLETED' && !job.historical && !settledDay && !job.wages.some(wage => wage.settlementId) && job.wageSupplements.length === 0 && job.includedHistory.length === 0 && <CorrectRegistrationButton jobId={job.id} revision={job.revision} quantity={job.completedQty?.toString() ?? '0'} />}
       </div>
     </Disclosure>; })}
   </section>;

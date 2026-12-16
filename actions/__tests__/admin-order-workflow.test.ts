@@ -225,7 +225,7 @@ it('rejects the retired standalone release entry without production or printing 
   expect(mocks.release).not.toHaveBeenCalled();
 });
 
-const completeInput = { requestId: 'complete-production-request', command: 'COMPLETE_PRODUCTION', items: [{ orderId: 'order-1', expectedRevision: 4, expectedWorkOrderVersion: 2 }] };
+const completeInput = { requestId: 'complete-production-request', command: 'COMPLETE_PRODUCTION', items: [{ orderId: 'order-1', expectedRevision: 4, expectedWorkOrderVersion: 2, expectedProductionJobs: [{ id: 'job-1', revision: 0 }] }] };
 it('requires production permission before invoking batch completion', async () => {
   const denied = new Error('Forbidden');
   mocks.requirePermission.mockResolvedValueOnce(actor).mockRejectedValueOnce(denied);

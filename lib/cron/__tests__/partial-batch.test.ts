@@ -123,7 +123,7 @@ describe('cron task partial batch failures', () => {
     });
     expect(lockPieceworkMock).toHaveBeenCalledWith({
       workDate: '2026-07-31',
-      actor: expect.objectContaining({ id: 'system' }),
+      actor: { scheduledTask: 'CRON_DAILY_SALARY', displayName: '系统日结' },
     });
     expect(dispatchMock).toHaveBeenCalledExactlyOnceWith(
       'DAILY_WORKER_SALARY',
