@@ -716,7 +716,7 @@ def calc_daily_salary(worker, date):
 - `markdown.content` 最大 4096 UTF-8 字节；模板保存与真实/mock 发送前均按此上限校验。
 - 每个机器人 Webhook 最多 20 条/分钟。除单次 cron 批量扇出按 `index × 3500ms` 摊开外，真实 `sendWebhook` 还会通过 PostgreSQL 全局 permit 表，以「固定端点 + 解码后 key」的 SHA-256 摘要为键，按 3500ms 安全间隔对共享 Webhook 跨事件、跨进程原子串行；不持久化明文 webhook/key，mock 或测试注入 sender 不触发该表。生产真发前须先应用 `20260902121100_notification_webhook_global_throttle` migration。
 
-生产使用 durable `BackgroundJob`（当前 `maxAttempts=4`，即首次投递 + 3 次退避重试，不做进程内紧密连续重发）：可恢复的明确限流失败写 `RETRYING` 并由任务退避；永久性内容/配置错误写 `FAILED`；无法判定是否已送达时写 `UNKNOWN` 且禁止自动重发。重试耗尽的 job 进入 `DEAD`，通知后台的告警与待人工处理队列负责暴露这些状态。
+生产使用 durable `BackgroundJob`（当前 `maxAttempts=4`，即首次投递 + 3 次退避重试，不做进程内紧密连续重发）：可恢复的明确限流失败写 `RETRYING` 并由任务退避；永久性内容/配置错误写 `FAILED`；无法判定是否已送达时写 `UNKNOWN` 且禁止自动重发。首次发送前先为全部目标群各写一条 `RETRYING`（尚未发送）记录，保存目标与正文；中途出错时，尚未发送的群在自动重试或其余群核对完成后继续发送，重试前规则已停用或不再包含该群的记录结束为 `FAILED`。重试耗尽的 job 进入 `DEAD`，通知后台的告警与待人工处理队列负责暴露这些状态。
 
 ---
 

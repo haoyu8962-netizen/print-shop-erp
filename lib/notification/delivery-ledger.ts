@@ -6,7 +6,9 @@ import {
   NotificationStatus,
   type NotificationStatus as NotificationStatusType,
 } from '../../generated/prisma/enums';
+import { databaseNow } from '../background-jobs/clock';
 import { db } from '../db';
+import { DELIVERY_NOT_STARTED_ERROR } from './events';
 
 type NonRetryingNotificationStatus = Exclude<
   NotificationStatusType,
@@ -75,6 +77,71 @@ export async function reconcileAbandonedDurableDeliveries(input: {
     RETURNING "channelId"
   `);
   return rows.map((row) => row.channelId);
+}
+
+/**
+ * 首次发送前为全部目标群建记录，保存目标指纹与正文。中途出错时，尚未发送的群
+ * 仍有可重新领取的 RETRYING 记录；已有记录一律保持原状。
+ */
+export async function reserveDurableDeliveries(input: {
+  deliveryKey: string;
+  eventType: string;
+  messageContent: string;
+  relatedOrderId: string | null;
+  targets: ReadonlyArray<{ channelId: string; destinationFingerprint: string }>;
+}): Promise<void> {
+  if (input.targets.length === 0) return;
+  const at = await databaseNow();
+  await db.notificationLog.createMany({
+    data: input.targets.map((target) => ({
+      eventType: input.eventType,
+      channelId: target.channelId,
+      deliveryKey: input.deliveryKey,
+      destinationFingerprint: target.destinationFingerprint,
+      messageContent: input.messageContent,
+      status: NotificationStatus.RETRYING,
+      errorMessage: DELIVERY_NOT_STARTED_ERROR,
+      relatedOrderId: input.relatedOrderId,
+      lastAttemptAt: at,
+      createdAt: at,
+      updatedAt: at,
+    })),
+    skipDuplicates: true,
+  });
+}
+
+/**
+ * 把确定没有送达、也不会再发送的 RETRYING 记录结束为 FAILED，返回关闭的条数。
+ * 由更新的执行次数持有的记录不受影响。
+ */
+export async function closeUndeliveredDurableDeliveries(input: {
+  deliveryKey: string;
+  jobAttempt: number;
+  errorMessage: string;
+  channelIds: { in: string[] } | { notIn: string[] };
+}): Promise<number> {
+  const at = await databaseNow();
+  const closed = await db.notificationLog.updateMany({
+    where: {
+      deliveryKey: input.deliveryKey,
+      channelId: input.channelIds,
+      status: NotificationStatus.RETRYING,
+      OR: [
+        { deliveryJobAttempt: null },
+        { deliveryJobAttempt: { lte: input.jobAttempt } },
+      ],
+    },
+    data: {
+      status: NotificationStatus.FAILED,
+      errorMessage: input.errorMessage,
+      deliveryAttemptId: null,
+      deliveryJobAttempt: null,
+      deliveryStateVersion: { increment: 1 },
+      lastAttemptAt: at,
+      updatedAt: at,
+    },
+  });
+  return closed.count;
 }
 
 /**

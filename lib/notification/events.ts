@@ -278,3 +278,10 @@ export const TEST_EVENT_TYPE = '__TEST__';
 // 写入方、24h 告警查询与 UI 翻译必须引用同一常量。
 export const SUPERSEDED_BEFORE_SEND_ERROR =
   'notification superseded before webhook send';
+
+/** 已为目标群建好记录、还没有开始发送。 */
+export const DELIVERY_NOT_STARTED_ERROR = 'delivery not started';
+
+/** 重试前规则已停用，或该群已不在规则的收件范围内，不再发送。 */
+export const TARGET_REMOVED_BEFORE_SEND_ERROR =
+  'notification target removed before send';

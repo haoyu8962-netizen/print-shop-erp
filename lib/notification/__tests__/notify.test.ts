@@ -32,6 +32,8 @@ const {
       reconcile: vi.fn(),
       recover: vi.fn(),
       markUnknown: vi.fn(),
+      reserve: vi.fn(),
+      closeUndelivered: vi.fn(),
     },
     routingMock: { resolve: vi.fn() },
     waitForSlotMock: vi.fn(),
@@ -44,6 +46,8 @@ vi.mock('@/lib/notification/delivery-ledger', () => ({
   reconcileAbandonedDurableDeliveries: ledgerMock.reconcile,
   recoverDurableDeliveryFinalization: ledgerMock.recover,
   markDurableDeliveryUnknown: ledgerMock.markUnknown,
+  reserveDurableDeliveries: ledgerMock.reserve,
+  closeUndeliveredDurableDeliveries: ledgerMock.closeUndelivered,
   NotificationDeliveryClaimConflictError: DeliveryClaimConflictError,
 }));
 vi.mock('@/lib/notification/management-routing', () => ({
@@ -155,6 +159,8 @@ beforeEach(() => {
     status: 'UNKNOWN',
     errorMessage: 'delivery finalization failed',
   });
+  ledgerMock.reserve.mockReset().mockResolvedValue(undefined);
+  ledgerMock.closeUndelivered.mockReset().mockResolvedValue(0);
   waitForSlotMock.mockReset().mockResolvedValue(undefined);
   // Existing delivery tests exercise the legacy NotificationRule path. The
   // managed-role contract has focused cases below; production never returns
