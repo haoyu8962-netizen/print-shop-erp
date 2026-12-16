@@ -2,6 +2,7 @@ import { WorkerProductionJobs } from '@/components/business/production/WorkerPro
 import { firstSearchParam } from '@/lib/admin/table';
 import { WorkerTaskFilters } from '@/components/business/production/WorkerTaskFilters';
 import { AdminPagination } from '@/components/business/admin/AdminDataTable';
+import { operationLabel } from '@/lib/production/operation-label';
 import { listWorkerTaskPage } from '@/lib/production/worker-task-page';
 import Link from 'next/link';
 import { Suspense } from 'react';
@@ -15,12 +16,6 @@ import { formatDateShanghai } from '@/lib/format/dates';
 import { PRODUCTION_OPERATION_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 
 export const metadata = { title: '生产工序' };
-
-const OPERATION_LABELS: Record<PieceworkOperationType, string> = {
-  [PieceworkOperationType.PARTIAL]: '局部烫金',
-  [PieceworkOperationType.FULL]: '专版烫金',
-  [PieceworkOperationType.PACKING]: '打包入袋',
-};
 
 export default async function WorkerTasksPage({ searchParams }: { searchParams: Promise<{ q?: string | string[]; view?: string; page?: string; productionPage?: string }> }) {
   const sp = await searchParams;
@@ -81,7 +76,7 @@ async function OtherOperations({ actor, view, query, page: pageParam }: { actor:
                     </StatusBadge>
                   </div>
                   <h2 className="worker-wrap-anywhere mt-2 font-semibold">
-                    {OPERATION_LABELS[operation.operationType]}
+                    {operationLabel(operation.operationType, operation.unit)}
                   </h2>
                   {operation.sourceLabels?.map((label, index) => <p key={index} className="worker-wrap-anywhere mt-2 text-base font-medium">{label}</p>)}
                   {operation.customName ? (

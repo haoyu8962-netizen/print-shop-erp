@@ -33,6 +33,9 @@ export function scanProduction(name: string) {
       if (!count.complete) throw new Error(count.errors.join('；'));
       await db.orderPackagingGroup.create({ data: { orderId: order.id, sequence: item.sequence, mode, actualBagCount: count.bagCount, lines: { create: { orderItemId: item.id, unitsPerBag: unitsPerPackage } } } });
     }
+    // 盒数按每个收货地址分别进位，下发前要有完整的地址明细。
+    if (styles.some(style => style.mode !== 'SINGLE_STYLE')) await db.orderShipment.create({ data: { orderId: order.id, sequence: 1, receiverName: '验收', receiverPhone: '13800138000', receiverAddress: '验收地址',
+      lines: { create: order.items.map(item => ({ orderItemId: item.id, quantity: item.quantity })) } } });
     await db.$transaction(tx => activateProductionOperationsInTx(tx, order.id, base.admin, undefined, { targetStatus: 'RELEASED' }));
     return { orderId: order.id, orderNo: order.orderNo, operations: await currentOperations(order.id) };
   }

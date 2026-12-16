@@ -1,5 +1,6 @@
 import { ZipArchive } from 'archiver';
-import { REPORT_OPERATION_LABELS, REPORT_UNIT_LABELS } from './report-display';
+import { operationLabel } from '../production/operation-label';
+import { REPORT_UNIT_LABELS } from './report-display';
 import { PassThrough } from 'node:stream';
 import type { Prisma } from '../../generated/prisma/client';
 import { parseStrictYmd } from '../auth/schemas';
@@ -214,7 +215,7 @@ export async function buildPieceworkSettlementWorkbook(
         settlement.reporter.displayName,
         report.operation.order.orderNo,
         report.operation.order.customName ?? '',
-        REPORT_OPERATION_LABELS[report.operation.operationType] ?? '工序资料缺失',
+        operationLabel(report.operation.operationType, report.unit),
         report.entryType === 'ADJUSTMENT' ? '人工调整' : report.entryType === 'REVERSAL' ? '冲正' : '报工',
         Number(report.reportedCompletedQty),
         Number(report.defectQty),

@@ -6,7 +6,7 @@ const FIXTURES = './lib/production/__tests__/fixtures';
 
 /**
  * 在隔离库中用真实业务函数准备过去日期的单人生产数据。
- * 脚本正文可使用 facts（assignedProduction 的返回值）、db 与 lockDay(workerId, day)，返回值须能转为 JSON。
+ * 脚本正文可使用 facts（assignedProduction 的返回值）、db 与 lockDay(workerId, day, now)，返回值须能转为 JSON。
  */
 export function prepareAssignedProduction<T>(body: string): T {
   return prepareProduction<T>(`require('${FIXTURES}/assigned-production.ts').assignedProduction('e2e_production')`, body);
@@ -22,7 +22,7 @@ function prepareProduction<T>(facts: string, body: string): T {
     const { db } = require('./lib/db.ts');
     const { lockPieceworkSettlement } = require('./lib/salary/piecework-settlement.ts');
     const facts = ${facts};
-    const lockDay = (reporterId, workDate) => lockPieceworkSettlement({ reporterId, workDate, actor: facts.admin });
+    const lockDay = (reporterId, workDate, now) => lockPieceworkSettlement({ reporterId, workDate, actor: facts.admin, now });
     (async () => {
       await facts.createAccounts();
       const result = await (async () => { ${body} })();

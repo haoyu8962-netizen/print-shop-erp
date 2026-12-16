@@ -3,7 +3,6 @@ import Decimal from 'decimal.js';
 import { formatMoney } from '@/lib/dashboard/format';
 import { formatRate } from '@/lib/format/unit-price';
 
-export const REPORT_OPERATION_LABELS: Record<string, string> = { PARTIAL: '局部烫金', FULL: '专版烫金', PACKING: '打包入袋' };
 export const REPORT_UNIT_LABELS: Record<string, string> = { PER_PASS: '下', PER_PIECE: '个', PER_BAG: '袋', PER_BOX: '盒' };
 const decimal = z.string().refine((value) => {
   try { return new Decimal(value).isFinite(); } catch { return false; }

@@ -2,10 +2,7 @@ import Decimal from 'decimal.js';
 import Form from 'next/form';
 import Link from 'next/link';
 import { Calculator, Download, FileText } from 'lucide-react';
-import {
-  PieceworkOperationType,
-  PieceworkSettlementStatus,
-} from '@/generated/prisma/enums';
+import { PieceworkSettlementStatus } from '@/generated/prisma/enums';
 import { requirePermission } from '@/lib/auth/permissions';
 import { parseStrictYmd } from '@/lib/auth/schemas';
 import { yesterdayShanghai } from '@/lib/cron/schedule';
@@ -25,12 +22,6 @@ import {
 import { NativeSelect } from '@/components/ui/native-select';
 
 export const metadata = { title: '工序计件结算' };
-
-const OPERATION_LABELS: Record<PieceworkOperationType, string> = {
-  PARTIAL: '局部烫金',
-  FULL: '专版烫金',
-  PACKING: '打包入袋',
-};
 
 type PageProps = {
   searchParams: Promise<{
@@ -175,10 +166,7 @@ export default async function PieceworkSettlementPage({
                       </td>
                       <td className="px-4 py-3 text-xs">
                         {Object.entries(row.operationCounts)
-                          .map(
-                            ([type, count]) =>
-                              `${OPERATION_LABELS[type as PieceworkOperationType] ?? type} ${count}`,
-                          )
+                          .map(([label, count]) => `${label} ${count}`)
                           .join(' · ')}
                       </td>
                       <td className="px-4 py-3 text-center font-sans tabular-nums">

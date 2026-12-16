@@ -76,7 +76,7 @@ describe('admin business copy contract', () => {
     expect(attendance).toContain('workerTypeLabel(selectedWorker.workerType)');
     expect(attendance).toContain('workerTypeLabel(w.workerType)');
     expect(attendance).not.toContain('?? w.workerType');
-    expect(workerTasks).toContain('OPERATION_LABELS[operation.operationType]');
+    expect(workerTasks).toContain('operationLabel(operation.operationType, operation.unit)');
     expect(workerTasks).toContain('step.craftName');
     expect(workerTasks).not.toContain('task.workerType');
     expect(workerTasks).not.toContain('task.machineType');

@@ -22,6 +22,7 @@ import {
   getProductionOperationForReporter,
   getProductionProgressForReporter,
 } from '@/lib/production/operation-portal';
+import { operationLabel, operationQuantityUnit } from '@/lib/production/operation-label';
 import { getLegacyProductionTaskDetail } from '@/lib/production/legacy-task-reader';
 import { defaultReportBatch } from '@/lib/production/report-batch';
 import { reportingClosedNotice } from '@/lib/production/reportable-order';
@@ -44,12 +45,6 @@ import { PRODUCTION_OPERATION_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 type PageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ reportBatch?: string | string[] }> };
 
 export const metadata = { title: '生产工序' };
-
-const OPERATION_LABELS: Record<PieceworkOperationType, string> = {
-  [PieceworkOperationType.PARTIAL]: '局部烫金',
-  [PieceworkOperationType.FULL]: '专版烫金',
-  [PieceworkOperationType.PACKING]: '打包入袋',
-};
 
 async function readWorkerRate(workerId: string, operation: NonNullable<Awaited<ReturnType<typeof getProductionOperationForReporter>>>) {
   try {
@@ -87,6 +82,8 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
     const reportable = closedNotice === null && isUnfinished(operation.status);
     const reportBatch = reportable ? await pinnedReportBatch(id, requestedBatch, 'operation', user.id) : '0';
     const { currentRate, rateError } = await readWorkerRate(user.id, operation);
+    const label = operationLabel(operation.operationType, operation.unit);
+    const quantityUnit = operationQuantityUnit(operation.unit);
     const remainingQty = Decimal.max(
       new Decimal(operation.plannedCompletedQty).minus(operation.completedQty),
       0,
@@ -105,7 +102,7 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
           back={{ href: `/worker/orders/${operation.orderId}`, label: '返回工序工单' }}
           eyebrow={<span className="font-sans tabular-nums">{operation.orderNo}</span>}
           status={<>{operation.isUrgent ? <UrgentBadge /> : null}<OperationStatusBadge status={operation.status} /></>}
-          title={`${OPERATION_LABELS[operation.operationType]}${operation.operationType === PieceworkOperationType.PACKING
+          title={`${label}${operation.operationType === PieceworkOperationType.PACKING
             ? operation.sources.flatMap((source) => source.packagingGroup
               ? [` · 包装组 #${source.packagingGroup.sequence}`]
               : []).join('')
@@ -113,15 +110,14 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
           subtitle={<>
             {operation.customName ? <span className="block text-sm font-semibold text-foreground">{operation.customName}</span> : null}
             <span className="block">
-              计划 {operation.plannedCompletedQty}
-              {operation.operationType === PieceworkOperationType.PACKING ? ' 袋' : ' 个'}
+              计划 {operation.plannedCompletedQty} {quantityUnit}
               {operation.promisedDate ? ` · 交期 ${formatDateShanghai(operation.promisedDate)}` : ''}
             </span>
           </>}
         />
 
         <ClosedNotice text={closedNotice} />
-        <WorkerOperationSources sources={operation.sources} />
+        <WorkerOperationSources sources={operation.sources} packageUnit={quantityUnit} />
 
         {reportable ? (
           <section className="rounded-xl border bg-card p-4 shadow-sm">
@@ -131,14 +127,14 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
 
             </p>
             {operation.operationType === PieceworkOperationType.PACKING ? (
-              <p className="mb-3 text-sm">剩余 {remainingQty} 袋</p>
+              <p className="mb-3 text-sm">剩余 {remainingQty} {quantityUnit}</p>
             ) : null}
             {operation.operationType === PieceworkOperationType.PARTIAL && <p className="mb-3 text-sm">计薪过版次数：{operation.payrollPassCount} 次</p>}
-            {currentRate ? <><p className="mb-3 text-sm">本人适用工价：{formatUnitPrice(currentRate.rule.amount.toString())}/{operation.unit === 'PER_PASS' ? '下' : operation.unit === 'PER_PIECE' ? '个' : operation.unit === 'PER_BOX' ? '盒' : '袋'} · {currentRate.source === 'PERSONAL' ? '个人工价' : '统一工价'} · 第 {currentRate.book.version} 版</p>
+            {currentRate ? <><p className="mb-3 text-sm">本人适用工价：{formatUnitPrice(currentRate.rule.amount.toString())}/{operation.unit === 'PER_PASS' ? '下' : quantityUnit} ·{currentRate.source === 'PERSONAL' ? '个人工价' : '统一工价'} · 第 {currentRate.book.version} 版</p>
             {currentRate.rule.smallOrderAmount != null && currentRate.rule.setupAmount != null && <p className="mb-3 text-sm">小单（≤1000 个，含装版）：{formatUnitPrice(currentRate.rule.smallOrderAmount.toString())}/{operation.operationType === 'FULL' ? '色' : '次'}；大单装版费：{formatUnitPrice(currentRate.rule.setupAmount.toString())}/{operation.operationType === 'FULL' ? '色' : '次'}</p>}
             <OperationReportForm
-              quantityUnit={operation.operationType === 'PACKING' ? '袋' : '个'}
-              context={[`${operation.orderNo} · ${OPERATION_LABELS[operation.operationType]}`, ...operation.sources.flatMap((source) => source.item ? [`${source.item.name} · ${source.item.specification ?? ''} · ${formatFoilColors([...new Set([...source.item.frontFoilColors, ...source.item.backFoilColors])])}`] : []), ...(operation.operationType === 'PARTIAL' ? [`计薪过版 ${operation.payrollPassCount} 次`] : [])]}
+              quantityUnit={quantityUnit}
+              context={[`${operation.orderNo} · ${label}`, ...operation.sources.flatMap((source) => source.item ? [`${source.item.name} · ${source.item.specification ?? ''} · ${formatFoilColors([...new Set([...source.item.frontFoilColors, ...source.item.backFoilColors])])}`] : []), ...(operation.operationType === 'PARTIAL' ? [`计薪过版 ${operation.payrollPassCount} 次`] : [])]}
               operationId={operation.id}
               payrollRevision={operation.payrollRevision}
               rateKey={currentRate.key}

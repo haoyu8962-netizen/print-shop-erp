@@ -14,6 +14,7 @@ import { frozenWageFacts, settledWageFacts } from './settled-wage-facts';
 import { settlementPreviewBasis, type SettlementPreview } from './settlement-preview';
 import { reportUsesTieredFoilWage } from './tiered-foil-report';
 import { salaryIdentityLockKey } from './hourly-lock';
+import { operationLabel } from '@/lib/production/operation-label';
 import { listProductionWageObligations } from '@/lib/production/wage-obligations';
 import { DAILY_MINIMUM, dailyMinimumEligibility, dailyMinimumPay, PLANNED_LEAVE_EXCLUSION } from './daily-minimum';
 import { dailyMinimumAttendance, dailyMinimumFullDayLeave } from './daily-minimum-attendance';
@@ -161,6 +162,7 @@ export async function getPieceworkSettlementDay(input: {
         id: true,
         reporterId: true,
         amount: true,
+        unit: true,
         reportedCompletedQty: true,
         reporter: { select: { displayName: true, username: true } },
         operation: {
@@ -207,8 +209,8 @@ export async function getPieceworkSettlementDay(input: {
     current.reportAmount = current.reportAmount.plus(report.amount);
     current.reportCount += 1;
     current.orderIds.add(report.operation.orderId);
-    current.operationCounts[report.operation.operationType] =
-      (current.operationCounts[report.operation.operationType] ?? 0) + 1;
+    const label = operationLabel(report.operation.operationType, report.unit);
+    current.operationCounts[label] = (current.operationCounts[label] ?? 0) + 1;
     candidates.set(report.reporterId, current);
   }
 

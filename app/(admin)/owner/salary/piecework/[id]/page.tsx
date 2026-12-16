@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import {
-  PieceworkOperationType,
   ProductionReportEntryType,
   PieceworkSettlementStatus,
 } from '@/generated/prisma/enums';
@@ -17,6 +16,8 @@ import {
   formatDateShanghai,
   formatDateTimeShanghai,
 } from '@/lib/format/dates';
+import { operationLabel } from '@/lib/production/operation-label';
+import { REPORT_UNIT_LABELS } from '@/lib/salary/report-display';
 import { getPieceworkSettlementDetail } from '@/lib/salary/piecework-settlement';
 import { settlementAdjustmentLabel, settlementMinimumNote } from '@/lib/salary/daily-minimum';
 import { MarkPieceworkSettlementPaidForm } from '@/components/business/salary/PieceworkSettlementActions';
@@ -32,12 +33,6 @@ const getPageData = cache(async (id: string) => {
   const actor = await requirePermission('salary:view:all');
   return getPieceworkSettlementDetail(id, actor);
 });
-
-const OPERATION_LABELS: Record<PieceworkOperationType, string> = {
-  PARTIAL: '局部烫金',
-  FULL: '专版烫金',
-  PACKING: '打包入袋',
-};
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const session = await getSession();
@@ -151,7 +146,7 @@ export default async function PieceworkSettlementDetailPage({
                     ) : null}
                   </td>
                   <td className="px-4 py-3">
-                    {OPERATION_LABELS[report.operation.operationType]}
+                    {operationLabel(report.operation.operationType, report.unit)}
                   </td>
                   <td className="px-4 py-3 text-center">
                     <Badge variant="outline">
@@ -165,7 +160,7 @@ export default async function PieceworkSettlementDetailPage({
                     {String(report.reworkQty)}
                   </td>
                   <td className="px-4 py-3 text-right font-sans tabular-nums">
-                    {String(report.chargeableQty)} {report.unit}
+                    {String(report.chargeableQty)} {REPORT_UNIT_LABELS[report.unit]}
                   </td>
                   <td className="px-4 py-3 text-right font-sans tabular-nums">
                     {formatRate(report.rate)}

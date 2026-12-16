@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatMoney } from '@/lib/dashboard/format';
+import type { OperationQuantityUnit } from '@/lib/production/operation-label';
 
 // 同一批次同量重提时服务端不会重复入账；提示必须和首次入账区分开，并指向新批次入口。
 const REPEATED_BATCH_MESSAGE = '这一批已经记录过，本次没有重复计入。如果是新的一批，请点“再报一批”后重新填写。';
@@ -29,7 +30,7 @@ export function OperationReportForm({
   workOrderProgressRemainingQty,
 }: {
   context?: string[];
-  quantityUnit?: '个' | '袋';
+  quantityUnit?: OperationQuantityUnit;
   operationId: string;
   payrollRevision: number;
   rateKey: string;
@@ -56,7 +57,7 @@ export function OperationReportForm({
       nextBatchHref={nextBatchHref(operationId, idempotencyKey)}
       remainingQty={remainingQty}
       workOrderProgressRemainingQty={workOrderProgressRemainingQty}
-      explanation={quantityUnit === '袋' ? '合格完成数填袋数；工单件数进度填完成包装的产品个数。例如每袋 10 个，完成 10 袋对应 100 个。' : '合格完成数填本工序完成的个数，不用乘过版次数；工单件数进度填本次完成全部烫金的产品个数。'}
+      explanation={quantityUnit === '个' ? '合格完成数填本工序完成的个数，不用乘过版次数；工单件数进度填本次完成全部烫金的产品个数。' : `合格完成数填${quantityUnit}数；工单件数进度填完成包装的产品个数。例如每${quantityUnit} 10 个，完成 10 ${quantityUnit}对应 100 个。`}
       successMessage={
         state?.status === 'success'
           ? state.idempotentReplay
@@ -132,7 +133,7 @@ function ReportFields({
   successMessage,
 }: {
   context?: string[];
-  quantityUnit?: '个' | '袋';
+  quantityUnit?: OperationQuantityUnit;
   rateKey?: string;
   payrollRevision?: number;
   state: ReportFormState;

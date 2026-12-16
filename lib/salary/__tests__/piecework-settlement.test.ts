@@ -216,6 +216,7 @@ describe('piecework settlement read models', () => {
         id: 'report-1',
         reporterId: 'worker-2',
         amount: new Decimal('2.50'),
+        unit: 'PER_BAG',
         reporter: { displayName: '李师傅', username: 'li' },
         operation: { orderId: 'order-1', operationType: 'PACKING' },
       },
@@ -223,6 +224,7 @@ describe('piecework settlement read models', () => {
         id: 'report-2',
         reporterId: 'worker-2',
         amount: new Decimal('1.50'),
+        unit: 'PER_BOX',
         reporter: { displayName: '李师傅', username: 'li' },
         operation: { orderId: 'order-1', operationType: 'PACKING' },
       },
@@ -239,7 +241,7 @@ describe('piecework settlement read models', () => {
         reportAmount: '4.00',
         reportCount: 2,
         orderCount: 1,
-        operationCounts: { PACKING: 2 },
+        operationCounts: { 打包入袋: 1, 打包装盒: 1 },
       }),
     ]);
   });
