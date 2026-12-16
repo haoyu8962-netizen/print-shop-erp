@@ -28,7 +28,7 @@ async function estimate(paperType: string) {
 }
 
 postgres('空白封用料清单使用的纸张改规格', () => {
-  it.each(['160g A4', '160g 787×1092mm', '160g 12cm', 'A3'])('补填尺寸 %s 后仍按原用料清单估算，并且可以改回', async (specification) => {
+  it.each(['160g A4', '160g 787×1092mm', '160g 12cm', 'A3', 'A4 160g', '787×1092mm 160g'])('补填尺寸 %s 后仍按原用料清单估算，并且可以改回', async (specification) => {
     const { paper, paperType, bom } = await paperWithBom();
     const before = await estimate(paperType);
     expect(before).toEqual({ bomId: bom.id, issue: null, quantities: ['1000.0000'] });
@@ -60,9 +60,9 @@ postgres('空白封用料清单使用的纸张改规格', () => {
     expect((await estimate(paperType)).bomId).toBe(bom.id);
   });
 
-  it('两种纸张可以登记相同尺寸', async () => {
-    const first = await paperWithBom('160g A4');
-    const second = await paperWithBom('160g A4');
+  it.each(['160g A4', 'A4 160g', '787×1092mm 160g'])('两种纸张可以登记相同尺寸 %s，并分别新建用料清单', async (specification) => {
+    const first = await paperWithBom(specification);
+    const second = await paperWithBom(specification);
     expect((await estimate(first.paperType)).bomId).toBe(first.bom.id);
     expect((await estimate(second.paperType)).bomId).toBe(second.bom.id);
   });

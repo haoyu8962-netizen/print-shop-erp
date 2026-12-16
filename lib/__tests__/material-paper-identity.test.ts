@@ -128,7 +128,9 @@ describe('PLAN S4 paper identity write guard', () => {
   });
   it.each([
     ['补填尺寸可以保存', { specification: '160g' }, { specification: '160g A4' }, null],
+    ['尺寸写在克重前也可以保存', { specification: '160g' }, { specification: '787×1092mm 160g' }, null],
     ['规格混入其他文字时拒绝', { specification: '160g' }, { specification: '160g 红色' }, '规格只能填写克重和尺寸'],
+    ['尺寸写在克重前时混入其他文字仍然拒绝', { specification: '160g' }, { specification: 'A4 160g 红色' }, '规格只能填写克重和尺寸'],
     ['异常规格之间互换仍然拒绝', { specification: '160g 红色' }, { specification: '160g 蓝色' }, '规格只能填写克重和尺寸'],
     ['异常规格可以改回名称表示的纸张', { specification: '160g 红色' }, { specification: '160g' }, null],
     ['克重只写在规格里时也可以改回', { name: '红卡', specification: '160g 红色' }, { name: '红卡', specification: '160g A4' }, null],

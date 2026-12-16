@@ -135,14 +135,16 @@ test('空白封用料纸张补填尺寸后，工单用料估算保持不变，�
   await loginAsAdmin(page, `/orders/${fixture.orderId}`);
   await expectEstimate();
 
-  await saveSpecification(page, fixture.paperId, '160g A4');
-  await expect.poll(() => savedSpecification(fixture.paperId)).toBe('160g A4');
-  await expectEstimate();
+  for (const specification of ['160g A4', '787×1092mm 160g', 'A4 160g']) {
+    await saveSpecification(page, fixture.paperId, specification);
+    await expect.poll(() => savedSpecification(fixture.paperId)).toBe(specification);
+    await expectEstimate();
+  }
 
   await saveSpecification(page, fixture.paperId, '160g 红色');
   await expect(page.getByText(/规格只能填写克重和尺寸/)).toBeVisible();
   await expect(page.getByLabel('规格（选填）', { exact: true })).toHaveValue('160g 红色');
-  expect(await savedSpecification(fixture.paperId)).toBe('160g A4');
+  expect(await savedSpecification(fixture.paperId)).toBe('A4 160g');
 
   await saveSpecification(page, fixture.paperId, '160g');
   await expect.poll(() => savedSpecification(fixture.paperId)).toBe('160g');

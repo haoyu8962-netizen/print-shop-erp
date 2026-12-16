@@ -8,8 +8,17 @@ import {
   parseCatalogPaperWeight,
 } from './catalog-pricing-facts';
 
-/** 规格去掉克重后只有尺寸，例如 A4、787×1092mm、12cm。 */
-const PAPER_SIZE = /^(?:[ab]\d{1,2})?(?:\d+(?:\.\d+)?(?:mm|cm|毫米|厘米)?(?:[×x*]\d+(?:\.\d+)?(?:mm|cm|毫米|厘米)?)*)?$/iu;
+const PAPER_WEIGHTS = /(\d+)\s*(?:g|克)(?:sm\b|\/(?:m²|m2\b|㎡|平方米))?/giu;
+/** 标准纸幅，或者可带单位的长、宽，例如 A4、787×1092mm、12cm。 */
+const PAPER_SIZES = /[ab]\s*\d{1,2}|\d+(?:\.\d+)?\s*(?:mm|cm|毫米|厘米)?(?:\s*[×x*]\s*\d+(?:\.\d+)?\s*(?:mm|cm|毫米|厘米)?)*/giu;
+
+/** 规格是否只有克重和尺寸，先后顺序和标点不限。与登记克重不同的克重仍算其他文字。 */
+function isWeightAndSizeOnly(label: string, weight: number): boolean {
+  const rest = label
+    .replace(PAPER_WEIGHTS, (text, value: string) => Number(value) === weight ? ' ' : text)
+    .replace(PAPER_SIZES, ' ');
+  return !/[\p{L}\p{N}]/u.test(rest);
+}
 
 export function catalogPaperPricingFacts(paper: {
   name: string;
@@ -19,14 +28,14 @@ export function catalogPaperPricingFacts(paper: {
     parseCatalogPaperWeight(paper.specification) ??
     parseCatalogPaperWeight(paper.name);
   if (configuredWeight === null) return [];
-  const factsOf = (label: string | null) => catalogPricingFactChoices(label).flatMap((choice) => {
-    const fact = canonicalizeCreateOrderPaperFact(choice, configuredWeight);
+  const labels = [
+    ...catalogPricingFactChoices(paper.name),
+    ...catalogPricingFactChoices(paper.specification).filter((label) => !isWeightAndSizeOnly(label, configuredWeight)),
+  ];
+  const facts = labels.flatMap((label) => {
+    const fact = canonicalizeCreateOrderPaperFact(label, configuredWeight);
     return fact ? [fact] : [];
   });
-  const facts = [
-    ...factsOf(paper.name),
-    ...factsOf(paper.specification).filter((fact) => !PAPER_SIZE.test(fact.paperType)),
-  ];
   const byIdentity = new Map(
     facts.map((fact) => [
       `${normalizeCatalogPricingText(fact.paperType)}:${fact.paperWeightGsm}`,
