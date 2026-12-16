@@ -8,6 +8,11 @@ import { postgresDatabaseIdentity } from '../lib/e2e-environment';
 
 type Queryable = Pick<Client, 'query'>;
 
+const RETIRE_SCHEDULER_MIGRATION = '20260822102000_retire_database_http_scheduler';
+const ERP_CRON_JOBS = [
+  'erp-daily-salary', 'erp-hourly-payroll', 'erp-cs-settle', 'erp-generate-bills',
+  'erp-outsource-overdue', 'erp-cs-period-ending', 'erp-order-overdue', 'erp-order-export-cleanup',
+];
 const RULE_V3_MIGRATION = '20260827103000_external_processing_rule_v3_conditions';
 const FIVE_TIER_FRESH_MIGRATION = '20260829012500_external_processing_five_tier_fresh_install';
 const FIVE_TIER_MIGRATION = '20260829013000_external_processing_five_tier';
@@ -35,6 +40,7 @@ type Schedule = {
 };
 type CurrentBook = { id: string; version: number; effectiveTo: string | null };
 type LaterVersion = { id: string; version: number; code: string };
+type CronJob = { jobid: string; jobname: string | null; database: string; username: string };
 
 async function appliedMigrations(client: Queryable) {
   const journal = await client.query<{ name: string; finished: boolean; rolledBack: boolean }>(
@@ -134,6 +140,24 @@ async function readPriceSchedules(client: Queryable, applied: ReadonlySet<string
   };
 }
 
+/** 列出停用定时调度的迁移会取消的任务；只有名称、数据库和接口都相符的才认定为本系统任务。 */
+async function readScheduler(client: Queryable, applied: ReadonlySet<string>) {
+  const erpJobs: CronJob[] = [];
+  const otherJobs: CronJob[] = [];
+  const catalog = await client.query<{ exists: boolean }>(`SELECT to_regclass('cron.job') IS NOT NULL AS exists`);
+  if (applied.has(RETIRE_SCHEDULER_MIGRATION) || !catalog.rows[0]?.exists) return { erpJobs, otherJobs };
+  const jobs = await client.query<CronJob & { owned: boolean }>(
+    `SELECT jobid::text AS jobid, jobname, database, username,
+            COALESCE(database = current_database() AND jobname = ANY($1::text[])
+              AND command LIKE '%/api/cron/' || substr(jobname, 5) || '%', FALSE) AS owned
+       FROM cron.job
+      WHERE jobname = ANY($1::text[]) OR command LIKE '%app.cron_secret%' OR command LIKE '%/api/cron/%'
+      ORDER BY jobid`, [ERP_CRON_JOBS],
+  );
+  for (const { owned, ...job } of jobs.rows) (owned ? erpJobs : otherJobs).push(job);
+  return { erpJobs, otherJobs };
+}
+
 /** 使用将要执行迁移的同一连接只读核对，结果与迁移实际看到的内容一致。 */
 export async function readLegacyUpgradeReport(client: Queryable) {
   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
@@ -151,9 +175,10 @@ async function collectReport(client: Queryable) {
   );
   const { applied, unresolved } = await appliedMigrations(client);
   const prices = await readPriceSchedules(client, applied);
+  const scheduler = await readScheduler(client, applied);
   return {
-    ...session.rows[0]!, unresolvedMigrations: unresolved, prices,
-    readyForMigrate: unresolved.length === 0 && !prices.needsPreparation,
+    ...session.rows[0]!, unresolvedMigrations: unresolved, prices, scheduler,
+    readyForMigrate: unresolved.length === 0 && !prices.needsPreparation && scheduler.otherJobs.length === 0,
   };
 }
 
