@@ -336,15 +336,17 @@ export function removeOrderItemRelations({
     .filter((shipment) =>
       shipment.itemQuantities.some((quantity) => quantity > 0),
     );
-  const nextGroups = packagingGroups.flatMap((group) => {
+  const nextGroups = packagingGroups.flatMap((group, groupIndex) => {
     const itemUnitsPerBag = group.itemUnitsPerBag.filter(
       (_, itemIndex) => !removed.has(itemIndex),
     );
     if (!usesExternalSalesPricing) {
       return [{ ...group, itemUnitsPerBag }];
     }
-    const selectedItemCount = itemUnitsPerBag.filter(
-      (quantity) => quantity > 0,
+    // 每包数量尚未填写的规格仍计入所属包装组。
+    const selectedItemCount = group.itemUnitsPerBag.filter(
+      (quantity, itemIndex) => !removed.has(itemIndex) &&
+        (quantity > 0 || createPackagingGroupIndex(packagingGroups, itemIndex) === groupIndex),
     ).length;
     if (selectedItemCount === 0) return [];
     return [
@@ -2528,7 +2530,7 @@ function readOrderQuotePresentation({
   });
   const adminPriceGaps: Array<{ label: string; fieldId: string; itemIndex?: number }> = [
     ...adminPrices.flatMap((value, index) => value?.error ? [{ label: `款式 #${index + 1}：${value.error}`, fieldId: `items.${index}.adminPrice.amount`, itemIndex: index }] : []),
-    ...adminPackagingPrices.flatMap((value, index) => value?.error ? [{ label: `包装组 ${index + 1}：${value.error}`, fieldId: `packagingGroups.${index}.adminPrice.amount`, itemIndex: watchedPackagingGroups[index].itemUnitsPerBag.findIndex((units) => units > 0) }] : []),
+    ...adminPackagingPrices.flatMap((value, index) => value?.error ? [{ label: `包装组 ${index + 1}：${value.error}`, fieldId: `packagingGroups.${index}.adminPrice.amount`, itemIndex: watchedItems.findIndex((_, item) => createPackagingGroupIndex(watchedPackagingGroups, item) === index) }] : []),
   ];
   const orderFormBGaps = adminPriceGaps.map((gap) => gap.label);
   const totalQuantity = watchedItems.reduce(

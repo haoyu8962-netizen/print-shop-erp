@@ -8,19 +8,25 @@ import {
 
 type Group = CreateOrderInput['packagingGroups'][number];
 
-/** Resolve by membership, never let another design's mixed group win. */
+/**
+ * 规格所属的包装组；每包数量为 0 表示尚未填写，不改变归属。
+ * 整单至多一个混装组，其他组各含一个规格，组与规格的先后次序一致，
+ * 未填写的规格据此从两端归入单独包装的空组，其余属于混装组。
+ */
 export function createPackagingGroupIndex(groups: readonly Group[], itemIndex: number): number {
   const member = groups.findIndex((group) => (group.itemUnitsPerBag[itemIndex] ?? 0) > 0);
   if (member >= 0) return member;
-  // Zero is an unfinished field, not a request to move that spec to another group.
-  const emptyGroups = groups.flatMap((group, index) => group.itemUnitsPerBag.every((units) => units === 0) ? [index] : []);
-  const unassigned = Array.from({ length: groups[0]?.itemUnitsPerBag.length ?? 0 }, (_, index) => index)
-    .filter((index) => !groups.some((group) => (group.itemUnitsPerBag[index] ?? 0) > 0));
-  if (!unassigned.includes(itemIndex)) return -1;
-  if (emptyGroups.length === 1 && isMixedPackaging(groups[emptyGroups[0]].mode)) return emptyGroups[0];
-  if (emptyGroups.length === unassigned.length) return emptyGroups[unassigned.indexOf(itemIndex)] ?? -1;
-  const mixedGroups = groups.flatMap((group, index) => isMixedPackaging(group.mode) ? [index] : []);
-  return emptyGroups.length === 0 && mixedGroups.length === 1 ? mixedGroups[0] : -1;
+  const blankItems = (groups[0]?.itemUnitsPerBag ?? [])
+    .flatMap((_, index) => groups.some((group) => (group.itemUnitsPerBag[index] ?? 0) > 0) ? [] : [index]);
+  const position = blankItems.indexOf(itemIndex);
+  if (position < 0) return -1;
+  const mixed = groups.findIndex((group) => isMixedPackaging(group.mode));
+  const blankSingles = groups.flatMap((group, index) =>
+    !isMixedPackaging(group.mode) && group.itemUnitsPerBag.every((units) => units === 0) ? [index] : []);
+  const before = mixed < 0 ? blankSingles : blankSingles.filter((index) => index < mixed);
+  const after = blankSingles.slice(before.length);
+  const positionAfter = position - (blankItems.length - after.length);
+  return before[position] ?? after[positionAfter] ?? mixed;
 }
 
 /** Regular edits are local; entering mixed mode explicitly combines all specifications. */
