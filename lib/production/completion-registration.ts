@@ -157,9 +157,11 @@ export async function registerProductionCompletionInTx(tx: Prisma.TransactionCli
     snapshot: { ...snapshot, registrationPricing: basis, registrationRequestHash: requestHash, actualItemQuantities: actualByItem,
       fulfilledQuantities: Object.fromEntries(items.map(item => [item.id, String(item.quantity)])) },
     recordedById: actor.id, recordSource, revision: { increment: 1 } } });
-  if (settlement && job.operationId) {
-    const evidence = { ...wageSnapshot, settlementId: settlement.id,
-      ...await lateDailyMinimumEvidence(tx, { workerId: job.workerId, workDate, jobId: job.id, recordSource, amount, settlement }) };
+  const late = settlement && await lateDailyMinimumEvidence(tx, { workerId: job.workerId, workDate, jobId: job.id, recordSource, amount: job.operationId ? amount : '0.00', settlement });
+  // 非计件登记没有提成；只有让请假冻结日的保底生效并产生差额时才形成待补发。
+  const wagesDue = !!late && (!!job.operationId || ('floorAfter' in late && late.floorAfter && !late.floorBefore && late.expectedAmount !== '0.00'));
+  if (settlement && wagesDue) {
+    const evidence = { ...wageSnapshot, settlementId: settlement.id, ...late };
     await tx.productionFactReview.upsert({ where: { jobId: job.id }, create: { jobId: job.id, jobRevision: job.revision + 1, status: 'WAGES_DUE', periodStart: workDate, periodEnd: workDate, reason: input.reason, evidence, createdById: actor.id, resolvedById: actor.id, resolvedAt: now },
       update: { jobRevision: job.revision + 1, status: 'WAGES_DUE', periodStart: workDate, periodEnd: workDate, reason: input.reason, evidence, resolvedById: actor.id, resolvedAt: now, revision: { increment: 1 } } });
   } else {
@@ -174,7 +176,7 @@ export async function registerProductionCompletionInTx(tx: Prisma.TransactionCli
   }
   await tx.orderLog.create({ data: { orderId: job.orderId, operatorId: actor.id, action: 'PRODUCTION_REGISTERED', remark: input.reason || null,
     changedFields: { jobId: job.id, workerId: job.workerId, workerName: job.workerName, plannedQty: job.plannedQty.toString(), requestedQty: job.requestedQty?.toString() ?? null,
-      actualQty: quantity.toString(), actualItemQuantities: actualByItem, workDate: day, source: options.recordSource ?? input.mode, settledDayWagesDue: !!settlement && !!job.operationId } } });
+      actualQty: quantity.toString(), actualItemQuantities: actualByItem, workDate: day, source: options.recordSource ?? input.mode, settledDayWagesDue: wagesDue } } });
   if (input.mode === 'RECOVER') await reconcileResolvedHistoryInTx(tx, job.orderId, actor.id);
   const completed = await reconcileProductionOrderInTx(tx, job.orderId, actor.id, now);
   return { orderId: job.orderId, status: 'COMPLETED', notification: completed.notification };

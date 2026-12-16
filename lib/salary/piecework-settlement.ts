@@ -15,6 +15,7 @@ import { salaryIdentityLockKey } from './hourly-lock';
 import { listProductionWageObligations } from '@/lib/production/wage-obligations';
 import { DAILY_MINIMUM, dailyMinimumEligibility, dailyMinimumPay, PLANNED_LEAVE_EXCLUSION } from './daily-minimum';
 import { dailyMinimumAttendance, dailyMinimumFullDayLeave } from './daily-minimum-attendance';
+import { listNonPieceworkProduction, nonPieceworkProductionEvidence } from './daily-minimum-production';
 import {
   pieceworkReportingDayGateLockKey,
   pieceworkSettlementLockKey,
@@ -124,7 +125,7 @@ export async function getPieceworkSettlementDay(input: {
     );
   }
   const { start, end } = shanghaiDayRange(input.workDate);
-  const [settlements, reports, productionWages, obligations, attendance, leave] = await Promise.all([
+  const [settlements, reports, productionWages, obligations, attendance, leave, production] = await Promise.all([
     db.pieceworkSettlement.findMany({
       where: {
         workDate: dateCol,
@@ -169,10 +170,12 @@ export async function getPieceworkSettlementDay(input: {
     listProductionWageObligations(db, { workDate: dateCol, workerId: input.reporterId }),
     dailyMinimumAttendance(db, input.workDate, input.reporterId),
     dailyMinimumFullDayLeave(db, input.workDate, input.reporterId),
+    listNonPieceworkProduction(db, input.workDate, input.reporterId),
   ]);
 
-  // Status-filtered settlement rows cannot be used to discover unconsumed attendance.
-  const frozenWorkers = attendance.length ? await db.pieceworkSettlement.findMany({ where: { workDate: dateCol, reporterId: { in: attendance.map(row => row.workerId) } }, select: { reporterId: true } }) : [];
+  // Status-filtered settlement rows cannot be used to discover unconsumed attendance or non-piecework production.
+  const minimumWorkerIds = [...attendance, ...production].map(row => row.workerId);
+  const frozenWorkers = minimumWorkerIds.length ? await db.pieceworkSettlement.findMany({ where: { workDate: dateCol, reporterId: { in: minimumWorkerIds } }, select: { reporterId: true } }) : [];
 
   const candidates = new Map<
     string,
@@ -223,6 +226,15 @@ export async function getPieceworkSettlementDay(input: {
     candidates.set(item.workerId, current);
   }
 
+  for (const row of production) {
+    if (frozenWorkers.some(worker => worker.reporterId === row.workerId)) continue;
+    const current = candidates.get(row.workerId) ?? { reporterId: row.workerId, reporterName: row.worker.displayName, username: row.worker.username, reportAmount: new Decimal(0), reportCount: 0,
+      orderIds: new Set<string>(), operationCounts: {} as Record<string, number>, pendingPricing: 0 };
+    current.orderIds.add(row.orderId);
+    current.operationCounts[row.label] = (current.operationCounts[row.label] ?? 0) + 1;
+    candidates.set(row.workerId, current);
+  }
+
   for (const row of attendance) {
     if (frozenWorkers.some(worker => worker.reporterId === row.workerId) || candidates.has(row.workerId)) continue;
     candidates.set(row.workerId, { reporterId: row.workerId, reporterName: row.worker.displayName, username: row.worker.username,
@@ -239,7 +251,7 @@ export async function getPieceworkSettlementDay(input: {
       const obligationsForWorker = obligations.filter(item => item.workerId === row.reporterId);
       const decision = dailyMinimumEligibility({ workDate: input.workDate, hasWorkAttendance: attendance.some(item => item.workerId === row.reporterId),
         fullDayLeave: leave.some(item => item.workerId === row.reporterId), reports: reports.filter(item => item.reporterId === row.reporterId),
-        wages: productionWages.filter(item => item.workerId === row.reporterId) });
+        wages: productionWages.filter(item => item.workerId === row.reporterId), production: production.filter(item => item.workerId === row.reporterId) });
       const eligible = !frozenWorkers.some(item => item.reporterId === row.reporterId) && decision.eligible;
       if (input.workDate >= DAILY_MINIMUM.effectiveFrom && !eligible && row.reportAmount.isZero() && !row.pendingPricing && !obligationsForWorker.length) return [];
       return [{
@@ -553,7 +565,8 @@ export async function lockPieceworkSettlement(input: {
     if (productionWages.some(wage => wage.amount === null)) throw new PieceworkSettlementError('SETTLEMENT_STATE_CONFLICT', '存在待补录提成，请先在工单详情补录');
     const attendance = await dailyMinimumAttendance(tx, input.workDate, input.reporterId);
     const leave = await dailyMinimumFullDayLeave(tx, input.workDate, input.reporterId);
-    if (reports.length === 0 && productionWages.length === 0 && attendance.length === 0) {
+    const production = await listNonPieceworkProduction(tx, input.workDate, input.reporterId);
+    if (reports.length === 0 && productionWages.length === 0 && attendance.length === 0 && production.length === 0) {
       throw new PieceworkSettlementError(
         'NO_REPORTS',
         '该师傅在所选日期没有待结算提成或符合日薪条件的出勤',
@@ -568,7 +581,7 @@ export async function lockPieceworkSettlement(input: {
     );
     if (unfinished) throw new PieceworkSettlementError('SETTLEMENT_STATE_CONFLICT', '分档烫金工序尚未结束，请待工序完成或取消并核定提成后结算');
     const aggregate = aggregatePieceworkSettlementReports([...reports, ...productionWages.map(wage => ({ id: wage.id, amount: wage.amount!, entryType: 'PRODUCTION_WAGE', operation: { id: wage.jobId, orderId: wage.job.orderId, operationType: wage.job.label } }))]);
-    const decision = dailyMinimumEligibility({ workDate: input.workDate, hasWorkAttendance: attendance.length > 0, fullDayLeave: leave.length > 0, reports, wages: productionWages });
+    const decision = dailyMinimumEligibility({ workDate: input.workDate, hasWorkAttendance: attendance.length > 0, fullDayLeave: leave.length > 0, reports, wages: productionWages, production });
     const eligible = decision.eligible;
     if (input.workDate >= DAILY_MINIMUM.effectiveFrom && !eligible && aggregate.reportAmount.isZero()) {
       throw new PieceworkSettlementError('NO_REPORTS', '该师傅在所选日期没有有效生产或符合日薪条件的出勤');
@@ -592,9 +605,11 @@ export async function lockPieceworkSettlement(input: {
       payableAmount: pay.payableAmount,
       dailyMinimum: { ...DAILY_MINIMUM, applies: pay.applies, eligibility: attendance.length ? 'ATTENDANCE' : 'PRODUCTION',
         attendance: attendance.map(row => ({ id: row.id, workUnits: row.workUnits.toString(), role: row.roleSnapshot, workerType: row.workerTypeSnapshot })),
+        // 无提成行的非计件生产同样是保底依据，冻结任务、数量与登记来源。
+        production: nonPieceworkProductionEvidence(production),
         // 业主 2026-12-04 规则 2：全天请假且只有代登记时冻结排除证据。
         fullDayLeave: leave[0] ? { id: leave[0].id, leaveUnits: leave[0].leaveUnits.toString(), leaveType: leave[0].leaveType } : null,
-        exclusion: decision.exclusion, excludedProductionWageIds: decision.excludedWageIds,
+        exclusion: decision.exclusion, excludedProductionWageIds: decision.excludedWageIds, excludedProductionJobIds: decision.excludedJobIds,
         ...(decision.exclusion ? { exclusionRule: PLANNED_LEAVE_EXCLUSION } : {}) },
       lockedAt: lockedAt.toISOString(),
     } satisfies Prisma.InputJsonObject;
@@ -678,9 +693,9 @@ export async function lockPieceworkSettlementsForDate(input: {
     const manualReporters = await tx.productionWage.findMany({ where: { workDate: parseStrictYmd(input.workDate)!, settlementId: null }, distinct: ['workerId'], select: { workerId: true, worker: { select: { displayName: true } } } });
     for (const wage of manualReporters) if (!reporters.some(row => row.reporterId === wage.workerId)) reporters.push({ reporterId: wage.workerId, reporter: wage.worker });
     for (const item of await listProductionWageObligations(tx, { workDate: parseStrictYmd(input.workDate)! })) if (!reporters.some(row => row.reporterId === item.workerId)) reporters.push({ reporterId: item.workerId, reporter: { displayName: item.workerName } });
-    const attendance = await dailyMinimumAttendance(tx, input.workDate);
-    const frozen = attendance.length ? await tx.pieceworkSettlement.findMany({ where: { workDate: parseStrictYmd(input.workDate)!, reporterId: { in: attendance.map(row => row.workerId) } }, select: { reporterId: true } }) : [];
-    for (const row of attendance) if (!frozen.some(item => item.reporterId === row.workerId) && !reporters.some(item => item.reporterId === row.workerId)) reporters.push({ reporterId: row.workerId, reporter: row.worker });
+    const minimumRows = [...await dailyMinimumAttendance(tx, input.workDate), ...await listNonPieceworkProduction(tx, input.workDate)];
+    const frozen = minimumRows.length ? await tx.pieceworkSettlement.findMany({ where: { workDate: parseStrictYmd(input.workDate)!, reporterId: { in: minimumRows.map(row => row.workerId) } }, select: { reporterId: true } }) : [];
+    for (const row of minimumRows) if (!frozen.some(item => item.reporterId === row.workerId) && !reporters.some(item => item.reporterId === row.workerId)) reporters.push({ reporterId: row.workerId, reporter: row.worker });
     return { now, reporters };
   });
   const settled: PieceworkSettlementReceipt[] = [];
