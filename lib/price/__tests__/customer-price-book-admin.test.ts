@@ -396,7 +396,8 @@ describe('customer price-book draft lifecycle', () => {
           name: '基础报价 A',
           direction: 'UP',
           deltaAmount: '0.015',
-          deltaPercent: '11.1',
+          deltaPercentMin: '11.1',
+          deltaPercentMax: '11.1',
           changedFields: ['价格', '适用范围', '应用顺序'],
         }),
       ],
@@ -415,6 +416,42 @@ describe('customer price-book draft lifecycle', () => {
     );
     expect(JSON.stringify(preview)).not.toContain('BASE_A');
     expect(JSON.stringify(preview)).not.toContain('productCodes');
+  });
+
+  it.each([
+    { label: '都上涨', amount: '3.08', increment: '3', direction: 'UP', min: '10', max: '100', delta: null },
+    { label: '一涨一跌', amount: '3.08', increment: '0.75', direction: 'MIXED', min: '-50', max: '10', delta: null },
+    { label: '只改续重', amount: '2.8', increment: '0.75', direction: 'DOWN', min: '-50', max: '-50', delta: '-0.75' },
+  ])('首重和续重$label时，涨跌区间包含每个变化的价格', async ({ amount, increment, direction, min, max, delta }) => {
+    const book = { purpose: 'LOGISTICS', settlementType: 'EXTERNAL_SALES' };
+    const weights = { includedUnits: '3', incrementUnits: '1' };
+    const unchanged = { code: 'ZTO_B', name: '其他地区' };
+    dbMock.customerPriceBook.findUnique
+      .mockResolvedValueOnce({
+        ...book, id: 'book-v2-draft', version: 2, isActive: false, notes: draftNotes(), updatedAt: now,
+        rules: [
+          impactRule(amount, 'draft-rule-a', { ...weights, incrementAmount: increment }),
+          impactRule('5', 'draft-rule-b', unchanged),
+        ],
+      })
+      .mockResolvedValueOnce({
+        ...book, id: 'book-v1', version: 1,
+        rules: [
+          impactRule('2.80', 'current-rule-a', { ...weights, incrementAmount: '1.50' }),
+          impactRule('5', 'current-rule-b', unchanged),
+        ],
+      });
+    dbMock.customerPriceRule.findMany
+      .mockResolvedValueOnce([validationRule({ amount })])
+      .mockResolvedValueOnce([validationRule()]);
+
+    await expect(getCustomerPriceBookDraftPublishPreview('book-v2-draft')).resolves.toMatchObject({
+      changedRuleCount: 1,
+      highRiskRuleCount: 1,
+      deltaPercentMin: min,
+      deltaPercentMax: max,
+      changes: [{ direction, deltaAmount: delta, deltaPercentMin: min, deltaPercentMax: max }],
+    });
   });
 
   it('marks a misplaced-decimal-sized change as high risk without rejecting the editable price', async () => {

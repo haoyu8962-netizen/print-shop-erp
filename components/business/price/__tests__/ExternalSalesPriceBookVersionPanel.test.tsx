@@ -218,7 +218,8 @@ describe('ExternalSalesPriceBookVersionPanel', () => {
           changedFields: ['适用范围', '应用顺序'],
           direction: 'OTHER',
           deltaAmount: null,
-          deltaPercent: null,
+          deltaPercentMin: null,
+          deltaPercentMax: null,
         },
       ],
       validation: {

@@ -163,8 +163,11 @@ export type CustomerPriceBookDraftImpactChangeDto = {
   draft: CustomerPriceBookDraftImpactPriceDto | null;
   changedFields: string[];
   direction: 'UP' | 'DOWN' | 'MIXED' | 'OTHER' | 'ADDED' | 'REMOVED';
+  /** 只有一个价格变化时给出差额。 */
   deltaAmount: string | null;
-  deltaPercent: string | null;
+  /** 首重、续重等每个变化价格各算涨跌幅后的最低值和最高值；原价为零时不计。 */
+  deltaPercentMin: string | null;
+  deltaPercentMax: string | null;
 };
 
 export type CustomerPriceBookDraftPublishPreviewDto = {
@@ -793,45 +796,36 @@ function impactDelta(
   draft: ImpactRuleRow | null,
 ): Pick<
   CustomerPriceBookDraftImpactChangeDto,
-  'direction' | 'deltaAmount' | 'deltaPercent'
+  'direction' | 'deltaAmount' | 'deltaPercentMin' | 'deltaPercentMax'
 > {
-  if (!current) {
-    return { direction: 'ADDED', deltaAmount: null, deltaPercent: null };
-  }
-  if (!draft) {
-    return { direction: 'REMOVED', deltaAmount: null, deltaPercent: null };
-  }
+  const noDelta = { deltaAmount: null, deltaPercentMin: null, deltaPercentMax: null };
+  if (!current) return { direction: 'ADDED', ...noDelta };
+  if (!draft) return { direction: 'REMOVED', ...noDelta };
 
   const pairs: Array<[unknown, unknown]> = [
     [current.amount, draft.amount],
     [current.incrementAmount, draft.incrementAmount],
   ];
-  const directions: number[] = [];
-  let primaryDelta: Prisma.Decimal | null = null;
-  let primaryPercent: Prisma.Decimal | null = null;
+  const deltas: Prisma.Decimal[] = [];
+  const percents: Prisma.Decimal[] = [];
 
   for (const [beforeRaw, afterRaw] of pairs) {
     if (beforeRaw === null || beforeRaw === undefined) continue;
     if (afterRaw === null || afterRaw === undefined) continue;
     const before = new Prisma.Decimal(String(beforeRaw));
-    const after = new Prisma.Decimal(String(afterRaw));
-    const compared = after.comparedTo(before);
-    if (compared === 0) continue;
-    directions.push(compared);
-    if (!primaryDelta) {
-      primaryDelta = after.minus(before);
-      primaryPercent = before.isZero()
-        ? null
-        : primaryDelta.dividedBy(before).times(100);
-    }
+    const delta = new Prisma.Decimal(String(afterRaw)).minus(before);
+    if (delta.isZero()) continue;
+    deltas.push(delta);
+    if (!before.isZero()) percents.push(delta.dividedBy(before).times(100).toDecimalPlaces(1));
   }
 
-  const hasUp = directions.some((direction) => direction > 0);
-  const hasDown = directions.some((direction) => direction < 0);
+  const hasUp = deltas.some((delta) => delta.gt(0));
+  const hasDown = deltas.some((delta) => delta.lt(0));
   return {
     direction: hasUp && hasDown ? 'MIXED' : hasUp ? 'UP' : hasDown ? 'DOWN' : 'OTHER',
-    deltaAmount: primaryDelta?.toDecimalPlaces(4).toString() ?? null,
-    deltaPercent: primaryPercent?.toDecimalPlaces(1).toString() ?? null,
+    deltaAmount: deltas.length === 1 ? deltas[0]!.toDecimalPlaces(4).toString() : null,
+    deltaPercentMin: percents.length > 0 ? Prisma.Decimal.min(...percents).toString() : null,
+    deltaPercentMax: percents.length > 0 ? Prisma.Decimal.max(...percents).toString() : null,
   };
 }
 
@@ -1323,12 +1317,12 @@ export async function getCustomerPriceBookDraftPublishPreview(
     const allCodes = new Set([...currentByCode.keys(), ...draftByCode.keys()]);
     const changes = buildImpactChanges(currentRules, draftRules)
       .sort((left, right) => {
-        if (left.deltaPercent !== null && right.deltaPercent !== null) {
-          return new Prisma.Decimal(right.deltaPercent)
-            .comparedTo(new Prisma.Decimal(left.deltaPercent));
+        if (left.deltaPercentMax !== null && right.deltaPercentMax !== null) {
+          return new Prisma.Decimal(right.deltaPercentMax)
+            .comparedTo(new Prisma.Decimal(left.deltaPercentMax));
         }
-        if (left.deltaPercent !== null) return -1;
-        if (right.deltaPercent !== null) return 1;
+        if (left.deltaPercentMax !== null) return -1;
+        if (right.deltaPercentMax !== null) return 1;
         return left.name.localeCompare(right.name, 'zh-CN');
       });
 
@@ -1341,7 +1335,7 @@ export async function getCustomerPriceBookDraftPublishPreview(
     }
 
     const percentValues = changes
-      .map((change) => change.deltaPercent)
+      .flatMap((change) => [change.deltaPercentMin, change.deltaPercentMax])
       .filter((value): value is string => value !== null)
       .map((value) => new Prisma.Decimal(value));
     const normalizedRules = await validationRules(tx, draft.id);

@@ -30,6 +30,7 @@ import {
   externalPriceBusinessText,
   externalPriceRuleDisplayName,
 } from '@/lib/price/external-price-display';
+import { percentRangeLabel } from '@/lib/price/percent-range';
 import { CUSTOMER_PRICE_BOOK_VERSION_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 import { cn } from '@/lib/utils';
 import {
@@ -367,9 +368,9 @@ function deltaLabel(change: CustomerPriceBookDraftImpactChangeDto): string {
   if (change.direction === 'ADDED') return '新增';
   if (change.direction === 'REMOVED') return '移除';
   if (change.direction === 'MIXED') return '多个金额涨跌不同';
-  if (change.deltaPercent !== null) {
+  if (change.deltaPercentMin !== null && change.deltaPercentMax !== null) {
     const amount = change.deltaAmount ? ` · ${signed(change.deltaAmount, ' 元')}` : '';
-    return `${signed(change.deltaPercent, '%')}${amount}`;
+    return `${percentRangeLabel(change.deltaPercentMin, change.deltaPercentMax)}${amount}`;
   }
   return change.changedFields.join('、');
 }

@@ -35,6 +35,7 @@ import {
 import type {
   CustomerPriceRuleDraftEditorDto,
 } from '@/lib/price/customer-price-book-admin';
+import { percentRangeLabel } from '@/lib/price/percent-range';
 import {
   RULE_CENTER_HREFS,
   customerPricingHref,
@@ -635,11 +636,7 @@ export function PublishCustomerPriceBookDraftForm({
 
   const deltaRange =
     impact && impact.deltaPercentMin !== null && impact.deltaPercentMax !== null
-      ? impact.deltaPercentMin === impact.deltaPercentMax
-        ? `${Number(impact.deltaPercentMin) > 0 ? '+' : ''}${impact.deltaPercentMin}%`
-        : `${Number(impact.deltaPercentMin) > 0 ? '+' : ''}${impact.deltaPercentMin}% 〜 ${
-            Number(impact.deltaPercentMax) > 0 ? '+' : ''
-          }${impact.deltaPercentMax}%`
+      ? percentRangeLabel(impact.deltaPercentMin, impact.deltaPercentMax)
       : '含启停或非金额修改';
 
   useEffect(() => {
