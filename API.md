@@ -60,7 +60,7 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 
 - `allocateProductionWagesAction(previous, form)`：ADMIN；jobId/requestKey/reason/allocations，每项 workerId/最终金额字符串/expectedRevision（新增 -1）。包含原生产师傅及本工作日全部既有参与人（已更正为未实际生产且未确认重新参加的人员除外）；原生产师傅和既有参与人调岗或修改任职日期后仍可核定，新增参与人须为当时任职的师傅账号；按净额追加差额流水，不伪造报工。仅已实际完成且工作日未结算可发布。页面核对前后金额后提交。
 - `runAdminOrderBatchAction(raw)` 的 `COMPLETE_PRODUCTION`：`order:change:review` 与 `production:manage`。每张工单除 expectedRevision/expectedWorkOrderVersion 外，须提交确认时的待完成任务 `expectedProductionJobs: [{id, revision}]`，缺少时该单返回 `INVALID_INPUT`。仍待完成的任务中有一项不在其中或版本不同（已更正误登记、驳回数量申请、改派），该单返回 `PRODUCTION_CHANGED`，不登记也不计薪。登记结果按 requestId 与工单存入 `ProductionDispatchBatch`：原样重试返回原结果，登记已被更正则返回 `PRODUCTION_CHANGED`，操作人或内容不同返回 `IDEMPOTENCY_CONFLICT`。
-- `correctProductionRegistrationAction(input)`：ADMIN；jobId/revision/requestKey/reason/notActuallyProduced=true。仅当前代次、未发货/暂停/关闭、无待审批改动且所有相关工资未结算可更正误登记；已包含旧版核实产量（INCLUDED_LATER）的登记不能更正，包含的产量和工资只由该次登记保存。追加反向金额与完整审计，重新开放登记；真实生产后改版不走此入口。
+- `correctProductionRegistrationAction(input)`：ADMIN；jobId/revision/requestKey/reason/notActuallyProduced=true。仅当前代次、未发货/暂停/关闭、无待审批改动且本次登记日期的相关工资未结算可更正误登记，只冲回该日提成；更早日期已更正的记录保持不变，是否结算不影响本次更正；已包含旧版核实产量（INCLUDED_LATER）的登记不能更正，包含的产量和工资只由该次登记保存。追加反向金额与完整审计，重新开放登记；真实生产后改版不走此入口。
 
 切换 `simpleProduction` 后，旧认领/逐批报工入口与数据库旧报告写入口均拒绝该单，不能同时累计。金额待补录不阻止发货；数量待审批或金额待补录会阻止对应师傅实际生产日结算。正常缺工价明确报错，绝不按零价登记。
 

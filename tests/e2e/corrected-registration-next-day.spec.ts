@@ -22,6 +22,27 @@ function correctedThenRegistered() {
     return { workerId: worker.id, orderId, jobId: job.id, settlementId: settlement.id };`);
 }
 
+test('首日更正已结算，次日误登记仍可在工单详情更正', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const row = correctedThenRegistered();
+  const wages = () => withDb(async db => (await db.query(`SELECT "workDate"::text AS day, amount::text, "settlementId" IS NOT NULL AS settled FROM "ProductionWage" WHERE "jobId" = $1 ORDER BY "workDate"`, [row.jobId])).rows);
+  expect(await wages()).toEqual([{ day: firstDay, amount: '0.00', settled: true }, { day: nextDay, amount: '200.00', settled: false }]);
+  await login(page, { from: `/orders/${row.orderId}` });
+  const job = page.locator(`[id="production-job-${row.jobId}"]`);
+  await job.getByRole('button', { name: '更正误登记' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await dialog.getByLabel(/误登记原因/).fill('次日也没有实际生产');
+  await dialog.getByRole('button', { name: '更正误登记', exact: true }).click();
+  await expect.poll(wages).toEqual([{ day: firstDay, amount: '0.00', settled: true }, { day: nextDay, amount: '0.00', settled: false }]);
+  await page.reload();
+  await expect(job).toContainText('生产中');
+  await expect(job.getByRole('button', { name: '更正误登记' })).toHaveCount(0);
+  expect(await withDb(async db => (await db.query(`SELECT "payableAmount"::text AS payable, status::text FROM "PieceworkSettlement" WHERE id = $1`, [row.settlementId])).rows)).toEqual([{ payable: '100.00', status: 'LOCKED' }]);
+  expect(errors).toEqual([]);
+});
+
 test('首日更正并结算后次日重新完工：两端明细与导出都不带入次日数量', async ({ page, browser }) => {
   test.setTimeout(180_000);
   const errors: string[] = [];
