@@ -105,6 +105,11 @@ export async function enqueueBackgroundJob(
     if (backgroundJobRequiresOwnerResolution(job)) {
       return { job, created: false, requeued: false };
     }
+    // 人工重发固定了原收件群和原内容。重复的业务触发不能换成新路由，
+    // 由管理员在原任务上重试，或在通知页结束处理。
+    if (hasManualReplayTargets(job)) {
+      return { job, created: false, requeued: false };
+    }
     const updated = await client.backgroundJob.updateMany({
       where: {
         id: job.id,
@@ -150,6 +155,15 @@ export async function enqueueBackgroundJob(
   }
 
   return { job, created: false, requeued: false };
+}
+
+function hasManualReplayTargets(job: Pick<BackgroundJob, 'type' | 'payload'>): boolean {
+  return (
+    job.type === BACKGROUND_JOB_TYPES.NOTIFICATION &&
+    job.payload !== null &&
+    typeof job.payload === 'object' &&
+    'manualReplay' in job.payload
+  );
 }
 
 type ClaimedRow = {

@@ -3,8 +3,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { BackgroundJobQueue, BackgroundJobStatus, NotificationStatus, Role } from '@/generated/prisma/enums';
 import type { AuditActor } from '@/lib/audit-log';
 import { reconcileExpiredBackgroundJobLeases } from '@/lib/background-jobs/lease-reaper';
-import { handleNotificationJob } from '@/lib/background-jobs/notification';
-import { failBackgroundJob } from '@/lib/background-jobs/repository';
+import { enqueueNotificationJob, handleNotificationJob } from '@/lib/background-jobs/notification';
+import { failBackgroundJob, retryDeadBackgroundJob } from '@/lib/background-jobs/repository';
 import { db } from '@/lib/db';
 import { createExternalDraft, createFixtureUser, disposableDatabase, submitWithLatestQuote } from '@/lib/order/__tests__/fixtures/external-order';
 import { closeUndeliveredNotification, resolveUnknownNotification, type UnknownNotificationResolution } from '../resolve';
@@ -241,6 +241,37 @@ postgres('通知投递中断后的恢复', () => {
       expect(await deliveryLog(job.dedupeKey, first.id)).toMatchObject({ status: NotificationStatus.SUCCESS });
       expect(await deliveryLog(job.dedupeKey, second.id)).toMatchObject({
         status: NotificationStatus.FAILED, errorMessage: 'notification superseded before webhook send' });
+    });
+  });
+
+  describe('人工重发耗尽次数后再次触发同一通知', () => {
+    it.each([
+      ['持续限流', async () => { transport.send.mockResolvedValue(limited); }],
+      ['原群停用', async (channelId: string) => { await db.notificationChannel.update({ where: { id: channelId }, data: { isActive: false } }); }],
+    ])('%s：保留人工指定的群和内容，不发给新规则中的群', async (_name, block) => {
+      const { first, second, job } = await twoGroups();
+      await db.notificationRule.update({ where: { eventType: 'STOCK_ALERT' }, data: { channelIds: [first.id] } });
+      transport.send.mockResolvedValueOnce(unknown);
+      await runJobOnce(job.id);
+      await resolve(job.dedupeKey, first.id, 'NOT_DELIVERED_RETRY');
+      await block(first.id);
+      let exhausted = await runJobOnce(job.id);
+      while (exhausted.status === BackgroundJobStatus.PENDING) exhausted = await runJobOnce(job.id);
+      expect(exhausted.status).toBe(BackgroundJobStatus.DEAD);
+
+      await db.notificationRule.update({ where: { eventType: 'STOCK_ALERT' }, data: { channelIds: [second.id], messageTemplate: '新模板' } });
+      const repeated = await enqueueNotificationJob('STOCK_ALERT', stock, { dedupeKey: job.dedupeKey });
+
+      expect(repeated).toEqual({ jobId: job.id, created: false, requeued: false });
+      expect(await db.backgroundJob.findUniqueOrThrow({ where: { id: job.id } })).toEqual(exhausted);
+
+      // 原群恢复后，由管理员重试仍只补发原群和原内容。
+      transport.send.mockReset().mockResolvedValue(ok);
+      await db.notificationChannel.update({ where: { id: first.id }, data: { isActive: true } });
+      expect(await retryDeadBackgroundJob(job.id)).toBe(true);
+      expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
+      expect(sent()).toEqual([{ url: first.webhookUrl, content: '库存预警 珠光纸' }]);
+      expect(await deliveryLogs(job.dedupeKey)).toMatchObject([{ channelId: first.id, status: NotificationStatus.SUCCESS }]);
     });
   });
 
