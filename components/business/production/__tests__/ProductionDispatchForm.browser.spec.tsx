@@ -18,7 +18,7 @@ import { ProductionDispatchForm } from '../ProductionDispatchForm';
 
 const order = {
   id: 'dispatch-button-order', name: '排单核查', revision: 1, version: 1,
-  tasks: [{ key: 'foil', label: '局部烫金', quantity: '1000', workerId: '', locked: false,
+  tasks: [{ key: 'foil', label: '局部烫金', quantity: '1000', workerId: '', locked: false, styles: [{ id: 'style', text: '图 1 · 测试款 · 计划 1000 个 · 过版 1 次' }],
     options: [{ id: 'worker', name: '测试师傅' }] }],
 };
 const draftKey = 'production-dispatch:dispatch-button-actor:dispatch-button-order:1:1';

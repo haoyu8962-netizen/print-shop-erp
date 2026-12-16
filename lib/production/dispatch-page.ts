@@ -3,6 +3,7 @@ import { currentDispatchTargets } from '@/lib/production/dispatch-targets';
 import { operationTypeForReporterAccount } from '@/lib/production/reporter-operation-lane';
 import { progressCraftIdsForReporter } from '@/lib/production/progress-reporter-lane';
 import { DispatchPlanValidationError } from './dispatch-plan-error';
+import { productionTaskStyles } from './task-styles';
 
 type Client = typeof db;
 
@@ -12,6 +13,7 @@ type DispatchPageTask = {
   quantity: string;
   workerId: string;
   locked: boolean;
+  styles: { id: string; text: string }[];
   options: { id: string; name: string }[];
 };
 
@@ -86,6 +88,7 @@ export async function loadDispatchPageOrders(ids: string[], client: Client = db)
           quantity: job?.plannedQty.toString() ?? target.quantity,
           workerId: job?.workerId ?? '',
           locked: !!job && job.status !== 'PENDING',
+          styles: productionTaskStyles(job?.snapshot ?? target.snapshot, order.items),
           options,
         };
       }),

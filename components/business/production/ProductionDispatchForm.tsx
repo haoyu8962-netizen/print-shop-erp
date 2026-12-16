@@ -7,11 +7,13 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { ActionNotice, DisabledReason, PendingLink } from '@/components/ui-business';
 import { publishProductionDispatchAction } from '@/actions/production-dispatch';
+import { ProductionTaskStyles } from './ProductionTaskStyles';
 
 type OrderRow = {
   id: string; name: string; revision: number; version: number;
   tasks: Array<{
     key: string; label: string; quantity: string; workerId: string; locked: boolean;
+    styles: Array<{ id: string; text: string }>;
     options: Array<{ id: string; name: string }>;
   }>;
 };
@@ -100,8 +102,11 @@ export function ProductionDispatchForm({ orders, actorId }: { orders: OrderRow[]
           <legend className="px-1 font-semibold">{order.name} · v{order.version}</legend>
           {order.tasks.map((task, index) => (
             <div key={task.key} className="grid min-w-0 items-center gap-2 sm:grid-cols-2">
-              <label htmlFor={`${order.id}-${index}`} className="break-words">{task.label} · {task.quantity} 个</label>
-              <NativeSelect id={`${order.id}-${index}`} disabled={task.locked}
+              <div className="min-w-0 space-y-1">
+                <label htmlFor={`${order.id}-${index}`} className="break-words">{task.label} · {task.quantity} 个</label>
+                <ProductionTaskStyles id={`${order.id}-${index}-styles`} styles={task.styles} />
+              </div>
+              <NativeSelect id={`${order.id}-${index}`} disabled={task.locked} aria-describedby={`${order.id}-${index}-styles`}
                 value={assignments[order.id]?.[task.key] ?? ''}
                 onChange={event => setAssignments(current => ({ ...current, [order.id]: { ...current[order.id], [task.key]: event.target.value } }))}
                 required>

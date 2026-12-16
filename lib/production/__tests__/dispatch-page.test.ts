@@ -35,9 +35,10 @@ beforeEach(() => {
   mocks.lane.mockImplementation((worker: { id: string }) => (worker.id === 'w-hand' ? 'HAND_PRESS' : null));
   mocks.crafts.mockImplementation(async (_c: unknown, worker: { id: string }) => (worker.id === 'w-foil' ? ['craft-foil'] : []));
   mocks.targets.mockResolvedValue({
-    order: { status: 'CONFIRMED', pricingStatus: 'ADMIN_CONFIRMED', customName: '', orderNo: 'GD-1', revision: 3, workOrderVersion: 2 },
+    order: { status: 'CONFIRMED', pricingStatus: 'ADMIN_CONFIRMED', customName: '', orderNo: 'GD-1', revision: 3, workOrderVersion: 2, items: [{ id: 'style', sequence: 4 }] },
     targets: [
-      { key: 'op', label: '手压', quantity: '1000', operationType: 'HAND_PRESS', craftId: null },
+      { key: 'op', label: '手压', quantity: '1000', operationType: 'HAND_PRESS', craftId: null,
+        snapshot: { lane: 'PARTIAL', items: [{ id: 'style', name: '福字', quantity: 1000, frontFoilColors: ['亚金'], backFoilColors: ['红金'] }] } },
       { key: 'progress', label: '烫金', quantity: '500', operationType: null, craftId: 'craft-foil' },
     ],
   });
@@ -80,7 +81,7 @@ describe('loadDispatchPageOrders', () => {
   it('offers workers by operation lane or progress craft, falling back to the order number', async () => {
     const [row] = await loadDispatchPageOrders(['o1'], client([]));
     expect(row).toMatchObject({ id: 'o1', name: 'GD-1', revision: 3, version: 2 });
-    expect(row.tasks[0]).toEqual({ key: 'op', label: '手压', quantity: '1000', workerId: '', locked: false, options: [{ id: 'w-hand', name: '手压师傅' }] });
+    expect(row.tasks[0]).toEqual({ key: 'op', label: '手压', quantity: '1000', workerId: '', locked: false, styles: [{ id: 'style', text: '图 4 · 福字 · 计划 1000 个 · 过版 2 次' }], options: [{ id: 'w-hand', name: '手压师傅' }] });
     expect(row.tasks[1].options).toEqual([{ id: 'w-foil', name: '烫金师傅' }]);
   });
 
