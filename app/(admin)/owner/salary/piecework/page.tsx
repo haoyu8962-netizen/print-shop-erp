@@ -198,6 +198,7 @@ export default async function PieceworkSettlementPage({
                           workDate={workDate}
                           reportCount={row.reportCount}
                           amount={row.payableAmount}
+                          previewBasis={row.previewBasis}
                           returnTo={returnTo}
                         />}
                       </td>

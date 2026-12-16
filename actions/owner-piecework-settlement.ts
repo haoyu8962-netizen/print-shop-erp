@@ -47,11 +47,20 @@ export async function lockPieceworkSettlementAction(
       fieldErrors: { _: ['报工人或结算日期无效'] },
     };
   }
+  const basis = formData.get('previewBasis');
+  const payableAmount = formData.get('previewAmount');
+  if (typeof basis !== 'string' || !basis || typeof payableAmount !== 'string' || !payableAmount) {
+    return {
+      status: 'invalid',
+      fieldErrors: { _: ['缺少确认时的工资金额，请刷新页面后重新核对'] },
+    };
+  }
   try {
     const receipt = await lockPieceworkSettlement({
       reporterId,
       workDate,
       actor,
+      preview: { basis, payableAmount },
     });
     revalidateLockedDay();
     redirect(
@@ -61,6 +70,8 @@ export async function lockPieceworkSettlementAction(
     );
   } catch (error) {
     if (error instanceof PieceworkSettlementError) {
+      // 重新读取列表，让管理员看到变化后的金额再确认。
+      if (error.code === 'PREVIEW_CHANGED') revalidatePath('/owner/salary/piecework');
       return { status: 'error', message: error.message };
     }
     throw error;

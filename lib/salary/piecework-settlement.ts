@@ -11,6 +11,7 @@ import { todayShanghai } from '../dashboard/shanghai-clock';
 import { db } from '../db';
 import { shanghaiDayRange } from './daily-common';
 import { frozenWageFacts, settledWageFacts } from './settled-wage-facts';
+import { settlementPreviewBasis, type SettlementPreview } from './settlement-preview';
 import { reportUsesTieredFoilWage } from './tiered-foil-report';
 import { salaryIdentityLockKey } from './hourly-lock';
 import { listProductionWageObligations } from '@/lib/production/wage-obligations';
@@ -68,6 +69,7 @@ export class PieceworkSettlementError extends Error {
       | 'OPEN_WORK_DATE'
       | 'REPORTER_NOT_FOUND'
       | 'NO_REPORTS'
+      | 'PREVIEW_CHANGED'
       | 'SETTLEMENT_STATE_CONFLICT'
       | 'SETTLEMENT_NOT_FOUND',
     message: string,
@@ -250,17 +252,20 @@ export async function getPieceworkSettlementDay(input: {
     })),
     candidates: [...candidates.values()].flatMap((row) => {
       const obligationsForWorker = obligations.filter(item => item.workerId === row.reporterId);
-      const decision = dailyMinimumEligibility({ workDate: input.workDate, hasWorkAttendance: attendance.some(item => item.workerId === row.reporterId),
-        fullDayLeave: leave.some(item => item.workerId === row.reporterId), reports: reports.filter(item => item.reporterId === row.reporterId),
-        wages: productionWages.filter(item => item.workerId === row.reporterId), production: production.filter(item => item.workerId === row.reporterId) });
+      const own = <T extends { workerId: string }>(rows: readonly T[]) => rows.filter(item => item.workerId === row.reporterId);
+      const evidence = { attendance: own(attendance), leave: own(leave), wages: own(productionWages), production: own(production),
+        reports: reports.filter(item => item.reporterId === row.reporterId) };
+      const decision = dailyMinimumEligibility({ ...evidence, workDate: input.workDate, hasWorkAttendance: evidence.attendance.length > 0, fullDayLeave: evidence.leave.length > 0 });
       const eligible = !frozenWorkers.some(item => item.reporterId === row.reporterId) && decision.eligible;
       if (input.workDate >= DAILY_MINIMUM.effectiveFrom && !eligible && row.reportAmount.isZero() && !row.pendingPricing && !obligationsForWorker.length) return [];
+      const pay = row.reportAmount.isNegative() ? { reportAmount: row.reportAmount.toFixed(2), payableAmount: row.reportAmount.toFixed(2), adjustmentAmount: '0.00', applies: false }
+        : dailyMinimumPay(row.reportAmount, input.workDate, eligible);
       return [{
         reporterId: row.reporterId,
         reporterName: row.reporterName,
         username: row.username,
-        ...(row.reportAmount.isNegative() ? { reportAmount: row.reportAmount.toFixed(2), payableAmount: row.reportAmount.toFixed(2), adjustmentAmount: '0.00', applies: false }
-          : dailyMinimumPay(row.reportAmount, input.workDate, eligible)),
+        ...pay,
+        previewBasis: settlementPreviewBasis({ ...evidence, payableAmount: pay.payableAmount }),
         reportCount: row.reportCount,
         orderCount: row.orderIds.size,
         operationCounts: row.operationCounts,
@@ -496,6 +501,8 @@ export async function lockPieceworkSettlement(input: {
   workDate: string;
   actor: AuditActor | ScheduledAuditActor;
   now?: Date;
+  /** 逐人确认时传入管理员核对过的依据，与当前记录不一致则拒绝锁定；批量与定时日结不传。 */
+  preview?: SettlementPreview;
 }): Promise<PieceworkSettlementReceipt> {
   assertSettlementLocker(input.actor);
   const { start, end } = shanghaiDayRange(input.workDate);
@@ -535,7 +542,12 @@ export async function lockPieceworkSettlement(input: {
           '已有未锁定的计件结算，禁止覆盖或重建明细',
         );
       }
-      return toReceipt(existing, true);
+      const receipt = toReceipt(existing, true);
+      if (input.preview && input.preview.payableAmount !== receipt.payableAmount) {
+        throw new PieceworkSettlementError('SETTLEMENT_STATE_CONFLICT',
+          `当日工资已由其他操作锁定，应发 ${receipt.payableAmount} 元，与确认时的 ${input.preview.payableAmount} 元不同。请刷新页面后核对明细`);
+      }
+      return receipt;
     }
 
     const reporter = await tx.user.findUnique({
@@ -597,6 +609,9 @@ export async function lockPieceworkSettlement(input: {
       throw new PieceworkSettlementError('NO_REPORTS', '该师傅在所选日期没有有效生产或符合日薪条件的出勤');
     }
     const pay = dailyMinimumPay(aggregate.reportAmount, input.workDate, eligible);
+    if (input.preview && input.preview.basis !== settlementPreviewBasis({ reports, wages: productionWages, attendance, leave, production, payableAmount: pay.payableAmount })) {
+      throw new PieceworkSettlementError('PREVIEW_CHANGED', '当日报工、提成或考勤在确认前有变化，尚未锁定。请核对页面上的最新金额后重新锁定');
+    }
     const lockedAt = await databaseNow(tx);
     const snapshot = {
       schemaVersion: 2,

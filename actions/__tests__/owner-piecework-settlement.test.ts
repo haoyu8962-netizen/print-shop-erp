@@ -99,7 +99,7 @@ describe('piecework settlement owner actions', () => {
         'worker-1',
         '2026-08-27',
         null,
-        form({ returnTo: '/owner/salary/piecework?date=2026-08-27' }),
+        form({ returnTo: '/owner/salary/piecework?date=2026-08-27', previewBasis: 'basis-1', previewAmount: '100.00' }),
       ),
     ).rejects.toThrow(/NEXT_REDIRECT/);
 
@@ -107,10 +107,28 @@ describe('piecework settlement owner actions', () => {
       reporterId: 'worker-1',
       workDate: '2026-08-27',
       actor,
+      preview: { basis: 'basis-1', payableAmount: '100.00' },
     });
     expect(redirectMock).toHaveBeenCalledWith(
       '/owner/salary/piecework?date=2026-08-27&locked=%E5%BC%A0%E5%B8%88%E5%82%85',
     );
+  });
+
+  it('缺少确认时的金额或依据时不锁定', async () => {
+    const incomplete: Record<string, string>[] = [{}, { previewBasis: 'basis-1' }, { previewAmount: '100.00' }];
+    for (const values of incomplete) {
+      expect((await lockPieceworkSettlementAction('worker-1', '2026-08-27', null, form(values))).status).toBe('invalid');
+    }
+    expect(lockMock).not.toHaveBeenCalled();
+  });
+
+  it('确认后记录有变化时返回原因，并重新读取工资列表', async () => {
+    lockMock.mockRejectedValue(Object.assign(new MockSettlementError('请重新核对'), { code: 'PREVIEW_CHANGED' }));
+    expect(
+      await lockPieceworkSettlementAction('worker-1', '2026-08-27', null, form({ previewBasis: 'basis-1', previewAmount: '100.00' })),
+    ).toEqual({ status: 'error', message: '请重新核对' });
+    expect(revalidatePathMock.mock.calls.flat()).toEqual(['/owner/salary/piecework']);
+    expect(redirectMock).not.toHaveBeenCalled();
   });
 
   it('returns every batch business error without claiming success', async () => {

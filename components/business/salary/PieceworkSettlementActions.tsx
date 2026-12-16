@@ -28,6 +28,7 @@ export function LockPieceworkSettlementForm({
   workDate,
   reportCount,
   amount,
+  previewBasis,
   returnTo,
 }: {
   reporterId: string;
@@ -35,6 +36,7 @@ export function LockPieceworkSettlementForm({
   workDate: string;
   reportCount: number;
   amount: string;
+  previewBasis: string;
   returnTo: string;
 }) {
   const formId = useId();
@@ -52,6 +54,8 @@ export function LockPieceworkSettlementForm({
     <div className="space-y-2">
       <form id={formId} action={action} aria-busy={pending}>
         <input type="hidden" name="returnTo" value={returnTo} />
+        <input type="hidden" name="previewAmount" value={amount} />
+        <input type="hidden" name="previewBasis" value={previewBasis} />
       </form>
       <ConfirmActionController level="L2"
         trigger={
