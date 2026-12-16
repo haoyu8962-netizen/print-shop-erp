@@ -64,7 +64,8 @@ export async function ProductionJobPanel({ orderId }: { orderId: string }) {
         </div>)}
         {canAllocate && <ProductionWageForm key={`${currentWages.map(wage => `${wage.id}:${wage.revision}`).join(',')}|${job.wageSupplements.length}`} jobId={job.id} owner={{ id: job.workerId, name: job.workerName }}
           wages={allocationRows} workers={workers.map(worker => ({ id: worker.id, name: worker.displayName }))} lockedWorkerIds={job.lockedWorkerIds} settledBaselines={job.settledBaselines} />}
-        {job.status === 'COMPLETED' && !job.historical && !settledDay && !job.wages.some(wage => wage.settlementId) && job.wageSupplements.length === 0 && <CorrectRegistrationButton jobId={job.id} revision={job.revision} quantity={job.completedQty?.toString() ?? '0'} />}
+        {job.includedHistory.length > 0 && <p className="text-sm">本次登记已包含{job.includedHistory.map(row => `工单 v${row.version} 核实的旧产量 ${row.quantity} 个`).join('、')}，不能更正为没有实际生产。</p>}
+        {job.status === 'COMPLETED' && !job.historical && !settledDay && !job.wages.some(wage => wage.settlementId) && job.wageSupplements.length === 0 && job.includedHistory.length === 0 && <CorrectRegistrationButton jobId={job.id} revision={job.revision} quantity={job.completedQty?.toString() ?? '0'} />}
       </div>
     </Disclosure>; })}
   </section>;

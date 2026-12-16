@@ -16,6 +16,7 @@ applies_to: repository source at last_verified
 以下前向迁移只更新触发器，不改表结构、不回填或改写已有数据。
 
 - `20261217000500_allow_request_decision_during_history_review` 更新 `guard_production_fact_write()`：旧版核对未决时，当前版本已有的 `REQUESTED` 记录可以转为 `COMPLETED` 或 `PENDING`，原日期、申请量和未生产驳回依据的校验保留；新的登记和数量申请仍须等旧版核对完成。
+- `20261217001500_protect_included_history_registration` 新增触发器 `ProductionJob_included_history_guard`：已被旧版核对以 `INCLUDED_LATER` 关联的完成登记不能改回未完成。
 
 ## 2026-12-04 锁定日提成待补发（ProductionWageSupplement）
 

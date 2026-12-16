@@ -14,6 +14,15 @@ async function hasSettledDayObligation(tx: Prisma.TransactionClient, job: Produc
   return !!settlement && evidence.settlementId === settlement.id;
 }
 
+/** 已核实计入该次登记的旧版产量；这些产量和工资只由该次登记保存。 */
+export function listIncludedHistory(jobId: string, jobs: ReadonlyArray<{ workOrderVersion: number; factReview: { status: string; evidence: Prisma.JsonValue } | null }>) {
+  return jobs.flatMap(job => {
+    const evidence = job.factReview?.evidence as Prisma.JsonObject | undefined;
+    return job.factReview?.status === 'RESOLVED' && evidence?.resolution === 'INCLUDED_LATER' && evidence.relatedJobId === jobId
+      ? [{ version: job.workOrderVersion, quantity: String(evidence.quantity) }] : [];
+  }).sort((a, b) => a.version - b.version);
+}
+
 /** Link a duplicate historical registration to the one actual, paid/pending fact. */
 export async function includeHistoricalProductionInTx(tx: Prisma.TransactionClient, job: ProductionJob, input: {
   relatedJobId?: string; quantity?: string; workDate?: string; confirmedIncluded?: boolean; reason: string;

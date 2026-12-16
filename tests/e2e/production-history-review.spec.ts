@@ -106,6 +106,31 @@ test('后续登记只有待补工资时可以确认旧产量已包含', async ({
   ]);
 });
 
+test('已包含旧产量的登记不能更正为没有实际生产', async ({ page }) => {
+  const { orderId, oldId, nextId } = await revisedOrder(page);
+  await backfill(page, orderId, nextId);
+  await openHistoryReview(page, orderId, oldId);
+  const next = panel(page, nextId);
+  // 另一页面在建立包含关系前已打开更正确认，提交时仍须拒绝。
+  await page.goto(`/orders/${orderId}#production-job-${nextId}`);
+  await next.getByRole('button', { name: '更正误登记', exact: true }).click();
+  const dialog = page.getByRole('alertdialog');
+  await dialog.getByLabel('误登记原因').fill('误登记，未实际生产');
+  const other = await page.context().newPage();
+  await other.goto(`/orders/${orderId}#production-job-${oldId}`);
+  await includeInLater(other, oldId, nextId);
+  await expect(panel(other, oldId)).toContainText('已核实计入后续登记，未新增产量或工资');
+  await dialog.getByRole('button', { name: '更正误登记', exact: true }).click();
+  await expect(next).toContainText('本次登记已包含工单 v1 核实的旧产量 990 个，不能按没有实际生产更正');
+  await page.reload();
+  await expect(next).toContainText('本次登记已包含工单 v1 核实的旧产量 990 个，不能更正为没有实际生产');
+  await expect(next.getByRole('button', { name: '更正误登记' })).toHaveCount(0);
+  expect(await jobs(orderId)).toEqual([
+    { id: oldId, version: 1, status: 'CANCELLED', planned: 1000, completed: null, review: 'RESOLVED', wages: [] },
+    { id: nextId, version: 2, status: 'COMPLETED', planned: 1300, completed: 1300, review: null, wages: ['260.00'] },
+  ]);
+});
+
 test('新版有待审数量申请时先核定申请，再核对旧产量', async ({ page, browser }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));

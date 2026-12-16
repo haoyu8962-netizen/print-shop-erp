@@ -8,6 +8,8 @@ import { currentDispatchTargets } from '../dispatch-targets';
 import { activateProductionOperationsInTx } from '../operation-materialization-service';
 import { registerProductionCompletion } from '../completion-registration';
 import { reviewProductionFact } from '../fact-review';
+import { correctProductionRegistration } from '../correct-registration';
+import { getAdminProductionDetail } from '../admin-production-detail';
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/notification/dispatch', () => ({ dispatchNotification: vi.fn() }));
@@ -167,6 +169,50 @@ pg.sequential('历史生产核对 · isolated PostgreSQL', { timeout: 60_000 }, 
       await db.productionFactReview.update({ where: { id: obligation.id }, data: { evidence: { ...(obligation.evidence as object), settlementId: 'another-settlement' }, revision: { increment: 1 } } });
       await expect(include(old.id, next.id)).rejects.toThrow('后续记录缺少原师傅原日工资义务');
       expect((await reviewOf(old.id)).status).toBe('OPEN');
+    });
+  });
+
+  describe('后续登记已包含旧产量', () => {
+    const correct = async (jobId: string) => correctProductionRegistration({ jobId, revision: (await jobOf(jobId)).revision, requestKey: randomUUID(), reason: '误登记，未实际生产', notActuallyProduced: true }, admin);
+    async function completedSuccessor() {
+      const { orderId, jobs: [old] } = await assignedOrder();
+      await review(old.id, 'UNPRODUCED');
+      const [next] = await reviseTo1300(orderId);
+      await register(next.id, 'COMPLETE', '1300');
+      await review(old.id, 'OPEN');
+      return { orderId, old, next };
+    }
+
+    it('不能更正为没有实际生产，产量、工资和核对结论都保留', async () => {
+      const { orderId, old, next } = await completedSuccessor();
+      await review(old.id, 'INCLUDED_LATER', { relatedJobId: next.id, quantity: '990', workDate: today, confirmedIncluded: true });
+      await expect(correct(next.id)).rejects.toThrow('本次登记已包含工单 v1 核实的旧产量 990 个');
+      expect(await jobOf(next.id)).toMatchObject({ status: 'COMPLETED', revision: next.revision + 1 });
+      expect(await wagesOf(orderId)).toEqual(['260.00']);
+      expect(await db.productionWageEntry.count({ where: { wage: { jobId: next.id } } })).toBe(1);
+      expect((await reviewOf(old.id)).status).toBe('RESOLVED');
+      expect((await getAdminProductionDetail(orderId, admin)).jobs.find(job => job.id === next.id)?.includedHistory).toEqual([{ version: 1, quantity: '990' }]);
+    });
+
+    it('数据库拒绝绕过应用撤销已包含旧产量的完成登记', async () => {
+      const { orderId, old, next } = await completedSuccessor();
+      await review(old.id, 'INCLUDED_LATER', { relatedJobId: next.id, quantity: '990', workDate: today, confirmedIncluded: true });
+      const { revision } = await jobOf(next.id);
+      const wage = await db.productionWage.findFirstOrThrow({ where: { jobId: next.id } });
+      await expect(db.$transaction(async tx => {
+        await tx.productionWage.update({ where: { id: wage.id }, data: { amount: '0', revision: { increment: 1 } } });
+        await tx.productionWageEntry.create({ data: { wageId: wage.id, amount: '-260', actorId: admin.id, reason: '直接冲回', requestKey: randomUUID(), snapshot: {} } });
+        await tx.orderLog.create({ data: { orderId, operatorId: admin.id, action: 'PRODUCTION_ERROR_CORRECTED', changedFields: { jobId: next.id, correctionRevision: revision + 1 } } });
+        await tx.productionJob.update({ where: { id: next.id }, data: { status: 'PENDING', completedQty: null, completedAt: null, workDate: null, revision: { increment: 1 } } });
+      })).rejects.toThrow('includes verified historical output');
+    });
+
+    it('旧产量核实为没有生产、没有包含关系时仍可更正误登记', async () => {
+      const { orderId, old, next } = await completedSuccessor();
+      await review(old.id, 'UNPRODUCED');
+      await correct(next.id);
+      expect(await jobOf(next.id)).toMatchObject({ status: 'PENDING', completedQty: null });
+      expect(await wagesOf(orderId)).toEqual(['0.00']);
     });
   });
 });

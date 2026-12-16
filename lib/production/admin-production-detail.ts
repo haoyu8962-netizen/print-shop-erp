@@ -3,6 +3,7 @@ import type { ProductionJob } from '@/generated/prisma/client';
 import { db } from '@/lib/db';
 import { assertProductionAdmin, type ProductionActor } from './dispatch';
 import { ProductionInputError } from './input-error';
+import { listIncludedHistory } from './conflict-resolution';
 import { findLaterQuantityRequest } from './production-scope';
 import { readProductionRouting } from './routing';
 import { inspectOrderProductionReadinessInTx } from '@/lib/order/production-readiness';
@@ -49,6 +50,7 @@ export async function getAdminProductionDetail(orderId: string, actor: Productio
       settledWorkDates: settlements.filter(row => row.reporterId === job.workerId).map(row => row.workDate.toISOString().slice(0, 10)),
       ...settledAllocation(job, settlements),
       laterQuantityRequest: displayLaterRequest(job, jobs),
+      includedHistory: listIncludedHistory(job.id, jobs),
       correctedWorkerIds: correctedCollaboratorIds(job),
     })) };
   });

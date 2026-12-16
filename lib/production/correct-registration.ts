@@ -9,6 +9,7 @@ import { assertProductionAdmin, type ProductionActor } from './dispatch';
 import { lockProductionWageDay } from './completion-registration';
 import { reopenAssignedProductionInTx } from './order-state';
 import { assertNoHistoricalProductionReview } from './fact-guards';
+import { listIncludedHistory } from './conflict-resolution';
 
 export const correctionSchema = z.object({ jobId: z.string().min(1), revision: z.number().int().nonnegative(), requestKey: z.string().min(8).max(100), reason: z.string().trim().min(1).max(500), notActuallyProduced: z.literal(true) }).strict();
 export async function correctProductionRegistration(raw: z.infer<typeof correctionSchema>, actor: ProductionActor) {
@@ -31,6 +32,9 @@ export async function correctProductionRegistration(raw: z.infer<typeof correcti
     await assertNoHistoricalProductionReview(tx, job.orderId);
     // 业主 2026-12-04 规则 4：已有已结算日待补发的登记不能撤回（数据库触发器另有兜底）。
     if (await tx.productionWageSupplement.count({ where: { jobId: job.id } })) throw new ProductionInputError('已有已结算日待补发提成，不能撤销登记');
+    const orderJobs = await tx.productionJob.findMany({ where: { orderId: job.orderId }, select: { workOrderVersion: true, factReview: { select: { status: true, evidence: true } } } });
+    const included = listIncludedHistory(job.id, orderJobs);
+    if (included.length) throw new ProductionInputError(`本次登记已包含${included.map(row => `工单 v${row.version} 核实的旧产量 ${row.quantity} 个`).join('、')}，不能按没有实际生产更正；请保留登记，提成有误时重新核定金额`);
     const wages = [...job.wages].sort((a, b) => a.workerId.localeCompare(b.workerId));
     for (const workerId of [...new Set([job.workerId, ...wages.map(wage => wage.workerId)])].sort()) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${salaryIdentityLockKey(workerId)}))`;
     if (!job.workDate) throw new ProductionInputError('原生产日期缺失，请核对历史记录');
