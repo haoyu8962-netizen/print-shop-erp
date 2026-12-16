@@ -377,6 +377,51 @@ test('到付寄样单提交后快递费为免收，管理员填写重量改为�
   } finally { await context.close(); }
 });
 
+test('打包中的寄样单改为到付后出现在待核价和待办中，确认物流费用后离开', async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const sales = await context.newPage();
+    for (const current of [page, sales]) current.on('pageerror', error => errors.push(error.message));
+    await login(sales, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: '/orders/new' });
+    const id = await saveSampleDraftFromPage(sales, '寄样品', `打包改到付 ${randomUUID().slice(0, 8)}`);
+    await sales.getByRole('button', { name: '提交工单', exact: true }).click();
+    await sales.getByRole('button', { name: '确认最新报价并提交', exact: true }).click();
+    const order = () => withDb(async db => (await db.query<{ orderNo: string; status: string; pricing: string }>('SELECT "orderNo", status::text, "pricingStatus"::text AS pricing FROM "Order" WHERE id=$1', [id])).rows[0]!);
+    await expect.poll(async () => (await order()).status, { timeout: 30_000 }).toBe('PACKING');
+    const { orderNo } = await order();
+
+    await login(page, { from: '/orders' });
+    const row = page.locator(`[data-order-id="${id}"]`);
+    const search = encodeURIComponent(orderNo);
+    await page.goto(`/orders?queue=production&q=${search}`);
+    await expect(row).toContainText('确认金额');
+    await page.goto(`/orders?queue=todo&signal=pending-pricing&q=${search}`);
+    await expect(row).toHaveCount(0);
+
+    await sales.goto(`/orders/${id}`);
+    await sales.getByRole('button', { name: '标记顺丰到付', exact: true }).click();
+    await expect.poll(async () => (await order()).pricing).toBe('PENDING_ADMIN_CONFIRMATION');
+    for (const signal of ['', '&signal=pending-pricing']) {
+      await page.goto(`/orders?queue=todo${signal}&q=${search}`);
+      await expect(row).toContainText('待工厂核价');
+      await expect(row).toContainText('费用有变化，待管理员核价');
+      await expect(row).not.toContainText('提交报价');
+    }
+
+    await page.goto(`/orders/${id}`);
+    await page.getByRole('button', { name: '核对物流费用', exact: true }).click();
+    const panel = page.locator('#fulfillment-pricing');
+    await panel.getByRole('button', { name: '预览费用差额', exact: true }).click();
+    await panel.getByRole('button', { name: '确认物流费用', exact: true }).click();
+    await expect.poll(async () => (await order()).pricing).toBe('ADMIN_CONFIRMED');
+    await page.goto(`/orders?queue=todo&q=${search}`);
+    await expect(row).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
 test('寄样单的快递费和纸箱费等额反向调整后，确认发货不恢复原金额', async ({ page, browser }) => {
   test.setTimeout(240_000);
   const errors: string[] = [];
