@@ -31,7 +31,7 @@ export async function ProductionJobPanel({ orderId }: { orderId: string }) {
       const canAllocate = job.status === 'COMPLETED' && !!job.workDate && !needsReview && !job.ownerBaselineUnknown;
       const supplementOnly = [...new Set(job.wageSupplements.filter(row => row.workDate.getTime() === job.workDate?.getTime()).map(row => row.workerId))]
         .filter(workerId => !currentWages.some(wage => wage.workerId === workerId));
-      const allocationRows = [...currentWages.map(wage => ({ workerId: wage.workerId, name: wage.worker.displayName, amount: job.settledBaselines[wage.workerId] ?? wage.amount?.toString() ?? '', revision: wage.revision })),
+      const allocationRows = [...currentWages.map(wage => ({ workerId: wage.workerId, name: wage.worker.displayName, amount: job.settledBaselines[wage.workerId] ?? wage.amount?.toString() ?? '', revision: wage.revision, corrected: job.correctedWorkerIds.includes(wage.workerId) })),
         ...supplementOnly.map(workerId => ({ workerId, name: job.wageSupplements.find(row => row.workerId === workerId)!.worker.displayName, amount: job.settledBaselines[workerId] ?? '', revision: -1 }))];
       const snapshot = job.snapshot as { items?: Array<{ id: string; name: string; quantity: number }>; productionQuantities?: Record<string, string> };
       return <Disclosure key={job.id} id={`production-job-${job.id}`} tabIndex={-1} className="min-w-0 rounded-lg border p-3" open={job.status === 'REQUESTED' || needsReview || job.workOrderVersion === jobs[0]?.workOrderVersion || job.wages.some(wage => wage.amount === null) || job.wageSupplements.some(row => row.status === 'DUE')}>

@@ -1,5 +1,6 @@
 import Decimal from 'decimal.js';
 import { ProductionInputError } from '@/lib/production/input-error';
+import { isCorrectedWage } from './daily-minimum';
 
 /** Gross commission frozen in a late-registration review; null when unknown (never treated as zero). */
 export function originalCommission(value: unknown): string | null {
@@ -37,6 +38,17 @@ export function settledAllocationBaseline(input: {
     base = new Decimal(commission);
   } else base = new Decimal(0);
   return input.priorSupplements.reduce<Decimal>((sum, amount) => sum.plus(amount.toString()), base).toFixed(2);
+}
+
+/**
+ * 登记已更正为未实际生产、尚未确认重新参加的协作人员，不属于本次参与人。
+ * 负责人能核定提成时已重新登记；已有待补发的人员此前已确认参加。
+ */
+export function correctedCollaboratorIds(job: { workerId: string; workDate: Date | null;
+  wages: readonly { workerId: string; workDate: Date; snapshot: unknown }[]; wageSupplements: readonly { workerId: string; workDate: Date }[] }): string[] {
+  const sameDay = (row: { workDate: Date }) => row.workDate.getTime() === job.workDate?.getTime();
+  return job.wages.filter(wage => sameDay(wage) && wage.workerId !== job.workerId && isCorrectedWage(wage.snapshot)
+    && !job.wageSupplements.some(row => sameDay(row) && row.workerId === wage.workerId)).map(wage => wage.workerId);
 }
 
 export function settledAllocationIncrease(baseline: Decimal.Value, target: Decimal.Value): string | null {

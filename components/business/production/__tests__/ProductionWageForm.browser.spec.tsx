@@ -117,6 +117,56 @@ it('keeps a newly added locked collaborator row re-selectable and removable', as
   expect(payload.allocations).toEqual([{ workerId: 'owner', amount: '200.00', expectedRevision: 0, expectedSettledAmount: null }]);
 });
 
+const correctedForm = () => <ProductionWageForm jobId="job" owner={{ id: 'owner', name: '生产师傅' }}
+  wages={[{ workerId: 'owner', name: '生产师傅', amount: '180.00', revision: 2 }, { workerId: 'helper', name: '已撤销师傅', amount: '0', revision: 1, corrected: true }]}
+  workers={[{ id: 'helper', name: '已撤销师傅' }]} />;
+async function submitAllocations() {
+  await page.getByLabelText('金额依据').fill('核对本次提成');
+  await page.getByRole('button', { name: '核对提成', exact: true }).click();
+  const review = host.querySelector('[aria-label="核对提成金额"]')!.textContent;
+  await page.getByRole('button', { name: '登记提成', exact: true }).click();
+  await expect.element(page.getByRole('status')).toHaveTextContent('提成已登记');
+  return { review, allocations: JSON.parse(String((mocked.allocate.mock.calls[0][1] as FormData).get('payload'))).allocations };
+}
+
+it('已更正为未实际生产的人员默认不提交，核对页说明未参加', async () => {
+  mocked.allocate.mockResolvedValue({ ok: true, message: '提成已登记' });
+  flushSync(() => root.render(correctedForm()));
+  await expect.element(page.getByLabelText('已撤销师傅最终提成（元）')).not.toBeInTheDocument();
+  await expect.element(page.getByRole('checkbox', { name: /已撤销师傅 重新参加/ })).not.toBeChecked();
+  const result = await submitAllocations();
+  expect(result.review).toContain('已撤销师傅：未参加本次生产，不登记提成');
+  expect(result.allocations).toEqual([{ workerId: 'owner', amount: '180.00', expectedRevision: 2, expectedSettledAmount: null }]);
+});
+
+it('勾选确认重新参加后才可填写提成，并随请求提交确认；取消勾选即恢复不提交', async () => {
+  mocked.allocate.mockResolvedValue({ ok: true, message: '提成已登记' });
+  flushSync(() => root.render(correctedForm()));
+  const rejoin = page.getByRole('checkbox', { name: /已撤销师傅 重新参加/ });
+  await rejoin.click();
+  await page.getByLabelText('已撤销师傅最终提成（元）').fill('20.00');
+  await rejoin.click();
+  await expect.element(page.getByLabelText('已撤销师傅最终提成（元）')).not.toBeInTheDocument();
+  (rejoin.element() as HTMLElement).focus();
+  await userEvent.keyboard(' ');
+  const result = await submitAllocations();
+  expect(result.review).toContain('确认重新参加');
+  expect(result.allocations).toEqual([
+    { workerId: 'owner', amount: '180.00', expectedRevision: 2, expectedSettledAmount: null },
+    { workerId: 'helper', amount: '20.00', expectedRevision: 1, expectedSettledAmount: null, rejoined: true },
+  ]);
+});
+
+for (const width of [320, 375, 768, 1280]) it(`更正人员行在 ${width} 宽度下不溢出且触控目标足够`, async () => {
+  await page.viewport(width, 800);
+  flushSync(() => root.render(<main data-testid="admin-shell-fixture">{correctedForm()}</main>));
+  await page.getByRole('checkbox', { name: /已撤销师傅 重新参加/ }).click();
+  await waitForStableLayout();
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+  for (const control of host.querySelectorAll('button, input:not([type="hidden"]):not([aria-hidden="true"]), [role="checkbox"]')) expect(control.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+  expect(await commands.checkShellAccessibility()).toEqual([]);
+});
+
 // ui-规范 §11.4：本人与协作者锁定行、新增可移除行和核对页在九视口明暗主题下不溢出、触控目标 ≥44px、axe 无违规，键盘可完成核对。
 for (const [width, height] of [[320, 568], [375, 667], [390, 844], [393, 852], [430, 932], [768, 1024], [1024, 768], [1280, 800], [1920, 1080]]) {
   for (const dark of [false, true]) {

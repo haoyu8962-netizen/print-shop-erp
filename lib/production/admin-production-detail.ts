@@ -3,7 +3,7 @@ import { db } from '@/lib/db';
 import { assertProductionAdmin, type ProductionActor } from './dispatch';
 import { readProductionRouting } from './routing';
 import { inspectOrderProductionReadinessInTx } from '@/lib/order/production-readiness';
-import { settledAllocationBaseline } from '@/lib/salary/settled-day-allocation';
+import { correctedCollaboratorIds, settledAllocationBaseline } from '@/lib/salary/settled-day-allocation';
 
 /** Panel-side baseline; a blocked or unknown baseline only hides the input, the command re-checks. */
 function displayBaseline(input: Parameters<typeof settledAllocationBaseline>[0]): string | null {
@@ -34,6 +34,7 @@ export async function getAdminProductionDetail(orderId: string, actor: Productio
       historical: job.workOrderVersion !== order.workOrderVersion || ['CANCELLED', 'SHIPPED', 'SETTLED', 'FINISHED'].includes(order.status),
       settledWorkDates: settlements.filter(row => row.reporterId === job.workerId).map(row => row.workDate.toISOString().slice(0, 10)),
       ...settledAllocation(job, settlements),
+      correctedWorkerIds: correctedCollaboratorIds(job),
     })) };
   });
 }

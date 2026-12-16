@@ -9,7 +9,7 @@ applies_to: repository source at last_verified
 
 ## 2026-12-04 锁定日提成待补发与免费重做单取消
 
-- `allocateProductionWagesAction(previous, form)`（ADMIN，`production:manage`）：`payload` 中每项 allocation 新增可选 `expectedSettledAmount`（两位小数字符串或 null）。该参与人在本次生产日期已锁定日结时必填，值为页面核对时看到的已计基线（已结算工资、负责人补登提成与此前待补发之和）；与服务端重算不一致返回「提成已调整或结算，请刷新后核对」。锁定日只能增加：减少被拒绝，相等不写入，增加部分写入 `ProductionWageSupplement`（原结算与原工资行不动，先抵扣当日保底）。业主 2026-12-04 选项 A：生产师傅本人与协作者同样适用。未锁定的参与人必须传 null 或省略。负责人补登提成基线未知时整单拒绝，不按 0 处理。
+- `allocateProductionWagesAction(previous, form)`（ADMIN，`production:manage`）：`payload` 中每项 allocation 新增可选 `expectedSettledAmount`（两位小数字符串或 null）。该参与人在本次生产日期已锁定日结时必填，值为页面核对时看到的已计基线（已结算工资、负责人补登提成与此前待补发之和）；与服务端重算不一致返回「提成已调整或结算，请刷新后核对」。锁定日只能增加：减少被拒绝，相等不写入，增加部分写入 `ProductionWageSupplement`（原结算与原工资行不动，先抵扣当日保底）。业主 2026-12-04 选项 A：生产师傅本人与协作者同样适用。未锁定的参与人必须传 null 或省略。负责人补登提成基线未知时整单拒绝，不按 0 处理。登记已更正为未实际生产的协作人员或原负责人不属于本次参与人，可以不提交；提交大于 0 元的提成必须带 `rejoined: true`（管理员确认重新参加），否则整单拒绝。未带 `rejoined` 的 0 元行保留更正记录，不能成为当日保底依据；确认重新参加后原更正另存于工资行备查。
 - `closeProductionWageSupplementAction(previous, form)`（ADMIN，`production:manage`）：表单字段 `supplementId`、`revision`（整数）、`reason`（1–500 字核对依据）。只允许 `DUE → DISMISSED` 一次，并写 `PRODUCTION_WAGE_SUPPLEMENT_CLOSED` 工单日志；版本不符或已关闭返回「待补发记录已变化，请刷新后核对」。页面在确认层核对后果后才提交。
 - `cancelReworkOrderAction(orderId, previous, form)`（`order:change:review`，命令内仅 ADMIN）：字段 `reason`、`expectedRevision`、`expectedEditVersion`、`expectedWorkOrderVersion`、`requestKey`，简化生产再带 `expectedProductionFactsToken`。只允许免费重做单（`REWORK` + `NO_CHARGE`）在任一地址发货前取消；结算 0 元，已产生的工资行与待补发全部保留。预览 `retainedWages` 与日志 `retainedProductionWages` 同时计入 `ProductionWage` 与 `ProductionWageSupplement`，日志另记 `retainedWageSupplements`。成功后刷新工单、排产、师傅任务与两个工资页（`/owner/salary/piecework`、`/worker/salary`）。
 
@@ -58,7 +58,7 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 - `registerProductionCompletionAction(previous, form)`：jobId/revision/quantity/mode/reason/workDate，另支持 itemQuantities、notActuallyProduced、confirmedSettledDay、reviewRevision。COMPLETE 用 `task:report`，且为当前启用的归属师傅；BACKFILL/APPROVE/REJECT/RECOVER 必须当前启用 ADMIN。数量非默认值产生申请并冻结计价依据；APPROVE 可据证核定正确数量，保留原申请量、师傅及工作日。REJECT 仅用于明确确认未实际生产，需理由及 notActuallyProduced=true；已生产不能用驳回取消工资。声明与操作矛盾时整次拒绝且不写入：notActuallyProduced=true 只接受 REJECT，REJECT 不能同时带 confirmedAdditionalProduction=true。补登记在暂停/待审期间可处理，但交付等待恢复/最后一条申请关闭。旧版或关闭工单使用 RECOVER 并校验核对修订，不能恢复旧扫码入口；后续生产冲突持久标记，生产及工资不写入。原日已结算时管理员明确确认后仅登记生产事实及待补工资，不改原账；普通提成及更正仍禁止写原日。
 - `reviewProductionFactAction(previous, form)`：ADMIN；jobId/jobRevision/reviewRevision（首次 -1）/mode/reason。UNPRODUCED 须 notActuallyProduced=true 且无待审批数量；OPEN 保留原任务下发以来的待核对期间；DISMISS_WAGE 仅据证关闭待补发义务，保留已完成生产和审计。INCLUDED_LATER 须原师傅/原日/相同实物/数量已含在后续完成，提交 relatedJobId、quantity、workDate、confirmedIncluded=true，旧申请量必须全部包含，关联累计量不能超出后续完成量；关闭旧义务但不新增产量工资。核对均检查工单/任务/核对修订；内部证据不进入销售 DTO。
 
-- `allocateProductionWagesAction(previous, form)`：ADMIN；jobId/requestKey/reason/allocations，每项 workerId/最终金额字符串/expectedRevision（新增 -1）。包含原生产师傅及本工作日全部既有参与人；按净额追加差额流水，不伪造报工。仅已实际完成且工作日未结算可发布。页面核对前后金额后提交。
+- `allocateProductionWagesAction(previous, form)`：ADMIN；jobId/requestKey/reason/allocations，每项 workerId/最终金额字符串/expectedRevision（新增 -1）。包含原生产师傅及本工作日全部既有参与人（已更正为未实际生产且未确认重新参加的人员除外）；按净额追加差额流水，不伪造报工。仅已实际完成且工作日未结算可发布。页面核对前后金额后提交。
 - `correctProductionRegistrationAction(input)`：ADMIN；jobId/revision/requestKey/reason/notActuallyProduced=true。仅当前代次、未发货/暂停/关闭、无待审批改动且所有相关工资未结算可更正误登记。追加反向金额与完整审计，重新开放登记；真实生产后改版不走此入口。
 
 切换 `simpleProduction` 后，旧认领/逐批报工入口与数据库旧报告写入口均拒绝该单，不能同时累计。金额待补录不阻止发货；数量待审批或金额待补录会阻止对应师傅实际生产日结算。正常缺工价明确报错，绝不按零价登记。
