@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { MaterialCategory } from '@/generated/prisma/enums';
 import { mapPrismaUniqueViolation } from '@/lib/admin/action-helpers';
 import { db } from '@/lib/db';
-import { createMaterial, MaterialNameConflictError, setMaterialActive, updateMaterial, type CreateMaterialData } from '@/lib/material';
+import { createMaterial, MaterialNameConflictError, setMaterialActive, updateMaterial } from '@/lib/material';
 import { ACTIVE_PAPER_NAME_UNIQUE_TARGETS } from '@/lib/material-paper-identity';
 
 vi.mock('server-only', () => ({}));
@@ -11,7 +11,8 @@ const url = process.env.DATABASE_URL;
 const isolated = Boolean(url && url === process.env.E2E_DATABASE_URL && new URL(url).pathname.slice(1) === process.env.E2E_DATABASE_CONFIRM_DATABASE && /(?:^|_)e2e_/.test(new URL(url).pathname));
 const postgres = isolated ? describe : describe.skip;
 
-const paper = (name: string, specification: string, change: Partial<CreateMaterialData> = {}): CreateMaterialData => ({
+type MaterialInput = Parameters<typeof createMaterial>[0];
+const paper = (name: string, specification: string, change: Partial<MaterialInput> = {}): MaterialInput => ({
   code: null, name, category: MaterialCategory.PAPER, specification, unit: '张', safetyStock: null, averageCost: null, ...change,
 });
 const uniqueName = () => `同名纸a${randomUUID().slice(0, 8)}`;

@@ -14,7 +14,6 @@ import {
   mapInvariantError,
   mapPrismaUniqueViolation,
   revalidatePaths,
-  type InvalidMutationResult,
   type UniqueViolationMapping,
 } from '@/lib/admin/action-helpers';
 import { requirePermission } from '@/lib/auth/permissions';
@@ -54,7 +53,7 @@ const MATERIAL_UNIQUE_VIOLATIONS: readonly UniqueViolationMapping[] = [
   },
 ];
 
-function mapUniqueViolation(err: unknown): InvalidMutationResult | null {
+function mapUniqueViolation(err: unknown): ReturnType<typeof mapPrismaUniqueViolation> {
   if (err instanceof MaterialNameConflictError) {
     return { status: 'invalid', fieldErrors: { name: [err.message] } };
   }

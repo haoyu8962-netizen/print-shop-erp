@@ -28,7 +28,6 @@ import {
   pinDisplayedBookQuantities,
   sameBookQuantity,
   type CountEntry,
-  type SubmittedCountItem,
 } from '@/lib/inventory-count-entries';
 import { MATERIAL_CATEGORY_LABELS } from '@/lib/material-labels';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
@@ -161,7 +160,7 @@ function useInventoryCountController({ action, initialIdempotencyKey, initialRow
   const submitCount = useCallback(
     async (prev: InventoryCountMutationResult | null, formData: FormData) => {
       const submitted = new Set(
-        (JSON.parse(String(formData.get('items'))) as SubmittedCountItem[]).map(
+        (JSON.parse(String(formData.get('items'))) as ReturnType<typeof buildSubmittedItems>).map(
           (item) => countKey(item.materialId, item.locationId),
         ),
       );

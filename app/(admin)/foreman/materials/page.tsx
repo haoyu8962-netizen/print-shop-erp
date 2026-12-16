@@ -10,7 +10,7 @@ import {
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { requirePermission } from '@/lib/auth/permissions';
-import { getMaterialInventoryDashboard, type MaterialInventoryDashboard } from '@/lib/material-inventory';
+import { getMaterialInventoryDashboard } from '@/lib/material-inventory';
 import { MATERIAL_CATEGORY_LABELS } from '@/lib/material';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { formatMoney } from '@/lib/dashboard/format';
@@ -46,7 +46,9 @@ function stockValueText(value: string | null): string {
   return formatMoney(value);
 }
 
-function stockValueBasis({ stockValue, missingCostCount }: MaterialInventoryDashboard['totals']): string {
+type DashboardTotals = Awaited<ReturnType<typeof getMaterialInventoryDashboard>>['totals'];
+
+function stockValueBasis({ stockValue, missingCostCount }: DashboardTotals): string {
   if (missingCostCount === 0) return '库存 × 参考成本';
   return `${missingCostCount} 种有库存的物料缺少参考成本，${stockValue === null ? '暂时无法计算' : '未计入'}`;
 }
