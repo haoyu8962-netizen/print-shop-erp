@@ -232,6 +232,7 @@ export async function submitOrderAction(
         quoteToken: err.quoteToken,
         quotedFee: err.quotedFee,
         quotedFeeCompleteness: err.quotedFeeCompleteness,
+        latestFees: err.latestFees,
         message: err.message,
       };
     }

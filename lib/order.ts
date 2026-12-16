@@ -113,6 +113,7 @@ import {
   ExternalOrderQuoteFinalizeError,
   finalizeExternalOrderQuoteInTx,
 } from './order/submit-external-order';
+import type { LatestOrderFees } from './order/create-order-quote-presentation';
 import { prepareOrderForProductionInTx } from './order/production-readiness';
 import { dispatchPreparedProduction, type PreparedProductionNotification } from './production/preparation-notification';
 import { getSetting } from './settings';
@@ -134,6 +135,8 @@ export class OrderQuoteChangedError extends Error {
     readonly quotedFee: string,
     readonly quotedFeeCompleteness: OrderQuotedFeeCompleteness,
     message: string,
+    /** 寄样、打样没有逐项费用，只返回合计。 */
+    readonly latestFees: LatestOrderFees | null = null,
   ) {
     super(message);
     this.name = 'OrderQuoteChangedError';
@@ -1506,6 +1509,7 @@ async function finalizeSubmittedOrderQuoteInTx(
         error.quotedFee,
         error.quotedFeeCompleteness,
         error.message,
+        error.latestFees,
       );
     }
     if (error instanceof ExternalOrderQuoteFinalizeError) {

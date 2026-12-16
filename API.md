@@ -434,6 +434,7 @@ ADMIN（任意工单）或工单本人 SALES（`submitterId` 为本人），其�
 - `cancelOrderAction` 允许 ADMIN / SALES。SALES 必须提交 `expectedEditVersion` 和取消原因；领域事务再次校验所有权、版本、无待审申请及 DRAFT / PENDING_FACTORY / REJECTED 状态。已确认订单仍走审批取消；ON_HOLD 通过已保存暂停决定还原原生产阶段后校验取消申请和结算。
 - `readOrderSubmissionResultAction(orderId)` 供建单页在没有收到提交回执时核对原工单，需要 `order:create`，销售只能读到自己的工单。返回 `state`：`draft`、`submitted`（附是否可安排生产和报价是否含待核价项）、`rejected`、`cancelled` 或 `missing`。建单页每次重试提交前先核对，`submitted` 直接按提交成功处理，不再次提交。
 - `findCreatedOrdersAction(submissionIds)` 供建单页恢复本机草稿时核对此前的建单请求是否已经成功，需要 `order:create`，一次最多 20 个建单编号，只返回当前账号创建的工单：`submissionId`、`orderId`、`orderNo`。
+- `submitOrderAction` 返回 `quote_changed` 时，`latestFees` 给出与新 `quoteToken` 对应的完整报价 `quote`（款式、包装、物流、制版费和待核原因，顺序与工单一致）及管理员整单费用的净额 `otherCharges`，各项相加等于 `quotedFee`；寄样、打样没有逐项费用，`latestFees` 为 `null`。
 - `submitOrderAction` 支持 REJECTED 补正重提：禁止待审申请、缺图或失效报价；重新计算并确认报价，回到 PENDING_FACTORY 由工厂复核。管理员已添加的整单费用、减免和制版明细继续有效，计入待确认金额、确认凭证、`quotedFee`、`totalAmount` 与核价记录；这些收费在确认前改动时须重新确认。减免使合计低于加工费时拒绝提交，提示联系管理员调整。补正通知使用独立去重键。
 - 图稿登记与删除只开放 DRAFT / REJECTED；驳回补正在工单锁内增加业务/编辑版本，操作记录保存文件前后标识、类型、URL 和大小，旧 OSS 对象不删除。确认/生产/暂停期间不能直接换稿。
 - `/sales/bills`、详情与标题均读取 `AgentMonthlyBill`，以当前销售 ID 限定归属；金额和明细来自月账单自身保存值，草稿不计入待支付。销售入口不再读取旧 `Bill`；管理端历史归档不变。

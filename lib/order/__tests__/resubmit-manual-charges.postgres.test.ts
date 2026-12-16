@@ -94,6 +94,7 @@ postgres.sequential('驳回重提保留整单收费 · 真实数据库', { timeo
       (error: unknown) => { if (error instanceof OrderQuoteChangedError) return error; throw error; },
     );
     expect(first.quotedFee).toBe('433.00');
+    expect(first.latestFees).toMatchObject({ quote: { quoteToken: first.quoteToken, knownTotal: '403.00' }, otherCharges: { amount: '30.00', pending: false } });
     await addCharge(orderId, '45.00', charge.chargeId);
     await expect(submitOrder(orderId, sales, new Date(), first.quoteToken)).rejects.toMatchObject({ name: 'OrderQuoteChangedError', quotedFee: '448.00' });
     expect((await db.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe('REJECTED');

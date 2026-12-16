@@ -196,6 +196,7 @@ const {
     readonly quoteToken = `create-order-quote-v2:${'a'.repeat(64)}`;
     readonly quotedFee = '566.30';
     readonly quotedFeeCompleteness = 'COMPLETE';
+    readonly latestFees = { quote: { knownTotal: '566.30' }, otherCharges: null };
     constructor(message = '报价已变化') {
       super(message);
     }
@@ -2212,14 +2213,14 @@ describe('submitOrder', () => {
       new MockExternalOrderQuoteChangedError('报价已变化'),
     );
 
-    await expect(
-      submitOrder(
-        'o1',
-        salesActor,
-        new Date('2026-08-28T00:00:00.000Z'),
-        `create-order-quote-v2:${'0'.repeat(64)}`,
-      ),
-    ).rejects.toBeInstanceOf(OrderQuoteChangedError);
+    const error = await submitOrder(
+      'o1',
+      salesActor,
+      new Date('2026-08-28T00:00:00.000Z'),
+      `create-order-quote-v2:${'0'.repeat(64)}`,
+    ).catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(OrderQuoteChangedError);
+    expect(error).toMatchObject({ quotedFee: '566.30', latestFees: { quote: { knownTotal: '566.30' }, otherCharges: null } });
     expect(dbMock.order.update).not.toHaveBeenCalled();
     expect(dbMock.orderLog.create).not.toHaveBeenCalled();
     expect(notifyMock).not.toHaveBeenCalled();

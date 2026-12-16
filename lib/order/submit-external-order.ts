@@ -41,7 +41,7 @@ import { findUnavailableFoilColorSummary } from './foil-color-availability';
 import { canonicalizeCreateOrderPaperFact } from '../price/create-order/canonical-facts';
 import { acquirePriceRuleSnapshotReadLock } from '../price/rule-snapshot-lock';
 import { normalizeCatalogPricingText } from './catalog-pricing-facts';
-import { presentCreateOrderQuote } from './create-order-quote-presentation';
+import { presentCreateOrderQuote, type LatestOrderFees } from './create-order-quote-presentation';
 import { createExternalOrderQuoteToken } from './create-order-quote-token';
 import { buildCreateOrderExternalChargeInput } from './create-order-charge-input';
 import {
@@ -196,6 +196,7 @@ export class ExternalOrderQuoteChangedError extends Error {
     readonly quoteToken: string,
     readonly quotedFee: string,
     readonly quotedFeeCompleteness: OrderQuotedFeeCompleteness,
+    readonly latestFees: LatestOrderFees,
   ) {
     super('价目或报价结果已变化，请复核最新金额后再次提交');
     this.name = 'ExternalOrderQuoteChangedError';
@@ -1534,6 +1535,12 @@ function assertFinalizedQuoteAcknowledged(
         !presentation.plateFee
         ? OrderQuotedFeeCompleteness.COMPLETE
         : OrderQuotedFeeCompleteness.EXCLUDES_MANUAL_ITEMS,
+      {
+        quote: presentation,
+        otherCharges: retained.charges.length > 0
+          ? { amount: retained.amount.toFixed(2), pending: retained.hasPendingAmount }
+          : null,
+      },
     );
   }
 

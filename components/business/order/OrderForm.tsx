@@ -100,7 +100,7 @@ import {
 import { createOrderAction } from '@/actions/order';
 import { quoteExternalCreateOrderAction } from '@/actions/create-order-quote';
 import type { CreateOrderMutationResult } from '@/actions/order.types';
-import type { CreateOrderPackagingQuotePreview } from '@/lib/order/create-order-quote-presentation';
+import type { CreateOrderPackagingQuotePreview, LatestOrderFees } from '@/lib/order/create-order-quote-presentation';
 import type {
   CreateOrderItemQuotePreview,
   CreateOrderQuoteResult,
@@ -817,6 +817,8 @@ function useOrderFormState({
     quoteToken: string;
     quotedFee: string;
     quotedFeeCompleteness: OrderQuotedFeeCompleteness;
+    latestFees: LatestOrderFees | null;
+    notice: string;
   } | null>(null);
   const [submittedOrder, setSubmittedOrder] = useState<{
     orderId: string;
@@ -1328,19 +1330,20 @@ function useOrderUploads({
       if (draft.intent !== 'draft') {
         const submitResult = await submitCreatedOrder(draft.orderId, draft.quoteToken);
         if (submitResult.status === 'quote_changed') {
+          const notice = `草稿已安全保存：${submitResult.message}`;
           setSubmitQuoteChange({
             quoteToken: submitResult.quoteToken,
             quotedFee: submitResult.quotedFee,
             quotedFeeCompleteness: submitResult.quotedFeeCompleteness,
+            latestFees: submitResult.latestFees,
+            notice,
           });
           setCreatedDraft((current) =>
             current?.orderId === draft.orderId
               ? { ...current, quoteToken: submitResult.quoteToken }
               : current,
           );
-          setUploadError(
-            `草稿已安全保存：${submitResult.message}`,
-          );
+          setUploadError(notice);
           return;
         }
         if (submitResult.status === 'blocked') {
@@ -2423,6 +2426,22 @@ type ReadOrderQuotePresentationInput = Pick<
   | 'submitQuoteChange'
 >;
 
+/** 提交时重新核价后，复核窗口的逐项费用改用新凭证对应的报价，与新合计一致。 */
+function withLatestSubmitFees<T extends ReadOrderQuotePresentationInput>(input: T): T {
+  const quote = input.submitQuoteChange?.latestFees?.quote;
+  if (!quote) return input;
+  const { watchedItems, currentPackagingInputKey, currentLogisticsInputKey, currentExternalQuoteFactsKey } = input;
+  return {
+    ...input,
+    quoteViews: Object.fromEntries(input.itemsArray.fields.map((field, index) => [field.id, {
+      inputKey: quoteFactsKey(watchedItems[index], watchedItems.length), result: quote.items[index],
+    }])),
+    packagingQuote: { inputKey: currentPackagingInputKey, result: quote.packaging },
+    logisticsQuote: { inputKey: currentLogisticsInputKey, result: quote.logistics },
+    externalOrderQuote: { inputKey: currentExternalQuoteFactsKey, result: quote },
+  };
+}
+
 function readOrderQuotePresentation({
     state,
     watchedItems,
@@ -3380,7 +3399,7 @@ function useOrderFormController(props: OrderFormProps) {
   const quoteInputs = useOrderQuoteInputs({ ...state, ...drafts });
   const quoteProjection = useOrderQuoteProjection({ ...state, ...drafts, ...quoteInputs });
   useOrderAutomaticQuote({ ...state, ...drafts, ...quoteProjection });
-  const quoteView = readOrderQuotePresentation({ ...state, ...quoteInputs, ...quoteProjection });
+  const quoteView = readOrderQuotePresentation(withLatestSubmitFees({ ...state, ...quoteInputs, ...quoteProjection }));
   const submission = createOrderSubmission({
     ...state,
     ...drafts,
@@ -4306,6 +4325,7 @@ function OrderFormSubmission({ model }: { model: ReturnType<typeof useOrderFormC
           feeDetails={<OrderCreateFeeDetails
             quoteItems={railQuoteItems} packaging={railPackaging} logistics={railLogistics}
             usesExternalSalesPricing plateFee={currentCreateOrderQuote?.plateFee}
+            otherCharges={submitQuoteChange?.latestFees?.otherCharges}
           />}
           totalLabel={
             submitQuoteChange
@@ -4324,7 +4344,7 @@ function OrderFormSubmission({ model }: { model: ReturnType<typeof useOrderFormC
           }).totalNote ?? undefined}
           confirmLabel={
             createdDraft && uploadError
-              ? '继续完成'
+              ? uploadError === submitQuoteChange?.notice ? '确认最新报价并提交' : '继续完成'
               : externalReviewRequiresManualQuote
               ? '确认提交并申请核价'
               : '确认无误，提交'

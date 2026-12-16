@@ -1540,6 +1540,13 @@ describe('重提时保留的整单收费', () => {
     expect(offered.quotedFee).toBe(result.totalAmount);
     expect(result.quotedFee).toBe(result.totalAmount);
     expect(offered.quoteToken).not.toBe(base.offered.quoteToken);
+    // 随新凭证返回的逐项费用相加等于待确认合计。
+    const { quote, otherCharges } = offered.latestFees;
+    expect(base.offered.latestFees.otherCharges).toBeNull();
+    expect(otherCharges).toEqual({ amount: '30.00', pending: false });
+    expect(quote.quoteToken).toBe(offered.quoteToken);
+    const details = [...quote.items.map((line) => line.suggestedSubtotal), quote.packaging.suggestedTotal, quote.logistics.suggestedTotal, otherCharges!.amount];
+    expect(details.reduce((sum, amount) => sum.plus(amount!), new Decimal(0)).toFixed(2)).toBe(offered.quotedFee);
     expect(mocks.appendRevision).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
       orderFeeSnapshot: expect.objectContaining({ quotedFee: result.totalAmount }),
       metadata: expect.objectContaining({ knownAmounts: expect.objectContaining({ otherCharges: '30.00' }) }),
@@ -1549,6 +1556,7 @@ describe('重提时保留的整单收费', () => {
   it('保留的收费仍待核价时，报价标明不含待核款并转管理员确认', async () => {
     const { offered, result } = await submit([charge({ businessKey: 'ORDER:PLATE_MAKING_FEE:PENDING', status: OrderCustomerChargeStatus.PENDING_AMOUNT, amount: null, category: { code: 'PLATE_MAKING_FEE' } })]);
     expect([offered.quotedFeeCompleteness, result.quotedFeeCompleteness]).toEqual([OrderQuotedFeeCompleteness.EXCLUDES_MANUAL_ITEMS, OrderQuotedFeeCompleteness.EXCLUDES_MANUAL_ITEMS]);
+    expect(offered.latestFees.otherCharges).toEqual({ amount: '0.00', pending: true });
     expect(mocks.appendRevision).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ status: 'PENDING_ADMIN_CONFIRMATION' }));
   });
 
