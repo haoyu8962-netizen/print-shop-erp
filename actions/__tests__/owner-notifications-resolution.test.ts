@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Role } from '../../generated/prisma/enums';
 
-const { requirePermissionMock, resolveMock, revalidatePathMock } = vi.hoisted(
-  () => ({
+const { requirePermissionMock, resolveMock, closeMock, revalidatePathMock } =
+  vi.hoisted(() => ({
     requirePermissionMock: vi.fn(),
     resolveMock: vi.fn(),
+    closeMock: vi.fn(),
     revalidatePathMock: vi.fn(),
-  }),
-);
+  }));
 
 vi.mock('@/lib/auth/permissions', () => ({
   requirePermission: requirePermissionMock,
@@ -39,6 +39,7 @@ vi.mock('@/lib/notification/resolve', () => {
   return {
     UnknownNotificationResolutionError: ResolutionError,
     resolveUnknownNotification: resolveMock,
+    closeUndeliveredNotification: closeMock,
   };
 });
 vi.mock('@/lib/notification/test-channel', () => ({
@@ -47,6 +48,7 @@ vi.mock('@/lib/notification/test-channel', () => ({
 }));
 
 import {
+  closeUndeliveredNotificationAction,
   confirmUnknownNotificationDeliveredAction,
   ignoreUnknownNotificationAction,
   retryUnknownNotificationAction,
@@ -78,7 +80,9 @@ beforeEach(() => {
     rearmed: false,
     completed: true,
     retiredClosedCount: 0,
+    unverifiableClosedCount: 0,
   });
+  closeMock.mockReset().mockResolvedValue(undefined);
   revalidatePathMock.mockReset();
 });
 
@@ -236,5 +240,82 @@ describe('UNKNOWN notification resolution actions', () => {
       status: 'success',
       message: '已忽略该条；其余 2 条已确认未送达的消息因事件已停用不再重发，已关闭',
     });
+  });
+
+  it('没有原群信息的消息给出可执行的下一步，并说明同组被结束的条数', async () => {
+    resolveMock.mockRejectedValueOnce(
+      new UnknownNotificationResolutionError('DESTINATION_UNVERIFIABLE'),
+    );
+    await expect(retryUnknownNotificationAction(null, form())).resolves.toEqual({
+      status: 'error',
+      message: '该历史消息没有保存原群信息，无法重发；请核对后确认已送达或忽略',
+    });
+
+    resolveMock.mockResolvedValue({
+      backgroundJobId: 'job-1',
+      pendingUnknownCount: 0,
+      rearmed: true,
+      completed: false,
+      retiredClosedCount: 0,
+      unverifiableClosedCount: 1,
+    });
+    await expect(retryUnknownNotificationAction(null, form())).resolves.toEqual({
+      status: 'success',
+      message:
+        '已按原任务内容与原投递目标重新入队；另有 1 条未送达的消息没有保存原群信息，不再重发',
+    });
+  });
+});
+
+describe('closeUndeliveredNotificationAction', () => {
+  it('先验权限，再带理由结束处理并刷新两个页面', async () => {
+    await expect(
+      closeUndeliveredNotificationAction(
+        null,
+        form('log-1', '7', '  已电话通知  '),
+      ),
+    ).resolves.toEqual({
+      status: 'success',
+      message: '已记录理由，该消息不再补发',
+    });
+    expect(requirePermissionMock).toHaveBeenCalledExactlyOnceWith(
+      'notification:config',
+    );
+    expect(closeMock).toHaveBeenCalledExactlyOnceWith(
+      'log-1',
+      actor,
+      7,
+      '已电话通知',
+    );
+    expect(revalidatePathMock.mock.calls).toEqual([
+      ['/owner/notifications'],
+      ['/owner/background-jobs'],
+    ]);
+  });
+
+  it('没有权限时不处理任何记录', async () => {
+    requirePermissionMock.mockRejectedValue(new Error('forbidden'));
+    await expect(
+      closeUndeliveredNotificationAction(null, form('log-1', '7', '理由')),
+    ).rejects.toThrow('forbidden');
+    expect(closeMock).not.toHaveBeenCalled();
+  });
+
+  it('缺少理由或记录已被处理时返回可操作的提示', async () => {
+    await expect(
+      closeUndeliveredNotificationAction(null, form('log-1', '7', ' ')),
+    ).resolves.toEqual({ status: 'error', message: '请填写 1–500 字的理由' });
+    expect(closeMock).not.toHaveBeenCalled();
+
+    closeMock.mockRejectedValue(
+      new UnknownNotificationResolutionError('CONFLICT'),
+    );
+    await expect(
+      closeUndeliveredNotificationAction(null, form('log-1', '7', '理由')),
+    ).resolves.toEqual({
+      status: 'error',
+      message: '该推送已被其他管理员处置，请刷新后核对',
+    });
+    expect(revalidatePathMock).not.toHaveBeenCalled();
   });
 });

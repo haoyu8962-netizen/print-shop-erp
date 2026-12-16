@@ -15,6 +15,7 @@ import {
   notificationDeliveryMessage,
   notificationEventLabel,
 } from '@/lib/notification/event-labels';
+import { CloseUndeliveredNotificationAction } from '@/components/business/notification/CloseUndeliveredNotificationAction';
 import { DeleteChannelButton } from '@/components/business/notification/DeleteChannelButton';
 import { TestChannelButton } from '@/components/business/notification/TestChannelButton';
 import { LegacyNotificationChannels } from '@/components/business/notification/LegacyNotificationChannels';
@@ -208,15 +209,21 @@ export default async function OwnerNotificationsPage({
                           retryUnavailableReason={unknownNotificationRetryUnavailableReason(log)}
                         />
                       ) : (
-                        <Link
-                          href="/owner/background-jobs"
-                          className={buttonVariants({
-                            variant: 'outline',
-                            size: 'sm',
-                          })}
-                        >
-                          查看失败记录
-                        </Link>
+                        <div className="flex flex-wrap items-start justify-end gap-1.5">
+                          <Link
+                            href="/owner/background-jobs"
+                            className={buttonVariants({
+                              variant: 'outline',
+                              size: 'sm',
+                            })}
+                          >
+                            查看失败记录
+                          </Link>
+                          <CloseUndeliveredNotificationAction
+                            logId={log.id}
+                            stateVersion={log.deliveryStateVersion}
+                          />
+                        </div>
                       )}
                     </td>
                   </tr>

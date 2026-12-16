@@ -159,6 +159,60 @@ test('ADMIN smart-only configuration, legacy read-only history, routes and mock 
   await expectNoNextErrorOverlay(page);
 });
 
+test('管理员可以处理缺少原群信息的历史消息，并结束停止重试的消息', async ({ page }) => {
+  const suffix = uniqueSuffix().replace(/-/g, '_');
+  const unknownGroup = `待核对历史群 ${suffix}`;
+  const stoppedGroup = `停止重试群 ${suffix}`;
+  const stoppedLogId = `stopped-${randomUUID()}`;
+  await withFixtureDb(async db => {
+    for (const row of [
+      { name: unknownGroup, logId: `unknown-${randomUUID()}`, status: 'UNKNOWN', code: 'NotificationDeliveryUnknownError' },
+      { name: stoppedGroup, logId: stoppedLogId, status: 'RETRYING', code: 'NotificationReplayTerminalError' },
+    ]) {
+      const channelId = `channel-${randomUUID()}`;
+      const deliveryKey = `notification:URGENT_ORDER:${row.logId}`;
+      await db.query(
+        `INSERT INTO "NotificationChannel" (id, "channelKey", "channelName", transport, "isActive", "updatedAt")
+         VALUES ($1, $1, $2, 'WECOM_SMART_BOT', false, NOW())`, [channelId, row.name],
+      );
+      await db.query(
+        `INSERT INTO "BackgroundJob" (id, type, queue, "dedupeKey", payload, status, attempts, "finishedAt", "lastErrorCode", "updatedAt")
+         VALUES ($1, 'NOTIFICATION', 'LIGHT', $2, $3::jsonb, 'DEAD', 5, NOW(), $4, NOW())`,
+        [`job-${randomUUID()}`, deliveryKey, JSON.stringify({ event: 'URGENT_ORDER', payload: {} }), row.code],
+      );
+      await db.query(
+        `INSERT INTO "NotificationLog" (id, "eventType", "channelId", "messageContent", status, "deliveryKey", "deliveryStateVersion")
+         VALUES ($1, 'URGENT_ORDER', $2, '历史消息', $3::"NotificationStatus", $4, 3)`,
+        [row.logId, channelId, row.status, deliveryKey],
+      );
+    }
+  });
+
+  await login(page, { from: '/owner/notifications', username: ADMIN_USERNAME, password: ADMIN_PASSWORD });
+  const queue = page.getByRole('region', { name: '待人工处理的推送' });
+  const unknownRow = queue.locator('tr', { hasText: unknownGroup });
+  await expect(unknownRow.getByRole('button', { name: '确认未送达并重发' })).toBeDisabled();
+  await expect(unknownRow).toContainText('该历史消息没有保存原群信息，只能确认已送达或忽略');
+
+  const stoppedRow = queue.locator('tr', { hasText: stoppedGroup });
+  await stoppedRow.getByRole('button', { name: '不再补发', exact: true }).click();
+  const dialog = page.getByRole('alertdialog');
+  const confirm = dialog.getByRole('button', { name: '确认不再补发', exact: true });
+  await expect(confirm).toBeDisabled();
+  await dialog.getByRole('textbox', { name: /不再补发的理由/ }).fill('已电话通知对方');
+  await confirm.click();
+  await expect(stoppedRow).toHaveCount(0);
+  await expect(unknownRow).toHaveCount(1);
+
+  await withFixtureDb(async db => {
+    const log = await db.query('SELECT status, "errorMessage" FROM "NotificationLog" WHERE id=$1', [stoppedLogId]);
+    expect(log.rows).toEqual([{ status: 'FAILED', errorMessage: '人工关闭：已电话通知对方' }]);
+    const audit = await db.query('SELECT action FROM "BusinessAuditLog" WHERE "entityId"=$1', [stoppedLogId]);
+    expect(audit.rows).toEqual([{ action: 'CLOSE_UNDELIVERED_NOTIFICATION' }]);
+  });
+  await expectNoNextErrorOverlay(page);
+});
+
 test('SALES cannot open owner notification configuration', async ({ page }) => {
   await login(page, { from: '/orders', username: E2E_USERS.sales.username, password: E2E_PASSWORD });
   await page.goto('/owner/notifications');

@@ -7,7 +7,7 @@ import { handleNotificationJob } from '@/lib/background-jobs/notification';
 import { failBackgroundJob } from '@/lib/background-jobs/repository';
 import { db } from '@/lib/db';
 import { createFixtureUser, disposableDatabase } from '@/lib/order/__tests__/fixtures/external-order';
-import { resolveUnknownNotification, type UnknownNotificationResolution } from '../resolve';
+import { closeUndeliveredNotification, resolveUnknownNotification, type UnknownNotificationResolution } from '../resolve';
 import type { WebhookResult } from '../webhook';
 import { claimJob, createGroup, createNotificationJob, deliveryLog, deliveryLogs, replaceRule, runJobOnce } from './fixtures/durable-delivery';
 
@@ -188,6 +188,59 @@ postgres('通知投递中断后的恢复', () => {
       expect(await resolve(job.dedupeKey, first.id, 'NOT_DELIVERED_RETRY')).toMatchObject({ rearmed: true });
       expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
       expect(await deliveryLog(job.dedupeKey, first.id)).toMatchObject({ status: NotificationStatus.SUCCESS });
+    });
+  });
+
+  describe('历史消息缺少原目标信息', () => {
+    const forgetDestination = (deliveryKey: string, channelId: string) => db.notificationLog.update({
+      where: { deliveryKey_channelId: { deliveryKey, channelId } }, data: { destinationFingerprint: null } });
+
+    it.each(['DELIVERED', 'IGNORED'] as const)('拒绝重发且保持待核对，之后仍可处置为 %s', async (resolution) => {
+      const { first, job } = await twoGroups();
+      transport.send.mockResolvedValueOnce(unknown);
+      await runJobOnce(job.id);
+      const before = await forgetDestination(job.dedupeKey, first.id);
+
+      await expect(resolve(job.dedupeKey, first.id, 'NOT_DELIVERED_RETRY')).rejects.toMatchObject({ code: 'DESTINATION_UNVERIFIABLE' });
+      expect(await deliveryLog(job.dedupeKey, first.id)).toEqual(before);
+      expect(await resolve(job.dedupeKey, first.id, resolution)).toMatchObject({ completed: true });
+    });
+
+    it('此前已确认重发的同组消息不再重发，其余群照常补发', async () => {
+      const { first, second, job } = await twoGroups();
+      transport.send.mockResolvedValueOnce(unknown).mockResolvedValueOnce(unknown);
+      await runJobOnce(job.id);
+      await resolve(job.dedupeKey, first.id, 'NOT_DELIVERED_RETRY');
+      await forgetDestination(job.dedupeKey, first.id);
+
+      expect(await resolve(job.dedupeKey, second.id, 'NOT_DELIVERED_RETRY')).toMatchObject({ rearmed: true, unverifiableClosedCount: 1 });
+      expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
+
+      expect(sent().map(({ url }) => url)).toEqual([first.webhookUrl, second.webhookUrl, second.webhookUrl]);
+      expect(await deliveryLog(job.dedupeKey, first.id)).toMatchObject({
+        status: NotificationStatus.FAILED, errorMessage: '人工核对：未送达；缺少原群信息，不再重发' });
+    });
+
+    it('已停在重试中的消息可以填写理由结束，并留下操作记录', async () => {
+      const { first, job } = await twoGroups();
+      transport.send.mockResolvedValueOnce(unknown);
+      await runJobOnce(job.id);
+      await resolve(job.dedupeKey, first.id, 'NOT_DELIVERED_RETRY');
+      const queued = await deliveryLog(job.dedupeKey, first.id);
+      await expect(closeUndeliveredNotification(queued.id, owner, queued.deliveryStateVersion, '已电话通知')).rejects.toMatchObject({ code: 'JOB_NOT_READY' });
+      await forgetDestination(job.dedupeKey, first.id);
+      expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.DEAD, lastErrorCode: 'NotificationReplayTerminalError' });
+
+      const stuck = await deliveryLog(job.dedupeKey, first.id);
+      expect(stuck.status).toBe(NotificationStatus.RETRYING);
+      await expect(closeUndeliveredNotification(stuck.id, owner, stuck.deliveryStateVersion, '  ')).rejects.toMatchObject({ code: 'INVALID_REASON' });
+      await expect(closeUndeliveredNotification(stuck.id, owner, stuck.deliveryStateVersion + 1, '已电话通知')).rejects.toMatchObject({ code: 'CONFLICT' });
+      await closeUndeliveredNotification(stuck.id, owner, stuck.deliveryStateVersion, ' 已电话通知 ');
+
+      expect(await deliveryLog(job.dedupeKey, first.id)).toMatchObject({ status: NotificationStatus.FAILED, errorMessage: '人工关闭：已电话通知' });
+      expect(await db.businessAuditLog.findFirstOrThrow({ where: { entityId: stuck.id, action: 'CLOSE_UNDELIVERED_NOTIFICATION' } })).toMatchObject({
+        actorId: owner.id, before: { status: 'RETRYING' }, after: { status: 'FAILED' } });
+      expect(sent()).toHaveLength(2);
     });
   });
 });

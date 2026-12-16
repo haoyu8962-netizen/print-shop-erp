@@ -29,6 +29,7 @@ export type UnknownNotificationResolutionErrorCode =
   | 'PAYLOAD_MISMATCH'
   | 'INVALID_REASON'
   | 'RETIRED_EVENT'
+  | 'DESTINATION_UNVERIFIABLE'
   | 'CONFLICT';
 
 export class UnknownNotificationResolutionError extends Error {
@@ -51,6 +52,8 @@ export async function resolveUnknownNotification(
   completed: boolean;
   /** RETRYING siblings closed because their event left the registry. */
   retiredClosedCount: number;
+  /** 缺少目标指纹、无法核对原群而结束的同组未送达记录数。 */
+  unverifiableClosedCount: number;
 }> {
   const normalizedReason = normalizeResolutionReason(resolution, reason);
 
@@ -63,6 +66,7 @@ export async function resolveUnknownNotification(
         status: true,
         errorMessage: true,
         deliveryKey: true,
+        destinationFingerprint: true,
         deliveryStateVersion: true,
         sentAt: true,
         lastAttemptAt: true,
@@ -83,6 +87,14 @@ export async function resolveUnknownNotification(
       !isNotificationEvent(log.eventType)
     ) {
       throw new UnknownNotificationResolutionError('RETIRED_EVENT');
+    }
+    // 没有目标指纹就无法证明当前群仍是原收件群，执行重发时一定会被拒绝。
+    if (
+      resolution === 'NOT_DELIVERED_RETRY' &&
+      log.deliveryKey &&
+      !log.destinationFingerprint
+    ) {
+      throw new UnknownNotificationResolutionError('DESTINATION_UNVERIFIABLE');
     }
 
     // Inline/test UNKNOWN rows can be acknowledged as delivered or deliberately
@@ -117,6 +129,7 @@ export async function resolveUnknownNotification(
         rearmed: false,
         completed: true,
         retiredClosedCount: 0,
+        unverifiableClosedCount: 0,
       };
     }
 
@@ -158,7 +171,8 @@ export async function resolveUnknownNotification(
 
     let rearmed = false;
     let completed = false;
-    let retiredEventClosedLogs: RetiredEventClosedLog[] = [];
+    let retiredEventClosedLogs: ClosedRetryingLog[] = [];
+    let unverifiableClosedLogs: ClosedRetryingLog[] = [];
     let jobAfter: {
       id: string;
       status: BackgroundJobStatus;
@@ -172,26 +186,46 @@ export async function resolveUnknownNotification(
     };
 
     if (pendingUnknownCount === 0) {
-      const retrying = await tx.notificationLog.findMany({
+      const undelivered = await tx.notificationLog.findMany({
         where: {
           deliveryKey: log.deliveryKey,
           status: NotificationStatus.RETRYING,
         },
         orderBy: { id: 'asc' },
-        select: { id: true, deliveryStateVersion: true },
+        select: {
+          id: true,
+          deliveryStateVersion: true,
+          destinationFingerprint: true,
+        },
       });
+      const retired = !isNotificationEvent(log.eventType);
+      let retrying = undelivered;
+      if (!retired) {
+        // 一条无法核对原群的记录会让整组重发中止，先结束它，其余群照常补发。
+        unverifiableClosedLogs = await closeRetryingLogs(
+          tx,
+          log.deliveryKey,
+          undelivered.filter((row) => !row.destinationFingerprint),
+          '人工核对：未送达；缺少原群信息，不再重发',
+          at,
+        );
+        retrying = undelivered.filter((row) => row.destinationFingerprint);
+      }
 
-      if (retrying.length > 0 && !isNotificationEvent(log.eventType)) {
+      if (retrying.length > 0 && retired) {
         // The event left the registry: a re-armed job would only be rejected
         // by handleNotificationJob and leave these rows RETRYING for good
         // (the owner flow only accepts UNKNOWN). Close them with the owner's
         // closing decision instead and keep the DEAD job as history.
-        retiredEventClosedLogs = await closeRetiredEventRetryingLogs(
+        // An IGNORED decision carries its reason over; a DELIVERED decision on
+        // the last UNKNOWN row says nothing about these siblings.
+        retiredEventClosedLogs = await closeRetryingLogs(
           tx,
           log.deliveryKey,
           retrying,
-          resolution,
-          normalizedReason,
+          resolution === 'IGNORED'
+            ? resolutionLogOutcome(resolution, normalizedReason).errorMessage
+            : '人工核对：未送达；事件已停用，不再重发',
           at,
         );
         const closed = await tx.backgroundJob.updateMany({
@@ -277,6 +311,7 @@ export async function resolveUnknownNotification(
       },
       jobAfter,
       ...(retiredEventClosedLogs.length > 0 ? { retiredEventClosedLogs } : {}),
+      ...(unverifiableClosedLogs.length > 0 ? { unverifiableClosedLogs } : {}),
     });
     return {
       backgroundJobId: job.id,
@@ -284,7 +319,78 @@ export async function resolveUnknownNotification(
       rearmed,
       completed,
       retiredClosedCount: retiredEventClosedLogs.length,
+      unverifiableClosedCount: unverifiableClosedLogs.length,
     };
+  });
+}
+
+/**
+ * 结束自动处理已经停止、仍显示重试中的消息，例如原群信息缺失或已变更、重试次数用完。
+ * 这类记录确定没有送达，不再补发；任务本身保持原状作为运行历史。
+ */
+export async function closeUndeliveredNotification(
+  logId: string,
+  actor: AuditActor,
+  expectedStateVersion: number,
+  reason: string | null,
+): Promise<void> {
+  const normalizedReason = requireResolutionReason(reason);
+  await db.$transaction(async (tx) => {
+    const log = await tx.notificationLog.findUnique({
+      where: { id: logId },
+      select: {
+        id: true,
+        status: true,
+        errorMessage: true,
+        deliveryKey: true,
+        deliveryStateVersion: true,
+      },
+    });
+    if (!log) throw new UnknownNotificationResolutionError('NOT_FOUND');
+    if (
+      log.status !== NotificationStatus.RETRYING ||
+      log.deliveryStateVersion !== expectedStateVersion
+    ) {
+      throw new UnknownNotificationResolutionError('CONFLICT');
+    }
+    const job = log.deliveryKey
+      ? await lockNotificationJob(tx, log.deliveryKey)
+      : null;
+    if (!job || job.type !== BACKGROUND_JOB_TYPES.NOTIFICATION) {
+      throw new UnknownNotificationResolutionError('JOB_NOT_FOUND');
+    }
+    if (job.status !== BackgroundJobStatus.DEAD) {
+      throw new UnknownNotificationResolutionError('JOB_NOT_READY');
+    }
+    const at = await databaseNow(tx);
+    const errorMessage = `人工关闭：${normalizedReason}`;
+    await closeRetryingLogs(tx, log.deliveryKey!, [log], errorMessage, at);
+    await writeAuditLogInTx(tx, {
+      actor,
+      action: 'CLOSE_UNDELIVERED_NOTIFICATION',
+      entityType: 'NotificationLog',
+      entityId: log.id,
+      before: {
+        status: log.status,
+        stateVersion: log.deliveryStateVersion,
+        errorMessage: log.errorMessage,
+        backgroundJob: {
+          id: job.id,
+          status: job.status,
+          lastErrorCode: job.lastErrorCode,
+        },
+      },
+      after: {
+        status: NotificationStatus.FAILED,
+        stateVersion: log.deliveryStateVersion + 1,
+        errorMessage,
+        resolvedAt: at,
+      },
+      requestMetadata: {
+        source: 'owner-notifications.closeUndeliveredNotification',
+        reason: normalizedReason,
+      },
+    });
   });
 }
 
@@ -373,30 +479,22 @@ async function updateUnknownLogWithCas(
   }
 }
 
-type RetiredEventClosedLog = {
+type ClosedRetryingLog = {
   id: string;
   stateVersionBefore: number;
   status: NotificationStatusType;
   errorMessage: string;
 };
 
-// Rows the owner already confirmed as not delivered can no longer be resent
-// once their event is retired. They end FAILED: an IGNORED decision carries its
-// reason over, a DELIVERED decision on the last UNKNOWN row says nothing about
-// these siblings, so they are recorded as not delivered and not resent.
-async function closeRetiredEventRetryingLogs(
+// Rows confirmed as not delivered that can no longer be resent end FAILED.
+async function closeRetryingLogs(
   tx: Prisma.TransactionClient,
   deliveryKey: string,
   retrying: Array<{ id: string; deliveryStateVersion: number }>,
-  resolution: UnknownNotificationResolution,
-  reason: string | null,
+  errorMessage: string,
   at: Date,
-): Promise<RetiredEventClosedLog[]> {
-  const errorMessage =
-    resolution === 'IGNORED'
-      ? resolutionLogOutcome(resolution, reason).errorMessage
-      : '人工核对：未送达；事件已停用，不再重发';
-  const closed: RetiredEventClosedLog[] = [];
+): Promise<ClosedRetryingLog[]> {
+  const closed: ClosedRetryingLog[] = [];
   for (const row of retrying) {
     const updated = await tx.notificationLog.updateMany({
       where: {
@@ -474,7 +572,8 @@ async function writeResolutionAudit(
     pendingUnknownCount: number;
     jobBefore: unknown;
     jobAfter: unknown;
-    retiredEventClosedLogs?: RetiredEventClosedLog[];
+    retiredEventClosedLogs?: ClosedRetryingLog[];
+    unverifiableClosedLogs?: ClosedRetryingLog[];
   },
 ): Promise<void> {
   const outcome = resolutionLogOutcome(input.resolution, input.reason);
@@ -504,6 +603,9 @@ async function writeResolutionAudit(
       backgroundJob: input.jobAfter,
       ...(input.retiredEventClosedLogs
         ? { retiredEventClosedLogs: input.retiredEventClosedLogs }
+        : {}),
+      ...(input.unverifiableClosedLogs
+        ? { unverifiableClosedLogs: input.unverifiableClosedLogs }
         : {}),
     },
     requestMetadata: {
@@ -544,7 +646,10 @@ function normalizeResolutionReason(
   resolution: UnknownNotificationResolution,
   reason: string | null | undefined,
 ): string | null {
-  if (resolution !== 'IGNORED') return null;
+  return resolution === 'IGNORED' ? requireResolutionReason(reason) : null;
+}
+
+function requireResolutionReason(reason: string | null | undefined): string {
   const normalized = reason?.trim() ?? '';
   if (normalized.length === 0 || normalized.length > 500) {
     throw new UnknownNotificationResolutionError('INVALID_REASON');

@@ -30,6 +30,7 @@ import {
 } from '@/lib/notification/admin';
 import {
   UnknownNotificationResolutionError,
+  closeUndeliveredNotification,
   resolveUnknownNotification,
 } from '@/lib/notification/resolve';
 import {
@@ -359,13 +360,14 @@ export async function confirmUnknownNotificationDeliveredAction(
   return {
     status: 'success',
     message:
-      result.pendingUnknownCount > 0
+      (result.pendingUnknownCount > 0
         ? `已记录该群已送达；同一任务仍有 ${result.pendingUnknownCount} 条待核对`
         : result.retiredClosedCount > 0
           ? `已记录该群已送达；${retiredClosedNotice(result.retiredClosedCount)}`
           : result.rearmed
             ? '已记录该群已送达，其他已确认未送达的消息已重新入队'
-            : '已记录人工核对：消息已送达',
+            : '已记录人工核对：消息已送达') +
+      unverifiableClosedNotice(result.unverifiableClosedCount),
   };
 }
 
@@ -396,9 +398,10 @@ export async function retryUnknownNotificationAction(
   return {
     status: 'success',
     message:
-      result.pendingUnknownCount > 0
+      (result.pendingUnknownCount > 0
         ? `已记录该群未送达；同一任务仍有 ${result.pendingUnknownCount} 条待核对，全部核对后再安全重发`
-        : '已按原任务内容与原投递目标重新入队',
+        : '已按原任务内容与原投递目标重新入队') +
+      unverifiableClosedNotice(result.unverifiableClosedCount),
   };
 }
 
@@ -434,18 +437,53 @@ export async function ignoreUnknownNotificationAction(
   return {
     status: 'success',
     message:
-      result.pendingUnknownCount > 0
+      (result.pendingUnknownCount > 0
         ? `已记录忽略理由；同一任务仍有 ${result.pendingUnknownCount} 条待核对`
         : result.retiredClosedCount > 0
           ? `已忽略该条；${retiredClosedNotice(result.retiredClosedCount)}`
           : result.rearmed
             ? '已忽略该条，其他已确认未送达的消息已重新入队'
-            : '已记录忽略理由并关闭该条待办',
+            : '已记录忽略理由并关闭该条待办') +
+      unverifiableClosedNotice(result.unverifiableClosedCount),
   };
+}
+
+export async function closeUndeliveredNotificationAction(
+  _prev: NotificationResolutionResult | null,
+  formData: FormData,
+): Promise<NotificationResolutionResult> {
+  const actor = await requirePermission('notification:config');
+  const input = notificationResolutionInput(formData);
+  const reason = notificationResolutionReason(formData);
+  if (!input) return { status: 'error', message: '推送日志状态参数无效' };
+  if (!reason) {
+    return { status: 'error', message: '请填写 1–500 字的理由' };
+  }
+  try {
+    await closeUndeliveredNotification(
+      input.logId,
+      actor,
+      input.stateVersion,
+      reason,
+    );
+  } catch (error) {
+    const mapped = mapUnknownResolutionError(error);
+    if (mapped) return mapped;
+    throw error;
+  }
+
+  revalidatePath('/owner/notifications');
+  revalidatePath('/owner/background-jobs');
+  return { status: 'success', message: '已记录理由，该消息不再补发' };
 }
 
 function retiredClosedNotice(count: number): string {
   return `其余 ${count} 条已确认未送达的消息因事件已停用不再重发，已关闭`;
+}
+
+/** 追加在处置结果后：同组中没有保存原群信息、只能结束的消息数。 */
+function unverifiableClosedNotice(count: number): string {
+  return count > 0 ? `；另有 ${count} 条未送达的消息没有保存原群信息，不再重发` : '';
 }
 
 function notificationResolutionInput(
@@ -509,6 +547,11 @@ function mapUnknownResolutionError(
       return {
         status: 'error',
         message: '该通知事件已停用，无法重发；请核对后确认已送达或忽略',
+      };
+    case 'DESTINATION_UNVERIFIABLE':
+      return {
+        status: 'error',
+        message: '该历史消息没有保存原群信息，无法重发；请核对后确认已送达或忽略',
       };
   }
 }

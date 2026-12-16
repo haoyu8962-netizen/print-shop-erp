@@ -761,6 +761,11 @@ export type LogRow = {
   hasDeadLetterJob: boolean;
 };
 
+type UnresolvedLogRow = LogRow & {
+  /** 早期记录没有保存目标指纹，无法确认原群，不能重发。 */
+  hasDestinationFingerprint: boolean;
+};
+
 export async function listLogs(filter: LogFilter = {}): Promise<LogRow[]> {
   const limit = Math.min(200, Math.max(1, filter.limit ?? 50));
   const skip = Math.max(0, Math.floor(filter.skip ?? 0));
@@ -856,10 +861,10 @@ type UnresolvedLogQueryOptions = {
  */
 export async function listUnresolvedNotificationLogs(
   options: UnresolvedLogQueryOptions = {},
-): Promise<LogRow[]> {
+): Promise<UnresolvedLogRow[]> {
   const limit = Math.min(200, Math.max(1, options.limit ?? 50));
   const skip = Math.max(0, Math.floor(options.skip ?? 0));
-  const rows = await db.$queryRaw<LogRow[]>`
+  const rows = await db.$queryRaw<UnresolvedLogRow[]>`
     SELECT log."id",
            log."eventType",
            log."channelId",
@@ -875,6 +880,7 @@ export async function listUnresolvedNotificationLogs(
            log."lastAttemptAt",
            log."createdAt",
            log."updatedAt",
+           (log."destinationFingerprint" IS NOT NULL) AS "hasDestinationFingerprint",
            job."status" AS "backgroundJobStatus",
            (
              log."status" = ${NotificationStatus.RETRYING}::"NotificationStatus"
