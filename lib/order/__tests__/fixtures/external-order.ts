@@ -7,7 +7,7 @@ import { createOrder, OrderQuoteChangedError, submitOrder } from '@/lib/order';
 import { loadExternalCreateOrderBootstrap } from '@/lib/order/create-order-bootstrap';
 import { parseExternalCreateOrderCommand } from '@/lib/order/external-create-order-command';
 import { buildExternalCreateOrderPayload } from '@/lib/order/external-create-order-payload';
-import { createExternalOrderItem } from '@/lib/order/order-item-configuration';
+import { createBlankItem, createExternalOrderItem } from '@/lib/order/order-item-configuration';
 import { finalizeOrderPricing, previewOrderPricingReview } from '@/lib/order/pricing-review';
 
 export type FixtureActor = { id: string; role: Role };
@@ -46,6 +46,19 @@ export async function createExternalDraft(sales: FixtureActor, input: {
   const created = await createOrder(command.data, sales);
   await addFixtureDesign(created.itemIds[0]!, sales.id);
   return created.id;
+}
+
+/** 两件样品寄往广东；经外部销售建单入口保存草稿。 */
+export async function createSampleShipmentDraft(sales: FixtureActor, isSfCollect = false) {
+  const parsed = createOrderSchema.parse({
+    purpose: 'SAMPLE_SHIPMENT', customName: '样品', clientSubmissionId: randomUUID(), customerRef: null,
+    receiverName: '测试收件人', receiverPhone: '13800000000', receiverAddress: '广东省佛山市测试路1号', destinationProvince: '广东',
+    expressCode: null, packageRequirement: null, remark: null, isUrgent: false, isSfCollect,
+    items: [{ ...createBlankItem([]), name: '样品', pricingRoute: 'MANUAL_QUOTE', quantity: 2, pack: null, crafts: [],
+      frontFoilColors: [], backFoilColors: [], foilColors: [], foilTechnique: 'NONE', hasLocalFoil: null }],
+    additionalShipments: [], packagingGroups: [],
+  });
+  return (await createOrder(parsed, sales)).id;
 }
 
 export async function addFixtureDesign(orderItemId: string, uploadedBy: string) {
