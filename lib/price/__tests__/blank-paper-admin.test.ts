@@ -107,6 +107,24 @@ it('新空格留空不产生规则，不推进草稿版本', async () => {
   await updateBlankPriceMatrixDraft({ ...matrix, cells: [{ ...matrix.cells[0]!, amount: null }] }, actor);
   expect(mocks.tx.customerPriceRule.create).not.toHaveBeenCalled(); expect(mocks.tx.customerPriceBook.update).not.toHaveBeenCalled();
 });
+it.each([
+  ['半角斜线', { name: '160g云纹A/B' }],
+  ['全角斜线', { name: '160g冰白／珠光' }],
+  ['克重超限', { name: '2500g纸板', specification: '2500g' }],
+  ['缺货', { name: '160g缺货纸', outOfStock: true }],
+])('没有改价的%s纸张不影响其他纸张保存', async (_label, state) => {
+  mocks.tx.material.findMany.mockResolvedValue([paper, { ...paper, id: 'other', ...state }]);
+  await updateBlankPriceMatrixDraft({ ...matrix,
+    cells: [{ ...matrix.cells[0]!, paperId: 'other', amount: null }, matrix.cells[0]!] }, actor);
+  expect(mocks.tx.customerPriceRule.create).toHaveBeenCalledTimes(1);
+  expect(mocks.tx.customerPriceRule.create.mock.calls[0]![0].data.amount.toString()).toBe('0.3251');
+});
+it('给含斜线的纸张填价时说明原因且不写入', async () => {
+  mocks.tx.material.findMany.mockResolvedValue([{ ...paper, name: '160g云纹A/B' }]);
+  await expect(updateBlankPriceMatrixDraft(matrix, actor)).rejects.toThrow('160g云纹A/B：纸张名称含斜线或竖线');
+  expect(mocks.tx.customerPriceRule.create).not.toHaveBeenCalled();
+  expect(mocks.tx.customerPriceBook.update).not.toHaveBeenCalled();
+});
 it('版本冲突、重复格子、超精度及越权均拒绝', async () => {
   await expect(updateBlankPriceMatrixDraft({ ...matrix, expectedUpdatedAt: '2026-01-01T00:00:00.000Z' }, actor)).rejects.toThrow('草稿已变化');
   await expect(updateBlankPriceMatrixDraft({ ...matrix, cells: [matrix.cells[0]!, matrix.cells[0]!] }, actor)).rejects.toThrow('重复提交');

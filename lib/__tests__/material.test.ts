@@ -347,6 +347,21 @@ describe('updateMaterial', () => {
     expect(txMock.material.update).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['改成含斜线的名称', makeMaterial({ name: '160g甲纸' }), MaterialCategory.PAPER, false],
+    ['把含斜线的其他物料改为纸张', makeMaterial({ name: '160g甲/乙纸', category: MaterialCategory.OTHER }), MaterialCategory.PAPER, false],
+    ['原有含斜线名称不变', makeMaterial({ name: '160g甲/乙纸' }), MaterialCategory.PAPER, true],
+    ['非纸张物料', makeMaterial({ name: '油墨', category: MaterialCategory.OTHER }), MaterialCategory.OTHER, true],
+  ])('%s：按纸张名称规则处理', async (_label, material, category, allowed) => {
+    txMock.material.findUnique.mockResolvedValue(material);
+    txMock.material.update.mockResolvedValue(material);
+    const result = updateMaterial('mat1', { code: material.code, name: '160g甲/乙纸', category,
+      specification: material.specification, unit: '张', safetyStock: null, averageCost: null });
+    if (allowed) await expect(result).resolves.toBeDefined();
+    else await expect(result).rejects.toThrow('纸张名称不能包含斜线或竖线');
+    expect(txMock.material.update).toHaveBeenCalledTimes(allowed ? 1 : 0);
+  });
+
   it('throws when target missing', async () => {
     txMock.material.findUnique.mockResolvedValue(null);
     await expect(

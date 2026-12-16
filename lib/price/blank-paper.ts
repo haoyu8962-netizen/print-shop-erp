@@ -34,6 +34,11 @@ export function blankPaperFact(paper: {
   );
 }
 
+/** 斜线和竖线用来分隔多种纸张，含有它们的名称不能作为一种纸张定价。 */
+export function hasPaperNameSeparator(name: string): boolean {
+  return /[/／|]/u.test(name);
+}
+
 const safeId = z
   .string()
   .trim()
@@ -44,7 +49,7 @@ const paperName = z
   .min(1, '请填写纸张名称')
   .max(60, '纸张名称最多 60 字')
   .refine(
-    (value) => !/[\u0000-\u001f/／|]/u.test(value),
+    (value) => !hasPaperNameSeparator(value) && !/[\u0000-\u001f]/u.test(value),
     '纸张名称不能包含控制字符或多个纸张',
   );
 export const addBlankPaperSchema = z

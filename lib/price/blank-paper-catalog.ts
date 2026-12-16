@@ -2,9 +2,8 @@ import { createHash } from 'node:crypto';
 import type { Material, Prisma } from '../../generated/prisma/client';
 import { writeAuditLogInTx, type AuditActor } from '../audit-log';
 import { findCatalogPaperIdentityMatches } from '../order/catalog-paper-identity';
-import { catalogPricingFactChoices } from '../order/catalog-pricing-facts';
 import { isRetiredPaper, RETIRED_PAPER_MESSAGE } from '../rules/paper-availability';
-import { blankPaperFact, type AddBlankPaperInput } from './blank-paper';
+import { blankPaperFact, hasPaperNameSeparator, type AddBlankPaperInput } from './blank-paper';
 import { canonicalizeCreateOrderPaperFact } from './create-order/canonical-facts';
 
 export class BlankPaperCatalogError extends Error {
@@ -29,6 +28,9 @@ export async function resolveBlankPaperInTx(
     throw new BlankPaperCatalogError('纸张名称或克重不完整，请先完善纸张资料');
   }
   const label = `${fact.paperWeightGsm}g${fact.paperType}`;
+  if (hasPaperNameSeparator(fact.paperType)) {
+    throw new BlankPaperCatalogError(`${label}：纸张名称含斜线或竖线，不能单独定价，请先在纸张管理中修改名称`);
+  }
   const matches = findCatalogPaperIdentityMatches(catalog.papers, {
     name: label, specification: `${fact.paperWeightGsm}g`,
   });
@@ -44,9 +46,6 @@ export async function resolveBlankPaperInTx(
     if (!existingFact || existingFact.paperType !== fact.paperType || existingFact.paperWeightGsm !== fact.paperWeightGsm) {
       throw new BlankPaperCatalogError('纸张身份存在歧义，请先在纸张管理中处理');
     }
-  }
-  if (catalogPricingFactChoices(paper?.name ?? (input.mode === 'new' ? input.name : '')).length !== 1) {
-    throw new BlankPaperCatalogError('纸张名称包含多个纸张，请先在纸张管理中处理');
   }
   if (isRetiredPaper({ weight: fact.paperWeightGsm }) || (paper && isRetiredPaper(paper))) {
     throw new BlankPaperCatalogError(RETIRED_PAPER_MESSAGE);

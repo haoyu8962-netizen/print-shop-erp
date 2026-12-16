@@ -24,6 +24,7 @@ import { enqueueNotificationInTransaction } from './notification/transactional-o
 import type { EnqueueClient } from './background-jobs/repository';
 import { sortBySearchRelevance } from './search-ranking';
 import { parseCatalogPaperWeight } from './order/catalog-pricing-facts';
+import { hasPaperNameSeparator } from './price/blank-paper';
 import { acquirePriceRuleSnapshotWriteLock } from './price/rule-snapshot-lock';
 import { materialStockAlertForCrossing } from './material-stock-alert';
 import { paperIdentityMutationError } from './material-paper-identity';
@@ -366,9 +367,20 @@ export type UpdateMaterialData = Omit<CreateMaterialData, 'code'> & {
 export const MATERIAL_UNIT_IMMUTABLE_MESSAGE =
   '计量单位决定库存与业务数量的含义，物料创建后不能修改；如需使用新单位，请新建物料。';
 
+/** 已有的含斜线名称可以原样保留，新填写的纸张名称只能表示一种纸张。 */
+function assertSinglePaperName(
+  next: { category: MaterialCategory; name: string },
+  previous: { category: MaterialCategory; name: string } | null,
+): void {
+  if (next.category !== MaterialCategory.PAPER || !hasPaperNameSeparator(next.name)) return;
+  if (previous?.category === next.category && previous.name === next.name) return;
+  throw new MaterialInvariantError('纸张名称不能包含斜线或竖线，请为每种纸张分别建立资料');
+}
+
 export async function createMaterial(
   data: CreateMaterialData,
 ): Promise<MaterialSummary> {
+  assertSinglePaperName(data, null);
   const code = await resolveBusinessCode('MATERIAL', data.code);
   return db.$transaction(async (tx) => {
     await acquirePriceRuleSnapshotWriteLock(tx);
@@ -404,6 +416,7 @@ export async function updateMaterial(
     if (target.unit !== data.unit) {
       throw new MaterialUnitChangeError(MATERIAL_UNIT_IMMUTABLE_MESSAGE);
     }
+    assertSinglePaperName(data, target);
 
     if (
       target.category === MaterialCategory.PAPER &&

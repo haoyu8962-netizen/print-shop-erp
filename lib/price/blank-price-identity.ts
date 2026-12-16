@@ -1,6 +1,9 @@
-import { BLANK_SPECIFICATIONS } from './blank-paper';
+import { catalogPaperIdentityKeys } from '../order/catalog-paper-identity';
+import { BLANK_SPECIFICATIONS, blankPaperFact, hasPaperNameSeparator } from './blank-paper';
 import { canonicalizeCreateOrderPaperFact, canonicalizeCreateOrderSpecification } from './create-order/canonical-facts';
 import { parseCustomerRuleCondition } from './customer-rule-condition';
+
+const MAX_BLANK_PAPER_WEIGHT_GSM = 2000;
 
 export type BlankPriceIdentity = {
   paperType: string;
@@ -20,12 +23,32 @@ export function blankPriceIdentity(input: {
   const paper = canonicalizeCreateOrderPaperFact(input.paperType, input.paperWeightGsm);
   const specification = canonicalizeCreateOrderSpecification(input.specification);
   const spec = BLANK_SPECIFICATIONS.find((entry) => entry.label === specification);
-  if (!paper || paper.paperWeightGsm > 2000 || /[/／|]/u.test(paper.paperType) || !spec) return null;
+  if (!paper || paper.paperWeightGsm > MAX_BLANK_PAPER_WEIGHT_GSM || hasPaperNameSeparator(paper.paperType) || !spec) return null;
   return {
     ...paper, specification: spec.label, specificationKey: spec.key,
     paperLabel: `${paper.paperWeightGsm}g${paper.paperType}`,
     key: `${paper.paperType}\u0000${paper.paperWeightGsm}\u0000${spec.label}`,
   };
+}
+
+/** 逐张说明纸张资料为何不能录入空白封单价；价格表展示与保存使用同一判断。 */
+export function blankPaperPricingIssues(
+  papers: readonly { id: string; name: string; specification: string | null }[],
+): Map<string, string | null> {
+  const owners = new Map<string, number>();
+  for (const paper of papers) {
+    for (const key of catalogPaperIdentityKeys(paper)) owners.set(key, (owners.get(key) ?? 0) + 1);
+  }
+  return new Map(papers.map((paper) => {
+    const fact = blankPaperFact(paper);
+    if (!fact) return [paper.id, '纸张名称或克重不完整'];
+    if (hasPaperNameSeparator(paper.name)) return [paper.id, '纸张名称含斜线或竖线，不能单独定价'];
+    if (fact.paperWeightGsm > MAX_BLANK_PAPER_WEIGHT_GSM) return [paper.id, `纸张克重超过 ${MAX_BLANK_PAPER_WEIGHT_GSM}g，不能定价`];
+    const keys = catalogPaperIdentityKeys({
+      name: `${fact.paperWeightGsm}g${fact.paperType}`, specification: `${fact.paperWeightGsm}g`,
+    });
+    return [paper.id, [...keys].some((key) => (owners.get(key) ?? 0) > 1) ? '同名同克重纸张重复' : null];
+  }));
 }
 
 export function blankPriceIdentityFromCondition(value: unknown): BlankPriceIdentity | null {

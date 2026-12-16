@@ -8,6 +8,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import {
   addBlankPaperSchema,
+  blankPaperFact,
   blankPriceMatrixSchema,
   type BlankPriceMatrixInput,
   blankSpecificationKey,
@@ -3901,15 +3902,21 @@ export async function updateBlankPriceMatrixDraft(
     const ruleIds: string[] = [];
     const editedAt = new Date(Math.max(now.getTime(), book.updatedAt.getTime() + 1));
     for (const cell of input.cells) {
-      const resolved = await resolveBlankPaperInTx(tx, { mode: 'existing', id: cell.paperId }, catalog, actor);
+      const paper = catalog.papers.find((row) => row.id === cell.paperId);
+      const fact = paper ? blankPaperFact(paper) : null;
       const spec = BLANK_SPECIFICATIONS.find((entry) => entry.key === cell.specificationKey)!;
-      const identity = blankPriceIdentity({ ...resolved.fact, specification: spec.label })!;
-      if (seen.has(identity.key)) throw new CustomerPriceBookAdminError('同一纸张规格不能重复提交');
-      seen.add(identity.key);
-      const existing = byKey.get(identity.key);
+      const identity = fact ? blankPriceIdentity({ ...fact, specification: spec.label }) : null;
+      if (identity) {
+        if (seen.has(identity.key)) throw new CustomerPriceBookAdminError('同一纸张规格不能重复提交');
+        seen.add(identity.key);
+      }
+      // 没有改价的格子不写入，其纸张资料有问题时不影响其他纸张保存。
+      const existing = identity ? byKey.get(identity.key) : undefined;
       if (!existing && cell.amount === null) continue;
       const amount = new Prisma.Decimal(cell.amount ?? '0');
       if (existing && existing.isActive && existing.amount?.eq(amount) && existing.productId === null) continue;
+      const resolved = await resolveBlankPaperInTx(tx, { mode: 'existing', id: cell.paperId }, catalog, actor);
+      if (!identity) throw new CustomerPriceBookAdminError(`${resolved.label}不能录入单价，请先在纸张管理中处理`);
       const data = { productId: null, amount, isActive: true, triggerCondition: blankPriceTriggerCondition(identity), updatedAt: editedAt };
       const rule = existing
         ? await tx.customerPriceRule.update({ where: { id: existing.id }, data })
