@@ -1,0 +1,67 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test, type Page } from '@playwright/test';
+import { E2E_PASSWORD, E2E_USERS, getUserIdByUsername, login, withDb } from './_helpers';
+
+const suffix = () => randomUUID().slice(0, 8);
+
+async function loginAsAdmin(page: Page, from: string) {
+  await login(page, { username: E2E_USERS.owner.username, password: E2E_PASSWORD, from });
+}
+
+/** 一种 160g 纸张、它的中号封用料清单，以及使用这种纸张的 2000 件空白封草稿工单。 */
+async function seedPaperWithBlankBom() {
+  const id = suffix();
+  const fixture = { paperId: `e2e-paper-${id}`, paperType: `用料纸${id}`, paperName: `160g用料纸${id}`, bomName: `用料清单${id}`, orderId: `e2e-paper-order-${id}` };
+  const salesId = await getUserIdByUsername(E2E_USERS.sales.username);
+  await withDb(async (db) => {
+    await db.query(`INSERT INTO "Material" (id,code,name,category,specification,unit,"updatedAt") VALUES ($1,$2,$3,'PAPER','160g','张',NOW())`,
+      [fixture.paperId, `E2E-PAPER-${id}`, fixture.paperName]);
+    await db.query(`INSERT INTO "BillOfMaterial" (id,name,"baseQuantity","blankPaperMaterialId","blankSpecificationKey","updatedAt") VALUES ($1,$2,1000,$3,'mid',NOW())`,
+      [`e2e-bom-${id}`, fixture.bomName, fixture.paperId]);
+    await db.query(`INSERT INTO "BillOfMaterialItem" (id,"bomId","materialId",quantity,"updatedAt") VALUES ($1,$2,$3,500,NOW())`,
+      [`e2e-bom-item-${id}`, `e2e-bom-${id}`, fixture.paperId]);
+    await db.query(`INSERT INTO "Order" (id,"orderNo","customName","settlementType","submitterId","submitterRole","createdById","updatedAt")
+      VALUES ($1,$2,$3,'EXTERNAL_SALES',$4,'SALES',$4,NOW())`, [fixture.orderId, `E2E-PAPER-${id}`, `用料核对${id}`, salesId]);
+    await db.query(`INSERT INTO "OrderItem" (id,"orderId",sequence,name,quantity,"foilTechnique","pricingRoute","productStructure","paperType","paperWeightGsm",specification,"updatedAt")
+      VALUES ($1,$2,1,'中号封',2000,'NONE','STOCK_BLANK','STANDARD_ENVELOPE',$3,160,'中号封80×115',NOW())`, [`e2e-paper-item-${id}`, fixture.orderId, fixture.paperType]);
+  });
+  return fixture;
+}
+
+async function saveSpecification(page: Page, paperId: string, specification: string) {
+  await page.goto(`/foreman/materials/${paperId}`);
+  await page.getByLabel('规格（选填）', { exact: true }).fill(specification);
+  await page.getByRole('button', { name: '保存修改', exact: true }).click();
+}
+
+const savedSpecification = (paperId: string) => withDb(async (db) =>
+  (await db.query<{ specification: string | null }>('SELECT specification FROM "Material" WHERE id=$1', [paperId])).rows[0]!.specification);
+
+test('空白封用料纸张补填尺寸后，工单用料估算保持不变，也可以改回', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const fixture = await seedPaperWithBlankBom();
+  const expectEstimate = async () => {
+    await page.goto(`/orders/${fixture.orderId}`);
+    const usage = page.getByRole('region', { name: '工单物料用量估算', exact: true });
+    await expect(usage).toContainText('纸张规格物料清单');
+    await expect(usage).toContainText(fixture.bomName);
+    await expect(usage).toContainText('1,000');
+  };
+  await loginAsAdmin(page, `/orders/${fixture.orderId}`);
+  await expectEstimate();
+
+  await saveSpecification(page, fixture.paperId, '160g A4');
+  await expect.poll(() => savedSpecification(fixture.paperId)).toBe('160g A4');
+  await expectEstimate();
+
+  await saveSpecification(page, fixture.paperId, '160g 红色');
+  await expect(page.getByText(/规格只能填写克重和尺寸/)).toBeVisible();
+  await expect(page.getByLabel('规格（选填）', { exact: true })).toHaveValue('160g 红色');
+  expect(await savedSpecification(fixture.paperId)).toBe('160g A4');
+
+  await saveSpecification(page, fixture.paperId, '160g');
+  await expect.poll(() => savedSpecification(fixture.paperId)).toBe('160g');
+  await expectEstimate();
+  expect(errors).toEqual([]);
+});

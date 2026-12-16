@@ -126,6 +126,21 @@ describe('PLAN S4 paper identity write guard', () => {
     tx.billOfMaterial.count.mockResolvedValue(1);
     expect(await paperIdentityMutationError(client, { ...paper, name: '160g新纸' }, paper)).toContain('用料');
   });
+  it.each([
+    ['补填尺寸可以保存', { specification: '160g' }, { specification: '160g A4' }, null],
+    ['规格混入其他文字时拒绝', { specification: '160g' }, { specification: '160g 红色' }, '规格只能填写克重和尺寸'],
+    ['异常规格之间互换仍然拒绝', { specification: '160g 红色' }, { specification: '160g 蓝色' }, '规格只能填写克重和尺寸'],
+    ['异常规格可以改回名称表示的纸张', { specification: '160g 红色' }, { specification: '160g' }, null],
+    ['克重只写在规格里时也可以改回', { name: '红卡', specification: '160g 红色' }, { name: '红卡', specification: '160g A4' }, null],
+    ['异常规格不能改成另一种纸张', { specification: '160g 红色' }, { name: '160g红色', specification: '160g' }, '用料或历史订单引用'],
+    ['异常规格不能借改回换克重', { name: '红卡', specification: '160g 红色' }, { name: '红卡', specification: '180g' }, '用料或历史订单引用'],
+  ] as const)('空白封用料清单使用的纸张：%s', async (_label, from, to, expected) => {
+    const { tx, client } = fixture();
+    tx.billOfMaterial.count.mockResolvedValue(1);
+    const error = await paperIdentityMutationError(client, { ...paper, ...to }, { ...paper, ...from });
+    if (expected) expect(error).toContain(expected);
+    else expect(error).toBeNull();
+  });
   it('historical order facts protect paper identity after Product is removed', async () => {
     const { tx, client } = fixture();
     tx.orderItem.findMany.mockResolvedValue([{ paperType: '红卡', paperWeightGsm: 160 }]);

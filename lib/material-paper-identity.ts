@@ -1,6 +1,7 @@
 import type { Prisma } from '../generated/prisma/client';
 import { MaterialCategory, ProductCategory } from '../generated/prisma/enums';
 import { catalogPaperIdentityKeys, catalogPaperPricingFacts } from './order/catalog-paper-identity';
+import { parseCatalogPaperWeight } from './order/catalog-pricing-facts';
 
 type PaperIdentityInput = {
   category: MaterialCategory;
@@ -11,9 +12,17 @@ type IdentityReadClient = Pick<Prisma.TransactionClient, 'material' | 'product' 
 
 const DUPLICATE_MESSAGE = '同名同克重纸张已存在，请在纸张管理中使用或检查原记录';
 const REFERENCED_MESSAGE = '纸张身份仍被产品、价格、用料或历史订单引用，名称、克重或分类不可直接修改';
+const BOM_SPECIFICATION_MESSAGE = '这种纸张已用于空白封用料清单，规格只能填写克重和尺寸，例如 250g A4。请去掉其他文字后再保存';
 
 function identityKeys(paper: PaperIdentityInput | null): Set<string> {
   return paper?.category === MaterialCategory.PAPER ? catalogPaperIdentityKeys(paper) : new Set();
+}
+
+/** 只按原纸张名称和克重判断，规格里混入的其他纸张名称不算在内。 */
+function keepsNamedPaper(previous: PaperIdentityInput, newKeys: Set<string>): boolean {
+  const weight = parseCatalogPaperWeight(previous.specification) ?? parseCatalogPaperWeight(previous.name);
+  const named = catalogPaperIdentityKeys({ name: previous.name, specification: weight === null ? null : `${weight}g` });
+  return [...newKeys].some((key) => named.has(key));
 }
 
 /** 计价按纸张名称原文匹配，大小写 X 与乘号是不同的名称。 */
@@ -44,8 +53,12 @@ export async function paperIdentityMutationError(
   const newNames = new Set(newKeys.size ? pricingNames(next) : []);
   const removedNames = (previous && oldKeys.size ? pricingNames(previous) : []).filter((name) => !newNames.has(name));
   if (!removed.length && !added.length && !removedNames.length && previous?.category === next.category) return null;
-  if (previous && (removed.length || previous.category !== next.category) &&
-      await tx.billOfMaterial.count({ where: { blankPaperMaterialId: previous.id } }) > 0) return REFERENCED_MESSAGE;
+  if (previous && (removed.length || added.length || previous.category !== next.category) &&
+      await tx.billOfMaterial.count({ where: { blankPaperMaterialId: previous.id } }) > 0) {
+    // 用料清单按唯一一种纸张估算，保存后仍须只表示这一种纸张。
+    if (previous.category !== next.category || (removed.length && !keepsNamedPaper(previous, newKeys))) return REFERENCED_MESSAGE;
+    if (newKeys.size > 1) return BOM_SPECIFICATION_MESSAGE;
+  }
   if (!oldKeys.size && !newKeys.size) return null;
 
   const papers = await tx.material.findMany({

@@ -8,6 +8,9 @@ import {
   parseCatalogPaperWeight,
 } from './catalog-pricing-facts';
 
+/** 规格去掉克重后只有尺寸，例如 A4、787×1092mm、12cm。 */
+const PAPER_SIZE = /^(?:[ab]\d{1,2})?(?:\d+(?:\.\d+)?(?:mm|cm|毫米|厘米)?(?:[×x*]\d+(?:\.\d+)?(?:mm|cm|毫米|厘米)?)*)?$/iu;
+
 export function catalogPaperPricingFacts(paper: {
   name: string;
   specification: string | null;
@@ -16,13 +19,14 @@ export function catalogPaperPricingFacts(paper: {
     parseCatalogPaperWeight(paper.specification) ??
     parseCatalogPaperWeight(paper.name);
   if (configuredWeight === null) return [];
-  const facts = [paper.name, paper.specification]
-    .filter((value): value is string => Boolean(value?.trim()))
-    .flatMap(catalogPricingFactChoices)
-    .flatMap((choice) => {
-      const fact = canonicalizeCreateOrderPaperFact(choice, configuredWeight);
-      return fact ? [fact] : [];
-    });
+  const factsOf = (label: string | null) => catalogPricingFactChoices(label).flatMap((choice) => {
+    const fact = canonicalizeCreateOrderPaperFact(choice, configuredWeight);
+    return fact ? [fact] : [];
+  });
+  const facts = [
+    ...factsOf(paper.name),
+    ...factsOf(paper.specification).filter((fact) => !PAPER_SIZE.test(fact.paperType)),
+  ];
   const byIdentity = new Map(
     facts.map((fact) => [
       `${normalizeCatalogPricingText(fact.paperType)}:${fact.paperWeightGsm}`,

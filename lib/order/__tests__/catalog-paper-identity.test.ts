@@ -19,3 +19,17 @@ it.each([
 ])('preserves name/specification splitting, weight precedence and normalized deduplication: %j', (paper, expected) => {
   expect(catalogPaperPricingFacts(paper)).toEqual(expected);
 });
+
+it.each([
+  '160g A4', '160 g a3', '160克 B5', 'A4', '160g 787×1092mm', '160g 787*1092', '160g 78.7cm×109.2cm', '160g A4 210×297mm', '160g 12cm', '160g 120毫米',
+])('规格 %s 只写尺寸，仍然只表示名称中的一种纸张', (specification) => {
+  expect(catalogPaperPricingFacts({ name: '160g红卡', specification })).toEqual([{ paperType: '红卡', paperWeightGsm: 160 }]);
+});
+
+it.each(['160g 红色', '160g A4红卡纸', '160g B类纸'])('规格 %s 含有其他文字，仍按另一种纸张核对', (specification) => {
+  expect(catalogPaperPricingFacts({ name: '160g红卡', specification })).toHaveLength(2);
+});
+
+it('纸张名称本身像尺寸时仍按名称识别', () => {
+  expect(catalogPaperPricingFacts({ name: '160g A4', specification: '160g' })).toEqual([{ paperType: 'A4', paperWeightGsm: 160 }]);
+});
