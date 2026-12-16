@@ -378,6 +378,7 @@ pnpm db:studio
 - `ProductionReport.wageSupplement` 是保持原 rate／chargeableQty 快照的计价差额，总额约束为 `round(chargeableQty × rate, 2) + wageSupplement`。数据库重新验证分档、倍率与首次固定费，不能任意填差额绕过自动计价。
 - `ADJUSTMENT` 仅以有效原报工为锚点，由有效管理员追加，零产量、同一未结算工作日，保留原工价身份和调整原因。原记录不可修改，已结算工资不能更改。
 - `ProductionOperation.payrollReviewRequired` 标识多人接手、合并款式颜色数不一致、继承进度或计价条件变化；人工核定后解除结算阻挡。分档报工冲正也需要复核。
+- 增量迁移 `20261217044500_foil_color_identity_wage` 增加函数 `foil_color_identity`，专版报工校验按颜色身份计算颜色种数，与 `lib/order/foil-color-identity.ts` 一致（例如哑金与亚金计一色）。局部报工仍按正反面实际过版次数。已有报工不重算。
 
 ### 2026-09-18：建单设计分组
 
