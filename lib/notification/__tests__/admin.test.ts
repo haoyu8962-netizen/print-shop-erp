@@ -73,14 +73,14 @@ import {
   updateRule as updateRuleAt,
   updateRuleWithGuard as updateRuleWithGuardAt,
   updateChannel,
-  type UpdateRuleInput,
 } from '../admin';
 
 // 本套件的规则记录与提交的更新时间一致；不一致与同时保存由 rule-update.postgres.test.ts 验证。
 const RULE_UPDATED_AT = new Date('2026-09-04T01:00:00.000Z');
-const updateRule = (eventType: string, input: UpdateRuleInput) =>
+type RuleInput = Parameters<typeof updateRuleAt>[1];
+const updateRule = (eventType: string, input: RuleInput) =>
   updateRuleAt(eventType, input, RULE_UPDATED_AT);
-const updateRuleWithGuard = (eventType: string, input: UpdateRuleInput) =>
+const updateRuleWithGuard = (eventType: string, input: RuleInput) =>
   updateRuleWithGuardAt(eventType, input, RULE_UPDATED_AT);
 
 function mockSavedRule(rule: {
