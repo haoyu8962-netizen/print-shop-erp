@@ -13,6 +13,9 @@ const ERP_CRON_JOBS = [
   'erp-daily-salary', 'erp-hourly-payroll', 'erp-cs-settle', 'erp-generate-bills',
   'erp-outsource-overdue', 'erp-cs-period-ending', 'erp-order-overdue', 'erp-order-export-cleanup',
 ];
+const RESTORE_SCHEDULES_MIGRATION = '20260827102000_repair_external_pricing_v2_history';
+const RULE_V2_BOOK_ID = 'cpb_external_processing_rule_v2';
+const RULE_V2_PACKAGING_BOOK_ID = 'cpb_external_processing_rule_v2_packaging';
 const RULE_V3_MIGRATION = '20260827103000_external_processing_rule_v3_conditions';
 const FIVE_TIER_FRESH_MIGRATION = '20260829012500_external_processing_five_tier_fresh_install';
 const FIVE_TIER_MIGRATION = '20260829013000_external_processing_five_tier';
@@ -22,6 +25,7 @@ const FIVE_TIER_BOOK_ID = 'cpb_external_processing_rule_v4_five_tier';
 const AUDITED_SCHEDULE_ID = 'cpb_stock_local_foil_bef5f8d170b81d40ad1e338e';
 const RULE_SERIES_CODE = 'EXTERNAL_SALES_PROCESSING_RULES';
 const HELD_SERIES_CODE = 'EXTERNAL_SALES_PROCESSING_RULES_BEFORE_UPGRADE';
+const AUDIT_SOURCE = 'scripts/maintenance/prepare-legacy-upgrade.ts';
 const HOLD_REASON = '数据库升级前暂停的预约版本。升级更换了加工费规则结构，请按原调价内容在当前版本上重新预约。';
 
 const isoText = (column: string) => `to_char(${column}, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
@@ -35,7 +39,7 @@ type RuleValues = {
 };
 type PriceChange = { code: string; name: string; before: RuleValues | null; after: RuleValues | null };
 type Schedule = {
-  id: string; code: string; version: number; name: string;
+  id: string; code: string; version: number; name: string; isActive: boolean;
   effectiveFrom: string; effectiveTo: string | null; basedOnBookId: string | null; priceChanges: PriceChange[];
 };
 type CurrentBook = { id: string; version: number; effectiveTo: string | null };
@@ -62,18 +66,19 @@ async function readRules(client: Queryable, bookId: string): Promise<Map<string,
   return new Map(rules.rows.map((rule) => [rule.code, rule]));
 }
 
-/** 找到管理员发布的原始版本及其调价基础，列出需要重新录入的差异。 */
+/** 找到管理员发布的原始版本及其调价基础，列出需要重新录入的差异。最早的结构中备注是普通文本，没有来源记录。 */
 async function readPriceChanges(client: Queryable, scheduleId: string) {
   const lineage = await client.query<{ originId: string; baseId: string | null }>(
     `WITH RECURSIVE origin AS (
-       SELECT book.*, 0 AS depth FROM "CustomerPriceBook" book WHERE book.id = $1
+       SELECT book.id, book.code, book.version, to_jsonb(book) -> 'notes' AS notes, 0 AS depth
+         FROM "CustomerPriceBook" book WHERE book.id = $1
        UNION ALL
-       SELECT parent.*, origin.depth + 1 FROM origin
-         JOIN "CustomerPriceBook" parent ON parent.id = origin.notes::jsonb ->> 'supersedesPriceBookId'
-        WHERE origin.notes::jsonb #>> '{workflow,publishedBy}' = 'SYSTEM_MIGRATION' AND origin.depth < 10
+       SELECT parent.id, parent.code, parent.version, to_jsonb(parent) -> 'notes', origin.depth + 1 FROM origin
+         JOIN "CustomerPriceBook" parent ON parent.id = origin.notes ->> 'supersedesPriceBookId'
+        WHERE origin.notes #>> '{workflow,publishedBy}' = 'SYSTEM_MIGRATION' AND origin.depth < 10
      )
      SELECT origin.id AS "originId", COALESCE(
-       (SELECT base.id FROM "CustomerPriceBook" base WHERE base.id = origin.notes::jsonb #>> '{workflow,basedOn,id}'),
+       (SELECT base.id FROM "CustomerPriceBook" base WHERE base.id = origin.notes #>> '{workflow,basedOn,id}'),
        (SELECT base.id FROM "CustomerPriceBook" base
          WHERE base.code = origin.code AND base.version < origin.version ORDER BY base.version DESC LIMIT 1)
      ) AS "baseId" FROM origin ORDER BY depth DESC LIMIT 1`, [scheduleId],
@@ -92,7 +97,7 @@ async function readPriceChanges(client: Queryable, scheduleId: string) {
 
 async function readSchedules(client: Queryable, condition: string): Promise<Schedule[]> {
   const books = await client.query<Omit<Schedule, 'basedOnBookId' | 'priceChanges'>>(
-    `SELECT id, code::text AS code, version, name, ${isoText('"effectiveFrom"')} AS "effectiveFrom",
+    `SELECT id, code::text AS code, version, name, "isActive", ${isoText('"effectiveFrom"')} AS "effectiveFrom",
             ${isoText('"effectiveTo"')} AS "effectiveTo"
        FROM "CustomerPriceBook" book WHERE ${PROCESSING_FILTER} AND ${condition}
       ORDER BY "effectiveFrom", version, id`,
@@ -100,6 +105,22 @@ async function readSchedules(client: Queryable, condition: string): Promise<Sche
   const schedules: Schedule[] = [];
   for (const book of books.rows) schedules.push({ ...book, ...await readPriceChanges(client, book.id) });
   return schedules;
+}
+
+/**
+ * 第二版加工费迁移停用的预约，会由后续的历史修复迁移重新启用并截断当前版本；判定条件与该迁移相同。
+ * 该迁移会跳过与其他有效预约重叠的版本；准备时其他预约也会停用，因此这里不排除重叠的版本。
+ */
+const RESTORABLE_SCHEDULE = `NOT "isActive" AND to_jsonb(book) #>> '{notes,workflow,status}' IS DISTINCT FROM 'DRAFT'
+  AND EXISTS (SELECT 1 FROM "CustomerPriceBook" marker WHERE marker.id = '${RULE_V2_BOOK_ID}'
+    AND book."updatedAt" = marker."createdAt" AND book."effectiveFrom" > marker."effectiveFrom")`;
+
+/** 系统后续版本使用紧接的版本号，列出同一价目系列中已占用这些版本号的预约和草稿。 */
+async function readLaterVersions(client: Queryable, bookId: string): Promise<LaterVersion[]> {
+  return (await client.query<LaterVersion>(
+    `SELECT id, version, code::text AS code FROM "CustomerPriceBook" WHERE code = $1
+        AND version > (SELECT version FROM "CustomerPriceBook" WHERE id = $2) ORDER BY version`, [RULE_SERIES_CODE, bookId],
+  )).rows;
 }
 
 async function readPriceSchedules(client: Queryable, applied: ReadonlySet<string>) {
@@ -115,13 +136,18 @@ async function readPriceSchedules(client: Queryable, applied: ReadonlySet<string
       WHERE ${PROCESSING_FILTER} AND "isActive" AND "effectiveFrom" <= ${now}
         AND ("effectiveTo" IS NULL OR "effectiveTo" > ${now}) ORDER BY id`,
   );
-  const schedules = await readSchedules(client, `"isActive" AND "effectiveFrom" > ${now}`);
-  const heldSchedules = await readSchedules(client, `NOT "isActive" AND (to_jsonb(book) -> 'notes' ? 'upgradeHold'
+  const ruleV2Current = current.rows.length === 1 && [RULE_V2_BOOK_ID, RULE_V2_PACKAGING_BOOK_ID].includes(current.rows[0]!.id);
+  const upcoming = ruleV2Current && !applied.has(RESTORE_SCHEDULES_MIGRATION) ? `("isActive" OR (${RESTORABLE_SCHEDULE}))` : '"isActive"';
+  const schedules = await readSchedules(client, `${upcoming} AND "effectiveFrom" > ${now}`);
+  const heldSchedules = await readSchedules(client, `NOT "isActive" AND (
+    EXISTS (SELECT 1 FROM "BusinessAuditLog" audit WHERE audit."entityId" = book.id
+      AND audit.action = 'CANCEL_SCHEDULED_VERSION' AND audit."requestMetadata" ->> 'source' = '${AUDIT_SOURCE}')
     OR (code = '${HELD_SERIES_CODE}' AND to_jsonb(book) #>> '{notes,workflow,status}' = 'DRAFT'))`);
   const hasTimeline = schedules.length > 0 || current.rows.some((book) => book.effectiveTo !== null);
   const report = { current: current.rows, schedules, heldSchedules };
   if (!applied.has(RULE_V3_MIGRATION)) {
-    return { needsPreparation: hasTimeline, replayFiveTier: false, laterVersions: [] as LaterVersion[], ...report };
+    const laterVersions = ruleV2Current ? await readLaterVersions(client, current.rows[0]!.id) : [];
+    return { needsPreparation: hasTimeline || laterVersions.length > 0, replayFiveTier: false, laterVersions, ...report };
   }
   const successors = await client.query<{ count: number }>(
     'SELECT count(*)::int AS count FROM "CustomerPriceBook" WHERE id = ANY($1::text[])', [[FIVE_TIER_BOOK_ID, AUDITED_SCHEDULE_ID]],
@@ -129,11 +155,10 @@ async function readPriceSchedules(client: Queryable, applied: ReadonlySet<string
   // 当前版本由管理员发布时，五档迁移会保留该版本，不需要准备。
   const fiveTierPending = !applied.has(FIVE_TIER_MIGRATION) && successors.rows[0]!.count === 0
     && current.rows.length === 1 && current.rows[0]!.id === RULE_V3_BOOK_ID;
-  const laterVersions = fiveTierPending ? (await client.query<LaterVersion>(
-    `SELECT id, version, code::text AS code FROM "CustomerPriceBook" WHERE code = $1
-        AND version > (SELECT version FROM "CustomerPriceBook" WHERE id = $2) ORDER BY version`, [RULE_SERIES_CODE, RULE_V3_BOOK_ID],
-  )).rows : [];
-  const replayFiveTier = fiveTierPending && applied.has(FIVE_TIER_FRESH_MIGRATION);
+  // 五档迁移只处理版本号为 3 的第三版；更早的草稿使版本号后移时，它会保留第三版，无需让出版本号或补做。
+  const fiveTierPublishes = fiveTierPending && current.rows[0]!.version === 3;
+  const laterVersions = fiveTierPublishes ? await readLaterVersions(client, RULE_V3_BOOK_ID) : [];
+  const replayFiveTier = fiveTierPublishes && applied.has(FIVE_TIER_FRESH_MIGRATION);
   return {
     needsPreparation: fiveTierPending && (replayFiveTier || hasTimeline || laterVersions.length > 0),
     replayFiveTier, laterVersions, ...report,
@@ -182,17 +207,19 @@ async function collectReport(client: Queryable) {
   };
 }
 
+/** 引用价目的工单表由后续迁移陆续建立，尚未建立的表不会有引用。 */
 async function assertSchedulesUnreferenced(client: Queryable, ids: string[]) {
-  const locks = await client.query<{ exists: boolean }>(`SELECT to_regclass('"OrderPriceVersionLock"') IS NOT NULL AS exists`);
-  const references = await client.query<{ count: number }>(
-    `SELECT count(*)::int AS count FROM "OrderCustomerCharge" charge
-      WHERE charge."priceBookId" = ANY($1::text[])
-         OR charge."sourceRuleId" IN (SELECT id FROM "CustomerPriceRule" WHERE "priceBookId" = ANY($1::text[]))`, [ids],
-  );
-  const lockCount = locks.rows[0]?.exists
-    ? (await client.query<{ count: number }>('SELECT count(*)::int AS count FROM "OrderPriceVersionLock" WHERE "priceBookId" = ANY($1::text[])', [ids])).rows[0]!.count
-    : 0;
-  if (references.rows[0]!.count + lockCount > 0) throw new Error('预约版本已被工单引用，不能暂停，请先人工核对');
+  const references = [
+    { table: 'OrderCustomerCharge', condition: `"priceBookId" = ANY($1::text[])
+        OR "sourceRuleId" IN (SELECT id FROM "CustomerPriceRule" WHERE "priceBookId" = ANY($1::text[]))` },
+    { table: 'OrderPriceVersionLock', condition: '"priceBookId" = ANY($1::text[])' },
+  ];
+  for (const { table, condition } of references) {
+    const found = await client.query<{ exists: boolean }>('SELECT to_regclass($1) IS NOT NULL AS exists', [`"${table}"`]);
+    if (!found.rows[0]!.exists) continue;
+    const used = await client.query<{ count: number }>(`SELECT count(*)::int AS count FROM "${table}" WHERE ${condition}`, [ids]);
+    if (used.rows[0]!.count > 0) throw new Error('预约版本已被工单引用，不能暂停，请先人工核对');
+  }
 }
 
 async function writeAudit(client: Queryable, action: string, entityId: string, before: unknown, after: unknown) {
@@ -200,7 +227,7 @@ async function writeAudit(client: Queryable, action: string, entityId: string, b
     `INSERT INTO "BusinessAuditLog" (id, action, "entityType", "entityId", before, after, "requestMetadata", "createdAt")
      VALUES ($1, $2, 'CustomerPriceBook', $3, $4::jsonb, $5::jsonb, $6::jsonb, (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::timestamp(3))`,
     [randomUUID(), action, entityId, JSON.stringify(before), JSON.stringify(after),
-      JSON.stringify({ source: 'scripts/maintenance/prepare-legacy-upgrade.ts', reason: HOLD_REASON })],
+      JSON.stringify({ source: AUDIT_SOURCE, reason: HOLD_REASON })],
   );
 }
 
@@ -210,18 +237,26 @@ async function holdSchedules(client: Queryable, report: Awaited<ReturnType<typeo
   if (current.length !== 1) throw new Error('当前生效的加工费价目不是唯一一份，请先人工核对');
   const book = current[0]!;
   if (schedules.length > 0) await assertSchedulesUnreferenced(client, schedules.map((schedule) => schedule.id));
+  const notesColumn = await client.query<{ structured: boolean }>(
+    `SELECT format_type(atttypid, NULL) = 'jsonb' AS structured FROM pg_attribute
+      WHERE attrelid = '"CustomerPriceBook"'::regclass AND attname = 'notes'`,
+  );
   for (const schedule of schedules) {
     const control = {
       status: 'CANCELLED', changedBy: 'SYSTEM_MIGRATION', changedAt: report.checkedAt, reason: HOLD_REASON,
       previousEffectiveFrom: schedule.effectiveFrom, effectiveFrom: schedule.effectiveFrom,
     };
+    // 更新时间改变后，历史修复迁移不会再把已停用的预约重新启用。
     await client.query(
-      `UPDATE "CustomerPriceBook" SET "isActive" = FALSE, "updatedAt" = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::timestamp(3),
-              notes = COALESCE(notes, '{}'::jsonb) || $2::jsonb WHERE id = $1`,
-      [schedule.id, JSON.stringify({ scheduleControl: control, upgradeHold: { heldAt: report.checkedAt, predecessorId: book.id } })],
+      `UPDATE "CustomerPriceBook" SET "isActive" = FALSE, "updatedAt" = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::timestamp(3) WHERE id = $1`, [schedule.id],
     );
+    // 备注仍是普通文本时保留原文，取消记录只写入审计。
+    if (notesColumn.rows[0]!.structured) {
+      await client.query(`UPDATE "CustomerPriceBook" SET notes = COALESCE(notes, '{}'::jsonb) || $2::jsonb WHERE id = $1`,
+        [schedule.id, JSON.stringify({ scheduleControl: control, upgradeHold: { heldAt: report.checkedAt, predecessorId: book.id } })]);
+    }
     await writeAudit(client, 'CANCEL_SCHEDULED_VERSION', schedule.id,
-      { ...schedule, isActive: true, predecessor: book }, { isActive: false, predecessorEffectiveTo: null, control });
+      { ...schedule, predecessor: book }, { isActive: false, predecessorEffectiveTo: null, control });
   }
   // 五档版本使用紧接的版本号；已有的预约或草稿移入单独的价目系列，版本号和内容不变。
   for (const version of laterVersions) {

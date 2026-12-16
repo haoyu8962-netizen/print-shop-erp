@@ -30,6 +30,27 @@ export async function withClient<T>(databaseUrl: string, run: (client: Client) =
   }
 }
 
+/** 按原文件应用早于 migrationName 的全部迁移。 */
+export async function deployMigrationsBefore(databaseUrl: string, migrationName: string): Promise<void> {
+  const directory = mkdtempSync(path.join(tmpdir(), 'legacy-migrations-'));
+  try {
+    const migrations = path.join(root, 'prisma/migrations');
+    for (const name of readdirSync(migrations)) {
+      if (name === 'migration_lock.toml' || name < migrationName) {
+        cpSync(path.join(migrations, name), path.join(directory, 'migrations', name), { recursive: true });
+      }
+    }
+    const config = path.join(directory, 'prisma.config.mjs');
+    writeFileSync(config, `export default ${JSON.stringify({
+      schema: path.join(root, 'prisma/schema.prisma'), migrations: { path: path.join(directory, 'migrations') },
+    }).replace(/\}$/u, ', datasource: { url: process.env.DATABASE_URL } };')}`);
+    const result = await runPrisma(databaseUrl, ['migrate', 'deploy', '--config', config]);
+    if (!result.ok) throw new Error(result.output);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
 /** 一次性数据库集合：模板库只应用指定迁移之前的版本，各用例从模板复制。 */
 export class LegacyDatabases {
   private readonly names: string[] = [];
@@ -47,27 +68,10 @@ export class LegacyDatabases {
     return `erp_e2e_legacy_${randomBytes(8).toString('hex')}`;
   }
 
-  /** 按原文件应用早于 migrationName 的全部迁移。 */
   async prepareTemplate(migrationName: string): Promise<void> {
-    const directory = mkdtempSync(path.join(tmpdir(), 'legacy-migrations-'));
-    try {
-      const migrations = path.join(root, 'prisma/migrations');
-      for (const name of readdirSync(migrations)) {
-        if (name === 'migration_lock.toml' || name < migrationName) {
-          cpSync(path.join(migrations, name), path.join(directory, 'migrations', name), { recursive: true });
-        }
-      }
-      const config = path.join(directory, 'prisma.config.mjs');
-      writeFileSync(config, `export default ${JSON.stringify({
-        schema: path.join(root, 'prisma/schema.prisma'), migrations: { path: path.join(directory, 'migrations') },
-      }).replace(/\}$/u, ', datasource: { url: process.env.DATABASE_URL } };')}`);
-      this.template = LegacyDatabases.newName();
-      const url = await this.create(`CREATE DATABASE ${this.template}`, this.template);
-      const result = await runPrisma(url, ['migrate', 'deploy', '--config', config]);
-      if (!result.ok) throw new Error(result.output);
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
+    this.template = LegacyDatabases.newName();
+    const url = await this.create(`CREATE DATABASE ${this.template}`, this.template);
+    await deployMigrationsBefore(url, migrationName);
   }
 
   async clone(timeZone: string): Promise<{ databaseUrl: string; databaseName: string }> {
