@@ -26,6 +26,8 @@ export async function createFixtureUser(id: string, role: Role, displayName: str
 export async function createExternalDraft(sales: FixtureActor, input: {
   purpose?: CreateOrderInput['purpose']; quantity: number; unitsPerBag: number; isSfCollect?: boolean;
   packagingMode?: CreateOrderInput['packagingGroups'][number]['mode'];
+  /** 建单时分到第二个广东地址的件数。 */
+  secondShipmentQuantity?: number;
 }) {
   const { options } = await loadExternalCreateOrderBootstrap();
   const item = { ...createExternalOrderItem(await listActiveCraftOrderOptions(), options.products, options.papers, '亚金'), quantity: input.quantity };
@@ -33,7 +35,10 @@ export async function createExternalDraft(sales: FixtureActor, input: {
     purpose: input.purpose ?? 'STANDARD', customName: item.name, clientSubmissionId: randomUUID(), customerRef: null,
     receiverName: '测试收件人', receiverPhone: '13800000000', receiverAddress: '广东省佛山市测试路1号', destinationProvince: '广东',
     expressCode: null, packageRequirement: null, remark: null, isUrgent: false, isSfCollect: input.isSfCollect ?? false,
-    items: [item], additionalShipments: [],
+    items: [item], additionalShipments: input.secondShipmentQuantity ? [{
+      receiverName: '第二收件人', receiverPhone: '13900000000', receiverAddress: '广东省广州市测试路2号', destinationProvince: '广东',
+      expressCode: null, itemQuantities: [input.secondShipmentQuantity],
+    }] : [],
     packagingGroups: [{ name: null, mode: input.packagingMode ?? 'SINGLE_STYLE', actualBagCount: Math.ceil(input.quantity / input.unitsPerBag), itemUnitsPerBag: [input.unitsPerBag] }],
   });
   const command = parseExternalCreateOrderCommand(buildExternalCreateOrderPayload(parsed));

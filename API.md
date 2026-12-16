@@ -400,6 +400,11 @@ ADMIN（任意工单）或工单本人 SALES（`submitterId` 为本人），其�
 核价完成前取消到付时按原价目重算快递费；无法自动计算的地址恢复为 `PENDING_AMOUNT`
 和空金额，由管理员在核价时填写。切换配送方式不改纸箱费的金额和说明。
 
+已进入履约的工单由管理员用 `previewFulfillmentPricingAction` / `finalizeFulfillmentPricingAction` 更正物流费用。
+留空的快递费按工单原价目簿计算，能否自动计费以整单全部地址的总件数判断；超过上限或缺少计费依据时，
+预览返回 `canConfirm: false`，`issues` 按地址写明原因，须填写实际快递费及依据后才能确认。
+已审核的加工费和纸箱费不变。
+
 ### 销售详情只读投影（2026-09-12）
 
 `getSalesOrderDetailById` 继续限定 SALES 和本人工单；新增持久化款式事实的展示投影、

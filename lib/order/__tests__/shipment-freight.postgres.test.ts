@@ -7,6 +7,7 @@ import { setOrderSfCollect } from '@/lib/order';
 import { addOrderShipment } from '../add-shipment';
 import type { AddOrderShipmentInput } from '../add-shipment-schema';
 import { adminFeeRows, feeEditorCommand } from '../admin-fee-draft';
+import { finalizeFulfillmentPricing, previewFulfillmentPricing } from '../fulfillment-pricing';
 import { finalizeOrderPricing, previewOrderPricingReview } from '../pricing-review';
 import { createExternalDraft, createFixtureUser, disposableDatabase, submitWithLatestQuote, type FixtureActor } from './fixtures/external-order';
 
@@ -202,5 +203,88 @@ postgres.sequential('未填写且无法自动计算的快递费保持待核 · �
     const carton = await db.orderCustomerCharge.findFirstOrThrow({ where: { orderId, businessKey: 'SHIPMENT:2:PACKING_MATERIAL' } });
     expect({ amount: carton.amount!.toFixed(2), overrideReason: carton.overrideReason }).toEqual({ amount: '3.00', overrideReason: '加固纸箱' });
     expect(await shippingCharge(orderId, 2)).toEqual(pendingFreight);
+  });
+});
+
+type FreightEntry = { weightKg?: string; shippingFee?: string; reason?: string };
+
+/** 与物流费用确认表单一致：各地址都提交省份、重量、快递费和说明，留空为 null。 */
+async function fulfillmentCommand(orderId: string, entries: FreightEntry[]) {
+  const shipments = await db.orderShipment.findMany({ where: { orderId }, orderBy: { sequence: 'asc' } });
+  return { orderId, isSfCollect: false, shipments: shipments.map((shipment, index) => ({
+    shipmentId: shipment.id, destinationProvince: shipment.destinationProvince,
+    weightKg: entries[index]?.weightKg ?? shipment.weightKg?.toString() ?? null,
+    shippingFee: entries[index]?.shippingFee ?? null, customerChargeOverrideReason: entries[index]?.reason ?? null,
+  })) };
+}
+
+async function fulfillmentGuard(orderId: string) {
+  const order = await db.order.findUniqueOrThrow({ where: { id: orderId } });
+  return { expectedOrderRevision: order.revision, expectedEditVersion: order.editVersion, expectedWorkOrderVersion: order.workOrderVersion,
+    expectedPriceRevision: order.priceRevision, idempotencyKey: randomUUID() };
+}
+
+async function confirmFulfillment(orderId: string, entries: FreightEntry[]) {
+  const command = await fulfillmentCommand(orderId, entries);
+  const preview = await previewFulfillmentPricing(command, admin);
+  return { preview, confirm: async () => finalizeFulfillmentPricing({ ...command, ...await fulfillmentGuard(orderId), previewToken: preview.previewToken }, admin) };
+}
+
+postgres.sequential('物流费用确认按整单总数量判断能否自动计费 · 真实数据库', { timeout: 60_000 }, () => {
+  it('2,200 件到付分两票各 1,100 件，改寄付时须填写实际快递费和依据', async () => {
+    const orderId = await submittedOrder(2200, { isSfCollect: true, secondShipmentQuantity: 1100 });
+    const before = await facts(orderId);
+    expect(before.shipments).toEqual([{ quantity: 1100, shipping: '0.00', carton: '7.00' }, { quantity: 1100, shipping: '0.00', carton: '0.00' }]);
+
+    const blank = await confirmFulfillment(orderId, []);
+    expect(blank.preview).toMatchObject({ canConfirm: false, newTotal: null, delta: null });
+    expect(blank.preview.shipments.map((row) => row.shippingFee)).toEqual([null, null]);
+    expect(blank.preview.issues).toEqual([1, 2].map((sequence) =>
+      `地址 ${sequence} 快递费仍待确认：整单总数量超过 2000 个，改走物流，运费待定；请填写实际快递费及依据`));
+    await expect(blank.confirm()).rejects.toThrow('整单总数量超过 2000 个');
+    expect(await facts(orderId)).toEqual(before);
+
+    const filled = await confirmFulfillment(orderId, [{ shippingFee: '15.00', reason: '物流报价单' }, { shippingFee: '16.00', reason: '物流报价单' }]);
+    expect(filled.preview).toMatchObject({ canConfirm: true, delta: '31.00' });
+    await filled.confirm();
+    const result = await facts(orderId);
+    expect(result.shipments).toEqual([{ quantity: 1100, shipping: '15.00', carton: '7.00' }, { quantity: 1100, shipping: '16.00', carton: '0.00' }]);
+    expect(result.total).toBe(new Decimal(before.total).plus(31).toFixed(2));
+    expect(result.total).toBe(result.details);
+  });
+
+  it('2,200 件寄付单更正一票重量并留空快递费时，不按单票件数自动计费', async () => {
+    const orderId = await submittedOrder(2200, { secondShipmentQuantity: 1100 });
+    const { review } = await prefilledShipping(orderId);
+    const fees = Object.fromEntries(review.shipments.map((shipment, index) => [`${shipment.shipmentId}:shipping`, index === 0 ? '20.00' : '21.00']));
+    await finalizeOrderPricing(feeEditorCommand(review, fees, '物流报价单'), admin);
+    const before = await facts(orderId);
+    const changed = await confirmFulfillment(orderId, [{}, { weightKg: '5' }]);
+    expect(changed.preview.canConfirm).toBe(false);
+    expect(changed.preview.shipments.map((row) => row.shippingFee)).toEqual([null, null]);
+    await expect(changed.confirm()).rejects.toThrow('整单总数量超过 2000 个');
+    expect(await facts(orderId)).toEqual(before);
+  });
+
+  it('销售取消 2,200 件已确认工单的到付时，两票快递费都转为待核', async () => {
+    const orderId = await submittedOrder(2200, { isSfCollect: true, secondShipmentQuantity: 1100 });
+    const before = await facts(orderId);
+    await setOrderSfCollect(orderId, false, sales, [], await fulfillmentGuard(orderId));
+    const result = await facts(orderId);
+    expect(result.shipments.map((row) => row.shipping)).toEqual(['PENDING_AMOUNT', 'PENDING_AMOUNT']);
+    expect(result.shipments.map((row) => row.carton)).toEqual(['7.00', '0.00']);
+    expect(result.total).toBe(before.total);
+  });
+
+  it('1,000 件分两票时仍按各票重量自动计算，纸箱费不变', async () => {
+    const orderId = await submittedOrder(1000, { isSfCollect: true, secondShipmentQuantity: 500 });
+    const before = await facts(orderId);
+    const changed = await confirmFulfillment(orderId, [{}, { weightKg: '5' }]);
+    expect(changed.preview).toMatchObject({ canConfirm: true, delta: '14.60' });
+    await changed.confirm();
+    const result = await facts(orderId);
+    expect(result.shipments).toEqual([{ quantity: 500, shipping: '5.80', carton: '3.00' }, { quantity: 500, shipping: '8.80', carton: '0.00' }]);
+    expect(result.total).toBe(new Decimal(before.total).plus('14.60').toFixed(2));
+    expect(result.total).toBe(result.details);
   });
 });

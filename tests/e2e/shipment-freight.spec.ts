@@ -76,21 +76,26 @@ async function saveSplit(form: Locator, id: string, shipments: number) {
   await expect.poll(async () => (await freight(id)).shipments.length).toBe(shipments);
 }
 
-/** 打开全部收费编辑器：待核的快递费必须留空，填写后才能保存。 */
-async function confirmPendingFreight(page: Page, id: string, sequence: number, amount: string, reason: string) {
+/** 打开全部收费编辑器：待核的快递费必须留空，按「地址序号 → 金额」填齐后才能保存。 */
+async function confirmPendingFreight(page: Page, id: string, amounts: Record<number, string>, reason: string) {
   await page.goto(`/orders/${id}`);
   await page.getByRole('button', { name: '编辑全部收费', exact: true }).click();
   const editor = page.locator('#admin-fee-editor');
-  const field = editor.locator('div.rounded-lg').filter({ has: page.getByRole('heading', { name: `地址 ${sequence} · 快递费`, exact: true }) })
-    .getByLabel('收费金额（元）');
-  await expect(field).toHaveValue('');
   await editor.getByLabel('定价依据').fill(reason);
   const save = editor.getByRole('button', { name: '保存收费', exact: true });
-  await expect(editor).toContainText('待填写');
-  await expect(save).toBeDisabled();
-  await field.fill(amount);
+  for (const [sequence, amount] of Object.entries(amounts)) {
+    const field = editor.locator('div.rounded-lg').filter({ has: page.getByRole('heading', { name: `地址 ${sequence} · 快递费`, exact: true }) })
+      .getByLabel('收费金额（元）');
+    await expect(field).toHaveValue('');
+    await expect(editor).toContainText('待填写');
+    await expect(save).toBeDisabled();
+    await field.fill(amount);
+  }
   await save.click();
-  await expect.poll(async () => (await freight(id)).shipments[sequence - 1]!.shipping).toBe(amount);
+  await expect.poll(async () => {
+    const { shipments } = await freight(id);
+    return Object.keys(amounts).map(sequence => shipments[Number(sequence) - 1]!.shipping);
+  }).toEqual(Object.values(amounts));
   const result = await freight(id);
   expect(result.total).toBe(result.details);
 }
@@ -108,7 +113,7 @@ test('新地址只填纸箱费时快递费待核价，管理员填写后才能�
     await expect(form.getByRole('status')).toContainText('地址 2 · 快递费 待核价 · 纸箱费 ¥ 3.00');
     await saveSplit(form, id, 2);
     expect((await freight(id)).shipments[1]).toEqual({ quantity: 500, shipping: 'PENDING_AMOUNT', carton: '3.00' });
-    await confirmPendingFreight(page, id, 2, '46.00', '香港专线报价');
+    await confirmPendingFreight(page, id, { 2: '46.00' }, '香港专线报价');
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
@@ -128,7 +133,50 @@ test('2,200 件标记到付再取消后快递费待核价，管理员填写后�
     await sales.getByRole('button', { name: '取消顺丰到付', exact: true }).click();
     await expect.poll(async () => (await freight(id)).shipments[0]!.shipping).toBe('PENDING_AMOUNT');
     await login(page, { from: '/orders' });
-    await confirmPendingFreight(page, id, 1, '28.00', '物流报价单');
+    await confirmPendingFreight(page, id, { 1: '28.00' }, '物流报价单');
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('2,200 件分两票更正重量时，留空快递费不能确认，填写实际运费和依据后才保存', async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const sales = await context.newPage();
+    for (const current of [page, sales]) current.on('pageerror', error => errors.push(error.message));
+    const id = await submitOrder(sales, 2200);
+    await login(page, { from: '/orders' });
+    await saveSplit(await previewSplit(page, id, 1, 2, 1100), id, 2);
+    await confirmPendingFreight(page, id, { 1: '20.00', 2: '21.00' }, '物流报价单');
+    const before = await freight(id);
+
+    await page.goto(`/orders/${id}`);
+    await page.getByRole('link', { name: '更正物流费用', exact: true }).click();
+    const panel = page.locator('#fulfillment-pricing');
+    const address = (sequence: number) => panel.getByRole('group', { name: `地址 ${sequence}`, exact: true });
+    const preview = panel.getByRole('button', { name: '预览费用差额', exact: true });
+    const confirm = panel.getByRole('button', { name: '确认物流费用', exact: true });
+    await address(2).getByLabel('计费重量（kg）').fill('5');
+    await preview.click();
+    await expect(panel.getByRole('alert').getByRole('listitem')).toHaveText([1, 2].map(sequence =>
+      `地址 ${sequence} 快递费仍待确认：整单总数量超过 2000 个，改走物流，运费待定；请填写实际快递费及依据`));
+    await expect(panel).toContainText('待补齐费用');
+    await expect(confirm).toBeDisabled();
+    expect(await freight(id)).toEqual(before);
+
+    for (const [sequence, amount] of [[1, '22.00'], [2, '24.50']] as const) {
+      await address(sequence).getByLabel('实际对客快递费（元，选填）').fill(amount);
+      await address(sequence).getByLabel('收费调整说明').fill('物流公司账单');
+    }
+    await preview.click();
+    await expect(panel).toContainText('¥ 5.50');
+    await confirm.click();
+    await expect.poll(async () => (await freight(id)).shipments.map(row => row.shipping)).toEqual(['22.00', '24.50']);
+    const after = await freight(id);
+    expect(after.shipments.map(row => row.carton)).toEqual(before.shipments.map(row => row.carton));
+    expect(after.total).toBe(after.details);
+    expect(Number(after.total) - Number(before.total)).toBeCloseTo(5.5, 2);
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });
