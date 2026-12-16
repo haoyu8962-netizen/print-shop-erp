@@ -460,6 +460,8 @@ async function persistAddedShipment(
           orderId: order.id,
           shipmentId: created.id,
           createdById: actor.id,
+          // 免收金额已确定，须同时记录确认人和时间。
+          ...(charge.status === 'WAIVED' ? { finalizedById: actor.id, finalizedAt: now } : {}),
         },
       });
     }

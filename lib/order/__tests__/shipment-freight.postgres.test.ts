@@ -138,6 +138,45 @@ postgres.sequential('多地址再次分货按整单计费 · 真实数据库', {
   });
 });
 
+postgres.sequential('顺丰到付工单分货 · 真实数据库', { timeout: 60_000 }, () => {
+  const waivedBy = async (orderId: string) => (await db.orderCustomerCharge.findMany({
+    where: { orderId, category: { code: 'SHIPPING_FEE' } }, orderBy: { businessKey: 'asc' },
+  })).map((charge) => ({ status: charge.status, amount: charge.amount?.toFixed(2), createdById: charge.createdById, finalizedById: charge.finalizedById, hasTime: charge.finalizedAt !== null }));
+  const waived = (createdById: string, finalizedById: string) => ({ status: 'WAIVED', amount: '0.00', createdById, finalizedById, hasTime: true });
+
+  it('1,000 件分出 500 件再分出 200 件，新地址快递费免收并记录操作人，纸箱费按整单收一次', async () => {
+    const orderId = await submittedOrder(1000, { isSfCollect: true });
+    const before = await facts(orderId);
+    const preview = await split(orderId, 1, 500);
+    expect(preview).toMatchObject({ delta: '0.00', newTotal: before.total });
+    await split(orderId, 2, 200);
+    const result = await facts(orderId);
+    expect(result.shipments).toEqual([
+      { quantity: 500, shipping: '0.00', carton: '3.00' },
+      { quantity: 300, shipping: '0.00', carton: '0.00' },
+      { quantity: 200, shipping: '0.00', carton: '0.00' },
+    ]);
+    expect(result).toMatchObject({ total: before.total, details: before.total, processing: before.processing });
+    expect(await waivedBy(orderId)).toEqual([waived(sales.id, sales.id), waived(admin.id, admin.id), waived(admin.id, admin.id)]);
+    const shipments = await db.orderShipment.findMany({ where: { orderId } });
+    expect(shipments.map((shipment) => shipment.carrierCode)).toEqual(['SF', 'SF', 'SF']);
+  });
+
+  it('填写加固纸箱费时，到付快递费仍免收；核价后取消到付，两个地址都按寄付计费', async () => {
+    const orderId = await submittedOrder(1000, { isSfCollect: true });
+    const preview = await split(orderId, 1, 500, { packingMaterialFee: '4.00', overrideReason: '加固纸箱' });
+    expect(preview.charges.map((row) => row.shippingFee)).toEqual(['0.00', '0.00']);
+    expect((await facts(orderId)).shipments[1]).toEqual({ quantity: 500, shipping: '0.00', carton: '4.00' });
+    const review = await previewOrderPricingReview(orderId, admin, new Date(), true);
+    await finalizeOrderPricing(feeEditorCommand(review, {}, '核对分货费用'), admin);
+    expect((await facts(orderId)).shipments.map((row) => row.shipping)).toEqual(['0.00', '0.00']);
+    await (await confirmFulfillment(orderId, [])).confirm();
+    const result = await facts(orderId);
+    expect(result.shipments.map((row) => row.shipping)).toEqual(['5.80', '5.80']);
+    expect(result.total).toBe(result.details);
+  });
+});
+
 const pendingFreight = { status: 'PENDING_AMOUNT', amount: null, suggestedAmount: null, overrideReason: null };
 
 postgres.sequential('未填写且无法自动计算的快递费保持待核 · 真实数据库', { timeout: 60_000 }, () => {

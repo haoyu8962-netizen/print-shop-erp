@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { addDesignToOrder, createStandardDraftFromPage } from './_order-draft';
 import { E2E_PASSWORD, E2E_USERS, login, openFirstOrderItemEditor, submitDraftOrderAndWait, withDb } from './_helpers';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aMioAAAAASUVORK5CYII=';
@@ -119,7 +120,36 @@ test('新地址只填纸箱费时快递费待核价，管理员填写后才能�
   } finally { await context.close(); }
 });
 
-for (const [label, quantity, boxed] of [['2,200 件', 2200, false], ['未称重的 100 个红卡盒', 1000, true]] as const) test(`${label}标记到付再取消后快递费待核价，管理员填写后才能确认`, async ({ page, browser }) => {
+test('顺丰到付工单分出 500 件到新地址，预览与保存的快递费均为零元，免收记录带操作人', async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const sales = await context.newPage();
+    for (const current of [page, sales]) current.on('pageerror', error => errors.push(error.message));
+    await login(sales, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: '/orders/new' });
+    const id = await createStandardDraftFromPage(sales, `到付分货 ${randomUUID().slice(0, 8)}`, 1000);
+    await addDesignToOrder(id);
+    await sales.goto(`/orders/${id}`);
+    await sales.getByRole('button', { name: '标记顺丰到付', exact: true }).click();
+    await expect(sales.getByRole('button', { name: '取消顺丰到付', exact: true })).toBeVisible();
+    await submitDraftOrderAndWait(sales);
+    const before = await freight(id);
+    expect(before.shipments).toEqual([{ quantity: 1000, shipping: '0.00', carton: '3.00' }]);
+
+    await login(page, { username: E2E_USERS.owner.username, password: E2E_PASSWORD, from: '/orders' });
+    const form = await previewSplit(page, id, 1, 2, 500);
+    await expect(form.getByRole('status')).toContainText('地址 2 · 快递费 ¥ 0.00');
+    await saveSplit(form, id, 2);
+    expect(await freight(id)).toEqual({ ...before, shipments: [{ quantity: 500, shipping: '0.00', carton: '3.00' }, { quantity: 500, shipping: '0.00', carton: '0.00' }] });
+    expect(await withDb(async db => (await db.query(`SELECT c.status::text, u.username, c."finalizedAt" IS NOT NULL AS timed
+      FROM "OrderCustomerCharge" c JOIN "User" u ON u.id=c."finalizedById" WHERE c."orderId"=$1 AND c."businessKey"='SHIPMENT:2:SHIPPING_FEE'`, [id])).rows))
+      .toEqual([{ status: 'WAIVED', username: E2E_USERS.owner.username, timed: true }]);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
+for (const [label, quantity, boxed] of[['2,200 件', 2200, false], ['未称重的 100 个红卡盒', 1000, true]] as const) test(`${label}标记到付再取消后快递费待核价，管理员填写后才能确认`, async ({ page, browser }) => {
   test.setTimeout(180_000);
   const errors: string[] = [];
   const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
