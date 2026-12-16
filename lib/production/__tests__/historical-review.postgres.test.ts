@@ -131,4 +131,42 @@ pg.sequential('历史生产核对 · isolated PostgreSQL', { timeout: 60_000 }, 
       }
     });
   });
+
+  describe('后续登记的原日工资已结算，只有待补工资', () => {
+    async function lateSuccessor() {
+      const { jobs: [earlier] } = await assignedOrder();
+      await register(earlier.id, 'COMPLETE', '1000');
+      const { orderId, jobs: [old] } = await assignedOrder();
+      await review(old.id, 'UNPRODUCED');
+      const [next] = await reviseTo1300(orderId);
+      const settlement = await lockPieceworkSettlement({ reporterId: worker.id, workDate: today, actor: admin, now: new Date(Date.now() + 86_400_000) });
+      await register(next.id, 'BACKFILL', '1300', { confirmedSettledDay: true });
+      expect((await reviewOf(next.id)).status).toBe('WAGES_DUE');
+      await review(old.id, 'OPEN');
+      return { orderId, old, next, settlementId: settlement.id };
+    }
+    const include = (oldId: string, relatedJobId: string) => review(oldId, 'INCLUDED_LATER', { relatedJobId, quantity: '990', workDate: today, confirmedIncluded: true });
+
+    it.each(['WAGES_DUE', 'DISMISSED'] as const)('待补工资为 %s 时可以确认旧产量已包含，工资义务和原结算不变', async status => {
+      const { orderId, old, next, settlementId } = await lateSuccessor();
+      if (status === 'DISMISSED') await review(next.id, 'DISMISS_WAGE');
+      const settlement = await db.pieceworkSettlement.findUniqueOrThrow({ where: { id: settlementId } });
+      const obligation = await reviewOf(next.id);
+      expect(obligation.status).toBe(status);
+      await include(old.id, next.id);
+      expect(await reviewOf(old.id)).toMatchObject({ status: 'RESOLVED', evidence: { resolution: 'INCLUDED_LATER', relatedJobId: next.id, quantity: '990' } });
+      expect(await reviewOf(next.id)).toEqual(obligation);
+      expect(await db.pieceworkSettlement.findUniqueOrThrow({ where: { id: settlementId } })).toEqual(settlement);
+      expect(await wagesOf(orderId)).toEqual([]);
+      expect((await db.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe('PACKING');
+    });
+
+    it('待补证据与原结算单不一致时保留核对', async () => {
+      const { old, next } = await lateSuccessor();
+      const obligation = await reviewOf(next.id);
+      await db.productionFactReview.update({ where: { id: obligation.id }, data: { evidence: { ...(obligation.evidence as object), settlementId: 'another-settlement' }, revision: { increment: 1 } } });
+      await expect(include(old.id, next.id)).rejects.toThrow('后续记录缺少原师傅原日工资义务');
+      expect((await reviewOf(old.id)).status).toBe('OPEN');
+    });
+  });
 });

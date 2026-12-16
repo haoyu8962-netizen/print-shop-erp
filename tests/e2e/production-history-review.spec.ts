@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { todayShanghai } from '../../lib/dashboard/shanghai-clock';
 import { seedProductionDispatchFixture } from '../visual/production-dispatch-fixture';
 import { E2E_PASSWORD, login, withDb } from './_helpers';
 
@@ -58,6 +59,51 @@ async function revisedOrder(page: Page) {
 test.beforeEach(async ({ page }) => {
   test.setTimeout(240_000);
   await login(page, { username: 'e2e-owner', password: E2E_PASSWORD, from: '/orders' });
+});
+
+/** 在旧版记录中确认 990 个已包含在指定的后续登记内。 */
+async function includeInLater(page: Page, oldId: string, nextId: string) {
+  const form = panel(page, oldId).locator('form').filter({ has: page.getByRole('button', { name: '确认已计入后续登记' }) });
+  await form.getByRole('combobox', { name: '关联后续生产登记' }).selectOption(nextId);
+  await form.getByLabel('全部已包含的实际数量').fill('990');
+  await form.getByLabel('原实际生产日期').fill(todayShanghai());
+  await form.getByRole('checkbox', { name: /已核实旧产量与原师傅原日工资义务/ }).click();
+  await form.getByLabel('核对依据').fill('原始记录显示旧产量已计入新版登记');
+  await form.getByRole('button', { name: '确认已计入后续登记' }).click();
+}
+
+async function openHistoryReview(page: Page, orderId: string, oldId: string) {
+  await page.goto(`/orders/${orderId}#production-job-${oldId}`);
+  const old = panel(page, oldId);
+  await expect(old).toHaveAttribute('open');
+  await old.locator('form').filter({ has: page.getByRole('button', { name: '建立历史核对记录' }) }).getByLabel('核对依据').fill('核对旧版实际产量');
+  await old.getByRole('button', { name: '建立历史核对记录' }).click();
+  await expect(old).toContainText('历史生产待核对：核对旧版实际产量');
+}
+
+async function backfill(page: Page, orderId: string, jobId: string, settledDay = false) {
+  await page.goto(`/orders/${orderId}#production-job-${jobId}`);
+  const job = panel(page, jobId);
+  await job.getByLabel('核定或补登记说明').fill('逐箱核实 1300 个');
+  if (settledDay) await job.getByRole('checkbox', { name: /原日工资已结算，仅登记实际生产及待补工资/ }).click();
+  await job.getByRole('button', { name: '补登记完成', exact: true }).click();
+  await expect(job).toContainText('已登记完成');
+}
+
+test('后续登记只有待补工资时可以确认旧产量已包含', async ({ page }) => {
+  const { orderId, workerId, oldId, nextId } = await revisedOrder(page);
+  // 当天工资不能从页面锁定，这里直接准备当天已结算的零金额结算单。
+  await withDb(db => db.query(`INSERT INTO "PieceworkSettlement" (id, "reporterId", "workDate", status, "reportAmount", "payableAmount", snapshot, "lockedAt", "updatedAt")
+    VALUES ($1, $2, $3::date, 'LOCKED', 0, 0, '{}'::jsonb, now(), now())`,[`settlement-${randomUUID()}`, workerId, todayShanghai()]));
+  await backfill(page, orderId, nextId, true);
+  await expect(panel(page, nextId)).toContainText('本次工资待补发');
+  await openHistoryReview(page, orderId, oldId);
+  await includeInLater(page, oldId, nextId);
+  await expect(panel(page, oldId)).toContainText('已核实计入后续登记，未新增产量或工资');
+  expect(await jobs(orderId)).toEqual([
+    { id: oldId, version: 1, status: 'CANCELLED', planned: 1000, completed: null, review: 'RESOLVED', wages: [] },
+    { id: nextId, version: 2, status: 'COMPLETED', planned: 1300, completed: 1300, review: 'WAGES_DUE', wages: [] },
+  ]);
 });
 
 test('新版有待审数量申请时先核定申请，再核对旧产量', async ({ page, browser }) => {
