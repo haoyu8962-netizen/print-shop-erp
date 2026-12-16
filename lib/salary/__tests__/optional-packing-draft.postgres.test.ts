@@ -12,6 +12,7 @@ vi.mock('server-only', () => ({}));
 
 import { createPieceworkDraft, publishSavedPieceworkDraft, savePieceworkDraft } from '../piecework-admin';
 import { publishPieceworkPriceBook } from '../piecework-price-book-admin';
+import { seedPieceworkPriceBookV1Placeholder } from '../piecework-price-book-seed';
 
 const databaseUrl = process.env.DATABASE_URL;
 const postgresDescribe = databaseUrl ? describe : describe.skip;
@@ -114,6 +115,27 @@ postgresDescribe('统一工价的包装选填项 · PostgreSQL', () => {
       await publishManifest(manifest(2, values), current.updatedAt);
       expect(await storedPacking(client, 2)).toEqual({ status: 'PUBLISHED', ruleCount: 2 + packingOf(values).length, packing: packingOf(values) });
       expect((await client.pieceworkPriceBook.findUniqueOrThrow({ where: { version: 1 } })).effectiveTo).not.toBeNull();
+    });
+  }, 60_000);
+
+  it.each(combinations)('$name：重新初始化保留已编辑的首版草稿，仍可发布', async (values) => {
+    await withPriceBookSchema(async (client) => {
+      const saved = await saveDraft(values);
+      const before = await client.pieceworkPriceBook.findUniqueOrThrow({ where: { version: 1 }, include: { rules: { orderBy: { id: 'asc' } } } });
+      expect(await seedPieceworkPriceBookV1Placeholder(client)).toMatchObject({ status: 'DRAFT', createdBook: false, createdRules: 0 });
+      expect(await client.pieceworkPriceBook.findUniqueOrThrow({ where: { version: 1 }, include: { rules: { orderBy: { id: 'asc' } } } })).toEqual(before);
+      expect((await publishSavedPieceworkDraft({ version: saved.version, updatedAt: saved.updatedAt }, actor)).outcome).toBe('PUBLISHED');
+      expect((await storedPacking(client, 1)).packing).toEqual(packingOf(values));
+    });
+  }, 60_000);
+
+  it('重新初始化补齐首版草稿缺少的烫金规则，不处理包装规则', async () => {
+    await withPriceBookSchema(async (client) => {
+      expect(await seedPieceworkPriceBookV1Placeholder(client)).toMatchObject({ status: 'DRAFT', createdBook: true, createdRules: 3 });
+      await client.pieceworkPriceRule.deleteMany({ where: { operationType: { not: 'PARTIAL' } } });
+      expect(await seedPieceworkPriceBookV1Placeholder(client)).toMatchObject({ createdBook: false, createdRules: 1 });
+      const rules = await client.pieceworkPriceRule.findMany({ orderBy: { operationType: 'asc' }, select: { operationType: true, unit: true, amount: true } });
+      expect(rules).toEqual([{ operationType: 'PARTIAL', unit: 'PER_PASS', amount: null }, { operationType: 'FULL', unit: 'PER_PIECE', amount: null }]);
     });
   }, 60_000);
 
