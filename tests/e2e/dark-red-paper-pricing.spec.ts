@@ -132,6 +132,50 @@ test('暗红专版发布保护、真实规则报价及历史保留', async () =>
   expect(quote({ paperType: '米金珠光纸' }).status).toBe('MANUAL_PRICING_REQUIRED');
 });
 
+test('管理员能在专版加价页查看并调整暗红珠光纸加价', async ({ page }) => {
+  test.setTimeout(120_000);
+  await release('--apply', '--actor=e2e-owner');
+  const discardDrafts = () => adminOperation(`
+    for(const book of await admin.listCustomerPriceBookVersionsAndDrafts()){
+      if(book.status==='DRAFT'&&book.purpose==='PROCESSING') await admin.discardCustomerPriceBookDraft({
+        priceBookId:book.id,expectedDraftUpdatedAt:new Date(book.updatedAt)},actor);
+    }
+  `);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await discardDrafts();
+  try {
+    const route = '/owner/rules/customer-pricing?section=adds';
+    const fee = page.getByRole('spinbutton', { name: '暗红珠光 160g元/个', exact: true });
+    await login(page, { from: route, username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+    await expect(page.getByText('暗红珠光 160g', { exact: true })).toBeVisible();
+
+    await adminOperation(`await admin.createCustomerPriceBookDraft({purpose:'PROCESSING',changeReason:'调整暗红加价'},actor);`);
+    await page.goto(route);
+    const save = page.getByRole('button', { name: '保存调价草稿', exact: true });
+    // 页面可交互之前填写的内容不会启用保存按钮，清空后重新填写。
+    await expect(async () => {
+      await fee.fill('');
+      await fee.fill('0.035');
+      await expect(save).toBeEnabled({ timeout: 1_000 });
+    }).toPass();
+    await save.click();
+    await expect(page.getByText('调价草稿已保存。', { exact: true })).toBeVisible();
+    const amounts = await withDb(async client => (await client.query<{ status: string | null; amount: string }>(`
+      SELECT book."isActive"::text AS status, trim_scale(rule.amount)::text AS amount
+        FROM "CustomerPriceRule" rule JOIN "CustomerPriceBook" book ON book.id=rule."priceBookId"
+       WHERE rule.code='CUSTOM_PAPER_DARK_RED_PEARL_160'
+         AND (book.notes->'workflow'->>'status'='DRAFT' OR (book."isActive" AND book."effectiveTo" IS NULL))
+       ORDER BY book."isActive"`)).rows);
+    expect(amounts).toEqual([{ status: 'false', amount: '0.035' }, { status: 'true', amount: '0.03' }]);
+    await page.reload();
+    await expect(page.getByRole('spinbutton', { name: /^暗红珠光 160g元\/个/ })).toHaveValue('0.035');
+  } finally {
+    await discardDrafts();
+  }
+  expect(errors).toEqual([]);
+});
+
 async function choose(page: Page, group: string, label: string) {
   await page.getByRole('group', { name: group, exact: true })
     .getByRole('button', { name: label, exact: true }).click();

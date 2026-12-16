@@ -169,14 +169,15 @@ const PRINT_PRODUCTS = [
   { code: 'EXT-COLOR-ICE-WHITE-160-MID', label: '冰白160g 中号' },
 ] as const;
 
-const ADD_PAPER_CODES = [
+/** 纸张加价的展示顺序；价目里其他纸张加价排在后面。 */
+const ADD_PAPER_ORDER: readonly string[] = [
   'CUSTOM_PAPER_VARIEGATED_PEARL_160',
   'CUSTOM_PAPER_LINEN_150',
   'CUSTOM_PAPER_RED_CARD_180',
   'CUSTOM_PAPER_RED_CARD_230',
   'CUSTOM_PAPER_GOLD_GLITTER_230',
   'CUSTOM_PAPER_SOFT_TOUCH_200',
-] as const;
+];
 
 const ADD_CRAFTS = [
   {
@@ -1013,11 +1014,18 @@ function renderAdds(
   workspace: CustomerPriceSectionWorkspaceDto,
   assembly: FormAssembly,
 ) {
-  const paperAdjustments = ADD_PAPER_CODES.map((code) =>
-    ruleByCode(workspace.rules, code),
-  )
-    .filter((rule): rule is CustomerPriceSectionRuleDto => Boolean(rule))
-    .map((rule) =>
+  const paperOrder = (code: string) => {
+    const index = ADD_PAPER_ORDER.indexOf(code);
+    return index < 0 ? ADD_PAPER_ORDER.length : index;
+  };
+  const paperAdjustments = workspace.rules
+    .flatMap((rule) => {
+      const code = upper(effectiveRule(rule)?.code);
+      return code.startsWith('CUSTOM_PAPER_') ? [{ code, rule }] : [];
+    })
+    .sort((left, right) =>
+      paperOrder(left.code) - paperOrder(right.code) || left.code.localeCompare(right.code))
+    .map(({ rule }) =>
       adjustmentRow(
         assembly,
         rule,
