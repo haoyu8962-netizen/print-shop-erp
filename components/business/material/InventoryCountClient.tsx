@@ -182,8 +182,9 @@ function useInventoryCountController({ action, initialIdempotencyKey, initialRow
         setCounts((current) => omitCountKeys(current, finished));
         setBookSnapshots((current) => omitCountKeys(current, finished));
         setStaleKeys((current) => [...current.filter((key) => !finished.has(key)), ...staleKeys]);
-        fetchRows(restoredQueryRef.current);
       }
+      // 失败也重新读取：填写期间被停用的物料和库位会标明或移出，其余行可以直接重新提交。
+      if (result.status !== 'invalid') fetchRows(restoredQueryRef.current);
       return result;
     },
     [action, fetchRows],
@@ -211,6 +212,7 @@ function useInventoryCountController({ action, initialIdempotencyKey, initialRow
     let surplus = 0;
     let shortage = 0;
     for (const row of rows) {
+      if (!row.isActive) continue;
       for (const location of row.locations) {
         const counted = parseCountValue(
           counts[countKey(row.id, location.locationId)]?.value ?? '',
@@ -559,7 +561,7 @@ export function InventoryCountClient(props: Parameters<typeof useInventoryCountC
                             maxLength={13}
                             title="请输入最多 10 位整数、2 位小数的非负数"
                             value={countedRaw}
-                            disabled={actionPending}
+                            disabled={actionPending || !row.isActive}
                             onChange={(event) => {
                               const value = event.target.value;
                               touchedKeys.current.add(key);
@@ -720,6 +722,9 @@ function MaterialCells({
             {externalPriceBusinessText(row.specification)}
           </div>
         ) : null}
+        {row.isActive ? null : (
+          <div className="mt-1 text-xs">已停用，启用物料后才能盘点</div>
+        )}
       </td>
       <td rowSpan={rowSpan} className="px-4 py-3 align-top">
         <Badge variant={row.isActive ? 'outline' : 'secondary'}>

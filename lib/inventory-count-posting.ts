@@ -84,6 +84,21 @@ function conflictLabel(
   return `${material.name}(${material.code}) ${location.warehouse.name}/${location.name}`;
 }
 
+function assertCountMaterialsActive(
+  materials: readonly { code: string; name: string; isActive: boolean }[],
+): void {
+  const inactive = materials.filter((material) => !material.isActive);
+  if (inactive.length === 0) return;
+  const names = inactive
+    .slice(0, SNAPSHOT_CONFLICT_SAMPLE)
+    .map((material) => `${material.name}（${material.code}）`)
+    .join('、');
+  const total = inactive.length > SNAPSHOT_CONFLICT_SAMPLE ? `等 ${inactive.length} 种` : '';
+  throw new InventoryCountInvariantError(
+    `盘点物料已停用：${names}${total}。本次未过账，请去掉停用物料后重新提交，或启用物料后重试`,
+  );
+}
+
 function bookChangedReason(expected: Decimal, actual: Decimal): string {
   return `账面数已从 ${expected.toFixed(2)} 变为 ${actual.toFixed(2)}`;
 }
@@ -352,13 +367,10 @@ export async function postInventoryCount(
       const materialById = new Map(
         lockedMaterials.map((material) => [material.id, material]),
       );
-      for (const materialId of materialIds) {
-        const material = materialById.get(materialId);
-        if (!material) throw new InventoryCountInvariantError('盘点物料不存在');
-        if (!material.isActive) {
-          throw new InventoryCountInvariantError('盘点物料已停用');
-        }
+      if (materialIds.some((materialId) => !materialById.has(materialId))) {
+        throw new InventoryCountInvariantError('盘点物料不存在');
       }
+      assertCountMaterialsActive(lockedMaterials);
 
       const locations = await tx.warehouseLocation.findMany({
         where: { id: { in: locationIds } },

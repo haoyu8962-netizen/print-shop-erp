@@ -109,12 +109,14 @@ export function listEntriesOutsideRows(
  * bookQuantity 取 **entry.book**（这一行首次展示时钉住的账面数），**不是**
  * location.currentStock（最近一次 fetch 的显示值）。这两者在「录入后又刷新/
  * 搜索过」时会分叉，用后者等于把守卫关掉。
+ *
+ * 停用物料不能盘点，填写期间被停用的行不进入提交，录入保留到重新启用。
  */
 export function buildSubmittedItems(
   rows: readonly InventoryCountMaterialRow[],
   counts: Readonly<Record<string, CountEntry>>,
 ): SubmittedCountItem[] {
-  return rows.flatMap((row) =>
+  return rows.filter((row) => row.isActive).flatMap((row) =>
     row.locations.flatMap((location) => {
       const entry = counts[countKey(row.id, location.locationId)];
       const counted = parseCountValue(entry?.value ?? '');

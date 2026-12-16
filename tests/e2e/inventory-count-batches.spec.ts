@@ -49,6 +49,52 @@ const currentStock = (material: CountedMaterial) => withSupplyChainDb(async (db)
   'SELECT m."currentStock"::text AS material, s."currentStock"::text AS location FROM "Material" m JOIN "MaterialLocationStock" s ON s."materialId"=m.id WHERE m.id=$1', [material.id],
 )).rows[0]);
 
+const setMaterialActive = (material: CountedMaterial, isActive: boolean) => withSupplyChainDb((db) => db.query(
+  'UPDATE "Material" SET "isActive"=$2,"updatedAt"=NOW() WHERE id=$1', [material.id, isActive],
+));
+
+test('停用物料在盘点页标明且不能录入，填写期间被停用时指明物料，其余物料仍能过账', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const { suffix, first, second } = await seedCountedMaterials();
+  await openCountPage(page);
+  await searchMaterial(page, suffix);
+  await countInput(page, first).fill('9');
+  await countInput(page, second).fill('21');
+
+  await setMaterialActive(first, false);
+  await postCount(page, 2);
+  const form = page.locator('#inventory-count-form');
+  await expect(form).toContainText(`盘点物料已停用：${first.name}（${first.code}）`);
+  expect(await currentStock(first)).toEqual({ material: '10.00', location: '10.00' });
+  expect(await currentStock(second)).toEqual({ material: '10.00', location: '10.00' });
+
+  // 失败后页面自动标明停用物料，其余已填写的行可以直接重新提交。
+  await expect(countInput(page, first)).toBeDisabled();
+  await expect(form.getByRole('row').filter({ hasText: first.code })).toContainText('已停用');
+  await expect(countInput(page, second)).toHaveValue('21');
+  await postCount(page, 1);
+  await expect(form).toContainText('盘点已过账');
+  expect(await currentStock(first)).toEqual({ material: '10.00', location: '10.00' });
+  expect(await currentStock(second)).toEqual({ material: '21.00', location: '21.00' });
+
+  // 重新启用后，之前填写的实盘数仍可提交。
+  await setMaterialActive(first, true);
+  await searchMaterial(page, suffix);
+  await expect(countInput(page, first)).toBeEnabled();
+  await expect(countInput(page, first)).toHaveValue('9');
+  await postCount(page, 1);
+  await expect.poll(() => currentStock(first)).toEqual({ material: '9.00', location: '9.00' });
+
+  // 打开页面前就已停用的物料同样不能录入。
+  await setMaterialActive(second, false);
+  await page.reload();
+  await searchMaterial(page, suffix);
+  await expect(countInput(page, second)).toBeDisabled();
+  await expect(countInput(page, first)).toBeEnabled();
+  expect(errors).toEqual([]);
+});
+
 test('分批盘点时，先提交的一批不会清掉另一批已填写的实盘数', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));

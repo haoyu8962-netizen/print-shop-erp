@@ -117,6 +117,14 @@ describe('buildSubmittedItems', () => {
     expect(buildSubmittedItems(rows, {})).toEqual([]);
   });
 
+  it('填写后被停用的物料不进入提交', () => {
+    expect(
+      buildSubmittedItems([fixtureRow({ isActive: false })], {
+        'mat1:loc1': { value: '8', book: '5.00', material },
+      }),
+    ).toEqual([]);
+  });
+
   it('实盘数 0 会提交（全部盘亏），不被当成未录入', () => {
     const items = buildSubmittedItems([fixtureRow()], {
       'mat1:loc1': { value: '0', book: '5.00', material },
