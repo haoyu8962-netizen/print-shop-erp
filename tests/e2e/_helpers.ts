@@ -1927,6 +1927,32 @@ export async function submitDraftOrderAndWait(page: Page): Promise<void> {
   await expectNoNextErrorOverlay(page);
 }
 
+/**
+ * 管理员从新建工单页保存 1,000 个默认款式的广东寄付工单，补上设计图后提交。
+ * 调用前须已用管理员账号登录并打开新建工单页；对象存储不在范围内，设计图直接写入数据库。
+ */
+export async function createSubmittedOrderAsAdmin(page: Page, name: string): Promise<string> {
+  await selectExternalSalesForAdminOrder(page);
+  const form = page.locator('[data-slot="order-form-b"]');
+  await form.getByRole('textbox', { name: '工单名称', exact: true }).fill(name);
+  await form.getByRole('spinbutton', { name: '数量', exact: true }).fill('1000');
+  await form.getByRole('textbox', { name: '收货地址', exact: true })
+    .fill('张三 13800138000 广东省佛山市南海区测试路1号');
+  await page.getByLabel('承诺交期', { exact: true }).fill('2099-01-01');
+  await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+  await page.waitForURL(/\/orders\/(?!new\b)[a-z0-9]+$/, { timeout: 45_000 });
+  const orderId = new URL(page.url()).pathname.split('/')[2]!;
+  await withDb((db) => db.query(
+    `INSERT INTO "OrderItemDesign" (id,"orderItemId","fileType","fileUrl","fileName","fileSize","uploadedBy")
+     SELECT $1,i.id,'IMAGE',$2,'design.png',68,o."createdById"
+     FROM "OrderItem" i JOIN "Order" o ON o.id=i."orderId" WHERE o.id=$3`,
+    [`${orderId}-design`, 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aMioAAAAASUVORK5CYII=', orderId],
+  ));
+  await page.reload();
+  await submitDraftOrderAndWait(page);
+  return orderId;
+}
+
 // Stamps a cuid-shaped suffix onto identifiers so reruns against the
 // shared dev DB don't collide on uniques (orderNo is generated server-
 // side, but customerRef and free-text fields could).

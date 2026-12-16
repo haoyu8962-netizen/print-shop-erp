@@ -241,19 +241,39 @@ export function AdminOrderEditor(props: Props) {
       setLeaving(true);
     },
   });
+  // 内容变化后，之前的核价结果和补填的运费都不再适用。
+  function discardReview() {
+    setReview(null);
+    setPayload(null);
+    setChargeDrafts({});
+    setError('');
+  }
+  function changeDrafts(change: (items: DraftItem[]) => DraftItem[]) {
+    setDrafts(change);
+    discardReview();
+  }
   function updateDraft(key: string, changes: Partial<DraftItem>) {
-    setDrafts((items) =>
+    changeDrafts((items) =>
       items.map((item) => (item.key === key ? { ...item, ...changes } : item)),
     );
-    setReview(null);
-    setError('');
   }
   function metadataChanged() {
     // Controlled fields (including the serialized shipment array) render before we read the form.
-    updateEditorMetadata({ readForm, baseline, formId, setMetadataChanges, setReview, setError });
+    updateEditorMetadata({ readForm, baseline, formId, setMetadataChanges, discardReview });
   }
+  const editContent = (values: Record<string, string>) =>
+    buildEditContent({ baseline: baseline.current, values, props, itemChanges, date });
   function preview(data: FormData) {
-    previewEditorChanges({ baseline, data, props, itemChanges, date, setError, startTransition, setPayload, setReview, setChargeDrafts });
+    previewEditorChanges({ content: editContent(formValues(data)), setError, startTransition, setPayload, setReview, setChargeDrafts });
+  }
+  /** 重新核价和保存都只提交核对过的内容；与当前输入不同时要求重新核对。 */
+  function matchesCurrentInput(reviewed: AdminOrderEditInput) {
+    const { requestId, pendingChargeResolutions } = reviewed;
+    const current = { ...editContent(readForm()), requestId, pendingChargeResolutions };
+    if (JSON.stringify(current) === JSON.stringify(reviewed)) return true;
+    discardReview();
+    setError('工单内容已变化，请点击「保存修改…」重新核对。');
+    return false;
   }
   const chargeBuild = buildOrderChangePendingChargeResolutions(
     review?.pendingCharges ?? [],
@@ -266,7 +286,7 @@ export function AdminOrderEditor(props: Props) {
   const confirmOpen =
     review !== null && review.complete && chargesMatchPreview;
   function repriceCharges() {
-    if (!payload || chargeBuild.missing.length) return;
+    if (!payload || chargeBuild.missing.length || !matchesCurrentInput(payload)) return;
     const next = {
       ...payload,
       pendingChargeResolutions: chargeBuild.resolutions,
@@ -289,7 +309,7 @@ export function AdminOrderEditor(props: Props) {
     });
   }
   function save() {
-    if (saveInFlightRef.current || !payload || !review || !chargesMatchPreview) return;
+    if (saveInFlightRef.current || !payload || !review || !chargesMatchPreview || !matchesCurrentInput(payload)) return;
     // The confirmation's close event can run before pending has rendered.
     saveInFlightRef.current = true;
     startTransition(async () => {
@@ -335,46 +355,10 @@ export function AdminOrderEditor(props: Props) {
       }} />
       {props.pendingNotice}
       {review && !confirmOpen ? (
-        <section
-          aria-label="核价结果"
-          className="space-y-3 rounded-xl border bg-card p-4"
-        >
-          {review.blockers.length ? (
-            <ActionNotice
-              tone="error"
-              title="本次修改暂不能保存"
-              description={review.blockers.join('；')}
-            />
-          ) : null}
-          {review.pendingCharges?.length ? (
-            <>
-              <p className="text-sm text-muted-foreground" role="status">
-                补齐以下运费并重新核价后才能保存。
-              </p>
-              <OrderChangePendingChargeEditor
-                charges={review.pendingCharges}
-                drafts={chargeDrafts}
-                disabled={pending}
-                onChange={(key, field, value) =>
-                  setChargeDrafts((drafts) => ({
-                    ...drafts,
-                    [key]: {
-                      ...(drafts[key] ?? { amount: '', reason: '' }),
-                      [field]: value,
-                    },
-                  }))
-                }
-              />
-              <Button
-                variant="outline"
-                disabled={pending || chargeBuild.missing.length > 0}
-                onClick={repriceCharges}
-              >
-                补齐运费并重新核价
-              </Button>
-            </>
-          ) : null}
-        </section>
+        <EditorPricingSection {...{
+          review, chargeDrafts, setChargeDrafts, pending, repriceCharges,
+          incomplete: chargeBuild.missing.length > 0,
+        }} />
       ) : null}
       {auxiliary.dirty ? (
         <p role="status" className="text-sm text-muted-foreground">
@@ -386,7 +370,7 @@ export function AdminOrderEditor(props: Props) {
       ) : null}
       <DraftItemsSection {...{
         drafts, props, locked, updateDraft,
-        setDrafts, fileButtonRef, setFilesFor, detailsButtonRef,
+        changeDrafts, fileButtonRef, setFilesFor, detailsButtonRef,
         setDetailsFor, addTemplate,
       }} />
       <EditOrderForm
@@ -401,7 +385,7 @@ export function AdminOrderEditor(props: Props) {
               disabled={locked || !props.canModify}
               onChange={(event) => {
                 setDate(event.target.value);
-                setReview(null);
+                discardReview();
               }}
             />
           </EditorField>
@@ -484,6 +468,66 @@ export function AdminOrderEditor(props: Props) {
     </div>
   );
 }
+
+function EditorPricingSection({
+  review,
+  chargeDrafts,
+  setChargeDrafts,
+  pending,
+  incomplete,
+  repriceCharges,
+}: {
+  review: AdminOrderEditPreview;
+  chargeDrafts: OrderChangePendingChargeDrafts;
+  setChargeDrafts: React.Dispatch<React.SetStateAction<OrderChangePendingChargeDrafts>>;
+  pending: boolean;
+  incomplete: boolean;
+  repriceCharges: () => void;
+}) {
+  return (
+    <section
+      aria-label="核价结果"
+      className="space-y-3 rounded-xl border bg-card p-4"
+    >
+      {review.blockers.length ? (
+        <ActionNotice
+          tone="error"
+          title="本次修改暂不能保存"
+          description={review.blockers.join('；')}
+        />
+      ) : null}
+      {review.pendingCharges?.length ? (
+        <>
+          <p className="text-sm text-muted-foreground" role="status">
+            补齐以下运费并重新核价后才能保存。
+          </p>
+          <OrderChangePendingChargeEditor
+            charges={review.pendingCharges}
+            drafts={chargeDrafts}
+            disabled={pending}
+            onChange={(key, field, value) =>
+              setChargeDrafts((drafts) => ({
+                ...drafts,
+                [key]: {
+                  ...(drafts[key] ?? { amount: '', reason: '' }),
+                  [field]: value,
+                },
+              }))
+            }
+          />
+          <Button
+            variant="outline"
+            disabled={pending || incomplete}
+            onClick={repriceCharges}
+          >
+            补齐运费并重新核价
+          </Button>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
 type RenderEditorConfirmationOptions = {
   confirmOpen: boolean;
   pending: boolean;
@@ -553,12 +597,35 @@ function EditorConfirmationSection({
   );
 }
 
-type PreviewEditorChangesOptions = {
-  baseline: React.RefObject<Record<string, string> | null>;
-  data: FormData;
+type EditContent = Omit<
+  AdminOrderEditInput,
+  'requestId' | 'pendingChargeResolutions' | 'expectedQuoteToken' | 'expectedPriceRevision' | 'expectedProductionFactsToken'
+>;
+
+function buildEditContent({ baseline, values, props, itemChanges, date }: {
+  baseline: Record<string, string> | null;
+  values: Record<string, string>;
   props: Props;
   itemChanges: AdminOrderEditInput['items'];
   date: string;
+}): EditContent {
+  const fields: AdminOrderEditInput['fields'] = {
+    ...changedAdminOrderFields(baseline ?? {}, values),
+    expectedEditVersion: String(props.form.expectedEditVersion),
+  };
+  if (typeof fields.shipments === 'string') fields.shipments = JSON.parse(fields.shipments);
+  return {
+    orderId: props.orderId,
+    expectedRevision: props.revision,
+    expectedWorkOrderVersion: props.workOrderVersion,
+    fields,
+    items: itemChanges,
+    ...(date !== (props.form.initial.promisedDate ?? '') ? { promisedDate: date || null } : {}),
+  };
+}
+
+type PreviewEditorChangesOptions = {
+  content: EditContent;
   setError: React.Dispatch<React.SetStateAction<string>>;
   startTransition: React.TransitionStartFunction;
   setPayload: React.Dispatch<React.SetStateAction<AdminOrderEditInput | null>>;
@@ -567,32 +634,14 @@ type PreviewEditorChangesOptions = {
 };
 
 function previewEditorChanges({
-  baseline,
-  data,
-  props,
-  itemChanges,
-  date,
+  content,
   setError,
   startTransition,
   setPayload,
   setReview,
   setChargeDrafts,
 }: PreviewEditorChangesOptions) {
-  const changed = changedAdminOrderFields(baseline.current ?? {}, formValues(data));
-  const fields: AdminOrderEditInput['fields'] = {
-    ...changed,
-    expectedEditVersion: String(props.form.expectedEditVersion),
-  };
-  if (typeof fields.shipments === 'string') fields.shipments = JSON.parse(fields.shipments);
-  const input: AdminOrderEditInput = {
-    orderId: props.orderId,
-    requestId: crypto.randomUUID(),
-    expectedRevision: props.revision,
-    expectedWorkOrderVersion: props.workOrderVersion,
-    fields,
-    items: itemChanges,
-    ...(date !== (props.form.initial.promisedDate ?? '') ? { promisedDate: date || null } : {}),
-  };
+  const input: AdminOrderEditInput = { ...content, requestId: crypto.randomUUID() };
   setError('');
   startTransition(async () => {
     try {
@@ -624,8 +673,7 @@ type UpdateEditorMetadataOptions = {
   baseline: React.RefObject<Record<string, string> | null>;
   formId: string;
   setMetadataChanges: React.Dispatch<React.SetStateAction<Difference[]>>;
-  setReview: React.Dispatch<React.SetStateAction<AdminOrderEditPreview | null>>;
-  setError: React.Dispatch<React.SetStateAction<string>>;
+  discardReview: () => void;
 };
 
 function updateEditorMetadata({
@@ -633,8 +681,7 @@ function updateEditorMetadata({
   baseline,
   formId,
   setMetadataChanges,
-  setReview,
-  setError,
+  discardReview,
 }: UpdateEditorMetadataOptions) {
   window.setTimeout(() => {
     const values = readForm();
@@ -703,8 +750,7 @@ function updateEditorMetadata({
         ];
       }),
     );
-    setReview(null);
-    setError('');
+    discardReview();
   }, 0);
 }
 
@@ -978,7 +1024,7 @@ type RenderDraftItemsOptions = {
   props: Props;
   locked: boolean;
   updateDraft: (key: string, changes: Partial<DraftItem>) => void;
-  setDrafts: React.Dispatch<React.SetStateAction<DraftItem[]>>;
+  changeDrafts: (change: (items: DraftItem[]) => DraftItem[]) => void;
   fileButtonRef: React.RefObject<HTMLButtonElement | null>;
   setFilesFor: React.Dispatch<React.SetStateAction<string | null>>;
   detailsButtonRef: React.RefObject<HTMLButtonElement | null>;
@@ -991,7 +1037,7 @@ function DraftItemsSection({
   props,
   locked,
   updateDraft,
-  setDrafts,
+  changeDrafts,
   fileButtonRef,
   setFilesFor,
   detailsButtonRef,
@@ -1039,7 +1085,7 @@ function DraftItemsSection({
           });
           return <DraftItemSection key={draft.key} {...{
             draft, index, stylesLocked, updateDraft,
-            changed, locked, setDrafts, original,
+            changed, locked, changeDrafts, original,
             source, options, factsLocked, plainPrint,
             props, fileButtonRef, setFilesFor, detailsButtonRef,
             setDetailsFor,
@@ -1053,7 +1099,7 @@ function DraftItemsSection({
             disabled={locked || drafts.length >= 50}
             onClick={() => {
               const source = addTemplate;
-              setDrafts((items) => [
+              changeDrafts((items) => [
                 ...items,
                 {
                   ...initialDraft(source),
@@ -1094,7 +1140,7 @@ type RenderDraftItemOptions = {
   updateDraft: (key: string, changes: Partial<DraftItem>) => void;
   changed: boolean;
   locked: boolean;
-  setDrafts: React.Dispatch<React.SetStateAction<DraftItem[]>>;
+  changeDrafts: (change: (items: DraftItem[]) => DraftItem[]) => void;
   original: DraftItem;
   source: AdminEditorItem;
   options: OrderChangeSpecificationOption[];
@@ -1114,7 +1160,7 @@ function DraftItemSection({
   updateDraft,
   changed,
   locked,
-  setDrafts,
+  changeDrafts,
   original,
   source,
   options,
@@ -1130,7 +1176,7 @@ function DraftItemSection({
     <section key={draft.key} className={styles.item} aria-label={`第 ${index + 1} 款`}>
       <DraftItemHeaderSection {...{
         index, draft, stylesLocked, updateDraft,
-        changed, locked, setDrafts, original,
+        changed, locked, changeDrafts, original,
       }} />
       <div className={styles.fields}>
         <EditorField label="工艺">
@@ -1335,7 +1381,7 @@ type RenderDraftItemHeaderOptions = {
   updateDraft: (key: string, changes: Partial<DraftItem>) => void;
   changed: boolean;
   locked: boolean;
-  setDrafts: React.Dispatch<React.SetStateAction<DraftItem[]>>;
+  changeDrafts: (change: (items: DraftItem[]) => DraftItem[]) => void;
   original: DraftItem;
 };
 
@@ -1346,7 +1392,7 @@ function DraftItemHeaderSection({
   updateDraft,
   changed,
   locked,
-  setDrafts,
+  changeDrafts,
   original,
 }: RenderDraftItemHeaderOptions) {
   return (
@@ -1376,7 +1422,7 @@ function DraftItemHeaderSection({
           disabled={locked}
           aria-label={draft.added ? '移除添加的款式' : `还原第 ${index + 1} 款`}
           onClick={() =>
-            setDrafts((items) =>
+            changeDrafts((items) =>
               draft.added
                 ? items.filter((item) => item.key !== draft.key)
                 : items.map((item) => (item.key === draft.key ? original : item)),
