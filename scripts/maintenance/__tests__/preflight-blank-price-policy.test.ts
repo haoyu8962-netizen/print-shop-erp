@@ -5,7 +5,7 @@ import { readBlankPricePolicyPreflight } from '../preflight-blank-price-policy';
 const data = (): BlankPricePreflightInput => ({
   at: new Date('2026-09-20T00:00:00Z'),
   papers: [{ id: 'paper', name: '180g红卡', specification: '180g', isActive: true, outOfStock: false }],
-  books: [{ id: 'book', version: 1, isActive: true, effectiveFrom: '2026-09-19T00:00:00Z', effectiveTo: null, notes: {} }],
+  books: [{ id: 'book', version: 1, isActive: true, effectiveFrom: new Date('2026-09-19T00:00:00Z'), effectiveTo: null, notes: {} }],
   rules: [{ id: 'rule', priceBookId: 'book', productId: null, amount: '0.1350', isActive: true, kind: 'BASE', calculationType: 'PER_PIECE',
     triggerCondition: { schemaVersion: 1, target: 'ITEM', pricingRoutes: ['STOCK_BLANK'], paperTypes: ['180g红卡'], specifications: ['中号封'] } }],
   items: [], bom: { papers: [], products: [], boms: [], nodes: [], existingSetting: undefined, migratedTargetIds: [] },
