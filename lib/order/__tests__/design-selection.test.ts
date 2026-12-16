@@ -3,6 +3,7 @@ import { OrderItemPricingRoute, ProductCategory } from '@/generated/prisma/enums
 import type { CreateOrderInput } from '@/lib/auth/schemas';
 import type { ExternalCreateOrderOptions } from '@/lib/order/create-order-options';
 import { createExternalOrderItem, normalizeExternalOrderItem } from '@/lib/order/order-item-configuration';
+import { unavailableOrderItemSelections } from '@/lib/order/order-item-availability';
 import type { OrderItemSelectionChange } from '@/lib/order/order-item-selection';
 import { WORKBENCH_CATALOG, WORKBENCH_CRAFTS } from '@/lib/workbench/__tests__/item-fixtures';
 import { designSelectionFacts, updateDesignSelection } from '../design-selection';
@@ -182,6 +183,65 @@ describe('单个规格与独立设计款', () => {
 
   it('目录中没有的纸张不改变任何内容', () => {
     expect(choose([line(LARGE)], { type: 'paper', value: '不存在' })).toEqual({ status: 'unchanged' });
+  });
+});
+
+describe('专版手填克重', () => {
+  const route = { pricingRoute: OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL };
+
+  function chosen(items: Item[], change: OrderItemSelectionChange, index = 0, source = catalog): Item[] {
+    const result = choose(items, change, index, source);
+    if (result.status !== 'updated') throw new Error(`选择未执行：${JSON.stringify(result)}`);
+    return items.map((item, member) => result.items.find((entry) => entry.index === member)?.item ?? item);
+  }
+
+  it('目录外克重保留填写的值，由设计款的全部规格共用', () => {
+    for (const items of [[line(LARGE, route)], [line(LARGE, route), line(MEDIUM, route)]]) {
+      for (const weight of [1, 175, 2001]) {
+        expect(chosen(items, { type: 'weight', value: weight })).toEqual(items.map((item) => ({
+          ...item, paperType: `${weight}g珠光艳闪`, paperWeightGsm: weight, manualPaperWeight: true,
+        })));
+      }
+    }
+  });
+
+  it('调整颜色、工艺、规格和尺寸后仍保留，改选目录克重、纸张或工单类型后取消', () => {
+    const manual = chosen([line(LARGE, route), line(MEDIUM, route)], { type: 'weight', value: 175 });
+    const kept: OrderItemSelectionChange[] = [
+      { type: 'foil', front: ['亚金', '红色'], back: [] }, { type: 'technique', value: 'RELIEF' },
+      { type: 'specification', value: MEDIUM }, { type: 'customSize', value: true },
+    ];
+    for (const change of kept) {
+      expect(chosen(manual, change).map((item) => [item.paperType, item.paperWeightGsm, item.manualPaperWeight]), change.type)
+        .toEqual([['175g珠光艳闪', 175, true], ['175g珠光艳闪', 175, true]]);
+    }
+    const replaced: [OrderItemSelectionChange, string][] = [
+      [{ type: 'weight', value: 160 }, '160g珠光艳闪'], [{ type: 'paper', value: '红卡' }, '160g红卡'],
+      [{ type: 'route', value: OrderItemPricingRoute.STOCK_BLANK }, '160g珠光艳闪'],
+    ];
+    for (const [change, paperType] of replaced) {
+      expect(chosen(manual, change).map((item) => [item.paperType, item.paperWeightGsm, item.manualPaperWeight]), change.type)
+        .toEqual([[paperType, 160, undefined], [paperType, 160, undefined]]);
+    }
+  });
+
+  it('目录克重缺货时保留填写的值并按缺货提示，不当作手填克重', () => {
+    const source = catalogOf([
+      stock('红卡', 160, LARGE), stock('红卡', 160, MEDIUM), stock('红卡', 230, LARGE, true), stock('红卡', 230, MEDIUM, true),
+    ], [custom(LARGE), custom(MEDIUM)]);
+    const items = chosen([line(LARGE, route, source), line(MEDIUM, route, source)], { type: 'weight', value: 230 }, 0, source);
+    for (const item of items) {
+      expect(item).toMatchObject({ paperType: '230g红卡', paperWeightGsm: 230, manualPaperWeight: undefined });
+      expect(unavailableOrderItemSelections(item, source.products, source.options.papers))
+        .toEqual([{ field: 'weight', message: '红卡纸 230g 已停用或缺货，请重新选择克重' }]);
+    }
+  });
+
+  it('只有专版可以使用目录外克重', () => {
+    expect(facts(choose([line(LARGE)], { type: 'weight', value: 175 }))).toMatchObject([{ paper: '160g珠光艳闪', weight: 160 }]);
+    const copied = { ...line(LARGE), paperType: '175g珠光艳闪', paperWeightGsm: 175, manualPaperWeight: true };
+    expect(unavailableOrderItemSelections(copied, catalog.products, catalog.options.papers))
+      .toEqual([{ field: 'weight', message: '艳红珠光纸 175g 已停用或缺货，请重新选择克重' }]);
   });
 });
 

@@ -12,6 +12,9 @@ import {
   externalOrderAvailableSpecifications,
   externalOrderDefaultSpecification,
   externalOrderDimensions,
+  externalOrderPaperFamilyLabel,
+  externalOrderPaperFromType,
+  isManualPaperWeight,
   type ExternalOrderCatalogProduct,
 } from '@/lib/order/order-item-catalog';
 
@@ -55,6 +58,7 @@ export function orderItemSelectionUpdate(
         item: {
           ...current,
           pricingRoute: change.value,
+          manualPaperWeight: undefined,
           customSizeRequested: false,
           frontFoilColors: front,
           backFoilColors: [],
@@ -94,6 +98,7 @@ export function orderItemSelectionUpdate(
         item: {
           ...current,
           paperWeightGsm: weight,
+          manualPaperWeight: undefined,
           lamination:
             current.pricingRoute === OrderItemPricingRoute.COLOR_PRINT &&
             isCoatedOrderPaper(paper.label)
@@ -106,11 +111,19 @@ export function orderItemSelectionUpdate(
         },
       };
     }
-    case 'weight':
+    case 'weight': {
+      const paper = externalOrderPaperFromType(products, current.paperType, catalog?.papers);
+      const item = {
+        ...current,
+        paperType: current.paperType && `${change.value}g${externalOrderPaperFamilyLabel(current.paperType)}`,
+        paperWeightGsm: change.value,
+        manualPaperWeight: true,
+      };
       return {
-        item: { ...current, paperWeightGsm: change.value },
+        item: { ...item, manualPaperWeight: (paper && isManualPaperWeight(item, paper)) || undefined },
         options: { internalMaterialChange: 'weight' },
       };
+    }
     case 'specification':
       return {
         item: { ...current, specification: change.value, customSizeRequested: false },

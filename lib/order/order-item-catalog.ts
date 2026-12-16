@@ -1,3 +1,4 @@
+import type { CreateOrderInput } from '@/lib/auth/schemas';
 import { paperDisplayLabel } from '@/lib/rules/paper-label';
 import { isRetiredPaper } from '@/lib/rules/paper-availability';
 import {
@@ -322,6 +323,16 @@ export function externalOrderPaperFromType(
   if (!paperType) return null;
   const key = normalizeCatalogPricingText(externalOrderPaperFamilyLabel(paperType));
   return buildExternalOrderPapers(products, paperMaterials).find((paper) => paper.key === key) ?? null;
+}
+
+/** 专版手填的目录外克重；目录已有的克重（包括缺货）一律按目录处理。 */
+export function isManualPaperWeight(
+  item: Pick<CreateOrderInput['items'][number], 'pricingRoute' | 'paperWeightGsm' | 'manualPaperWeight'>,
+  paper: ExternalOrderPaper,
+): boolean {
+  return item.manualPaperWeight === true && item.paperWeightGsm !== null &&
+    item.pricingRoute === OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL &&
+    !paper.variants.some((variant) => variant.route === item.pricingRoute && variant.weight === item.paperWeightGsm);
 }
 
 export function externalOrderPaperType(

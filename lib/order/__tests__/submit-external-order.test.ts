@@ -1366,6 +1366,29 @@ describe('finalizeExternalOrderQuoteInTx', () => {
     expect(tx.order.update).not.toHaveBeenCalled();
   });
 
+  it('专版手填克重通过纸张复核后由报价处理，其他路线与停用克重仍拒绝', async () => {
+    const papers = [
+      { id: 'paper-linen-150', name: '150g莱尼纹', normalizedName: '150g莱尼纹', specification: null, isActive: true, outOfStock: false },
+      { id: 'paper-linen-180', name: '180g莱尼纹', normalizedName: '180g莱尼纹', specification: null, isActive: false, outOfStock: false },
+    ];
+    const finalize = (facts: Record<string, unknown>) => {
+      const tx = txFor(draftOrder({ items: [item({ product: { paperMaterialId: null }, ...facts })] }), papers);
+      return finalizeExternalOrderQuoteInTx(tx as unknown as Prisma.TransactionClient, 'order-1', 'sales-1', NOW, null);
+    };
+    const custom = { pricingRoute: OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL };
+
+    mocks.readPublishedSnapshot.mockRejectedValueOnce(new Error('进入报价'));
+    await expect(finalize({ ...custom, paperType: '175g莱尼纹', paperWeightGsm: 175 })).rejects.toThrow('进入报价');
+    expect(mocks.readPublishedSnapshot).toHaveBeenCalledTimes(1);
+
+    await expect(finalize({ ...custom, paperType: '180g莱尼纹', paperWeightGsm: 180 })).rejects.toThrow('纸张“180g莱尼纹”已缺货或停用');
+    await expect(finalize({ ...custom, paperType: '120g莱尼纹', paperWeightGsm: 120 })).rejects.toThrow('请重新选择纸张后再提交');
+    await expect(finalize({ ...custom, paperType: '175g客供云纹纸', paperWeightGsm: 175 })).rejects.toThrow('请重新选择纸张后再提交');
+    await expect(finalize({ pricingRoute: OrderItemPricingRoute.COLOR_PRINT, paperType: '175g莱尼纹', paperWeightGsm: 175 }))
+      .rejects.toThrow('请重新选择纸张后再提交');
+    expect(mocks.readPublishedSnapshot).toHaveBeenCalledTimes(1);
+  });
+
   it('草稿改单留下的旧报价不能绕过纸张停用复核', async () => {
     const order = draftOrder({
       processingAmount: '300.00',

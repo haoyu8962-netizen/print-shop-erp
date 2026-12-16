@@ -25,6 +25,7 @@ import {
   externalOrderCatalogCandidates,
   externalOrderProductStructure,
   externalOrderStyleName,
+  isManualPaperWeight,
   type ExternalOrderPaperMaterial,
   type ExternalOrderPaperKey,
   type ExternalOrderCatalogProduct,
@@ -266,14 +267,16 @@ export function normalizeExternalOrderItem(args: {
   const configuredCurrentWeight = weightOptions.find(
     (option) => option.value === currentWeight,
   );
+  const manualPaperWeight = paper.key === inferredPaper?.key && isManualPaperWeight(args.item, paper);
   const weight =
     currentWeight !== null &&
-    configuredCurrentWeight &&
-    !configuredCurrentWeight.disabled
+    (manualPaperWeight || (configuredCurrentWeight && !configuredCurrentWeight.disabled))
       ? currentWeight
       : (enabledWeights[0] ?? currentWeight);
   if (weight === null) return args.item;
-  const paperType = externalOrderPaperType(paper, route, specification, weight);
+  const paperType = manualPaperWeight
+    ? `${weight}g${externalOrderPaperFamilyLabel(args.item.paperType ?? '')}`
+    : externalOrderPaperType(paper, route, specification, weight);
   if (!paperType) return args.item;
 
   const dimensions = externalOrderDimensions(specification);
@@ -308,6 +311,7 @@ export function normalizeExternalOrderItem(args: {
     actualHeightMm: customSizeRequested ? args.item.actualHeightMm : (dimensions?.heightMm ?? null),
     paperType,
     paperWeightGsm: weight,
+    manualPaperWeight: manualPaperWeight || undefined,
     ...normalizeCraftFacts(args.item, paper.label),
     manualQuoteReason: null,
     unitPrice: null,

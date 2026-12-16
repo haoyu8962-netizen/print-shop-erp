@@ -3077,10 +3077,10 @@ function readOrderSubmissionReviewItems({
           specification,
           dimensions,
           materialSummary: `${ORDER_PRICING_ROUTE_LABELS[item.pricingRoute]} · ${paper?.label ?? (item.paperType ? paperDisplayLabel(item.paperType) : '未选纸张')} ${item.paperWeightGsm ?? '—'}g`,
-          specificationWarning:
-            item.customSizeRequested
-              ? '自定义尺寸 · 需工厂核价'
-              : undefined,
+          specificationWarning: item.customSizeRequested || item.manualPaperWeight
+            ? `${[item.customSizeRequested ? '自定义尺寸' : null, item.manualPaperWeight ? '手填克重' : null]
+                .filter(Boolean).join('、')} · 需工厂核价`
+            : undefined,
           processSummary,
           facts: [
             ...(item.quantity === 1_000 &&

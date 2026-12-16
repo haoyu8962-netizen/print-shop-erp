@@ -54,6 +54,7 @@ const ITEM_FACT_KEYS = [
   'actualHeightMm',
   'paperType',
   'paperWeightGsm',
+  'manualPaperWeight',
   'quantity',
   'pack',
   'crafts',

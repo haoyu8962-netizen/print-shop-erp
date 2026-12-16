@@ -6,6 +6,7 @@ import {
   externalOrderPaperFromType,
   externalOrderPapersForRoute,
   externalOrderWeightOptionsForSelection,
+  isManualPaperWeight,
   type ExternalOrderCatalogProduct,
   type ExternalOrderPaperMaterial,
 } from '@/lib/order/order-item-catalog';
@@ -19,7 +20,8 @@ type UnavailableOrderItemSelection = {
 
 /** 款式中已经选定、但当前目录不再供应的材料与规格；尚未选择的项目不列入。 */
 export function unavailableOrderItemSelections(
-  item: Pick<CreateOrderInput['items'][number], 'pricingRoute' | 'paperType' | 'paperWeightGsm' | 'specification'>,
+  item: Pick<CreateOrderInput['items'][number],
+    'pricingRoute' | 'paperType' | 'paperWeightGsm' | 'manualPaperWeight' | 'specification'>,
   products: readonly ExternalOrderCatalogProduct[],
   paperMaterials?: readonly ExternalOrderPaperMaterial[],
 ): UnavailableOrderItemSelection[] {
@@ -45,7 +47,7 @@ export function unavailableOrderItemSelections(
       const weights = enabledWeights(paper);
       if (weights.length === 0)
         issues.push({ field: 'paper', message: `${label}不再供应「${specification}」，请重新选择纸张或规格` });
-      else if (weight !== null && !weights.includes(weight))
+      else if (weight !== null && !weights.includes(weight) && !isManualPaperWeight(item, paper))
         issues.push({ field: 'weight', message: `${label} ${weight}g 已停用或缺货，请重新选择克重` });
     }
   }

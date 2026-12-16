@@ -8,6 +8,7 @@ import type { Prisma } from '../../generated/prisma/client';
 import {
   CustomerPriceBookPurpose,
   OrderCustomerChargeStatus,
+  OrderItemPricingRoute,
   OrderItemQuoteDisposition,
   OrderPackagingMode,
   OrderQuotedFeeCompleteness,
@@ -35,6 +36,7 @@ import {
   type CreateOrderQuoteFactsAdapterInput,
   CreateOrderQuoteFactsAdapterError,
 } from './create-order-quote-facts-adapter';
+import { isManualCatalogPaperWeight } from './catalog-paper-identity';
 import { canonicalizeCreateOrderPaperFact } from '../price/create-order/canonical-facts';
 import { acquirePriceRuleSnapshotReadLock } from '../price/rule-snapshot-lock';
 import { normalizeCatalogPricingText } from './catalog-pricing-facts';
@@ -393,6 +395,9 @@ async function assertSelectedPapersAvailable(
             ),
           )
         : [];
+      // 专版手填克重由报价转人工核价；停用的克重仍按不可用处理。
+      if (item.pricingRoute === OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL && submitted &&
+        !isRetiredPaper({ weight: item.paperWeightGsm }) && isManualCatalogPaperWeight(papers, submitted)) continue;
     }
     if (matches.length !== 1) {
       invalidSelections.push(`${styleLabel}纸张目录身份不存在或不唯一`);

@@ -41,6 +41,22 @@ export function catalogPaperIdentityKeys(paper: {
   ));
 }
 
+/**
+ * 专版手填克重：该纸名仍有在售纸张，而整个目录（包括停用和缺货的纸张）都没有这个克重。
+ * 纸名不在售、克重已停用或缺货时返回 false，由调用方拒绝；返回 true 时必须人工核价。
+ */
+export function isManualCatalogPaperWeight(
+  papers: readonly { name: string; specification: string | null; isActive: boolean; outOfStock: boolean }[],
+  submitted: CanonicalCreateOrderPaperFact,
+): boolean {
+  const paperType = normalizeCatalogPricingText(submitted.paperType);
+  const sameName = papers.flatMap((paper) => catalogPaperPricingFacts(paper)
+    .filter((fact) => normalizeCatalogPricingText(fact.paperType) === paperType)
+    .map((fact) => ({ weight: fact.paperWeightGsm, available: paper.isActive && !paper.outOfStock })));
+  return sameName.some((entry) => entry.available) &&
+    sameName.every((entry) => entry.weight !== submitted.paperWeightGsm);
+}
+
 export function findCatalogPaperIdentityMatches<T extends { name: string; specification: string | null }>(
   papers: readonly T[],
   identity: { name: string; specification: string | null },

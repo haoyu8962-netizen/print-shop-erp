@@ -2,6 +2,7 @@ import type { CreateOrderInput } from '@/lib/auth/schemas';
 import type { ExternalCreateOrderOptions } from '@/lib/order/create-order-options';
 import { designItemIndexes } from '@/lib/order/design-groups';
 import {
+  externalOrderPaperFromType,
   externalOrderPapersForRoute,
   externalOrderWeightOptionsForSelection,
   type ExternalOrderCatalogProduct,
@@ -65,6 +66,13 @@ function findSharedMaterial(
   return null;
 }
 
+/** 手填的克重在目录中但已缺货：保留填写的值，由页面提示重新选择，不替换成其他克重。 */
+function choosesOutOfStockWeight(item: Item, catalog: DesignSelectionCatalog): boolean {
+  const paper = externalOrderPaperFromType(catalog.products, item.paperType, catalog.options?.papers);
+  return paper !== null && externalOrderWeightOptionsForSelection(paper, item.pricingRoute, item.specification ?? '')
+    .some((option) => option.value === item.paperWeightGsm && option.disabled);
+}
+
 function selectItem(
   item: Item,
   change: OrderItemSelectionChange,
@@ -83,7 +91,8 @@ function selectItem(
     paperMaterials: catalog.options?.papers,
     preserveCustomSize: selected.options.preserveCustomSize ?? true,
     preserveName: true,
-    keepUnavailable: change.type === 'foil' || change.type === 'technique' || change.type === 'printFoil',
+    keepUnavailable: change.type === 'foil' || change.type === 'technique' || change.type === 'printFoil' ||
+      (change.type === 'weight' && choosesOutOfStockWeight(selected.item, catalog)),
   });
 }
 

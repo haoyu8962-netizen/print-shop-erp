@@ -62,6 +62,8 @@ const orderItemBaseSchema = z.object({
       .max(2_000, '纸张克重不能超过 2000g')
       .nullable(),
   ),
+  /** 建单页标记克重由管理员手填，与停用的目录克重区分；不保存到工单，核价仍按纸张目录判断。 */
+  manualPaperWeight: z.boolean().transform((value): boolean | undefined => value || undefined).optional(),
   quantity: orderItemQuantityField,
   pack: z.preprocess(
     (value) => (value === '' || value === undefined ? null : value),
