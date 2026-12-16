@@ -125,6 +125,7 @@ applies_to: repository source at last_verified
 - Prisma 7.7.0，使用 `prisma-client` generator，生成目录为 `generated/prisma/`。
 - Prisma CLI 从 [`prisma.config.ts`](./prisma.config.ts) 读取 `DATABASE_URL`。
 - 运行时 [`lib/db.ts`](./lib/db.ts) 通过 `@prisma/adapter-pg` 创建 client，并在非生产热更新中复用单例。
+- `patches/@prisma__adapter-pg@7.7.0.patch` 为驱动补充两项保证：同一事务连接内的查询依次执行；事务归还连接前，COMMIT 或 ROLLBACK 必须已执行成功，ROLLBACK 失败的连接由连接池关闭。升级 Prisma 时，`lib/__tests__/prisma-pg-adapter-serialization.test.ts` 与 `lib/__tests__/database-transaction-timeout.postgres.test.ts` 在新版驱动上全部通过后才能移除补丁。
 - 截至 `last_verified`，仓库有 83 个 migration 目录，最后一项是
   `20260822112100_create_notification_log_query_index`。这是仓库快照，不声明任何生产数据库已应用到该位置。
 

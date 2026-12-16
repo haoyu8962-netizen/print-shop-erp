@@ -1,5 +1,5 @@
 diff --git a/dist/index.js b/dist/index.js
-index d595ae4e431481f48576c64ec986f15a3996a067..f1115943a9b566ab23048ed1f47230a970f75618 100644
+index d595ae4e431481f48576c64ec986f15a3996a067..6a31335b3bcb5ee1f315cd9f92ecd96a35ae3634 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -595,6 +595,12 @@ var PgQueryable = class {
@@ -36,7 +36,43 @@ index d595ae4e431481f48576c64ec986f15a3996a067..f1115943a9b566ab23048ed1f47230a9
      const { sql, args } = query;
      const values = args.map((arg, i) => mapArg(arg, query.argTypes[i]));
      try {
-@@ -706,6 +726,7 @@ var PgTransaction = class extends PgQueryable {
+@@ -685,6 +705,15 @@ var PgTransaction = class extends PgQueryable {
+     this.pgOptions = pgOptions;
+     this.cleanup = cleanup;
+   }
++  // COMMIT 或 ROLLBACK 是否已经在数据库执行成功。
++  #finished = false;
++  async executeRaw(query) {
++    const affected = await super.executeRaw(query);
++    if (query.sql === "COMMIT" || query.sql === "ROLLBACK") {
++      this.#finished = true;
++    }
++    return affected;
++  }
+   async commit() {
+     debug(`[js::commit]`);
+     this.cleanup?.();
+@@ -692,8 +721,18 @@ var PgTransaction = class extends PgQueryable {
+   }
+   async rollback() {
+     debug(`[js::rollback]`);
++    let failure;
++    // 等待启动超时后，Prisma 直接调用本方法而不发送 ROLLBACK。
++    if (!this.#finished) {
++      try {
++        await this.executeRaw({ sql: "ROLLBACK", args: [], argTypes: [] });
++      } catch (error) {
++        failure = error;
++      }
++    }
+     this.cleanup?.();
+-    this.client.release();
++    // 传入错误会让连接池关闭该连接，数据库随之结束未提交的事务。
++    this.client.release(failure);
+   }
+   async createSavepoint(name2) {
+     await this.executeRaw({ sql: `SAVEPOINT ${name2}`, args: [], argTypes: [] });
+@@ -706,6 +745,7 @@ var PgTransaction = class extends PgQueryable {
    }
  };
  var PrismaPgAdapter = class extends PgQueryable {
@@ -45,7 +81,7 @@ index d595ae4e431481f48576c64ec986f15a3996a067..f1115943a9b566ab23048ed1f47230a9
      super(client);
      this.pgOptions = pgOptions;
 diff --git a/dist/index.mjs b/dist/index.mjs
-index c7ae0dc8dc18701ce3d6c00d158e9bae3ae051e5..8f4e45f1ff1d4abafb2ff296bf98c33571cd0dfc 100644
+index c7ae0dc8dc18701ce3d6c00d158e9bae3ae051e5..9bc50130a20c97a15f45b30da4691d4b139d3b43 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
 @@ -559,6 +559,12 @@ var PgQueryable = class {
@@ -82,7 +118,43 @@ index c7ae0dc8dc18701ce3d6c00d158e9bae3ae051e5..8f4e45f1ff1d4abafb2ff296bf98c335
      const { sql, args } = query;
      const values = args.map((arg, i) => mapArg(arg, query.argTypes[i]));
      try {
-@@ -670,6 +690,7 @@ var PgTransaction = class extends PgQueryable {
+@@ -649,6 +669,15 @@ var PgTransaction = class extends PgQueryable {
+     this.pgOptions = pgOptions;
+     this.cleanup = cleanup;
+   }
++  // COMMIT 或 ROLLBACK 是否已经在数据库执行成功。
++  #finished = false;
++  async executeRaw(query) {
++    const affected = await super.executeRaw(query);
++    if (query.sql === "COMMIT" || query.sql === "ROLLBACK") {
++      this.#finished = true;
++    }
++    return affected;
++  }
+   async commit() {
+     debug(`[js::commit]`);
+     this.cleanup?.();
+@@ -656,8 +685,18 @@ var PgTransaction = class extends PgQueryable {
+   }
+   async rollback() {
+     debug(`[js::rollback]`);
++    let failure;
++    // 等待启动超时后，Prisma 直接调用本方法而不发送 ROLLBACK。
++    if (!this.#finished) {
++      try {
++        await this.executeRaw({ sql: "ROLLBACK", args: [], argTypes: [] });
++      } catch (error) {
++        failure = error;
++      }
++    }
+     this.cleanup?.();
+-    this.client.release();
++    // 传入错误会让连接池关闭该连接，数据库随之结束未提交的事务。
++    this.client.release(failure);
+   }
+   async createSavepoint(name2) {
+     await this.executeRaw({ sql: `SAVEPOINT ${name2}`, args: [], argTypes: [] });
+@@ -670,6 +709,7 @@ var PgTransaction = class extends PgQueryable {
    }
  };
  var PrismaPgAdapter = class extends PgQueryable {
