@@ -58,7 +58,9 @@ export async function allocateProductionWages(raw: ProductionWageInput, actor: P
       const settlement = settlements.get(row.workerId) ?? null;
       if ((existing?.revision ?? -1) !== row.expectedRevision) throw stale();
       const worker = await tx.user.findUnique({ where: { id: row.workerId } });
-      if (!worker || worker.role !== 'WORKER' || !employmentCoversDate(job.workDate, worker)) throw new ProductionInputError('参与人或生产日期无效，请核对实际参与师傅');
+      // 生产师傅和已登记的参与人在登记时核对过身份；之后调岗或修改任职日期，不影响核定这笔提成。
+      const recorded = row.workerId === job.workerId || !!existing || currentSupplements.some(item => item.workerId === row.workerId);
+      if (!worker || (!recorded && (worker.role !== 'WORKER' || !employmentCoversDate(job.workDate, worker)))) throw new ProductionInputError('参与人或生产日期无效，请核对实际参与师傅');
       const amount = new Decimal(row.amount).toFixed(2);
       if (row.rejoined && !corrected.has(row.workerId)) throw stale();
       const absent = corrected.has(row.workerId) && !row.rejoined;
