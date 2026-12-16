@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   productFindMany: vi.fn(),
   craftFindMany: vi.fn(),
   materialFindMany: vi.fn(),
+  foilFindMany: vi.fn(),
   transaction: vi.fn(),
   PublishedCreateOrderPriceAdapterError: class extends Error {},
 }));
@@ -309,7 +310,10 @@ function txFor(
     },
     product: { findMany: mocks.productFindMany },
     craft: { findMany: mocks.craftFindMany },
-    material: { findMany: mocks.materialFindMany },
+    material: {
+      findMany: (args: { where?: { category?: unknown } }) =>
+        args.where?.category === 'FOIL' ? mocks.foilFindMany(args) : mocks.materialFindMany(args),
+    },
   };
 }
 
@@ -330,6 +334,7 @@ beforeEach(() => {
     { id: 'craft-partial', code: 'FLAT_FOIL_PARTIAL', isActive: true },
   ]);
   mocks.materialFindMany.mockResolvedValue([catalogPaper()]);
+  mocks.foilFindMany.mockResolvedValue([{ name: '亚金' }]);
   mocks.appendRevision.mockResolvedValue({
     pricingRevisionId: 'revision-2',
     priceRevision: 2,
@@ -1445,8 +1450,20 @@ describe('finalizeExternalOrderQuoteInTx', () => {
     expect(tx.orderCustomerCharge.upsert).not.toHaveBeenCalled();
   });
 
+  it.each([OrderStatus.DRAFT, OrderStatus.REJECTED])('%s 工单的烫金颜色停用后在读价目前拒绝提交', async (status) => {
+    const blue = { frontFoilColors: ['哑金'], backFoilColors: ['蓝色'], foilColors: ['哑金', '蓝色'] };
+    const tx = txFor(draftOrder({ status, items: [item(blue)] }));
+    const submit = () => finalizeExternalOrderQuoteInTx(
+      tx as unknown as Prisma.TransactionClient, 'order-1', 'sales-1', NOW);
+    await expect(submit()).rejects.toThrow('第 1 款：烫金颜色「蓝金」已停用或不可选，请重新选择');
+    expect(mocks.readPublishedSnapshot).not.toHaveBeenCalled();
+    expect(tx.order.update).not.toHaveBeenCalled();
+    expect(tx.orderCustomerCharge.upsert).not.toHaveBeenCalled();
+  });
+
   it('历史已报价工单只读不可变快照，不重跑任何引擎', async () => {
     const order = draftOrder({
+      items: [item({ frontFoilColors: ['蓝色'], foilColors: ['蓝色'] })],
       status: OrderStatus.PENDING_FACTORY,
       processingAmount: '300.00',
       packagingAmount: '25.00',
@@ -1495,6 +1512,7 @@ describe('finalizeExternalOrderQuoteInTx', () => {
     });
     expect(mocks.readPublishedSnapshot).not.toHaveBeenCalled();
     expect(mocks.productFindMany).not.toHaveBeenCalled();
+    expect(mocks.foilFindMany).not.toHaveBeenCalled();
     expect(mocks.resolveLogistics).not.toHaveBeenCalled();
     expect(tx.order.update).not.toHaveBeenCalled();
     expect(tx.orderPriceVersionLock.createMany).not.toHaveBeenCalled();

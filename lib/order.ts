@@ -1,6 +1,7 @@
 import { ProductionOperationMaterializationError } from './production/operation-materialization-service';
 import { OrderItemPricingRoute } from '../generated/prisma/enums';
 import { assertBlankPriceAdmissionInTx, BlankPriceAdmissionError } from './order/blank-price-admission';
+import { findUnavailableFoilColorSummary } from './order/foil-color-availability';
 import {
   acceptedCreateOrderRequestFingerprints,
   createOrderRequestFingerprint,
@@ -851,6 +852,8 @@ export async function createOrder(
       }
     }
 
+    const foilSummary = sampleShipment ? null : await findUnavailableFoilColorSummary(tx, input.items);
+    if (foilSummary) throw new OrderInvariantError(foilSummary);
     try {
       if (!sampleShipment) await assertBlankPriceAdmissionInTx(tx, input.items, now);
     } catch (error) {

@@ -633,7 +633,7 @@ function useOrderFormBController({
       const invalidOwner = root.querySelector<HTMLElement>(
         '[aria-invalid="true"]:not([tabindex="-1"]), [data-invalid="true"]',
       );
-      const optionGroup = /^items\.\d+\.(paper|weight|specification)$/.exec(explicitTarget?.fieldId ?? '')?.[1];
+      const optionGroup = /^items\.\d+\.(paper|weight|specification|foil-front|foil-back)$/.exec(explicitTarget?.fieldId ?? '')?.[1];
       const target =
         (optionGroup ? root.querySelector<HTMLElement>(`fieldset[id$="-${optionGroup}"] button:not(:disabled)`) : null) ??
         (explicitTarget?.fieldId.endsWith('.quantity') ? root.querySelector<HTMLElement>('[id$="-quantity"]') : null) ??

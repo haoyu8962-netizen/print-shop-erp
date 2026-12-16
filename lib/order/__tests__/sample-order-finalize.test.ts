@@ -4,7 +4,7 @@ import { CREATE_ORDER_GOLDEN_SNAPSHOT } from '@/lib/price/__tests__/fixtures/cre
 
 const mocks = vi.hoisted(() => ({
   adapter: vi.fn(), findUniqueOrThrow: vi.fn(), snapshot: vi.fn(), revision: vi.fn(),
-  shipmentUpdate: vi.fn(), chargeUpsert: vi.fn(), orderUpdate: vi.fn(),
+  shipmentUpdate: vi.fn(), chargeUpsert: vi.fn(), orderUpdate: vi.fn(), foils: vi.fn(),
 }));
 vi.mock('@/lib/db', () => ({ db: {} }));
 vi.mock('../create-order-quote-facts-adapter', () => ({
@@ -19,6 +19,7 @@ import { finalizeSampleOrderInTx, SampleOrderError, SampleQuoteChangedError } fr
 
 const tx = {
   order: { findUniqueOrThrow: mocks.findUniqueOrThrow, update: mocks.orderUpdate },
+  material: { findMany: mocks.foils },
   orderItem: { updateMany: vi.fn() },
   orderPackagingGroup: { updateMany: vi.fn() },
   orderShipment: { update: mocks.shipmentUpdate },
@@ -61,6 +62,17 @@ it('rejects a pre-retirement PROOF draft with 120g paper before any quote or wri
   await expect(pending).rejects.toBeInstanceOf(SampleOrderError);
   await expect(pending).rejects.toThrow('120g 纸张已停用');
   expect(mocks.adapter).not.toHaveBeenCalled();
+});
+
+it('打样草稿的烫金颜色停用后不能提交，也不写入数据', async () => {
+  mocks.findUniqueOrThrow.mockResolvedValue({ ...proofOrder, items: [{ ...proofItem, sequence: 2, fig: null,
+    paperType: '160g珠光艳闪', paperWeightGsm: 160, frontFoilColors: ['蓝色'], backFoilColors: [], foilColors: ['蓝色'] }] });
+  mocks.foils.mockResolvedValue([{ name: '亚金' }]);
+  const pending = finalizeSampleOrderInTx(tx, 'order-1', 'sales-1', new Date(), null);
+  await expect(pending).rejects.toBeInstanceOf(SampleOrderError);
+  await expect(pending).rejects.toThrow('第 2 款：烫金颜色「蓝金」已停用或不可选，请重新选择');
+  expect(mocks.adapter).not.toHaveBeenCalled();
+  expect(mocks.orderUpdate).not.toHaveBeenCalled();
 });
 
 it('auto-confirms a prepaid sample at the first weight and records it as the billable weight', async () => {

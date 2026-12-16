@@ -159,7 +159,12 @@ function FoilSideFields({
     front.every((color, index) => color === back[index]);
 
   return (
-    <fieldset className="mt-5 min-w-0" aria-label="烫金颜色">
+    <fieldset
+      className="mt-5 min-w-0"
+      aria-label="烫金颜色"
+      aria-invalid={Boolean(error)}
+      aria-describedby={error ? `${idStem}-foil-message` : undefined}
+    >
       <legend className="mb-2 text-xs font-bold tracking-widest text-muted-foreground">
         烫金颜色
       </legend>
@@ -220,7 +225,7 @@ function FoilSideFields({
           />
         ) : null}
       </div>
-      <FieldError>{error}</FieldError>
+      <FieldError id={`${idStem}-foil-message`}>{error}</FieldError>
     </fieldset>
   );
 }

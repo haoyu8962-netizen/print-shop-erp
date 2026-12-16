@@ -2009,11 +2009,12 @@ function useOrderQuoteInputs({
   }, [getValues]);
 
   const unavailableSelections = useMemo(() => watchedItems.flatMap((item, itemIndex) =>
-    unavailableOrderItemSelections(item, products, externalCreateOrderOptions?.papers).map((issue) => ({
+    unavailableOrderItemSelections(item, products, externalCreateOrderOptions?.papers,
+      externalCreateOrderOptions?.foilColors.map((foil) => foil.name)).map((issue) => ({
       ...issue,
       itemIndex,
       summary: `第 ${item.fig ?? itemIndex + 1} 款：${issue.message}`,
-    }))), [watchedItems, products, externalCreateOrderOptions?.papers]);
+    }))), [watchedItems, products, externalCreateOrderOptions?.papers, externalCreateOrderOptions?.foilColors]);
   const automaticItemFactsKey = watchedItems
     .map((item) => quoteFactsKey(item, watchedItems.length))
     .join('|');
@@ -3277,7 +3278,9 @@ function readOrderFormPresentation({
         foilColors:
           errors.items?.[index]?.frontFoilColors?.message ??
           errors.items?.[index]?.backFoilColors?.message ??
-          errors.items?.[index]?.foilColors?.message,
+          errors.items?.[index]?.foilColors?.message ??
+          unavailable('foil-front') ??
+          unavailable('foil-back'),
         quantity:
           quantityMessage,
         designImage:

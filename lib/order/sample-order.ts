@@ -9,6 +9,7 @@ import { readPublishedCreateOrderPriceSnapshot } from './create-order-published-
 import { createExternalOrderQuoteToken } from './create-order-quote-token';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
 import { buildCreateOrderQuoteInputFromCatalog } from './create-order-quote-facts-adapter';
+import { findUnavailableFoilColorSummary } from './foil-color-availability';
 import { isNewOrderPricingRoute } from './pricing-route';
 import { isSampleOrder } from './purpose';
 import { hasRetiredPaperItem, RETIRED_PAPER_MESSAGE } from '../rules/paper-availability';
@@ -167,12 +168,21 @@ async function calculateSampleQuote(
   return { result, snapshot, logistics, facts };
 }
 
+async function assertProofFoilColorsAvailable(
+  tx: Prisma.TransactionClient,
+  items: Parameters<typeof findUnavailableFoilColorSummary>[1],
+) {
+  const summary = await findUnavailableFoilColorSummary(tx, items);
+  if (summary) throw new SampleOrderError(summary);
+}
+
 export async function quoteSampleOrder(raw: unknown) {
   const input = createOrderSchema.parse(raw);
   return db.$transaction(async (tx) => {
     const now = new Date();
     const quote = await calculateSampleQuote(tx, sampleQuoteFacts(input), now);
     if (input.purpose === 'PROOF') {
+      await assertProofFoilColorsAvailable(tx, input.items);
       try {
         await assertBlankPriceAdmissionInTx(tx, input.items, now, { snapshot: quote.snapshot });
       } catch (error) {
@@ -209,6 +219,8 @@ export async function finalizeSampleOrderInTx(
   if (order.purpose === 'PROOF') {
     // Drafts saved before the retirement must not submit 120g as new business.
     if (hasRetiredPaperItem(order.items)) throw new SampleOrderError(RETIRED_PAPER_MESSAGE);
+    await assertProofFoilColorsAvailable(tx,
+      order.items.map((item) => ({ ...item, fig: item.fig ?? item.sequence })));
     try { await assertBlankPriceAdmissionInTx(tx, order.items, now); }
     catch (error) { if (error instanceof BlankPriceAdmissionError) throw new SampleOrderError(error.message); throw error; }
     await buildCreateOrderQuoteInputFromCatalog(tx, {

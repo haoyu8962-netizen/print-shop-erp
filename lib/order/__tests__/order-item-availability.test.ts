@@ -133,6 +133,30 @@ describe('已选材料与规格的供应情况', () => {
     }
   });
 
+  it('按颜色身份核对启用的烫金颜色，并指向需要重选的正面或反面', () => {
+    const foilIssues = (item: Partial<Item>, names?: string[]) =>
+      unavailableOrderItemSelections({ ...draft({}), ...item }, full.products, full.papers, names);
+    const message = '烫金颜色「蓝金」已停用或不可选，请重新选择';
+    const front = { frontFoilColors: ['哑金', '蓝色'], backFoilColors: [], foilColors: ['哑金', '蓝色'] };
+    const back = { frontFoilColors: ['哑金'], backFoilColors: ['蓝色'], foilColors: ['哑金', '蓝色'] };
+    expect(foilIssues(front, ['亚金'])).toEqual([{ field: 'foil-front', message }]);
+    expect(foilIssues(back, ['亚金'])).toEqual([{ field: 'foil-back', message }]);
+    expect(foilIssues({ ...back, frontFoilColors: ['蓝色'] }, ['亚金'])).toEqual([{ field: 'foil-front', message }]);
+    expect(foilIssues(front, ['亚金', '蓝金'])).toEqual([]);
+    expect(foilIssues(front)).toEqual([]);
+    expect(foilIssues({ pricingRoute: COLOR_PRINT, frontFoilColors: [], backFoilColors: [], foilColors: ['无颜色（纯彩印）'] }, [])).toEqual([]);
+  });
+
+  it('颜色停用不影响更换颜色，重选后没有提示', () => {
+    const item = draft({ frontFoilColors: ['蓝色'], backFoilColors: [], foilColors: ['蓝色'] });
+    expect(refresh(item, full)).toMatchObject({ frontFoilColors: ['蓝色'], paperType: item.paperType });
+    const result = updateDesignSelection({ items: [item], index: 0, change: { type: 'foil', front: ['红色'], back: [] },
+      catalog: { crafts: WORKBENCH_CRAFTS, products: full.products, options: full } });
+    if (result.status !== 'updated') throw new Error(JSON.stringify(result));
+    expect(result.items[0]!.item).toMatchObject({ frontFoilColors: ['红色'], foilColors: ['红色'] });
+    expect(unavailableOrderItemSelections(result.items[0]!.item, full.products, full.papers, ['红色'])).toEqual([]);
+  });
+
   it('打样沿用停用纸张时，生成的款名仍是原纸张', () => {
     const item = draft({ paperType: '230g金葱', paperWeightGsm: 230, specification: MEDIUM });
     const options = catalogOf([{ name: '珠光艳闪', weight: 160 }]);

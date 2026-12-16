@@ -37,6 +37,7 @@ import {
   CreateOrderQuoteFactsAdapterError,
 } from './create-order-quote-facts-adapter';
 import { isManualCatalogPaperWeight } from './catalog-paper-identity';
+import { findUnavailableFoilColorSummary } from './foil-color-availability';
 import { canonicalizeCreateOrderPaperFact } from '../price/create-order/canonical-facts';
 import { acquirePriceRuleSnapshotReadLock } from '../price/rule-snapshot-lock';
 import { normalizeCatalogPricingText } from './catalog-pricing-facts';
@@ -787,6 +788,11 @@ async function prepareExternalOrderQuote(
   // price snapshot -> PAPER rows. Material writers already use the same order.
   await acquirePriceRuleSnapshotReadLock(tx);
   await assertSelectedPapersAvailable(tx, order.items);
+  // 配置外款式由管理员核价，颜色不要求在目录中。
+  const foilSummary = await findUnavailableFoilColorSummary(tx,
+    order.items.filter((item) => !item.manualQuoteReason?.trim())
+      .map((item) => ({ ...item, fig: item.fig ?? item.sequence })));
+  if (foilSummary) throw new ExternalOrderQuoteFinalizeError(foilSummary);
   return { kind: 'REPRICE', order };
 }
 

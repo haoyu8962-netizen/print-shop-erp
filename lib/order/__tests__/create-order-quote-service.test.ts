@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   productFindMany: vi.fn(),
   craftFindMany: vi.fn(),
   materialFindMany: vi.fn(),
+  foilFindMany: vi.fn(),
 }));
 
 vi.mock('@/lib/db', () => ({
@@ -41,7 +42,10 @@ const now = new Date('2026-08-28T05:00:00.000Z');
 const tx = {
   product: { findMany: mocks.productFindMany },
   craft: { findMany: mocks.craftFindMany },
-  material: { findMany: mocks.materialFindMany },
+  material: {
+    findMany: (args: { where?: { category?: unknown } }) =>
+      args.where?.category === 'FOIL' ? mocks.foilFindMany(args) : mocks.materialFindMany(args),
+  },
 };
 
 const item = {
@@ -136,6 +140,28 @@ beforeEach(() => {
       isActive: true,
     },
   ]);
+  mocks.foilFindMany.mockResolvedValue([{ name: '亚金' }, { name: '红色' }]);
+});
+
+describe('报价核对启用中的烫金颜色', () => {
+  const blue = { ...item, frontFoilColors: ['哑金', '蓝色'], foilColors: ['哑金', '蓝色'] };
+
+  it('建单报价指出停用颜色所在的款式，不再计算价格', async () => {
+    await expect(quoteExternalCreateOrder(input({ items: [blue] }), now))
+      .rejects.toThrow('第 1 款：烫金颜色「蓝金」已停用或不可选，请重新选择');
+    expect(mocks.foilFindMany).toHaveBeenCalledWith({
+      where: { category: 'FOIL', isActive: true }, select: { name: true },
+    });
+    expect(mocks.readSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('工作台报价只说明颜色，重新启用后恢复报价', async () => {
+    const workbenchItem = workbenchItemQuoteSchema.parse({ item: { ...blue, name: '工作台报价' } }).item;
+    await expect(calculateWorkbenchItem(workbenchItem, 0)).resolves
+      .toEqual({ status: 'error', message: '烫金颜色「蓝金」已停用或不可选，请重新选择' });
+    mocks.foilFindMany.mockResolvedValue([{ name: '亚金' }, { name: '蓝金' }]);
+    await expect(calculateWorkbenchItem(workbenchItem, 0)).resolves.toMatchObject({ status: 'success' });
+  });
 });
 
 it('工作台报价拒绝 120g 且不进入事务', async () => {

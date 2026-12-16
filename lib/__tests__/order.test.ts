@@ -519,7 +519,9 @@ beforeEach(() => {
   dbMock.product.findMany.mockReset();
   dbMock.material.findMany.mockReset().mockImplementation(
     async ({ where }: { where: { category?: string; name?: { in: string[] } } }) =>
-      where.category
+      where.category === 'FOIL'
+        ? [{ name: '亚金' }, { name: '亮金' }]
+        : where.category
         ? [
             {
               id: 'paper-pearl-160',
@@ -6025,6 +6027,15 @@ describe('admin creates for an external salesperson', () => {
       items: [{ ...input.items[0]!, paperType: '120g珠光艳闪', paperWeightGsm: 120, manualQuoteReason }],
     }, ownerActor)).rejects.toThrow('120g 纸张已停用');
     expect(dbMock.$transaction).not.toHaveBeenCalled();
+    expect(dbMock.order.create).not.toHaveBeenCalled();
+  });
+  it.each([null, '管理员核价'])('停用的烫金颜色不能建单，也不写入数据（配置外说明=%s）', async (manualQuoteReason) => {
+    dbMock.user.findUnique.mockResolvedValue({ role: Role.SALES, isActive: true });
+    const input = delegatedInput();
+    await expect(createOrderDomain({
+      ...input,
+      items: [{ ...input.items[0]!, frontFoilColors: ['蓝色'], foilColors: ['蓝色'], manualQuoteReason }],
+    }, ownerActor)).rejects.toThrow('第 1 款：烫金颜色「蓝金」已停用或不可选，请重新选择');
     expect(dbMock.order.create).not.toHaveBeenCalled();
   });
   it('rejects oversized bags even when a domain caller bypasses the schema', async () => {

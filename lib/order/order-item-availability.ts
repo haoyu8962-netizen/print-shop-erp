@@ -1,5 +1,6 @@
 import type { CreateOrderInput } from '@/lib/auth/schemas';
 import { parseCatalogPaperWeight } from '@/lib/order/catalog-pricing-facts';
+import { unavailableFoilColorMessage, unavailableFoilColors } from '@/lib/order/foil-color-availability';
 import {
   externalOrderAvailableSpecifications,
   externalOrderPaperFamilyLabel,
@@ -14,17 +15,20 @@ import { paperDisplayLabel } from '@/lib/rules/paper-label';
 
 type UnavailableOrderItemSelection = {
   /** 需要重新选择的选项，提示显示在它下方。 */
-  field: 'paper' | 'weight' | 'specification';
+  field: 'paper' | 'weight' | 'specification' | 'foil-front' | 'foil-back';
   message: string;
 };
 
 /** 款式中已经选定、但当前目录不再供应的材料与规格；尚未选择的项目不列入。 */
 export function unavailableOrderItemSelections(
   item: Pick<CreateOrderInput['items'][number],
-    'pricingRoute' | 'paperType' | 'paperWeightGsm' | 'manualPaperWeight' | 'specification'>,
+    'pricingRoute' | 'paperType' | 'paperWeightGsm' | 'manualPaperWeight' | 'specification'
+    | 'frontFoilColors' | 'backFoilColors' | 'foilColors'>,
   products: readonly ExternalOrderCatalogProduct[],
   paperMaterials?: readonly ExternalOrderPaperMaterial[],
-): UnavailableOrderItemSelection[] {
+  /** 启用的烫金颜色；不传时只检查纸张、克重与规格。 */
+  foilColorNames?: readonly string[],
+):UnavailableOrderItemSelection[] {
   const { pricingRoute: route, paperType, specification } = item;
   const papers = externalOrderPapersForRoute(products, route, paperMaterials);
   const enabledWeights = (paper: (typeof papers)[number]) =>
@@ -53,5 +57,11 @@ export function unavailableOrderItemSelections(
   }
   if (!specificationSold)
     issues.push({ field: 'specification', message: `规格「${specification}」已停用或缺货，请重新选择规格` });
+  const foilMessage = foilColorNames && unavailableFoilColorMessage(item, foilColorNames);
+  if (foilMessage) {
+    const back = unavailableFoilColors({ frontFoilColors: item.frontFoilColors }, foilColorNames).length === 0 &&
+      unavailableFoilColors({ backFoilColors: item.backFoilColors }, foilColorNames).length > 0;
+    issues.push({ field: back ? 'foil-back' : 'foil-front', message: foilMessage });
+  }
   return issues;
 }
