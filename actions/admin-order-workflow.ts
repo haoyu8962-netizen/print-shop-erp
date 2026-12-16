@@ -56,8 +56,10 @@ const decisionSchema = z.object({
   idempotencyKey,
 });
 
+const missingHoldDecision = '缺少本次暂停的记录，请刷新页面，核对当前暂停原因后重新填写。';
 const resumeSchema = z.object({
   orderId,
+  holdDecisionId: z.string({ error: missingHoldDecision }).trim().min(1, missingHoldDecision).max(128),
   recoveryEvidence: z.record(
     z.string().trim().min(1).max(80),
     z.string().trim().min(1).max(500),
@@ -195,6 +197,8 @@ export async function resumeFactoryOrderAction(
     revalidateOrder(result.orderId);
     return { status: 'success', orderId: result.orderId };
   } catch (error) {
+    // 让旧页面取得当前暂停原因，重新填写时才能对应新的暂停记录。
+    if (error instanceof AdminOrderWorkflowError && error.code === 'HOLD_CHANGED') revalidateOrder(parsed.data.orderId);
     const handled = handledError(error);
     if (handled) return handled;
     throw error;

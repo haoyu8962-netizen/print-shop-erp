@@ -90,6 +90,8 @@ export type AdminOrderWorkspaceRow = {
   submitter: { id: string; name: string };
   status: OrderStatus;
   statusSummary: string | null;
+  /** 当前这次暂停；恢复生产时必须带回其编号。 */
+  currentHold?: { id: string; reasonCode: string | null; reasonNote: string | null } | null;
   productionOwners?: string[];
   productionReviews?: Array<{ id: string; label: string; workerName: string; version: number }>;
   pendingProductionWages?: boolean;
@@ -401,7 +403,7 @@ const adminOrderSelect = {
   workflowDecisions: {
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: 1,
-    select: { reasonCode: true, reasonNote: true, toStatus: true },
+    select: { id: true, reasonCode: true, reasonNote: true, toStatus: true },
   },
   simpleProduction: true,
   requiresOutsource: true,
@@ -955,6 +957,7 @@ function mapAdminOrderRow(
       stagnant,
       stagnationDays,
     ),
+    currentHold: currentHold(row),
     isUrgent: row.isUrgent,
     isStarred: row.stars.some((star) => star.userId === actorId),
     createdAt: row.createdAt.toISOString(),
@@ -1095,6 +1098,13 @@ function isIncompleteCustomerFeeRecord(row: AdminOrderRecord): boolean {
     ) ||
     row.customerCharges.some((charge) => charge.status === OrderCustomerChargeStatus.PENDING_AMOUNT)
   );
+}
+
+function currentHold(row: AdminOrderRecord): AdminOrderWorkspaceRow['currentHold'] {
+  const decision = row.status === OrderStatus.ON_HOLD ? row.workflowDecisions[0] : undefined;
+  return decision?.toStatus === OrderStatus.ON_HOLD
+    ? { id: decision.id, reasonCode: decision.reasonCode, reasonNote: decision.reasonNote }
+    : null;
 }
 
 function statusSummary(

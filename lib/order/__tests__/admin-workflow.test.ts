@@ -763,11 +763,12 @@ describe('admin order workflow', () => {
       }),
     );
 
-    tx.orderWorkflowDecision.findFirst.mockResolvedValueOnce({ fromStatus: OrderStatus.CONFIRMED });
+    tx.orderWorkflowDecision.findFirst.mockResolvedValueOnce({ id: 'hold-1', fromStatus: OrderStatus.CONFIRMED });
     await expect(
       resumeFactoryOrder(
         {
           orderId: 'order-1',
+          holdDecisionId: 'hold-1',
           recoveryEvidence: { proof: '问题已复核' },
           idempotencyKey: 'resume-pending-change',
         },
@@ -799,12 +800,14 @@ describe('admin order workflow', () => {
       order({ status: OrderStatus.ON_HOLD }),
     );
     tx.orderWorkflowDecision.findFirst.mockResolvedValueOnce({
+      id: 'hold-1',
       fromStatus: OrderStatus.FOILING,
     });
     await expect(
       resumeFactoryOrder(
         {
           orderId: 'order-1',
+          holdDecisionId: 'hold-1',
           recoveryEvidence: { proof: '纸张已补齐并经仓库复核' },
           idempotencyKey: 'resume-order-1-v2',
         },
@@ -829,6 +832,7 @@ describe('admin order workflow', () => {
       order({ status: OrderStatus.ON_HOLD }),
     );
     tx.orderWorkflowDecision.findFirst.mockResolvedValueOnce({
+      id: 'hold-1',
       fromStatus: OrderStatus.PACKING,
     });
     const notification = {
@@ -857,6 +861,7 @@ describe('admin order workflow', () => {
     await resumeFactoryOrder(
       {
         orderId: 'order-1',
+        holdDecisionId: 'hold-1',
         recoveryEvidence: { proof: '外协已回货并复核' },
         idempotencyKey: 'resume-after-outsource-v2',
       },
@@ -871,6 +876,7 @@ describe('admin order workflow', () => {
       order({ status: OrderStatus.ON_HOLD }),
     );
     tx.orderWorkflowDecision.findFirst.mockResolvedValueOnce({
+      id: 'hold-1',
       fromStatus: OrderStatus.RELEASED,
     });
     completionMock.mockResolvedValueOnce({
@@ -884,6 +890,7 @@ describe('admin order workflow', () => {
       resumeFactoryOrder(
         {
           orderId: 'order-1',
+          holdDecisionId: 'hold-1',
           recoveryEvidence: { proof: '停工期间外协已回货并复核' },
           idempotencyKey: 'resume-ready-order-1-v2',
         },

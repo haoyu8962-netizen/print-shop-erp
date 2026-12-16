@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
   settle: vi.fn(),
   release: vi.fn(),
+  resume: vi.fn(),
   batch: vi.fn(),
 }));
 
@@ -16,13 +17,13 @@ vi.mock('@/lib/auth/permissions', () => ({
 }));
 vi.mock('@/lib/order/admin-workflow', () => ({
   AdminOrderWorkflowError: class AdminOrderWorkflowError extends Error {
-    code = 'INVALID_INPUT';
+    constructor(readonly code: string, message: string) { super(message); }
   },
   confirmFactoryOrder: mocks.confirm,
   holdFactoryOrder: vi.fn(),
   rejectFactoryOrder: vi.fn(),
   releaseFactoryOrder: mocks.release,
-  resumeFactoryOrder: vi.fn(),
+  resumeFactoryOrder: mocks.resume,
   settleFactoryOrder: mocks.settle,
 }));
 vi.mock('@/lib/order/admin-batch', () => ({
@@ -49,9 +50,11 @@ vi.mock('@/lib/production/operation-materialization-service', () => ({
     },
 }));
 
+import { AdminOrderWorkflowError } from '@/lib/order/admin-workflow';
 import {
   confirmFactoryOrderAction,
   releaseFactoryOrderAction,
+  resumeFactoryOrderAction,
   runAdminOrderBatchAction,
   settleFactoryOrderAction,
 } from '../admin-order-workflow';
@@ -215,6 +218,22 @@ describe('admin order workflow cache invalidation', () => {
     expect(mocks.revalidatePath).toHaveBeenCalledWith('/owner/agent-bills');
     expect(mocks.revalidatePath).toHaveBeenCalledWith('/owner/bills');
   });
+});
+
+const resumeInput = { orderId: 'order-1', holdDecisionId: 'hold-1', recoveryEvidence: { resolution: '纸张已经到厂' }, note: '纸张已经到厂', idempotencyKey: 'resume-order-1' };
+it('恢复生产原样传入对应的暂停记录，缺少时不进入写流程', async () => {
+  mocks.resume.mockResolvedValueOnce({ orderId: 'order-1' });
+  await expect(resumeFactoryOrderAction(resumeInput)).resolves.toEqual({ status: 'success', orderId: 'order-1' });
+  expect(mocks.resume).toHaveBeenCalledExactlyOnceWith(resumeInput, actor);
+  await expect(resumeFactoryOrderAction({ ...resumeInput, holdDecisionId: undefined })).resolves.toEqual({
+    status: 'invalid', fieldErrors: { holdDecisionId: ['缺少本次暂停的记录，请刷新页面，核对当前暂停原因后重新填写。'] },
+  });
+  expect(mocks.resume).toHaveBeenCalledTimes(1);
+});
+it('暂停原因已变化时刷新工单并返回提示', async () => {
+  mocks.resume.mockRejectedValueOnce(new AdminOrderWorkflowError('HOLD_CHANGED', '暂停原因已变化'));
+  await expect(resumeFactoryOrderAction(resumeInput)).resolves.toEqual({ status: 'error', code: 'HOLD_CHANGED', message: '暂停原因已变化' });
+  expect(mocks.revalidatePath.mock.calls).toEqual([['/orders'], ['/orders/order-1']]);
 });
 
 it('rejects the retired standalone release entry without production or printing writes', async () => {
