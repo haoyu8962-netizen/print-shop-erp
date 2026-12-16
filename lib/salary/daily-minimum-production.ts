@@ -2,7 +2,7 @@ import type { Prisma } from '@/generated/prisma/client';
 import { DAILY_MINIMUM } from './daily-minimum';
 import { shanghaiDayRange } from './daily-common';
 
-export type NonPieceworkProduction = {
+type NonPieceworkProduction = {
   workerId: string;
   worker: { displayName: string; username: string };
   orderId: string;
