@@ -9,6 +9,7 @@ import { databaseClockNow, databaseNow } from '../background-jobs/clock';
 import { parseStrictYmd } from '../auth/schemas';
 import { todayShanghai } from '../dashboard/shanghai-clock';
 import { db } from '../db';
+import { assertExecutionFence, type ExecutionFence } from '../execution-fence';
 import { shanghaiDayRange } from './daily-common';
 import { reportUsesTieredFoilWage } from './tiered-foil-report';
 import { salaryIdentityLockKey } from './hourly-lock';
@@ -666,6 +667,8 @@ export async function lockPieceworkSettlementsForDate(input: {
   workDate: string;
   actor: AuditActor | ScheduledAuditActor;
   now?: Date;
+  /** 定时任务的执行权；失效后不再锁定后续师傅，已锁定的保留。 */
+  fence?: ExecutionFence;
 }): Promise<PieceworkSettlementBatchResult> {
   assertSettlementLocker(input.actor);
   const { start, end } = shanghaiDayRange(input.workDate);
@@ -701,6 +704,7 @@ export async function lockPieceworkSettlementsForDate(input: {
   const settled: PieceworkSettlementReceipt[] = [];
   const errors: PieceworkSettlementBatchResult['errors'] = [];
   for (const reporter of discovery.reporters) {
+    await assertExecutionFence(input.fence);
     try {
       settled.push(
         await lockPieceworkSettlement({

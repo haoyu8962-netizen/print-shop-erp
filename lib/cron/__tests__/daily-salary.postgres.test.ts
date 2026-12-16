@@ -83,6 +83,37 @@ pg.sequential('定时日结 · isolated PostgreSQL', () => {
     expect(await settledOnce(workerId)).toMatchObject(scheduledAudit);
   }, 40_000);
 
+  describe('执行权失效', () => {
+    const lost = new Error('执行权已失效');
+    const settledCount = (workerIds: string[]) => db.pieceworkSettlement.count({ where: { reporterId: { in: workerIds }, workDate: new Date(date) } });
+
+    it('锁定第一位师傅后失效，不再锁定后续师傅，重新执行时补齐', async () => {
+      await runDailySalaryTask(date);
+      dispatch.mockClear();
+      const workerIds = [await attendedWorker(), await attendedWorker()];
+      const lease = new AbortController();
+      const assertLease = async () => { if (await settledCount(workerIds) > 0) lease.abort(lost); };
+
+      await expect(runDailySalaryTask(date, { signal: lease.signal, assertLease })).rejects.toBe(lost);
+      expect(await settledCount(workerIds)).toBe(1);
+      expect(dispatch).not.toHaveBeenCalled();
+
+      await expect(runDailySalaryTask(date)).resolves.toMatchObject({ status: 'ok' });
+      for (const workerId of workerIds) await settledOnce(workerId);
+      expect(dispatch).toHaveBeenCalledTimes(1);
+    });
+
+    it('汇总金额期间失效，不发出汇总通知', async () => {
+      const workerId = await attendedWorker();
+      const lease = new AbortController();
+      const assertLease = async () => { if (await settledCount([workerId]) > 0) setImmediate(() => lease.abort(lost)); };
+
+      await expect(runDailySalaryTask(date, { signal: lease.signal, assertLease })).rejects.toBe(lost);
+      await settledOnce(workerId);
+      expect(dispatch).not.toHaveBeenCalled();
+    });
+  });
+
   it('管理员手工批量锁定保留真实操作者，之后定时执行不改写', async () => {
     const workerId = await attendedWorker();
     await lockPieceworkSettlementsForDate({ workDate: date, actor: admin });
