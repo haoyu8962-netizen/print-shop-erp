@@ -388,6 +388,28 @@ describe('fulfilment charge confirmation', () => {
     expect(await previewFulfillmentPricing({ orderId: current.id, isSfCollect: false }, admin)).toMatchObject({ canConfirm: true, issues: [], newTotal: '155.00' });
   });
 
+  it.each([['20', '167.00'], ['0', '147.00']])('核价记录中由管理员核定的 %s 元，不因报价行保留免收标记而按原价目重算', async (amount, newTotal) => {
+    const approved = order();
+    Object.assign(approved.customerCharges[0]!, { amount: new Decimal(amount), status: 'ESTIMATED', overrideReason: '协议价', pricingSnapshot: {
+      source: 'ADMIN_SNAPSHOT_CONFIRMATION', status: 'ADMIN_CONFIRMED', previousPriceRevision: 3, line: { waived: true, amount: '0.00' },
+      actual: { amount, overrideReason: '协议价', provisional: false, requiresAdminConfirmation: false, automatic: false },
+      confirmation: { actorId: admin.id, confirmedAt: now.toISOString(), reason: '协议价' },
+      fulfillmentPricingConfirmation: { orderId: 'order-1', priceRevision: 4, destinationProvince: '广东', billableWeightKg: '2' },
+    } });
+    approved.totalAmount = new Decimal(newTotal); approved.confirmedFee = new Decimal(newTotal);
+    const current = { ...order(), pricingStatus: 'PENDING_ADMIN_CONFIRMATION', confirmedFee: null, isSfCollect: true };
+    Object.assign(current.customerCharges[0]!, { amount: new Decimal('0'), status: 'WAIVED' });
+    current.totalAmount = new Decimal('147');
+    mocks.tx.order.findUnique.mockResolvedValue(current);
+    mocks.tx.orderPricingRevision.findMany.mockResolvedValue([
+      revision(current, 5, 'PENDING_ADMIN_CONFIRMATION', 'SF_COLLECT_CHANGED_PENDING'), revision(approved, 4),
+    ]);
+    mocks.tx.orderLog.findMany.mockResolvedValue([{ changedFields: { isSfCollect: { before: false, after: true }, priceRevision: { before: 4, after: 5 } } }]);
+    const preview = await previewFulfillmentPricing({ orderId: current.id, isSfCollect: false }, admin);
+    expect(preview).toMatchObject({ canConfirm: true, issues: [], newTotal, shipments: [{ reason: '协议价' }] });
+    expect(mocks.resolveCharges).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])('uses only the original logistics book and never its new packing output (unknown freight=%s)', async (unknown) => {
     const value = order(OrderStatus.COMPLETED);
     value.isSfCollect = true;

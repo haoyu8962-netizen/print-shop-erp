@@ -265,6 +265,30 @@ postgres.sequential('顺丰到付工单分货 · 真实数据库', { timeout: 60
       expect(Number(result.shipments[0]!.shipping)).toBeGreaterThan(0);
       expect(result.total).toBe(result.details);
     });
+
+    for (const role of ['销售', '管理员'] as const) for (const [shippingFee, reason] of [['20.00', '协议价'], ['0.00', '客户自提']] as const) {
+      it(`快递费保存为${stored}的到付寄样单改寄付并核定 ${shippingFee} 元后，由${role}切换到付再改回，仍恢复核定金额和依据`, async () => {
+        const orderId = await createSampleShipmentDraft(sales, true);
+        await submitWithLatestQuote(orderId, sales);
+        if (stored === '预估零元') await storeAsEstimatedZero(orderId);
+        await (await confirmFulfillment(orderId, [{ weightKg: '1', shippingFee, reason }])).confirm();
+        const approved = await facts(orderId);
+        expect(await shippingCharge(orderId, 1)).toMatchObject({ status: 'ESTIMATED', amount: shippingFee, overrideReason: reason });
+
+        if (role === '管理员') {
+          await (await confirmFulfillment(orderId, [], true)).confirm();
+        } else {
+          await setOrderSfCollect(orderId, true, sales, [], await fulfillmentGuard(orderId));
+        }
+        expect(await shippingCharge(orderId, 1)).toMatchObject({ status: 'WAIVED', amount: '0.00' });
+        if (role === '销售') await setOrderSfCollect(orderId, false, sales, [], await fulfillmentGuard(orderId));
+        const restored = await confirmFulfillment(orderId, []);
+        expect(restored.preview).toMatchObject({ canConfirm: true, issues: [], newTotal: approved.total });
+        await restored.confirm();
+        expect(await shippingCharge(orderId, 1)).toMatchObject({ status: 'ESTIMATED', amount: shippingFee, overrideReason: reason });
+        expect(await facts(orderId)).toEqual(approved);
+      });
+    }
   }
 });
 
@@ -369,9 +393,9 @@ postgres.sequential('未填写且无法自动计算的快递费保持待核 · �
 type FreightEntry = { weightKg?: string; shippingFee?: string; reason?: string };
 
 /** 与物流费用确认表单一致：各地址都提交省份、重量、快递费和说明，留空为 null。 */
-async function fulfillmentCommand(orderId: string, entries: FreightEntry[]) {
+async function fulfillmentCommand(orderId: string, entries: FreightEntry[], isSfCollect: boolean) {
   const shipments = await db.orderShipment.findMany({ where: { orderId }, orderBy: { sequence: 'asc' } });
-  return { orderId, isSfCollect: false, shipments: shipments.map((shipment, index) => ({
+  return { orderId, isSfCollect, shipments: shipments.map((shipment, index) => ({
     shipmentId: shipment.id, destinationProvince: shipment.destinationProvince,
     weightKg: entries[index]?.weightKg ?? shipment.weightKg?.toString() ?? null,
     shippingFee: entries[index]?.shippingFee ?? null, customerChargeOverrideReason: entries[index]?.reason ?? null,
@@ -384,8 +408,8 @@ async function fulfillmentGuard(orderId: string) {
     expectedPriceRevision: order.priceRevision, idempotencyKey: randomUUID() };
 }
 
-async function confirmFulfillment(orderId: string, entries: FreightEntry[]) {
-  const command = await fulfillmentCommand(orderId, entries);
+async function confirmFulfillment(orderId: string, entries: FreightEntry[], isSfCollect = false) {
+  const command = await fulfillmentCommand(orderId, entries, isSfCollect);
   const preview = await previewFulfillmentPricing(command, admin);
   return { preview, confirm: async () => finalizeFulfillmentPricing({ ...command, ...await fulfillmentGuard(orderId), previewToken: preview.previewToken }, admin) };
 }
