@@ -1,7 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { expect, test, type Page } from '@playwright/test';
-import Decimal from 'decimal.js';
 import { assertActivatedE2eDatabase } from '../../scripts/lib/e2e-environment';
 import { E2E_PASSWORD, E2E_USERS, login, withDb } from './_helpers';
 
@@ -113,12 +112,11 @@ test.describe('价目草稿发布前的确认', () => {
 
   test('首重上调、续重下调时，涨跌区间同时反映两项', async ({ page }) => {
     const drafts = await resetPriceDrafts(true);
-    const { zone, first, increment } = await withDb(async (client) => {
-      const { rows } = await client.query<{ name: string; amount: string; incrementAmount: string }>(
-        `SELECT name, amount::text, "incrementAmount"::text FROM "CustomerPriceRule"
-          WHERE "priceBookId" = $1 AND code = 'ZTO_GUANGDONG'`, [drafts.LOGISTICS]);
-      return { zone: rows[0]!.name, first: rows[0]!.amount, increment: rows[0]!.incrementAmount };
-    });
+    const zoneFees = () => withDb(async (client) => (await client.query<{ first: string; increment: string }>(
+      `SELECT trim_scale(amount)::text AS first, trim_scale("incrementAmount")::text AS increment
+        FROM "CustomerPriceRule" WHERE "priceBookId" = $1 AND code = 'ZTO_GUANGDONG'`, [drafts.LOGISTICS],
+    )).rows[0]);
+    expect(await zoneFees()).toEqual({ first: '2.8', increment: '1.5' });
     await login(page, { from: EDIT_ROUTE, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
     await page.goto(EDIT_ROUTE);
     const row = page.getByRole('row').filter({ hasText: '广东' });
@@ -127,16 +125,17 @@ test.describe('价目草稿发布前的确认', () => {
     const save = page.getByRole('button', { name: '保存调价草稿', exact: true });
     await expect(async () => {
       await firstFee.fill('');
-      await firstFee.fill(new Decimal(first).times('1.1').toString());
+      await firstFee.fill('3.5');
       await expect(save).toBeEnabled({ timeout: 1_000 });
     }).toPass();
-    await incrementFee.fill(new Decimal(increment).times('0.5').toString());
+    await incrementFee.fill('1.2');
     await save.click();
     await expect(page.getByText('调价草稿已保存。', { exact: true })).toBeVisible();
+    expect(await zoneFees()).toEqual({ first: '3.5', increment: '1.2' });
 
     await page.goto(`/owner/rules/price-versions?draft=${drafts.LOGISTICS}`);
-    await expect(page.getByRole('table', { name: '草稿价格变更明细' })).toContainText(zone);
-    await expect(page.getByText('-50% 〜 +10%', { exact: true })).toBeVisible();
+    await expect(page.getByRole('table', { name: '草稿价格变更明细' })).toContainText('多个金额涨跌不同');
+    await expect(page.getByText('-20% 〜 +25%', { exact: true })).toBeVisible();
   });
 
   test('其他页面改价后，旧页面不能发布，刷新后要重新核对新价格', async ({ page, context }) => {
