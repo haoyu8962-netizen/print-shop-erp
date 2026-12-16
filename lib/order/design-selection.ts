@@ -165,6 +165,7 @@ export function updateDesignSelection({ items, index, change, catalog }: {
   catalog: DesignSelectionCatalog;
 }): DesignSelectionResult {
   const design = designItemIndexes(items, index);
+  if (!orderItemSelectionUpdate(items[index], change, catalog.products, catalog.options)) return { status: 'unchanged' };
   if (design.length > 1 && (change.type === 'route' || change.type === 'paper' || change.type === 'weight'))
     return updateSharedSelection(items, design, change, catalog);
   const lineOnly = change.type === 'specification' || change.type === 'customSize' || change.type === 'dimension';

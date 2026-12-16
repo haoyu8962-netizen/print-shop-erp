@@ -209,6 +209,63 @@ test('未更换的纸张、克重和工单类型在选项下方说明原因，�
   expect(errors).toEqual([]);
 });
 
+test('重选当前工单类型或从寄样返回后，保存的尺寸和颜色不变，收货资料随寄样更新', async ({ page }) => {
+  const name = `返回保留尺寸 ${Date.now()}`;
+  await login(page, { username: E2E_USERS.owner.username, password: E2E_PASSWORD, from: '/orders/new' });
+  await openFirstOrderItemEditor(page);
+  await selectExternalSalesForAdminOrder(page);
+  await page.getByRole('textbox', { name: '工单名称', exact: true }).fill(name);
+  await page.getByRole('textbox', { name: '收货地址', exact: true }).fill('张三 13800138000 广东省佛山市测试路一号');
+  const type = (option: string) =>
+    page.getByRole('group', { name: '工单类型', exact: true }).getByRole('button', { name: option, exact: true });
+  const custom = page.getByRole('checkbox', { name: '改尺寸（转管理员终价）' });
+  await type('专版烫金').click();
+  await page.getByRole('button', { name: '红金', exact: true }).click();
+  await custom.check();
+  await page.getByRole('spinbutton', { name: '宽度', exact: true }).fill('88');
+  await page.getByRole('spinbutton', { name: '高度', exact: true }).fill('162');
+  await type('专版烫金').click();
+  await expect(custom).toBeChecked();
+
+  await type('寄样品').click();
+  await page.getByLabel('收货人', { exact: true }).fill('李四');
+  await page.getByLabel('手机号', { exact: true }).fill('13900139000');
+  await page.getByLabel('收件省份').selectOption('浙江');
+  await page.getByLabel('收货地址', { exact: true }).fill('浙江省杭州市测试路二号');
+  await type('专版烫金').click();
+  await expect(custom).toBeChecked();
+  await expect(page.getByRole('spinbutton', { name: '宽度', exact: true })).toHaveValue('88');
+  await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+  await expect.poll(() => withDb(async (db) => (await db.query(
+    `SELECT o."receiverName", o."receiverPhone", o."receiverAddress", i."pricingRoute", i."customSizeRequested",
+        i."actualWidthMm"::float8 AS width, i."actualHeightMm"::float8 AS height, i."frontFoilColors"
+      FROM "Order" o JOIN "OrderItem" i ON i."orderId"=o.id WHERE o."customName"=$1`, [name])).rows)).toEqual([{
+    receiverName: '李四', receiverPhone: '13900139000', receiverAddress: '浙江省杭州市测试路二号',
+    pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL', customSizeRequested: true, width: 88, height: 162,
+    frontFoilColors: ['亚金', '红色'],
+  }]);
+});
+
+test('多规格设计款从寄样改选不提供原规格的类型时，返回后说明原因并保留各规格', async ({ page }) => {
+  const name = `寄样返回保留规格 ${Date.now()}`;
+  await fillLargeAndMediumDesign(page, name);
+  const type = (option: string) =>
+    page.getByRole('group', { name: '工单类型', exact: true }).getByRole('button', { name: option, exact: true });
+  await type('寄样品').click();
+  await expect(page.getByLabel('收货人', { exact: true })).toBeVisible();
+  await type('彩印').click();
+  await expect(type('局部烫金')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-slot="order-form-editor"]').getByRole('alert'))
+    .toContainText('「大号封90×165」「中号封80×115」不能改为所选工单类型');
+  await type('局部烫金').click();
+  await expect(page.locator('[data-slot="order-form-editor"]').getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+  await expect.poll(() => savedDesignItems(name)).toEqual([
+    { pricingRoute: 'STOCK_BLANK', specification: '大号封90×165', width: 90, height: 165, paperType: '160g珠光艳闪', quantity: 1000 },
+    { pricingRoute: 'STOCK_BLANK', specification: '中号封80×115', width: 80, height: 115, paperType: '160g珠光艳闪', quantity: 1000 },
+  ]);
+});
+
 test('批量逐张保存，规格分组持久化，刷新后不会重新创建', async ({ page }) => {
   const names = [`批量规格 A ${Date.now()}`, `批量规格 B ${Date.now()}`];
   await login(page, { username: E2E_USERS.owner.username, password: E2E_PASSWORD, from: '/orders/new' });

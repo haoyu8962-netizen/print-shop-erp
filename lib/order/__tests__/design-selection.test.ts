@@ -141,6 +141,23 @@ describe('设计款共用的材料与工单类型', () => {
   });
 });
 
+describe('重选当前工单类型', () => {
+  const route = { pricingRoute: OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL };
+  const resized = { ...route, customSizeRequested: true, actualWidthMm: 88, actualHeightMm: 162,
+    frontFoilColors: ['亚金', '红色'], foilColors: ['亚金', '红色'] };
+  const change = { type: 'route', value: OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL } as const;
+
+  it('单规格与多规格设计款都不改变尺寸、颜色和材料', () => {
+    expect(choose([line(LARGE, resized)], change)).toEqual({ status: 'unchanged' });
+    expect(choose([line(LARGE, resized), line(MEDIUM, route)], change, 1)).toEqual({ status: 'unchanged' });
+  });
+
+  it('原纸张已缺货时也不改用其他纸张或提示失败', () => {
+    const source = catalogOf([stock('珠光艳闪', 160, LARGE, true), stock('珠光艳闪', 160, MEDIUM, true)], [custom(LARGE), custom(MEDIUM)]);
+    expect(choose([line(LARGE, resized), line(MEDIUM, route)], change, 0, source)).toEqual({ status: 'unchanged' });
+  });
+});
+
 describe('单个规格与独立设计款', () => {
   it('只有一个规格时，换纸仍可改用新纸张供应的规格', () => {
     expect(facts(choose([line(MEDIUM)], { type: 'paper', value: '杂色珠光' }))).toEqual([

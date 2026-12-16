@@ -63,6 +63,24 @@ describe('shared order configuration', () => {
     expect(standard).toMatchObject({ customSizeRequested: false, actualWidthMm: 90, actualHeightMm: 165 });
   });
 
+  it.each([
+    OrderItemPricingRoute.STOCK_BLANK,
+    OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL,
+    OrderItemPricingRoute.COLOR_PRINT,
+  ])('重选当前工单类型 %s 没有变化，更换类型才清除改尺寸和其余颜色', (pricingRoute) => {
+    const current = {
+      ...initial(), pricingRoute, customSizeRequested: true, actualWidthMm: 88, actualHeightMm: 162,
+      frontFoilColors: ['亚金', '红色'], foilColors: ['亚金', '红色'],
+    };
+    expect(orderItemSelectionUpdate(current, { type: 'route', value: pricingRoute }, catalog.products, catalog)).toBeNull();
+    for (const value of Object.values(OrderItemPricingRoute).filter((route) => route !== pricingRoute)) {
+      expect(orderItemSelectionUpdate(current, { type: 'route', value }, catalog.products, catalog)!.item).toMatchObject({
+        pricingRoute: value, customSizeRequested: false,
+        frontFoilColors: value === OrderItemPricingRoute.COLOR_PRINT ? [] : [catalog.foilColors[0]!.name],
+      });
+    }
+  });
+
   it.each(['哑金', '浅金', '红金', '蓝金', '哑黑', '银色'])(
     'preserves the configured foil identity %s through normalization and quoting',
     (name) => {

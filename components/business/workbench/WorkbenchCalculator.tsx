@@ -109,6 +109,7 @@ function WorkbenchCalculatorEditor({
     ),
   );
   const { purpose, setPurpose, specialLocked, sampleFormProps } = useSampleWorkbenchDraft(item, setItem, draftScope, createEntry);
+  const selectedPurpose = purpose === 'STANDARD' ? item.pricingRoute : purpose;
   const [markup, setMarkup] = useState('35');
   const [transferError, setTransferError] = useState<string | null>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
@@ -158,8 +159,9 @@ function WorkbenchCalculatorEditor({
       <div className={purpose === 'SAMPLE_SHIPMENT' ? 'grid min-w-0 gap-4' : 'grid min-w-0 gap-4 @min-[881px]:grid-cols-[minmax(0,1fr)_19rem]'}>
         <Card className="min-w-0 p-4 sm:p-6">
           <h2 className="mb-4 text-lg font-semibold">{purpose === 'SAMPLE_SHIPMENT' ? '工单条件' : '款式条件'}</h2>
-          <OrderPurposePicker value={purpose === 'STANDARD' ? item.pricingRoute : purpose} disabled={specialLocked}
+          <OrderPurposePicker value={selectedPurpose} disabled={specialLocked}
             onChange={(value) => {
+              if (value === selectedPurpose) return;
               invalidate();
               if (value === 'SAMPLE_SHIPMENT' || value === 'PROOF') { setPurpose(value); createEntry?.onPurposeChange(value); }
               else if (value === 'STOCK_BLANK' || value === 'CUSTOM_SINGLE_FLAT_FOIL' || value === 'COLOR_PRINT') { if (createEntry) createEntry.onStandard(value, sampleFormProps.value); else { setPurpose('STANDARD'); select({ type: 'route', value }); } }
