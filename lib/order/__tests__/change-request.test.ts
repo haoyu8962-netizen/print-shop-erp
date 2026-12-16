@@ -45,7 +45,7 @@ const mocks = vi.hoisted(() => {
     $transaction: vi.fn(),
     backgroundJob: { updateMany: vi.fn() },
     notificationLog: { updateMany: vi.fn() },
-    order: { findUnique: vi.fn(), update: vi.fn() },
+    order: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn() },
     orderWorkflowDecision: { findFirst: vi.fn() },
     product: { findMany: vi.fn() },
     material: { findMany: vi.fn() },
@@ -1063,6 +1063,7 @@ beforeEach(() => {
   mocks.db.orderPrintJob.findMany.mockResolvedValue([]);
   mocks.db.product.findMany.mockResolvedValue([]);
   mocks.db.material.findMany.mockResolvedValue([]);
+  mocks.db.order.findUniqueOrThrow.mockResolvedValue({ completedAt: null, workOrderVersion: 5 });
   mocks.db.backgroundJob.updateMany.mockResolvedValue({ count: 0 });
   mocks.db.notificationLog.updateMany.mockResolvedValue({ count: 0 });
   mocks.db.orderItem.findMany.mockResolvedValue([{ subtotal: new Decimal(1200) }]);
@@ -3650,7 +3651,7 @@ describe('cancellation settlement reference', () => {
     });
     expect(mocks.db.backgroundJob.updateMany).toHaveBeenCalledWith({
       where: {
-        dedupeKey: 'notification:ORDER_COMPLETED:order-1:v2',
+        dedupeKey: { startsWith: 'notification:ORDER_COMPLETED:order-1:v' },
         status: 'PENDING',
       },
       data: {
@@ -3664,7 +3665,7 @@ describe('cancellation settlement reference', () => {
     });
     expect(mocks.db.notificationLog.updateMany).toHaveBeenCalledWith({
       where: {
-        deliveryKey: 'notification:ORDER_COMPLETED:order-1:v2',
+        deliveryKey: { startsWith: 'notification:ORDER_COMPLETED:order-1:v' },
         status: 'RETRYING',
       },
       data: {
@@ -5013,7 +5014,7 @@ describe('reviewOrderChangeRequest', () => {
     );
     expect(mocks.db.backgroundJob.updateMany).toHaveBeenCalledWith({
       where: {
-        dedupeKey: 'notification:ORDER_COMPLETED:order-1:v4',
+        dedupeKey: { startsWith: 'notification:ORDER_COMPLETED:order-1:v', not: 'notification:ORDER_COMPLETED:order-1:v5' },
         status: 'PENDING',
       },
       data: {
@@ -5027,7 +5028,7 @@ describe('reviewOrderChangeRequest', () => {
     });
     expect(mocks.db.notificationLog.updateMany).toHaveBeenCalledWith({
       where: {
-        deliveryKey: 'notification:ORDER_COMPLETED:order-1:v4',
+        deliveryKey: { startsWith: 'notification:ORDER_COMPLETED:order-1:v', not: 'notification:ORDER_COMPLETED:order-1:v5' },
         status: 'RETRYING',
       },
       data: {

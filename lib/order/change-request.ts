@@ -80,7 +80,7 @@ import {
 } from './pending-plate-charge';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
 import { ORDER_PRICING_STATUS } from './pricing-status';
-import { closeOrderForCancellationInTx, terminateObsoleteCompletionDeliveryInTx } from './cancellation-kernel';
+import { closeOrderForCancellationInTx, settleCompletionDeliveryAfterChangeInTx } from './cancellation-kernel';
 import {
   createOrderPrintRequestInTx,
   supersedeOlderOrderPrintRequestsInTx,
@@ -5385,18 +5385,6 @@ async function persistApprovedModificationPricingInTx(input: {
         : {}),
     },
   });
-  if (versionedProductionChange) {
-    // A completion job for the superseded paper-work-order must not announce
-    // itself as the current production truth after this transaction commits.
-    // RUNNING jobs additionally re-check the payload generation immediately
-    // before webhook I/O in notification/notify.ts.
-    await terminateObsoleteCompletionDeliveryInTx(tx, {
-      orderId: request.order.id,
-      workOrderVersion: currentWorkOrderVersion,
-      now: reviewedAt,
-      jobReason: 'SupersededWorkOrderVersion',
-    });
-  }
   const resolvedPendingLineCodes = new Set(
     [...pendingChargeResolutions.keys()].map((businessKey) => {
       const shipmentKey = businessKey.slice(
@@ -6075,6 +6063,9 @@ export async function reviewOrderChangeRequest(
         request.order.simpleProduction ? request.order.completedAt : undefined,
       );
       completionNotification = completion.notification ?? completionNotification;
+    }
+    if (pricing.versionedProductionChange) {
+      await settleCompletionDeliveryAfterChangeInTx(tx, { orderId: request.order.id, previousCompletedAt: request.order.completedAt, now: reviewedAt });
     }
     return reviewed;
   }).catch((error: unknown) => {

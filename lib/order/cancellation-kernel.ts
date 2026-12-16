@@ -6,17 +6,36 @@ import { transitionOrder } from './status-machine';
 
 const UNFINISHED = [ProductionOperationStatus.PENDING, ProductionOperationStatus.IN_PROGRESS];
 
-export async function terminateObsoleteCompletionDeliveryInTx(
+/** 修改批准后：完工时间没有变化时保留排队中的通知，重新生产时取消旧版本的通知。 */
+export async function settleCompletionDeliveryAfterChangeInTx(
+  tx: Prisma.TransactionClient,
+  input: { orderId: string; previousCompletedAt: Date | null; now: Date },
+): Promise<void> {
+  const current = await tx.order.findUniqueOrThrow({ where: { id: input.orderId }, select: { completedAt: true, workOrderVersion: true } });
+  if (input.previousCompletedAt && current.completedAt?.getTime() === input.previousCompletedAt.getTime()) return;
+  await terminateCompletionDeliveryInTx(tx, {
+    orderId: input.orderId,
+    keepWorkOrderVersion: current.workOrderVersion,
+    now: input.now,
+    jobReason: 'SupersededWorkOrderVersion',
+  });
+}
+
+async function terminateCompletionDeliveryInTx(
   tx: Prisma.TransactionClient,
   input: {
     orderId: string;
-    workOrderVersion: number;
+    keepWorkOrderVersion?: number;
     now: Date;
     jobReason: 'OrderCancelledBeforeCompletionNotification' | 'SupersededWorkOrderVersion';
   },
 ): Promise<void> {
-  const deliveryKey =
-    `notification:${NOTIFICATION_EVENTS.ORDER_COMPLETED}:${input.orderId}:v${input.workOrderVersion}`;
+  // 只改资料会沿用完工通知，排队中的通知可能属于更早的工单版本。
+  const versionKeyPrefix = `notification:${NOTIFICATION_EVENTS.ORDER_COMPLETED}:${input.orderId}:v`;
+  const deliveryKey = {
+    startsWith: versionKeyPrefix,
+    ...(input.keepWorkOrderVersion === undefined ? {} : { not: `${versionKeyPrefix}${input.keepWorkOrderVersion}` }),
+  };
   await tx.backgroundJob.updateMany({
     where: {
       dedupeKey: deliveryKey,
@@ -57,7 +76,7 @@ export async function terminateObsoleteCompletionDeliveryInTx(
  * Production wages and reports are never touched: produced commission is kept.
  */
 export async function closeOrderForCancellationInTx(tx: Prisma.TransactionClient, input: {
-  order: { id: string; simpleProduction: boolean; workOrderVersion: number | null };
+  order: { id: string; simpleProduction: boolean };
   fromStatus: OrderStatus;
   settleFee: string;
   now: Date;
@@ -88,9 +107,8 @@ export async function closeOrderForCancellationInTx(tx: Prisma.TransactionClient
     },
     select: { id: true },
   });
-  await terminateObsoleteCompletionDeliveryInTx(tx, {
+  await terminateCompletionDeliveryInTx(tx, {
     orderId: input.order.id,
-    workOrderVersion: input.order.workOrderVersion ?? 1,
     now: input.now,
     jobReason: 'OrderCancelledBeforeCompletionNotification',
   });

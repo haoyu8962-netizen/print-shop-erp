@@ -18,6 +18,7 @@ const {
   }
   const mock = {
     order: { findUnique: vi.fn() },
+    orderLog: { findFirst: vi.fn() },
     notificationRule: { findUnique: vi.fn() },
     notificationChannel: { findMany: vi.fn() },
     notificationLog: { create: vi.fn(), findUnique: vi.fn() },
@@ -136,6 +137,7 @@ beforeEach(() => {
   vi.stubEnv('WECOM_SMART_BOT_ID', 'bot-id-placeholder');
   vi.stubEnv('WECOM_SMART_BOT_SECRET', 'secret-placeholder');
   dbMock.order.findUnique.mockReset();
+  dbMock.orderLog.findFirst.mockReset().mockResolvedValue(null);
   dbMock.notificationRule.findUnique.mockReset();
   dbMock.notificationChannel.findMany.mockReset();
   dbMock.notificationLog.create.mockReset().mockResolvedValue({});
@@ -621,6 +623,22 @@ describe('notify', () => {
     expect(okSender).not.toHaveBeenCalled();
     expect(dbMock.notificationLog.create).not.toHaveBeenCalled();
     expect(ledgerMock.claim).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['只改资料并沿用原完工时间', '2026-09-02T08:00:00.000Z', 2, 1],
+    ['已按新版本重新完工', '2026-09-02T08:00:00.000Z', 3, 0],
+    ['完工时间与记录不同', '2026-09-01T08:00:00.000Z', 2, 0],
+  ])('ORDER_COMPLETED 排队后升版：%s', async (_name, loggedAt, loggedVersion, sent) => {
+    dbMock.notificationRule.findUnique.mockResolvedValue({ eventType: 'ORDER_COMPLETED', channelIds: ['c1'], messageTemplate: '工单 {orderNo} 已完工', isActive: true });
+    dbMock.notificationChannel.findMany.mockResolvedValue([{ id: 'c1', webhookUrl: 'https://qy/1', isActive: true }]);
+    dbMock.order.findUnique.mockResolvedValue({ status: 'PACKING', workOrderVersion: 3, completedAt: new Date('2026-09-02T08:00:00.000Z') });
+    dbMock.orderLog.findFirst.mockResolvedValue({ changedFields: { completedAt: { before: null, after: loggedAt }, workOrderVersion: { before: loggedVersion, after: loggedVersion } } });
+
+    const outcome = await notify('ORDER_COMPLETED', { orderId: 'o1', orderNo: 'O-1', workOrderVersion: 2, externalSalesName: '外销甲', customerRef: null }, { webhookSender: okSender, mockMode: false });
+
+    expect(okSender).toHaveBeenCalledTimes(sent);
+    expect(outcome).toMatchObject({ attempted: sent, skipped: 1 - sent, failed: 0 });
   });
 
   it('ORDER_COMPLETED 排队后订单已取消 → 即使版本和 completedAt 未变也不发送', async () => {
