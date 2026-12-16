@@ -5588,7 +5588,8 @@ async function finalizeApprovedModificationInTx(input: {
     nextPricingStatus,
     versionedProductionChange,
   } = pricing;
-  const rematerializedProduction = isReprintChangeStatus(request.order.status)
+  // 寄样没有生产工序，修改资料只更新工单和纸质版本，暂停状态与核价保持不变。
+  const rematerializedProduction = isReprintChangeStatus(request.order.status) && request.order.purpose !== 'SAMPLE_SHIPMENT'
     ? await activateProductionOperationsInTx(
         tx,
         request.order.id,
