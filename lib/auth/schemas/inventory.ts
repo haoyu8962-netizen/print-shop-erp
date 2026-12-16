@@ -1,6 +1,7 @@
 // 物料字典与库存流水（SPEC §5）、仓库 / 库位（A18）、盘点、BOM（A19）、采购与收货（A17）
 // 由 lib/auth/schemas.ts 按域拆出（2026-09-14）；对外仍通过 lib/auth/schemas.ts 统一导出。
 import { z } from 'zod';
+import { INVENTORY_COUNT_SUBMIT_LIMIT } from '@/lib/inventory-count-entries';
 import { BLANK_SPECIFICATIONS } from '@/lib/price/blank-paper';
 import { MAX_MATERIAL_NAME_LENGTH } from '@/lib/order/limits';
 import { MaterialCategory } from '../../../generated/prisma/enums';
@@ -277,7 +278,7 @@ export const postInventoryCountSchema = z.object({
       }),
     )
     .min(1, '请至少录入一个实盘数')
-    .max(100, '单次盘点最多提交 100 个库位物料'),
+    .max(INVENTORY_COUNT_SUBMIT_LIMIT, `单次盘点最多提交 ${INVENTORY_COUNT_SUBMIT_LIMIT} 个库位物料`),
 });
 
 export type PostInventoryCountInput = z.infer<

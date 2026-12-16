@@ -4,6 +4,9 @@ import type { InventoryCountMaterialRow } from './inventory-count';
 // 那个文件 import 了 db，客户端组件一旦按值 import 就会把 Prisma client 拖进
 // 浏览器包。这里只有 import type，node 环境可以直接测。
 
+/** 一次盘点最多提交的库位数，页面提示与提交校验共用。 */
+export const INVENTORY_COUNT_SUBMIT_LIMIT = 100;
+
 /** 表格行的 key，和服务端 `${materialId}:${locationId}` 同构。 */
 export function countKey(materialId: string, locationId: string): string {
   return `${materialId}:${locationId}`;
@@ -20,6 +23,8 @@ export type CountEntry = {
    * 等于没装。这是整套守卫的支点，改这里之前先看 DECISIONS。
    */
   book: string;
+  /** 物料名称和编码，换到其他搜索结果后用来提示还有哪些没有提交。 */
+  material: string;
 };
 
 export type BookQuantitySnapshots = Readonly<Record<string, string>>;
@@ -73,6 +78,29 @@ export function sameBookQuantity(a: string, b: string): boolean {
   const right = Number(b);
   if (!Number.isFinite(left) || !Number.isFinite(right)) return a === b;
   return left === right;
+}
+
+/** 只去掉指定的行，其余录入和账面数保持原样。 */
+export function omitCountKeys<T>(
+  current: Readonly<Record<string, T>>,
+  keys: ReadonlySet<string>,
+): Record<string, T> {
+  return Object.fromEntries(
+    Object.entries(current).filter(([key]) => !keys.has(key)),
+  );
+}
+
+/** 已填写、但不在当前表格中的录入。提交只包含当前表格，这些会留到以后提交。 */
+export function listEntriesOutsideRows(
+  rows: readonly InventoryCountMaterialRow[],
+  counts: Readonly<Record<string, CountEntry>>,
+): CountEntry[] {
+  const shown = new Set(
+    rows.flatMap((row) =>
+      row.locations.map((location) => countKey(row.id, location.locationId)),
+    ),
+  );
+  return Object.values(omitCountKeys(counts, shown));
 }
 
 /**

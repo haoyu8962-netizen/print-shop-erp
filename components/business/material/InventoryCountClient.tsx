@@ -14,16 +14,20 @@ import { RefreshCw, Search } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ActionNotice, ConfirmActionController, ConfirmActionDialog, FormErrorSummary, FormMessage, TableScrollArea, formMessageA11yProps, type FormErrorSummaryItem } from '@/components/ui-business';
+import { ActionNotice, ConfirmActionController, ConfirmActionDialog, DisabledReason, FormErrorSummary, FormMessage, TableScrollArea, formMessageA11yProps, type FormErrorSummaryItem } from '@/components/ui-business';
 import type { InventoryCountMutationResult } from '@/actions/owner-inventory.types';
 import type { InventoryCountMaterialRow } from '@/lib/inventory-count';
 import {
+  INVENTORY_COUNT_SUBMIT_LIMIT,
   buildSubmittedItems,
   countKey,
+  listEntriesOutsideRows,
+  omitCountKeys,
   parseCountValue,
   pinDisplayedBookQuantities,
   sameBookQuantity,
   type CountEntry,
+  type SubmittedCountItem,
 } from '@/lib/inventory-count-entries';
 import { MATERIAL_CATEGORY_LABELS } from '@/lib/material-labels';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
@@ -155,44 +159,34 @@ function useInventoryCountController({ action, initialIdempotencyKey, initialRow
 
   const submitCount = useCallback(
     async (prev: InventoryCountMutationResult | null, formData: FormData) => {
+      const submitted = new Set(
+        (JSON.parse(String(formData.get('items'))) as SubmittedCountItem[]).map(
+          (item) => countKey(item.materialId, item.locationId),
+        ),
+      );
       const result = await action(prev, formData);
+      const staleKeys = result.status === 'invalid' ? [] : (result.staleKeys ?? []);
       if (result.status === 'success') {
-        // 部分过账时 staleKeys 非空：没冲突的行已经入库，被点名的行连同它们
-        // 钉住的旧账面数一起作废，操作员必须对着新账面数重数一遍。所以这里
-        // 一律整体清空，而不是「保留冲突行的数字、悄悄换个新 book 再提交」
-        // ——后者等于把守卫刚拦下的那次提交原样放行。
+        // 本次提交的行连同钉住的账面数一起作废，下次从新账面数开始。部分过账时
+        // 被点名的行也在其中，必须对着新账面数重数，不能保留旧数字、悄悄换个新
+        // book 再提交，那等于把守卫刚拦下的提交原样放行。没有随本次提交的行
+        // （例如换过搜索条件）保留原录入和首次展示的账面数。
         setIdempotencyKey(window.crypto.randomUUID());
-        setCounts({});
-        touchedKeys.current.clear();
-        // 一次提交（包括部分过账）结束了当前盘点会话。下次
-        // fetch 必须从新账面数重建基线，不能沿用已经过账的快照。
-        setBookSnapshots({});
-        setStaleKeys(result.staleKeys ?? []);
-        fetchRows(submittedQuery);
-        return result;
+        for (const key of submitted) touchedKeys.current.delete(key);
       }
-      if (result.status === 'error' && result.staleKeys?.length) {
-        // 全量失效：一行都没过账。清掉被点名行的录入（它们的 book 已经过期），
-        // 其余录入原样保留。
-        // 幂等键刻意不换：这是一次被明确拒绝、已整体回滚的提交，换键只会在
-        // 「其实成功了但响应丢了」的情况下多开一张盘点单。
-        const stale = new Set(result.staleKeys);
-        setCounts((current) => {
-          const next = { ...current };
-          for (const key of stale) delete next[key];
-          return next;
-        });
-        setBookSnapshots((current) => {
-          const next = { ...current };
-          for (const key of stale) delete next[key];
-          return next;
-        });
-        setStaleKeys(result.staleKeys);
-        fetchRows(submittedQuery);
+      // 全量失效时一行都没过账，只清掉被点名的行，其余录入原样保留。
+      // 幂等键刻意不换：这是一次被明确拒绝、已整体回滚的提交，换键只会在
+      // 「其实成功了但响应丢了」的情况下多开一张盘点单。
+      const finished = result.status === 'success' ? submitted : new Set(staleKeys);
+      if (finished.size > 0) {
+        setCounts((current) => omitCountKeys(current, finished));
+        setBookSnapshots((current) => omitCountKeys(current, finished));
+        setStaleKeys((current) => [...current.filter((key) => !finished.has(key)), ...staleKeys]);
+        fetchRows(restoredQueryRef.current);
       }
       return result;
     },
-    [action, fetchRows, submittedQuery],
+    [action, fetchRows],
   );
   const [state, formAction, actionPending] = useActionState<
     InventoryCountMutationResult | null,
@@ -203,6 +197,14 @@ function useInventoryCountController({ action, initialIdempotencyKey, initialRow
     () => buildSubmittedItems(rows, counts),
     [counts, rows],
   );
+  const keptEntries = useMemo(
+    () => listEntriesOutsideRows(rows, counts),
+    [counts, rows],
+  );
+  const submitDisabled =
+    actionPending ||
+    submittedItems.length === 0 ||
+    submittedItems.length > INVENTORY_COUNT_SUBMIT_LIMIT;
 
   const totals = useMemo(() => {
     let changed = 0;
@@ -259,12 +261,12 @@ function useInventoryCountController({ action, initialIdempotencyKey, initialRow
   function prepareConfirmation() {
     const form = formRef.current;
     clearSubmissionAuthorization();
-    if (!form || actionPending) return;
+    if (!form) return;
 
     // 无论是点击触发器还是在输入框内按 Enter，都先走浏览器
     // 约束校验；非法数字不应被当成“未录入”后继续打开确认层。
     if (!form.reportValidity()) return;
-    if (submittedItems.length === 0) return;
+    if (submitDisabled) return;
 
     setConfirmationOpen(true);
   }
@@ -300,7 +302,7 @@ function useInventoryCountController({ action, initialIdempotencyKey, initialRow
 
   function submitFromConfirmation(reason: string | null) {
     const form = formRef.current;
-    if (!form || actionPending || submittedItems.length === 0) {
+    if (!form || submitDisabled) {
       clearSubmissionAuthorization();
       return;
     }
@@ -354,6 +356,8 @@ function useInventoryCountController({ action, initialIdempotencyKey, initialRow
     formAction,
     actionPending,
     submittedItems,
+    keptEntries,
+    submitDisabled,
     totals,
     itemError,
     actionError,
@@ -433,6 +437,8 @@ export function InventoryCountClient(props: Parameters<typeof useInventoryCountC
     formAction,
     actionPending,
     submittedItems,
+    keptEntries,
+    submitDisabled,
     totals,
     itemError,
     actionError,
@@ -573,6 +579,7 @@ export function InventoryCountClient(props: Parameters<typeof useInventoryCountC
                                       current[key]?.book ??
                                       bookSnapshots[key] ??
                                       location.currentStock,
+                                    material: `${externalPriceBusinessText(row.name)}（${row.code}）`,
                                   },
                                 };
                               });
@@ -621,7 +628,7 @@ export function InventoryCountClient(props: Parameters<typeof useInventoryCountC
             ref={confirmationTriggerRef}
             id="inventory-count-submit-trigger"
             type="button"
-            disabled={actionPending || submittedItems.length === 0}
+            disabled={submitDisabled}
             aria-busy={actionPending}
             aria-haspopup="dialog"
             aria-expanded={confirmationOpen}
@@ -638,24 +645,23 @@ export function InventoryCountClient(props: Parameters<typeof useInventoryCountC
             open={confirmationOpen}
             onOpenChange={handleConfirmationOpenChange}
             focusReturnRef={confirmationTriggerRef}
-            disabled={actionPending || submittedItems.length === 0}
+            disabled={submitDisabled}
             onConfirm={submitFromConfirmation}>
             <ConfirmActionDialog action={`确认过账 ${submittedItems.length} 个库位？`} changes={[]} consequences={
               submittedItems.length === 0
                 ? []
                 : [
                   `提交范围：${submittedItems.length} 个库位；有差异 ${totals.changed} 个。`,
+                  ...(keptEntries.length > 0
+                    ? [`其他搜索结果中已填写的 ${keptEntries.length} 个库位不在本次提交范围内，填写内容会保留。`]
+                    : []),
                   `页面数值汇总：盘盈 ${totals.surplus}、盘亏 ${totals.shortage}；不同物料单位不可合并比较，以表格逐行差异为准。`,
                   '无冲突的行会更新库位库存并写入盘点流水；实盘数为 0 表示该库位全部盘亏。',
                   '若部分库位的账面数在盘点期间发生变化，那些行不会过账，但其他无冲突行仍可能成功。',
                 ]
             } confirmText="确认过账" />
           </ConfirmActionController>
-          {submittedItems.length === 0 ? (
-            <p className="mt-2 text-xs text-muted-foreground">
-              请至少录入一个库位的实盘数。
-            </p>
-          ) : null}
+          <SubmitScopeNotes submittedCount={submittedItems.length} keptEntries={keptEntries} />
           {actionError ? (
             <ActionNotice
               tone="error"
@@ -676,6 +682,25 @@ export function InventoryCountClient(props: Parameters<typeof useInventoryCountC
       </form>
     </section>
   );
+}
+
+/** 提交按钮下的范围说明：当前不能提交的原因，以及其他搜索结果里留着的录入。 */
+function SubmitScopeNotes({ submittedCount, keptEntries }: { submittedCount: number; keptEntries: CountEntry[] }) {
+  const materials = [...new Set(keptEntries.map((entry) => entry.material))];
+  const blockedReason = submittedCount === 0
+    ? '请至少录入一个库位的实盘数。'
+    : submittedCount > INVENTORY_COUNT_SUBMIT_LIMIT
+      ? `单次最多提交 ${INVENTORY_COUNT_SUBMIT_LIMIT} 个库位，当前已填写 ${submittedCount} 个。请用上方搜索缩小范围后分批提交，其余填写内容会保留。`
+      : null;
+  return (<>
+    {blockedReason ? <DisabledReason cause="status" reason={blockedReason} className="mt-2" /> : null}
+    {keptEntries.length > 0 ? (
+      <p role="status" className="mt-2 text-sm">
+        其他搜索结果中还有 {keptEntries.length} 个已填写的库位未提交：{materials.slice(0, 5).join('、')}
+        {materials.length > 5 ? `等 ${materials.length} 种物料` : ''}。搜索对应物料后可继续提交。
+      </p>
+    ) : null}
+  </>);
 }
 
 function MaterialCells({
