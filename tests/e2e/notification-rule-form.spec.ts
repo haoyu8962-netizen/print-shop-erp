@@ -128,3 +128,33 @@ test('两人同时保存同一条规则：先停用的生效，后保存的被�
     await context.close();
   }
 });
+
+test('模板过长没有保存时保留停用和取消的群，缩短后按页面显示保存', async ({ page }) => {
+  const suffix = uniqueSuffix();
+  const kept = await createGroup(`保留群 ${suffix}`);
+  const removed = await createGroup(`取消群 ${suffix}`);
+  await writeRule({ channelIds: [kept.id, removed.id], messageTemplate: TEMPLATE, isActive: true });
+
+  await login(page, { from: RULE_URL, username: ADMIN_USERNAME, password: ADMIN_PASSWORD });
+  await openRule(page);
+  const keptGroup = page.getByRole('checkbox', { name: `保留群 ${suffix}` });
+  const removedGroup = page.getByRole('checkbox', { name: `取消群 ${suffix}` });
+  await enabled(page).setChecked(false);
+  await removedGroup.setChecked(false);
+  const tooLong = '库'.repeat(1450);
+  await template(page).fill(tooLong);
+  await save(page);
+
+  await expect(template(page)).toHaveAccessibleDescription(/模板过长/);
+  // 页面状态不符时继续执行，最后的数据库断言才能说明实际保存成什么。
+  await expect.soft(template(page)).toHaveValue(tooLong);
+  await expect.soft(enabled(page)).not.toBeChecked();
+  await expect.soft(keptGroup).toBeChecked();
+  await expect.soft(removedGroup).not.toBeChecked();
+  expect(await readRule()).toEqual({ channelIds: [kept.id, removed.id], messageTemplate: TEMPLATE, isActive: true });
+
+  await template(page).fill('缩短后的模板');
+  await save(page);
+  await expectSaved(page);
+  expect(await readRule()).toEqual({ channelIds: [kept.id], messageTemplate: '缩短后的模板', isActive: false });
+});

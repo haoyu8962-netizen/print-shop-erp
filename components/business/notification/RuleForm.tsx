@@ -69,7 +69,14 @@ export function RuleForm({
   const managementRole = managementNotificationRoleForEvent(eventType);
 
   return (
-    <form action={formAction} aria-busy={pending} className="space-y-5">
+    <form
+      action={formAction}
+      // 保存没有通过时保留已填内容。浏览器默认的重置只恢复复选框的提交值，
+      // 页面仍显示未勾选，再次保存会把已取消的启用和群重新写回。
+      onReset={(event) => event.preventDefault()}
+      aria-busy={pending}
+      className="space-y-5"
+    >
       <input type="hidden" name="expectedUpdatedAt" value={openedUpdatedAt} />
       <div className="space-y-2">
         <Label>事件</Label>
