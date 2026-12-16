@@ -3,7 +3,7 @@ import { isRetiredPaper } from '@/lib/rules/paper-availability';
 import { externalShipmentContactIssues } from './external-shipment-contact';
 import { settlementBillsLogistics } from './settlement';
 import Decimal from 'decimal.js';
-import { hasAdminPricingConfirmationMarker, isTrustedAdminItemPricingSnapshot, isTrustedAdminPackagingPricingSnapshot, type AdminPackagingPricingSnapshotFacts, type AdminItemPricingSnapshotFacts } from './admin-pricing-snapshot';
+import { hasAdminPricingConfirmationMarker, isTrustedAdminItemPricingSnapshot, isTrustedAdminPackagingPricingSnapshot, latestAdminPricingConfirmation, type AdminPackagingPricingSnapshotFacts, type AdminItemPricingSnapshotFacts } from './admin-pricing-snapshot';
 import type { Prisma } from '../../generated/prisma/client';
 import {
   CustomerPriceBookPurpose,
@@ -819,6 +819,7 @@ async function persistExternalItemAndPackagingPricesInTx(
   let knownItemAmount = new Decimal(0);
   let adminPriceDelta = new Decimal(0);
   let adminPriceCount = 0;
+  const agreedSnapshots: unknown[] = [];
   for (const [index, item] of order.items.entries()) {
     const pureItem = quote.items[index];
     const itemPresentation = presentation.items[index];
@@ -835,6 +836,7 @@ async function persistExternalItemAndPackagingPricesInTx(
       knownItemAmount = knownItemAmount.plus(item.subtotal!.toString());
       adminPriceDelta = adminPriceDelta.plus(item.subtotal!.toString()).minus(pureItem.knownAmount);
       adminPriceCount += 1;
+      agreedSnapshots.push(item.pricingSnapshot);
       continue;
     }
     knownItemAmount = knownItemAmount.plus(pureItem.knownAmount);
@@ -937,6 +939,7 @@ async function persistExternalItemAndPackagingPricesInTx(
       knownPackagingAmount = knownPackagingAmount.plus(group.subtotal!.toString());
       adminPriceDelta = adminPriceDelta.plus(group.subtotal!.toString()).minus(pureGroup.knownAmount);
       adminPriceCount += 1;
+      agreedSnapshots.push(group.pricingSnapshot);
       hasManualPackaging ||= staleAdminPrice;
       continue;
     }
@@ -988,7 +991,8 @@ async function persistExternalItemAndPackagingPricesInTx(
       });
     }
   }
-  return { manualItemIds, knownItemAmount, adminPriceDelta, adminPriceCount, knownPackagingAmount, hasManualPackaging };
+  return { manualItemIds, knownItemAmount, adminPriceDelta, adminPriceCount, knownPackagingAmount, hasManualPackaging,
+    agreedConfirmation: latestAdminPricingConfirmation(agreedSnapshots) };
 }
 
 async function persistExternalLogisticsPricesInTx(
@@ -1236,7 +1240,7 @@ export async function finalizeExternalOrderQuoteInTx(
       throw error;
     }
   }
-  const { manualItemIds, knownItemAmount, adminPriceDelta, adminPriceCount, knownPackagingAmount, hasManualPackaging } =
+  const { manualItemIds, knownItemAmount, adminPriceDelta, adminPriceCount, knownPackagingAmount, hasManualPackaging, agreedConfirmation } =
     await persistExternalItemAndPackagingPricesInTx(tx, order, quote, presentation);
 
   const { knownLogisticsAmount, hasManualLogistics } =
@@ -1309,6 +1313,7 @@ export async function finalizeExternalOrderQuoteInTx(
     source: 'EXTERNAL_SUBMIT_QUOTE',
     actorId,
     now,
+    ...(pricingStatus === ORDER_PRICING_STATUS.ADMIN_CONFIRMED && agreedConfirmation ? { confirmation: agreedConfirmation } : {}),
     expectedPriceRevision: order.priceRevision,
     orderFeeSnapshot: freshQuoteFeeLifecycle(totalAmount),
     metadata: {

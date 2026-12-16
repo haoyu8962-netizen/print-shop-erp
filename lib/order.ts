@@ -3744,6 +3744,7 @@ export async function setOrderSfCollect(
               {
                 orderId,
                 status: order.pricingStatus as OrderPricingStatusValue,
+                confirmation: 'UNCHANGED',
                 source: 'SF_COLLECT_MANUAL_FREIGHT_WAIVED',
                 actorId: actor.id,
                 now: changedAt,

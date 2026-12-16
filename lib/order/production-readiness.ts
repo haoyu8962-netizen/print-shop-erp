@@ -110,6 +110,7 @@ export async function prepareOrderForProductionInTx(
   await appendOrderPricingRevisionInTx(tx, {
     orderId: order.id, actorId: actor.id, now,
     status: order.pricingStatus,
+    confirmation: 'UNCHANGED',
     source: 'ORDER_READY_FOR_PRODUCTION',
     expectedPriceRevision: order.priceRevision,
     incrementOrderRevision: true,

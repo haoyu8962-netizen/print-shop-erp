@@ -332,6 +332,23 @@ export function isTrustedAdminPricingSnapshot(value: unknown): boolean {
   );
 }
 
+export type AdminPricingConfirmation = { actorId: string; confirmedAt: Date };
+
+/** 多处议价都有效时，以最后一次确认为整单的核价依据。 */
+export function latestAdminPricingConfirmation(
+  snapshots: readonly unknown[],
+): AdminPricingConfirmation | null {
+  let latest: AdminPricingConfirmation | null = null;
+  for (const value of snapshots) {
+    if (!isTrustedAdminPricingSnapshot(value)) continue;
+    const confirmation = record(record(value).confirmation);
+    const confirmedAt = new Date(nonEmptyText(confirmation.confirmedAt)!);
+    if (latest && confirmedAt <= latest.confirmedAt) continue;
+    latest = { actorId: nonEmptyText(confirmation.actorId)!, confirmedAt };
+  }
+  return latest;
+}
+
 /**
  * Returns whether a snapshot claims to be an administrator confirmation, even
  * when the rest of the trust envelope is absent or stale. Callers use this to
