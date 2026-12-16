@@ -13,7 +13,7 @@ import { OrderItemCraftFields, OrderItemMaterialFields, OrderItemSpecificationFi
 import { OrderReceiverContactFields } from '../OrderReceiverContactFields';
 import { ReceiverAddressPasteField } from '../ReceiverAddressPasteField';
 import {
-  parseExternalReceiverDisplay, parseReceiverAddressInput, type ReceiverAddressChange,
+  parseExternalReceiverDisplay, type ReceiverAddressChange,
 } from '@/lib/order/receiver-address-paste';
 
 import {
@@ -598,10 +598,6 @@ function useOrderFormBController({
   const { rootRef, handledErrorFocusRequestRef, issueFocusTimerRef, removeButtonRef,
     styleNavRef, specificationNavRef, removeSpecificationRef, restoreDeleteFocusRef, cancelIssueFocus } = useOrderFormFocus(itemFields.length);
 
-  const parsedReceiver = parseReceiverAddressInput(values.receiverAddress);
-  const receiverPhoneInitialValue =
-    values.receiverPhone || parsedReceiver.receiverPhone || '';
-
   const focusIssue = useCallback((message: string) => {
     cancelIssueFocus();
     const explicitTarget = fieldErrors?.targets?.[message];
@@ -798,8 +794,6 @@ function useOrderFormBController({
     removeSpecificationRef,
     restoreDeleteFocusRef,
     cancelIssueFocus,
-    parsedReceiver,
-    receiverPhoneInitialValue,
     focusIssue,
     putFile,
     appendCdrFiles,
@@ -1006,8 +1000,6 @@ function OrderFormBShippingFields({ model }: { model: NonNullable<ReturnType<typ
     onReceiverPhoneChange,
     onSfCollectChange,
     uid,
-    parsedReceiver,
-    receiverPhoneInitialValue,
   } = model;
   return (<>
     <div className={onAddSpecification ? 'space-y-6 rounded-xl border bg-card p-4 @min-[560px]:p-5' : undefined}>
@@ -1038,10 +1030,9 @@ function OrderFormBShippingFields({ model }: { model: NonNullable<ReturnType<typ
         }
       >
         <OrderReceiverContactFields
-          key={`${uid}-contacts-${values.receiverAddress}`}
           idPrefix={uid}
-          receiverName={values.receiverName || parsedReceiver.receiverName}
-          receiverPhone={receiverPhoneInitialValue}
+          receiverName={values.receiverName}
+          receiverPhone={values.receiverPhone}
           nameRequired={receiverNameRequired}
           phoneRequired={receiverPhoneRequired}
           reserveErrorSpace

@@ -315,7 +315,6 @@ function OrderDeliveryFieldsSection({
               </legend>
               <OrderReceiverContactFields
                 idPrefix={`edit-shipment-${index}`}
-                controlled
                 receiverName={row.receiverName}
                 receiverPhone={row.receiverPhone}
                 disabled={disabled}
@@ -468,7 +467,6 @@ function OrderBasicFieldsSection({
           <>
             <div className="sm:col-span-2">
               <OrderReceiverContactFields
-                controlled
                 receiverName={mainReceiver.name}
                 receiverPhone={mainReceiver.phone}
                 onNameChange={(name) => setMainReceiver((current) => ({ ...current, name }))}

@@ -34,7 +34,7 @@ afterEach(() => {
   host.remove();
 });
 
-it('默认收货地址只粘贴街道时，保留更正过的联系人和已拆分的省市区', async () => {
+it('默认收货地址只粘贴街道时，保留更正过的联系人和已填写的省市区', async () => {
   await pasteReplacing('王建国 13800138000 广东省佛山市南海区测试路2号');
   await expect.element(field('收货人')).toHaveValue('王建国');
   await expect.element(field('省份')).toHaveValue('广东');
@@ -49,7 +49,7 @@ it('默认收货地址只粘贴街道时，保留更正过的联系人和已拆�
   await expect.element(field('详细地址')).toHaveValue('新测试路8号');
 });
 
-it('逐字键入收货信息时，拆分字段取完整内容', async () => {
+it('逐字键入收货信息时，各字段取完整内容', async () => {
   await userEvent.type(receiverText(), '王建国 13800138000 广东省佛山市测试路2号');
   await expect.element(field('收货人')).toHaveValue('王建国');
   await expect.element(field('收货电话')).toHaveValue('13800138000');

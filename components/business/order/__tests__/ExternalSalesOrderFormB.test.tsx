@@ -90,6 +90,8 @@ function render(
     itemCount?: number;
     activeIndex?: number;
     pendingDesigns?: Readonly<Record<string, PendingDesignImage[]>>;
+    receiverName?: string;
+    receiverPhone?: string;
     receiverAddress?: string;
     receiverPhoneRequired?: boolean;
     isSfCollect?: boolean | undefined;
@@ -106,8 +108,8 @@ function render(
       fieldErrors={options.fieldErrors}
       values={{
         customName: '',
-        receiverName: '',
-        receiverPhone: '',
+        receiverName: options.receiverName ?? '',
+        receiverPhone: options.receiverPhone ?? '',
         receiverAddress: options.receiverAddress ?? '',
         isSfCollect:
           'isSfCollect' in options
@@ -192,16 +194,21 @@ describe('OrderFormB', () => {
     });
   });
 
-  it('shows parsed receiver facts when the controlled form values are empty', () => {
-    const html = render(undefined, {
-      receiverAddress:
-        '张三 13800138000 广东省佛山市南海区测试路1号 [TB-88]',
+  it('收件人和电话只显示表单中的值，不用地址里的联系人代替', () => {
+    const receiverAddress = '张三 13800138000 广东省佛山市南海区测试路1号 [TB-88]';
+    const corrected = render(undefined, {
+      receiverAddress, receiverName: '李更正', receiverPhone: '13800138111',
     });
+    expect(corrected).toContain('value="李更正"');
+    expect(corrected).toContain('value="13800138111"');
+    expect(corrected).toContain('广东省佛山市南海区测试路1号');
+    expect(corrected).toContain('[TB-88]');
 
-    expect(html).toContain('value="张三"');
-    expect(html).toContain('value="13800138000"');
-    expect(html).toContain('广东省佛山市南海区测试路1号');
-    expect(html).toContain('[TB-88]');
+    // 表单中没有联系人时留空，保存和提交检查使用的也是空值。
+    const blank = render(undefined, { receiverAddress });
+    expect(blank).toMatch(/id="[^"]*receiver-name"/);
+    expect(blank).not.toContain('value="张三"');
+    expect(blank).not.toContain('value="13800138000"');
   });
 
   it('replaces only the chosen design-file kind', () => {

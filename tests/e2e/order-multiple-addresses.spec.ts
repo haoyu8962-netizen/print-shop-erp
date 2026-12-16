@@ -244,6 +244,53 @@ test('更正收件人和电话后，键入门牌或粘贴街道都保留更正�
   expect(errors).toEqual([]);
 });
 
+test('重新粘贴相同的收货信息后，保存的联系人与页面显示一致', async ({ page }) => {
+  test.setTimeout(120_000);
+  const name = `重新粘贴收件信息 ${randomUUID()}`;
+  const original = '王建国 13800138000 广东省佛山市南海区测试路1号';
+  await login(page, {
+    username: E2E_USERS.owner.username,
+    password: E2E_PASSWORD,
+    from: '/orders/new',
+  });
+  await selectExternalSalesForAdminOrder(page);
+  const form = page.locator('[data-slot="order-form-b"]');
+  await form.getByRole('textbox', { name: '工单名称', exact: true }).fill(name);
+  await form.getByRole('spinbutton', { name: '数量', exact: true }).fill('1000');
+  const address = form.getByRole('textbox', { name: '收货地址', exact: true });
+  const receiver = form.getByRole('textbox', { name: '收件人', exact: true });
+  const phone = form.getByRole('textbox', { name: '收货电话', exact: true });
+  await address.fill(original);
+  await receiver.fill('李正');
+  await receiver.press('ArrowLeft');
+  await receiver.pressSequentially('更');
+  await expect(receiver).toHaveValue('李更正');
+  await phone.fill('13800138111');
+
+  await address.press('ControlOrMeta+a');
+  await address.press('ControlOrMeta+c');
+  await address.press('ControlOrMeta+v');
+  await expect(address).toHaveValue(original);
+  // 粘贴的内容带有联系人，按识别结果替换更正过的内容。
+  await expect(receiver).toHaveValue('王建国');
+  await expect(phone).toHaveValue('13800138000');
+
+  // 清空后保持为空，不显示没有保存到表单的识别结果。
+  await receiver.fill('');
+  await expect(receiver).toHaveValue('');
+  await receiver.fill('李更正');
+  const shown = { receiverName: await receiver.inputValue(), receiverPhone: await phone.inputValue() };
+  await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+  await page.waitForURL(/\/orders\/(?!new\b)[a-z0-9]+$/, { timeout: 45_000 });
+  const saved = await withDb(async (db) => (await db.query(
+    `SELECT s."receiverName",s."receiverPhone",o."receiverPhone" AS "orderPhone"
+     FROM "OrderShipment" s JOIN "Order" o ON o.id=s."orderId" WHERE o."customName"=$1`,
+    [name],
+  )).rows);
+  expect(shown).toEqual({ receiverName: '李更正', receiverPhone: '13800138000' });
+  expect(saved).toEqual([{ ...shown, orderPhone: shown.receiverPhone }]);
+});
+
 test('建单地址没有写明省份时快递费待核价，补上省份后按该省报价', async ({ page }) => {
   await login(page, {
     username: E2E_USERS.owner.username,

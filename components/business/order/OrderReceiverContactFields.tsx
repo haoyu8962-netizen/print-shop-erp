@@ -1,13 +1,11 @@
 'use client';
 
-import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RequiredMark } from '@/components/business/form/RequiredMark';
 
 type Props = {
   idPrefix?: string;
-  controlled?: boolean;
   receiverName: string | null;
   receiverPhone: string | null;
   nameField?: string;
@@ -18,14 +16,13 @@ type Props = {
   phoneRequired?: boolean;
   reserveErrorSpace?: boolean;
   errors?: { receiverName?: string; receiverPhone?: string };
-  onNameChange?: (value: string) => void;
-  onPhoneChange?: (value: string) => void;
+  onNameChange: (value: string) => void;
+  onPhoneChange: (value: string) => void;
 };
 
-/** Shared by create and edit: the contact fields are separate persisted facts. */
+/** 新建和编辑共用。只显示表单中的值，不另存一份，避免页面显示与保存内容不同。 */
 export function OrderReceiverContactFields({
   idPrefix = '',
-  controlled = false,
   receiverName,
   receiverPhone,
   nameField = 'receiverName',
@@ -39,10 +36,6 @@ export function OrderReceiverContactFields({
   onNameChange,
   onPhoneChange,
 }: Props) {
-  // Parents key this field group by its saved version/address snapshot.
-  // Preserve an explicitly cleared value instead of reapplying parsed defaults.
-  const [name, setName] = useState(receiverName ?? '');
-  const [phone, setPhone] = useState(receiverPhone ?? '');
   return (
     <div className="grid min-w-0 gap-4 sm:grid-cols-2">
       {(
@@ -51,8 +44,7 @@ export function OrderReceiverContactFields({
             id: idPrefix ? `${idPrefix}-receiver-name` : nameField,
             name: nameField,
             label: '收件人',
-            value: controlled ? receiverName ?? '' : name,
-            setValue: setName,
+            value: receiverName ?? '',
             required: nameRequired,
             error: errors?.receiverName,
             change: onNameChange,
@@ -63,8 +55,7 @@ export function OrderReceiverContactFields({
             id: idPrefix ? `${idPrefix}-receiver-phone` : phoneField,
             name: phoneField,
             label: '收货电话',
-            value: controlled ? receiverPhone ?? '' : phone,
-            setValue: setPhone,
+            value: receiverPhone ?? '',
             required: phoneRequired,
             error: errors?.receiverPhone,
             change: onPhoneChange,
@@ -92,10 +83,7 @@ export function OrderReceiverContactFields({
             aria-invalid={Boolean(field.error)}
             aria-describedby={field.error ? `${field.id}-error` : undefined}
             className="min-h-11"
-            onChange={(event) => {
-              field.setValue(event.target.value);
-              field.change?.(event.target.value);
-            }}
+            onChange={(event) => field.change(event.target.value)}
           />
           {field.error || reserveErrorSpace ? (
             <p
