@@ -148,10 +148,24 @@ export function CreateAgentMonthlyBillCreditForm({
   >(submitAction, null);
   // 多收款通过抵扣冲减应收，少收款通过补收追加应收。
   const [direction, setDirection] = useState<'CREDIT' | 'SURCHARGE'>(initialDirection);
+  const [amount, setAmount] = useState('');
+  const [reason, setReason] = useState('');
+  // 登记成功后恢复本页默认类型并清空；失败时保留全部输入。
+  const [handledState, setHandledState] = useState(state);
+  if (state !== handledState) {
+    setHandledState(state);
+    if (state?.status === 'success') {
+      setDirection(initialDirection);
+      setAmount('');
+      setReason('');
+    }
+  }
   const kind = direction === 'SURCHARGE' ? '补收' : '抵扣';
   return (
     <form
       action={action}
+      // 提交结束时浏览器重置会单独改动类型选项，使其与按钮文案和实际提交方向不一致。
+      onReset={(event) => event.preventDefault()}
       aria-busy={pending}
       className="mt-3 grid items-end gap-2 rounded-lg bg-muted/40 p-3 sm:grid-cols-[9rem_1fr_auto]"
     >
@@ -191,6 +205,8 @@ export function CreateAgentMonthlyBillCreditForm({
           name="amount"
           inputMode="decimal"
           placeholder="0.00"
+          value={amount}
+          onChange={(event) => setAmount(event.target.value)}
           required
         />
       </div>
@@ -202,6 +218,8 @@ export function CreateAgentMonthlyBillCreditForm({
           id={`credit-reason-${sourceItemId}`}
           name="reason"
           maxLength={500}
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
           required
         />
       </div>
