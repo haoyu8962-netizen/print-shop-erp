@@ -129,6 +129,26 @@ test('两人同时保存同一条规则：先停用的生效，后保存的被�
   }
 });
 
+test('两个群同名时按群标识区分，只绑定选中的一个', async ({ page }) => {
+  const name = `排产群 ${uniqueSuffix()}`;
+  const first = await createGroup(name);
+  const second = await createGroup(name);
+  await writeRule({ channelIds: [], messageTemplate: TEMPLATE, isActive: false });
+
+  await login(page, { from: RULE_URL, username: ADMIN_USERNAME, password: ADMIN_PASSWORD });
+  await openRule(page);
+  const options = page.getByRole('group', { name: '推送到群（多选）' });
+  await expect(options.getByRole('checkbox', { name })).toHaveCount(2);
+  for (const { key } of [first, second]) {
+    await expect(options.locator('label', { hasText: key })).toHaveText(new RegExp(`${name}.*${key}`));
+    await expect(options.getByRole('checkbox', { name: `${name} ${key}` })).toHaveCount(1);
+  }
+  await options.getByRole('checkbox', { name: `${name} ${second.key}` }).setChecked(true);
+  await save(page);
+  await expectSaved(page);
+  expect((await readRule()).channelIds).toEqual([second.id]);
+});
+
 test('模板过长没有保存时保留停用和取消的群，缩短后按页面显示保存', async ({ page }) => {
   const suffix = uniqueSuffix();
   const kept = await createGroup(`保留群 ${suffix}`);

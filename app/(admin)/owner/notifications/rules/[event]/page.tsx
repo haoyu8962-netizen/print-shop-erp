@@ -63,6 +63,7 @@ export default async function EditRulePage({
         }}
         channels={channels.map((c) => ({
           id: c.id,
+          channelKey: c.channelKey,
           channelName: c.channelName,
           isActive: c.isActive,
           selectionIssue: c.selectionIssue,

@@ -23,6 +23,8 @@ import { Textarea } from '@/components/ui/textarea';
 
 type ChannelOption = {
   id: string;
+  /** 唯一的群标识；群名可以重复，选项靠它区分。 */
+  channelKey: string;
   channelName: string;
   isActive: boolean;
   selectionIssue: NotificationChannelSelectionIssue | null;
@@ -192,16 +194,19 @@ export function RuleForm({
                     value={c.id}
                     defaultChecked={isSelected}
                     disabled={pending || disabled}
-                    aria-label={c.channelName}
+                    aria-label={`${c.channelName} ${c.channelKey}`}
                   />
                   <span
                     className={
                       issueMessage
-                        ? 'min-w-0 py-3 text-muted-foreground'
-                        : 'min-w-0 py-3'
+                        ? 'admin-wrap-anywhere min-w-0 py-3 text-muted-foreground'
+                        : 'admin-wrap-anywhere min-w-0 py-3'
                     }
                   >
-                    {c.channelName}
+                    {c.channelName}{' '}
+                    <span className="font-mono text-xs text-muted-foreground">
+                      {c.channelKey}
+                    </span>
                     {issueMessage ? (
                       <span className="ml-1 text-destructive">
                         （{issueMessage}
