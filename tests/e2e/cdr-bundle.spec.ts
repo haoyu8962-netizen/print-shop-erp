@@ -1,10 +1,11 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import {
   E2E_PASSWORD,
   E2E_USERS,
   getUserIdByUsername,
   login,
   seedCdrOrder,
+  withDb,
 } from './_helpers';
 
 // P0 #7 CDR 汇总下载 — golden path E2E。
@@ -88,5 +89,101 @@ test.describe('CDR 汇总下载 — golden path', () => {
     // session 未认证也能访问下载路由（Proxy 已排除 api/cdr）
     // —— 这是 SPEC §3.5 设计意图：外协方拿链接直下，无登录态。
     void orderId;
+  });
+});
+
+test.describe('CDR 汇总下载 — 同一页面连续生成', () => {
+  test.describe.configure({ timeout: 90_000 });
+
+  /** 准备两单并打开打包页，只勾选其中一单。 */
+  async function openWithOneOfTwoSelected(page: Page) {
+    const submitterId = await getUserIdByUsername(E2E_USERS.sales.username);
+    const excluded = await seedCdrOrder({ submitterId, cdrCount: 1, key: 'excluded' });
+    const kept = await seedCdrOrder({ submitterId, cdrCount: 2, key: 'kept' });
+    await login(page, {
+      from: '/foreman/cdr',
+      username: E2E_USERS.foreman.username,
+      password: E2E_PASSWORD,
+    });
+    const form = page.locator('#cdr-bundle-form');
+    const row = (orderNo: string) => form.getByRole('checkbox', { name: `选择工单 ${orderNo}`, exact: true });
+    // 同一天可能还有其他用例留下的工单，先全部取消再选。
+    const all = form.getByRole('checkbox', { name: '全选 / 全不选' });
+    await expect(all).toBeChecked();
+    await all.click();
+    await expect(form.getByText('已选 0 单 · 共 0 个 CDR 文件')).toBeVisible();
+    await row(kept.orderNo).click();
+
+    const expectOnlyKeptSelected = async () => {
+      await expect(row(kept.orderNo)).toBeChecked();
+      await expect(row(excluded.orderNo)).not.toBeChecked();
+      await expect(form.getByText('已选 1 单 · 共 2 个 CDR 文件')).toBeVisible();
+    };
+    await expectOnlyKeptSelected();
+    return { excluded, kept, form, row, expectOnlyKeptSelected };
+  }
+
+  async function savedBundles() {
+    const actorId = await getUserIdByUsername(E2E_USERS.foreman.username);
+    return withDb(async (db) => (await db.query<{ orderIds: string[]; files: number }>(
+      `SELECT "orderIds", cardinality("designIds") AS files FROM "DesignBundle"
+        WHERE "createdById" = $1 ORDER BY "createdAt"`,
+      [actorId],
+    )).rows);
+  }
+
+  test.afterEach(async () => {
+    await withDb((db) => db.query(`DELETE FROM "Order" WHERE id IN ('e2e-cdr-excluded', 'e2e-cdr-kept')`));
+  });
+
+  test('取消勾选的工单不会进入第二次生成的下载包，重新勾选后才进入', async ({ page }) => {
+    const { excluded, kept, form, row, expectOnlyKeptSelected } = await openWithOneOfTwoSelected(page);
+    const submit = form.getByRole('button', { name: '生成下载包', exact: true });
+    const onlyKept = { orderIds: [kept.orderId], files: 2 };
+
+    await submit.click();
+    await expect(form.getByText('已生成 2 个 CDR 文件的下载包')).toBeVisible();
+    await expect.poll(savedBundles).toEqual([onlyKept]);
+    await expectOnlyKeptSelected();
+
+    await submit.click();
+    await expect.poll(async () => (await savedBundles()).length).toBe(2);
+    expect(await savedBundles()).toEqual([onlyKept, onlyKept]);
+    await expect(submit).toBeEnabled();
+    await expectOnlyKeptSelected();
+
+    await row(excluded.orderNo).click();
+    await expect(row(excluded.orderNo)).toBeChecked();
+    await expect(form.getByText('已选 2 单 · 共 3 个 CDR 文件')).toBeVisible();
+    await submit.click();
+    await expect(form.getByText('已生成 3 个 CDR 文件的下载包')).toBeVisible();
+    const last = (await savedBundles()).at(-1)!;
+    expect({ ...last, orderIds: last.orderIds.toSorted() }).toEqual({ orderIds: [excluded.orderId, kept.orderId], files: 3 });
+  });
+
+  test('生成失败后原页重试，仍只包含勾选的工单', async ({ page }) => {
+    const { excluded, kept, form, row, expectOnlyKeptSelected } = await openWithOneOfTwoSelected(page);
+    const submit = form.getByRole('button', { name: '生成下载包', exact: true });
+    const setDesignType = (type: 'CDR' | 'IMAGE') => withDb((db) => db.query(
+      `UPDATE "OrderItemDesign" SET "fileType" = $1::"DesignFileType" WHERE "orderItemId" = $2`,
+      [type, `${kept.orderId}-item`],
+    ));
+
+    await setDesignType('IMAGE');
+    await submit.click();
+    await expect(form.getByRole('alert')).toHaveText('所选工单没有 CDR 设计文件');
+    await expectOnlyKeptSelected();
+    expect(await savedBundles()).toEqual([]);
+
+    // 失败后每次点击都立即改变勾选。
+    await row(excluded.orderNo).click();
+    await expect(row(excluded.orderNo)).toBeChecked();
+    await row(excluded.orderNo).click();
+    await expectOnlyKeptSelected();
+
+    await setDesignType('CDR');
+    await submit.click();
+    await expect(form.getByText('已生成 2 个 CDR 文件的下载包')).toBeVisible();
+    expect(await savedBundles()).toEqual([{ orderIds: [kept.orderId], files: 2 }]);
   });
 });
