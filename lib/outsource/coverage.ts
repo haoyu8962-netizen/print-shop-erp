@@ -32,8 +32,8 @@ export type OutsourceQuantityCoverageLink = {
 /**
  * 是否对这张工单适用款式级外协覆盖校验。
  *
- * requiresOutsource 是**生产工序首次物化时的快照**，且没有重算路径，
- * 而 lib/craft.ts 的 updateCraft 允许把 isOutsource 从 false 翻成 true。
+ * requiresOutsource 与 outsourceCraftIds 在生成生产版本时一起写入，
+ * 之后 lib/craft.ts 的 updateCraft 可以修改 isOutsource。
  * 闸口只在它为真时校验，读路径必须用同一个谓词——否则会出现
  * 「页面说不能完工、闸口其实照样完工」的反向漂移，而主管照提示
  * 补出来的外协单会带 amount，变成一笔凭空的外协应付。
@@ -42,6 +42,31 @@ export function outsourceCoverageApplies(order: {
   requiresOutsource?: boolean;
 }): boolean {
   return order.requiresOutsource === true;
+}
+
+export type OutsourceScopeFacts = {
+  workOrderVersion?: number;
+  outsourceScopeVersion?: number | null;
+  outsourceCraftIds?: readonly string[];
+};
+
+/**
+ * 以当前生产版本固定的外协工艺覆盖字典里的 isOutsource。
+ * 完工、详情、发货、派工和履约去向都必须经过这里，修改工艺字典只影响之后
+ * 生成的生产版本。尚未投产、或没有固定范围的历史工单沿用字典当前值。
+ */
+export function applyOutsourceScope<T extends { id: string; isOutsource: boolean }>(
+  order: OutsourceScopeFacts,
+  crafts: readonly T[],
+): T[] {
+  if (
+    typeof order.outsourceScopeVersion !== 'number' ||
+    order.outsourceScopeVersion !== order.workOrderVersion
+  ) {
+    return [...crafts];
+  }
+  const fixed = new Set(order.outsourceCraftIds ?? []);
+  return crafts.map((craft) => ({ ...craft, isOutsource: fixed.has(craft.id) }));
 }
 
 // 字典里查不到的 craftId（直连 SQL 删过工艺留下的脏数据）不会进

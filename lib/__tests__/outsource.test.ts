@@ -982,6 +982,8 @@ describe('markOutsourceReceived', () => {
         id: true,
         status: true,
         requiresOutsource: true,
+        outsourceCraftIds: true,
+        outsourceScopeVersion: true,
         simpleProduction: true,
         workOrderVersion: true,
         orderNo: true,

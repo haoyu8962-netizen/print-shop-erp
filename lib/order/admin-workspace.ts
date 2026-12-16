@@ -30,7 +30,7 @@ import {
 } from '../production/work-order-progress-query';
 import { selectOrderCustomerFee } from './customer-fee';
 import { buildOrderWhere } from './list-query';
-import { outsourceCoverageApplies, findUndercoveredOutsourceItems } from '../outsource/coverage';
+import { applyOutsourceScope, collectOutsourceCraftIds, outsourceCoverageApplies, findUndercoveredOutsourceItems } from '../outsource/coverage';
 import { promisedDaysLeft } from './promised-date';
 import { shippedShipmentViolation } from './change-request-shipment-guard';
 import { canConfirmOrderPrinted } from './print-eligibility';
@@ -405,6 +405,8 @@ const adminOrderSelect = {
   },
   simpleProduction: true,
   requiresOutsource: true,
+  outsourceCraftIds: true,
+  outsourceScopeVersion: true,
   productionJobs: { select: { id: true, label: true, status: true, factReview: { select: { status: true } }, workerName: true, workOrderVersion: true, operationId: true, progressStepId: true, wages: { select: { amount: true } } } },
   productionOperations: {
     select: { id: true, workOrderVersion: true, status: true, operationType: true },
@@ -913,7 +915,7 @@ function mapAdminOrderRow(
     hasOutsourceGap: outsourceCoverageApplies(row) && (
       !row.outsourceOrders.some(outsource => outsource.status !== OutsourceStatus.CANCELLED) ||
       findUndercoveredOutsourceItems(row.items,
-        new Set([...craftNames].filter(([, craft]) => craft.isOutsource).map(([id]) => id)),
+        collectOutsourceCraftIds(applyOutsourceScope(row, [...craftNames].map(([id, craft]) => ({ id, isOutsource: craft.isOutsource })))),
         row.outsourceOrders.filter(outsource => outsource.status !== OutsourceStatus.CANCELLED)).length > 0
     ),
     hasIncompleteProduction,

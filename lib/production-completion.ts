@@ -11,9 +11,11 @@ import {
 } from '../generated/prisma/enums';
 import { transitionOrder } from './order/status-machine';
 import {
+  applyOutsourceScope,
   collectOutsourceCraftIds,
   findUndercoveredOutsourceItems,
   outsourceCoverageApplies,
+  type OutsourceScopeFacts,
 } from './outsource/coverage';
 import type { NotificationPayloadFor } from './notification/events';
 import { enqueueNotificationInTransaction } from './notification/transactional-outbox';
@@ -41,6 +43,8 @@ export type ProductionCompletionTx = {
       id: string;
       status: OrderStatus;
       requiresOutsource?: boolean;
+      outsourceCraftIds?: string[];
+      outsourceScopeVersion?: number | null;
       simpleProduction?: boolean;
       workOrderVersion: number;
       orderNo: string;
@@ -168,7 +172,7 @@ function blocked(
 export async function findRequiredOutsourceBlocker(
   tx: Pick<ProductionCompletionTx, 'outsourceOrder' | 'orderItem' | 'craft'>,
   orderId: string,
-  order: { requiresOutsource?: boolean },
+  order: { requiresOutsource?: boolean } & OutsourceScopeFacts,
 ): Promise<ProductionCompletionOutcome | null> {
   if (!outsourceCoverageApplies(order)) return null;
   // where 里的 orderId 同时解决了 OutsourceOrder.orderId 可空的问题：
@@ -220,7 +224,7 @@ export async function findRequiredOutsourceBlocker(
         });
   const uncovered = findUndercoveredOutsourceItems(
     items,
-    collectOutsourceCraftIds(crafts),
+    collectOutsourceCraftIds(applyOutsourceScope(order, crafts)),
     outsourceOrders,
   );
   if (uncovered.length > 0) {
@@ -249,6 +253,8 @@ export async function maybeCompleteProductionOrder(
       id: true,
       status: true,
       requiresOutsource: true,
+      outsourceCraftIds: true,
+      outsourceScopeVersion: true,
       simpleProduction: true,
       workOrderVersion: true,
       orderNo: true,
