@@ -4,12 +4,13 @@ import { todayShanghai } from '../../lib/dashboard/shanghai-clock';
 import { seedProductionDispatchFixture } from '../visual/production-dispatch-fixture';
 import { E2E_PASSWORD, login, withDb } from './_helpers';
 
+/** wages 是每笔提成的计薪数量；同库其他用例会发布新工价，金额由 PostgreSQL 套件按固定工价核对。 */
 type Job = { id: string; version: number; status: string; planned: number; completed: number | null; review: string | null; wages: string[] };
 
 async function jobs(orderId: string): Promise<Job[]> {
   return withDb(async db => (await db.query<Job>(
     `SELECT job.id, job."workOrderVersion" AS version, job.status, job."plannedQty"::integer AS planned, job."completedQty"::integer AS completed, review.status AS review,
-        ARRAY(SELECT amount::text FROM "ProductionWage" WHERE "jobId" = job.id ORDER BY id) AS wages
+        ARRAY(SELECT snapshot->>'completedQty' FROM "ProductionWage" WHERE "jobId" = job.id AND amount > 0 ORDER BY id) AS wages
        FROM "ProductionJob" job LEFT JOIN "ProductionFactReview" review ON review."jobId" = job.id WHERE job."orderId" = $1 ORDER BY job."workOrderVersion"`, [orderId])).rows);
 }
 const jobAt = async (orderId: string, version: number) => (await jobs(orderId)).find(job => job.version === version)!;
@@ -168,7 +169,7 @@ test('已包含旧产量的登记不能更正为没有实际生产', async ({ pa
   await expect(next.getByRole('button', { name: '更正误登记' })).toHaveCount(0);
   expect(await jobs(orderId)).toEqual([
     { id: oldId, version: 1, status: 'CANCELLED', planned: 1000, completed: null, review: 'RESOLVED', wages: [] },
-    { id: nextId, version: 2, status: 'COMPLETED', planned: 1300, completed: 1300, review: null, wages: ['260.00'] },
+    { id: nextId, version: 2, status: 'COMPLETED', planned: 1300, completed: 1300, review: null, wages: ['1300'] },
   ]);
 });
 
@@ -213,7 +214,7 @@ test('新版有待审数量申请时先核定申请，再核对旧产量', async
   await old.getByRole('button', { name: '核定历史生产' }).click();
   await expect.poll(async () => (await jobAt(orderId, 1)).status).toBe('COMPLETED');
   expect(await jobs(orderId)).toEqual([
-    { id: oldId, version: 1, status: 'COMPLETED', planned: 1000, completed: 990, review: 'RESOLVED', wages: ['198.00'] },
+    { id: oldId, version: 1, status: 'COMPLETED', planned: 1000, completed: 990, review: 'RESOLVED', wages: ['990'] },
     { id: nextId, version: 2, status: 'PENDING', planned: 310, completed: null, review: 'UNPRODUCED', wages: [] },
   ]);
   expect(errors).toEqual([]);

@@ -4,7 +4,8 @@ import { E2E_PASSWORD, E2E_USERS, login, withDb } from './_helpers';
 
 type JobFacts = {
   status: string; completedQty: number | null; requestedQty: number | null; orderStatus: string;
-  wages: number; entries: string[]; actions: string[];
+  /** 每笔提成的计薪数量与同额明细数；同库其他用例会发布新工价，金额由 PostgreSQL 套件按固定工价核对。 */
+  wages: { quantity: string; entries: number }[]; actions: string[];
 };
 
 async function jobFacts(orderId: string): Promise<JobFacts> {
@@ -12,13 +13,14 @@ async function jobFacts(orderId: string): Promise<JobFacts> {
     const job = (await db.query<{ id: string; status: string; completedQty: string | null; requestedQty: string | null; orderStatus: string }>(
       `SELECT job.id, job.status, job."completedQty"::text, job."requestedQty"::text, target.status AS "orderStatus"
          FROM "ProductionJob" job JOIN "Order" target ON target.id = job."orderId" WHERE job."orderId" = $1`, [orderId])).rows[0]!;
-    const wages = await db.query('SELECT id FROM "ProductionWage" WHERE "jobId" = $1', [job.id]);
-    const entries = await db.query<{ amount: string }>(
-      `SELECT entry.amount::text FROM "ProductionWageEntry" entry JOIN "ProductionWage" wage ON wage.id = entry."wageId" WHERE wage."jobId" = $1`, [job.id]);
+    const wages = await db.query<{ quantity: string; entries: number }>(
+      `SELECT wage.snapshot->>'completedQty' AS quantity,
+          (SELECT count(*)::integer FROM "ProductionWageEntry" entry WHERE entry."wageId" = wage.id AND entry.amount = wage.amount AND entry.amount > 0) AS entries
+         FROM "ProductionWage" wage WHERE wage."jobId" = $1`, [job.id]);
     const logs = await db.query<{ action: string }>(
       `SELECT action FROM "OrderLog" WHERE "orderId" = $1 AND action IN ('PRODUCTION_QUANTITY_REJECTED', 'PRODUCTION_REGISTERED') ORDER BY "createdAt"`, [orderId]);
     return { status: job.status, completedQty: job.completedQty === null ? null : Number(job.completedQty), requestedQty: job.requestedQty === null ? null : Number(job.requestedQty), orderStatus: job.orderStatus,
-      wages: wages.rowCount ?? 0, entries: entries.rows.map(row => row.amount), actions: logs.rows.map(row => row.action) };
+      wages: wages.rows, actions: logs.rows.map(row => row.action) };
   });
 }
 
@@ -63,12 +65,12 @@ test('勾选没有实际生产后按回车不会核准数量，明确驳回回�
   await page.getByRole('button', { name: '驳回数量申请' }).click();
   await expect.poll(async () => (await jobFacts(orderId)).actions.length).toBeGreaterThan(0);
   expect(await jobFacts(orderId)).toEqual({ status: 'PENDING', completedQty: null, requestedQty: null, orderStatus: 'RELEASED',
-    wages: 0, entries: [], actions: ['PRODUCTION_QUANTITY_REJECTED'] });
+    wages: [], actions: ['PRODUCTION_QUANTITY_REJECTED'] });
   expect(posts).toHaveLength(1);
 
   const approvedId = await requestQuantity(page, browser);
   await page.getByLabel('核定或补登记说明').fill('逐箱核实 999 个');
   await page.getByLabel('核定或补登记说明').press('Enter');
   await expect.poll(async () => (await jobFacts(approvedId)).status).toBe('COMPLETED');
-  expect(await jobFacts(approvedId)).toMatchObject({ completedQty: 999, wages: 1, entries: ['199.80'], actions: ['PRODUCTION_REGISTERED'] });
+  expect(await jobFacts(approvedId)).toMatchObject({ completedQty: 999, wages: [{ quantity: '999', entries: 1 }], actions: ['PRODUCTION_REGISTERED'] });
 });

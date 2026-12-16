@@ -88,6 +88,7 @@ test('出勤日薪预览、锁定保护、发放、本人明细及九视口', as
           await page.setViewportSize({ width, height: 900 });
           await page.goto(`/orders/${lateOrderId}`);
           await page.evaluate(theme => { document.documentElement.classList.toggle('dark', theme === 'dark'); }, theme);
+          await expect.poll(() => page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' || a.pending).length)).toBe(0);
           const panel = page.getByRole('region', { name: '生产安排与提成', exact: true });
           await expect(panel.getByText(/抵扣原日保底/)).toContainText('100.00');
           expect((await new AxeBuilder({ page }).include('section[aria-label="生产安排与提成"]').analyze()).violations).toEqual([]);
