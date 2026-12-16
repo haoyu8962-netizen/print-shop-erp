@@ -55,7 +55,7 @@ export async function addBlankPaperAction(
 }
 
 export async function updateBlankPriceMatrixFormAction(
-  context: { priceBookId: string; expectedUpdatedAt: string; cells: Array<{ inputName: string; paperId: string; specificationKey: BlankPriceMatrixInput['cells'][number]['specificationKey'] }> },
+  context: { priceBookId: string; expectedUpdatedAt: string; cells: Array<{ inputName: string; paperId: string; paperLabel: string; specificationKey: BlankPriceMatrixInput['cells'][number]['specificationKey'] }> },
   _previous: CustomerPriceBookMutationResult | null,
   form: FormData,
 ): Promise<CustomerPriceBookMutationResult> {
@@ -63,7 +63,7 @@ export async function updateBlankPriceMatrixFormAction(
   const parsed = blankPriceMatrixSchema.safeParse({
     priceBookId: context.priceBookId, expectedUpdatedAt: context.expectedUpdatedAt,
     cells: context.cells.filter((cell) => form.has(cell.inputName)).map((cell) => ({
-      paperId: cell.paperId, specificationKey: cell.specificationKey,
+      paperId: cell.paperId, paperLabel: cell.paperLabel, specificationKey: cell.specificationKey,
       amount: typeof form.get(cell.inputName) === 'string' ? String(form.get(cell.inputName)).trim() || null : 'invalid',
     })),
   });

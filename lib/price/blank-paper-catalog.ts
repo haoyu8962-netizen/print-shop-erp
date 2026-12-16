@@ -24,6 +24,9 @@ export async function resolveBlankPaperInTx(
   const fact = input.mode === 'new'
     ? canonicalizeCreateOrderPaperFact(input.name, input.weight)
     : selected ? blankPaperFact(selected) : null;
+  if (input.mode === 'existing' && (!fact || `${fact.paperWeightGsm}g${fact.paperType}` !== input.label)) {
+    throw new BlankPaperCatalogError(`${input.label}的资料已变化，请刷新后重新填写`);
+  }
   if (!fact || fact.paperWeightGsm > 2000) {
     throw new BlankPaperCatalogError('纸张名称或克重不完整，请先完善纸张资料');
   }

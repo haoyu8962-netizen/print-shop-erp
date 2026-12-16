@@ -846,7 +846,7 @@ function renderBlank(
         if (matches.length > 1) assembly.warnings.add(`${paper}${column.label}有重复价格，请先修复价格规则。`);
         const id = `blank.${material?.id ?? paper}.${column.key}`;
         const editable = Boolean(draft && material?.available && !issue && matches.length <= 1);
-        if (editable && material) assembly.blankCells.push({ inputName: id, paperId: material.id, specificationKey: column.key });
+        if (editable && material) assembly.blankCells.push({ inputName: id, paperId: material.id, paperLabel: material.label, specificationKey: column.key });
         const amount = selected?.isActive ? selected.amount : null;
         return { id, columnKey: column.key, value: amount !== null && amount !== undefined && Number(amount) > 0 ? amount : null,
           editable, disabled: Boolean(issue || matches.length > 1), changed: matched?.changed ?? false,

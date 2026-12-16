@@ -16,7 +16,7 @@ import { addBlankPaperAction, updateBlankPriceMatrixFormAction } from '../blank-
 const input = {
   priceBookId: 'draft',
   expectedUpdatedAt: '2026-09-13T00:00:00.000Z',
-  paper: { mode: 'existing' as const, id: 'paper' },
+  paper: { mode: 'existing' as const, id: 'paper', label: '160g红卡' },
   specifications: [{ key: 'mid' as const, amount: '0.3251' }],
 };
 beforeEach(() => {
@@ -61,8 +61,8 @@ it('矩阵区分未提交字段与明确清空', async () => {
   mocks.matrix.mockResolvedValue({ priceBookId: 'draft', ruleIds: ['rule'] });
   const form = new FormData(); form.set('mid', '');
   const result = await updateBlankPriceMatrixFormAction({ priceBookId: 'draft', expectedUpdatedAt: input.expectedUpdatedAt,
-    cells: [{ inputName: 'mid', paperId: 'paper', specificationKey: 'mid' }, { inputName: 'large', paperId: 'paper', specificationKey: 'large' }] }, null, form);
+    cells: [{ inputName: 'mid', paperId: 'paper', paperLabel: '160g红卡', specificationKey: 'mid' }, { inputName: 'large', paperId: 'paper', paperLabel: '160g红卡', specificationKey: 'large' }] }, null, form);
   expect(result.status).toBe('success');
   expect(mocks.matrix).toHaveBeenCalledWith({ priceBookId: 'draft', expectedUpdatedAt: input.expectedUpdatedAt,
-    cells: [{ paperId: 'paper', specificationKey: 'mid', amount: null }] }, { id: 'owner' });
+    cells: [{ paperId: 'paper', paperLabel: '160g红卡', specificationKey: 'mid', amount: null }] }, { id: 'owner' });
 });

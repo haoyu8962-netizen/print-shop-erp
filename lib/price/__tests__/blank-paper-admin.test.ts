@@ -21,7 +21,7 @@ const book = { id: 'draft', purpose: 'PROCESSING', settlementType: 'EXTERNAL_SAL
 const paper = { id: 'paper', name: '160g测试纸', specification: '160g', isActive: true, outOfStock: false };
 const existingRule = { category: { code: 'BASE_PROCESSING' }, exclusiveGroup: 'STOCK_BASE', product: null, id: 'rule', productId: null, amount: new Prisma.Decimal('0.135'), isActive: true,
   triggerCondition: { schemaVersion: 1, target: 'ITEM', pricingRoutes: ['STOCK_BLANK'], paperTypes: ['160g测试纸'], specifications: ['中号封'] } };
-const matrix = { priceBookId: 'draft', expectedUpdatedAt: time, cells: [{ paperId: 'paper', specificationKey: 'mid' as const, amount: '0.3251' }] };
+const matrix = { priceBookId: 'draft', expectedUpdatedAt: time, cells: [{ paperId: 'paper', paperLabel: '160g测试纸', specificationKey: 'mid' as const, amount: '0.3251' }] };
 beforeEach(() => {
   vi.clearAllMocks(); mocks.tx.customerPriceBook.findUnique.mockResolvedValue(book);
   mocks.tx.customerPriceRule.findMany.mockResolvedValue([]);
@@ -121,9 +121,34 @@ it.each([
 });
 it('给含斜线的纸张填价时说明原因且不写入', async () => {
   mocks.tx.material.findMany.mockResolvedValue([{ ...paper, name: '160g云纹A/B' }]);
-  await expect(updateBlankPriceMatrixDraft(matrix, actor)).rejects.toThrow('160g云纹A/B：纸张名称含斜线或竖线');
+  await expect(updateBlankPriceMatrixDraft({ ...matrix, cells: [{ ...matrix.cells[0]!, paperLabel: '160g云纹A/B' }] }, actor))
+    .rejects.toThrow('160g云纹A/B：纸张名称含斜线或竖线');
   expect(mocks.tx.customerPriceRule.create).not.toHaveBeenCalled();
   expect(mocks.tx.customerPriceBook.update).not.toHaveBeenCalled();
+});
+it.each([
+  ['改名', [{ ...paper, name: '160g另一纸' }]],
+  ['改克重', [{ ...paper, name: '180g测试纸', specification: '180g' }]],
+  ['改成含斜线的名称', [{ ...paper, name: '160g测试/另一纸' }]],
+  ['删除', []],
+])('填价后纸张被%s时，价格表和已有纸张入口都要求刷新', async (_label, papers) => {
+  mocks.tx.material.findMany.mockResolvedValue(papers);
+  await expect(updateBlankPriceMatrixDraft(matrix, actor)).rejects.toThrow('160g测试纸的资料已变化，请刷新');
+  await expect(addBlankPaperDraft({ ...input, paper: { mode: 'existing', id: 'paper', label: '160g测试纸' } }, actor))
+    .rejects.toThrow('160g测试纸的资料已变化，请刷新');
+  expect(mocks.tx.customerPriceRule.create).not.toHaveBeenCalled();
+  expect(mocks.tx.customerPriceRule.update).not.toHaveBeenCalled();
+  expect(mocks.tx.customerPriceBook.update).not.toHaveBeenCalled();
+});
+it('空白格所在纸张改用已有价格的名称时，不会清空那条价格', async () => {
+  mocks.tx.customerPriceRule.findMany.mockResolvedValue([existingRule]);
+  await expect(updateBlankPriceMatrixDraft({ ...matrix,
+    cells: [{ ...matrix.cells[0]!, paperLabel: '160g改名前', amount: null }] }, actor)).rejects.toThrow('160g改名前的资料已变化');
+  expect(mocks.tx.customerPriceRule.update).not.toHaveBeenCalled();
+});
+it('资料未变时可以用已有纸张录入单价', async () => {
+  await addBlankPaperDraft({ ...input, paper: { mode: 'existing', id: 'paper', label: '160g测试纸' } }, actor);
+  expect(mocks.tx.customerPriceRule.create).toHaveBeenCalledTimes(1);
 });
 it('版本冲突、重复格子、超精度及越权均拒绝', async () => {
   await expect(updateBlankPriceMatrixDraft({ ...matrix, expectedUpdatedAt: '2026-01-01T00:00:00.000Z' }, actor)).rejects.toThrow('草稿已变化');

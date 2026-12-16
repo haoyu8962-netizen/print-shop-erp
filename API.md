@@ -503,7 +503,7 @@ pending/unavailable 另有 `phase`（queued/rendering/merging）。
 
 `createCatalogPaperAction` 继续要求 `material:manage`，按名称、整数克重与复核标记创建基础纸张；该动作不授予空白封销售准入。旧 `enablePaperSpecificationsAction` 及其协议已删除。
 
-`actions/blank-paper.ts` 的 `addBlankPaperAction` 要求 `dict:price:manage`；仅新建纸张时额外要求 `material:manage`。接收 `priceBookId`、ISO `expectedUpdatedAt`、已有/新建 `paper` 及六种标准 `specifications` 的金额。`updateBlankPriceMatrixFormAction` 以服务端绑定的格子身份读取实际提交字段；未提交字段不变，已有格清空/0 保存为停售，新空格留空不写规则。事务持价格写锁，重验纸张、收费类别、草稿版本与金额，保存价格及审计；不创建或启用 Product。成功/已知业务失败返回结构化结果，授权与未知异常不吞掉。
+`actions/blank-paper.ts` 的 `addBlankPaperAction` 要求 `dict:price:manage`；仅新建纸张时额外要求 `material:manage`。接收 `priceBookId`、ISO `expectedUpdatedAt`、已有/新建 `paper` 及六种标准 `specifications` 的金额。`updateBlankPriceMatrixFormAction` 以服务端绑定的格子身份读取实际提交字段；未提交字段不变，已有格清空/0 保存为停售，新空格留空不写规则。已有纸张与每个格子都带填价时显示的克重和纸名，写入时与当前纸张资料不一致即拒绝并要求刷新。没有改价的格子不校验纸张状态，也不写入。事务持价格写锁，重验纸张、收费类别、草稿版本与金额，保存价格及审计；不创建或启用 Product。成功/已知业务失败返回结构化结果，授权与未知异常不吞掉。
 
 空白封候选和新准入仅消费当前生效正价，纸张启用/缺货和 120g 保护继续有效。新明细 `productId=null`；纸张、克重、规格、实际尺寸及工艺仍须完整。STOCK_BLANK 允许不传 Product，其他路线仍要求匹配产品或合法人工核价说明。目录键不是数据库 ID，服务端重新从价目核验；新建、正式提交、改单新增/身份切换、打样和工作台共用准入。
 

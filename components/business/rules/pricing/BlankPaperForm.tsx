@@ -27,12 +27,13 @@ export function BlankPaperForm({
   );
   const [result, action, pending] = useActionState(
     async (_previous: AddBlankPaperResult | null, form: FormData) => {
+      const paperId = String(form.get('paperId') ?? '');
       return addBlankPaperAction({
         priceBookId,
         expectedUpdatedAt,
         paper:
           mode === 'existing'
-            ? { mode, id: String(form.get('paperId') ?? '') }
+            ? { mode, id: paperId, label: papers.find((paper) => paper.id === paperId)?.name ?? '' }
             : {
                 mode,
                 name: String(form.get('paperName') ?? ''),

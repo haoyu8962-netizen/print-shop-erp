@@ -52,12 +52,14 @@ const paperName = z
     (value) => !hasPaperNameSeparator(value) && !/[\u0000-\u001f]/u.test(value),
     '纸张名称不能包含控制字符或多个纸张',
   );
+/** 填价时页面显示的“克重＋纸名”，保存时用来确认纸张没有换成另一种。 */
+const displayedPaperLabel = z.string().min(1).max(120);
 export const addBlankPaperSchema = z
   .object({
     priceBookId: safeId,
     expectedUpdatedAt: z.iso.datetime(),
     paper: z.discriminatedUnion('mode', [
-      z.object({ mode: z.literal('existing'), id: safeId }).strict(),
+      z.object({ mode: z.literal('existing'), id: safeId, label: displayedPaperLabel }).strict(),
       z
         .object({
           mode: z.literal('new'),
@@ -116,6 +118,7 @@ export const blankPriceMatrixSchema = z.object({
   expectedUpdatedAt: z.iso.datetime(),
   cells: z.array(z.object({
     paperId: safeId,
+    paperLabel: displayedPaperLabel,
     specificationKey: z.enum(BLANK_SPECIFICATIONS.map((spec) => spec.key)),
     amount: z.string().trim().regex(/^(?:0|[1-9]\d{0,9})(?:\.\d{1,4})?$/, '单价须为非负数字，最多四位小数').nullable(),
   }).strict()).max(1200),

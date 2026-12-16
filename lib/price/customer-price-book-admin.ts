@@ -3915,7 +3915,7 @@ export async function updateBlankPriceMatrixDraft(
       if (!existing && cell.amount === null) continue;
       const amount = new Prisma.Decimal(cell.amount ?? '0');
       if (existing && existing.isActive && existing.amount?.eq(amount) && existing.productId === null) continue;
-      const resolved = await resolveBlankPaperInTx(tx, { mode: 'existing', id: cell.paperId }, catalog, actor);
+      const resolved = await resolveBlankPaperInTx(tx, { mode: 'existing', id: cell.paperId, label: cell.paperLabel }, catalog, actor);
       if (!identity) throw new CustomerPriceBookAdminError(`${resolved.label}不能录入单价，请先在纸张管理中处理`);
       const data = { productId: null, amount, isActive: true, triggerCondition: blankPriceTriggerCondition(identity), updatedAt: editedAt };
       const rule = existing

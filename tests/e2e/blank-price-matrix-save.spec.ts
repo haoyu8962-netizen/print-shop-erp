@@ -50,6 +50,15 @@ async function draftBlankPrices(priceBookId: string, marker: string) {
   )).rows);
 }
 
+async function renamePaper(page: Page, id: string, name: string, specification: string) {
+  await page.goto(`/owner/rules/papers/${id}`);
+  await page.getByLabel('物料名称', { exact: true }).fill(name);
+  await page.getByLabel(/^规格/).fill(specification);
+  await page.getByRole('button', { name: '保存修改', exact: true }).click();
+  await expect.poll(() => withDb(async (client) =>
+    (await client.query<{ name: string }>('SELECT name FROM "Material" WHERE id = $1', [id])).rows[0]?.name)).toBe(name);
+}
+
 async function fillPrice(page: Page, name: string, amount: string) {
   const price = page.getByRole('spinbutton', { name, exact: true });
   const save = page.getByRole('button', { name: '保存调价草稿', exact: true });
@@ -98,6 +107,35 @@ test.describe('空白封价格表保存', () => {
     await expect(page.getByText(
       `160g${slash}：纸张名称含斜线或竖线，不能单独定价，请到纸张管理修复。`, { exact: true },
     )).toBeVisible();
+  });
+
+  test('填价期间纸张改名换克重后，旧页面不能把单价记到新纸张', async ({ page, context }) => {
+    const oldName = `${marker}甲纸`;
+    const changed = `160g${oldName}的资料已变化，请刷新后重新填写`;
+    const newName = `${marker}乙纸`;
+    const paper = await insertPaper(`160g${oldName}`, '160g');
+    await login(page, { from: MATRIX_ROUTE, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+    const save = await fillPrice(page, `${oldName}160g大号封单价`, '0.135');
+    const adding = await context.newPage();
+    adding.on('pageerror', (error) => errors.push(error.message));
+    await adding.goto('/owner/rules/customer-pricing/blank/new');
+    await adding.getByLabel('纸张', { exact: true }).selectOption({ label: `160g${oldName}` });
+    await adding.getByRole('spinbutton', { name: '中号封单价', exact: true }).fill('0.125');
+
+    await renamePaper(await context.newPage(), paper.id, `180g${newName}`, '180g');
+
+    await save.click();
+    await expect(page.getByText(changed, { exact: true })).toBeVisible();
+    await adding.getByRole('button', { name: '保存纸张与规格价格', exact: true }).click();
+    await expect(adding.getByText(changed, { exact: true })).toBeVisible();
+    expect(await draftBlankPrices(draftId, marker)).toEqual([]);
+
+    await page.reload();
+    await (await fillPrice(page, `${newName}180g大号封单价`, '0.155')).click();
+    await expect(page.getByText('调价草稿已保存。', { exact: true })).toBeVisible();
+    expect(await draftBlankPrices(draftId, marker)).toEqual([
+      { paper: `180g${newName}`, specification: '大号封', amount: '0.155' },
+    ]);
   });
 
   test('编辑纸张时不接受含斜线的新名称，改成普通名称可以保存', async ({ page }) => {
