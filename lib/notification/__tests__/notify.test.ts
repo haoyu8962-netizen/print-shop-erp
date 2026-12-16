@@ -1341,12 +1341,13 @@ describe('notify', () => {
         customerRef: null,
         totalAmount: '0',
         urgentMark: '',
+        summary: '新工单已提交，待发货',
       },
       { mockMode: true },
     );
     const data = dbMock.notificationLog.create.mock.calls[0][0].data;
     expect(data.messageContent).toBe(
-      `工单 O-99\n新工单已提交，待工厂确认\n${expectedLink}`,
+      `工单 O-99\n新工单已提交，待发货\n${expectedLink}`,
     );
     expect(data.messageContent).not.toContain('李四');
   });

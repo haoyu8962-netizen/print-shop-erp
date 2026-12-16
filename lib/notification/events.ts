@@ -1,3 +1,5 @@
+import { trustedOrderSubmittedSummary } from './order-submitted-summary';
+
 // 企业微信推送事件枚举（CLAUDE.md §7.2 强约束：禁止字面量字符串）。
 //
 // 每个事件 const 的 string value 同时充当 NotificationRule.eventType +
@@ -119,6 +121,7 @@ export type NotificationPayloads = {
     /** @deprecated 管理工作流通知禁止携带金额；运行时会主动移除。 */
     totalAmount?: string;
     urgentMark: string; // '🚨 急单' / ''
+    /** 取自 orderSubmittedSummary；其他内容在发送前换成中性提示。 */
     summary?: string;
     deepLink?: string;
   };
@@ -232,7 +235,7 @@ export function sanitizeNotificationPayload<E extends NotificationEvent>(
       return {
         orderId: String(record.orderId ?? ''),
         orderNo,
-        summary: '新工单已提交，待工厂确认',
+        summary: trustedOrderSubmittedSummary(record.summary),
         deepLink: canonicalDeepLink,
       } as NotificationPayloadFor<E>;
     case NOTIFICATION_EVENTS.ORDER_CHANGE_REQUESTED:

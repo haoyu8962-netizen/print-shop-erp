@@ -687,7 +687,7 @@ def calc_daily_salary(worker, date):
 
 | eventType | 触发时机 | 收件配置（当前实现） |
 |---|---|---|
-| ORDER_SUBMITTED | 新工单提交待工厂确认 | 系统设置：工厂确认人共享群 |
+| ORDER_SUBMITTED | 新工单或重做工单提交；摘要按提交后的状态显示待处理资料或费用、待安排生产、已进入履约或待发货 | 系统设置：工厂确认人共享群 |
 | ORDER_CHANGE_REQUESTED | 变更/取消申请提交 | 系统设置：工厂确认人共享群 |
 | PRODUCTION_PROGRESS_ANOMALY | 报工进度出现异常 | 系统设置：老板共享群 |
 | PRODUCTION_STAGNANT | 下发超配置天数仍无有效扫码认领 | 系统设置：老板共享群 |

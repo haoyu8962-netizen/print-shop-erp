@@ -21,6 +21,7 @@ import {
 import { orderCascadeLockKey } from './locks';
 import { createOrderRequestFingerprint, matchesCreateOrderRequest } from './create-request-fingerprint';
 import { dispatchNotification } from '../notification/dispatch';
+import { orderSubmittedSummary } from '../notification/order-submitted-summary';
 import { enqueueNotificationInTransaction } from '../notification/transactional-outbox';
 import type { EnqueueClient } from '../background-jobs/repository';
 import { backgroundJobsMode } from '../background-jobs/mode';
@@ -144,7 +145,7 @@ async function enqueueReworkNotificationsInTx(
           submitterName: payload.submitter.displayName,
           customerRef: payload.customerRef,
           urgentMark: payload.isUrgent ? '🚨 急单' : '',
-          summary: payload.status === 'PACKING' ? '重做工单已完成生产，待发货' : payload.status === 'RELEASED' ? '重做工单已下发生产' : '重做工单已提交，待工厂确认',
+          summary: orderSubmittedSummary('rework', payload.status),
           deepLink: `/orders#wo=${encodeURIComponent(payload.orderNo)}`,
         },
         { dedupeKey: `notification:ORDER_SUBMITTED:${payload.id}` },
@@ -1062,7 +1063,7 @@ export async function createReworkOrder(
           submitterName: payload.submitter.displayName,
           customerRef: payload.customerRef,
           urgentMark: payload.isUrgent ? '🚨 急单' : '',
-          summary: payload.status === 'PACKING' ? '重做工单已完成生产，待发货' : payload.status === 'RELEASED' ? '重做工单已下发生产' : '重做工单已提交，待工厂确认',
+          summary: orderSubmittedSummary('rework', payload.status),
           deepLink: `/orders#wo=${encodeURIComponent(payload.orderNo)}`,
         },
         { dedupeKey: `notification:ORDER_SUBMITTED:${payload.id}` },
