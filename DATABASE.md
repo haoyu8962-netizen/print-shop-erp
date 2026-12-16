@@ -68,7 +68,7 @@ applies_to: repository source at last_verified
 
 本任务追加 `20260928120000`、`20260928121000`、`20260928122000`、`20260928123000` 四个前向迁移，完整链增至 **175 项**。没有修改既有 171 项迁移。`Order.simpleProduction` 默认为 false；已有生产、包装、工资和物流均保持原状，新排单发布才切换。关联新流程的重做单在物化时继承策略。
 
-新增表：`ProductionDispatchBatch` 保存请求哈希/操作者/结果，生产安排每批一行，批量完成生产每张工单一行（id 以 `admin-order-batch:` 开头）；`ProductionJob` 保存版本、单一负责人、任务来源、物理生产快照、数量申请、实际完成与来源；`ProductionWage` 是按任务/受益人/实际工作日唯一的净金额投影（NULL 表示待补价）；`ProductionWageEntry` 是不可改删的差额流水。`PieceworkSettlement` 关联新工资事实，旧报告关系保留。
+新增表：`ProductionDispatchBatch` 保存请求哈希/操作者/结果，生产安排每批一行，批量完成生产每张工单一行（id 以 `admin-order-batch:` 开头）；`ProductionJob` 保存版本、单一负责人、任务来源、物理生产快照、数量申请、实际完成与来源；`ProductionWage` 是按任务/受益人/实际工作日唯一的净金额投影（NULL 表示待补价）；`ProductionWageEntry` 是不可改删的差额流水。`PieceworkSettlement` 关联新工资事实，旧报告关系保留；锁定时在 `snapshot.productionWages` 逐条保存提成金额、流水编号、完工数量、完工时间和是否已更正（`corrected`），结算明细与导出读取这些值。2026-12-17 以前的结算没有后三项：按提成行的更正标记，以及生产日期相同的登记显示，不回填。
 
 任务与对应工序/进度的 orderId、workOrderVersion 一致，排除 PACKING；任务来源键与目标唯一。完成事实禁止普通改写，任务禁止删除；只有对应原因审计、同一负责人和未结算零净额条件齐全时允许误登记重新开放。工资身份、已结算记录和流水不可改删；延迟约束核对净额与流水合计。零余额历史仍保留，更正后新日期工资另立记录。
 

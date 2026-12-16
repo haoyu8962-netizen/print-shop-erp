@@ -10,6 +10,7 @@ import { parseStrictYmd } from '../auth/schemas';
 import { todayShanghai } from '../dashboard/shanghai-clock';
 import { db } from '../db';
 import { shanghaiDayRange } from './daily-common';
+import { frozenWageFacts, settledWageFacts } from './settled-wage-facts';
 import { reportUsesTieredFoilWage } from './tiered-foil-report';
 import { salaryIdentityLockKey } from './hourly-lock';
 import { listProductionWageObligations } from '@/lib/production/wage-obligations';
@@ -278,7 +279,7 @@ export async function getPieceworkSettlementDetail(
   if (!actor?.id || (actor.role !== Role.ADMIN && actor.role !== Role.WORKER)) {
     throw new Error('无权查看计件结算');
   }
-  return db.pieceworkSettlement.findFirst({
+  const settlement = await db.pieceworkSettlement.findFirst({
     where: {
       id: settlementId,
       ...(actor.role === Role.ADMIN ? {} : { reporterId: actor.id }),
@@ -299,8 +300,8 @@ export async function getPieceworkSettlementDetail(
       productionWages: {
         where: actor.role === Role.WORKER ? { workerId: actor.id } : {},
         select: {
-          id: true, workerId: true, workDate: true, amount: true,
-          job: { select: { orderId: true, workerId: true, workOrderVersion: true, label: true, completedQty: true, order: { select: { orderNo: true, workOrderVersion: true } } } },
+          id: true, workerId: true, workDate: true, amount: true, snapshot: true,
+          job: { select: { orderId: true, workerId: true, workOrderVersion: true, label: true, workDate: true, completedQty: true, completedAt: true, order: { select: { orderNo: true, workOrderVersion: true } } } },
           entries: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, amount: true, createdAt: true } },
         },
       },
@@ -340,6 +341,15 @@ export async function getPieceworkSettlementDetail(
       },
     },
   });
+  if (!settlement) return null;
+  return {
+    ...settlement,
+    productionWages: settlement.productionWages.map((wage) => ({
+      id: wage.id, workerId: wage.workerId, workDate: wage.workDate, amount: wage.amount, entries: wage.entries,
+      ...settledWageFacts(settlement.snapshot, wage),
+      job: { orderId: wage.job.orderId, workerId: wage.job.workerId, workOrderVersion: wage.job.workOrderVersion, label: wage.job.label, order: wage.job.order },
+    })),
+  };
 }
 
 export async function listWorkerPieceworkSettlements(input: {
@@ -561,7 +571,7 @@ export async function lockPieceworkSettlement(input: {
     });
     if (await tx.productionJob.count({ where: { workerId: input.reporterId, workDate: dateCol, status: 'REQUESTED' } })) throw new PieceworkSettlementError('SETTLEMENT_STATE_CONFLICT', '存在生产数量待审批，请先处理对应工单');
     if (await tx.productionFactReview.count({ where: { job: { workerId: input.reporterId }, status: { in: ['OPEN', 'CONFLICT'] }, periodStart: { lte: dateCol }, periodEnd: { gte: dateCol } } })) throw new PieceworkSettlementError('SETTLEMENT_STATE_CONFLICT', '存在待核对历史生产，请从工资待办打开对应工单');
-    const productionWages = await tx.productionWage.findMany({ where: { workerId: input.reporterId, workDate: dateCol, settlementId: null }, include: { job: { select: { orderId: true, label: true, workDate: true, completedQty: true, recordSource: true } }, entries: { select: { id: true } } } });
+    const productionWages = await tx.productionWage.findMany({ where: { workerId: input.reporterId, workDate: dateCol, settlementId: null }, include: { job: { select: { orderId: true, label: true, workDate: true, completedQty: true, completedAt: true, recordSource: true } }, entries: { select: { id: true } } } });
     if (productionWages.some(wage => wage.amount === null)) throw new PieceworkSettlementError('SETTLEMENT_STATE_CONFLICT', '存在待补录提成，请先在工单详情补录');
     const attendance = await dailyMinimumAttendance(tx, input.workDate, input.reporterId);
     const leave = await dailyMinimumFullDayLeave(tx, input.workDate, input.reporterId);
@@ -591,7 +601,7 @@ export async function lockPieceworkSettlement(input: {
     const snapshot = {
       schemaVersion: 2,
       ledger: 'PRODUCTION_REPORT_AND_COMPLETION',
-      productionWages: productionWages.map(wage => ({ id: wage.id, amount: wage.amount!.toString(), entryIds: wage.entries.map(entry => entry.id) })),
+      productionWages: productionWages.map(wage => ({ id: wage.id, amount: wage.amount!.toString(), entryIds: wage.entries.map(entry => entry.id), ...frozenWageFacts(wage) })),
       legacyProductionTaskIncluded: false,
       reporterId: reporter.id,
       workDate: input.workDate,

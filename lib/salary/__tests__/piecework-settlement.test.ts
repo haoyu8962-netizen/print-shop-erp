@@ -294,7 +294,7 @@ describe('lockPieceworkSettlement', () => {
   });
   it('多单与完工提成合并后只计算一次保底', async () => {
     dbMock.productionReport.findMany.mockResolvedValue([report('one', '60', 'PARTIAL'), report('two', '30', 'FULL')]);
-    dbMock.productionWage.findMany.mockResolvedValue([{ id: 'wage', amount: new Decimal(20), jobId: 'job', job: { orderId: 'three', label: '包装' }, entries: [] }]);
+    dbMock.productionWage.findMany.mockResolvedValue([{ id: 'wage', amount: new Decimal(20), jobId: 'job', workDate: new Date('2026-10-06T00:00:00Z'), job: { orderId: 'three', label: '包装' }, entries: [] }]);
     await lockPieceworkSettlement({ reporterId: 'worker-1', workDate: '2026-10-06', actor: ACTOR, now: new Date('2026-10-07T04:00:00Z') });
     expect(dbMock.pieceworkSettlement.create.mock.calls[0][0].data).toMatchObject({ reportAmount: '110.00', adjustmentAmount: '0.00', payableAmount: '110.00' });
   });
@@ -306,7 +306,7 @@ describe('lockPieceworkSettlement', () => {
       snapshot: { dailyMinimum: { eligibility: 'ATTENDANCE', attendance: [{ id: 'att', workUnits: '0.5', role: 'WORKER', workerType: 'MACHINE' }], fullDayLeave: null, exclusion: null, excludedProductionWageIds: [] } } });
   });
   // 业主 2026-12-04 规则 2：全天请假 + 只有代登记 → 提成照结、不补日薪，排除证据冻结进快照。
-  const plannedWage = (recordSource: string) => ({ id: 'wage-planned', amount: new Decimal(20), jobId: 'job', entries: [],
+  const plannedWage = (recordSource: string) => ({ id: 'wage-planned', amount: new Decimal(20), jobId: 'job', workDate: new Date('2026-12-04T00:00:00Z'), entries: [],
     job: { orderId: 'batch', label: '印刷', workDate: new Date('2026-12-04T00:00:00Z'), completedQty: new Decimal(1000), recordSource } });
   it.each(['ADMIN_BATCH', 'SHIPMENT_AUTO'])('全天请假当天只有 %s 代登记：只结提成不补日薪', async source => {
     dbMock.productionReport.findMany.mockResolvedValue([]);

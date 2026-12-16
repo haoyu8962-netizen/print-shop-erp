@@ -6,6 +6,7 @@ import { parseStrictYmd } from '../auth/schemas';
 import { db } from '../db';
 import { xlsxCellXml, type XlsxCellValue } from '../export/xlsx-cell';
 import { xlsxColumnName } from '../export/xlsx-column';
+import { settledWageFacts } from './settled-wage-facts';
 
 export type PieceworkSettlementExportFilter = {
   from: string;
@@ -48,6 +49,7 @@ export async function loadPieceworkSettlementExportData(
     ],
     select: {
       id: true,
+      snapshot: true,
       workDate: true,
       status: true,
       reportAmount: true,
@@ -56,7 +58,7 @@ export async function loadPieceworkSettlementExportData(
       lockedAt: true,
       paidAt: true,
       reporter: { select: { displayName: true, username: true } },
-      productionWages: { include: { job: { select: { label: true, completedQty: true, completedAt: true, order: { select: { orderNo: true, customName: true } } } } } },
+      productionWages: { include: { job: { select: { label: true, workDate: true, completedQty: true, completedAt: true, order: { select: { orderNo: true, customName: true } } } } } },
       items: {
         orderBy: [{ report: { reportedAt: 'asc' } }, { id: 'asc' }],
         select: {
@@ -195,12 +197,15 @@ export async function buildPieceworkSettlementWorkbook(
       shanghaiDateTime(settlement.paidAt),
       settlement.id,
     ]);
-    for (const wage of settlement.productionWages) detailRows.push([
-      '完工提成', ymd(settlement.workDate), settlement.reporter.displayName,
-      wage.job.order.orderNo, wage.job.order.customName ?? '', wage.job.label, '完工提成',
-      Number(wage.job.completedQty ?? 0), '', '', '', '', '', Number(wage.amount), '',
-      shanghaiDateTime(wage.job.completedAt), wage.id, '完工提成记录', '',
-    ]);
+    for (const wage of settlement.productionWages) {
+      const facts = settledWageFacts(settlement.snapshot, wage);
+      detailRows.push([
+        '完工提成', ymd(settlement.workDate), settlement.reporter.displayName,
+        wage.job.order.orderNo, wage.job.order.customName ?? '', wage.job.label, facts.corrected ? '已更正，没有实际生产' : '完工提成',
+        facts.completedQty === null ? '' : Number(facts.completedQty), '', '', '', '', '', Number(wage.amount), '',
+        shanghaiDateTime(facts.completedAt), wage.id, '完工提成记录', '',
+      ]);
+    }
     for (const { report } of settlement.items) {
       verificationRows.push([settlement.id, report.id, report.priceBookVersion, report.ruleSetSha256]);
       detailRows.push([
