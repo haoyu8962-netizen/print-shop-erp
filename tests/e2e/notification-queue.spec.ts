@@ -60,6 +60,14 @@ async function logStatus(id: string): Promise<string> {
     await db.query<{ status: string }>('SELECT status FROM "NotificationLog" WHERE id = $1', [id])).rows[0]!.status);
 }
 
+/** 待人工处理的总数，口径与页面一致：结果不明，或自动重试已经停止。 */
+async function pendingCount(): Promise<number> {
+  return withDb(async (db) => (await db.query<{ count: number }>(
+    `SELECT count(*)::int AS count FROM "NotificationLog" log
+      WHERE log.status = 'UNKNOWN' OR (log.status = 'RETRYING' AND EXISTS (
+        SELECT 1 FROM "BackgroundJob" job WHERE job."dedupeKey" = log."deliveryKey" AND job.status = 'DEAD'))`)).rows[0]!.count);
+}
+
 const queue = (page: Page) => page.getByRole('region', { name: '待人工处理的推送' });
 const history = (page: Page) => page.getByRole('region', { name: '最近推送日志' });
 
@@ -118,4 +126,37 @@ test('同一分钟发到同一群的同类通知可以按工单号或内容区�
   await dialog.getByRole('button', { name: '确认不再补发', exact: true }).click();
   await expect(stoppedRow).toHaveCount(0);
   expect(await logStatus(stopped!)).toBe('FAILED');
+});
+
+test('处理完末页最后一条后显示剩余的待处理消息，过大的页码也回到最后一页', async ({ page }) => {
+  const suffix = uniqueSuffix().toUpperCase();
+  const channelId = await createGroup(`分页群 ${suffix}`);
+  // 补到刚好多出一条，让最早的一条单独占最后一页。
+  const existing = await pendingCount();
+  const fullPages = Math.max(1, Math.ceil(existing / 25));
+  const oldest = `最早的库存告警 ${suffix}`;
+  await createPendingLogs(channelId, [
+    ...Array.from({ length: fullPages * 25 - existing }, (_, index) => ({
+      eventType: 'STOCK_ALERT', messageContent: `库存告警 ${suffix} ${index}`,
+    })),
+    { eventType: 'STOCK_ALERT', messageContent: oldest, lastAttemptAt: new Date('2001-01-01T00:00:00Z') },
+  ]);
+  expect(await pendingCount()).toBe(fullPages * 25 + 1);
+
+  await login(page, { from: `/owner/notifications?unknownPage=${fullPages + 1}`, username: ADMIN_USERNAME, password: ADMIN_PASSWORD });
+  const rows = queue(page).locator('tbody tr');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText(oldest);
+  await rows.getByRole('button', { name: '确认已送达', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '确认已送达', exact: true }).click();
+
+  const summary = page.getByText(`共 ${fullPages * 25} 条 · 第 ${fullPages}/${fullPages} 页`);
+  await expect(summary).toBeVisible();
+  await expect(rows).toHaveCount(25);
+  await expect(page.getByText('没有待人工处理的消息')).toHaveCount(0);
+  expect(await pendingCount()).toBe(fullPages * 25);
+
+  await page.goto('/owner/notifications?unknownPage=999');
+  await expect(summary).toBeVisible();
+  await expect(rows).toHaveCount(25);
 });

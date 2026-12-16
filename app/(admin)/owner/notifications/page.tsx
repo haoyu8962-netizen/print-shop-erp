@@ -23,7 +23,7 @@ import { LegacyNotificationChannels } from '@/components/business/notification/L
 import { UnknownNotificationActions } from '@/components/business/notification/UnknownNotificationActions';
 import { EnvNotice, ErrorState, PageHeader, StatusBadge as UiStatusBadge, TableEmptyState, TableScrollArea, ReceiptNotice } from '@/components/ui-business';
 import { readReceipt } from '@/lib/admin/receipt';
-import { firstSearchParam } from '@/lib/admin/table';
+import { paginationWindow, parsePositiveInt } from '@/lib/admin/table';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
 import type {
   BackgroundJobStatus,
@@ -58,26 +58,28 @@ export default async function OwnerNotificationsPage({
   await requirePermission('notification:config');
   const query = (await searchParams) ?? {};
   const receipt = readReceipt(query);
-  const parsedPage = Number(firstSearchParam(query.unknownPage));
-  const unknownPage =
-    Number.isSafeInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+  // 处理完一页的最后一条后网址仍是旧页码，先按总数校正再取这一页。
+  const unresolvedCount = await countUnresolvedNotifications();
+  const unresolvedPage = paginationWindow(
+    unresolvedCount,
+    parsePositiveInt(query.unknownPage, { defaultValue: 1 }),
+    UNKNOWN_PAGE_SIZE,
+  );
 
   const [
     notificationConfiguration,
     logs,
     recentFailures,
     unresolvedLogs,
-    unresolvedCount,
     backgroundHealth,
   ] = await Promise.all([
     listNotificationConfiguration(),
     listLogs({ limit: 20 }),
     countRecentFailures(24),
     listUnresolvedNotificationLogs({
-      limit: UNKNOWN_PAGE_SIZE,
-      skip: (unknownPage - 1) * UNKNOWN_PAGE_SIZE,
+      limit: unresolvedPage.take,
+      skip: unresolvedPage.skip,
     }),
-    countUnresolvedNotifications(),
     getBackgroundJobHealth().catch(() => null),
   ]);
   const { channels, rules } = notificationConfiguration;
@@ -87,10 +89,6 @@ export default async function OwnerNotificationsPage({
         expectedVersion: process.env.APP_VERSION ?? 'dev',
       })
     : { status: null, lastSeenAt: null };
-  const unknownPageCount = Math.max(
-    1,
-    Math.ceil(unresolvedCount / UNKNOWN_PAGE_SIZE),
-  );
 
   return (
     <div className="space-y-8">
@@ -153,7 +151,7 @@ export default async function OwnerNotificationsPage({
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="text-base font-semibold">待人工处理</h2>
           <span className="text-xs text-muted-foreground">
-            共 {unresolvedCount} 条 · 第 {unknownPage}/{unknownPageCount} 页
+            共 {unresolvedCount} 条 · 第 {unresolvedPage.page}/{unresolvedPage.pageCount} 页
           </span>
         </div>
         {unresolvedLogs.length === 0 ? (
@@ -243,8 +241,8 @@ export default async function OwnerNotificationsPage({
           <AdminPagination
             basePath="/owner/notifications"
             pageParam="unknownPage"
-            page={unknownPage}
-            pageCount={unknownPageCount}
+            page={unresolvedPage.page}
+            pageCount={unresolvedPage.pageCount}
             total={unresolvedCount}
             pageSize={UNKNOWN_PAGE_SIZE}
             queryParams={{}}
