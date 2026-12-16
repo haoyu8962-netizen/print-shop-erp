@@ -19,8 +19,14 @@ export type AuditActor = {
   displayName: string;
 };
 
+/** 定时任务没有登录账号，审计的用户字段留空，由显示名称和 trigger 说明来源。 */
+export type ScheduledAuditActor = {
+  scheduledTask: string;
+  displayName: string;
+};
+
 export type AuditLogInput = {
-  actor: AuditActor | null;
+  actor: AuditActor | ScheduledAuditActor | null;
   action: string;
   entityType: string;
   entityId: string;
@@ -158,13 +164,19 @@ async function writeAuditLogWithClient(
   const before = sanitizeAuditPayload(input.before);
   const after = sanitizeAuditPayload(input.after);
   const diff = buildAuditDiff(input.before, input.after);
-  const requestMetadata = sanitizeAuditPayload(input.requestMetadata ?? null);
+  const scheduled = input.actor && 'scheduledTask' in input.actor ? input.actor : null;
+  const user = input.actor && !('scheduledTask' in input.actor) ? input.actor : null;
+  const requestMetadata = sanitizeAuditPayload(
+    scheduled
+      ? { ...input.requestMetadata, trigger: scheduled.scheduledTask }
+      : (input.requestMetadata ?? null),
+  );
 
   return client.businessAuditLog.create({
     data: {
-      actorId: input.actor?.id ?? null,
-      actorRole: input.actor?.role ?? null,
-      actorUsername: input.actor?.username ?? null,
+      actorId: user?.id ?? null,
+      actorRole: user?.role ?? null,
+      actorUsername: user?.username ?? null,
       actorDisplayName: input.actor?.displayName ?? null,
       action: input.action,
       entityType: input.entityType,

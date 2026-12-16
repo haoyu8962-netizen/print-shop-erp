@@ -183,6 +183,8 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 
 工资和账单的定时入口在无请求正文或正文为 `{}` 时采用默认日期。手工补跑只接受相应的 `date` 或 `period` 字符串。正文损坏、显式空值、错误类型或多余字段返回 400，不创建任务。
 
+`daily-salary` 锁定的日结在 `BusinessAuditLog` 中以定时任务为来源：`actorId`、`actorRole`、`actorUsername` 为空，`actorDisplayName` 为“系统日结”，`requestMetadata.trigger` 为 `CRON_DAILY_SALARY`。管理员手工锁定记录真实操作者。队列重试遇到已锁定的日结直接沿用，不新增结算或审计。
+
 `generate-bills` 的执行结果保留 `errorCount`，
 并增加同值 `failed` 与去重字符串数组 `errorCodes`，供后台任务错误摘要展示。
 非空错误数组使用 `BillGenerationIncomplete` 类别码；不把人员、客户信息或逐行错误正文放入错误码。

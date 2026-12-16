@@ -48,12 +48,7 @@ export async function runDailySalaryTask(
   await assertExecutionFence(fence);
   const result = await lockPieceworkSettlementsForDate({
     workDate: date,
-    actor: {
-      id: 'system',
-      role: Role.ADMIN,
-      username: 'system',
-      displayName: '系统日结',
-    },
+    actor: { scheduledTask: 'CRON_DAILY_SALARY', displayName: '系统日结' },
   });
   const { settled, errors } = result;
   if (errors.length > 0) {

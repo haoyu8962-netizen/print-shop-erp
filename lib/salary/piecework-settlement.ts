@@ -4,7 +4,7 @@ import {
   PieceworkSettlementStatus,
   Role,
 } from '../../generated/prisma/enums';
-import { writeAuditLogInTx, type AuditActor } from '../audit-log';
+import { writeAuditLogInTx, type AuditActor, type ScheduledAuditActor } from '../audit-log';
 import { databaseClockNow, databaseNow } from '../background-jobs/clock';
 import { parseStrictYmd } from '../auth/schemas';
 import { todayShanghai } from '../dashboard/shanghai-clock';
@@ -84,6 +84,11 @@ function assertAdmin(actor: AuditActor): void {
       '只有管理员可以锁定或发放计件结算',
     );
   }
+}
+
+/** 锁定日结可由管理员操作，也可由已通过定时接口鉴权的任务执行。发放只接受管理员。 */
+function assertSettlementLocker(actor: AuditActor | ScheduledAuditActor): void {
+  if (!('scheduledTask' in actor)) assertAdmin(actor);
 }
 
 function assertClosedWorkDate(workDate: string, now: Date): void {
@@ -467,10 +472,10 @@ const SETTLEMENT_RECEIPT_SELECT = {
 export async function lockPieceworkSettlement(input: {
   reporterId: string;
   workDate: string;
-  actor: AuditActor;
+  actor: AuditActor | ScheduledAuditActor;
   now?: Date;
 }): Promise<PieceworkSettlementReceipt> {
-  assertAdmin(input.actor);
+  assertSettlementLocker(input.actor);
   const { start, end } = shanghaiDayRange(input.workDate);
   const dateCol = parseStrictYmd(input.workDate)!;
 
@@ -644,10 +649,10 @@ export async function lockPieceworkSettlement(input: {
  */
 export async function lockPieceworkSettlementsForDate(input: {
   workDate: string;
-  actor: AuditActor;
+  actor: AuditActor | ScheduledAuditActor;
   now?: Date;
 }): Promise<PieceworkSettlementBatchResult> {
-  assertAdmin(input.actor);
+  assertSettlementLocker(input.actor);
   const { start, end } = shanghaiDayRange(input.workDate);
   const discovery = await db.$transaction(async (tx) => {
     // The discovery scan itself is the close boundary. A live report for this
