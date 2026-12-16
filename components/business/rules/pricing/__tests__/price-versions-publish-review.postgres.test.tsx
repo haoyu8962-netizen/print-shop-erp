@@ -23,6 +23,7 @@ import {
   publishCustomerPriceBookDraft,
   updateCustomerPriceRuleDraft,
 } from '@/lib/price/customer-price-book-admin';
+import { acquireLogisticsDraftSlot } from '@/lib/price/__tests__/logistics-draft-slot';
 import PriceVersionsPage from '../PriceVersionsPage';
 
 const url = process.env.DATABASE_URL;
@@ -80,6 +81,7 @@ async function renderWhileAnotherPageSaves(
 postgresDescribe.sequential('发布页读取期间另一页改价 · PostgreSQL', () => {
   let actor: Parameters<typeof discardCustomerPriceBookDraft>[1];
   let draftId: string;
+  let releaseSlot: () => Promise<void>;
 
   async function setFirstWeightFee(amount: string) {
     const rule = await db.customerPriceRule.findFirstOrThrow({
@@ -93,10 +95,11 @@ postgresDescribe.sequential('发布页读取期间另一页改价 · PostgreSQL'
   }
 
   beforeAll(async () => {
+    releaseSlot = await acquireLogisticsDraftSlot(url!);
     actor = await db.user.findFirstOrThrow({
       where: { role: 'ADMIN' }, select: { id: true, role: true, username: true, displayName: true },
     });
-  });
+  }, 60_000);
   beforeEach(async () => {
     draftId = (await createCustomerPriceBookDraft(
       { purpose: 'LOGISTICS', changeReason: '检查发布页读取' }, actor,
@@ -115,7 +118,10 @@ postgresDescribe.sequential('发布页读取期间另一页改价 · PostgreSQL'
       );
     }
   });
-  afterAll(async () => { await db.$disconnect(); });
+  afterAll(async () => {
+    await releaseSlot();
+    await db.$disconnect();
+  });
 
   for (const section of [undefined, 'gaps']) {
     for (const heldIndex of [2, 3]) {

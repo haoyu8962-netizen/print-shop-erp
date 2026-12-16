@@ -3144,7 +3144,7 @@ export async function discardCustomerPriceBookDraft(
 export async function cancelScheduledCustomerPriceBook(
   input: CancelScheduledCustomerPriceBookInput,
   actor: AuditActor,
-  now: Date = new Date(),
+  suppliedNow?: Date,
 ): Promise<{ id: string; version: number; purpose: CustomerPriceBookPurpose }> {
   const reason = input.reason.trim();
   if (reason.length < 2 || reason.length > 500) {
@@ -3154,6 +3154,8 @@ export async function cancelScheduledCustomerPriceBook(
   try {
     return await db.$transaction(async (tx) => {
       await acquirePriceRuleSnapshotWriteLock(tx);
+      // 等锁期间计划可能已经生效并用于报价，取得锁后才能判断是否仍可取消。
+      const now = suppliedNow ?? new Date();
       const scheduled = await tx.customerPriceBook.findUnique({
         where: { id: input.priceBookId },
         select: {
@@ -3178,7 +3180,9 @@ export async function cancelScheduledCustomerPriceBook(
         !scheduled.isActive ||
         scheduled.effectiveFrom <= now
       ) {
-        throw new CustomerPriceBookAdminError('只能取消尚未生效的计划版本');
+        throw new CustomerPriceBookAdminError(
+          '只能取消尚未生效的计划版本，请刷新查看当前价格；已经生效的价格需要重新调价',
+        );
       }
       if (
         !Number.isFinite(input.expectedUpdatedAt.getTime()) ||
@@ -3298,13 +3302,10 @@ export async function cancelScheduledCustomerPriceBook(
 export async function rescheduleCustomerPriceBook(
   input: RescheduleCustomerPriceBookInput,
   actor: AuditActor,
-  now: Date = new Date(),
+  suppliedNow?: Date,
 ): Promise<{ id: string; version: number; purpose: CustomerPriceBookPurpose }> {
   if (!Number.isFinite(input.effectiveFrom.getTime())) {
     throw new CustomerPriceBookAdminError('生效时间非法');
-  }
-  if (input.effectiveFrom <= now) {
-    throw new CustomerPriceBookAdminError('改期后的生效时间必须晚于当前时间');
   }
   const reason = input.reason.trim();
   if (reason.length < 2 || reason.length > 500) {
@@ -3314,6 +3315,11 @@ export async function rescheduleCustomerPriceBook(
   try {
     return await db.$transaction(async (tx) => {
       await acquirePriceRuleSnapshotWriteLock(tx);
+      // 等锁期间原计划可能已经生效，新时间也可能已经过去，取得锁后再判断。
+      const now = suppliedNow ?? new Date();
+      if (input.effectiveFrom <= now) {
+        throw new CustomerPriceBookAdminError('改期后的生效时间必须晚于当前时间');
+      }
       const scheduled = await tx.customerPriceBook.findUnique({
         where: { id: input.priceBookId },
         select: {
@@ -3338,7 +3344,9 @@ export async function rescheduleCustomerPriceBook(
         !scheduled.isActive ||
         scheduled.effectiveFrom <= now
       ) {
-        throw new CustomerPriceBookAdminError('只能调整尚未生效的计划版本');
+        throw new CustomerPriceBookAdminError(
+          '只能调整尚未生效的计划版本，请刷新查看当前价格；已经生效的价格需要重新调价',
+        );
       }
       if (
         !Number.isFinite(input.expectedUpdatedAt.getTime()) ||
