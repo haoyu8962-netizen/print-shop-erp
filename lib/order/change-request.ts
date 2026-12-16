@@ -4595,7 +4595,8 @@ export async function previewFactoryConfirmationPriceDiff(
 
 export type CancellationSettlementReference = {
   referenceSettleFee: string;
-  calculation: 'CURRENT_PUBLISHED_ENGINE_V1' | 'PERSISTED_ITEM_FORMULA_V1' | 'ZERO_PRODUCTION';
+  calculation: 'CURRENT_PUBLISHED_ENGINE_V1' | 'PERSISTED_ITEM_FORMULA_V1' | 'ZERO_PRODUCTION'
+    | 'PROOF_ORDER_TOTAL_V1' | 'PROOF_PARTIAL_MANUAL_V1';
   components: {
     itemProcessing: string;
     bagging: string;
@@ -4730,6 +4731,29 @@ export function cancellationReferenceFromCalculation(input: {
   };
 }
 
+/**
+ * 打样整单价已含加工、装袋、纸箱和运费。全部完工按整单价结算；只完成部分数量时没有可推算的单价，
+ * 参考价只列出原整单价，最终金额由管理员核定。
+ */
+function proofCancellationReference(
+  request: CancellationRequest,
+  producedQty: number,
+  allocation: CancellationSettlementReference['allocation'],
+): CancellationSettlementReference {
+  if (request.order.confirmedFee === null) {
+    throw new OrderChangeRequestError('打样整单价尚未核定，请先完成核价，再计算取消结算');
+  }
+  const total = new Decimal(request.order.confirmedFee).toFixed(2);
+  const orderedQty = request.order.items.reduce((sum, item) => sum + item.quantity, 0);
+  return {
+    referenceSettleFee: total,
+    calculation: producedQty === orderedQty ? 'PROOF_ORDER_TOTAL_V1' : 'PROOF_PARTIAL_MANUAL_V1',
+    components: { itemProcessing: '0.00', bagging: '0.00', carton: '0.00', preservedManualCharges: total, shipping: '0.00' },
+    allocation,
+    priceVersions: { processing: null, logistics: null },
+  };
+}
+
 function validateCancellationProducedQuantity(
   request: CancellationRequest,
   producedQty: number | undefined,
@@ -4844,6 +4868,7 @@ async function cancellationSettlementReferenceInTx(
       priceVersions: { processing: null, logistics: null },
     };
   }
+  if (request.order.purpose === 'PROOF') return proofCancellationReference(request, producedQty, allocation);
   const primaryShipment = request.order.shipments.find(
     (shipment) => shipment.sequence === 1,
   );
@@ -5079,6 +5104,9 @@ async function reviewOrderCancellationRequest(
     const settleFeeText = settleFee.toFixed(2);
     const settlementDelta = settleFee.minus(reference.referenceSettleFee);
     const adjustmentReason = input.settleFeeAdjustmentReason?.trim() || null;
+    if (reference.calculation === 'PROOF_PARTIAL_MANUAL_V1' && (input.settleFee == null || !adjustmentReason)) {
+      throw new OrderChangeRequestError('打样只完成部分数量，请核定最终结算金额并填写依据');
+    }
     if (!settlementDelta.isZero() && !adjustmentReason) {
       throw new OrderChangeRequestError('调整参考结算金额必须填写原因');
     }

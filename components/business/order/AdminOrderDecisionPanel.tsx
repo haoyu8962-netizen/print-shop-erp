@@ -32,7 +32,7 @@ import {
   DisabledReason,
 } from '@/components/ui-business';
 import { OrderChangeReviewForm } from './OrderChangeReviewForm';
-import { cancellationReviewIssue } from './admin-order-cancellation-review';
+import { cancellationReviewIssue, initialSettlementFee, isPartialProofSettlement } from './admin-order-cancellation-review';
 import { AdminOrderInlineOperations } from './AdminOrderInlineOperations';
 import { PrintPageLink } from './PrintPageLink';
 
@@ -228,6 +228,35 @@ function AdminDecisionActions({
   );
 }
 
+function SettlementReferenceSummary({ preview }: { preview: CancellationSettlementPreview }) {
+  const { calculation, components, referenceSettleFee } = preview;
+  if (calculation === 'PROOF_ORDER_TOTAL_V1' || calculation === 'PROOF_PARTIAL_MANUAL_V1') {
+    return (
+      <div className="rounded-md bg-muted/50 p-2 text-xs">
+        <p className="font-semibold">打样整单价 {formatMoney(referenceSettleFee)}</p>
+        <p className="mt-1 text-muted-foreground">
+          {isPartialProofSettlement(preview)
+            ? '已含加工、装袋、纸箱和运费。只完成部分数量时不能按数量推算，请核定最终结算金额并填写依据。'
+            : '已含加工、装袋、纸箱和运费，全部完工按整单价结算。'}
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-md bg-muted/50 p-2 text-xs">
+      <p className="font-semibold">
+        引擎参考价 {formatMoney(referenceSettleFee)}
+      </p>
+      <p className="mt-1 text-muted-foreground">
+        款级 {formatMoney(components.itemProcessing)} ·
+        入袋 {formatMoney(components.bagging)} ·
+        纸箱 {formatMoney(components.carton)} ·
+        运费 {formatMoney(0)}
+      </p>
+    </div>
+  );
+}
+
 function AdminDecisionForm({
   mode,
   order,
@@ -376,19 +405,7 @@ function AdminDecisionForm({
               计算参考价
             </Button>
           </div>
-          {settlementPreview ? (
-            <div className="rounded-md bg-muted/50 p-2 text-xs">
-              <p className="font-semibold">
-                引擎参考价 {formatMoney(settlementPreview.referenceSettleFee)}
-              </p>
-              <p className="mt-1 text-muted-foreground">
-                款级 {formatMoney(settlementPreview.components.itemProcessing)} ·
-                入袋 {formatMoney(settlementPreview.components.bagging)} ·
-                纸箱 {formatMoney(settlementPreview.components.carton)} ·
-                运费 {formatMoney(0)}
-              </p>
-            </div>
-          ) : null}
+          {settlementPreview ? <SettlementReferenceSummary preview={settlementPreview} /> : null}
           <label className="block space-y-1 text-xs font-medium">
             <span>最终结算金额（元）</span>
             <Input
@@ -408,7 +425,9 @@ function AdminDecisionForm({
               onChange={(event) =>
                 setSettleFeeAdjustmentReason(event.target.value)
               }
-              placeholder="最终金额与参考价不同时必填调整原因"
+              placeholder={settlementPreview && isPartialProofSettlement(settlementPreview)
+                ? '必填最终结算金额的核定依据'
+                : '最终金额与参考价不同时必填调整原因'}
               aria-label="结算调整原因"
               maxLength={500}
             />
@@ -789,9 +808,11 @@ function AdminOrderDecisionPanelContent({ order, compact, hideHeading, onComplet
           if (parseStrictNonNegativeInteger(producedQtyRef.current) !== parsedProduced) return;
           setSettlementPreview(result.preview);
           setSettlementPreviewQuantity(parsedProduced);
-          setSettleFee(result.preview.referenceSettleFee);
+          setSettleFee(initialSettlementFee(result.preview));
           setSettleFeeAdjustmentReason('');
-          setMessage('参考价已更新，请核对最终结算金额。', 'success');
+          setMessage(isPartialProofSettlement(result.preview)
+            ? '已产数量已核对，请核定最终结算金额并填写依据。'
+            : '参考价已更新，请核对最终结算金额。', 'success');
           return;
         }
         if (result.status === 'invalid') {
