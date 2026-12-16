@@ -3536,6 +3536,34 @@ async function repriceSfCollectChargesInTx(
   return { nextTotalAmount, nextQuotedFeeCompleteness };
 }
 
+/**
+ * 草稿的快递费和纸箱费在提交时按当时生效的价目生成（SPEC §3.6）。此前切换配送方式
+ * 只保存选择和默认物流公司，金额与报价保持不变。
+ */
+async function saveUnquotedSfCollectInTx(
+  tx: Prisma.TransactionClient,
+  order: NonNullable<Awaited<ReturnType<EditTxClient['order']['findFirst']>>>,
+  isSfCollect: boolean,
+  actor: { id: string },
+): Promise<UpdateOrderResult> {
+  const updated = await tx.order.update({
+    where: { id: order.id },
+    data: { isSfCollect },
+    select: { id: true, status: true },
+  });
+  await applyDefaultCarrierInTx(tx, order.id, isSfCollect);
+  await recordSfCollectOrderLog(tx as unknown as EditTxClient, {
+    orderId: order.id,
+    actorId: actor.id,
+    isSfCollect,
+    previous: order,
+    nextTotalAmount: new Decimal(order.totalAmount).toFixed(2),
+    corrections: [],
+    pricingRevision: null,
+  });
+  return { ...updated, changed: true, changedFields: ['isSfCollect'] };
+}
+
 export async function setOrderSfCollect(
   orderId: string,
   isSfCollect: boolean,
@@ -3582,14 +3610,13 @@ export async function setOrderSfCollect(
     // Internal orders submitted since 2026-09-18 carry logistics rows and
     // switch 顺丰到付 exactly like external sales (waive shipping, keep packing).
     const logisticsRows = await (tx as unknown as Prisma.TransactionClient).orderCustomerCharge.findMany({
-      where: { orderId, category: { code: { in: [...LOGISTICS_CHARGE_CATEGORY_CODES] } }, priceBookId: { not: null } },
-      select: { id: true },
-      take: 1,
-    });
+      where: { orderId, category: { code: { in: [...LOGISTICS_CHARGE_CATEGORY_CODES] } } },
+      select: { priceBookId: true, category: { select: { code: true } } },
+    }) ?? [];
     const billsLogistics = orderBillsLogistics({
       settlementType: order.settlementType,
       purpose: order.purpose,
-      hasLogisticsRows: (logisticsRows?.length ?? 0) > 0,
+      hasLogisticsRows: hasLogisticsChargeRows(logisticsRows),
     });
     if (order.changeRequests?.length) {
       throw new OrderInvariantError('工单有待审批申请，请先处理申请再修改配送方式');
@@ -3648,6 +3675,9 @@ export async function setOrderSfCollect(
 
     if (isSfCollect) {
       await assertNoShippingCostBeforeSfCollect(txClient, orderId);
+    }
+    if (billsLogistics && order.status === OrderStatus.DRAFT && logisticsRows.length === 0) {
+      return saveUnquotedSfCollectInTx(tx, order, isSfCollect, actor);
     }
 
     let nextTotalAmount = new Decimal(order.totalAmount).toFixed(2);

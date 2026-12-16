@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { E2E_PASSWORD, E2E_USERS, login, withDb } from './_helpers';
-import { createStandardDraftFromPage, saveSampleDraftFromPage } from './_order-draft';
+import { addDesignToOrder, createStandardDraftFromPage,saveSampleDraftFromPage } from './_order-draft';
 
 const draftFacts = (id: string) => withDb(async db => (await db.query<{
   status: string; priceRevision: number; submitted: boolean; revisions: number; remark: string | null; operator: string | null;
@@ -19,6 +19,48 @@ async function cancelFromDetail(page: Page, id: string) {
   const response = page.waitForResponse(candidate => candidate.request().method() === 'POST' && new URL(candidate.url()).pathname === `/orders/${id}`);
   await dialog.getByRole('button', { name: '取消工单', exact: true }).click();
   expect((await response).status()).toBe(200);
+}
+
+const deliveryFacts = (id: string) => withDb(async db => (await db.query<{
+  status: string; collect: boolean; carrier: string | null; priceRevision: number; charges: Record<string, string | null> | null;
+}>(`SELECT o.status::text, o."isSfCollect" AS collect, s."carrierCode" AS carrier, o."priceRevision",
+    (SELECT json_object_agg(c."businessKey", c.status::text || ' ' || COALESCE(c.amount::text, '待核价')) FROM "OrderCustomerCharge" c WHERE c."orderId"=o.id) AS charges
+  FROM "Order" o JOIN "OrderShipment" s ON s."orderId"=o.id AND s.sequence=1 WHERE o.id=$1`, [id])).rows[0]!);
+
+for (const purpose of ['普通', '寄样品'] as const) {
+  test(`未提交的${purpose}草稿在详情页切换顺丰到付，提交时按所选配送方式收费`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await login(page, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: '/orders/new' });
+    const name = `到付${purpose} ${randomUUID().slice(0, 8)}`;
+    const id = purpose === '普通' ? await createStandardDraftFromPage(page, name, 1000) : await saveSampleDraftFromPage(page, purpose, name);
+    if (purpose === '普通') await addDesignToOrder(id);
+    await page.goto(`/orders/${id}`);
+    const unquoted = { status: 'DRAFT', priceRevision: 0, charges: null };
+    const mark = page.getByRole('button', { name: '标记顺丰到付', exact: true });
+    const unmark = page.getByRole('button', { name: '取消顺丰到付', exact: true });
+
+    await mark.click();
+    await expect(unmark).toBeVisible();
+    expect(await deliveryFacts(id)).toEqual({ ...unquoted, collect: true, carrier: 'SF' });
+    await unmark.click();
+    await expect(mark).toBeVisible();
+    expect(await deliveryFacts(id)).toEqual({ ...unquoted, collect: false, carrier: 'ZTO' });
+    await mark.click();
+    await expect(unmark).toBeVisible();
+    await page.reload();
+    await expect(unmark).toBeVisible();
+
+    await page.getByRole('button', { name: '提交工单', exact: true }).click();
+    await page.getByRole('button', { name: '确认最新报价并提交', exact: true }).click();
+    await expect.poll(async () => (await deliveryFacts(id)).status).not.toBe('DRAFT');
+    const submitted = await deliveryFacts(id);
+    expect(submitted).toMatchObject({ collect: true, carrier: 'SF' });
+    expect(submitted.charges!['SHIPMENT:1:SHIPPING_FEE']).toMatch(/ 0\.00$/);
+    expect(submitted.charges!['SHIPMENT:1:PACKING_MATERIAL']).toMatch(/^ESTIMATED (?!0\.00)\d/);
+    expect(errors).toEqual([]);
+  });
 }
 
 for (const purpose of ['普通', '寄样品', '打样'] as const) {
