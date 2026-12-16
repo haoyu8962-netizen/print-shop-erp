@@ -13,7 +13,7 @@ type JobSnapshot = {
   carriedQty?: string;
 };
 
-export type ProductionQuantityDifference = {
+type ProductionQuantityDifference = {
   key: string;
   label: string;
   workerName: string;
