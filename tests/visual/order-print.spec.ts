@@ -181,6 +181,9 @@ async function standaloneOrderFixture(): Promise<PrintOrder> {
     name: `新春平安封 ${index + 1}`,
     pricingRoute: 'STOCK_BLANK',
     specification: '大号封 90×165',
+    customSizeRequested: false,
+    actualWidthMm: null,
+    actualHeightMm: null,
     paperType: '珠光纸',
     paperWeightGsm: 160,
     quantity: 1000,
@@ -320,6 +323,28 @@ test.describe('OrderPrintLayout 截图回归', () => {
     for (const row of await page.locator('.items tbody tr').all()) {
       await expect(row.locator('td').nth(1)).toHaveText(specification);
       await expect(row.locator('td').nth(2)).toContainText(name);
+    }
+    await expectDeclaredPagination(page);
+  });
+
+  test('四款都改尺寸时尺寸完整印在一行，且仍只打印一页', async ({ page }) => {
+    const order = await standaloneOrderFixture();
+    order.items.forEach((item, index) => {
+      item.customSizeRequested = true;
+      item.actualWidthMm = index === 3 ? null : '190.25';
+      item.actualHeightMm = index === 3 ? null : '265.75';
+    });
+    await page.setContent(buildStandaloneHtml(order));
+    await waitForPrintReady(page, 1);
+    const sizes = page.locator('.items tbody .item-size');
+    await expect(sizes).toHaveText([
+      '改尺寸 190.25×265.75 毫米', '改尺寸 190.25×265.75 毫米', '改尺寸 190.25×265.75 毫米', '改尺寸待核定',
+    ]);
+    for (const size of await sizes.all()) {
+      const heightInFontSizes = await size.evaluate((node) =>
+        node.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(node).fontSize));
+      expect(heightInFontSizes, '尺寸应在同一行内完整显示').toBeLessThan(2);
+      await expect(size.locator('xpath=following-sibling::*')).toHaveText('原规格 大号封 90×165');
     }
     await expectDeclaredPagination(page);
   });

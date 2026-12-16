@@ -2430,10 +2430,12 @@ export async function seedCdrOrder(opts: {
   // 当天提交（Asia/Shanghai noon UTC）—— UI 默认 from=today / to=today
   // 抓得住。
   cdrCount?: number;
+  // 同一用例需要多单时各传一个编号，默认 '1'。
+  key?: string;
 }): Promise<{ orderId: string; orderNo: string }> {
   const cdrCount = opts.cdrCount ?? 2;
-  const orderId = 'e2e-cdr-1';
-  const orderNo = 'E2E-CDR-1';
+  const orderId = `e2e-cdr-${opts.key ?? '1'}`;
+  const orderNo = orderId.toUpperCase();
   const orderItemId = `${orderId}-item`;
 
   // 当天 Shanghai noon → UTC 04:00 of today

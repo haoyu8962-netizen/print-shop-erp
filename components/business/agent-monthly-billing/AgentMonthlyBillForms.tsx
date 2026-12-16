@@ -4,7 +4,7 @@ import { useActionState, useState } from 'react';
 import {
   generateAgentMonthlyBillsAction,
 } from '@/actions/agent-monthly-bill';
-import type { AgentMonthlyBillActionResult } from '@/actions/agent-monthly-bill.types';
+import type { AgentMonthlyBillActionResult, AgentMonthlyBillCreditEntry } from '@/actions/agent-monthly-bill.types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatMoney } from '@/lib/dashboard/format';
@@ -129,14 +129,74 @@ export function MarkAgentMonthlyBillPaidForm({
   );
 }
 
+/** 已保存但尚未计入后续账单的抵扣或补收。 */
+type UnfinishedCreditNotice = { creditId: string; summary: string; reason: string };
+
+function UnfinishedCreditForm({
+  credits,
+  action,
+  pending,
+  state,
+}: {
+  credits: readonly UnfinishedCreditNotice[];
+  action: (formData: FormData) => void;
+  pending: boolean;
+  state: AgentMonthlyBillActionResult | null;
+}) {
+  return (
+    <form
+      action={action}
+      aria-busy={pending}
+      aria-labelledby="unfinished-credit-title"
+      className="mt-3 space-y-3 rounded-lg border border-warning/40 bg-warning/10 p-3"
+    >
+      {/* 一次计入会重新分摊该销售的全部调整，多笔待计入时只需提交一次。 */}
+      <input type="hidden" name="creditId" value={credits[0]!.creditId} />
+      <h2 id="unfinished-credit-title" className="font-semibold">已保存，尚未计入后续账单</h2>
+      <ul className="space-y-2 text-sm">
+        {credits.map((credit) => (
+          <li key={credit.creditId}>
+            <p className="tabular-nums">{credit.summary}</p>
+            <p className="break-words text-muted-foreground">{credit.reason}</p>
+          </li>
+        ))}
+      </ul>
+      <Button type="submit" disabled={pending}>
+        {pending ? '正在计入…' : '计入后续账单'}
+      </Button>
+      <Feedback state={state} />
+    </form>
+  );
+}
+
+/** 文案由所在表单当前选中的类型决定，脚本未就绪时也与选项和提交方向一致。 */
+function DirectionText({ credit, surcharge }: { credit: string; surcharge: string }) {
+  return (
+    <>
+      <span className="group-has-[[value=SURCHARGE]:checked]/entry:hidden">{credit}</span>
+      <span className="hidden group-has-[[value=SURCHARGE]:checked]/entry:inline">{surcharge}</span>
+    </>
+  );
+}
+
+/** 脚本未就绪时提交会重新载入页面，未保存的输入由提交结果带回。 */
+function submittedEntry(state: AgentMonthlyBillActionResult | null): AgentMonthlyBillCreditEntry | undefined {
+  return state?.status === 'invalid' || state?.status === 'error' ? state.entry : undefined;
+}
+
 export function CreateAgentMonthlyBillCreditForm({
   submitAction,
+  resumeAction,
+  unfinishedCredits,
   sourceItemId,
   sourceAmount,
   initialIdempotencyKey,
   initialDirection = 'CREDIT',
 }: {
   submitAction: BillFormAction;
+  resumeAction: BillFormAction;
+  /** 非空时先完成计入，不提供录入，避免把同一笔重复录一次。 */
+  unfinishedCredits: readonly UnfinishedCreditNotice[];
   sourceItemId: string;
   sourceAmount: string;
   initialIdempotencyKey: string;
@@ -146,18 +206,49 @@ export function CreateAgentMonthlyBillCreditForm({
     AgentMonthlyBillActionResult | null,
     FormData
   >(submitAction, null);
-  // 多收款通过抵扣冲减应收，少收款通过补收追加应收。
-  const [direction, setDirection] = useState<'CREDIT' | 'SURCHARGE'>(initialDirection);
-  const kind = direction === 'SURCHARGE' ? '补收' : '抵扣';
+  const [resumeState, resume, resuming] = useActionState<
+    AgentMonthlyBillActionResult | null,
+    FormData
+  >(resumeAction, null);
+  // 类型、金额和原因以页面控件为准，脚本就绪前填写的内容不会被覆盖。
+  // 记录保存后更换 key 重建控件，恢复本页默认类型并清空；未保存时保留全部输入。
+  const [entry, setEntry] = useState<{ key: number } & AgentMonthlyBillCreditEntry>(() => ({
+    key: 0,
+    ...(submittedEntry(state) ?? { direction: initialDirection, amount: '', reason: '' }),
+  }));
+  const [handledState, setHandledState] = useState(state);
+  const [handledResumeState, setHandledResumeState] = useState(resumeState);
+  const [feedback, setFeedback] = useState(state ?? resumeState);
+  if (state !== handledState) {
+    setHandledState(state);
+    setFeedback(state);
+    if (state?.status === 'success' || (state?.status === 'error' && state.adjustmentSaved)) {
+      setEntry({ key: entry.key + 1, direction: initialDirection, amount: '', reason: '' });
+    }
+  }
+  if (resumeState !== handledResumeState) {
+    setHandledResumeState(resumeState);
+    setFeedback(resumeState);
+  }
+  if (unfinishedCredits.length > 0) {
+    return <UnfinishedCreditForm credits={unfinishedCredits} action={resume} pending={resuming} state={feedback} />;
+  }
+  // 提交返回后、页面刷新前已由其他操作完成计入时，不再要求重试。
+  const entryFeedback: AgentMonthlyBillActionResult | null =
+    feedback?.status === 'error' && feedback.adjustmentSaved
+      ? { status: 'success', message: '上一笔已保存，无需重新录入' }
+      : feedback;
   return (
     <form
       action={action}
+      // 提交结束时浏览器重置会清空未保存的输入。
+      onReset={(event) => event.preventDefault()}
       aria-busy={pending}
-      className="mt-3 grid items-end gap-2 rounded-lg bg-muted/40 p-3 sm:grid-cols-[9rem_1fr_auto]"
+      className="group/entry mt-3 grid items-end gap-2 rounded-lg bg-muted/40 p-3 sm:grid-cols-[9rem_1fr_auto]"
     >
       <input type="hidden" name="idempotencyKey" value={initialIdempotencyKey} />
       <input type="hidden" name="sourceItemId" value={sourceItemId} />
-      <fieldset className="sm:col-span-3">
+      <fieldset key={`direction-${entry.key}`} className="sm:col-span-3">
         <legend className="text-xs text-muted-foreground">类型</legend>
         <div className="flex flex-wrap gap-x-4">
           {([
@@ -169,8 +260,7 @@ export function CreateAgentMonthlyBillCreditForm({
                 type="radio"
                 name="direction"
                 value={value}
-                checked={direction === value}
-                onChange={() => setDirection(value)}
+                defaultChecked={entry.direction === value}
                 className="peer absolute inset-0 size-full cursor-pointer opacity-0"
               />
               <span
@@ -184,13 +274,15 @@ export function CreateAgentMonthlyBillCreditForm({
       </fieldset>
       <div className="space-y-1">
         <label htmlFor={`credit-amount-${sourceItemId}`} className="text-xs text-muted-foreground">
-          {direction === 'SURCHARGE' ? '补收金额' : `抵扣金额（剩余上限 ${formatMoney(sourceAmount)}）`}
+          <DirectionText credit={`抵扣金额（剩余上限 ${formatMoney(sourceAmount)}）`} surcharge="补收金额" />
         </label>
         <Input
+          key={entry.key}
           id={`credit-amount-${sourceItemId}`}
           name="amount"
           inputMode="decimal"
           placeholder="0.00"
+          defaultValue={entry.amount}
           required
         />
       </div>
@@ -199,17 +291,19 @@ export function CreateAgentMonthlyBillCreditForm({
           原因
         </label>
         <Input
+          key={entry.key}
           id={`credit-reason-${sourceItemId}`}
           name="reason"
           maxLength={500}
+          defaultValue={entry.reason}
           required
         />
       </div>
       <Button type="submit" variant="outline" disabled={pending} className="self-end">
-        {pending ? '正在记录…' : `录入${kind}`}
+        {pending ? '正在记录…' : <DirectionText credit="录入抵扣" surcharge="录入补收" />}
       </Button>
       <div className="sm:col-span-3">
-        <Feedback state={state} />
+        <Feedback state={entryFeedback} />
       </div>
     </form>
   );

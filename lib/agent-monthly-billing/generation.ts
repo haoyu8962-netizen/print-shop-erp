@@ -20,6 +20,7 @@ import {
   lockAgentBillCredit,
   lockAgentPeriod,
 } from './locks';
+import { BILL_AMOUNT_MAX } from './limits';
 import {
   agentBillPeriodRange,
   assertClosedAgentBillPeriod,
@@ -31,9 +32,6 @@ import type {
 } from './types';
 
 type Tx = Prisma.TransactionClient;
-
-/** AgentMonthlyBill 金额列为 DECIMAL(12,2)。 */
-const BILL_AMOUNT_MAX = new Decimal('9999999999.99');
 
 const ELIGIBLE_ORDER_SELECT = {
   id: true,

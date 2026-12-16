@@ -62,4 +62,24 @@ describe('print instruction identity', () => {
     expect(key(printed({ remark: '加急：先做第一款' }))).not.toBe(base);
     expect(orderPrintInstructionKey(printed(), '新工厂')).not.toBe(base);
   });
+
+  it('follows the printed size: width, height and an undecided custom size are separate instructions', () => {
+    const sized = (size: Partial<PrintOrder['items'][number]>) => {
+      const order = printed();
+      return { ...order, items: order.items.map((item) => ({ ...item, specification: '大号封90×165', ...size })) };
+    };
+    const catalog = key(sized({}));
+    // 与目录规格相同的宽高不另印，不算新的纸面指令。
+    expect(key(sized({ actualWidthMm: '90', actualHeightMm: '165' }))).toBe(catalog);
+    const keys = [
+      catalog,
+      key(sized({ customSizeRequested: true, actualWidthMm: '90.5', actualHeightMm: '165' })),
+      key(sized({ customSizeRequested: true, actualWidthMm: '91', actualHeightMm: '165' })),
+      key(sized({ customSizeRequested: true, actualWidthMm: '90.5', actualHeightMm: '166' })),
+      key(sized({ customSizeRequested: true, actualWidthMm: null, actualHeightMm: null })),
+    ];
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(orderPdfSnapshotKey(sized({ customSizeRequested: true, actualWidthMm: '90.5', actualHeightMm: '165' }), '工厂'))
+      .not.toBe(orderPdfSnapshotKey(sized({ customSizeRequested: true, actualWidthMm: '91', actualHeightMm: '165' }), '工厂'));
+  });
 });

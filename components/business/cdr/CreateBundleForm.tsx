@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useMemo, useState } from 'react';
+import { useActionState, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createBundleAction } from '@/actions/foreman-cdr';
@@ -40,49 +40,46 @@ export function CreateBundleForm({
     FormData
   >(createBundleAction, null);
 
-  // 全选 / 反选 / 单选状态。useState 初始化只跑一次，所以**外层用
-  // `key={eligibleIdsKey}` 强制 remount**——日期 filter 变化 → 候选
-  // 集换组 → form 重挂 → setSelected 拿新 allIds。比 useEffect+setState 更纯。
-  const allIds = useMemo(() => eligible.map((o) => o.id), [eligible]);
-  const [selected, setSelected] = useState<Set<string>>(new Set(allIds));
-
-  const allSelected = allIds.length > 0 && selected.size === allIds.length;
-  const someSelected = selected.size > 0 && !allSelected;
+  // 初始全选；日期窗口变化由页面用 key 重挂表单。生成后候选工单会刷新，
+  // 勾选、数量和提交内容都只取仍在候选中的已选工单。
+  const [checkedIds, setCheckedIds] = useState<ReadonlySet<string>>(
+    () => new Set(eligible.map((order) => order.id)),
+  );
+  const selectedOrders = eligible.filter((order) => checkedIds.has(order.id));
+  const allSelected = eligible.length > 0 && selectedOrders.length === eligible.length;
+  const someSelected = selectedOrders.length > 0 && !allSelected;
+  const totalCdr = selectedOrders.reduce((total, order) => total + order.cdrCount, 0);
 
   function toggleAll() {
-    if (selected.size === allIds.length) {
-      setSelected(new Set());
-    } else {
-      setSelected(new Set(allIds));
-    }
+    setCheckedIds(new Set(allSelected ? [] : eligible.map((order) => order.id)));
   }
   function toggleOne(id: string) {
-    const next = new Set(selected);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setSelected(next);
+    const next = new Set(checkedIds);
+    if (!next.delete(id)) next.add(id);
+    setCheckedIds(next);
   }
-
-  const totalCdr = eligible
-    .filter((o) => selected.has(o.id))
-    .reduce((acc, o) => acc + o.cdrCount, 0);
 
   return (
     <form
       id="cdr-bundle-form"
       action={formAction}
+      // 提交后保留勾选；React 的自动重置会让复选框回到初始全选，下一次点击因此无效。
+      onReset={(event) => event.preventDefault()}
       aria-busy={isPending}
       className="rounded-xl border bg-card p-4 shadow-sm space-y-4"
     >
       <input type="hidden" name="from" value={from} />
       <input type="hidden" name="to" value={to} />
+      {selectedOrders.map((order) => (
+        <input key={order.id} type="hidden" name="orderIds" value={order.id} />
+      ))}
 
       <div className="flex items-center justify-between">
         <h2 className="text-base font-semibold">
           候选工单（{from === to ? from : `${from} → ${to}`}）
         </h2>
         <div className="text-xs text-muted-foreground">
-          已选 {selected.size} 单 · 共 {totalCdr} 个 CDR 文件
+          已选 {selectedOrders.length} 单 · 共 {totalCdr} 个 CDR 文件
         </div>
       </div>
 
@@ -126,46 +123,41 @@ export function CreateBundleForm({
               </tr>
             </thead>
             <tbody className="divide-y">
-              {eligible.map((o) => {
-                const checked = selected.has(o.id);
-                return (
-                  <tr key={o.id}>
-                    <td className="px-3 py-2">
-                      <Checkbox
-                        name="orderIds"
-                        value={o.id}
-                        aria-label={`选择工单 ${o.orderNo}`}
-                        checked={checked}
-                        disabled={isPending}
-                        onCheckedChange={() => toggleOne(o.id)}
-                      />
-                    </td>
-                    <td className="px-3 py-2 font-sans tabular-nums text-xs">
-                      {o.orderNo}
-                    </td>
-                    <td className="px-3 py-2">{orderIdentityLabel(o)}</td>
-                    <td className="px-3 py-2 text-right font-sans tabular-nums">{o.cdrCount}</td>
-                    <td className="px-3 py-2 text-xs text-muted-foreground">
-                      {formatDateTimeShanghai(new Date(o.submittedAt))}
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      <Link
-                        href={`/orders/${o.id}`}
-                        className="text-xs underline-offset-2 hover:underline"
-                      >
-                        查看 →
-                      </Link>
-                    </td>
-                  </tr>
-                );
-              })}
+              {eligible.map((o) => (
+                <tr key={o.id}>
+                  <td className="px-3 py-2">
+                    <Checkbox
+                      aria-label={`选择工单 ${o.orderNo}`}
+                      checked={checkedIds.has(o.id)}
+                      disabled={isPending}
+                      onCheckedChange={() => toggleOne(o.id)}
+                    />
+                  </td>
+                  <td className="px-3 py-2 font-sans tabular-nums text-xs">
+                    {o.orderNo}
+                  </td>
+                  <td className="px-3 py-2">{orderIdentityLabel(o)}</td>
+                  <td className="px-3 py-2 text-right font-sans tabular-nums">{o.cdrCount}</td>
+                  <td className="px-3 py-2 text-xs text-muted-foreground">
+                    {formatDateTimeShanghai(new Date(o.submittedAt))}
+                  </td>
+                  <td className="px-3 py-2 text-right">
+                    <Link
+                      href={`/orders/${o.id}`}
+                      className="text-xs underline-offset-2 hover:underline"
+                    >
+                      查看 →
+                    </Link>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </TableScrollArea>
       )}
 
       <div className="flex flex-wrap items-start justify-between gap-3">
-        {selected.size === 0 ? (
+        {selectedOrders.length === 0 ? (
           <DisabledReason cause="status" reason="先勾选至少一个工单">
             <PendingButton pending={isPending} disabled pendingLabel="正在生成…">
               生成下载包

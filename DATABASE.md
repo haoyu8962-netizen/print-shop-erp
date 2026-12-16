@@ -35,7 +35,7 @@ applies_to: repository source at last_verified
 
 ## 款式改尺寸与价格确认
 
-`OrderItem.customSizeRequested` 保存是否要求更改标准尺寸。宽高仍使用精度为两位小数的 `actualWidthMm`、`actualHeightMm`。迁移 `20261203090200_order_item_custom_size_requested` 为已有行设置默认值 false；已保存的非标准宽高仍参与原有判断，已确认价格和工资快照保留。
+`OrderItem.customSizeRequested` 保存是否要求更改标准尺寸。宽高仍使用精度为两位小数的 `actualWidthMm`、`actualHeightMm`。迁移 `20261203090200_order_item_custom_size_requested` 为已有行设置默认值 false；已保存的非标准宽高仍参与原有判断，已确认价格和工资快照保留。生产打印件以保存的宽高为准，见 [跨设备打印与可用性](./docs/跨设备打印与可用性.md#款式尺寸)。
 
 ## 2026-09-29 建单颜色与库存物料
 

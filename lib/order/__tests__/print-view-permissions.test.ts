@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   OrderSettlementType,
@@ -368,6 +369,24 @@ describe('getOrderForPrint permissions', () => {
     expect(result?.hasPendingChange).toBe(true);
   });
 
+});
+
+it('读取改尺寸标记与实际宽高，供纸面和生产指令摘要使用', async () => {
+  const item = { name: '专版款', quantity: 1000, crafts: [], designs: [], specification: '大号封90×165' };
+  dbMock.order.findFirst.mockResolvedValue({
+    id: 'custom-size', orderNo: 'GD-SIZE', workOrderVersion: 1,
+    status: OrderStatus.RELEASED, changeRequests: [], createdAt: new Date('2026-09-13'),
+    items: [
+      { ...item, id: 'sized', sequence: 1, customSizeRequested: true, actualWidthMm: new Decimal('90.50'), actualHeightMm: new Decimal('165.00') },
+      { ...item, id: 'undecided', sequence: 2, customSizeRequested: true, actualWidthMm: null, actualHeightMm: null },
+    ],
+    packagingGroups: [], shipments: [], productionProgressSteps: [], productionOperations: [],
+  });
+  const order = await getOrderForPrint('custom-size', { id: 'admin', role: Role.ADMIN }, 'https://erp.example.com');
+  expect(order?.items).toEqual([
+    expect.objectContaining({ customSizeRequested: true, actualWidthMm: '90.5', actualHeightMm: '165' }),
+    expect.objectContaining({ customSizeRequested: true, actualWidthMm: null, actualHeightMm: null }),
+  ]);
 });
 
 it('resolves relative artwork URLs for standalone PDF rendering', async () => {

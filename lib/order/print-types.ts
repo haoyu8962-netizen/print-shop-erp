@@ -72,6 +72,10 @@ export type PrintOrderItem = {
     | 'MANUAL_QUOTE';
   artworkVersion?: string | null;
   specification?: string | null;
+  // 实际生产宽高（毫米，十进制文本）；改尺寸后留空表示交工厂核定。
+  customSizeRequested: boolean;
+  actualWidthMm: string | null;
+  actualHeightMm: string | null;
   paperType?: string | null;
   paperWeightGsm?: number | null;
   quantity: number;

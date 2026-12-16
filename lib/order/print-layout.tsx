@@ -8,6 +8,7 @@ import { formatDateInputShanghai } from '@/lib/format/dates';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { ORDER_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 
+import { printItemSize, type PrintItemSize } from './print-item-size';
 import type {
   PrintFoilTechnique,
   PrintLamination,
@@ -717,11 +718,7 @@ function ItemTable({
             return (
               <tr key={item.id}>
                 <td><span className="badge">{item.sequence}</span></td>
-                <td className={!clean(item.specification) ? 'miss' : undefined}>
-                  {clean(item.specification)
-                    ? externalPriceBusinessText(item.specification!)
-                    : '未填'}
-                </td>
+                <ItemSpecificationCell item={item} />
                 <td>
                   <div>{clean(item.name) ?? `款式 ${item.sequence}`}</div>
                   {itemPaper ? <div className="item-material">{itemPaper}</div> : null}
@@ -761,6 +758,23 @@ function ItemTable({
         </tfoot>
       ) : null}
     </table>
+  );
+}
+
+function ItemSpecificationCell({ item }: { item: PrintOrderItem }) {
+  const size = printItemSize(item);
+  const specification = formatSpecification(item);
+  if (!size) return <td className={!specification ? 'miss' : undefined}>{specification ?? '未填'}</td>;
+  return (
+    <td>
+      {size.dimensions ? (
+        <div className="item-size">
+          {size.customSizeRequested ? <><small>改尺寸</small> </> : null}
+          {size.dimensions} <small>毫米</small>
+        </div>
+      ) : <div className="item-size miss">改尺寸待核定</div>}
+      <div className="item-size-note">{formatSizeNote(item, size)}</div>
+    </td>
   );
 }
 
@@ -998,6 +1012,8 @@ function auditOrder(order: PrintOrder, packaging: Map<string, ItemPackaging>): s
   for (const item of order.items) {
     const prefix = `图 ${item.sequence}`;
     if (!clean(item.specification)) warnings.push(`${prefix} 规格未填`);
+    const size = printItemSize(item);
+    if (size && !size.dimensions) warnings.push(`${prefix} 改尺寸待核定`);
     if (!clean(formatPaper(item))) warnings.push(`${prefix} 纸张未填`);
     if (
       declaredCraftNames(item).length === 0 &&
@@ -1021,6 +1037,16 @@ function auditOrder(order: PrintOrder, packaging: Map<string, ItemPackaging>): s
   if (!clean(shipment.receiverAddress)) warnings.push('收货地址未填');
   // Summarize repeated missing fields without creating paper-only audit pages.
   return unique(warnings.map((warning) => order.items.length > 1 ? warning.replace(/^图 \d+ /, '款式') : warning));
+}
+
+function formatSpecification(item: PrintOrderItem): string | null {
+  const specification = clean(item.specification);
+  return specification ? externalPriceBusinessText(specification) : null;
+}
+
+// 生产以实际尺寸为准，所选规格只作参照，用小字标在尺寸下方。
+function formatSizeNote(item: PrintOrderItem, size: PrintItemSize): string {
+  return `${size.customSizeRequested ? '原规格' : '规格'} ${formatSpecification(item) ?? '未填'}`;
 }
 
 function formatPaper(item: PrintOrderItem): string | null {
@@ -1262,7 +1288,11 @@ function paginateItems(items: PrintOrderItem[], showItemPaper: boolean): {
 }
 
 function estimateItemRowUnits(item: PrintOrderItem, showItemPaper: boolean): number {
-  const specificationLines = estimateTextLines(item.specification, 8);
+  const size = printItemSize(item);
+  // 尺寸固定占一行并撑宽规格列，下方小字的原规格每行约容纳 14 字。
+  const specificationLines = size
+    ? 1 + estimateTextLines(formatSizeNote(item, size), 14)
+    : estimateTextLines(item.specification, 8);
   const nameLines = estimateTextLines(item.name, 20);
   const materialLines = showItemPaper ? estimateTextLines(formatPaper(item), 24) : 0;
   const processLines = estimateTextLines(formatItemProcess(item), 24);
@@ -1517,6 +1547,7 @@ body{
 .order-document .sheet.dense .items .col-pack{ width:18mm; }
 .order-document .sheet.dense .items .col-bags{ width:16mm; }
 .order-document .sheet.dense .item-process,
+.order-document .sheet.dense .item-size-note,
 .order-document .sheet.dense .item-material{ font-size:6.8pt; margin-top:.4mm; }
 .order-document .sheet.dense .thumb .box{ max-height:42mm; }
 .sec:first-of-type{ border-top:none; }
@@ -1539,7 +1570,10 @@ tfoot td{ border-top:.4mm solid var(--rule); border-bottom:none; font-size:11.5p
 .items tbody td{ height:7mm; }
 .items tbody td:nth-child(2),.items tbody td:nth-child(3){ overflow-wrap:anywhere; }
 .item-process,
+.item-size-note,
 .item-material{ max-width:65mm; color:var(--mute); font-size:7.2pt; font-weight:600; line-height:1.35; margin-top:.7mm; }
+.item-size{ white-space:nowrap; }
+.item-size small{ font-size:6.8pt; }
 .empty-row{ height:14mm !important; text-align:center; }
 .col-fig{ width:14mm; }.col-spec{ width:26mm; }.col-qty,.col-pack{ width:26mm; }.col-bags{ width:22mm; }
 .flow tbody td{ min-height:11mm; }.flow .step{ font-size:11.5pt; font-weight:800; }
