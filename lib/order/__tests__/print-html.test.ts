@@ -51,6 +51,9 @@ function fixtureItem(overrides: Partial<FixtureItem> = {}): FixtureItem {
     pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL',
     artworkVersion: null,
     specification: '大号封90×165',
+    customSizeRequested: false,
+    actualWidthMm: null,
+    actualHeightMm: null,
     paperType: '珠光纸',
     paperWeightGsm: 160,
     quantity: 5_000,
@@ -553,6 +556,61 @@ describe('buildPrintHtml', () => {
     expect(html).toContain('<span class="txt">福字款</span>');
     expect(html).toContain('<small class="flow-item">图 1 · 福字款</small>');
     expect(html).toContain('<div class="lbl">纸张类型</div>');
+  });
+
+  it('改尺寸款式以实际宽高作为规格，原目录规格只作参照', async () => {
+    const html = await renderPrintHtml(fixtureOrder({
+      items: [fixtureItem({ customSizeRequested: true, actualWidthMm: '90.5', actualHeightMm: '165' })],
+    }));
+    expect(visibleText(html)).toContain('改尺寸 90.5×165 毫米 原规格 大号封90×165');
+    expect(visibleText(html)).not.toContain('待核定');
+    expect(html.match(/<article class="sheet(?: dense)?"/g)).toHaveLength(1);
+  });
+
+  it('改尺寸但未填宽高时标明尺寸待核定，并列入数据不完整提示', async () => {
+    const html = await renderPrintHtml(fixtureOrder({
+      items: [fixtureItem({ customSizeRequested: true, actualWidthMm: null, actualHeightMm: null })],
+    }));
+    expect(visibleText(html)).toContain('改尺寸待核定 原规格 大号封90×165');
+    expect(visibleText(html)).toContain('图 1 改尺寸待核定');
+    expect(html.match(/<article class="sheet(?: dense)?"/g)).toHaveLength(1);
+  });
+
+  it('没有改尺寸标记时，宽高与目录一致只印规格，不一致或规格未写尺寸则印实际宽高', async () => {
+    const catalog = await renderPrintHtml(fixtureOrder({
+      items: [fixtureItem({ actualWidthMm: '90', actualHeightMm: '165' })],
+    }));
+    expect(catalog).toContain('<td>大号封90×165</td>');
+    expect(visibleText(catalog)).not.toContain('毫米');
+
+    const unrecorded = await renderPrintHtml(fixtureOrder());
+    expect(unrecorded).toContain('<td>大号封90×165</td>');
+
+    const legacy = await renderPrintHtml(fixtureOrder({
+      items: [
+        fixtureItem({ actualWidthMm: '95', actualHeightMm: '170.25' }),
+        fixtureItem({
+          id: 'item-2', sequence: 2, specification: '大号', actualWidthMm: '90', actualHeightMm: '165',
+          designs: [fixtureDesign({ id: 'design-2' })],
+        }),
+      ],
+      packagingGroups: [],
+    }));
+    expect(visibleText(legacy)).toContain('95×170.25 毫米 规格 大号封90×165');
+    expect(visibleText(legacy)).toContain('90×165 毫米 规格 大号');
+    expect(visibleText(legacy)).not.toContain('改尺寸');
+  });
+
+  it.each([2, 3, 4])('%i 款都改尺寸的普通工单与目录尺寸工单页数相同', async (itemCount) => {
+    const items = fixtureItems(itemCount);
+    const resized = items.map((item, index) => ({
+      ...item, customSizeRequested: true,
+      actualWidthMm: index === 1 ? null : '190.25', actualHeightMm: index === 1 ? null : '265.75',
+    }));
+    const sheets = async (order: PrintOrder) =>
+      (await renderPrintHtml(order)).match(/<article class="sheet(?: dense)?"/g)?.length;
+    expect(await sheets(fixtureOrder({ items }))).toBe(1);
+    expect(await sheets(fixtureOrder({ items: resized }))).toBe(1);
   });
 
   it('全单只用一种纸张时不逐行重复，纸张只看顶部栏；缺纸张的行不单独算一种', async () => {
