@@ -2558,6 +2558,9 @@ function readOrderQuotePresentation({
         item.quoteStatus === 'complete'
           ? (result?.suggestedSubtotal ?? null)
           : null),
+      // 只有与当前款式条件一致的自动报价才能作为人工定价的起始金额。
+      suggestedAmount: result?.suggestedSubtotal ?? null,
+      suggestedAmountStale: Boolean(view) && !current,
       components:
         !manualPrice && item.quoteStatus === 'complete'
             ? (result?.components ?? []).map((component) => ({
@@ -2692,6 +2695,7 @@ function readOrderQuotePresentation({
     railQuoteItems,
     railLogistics,
     currentPackagingResult,
+    packagingQuoteStale,
     railPackaging,
     currentExternalOrderQuote,
     currentCreateOrderQuote,
@@ -3412,6 +3416,7 @@ function renderOrderFormExtras(model: ReturnType<typeof useOrderFormController>)
     expandedWatchedItem,
     adminPriceFacts,
     adminPrices,
+    railQuoteItems,
     externalQuoteQuoting,
     setExternalOrderQuote,
     watchedPackagingGroups,
@@ -3419,6 +3424,7 @@ function renderOrderFormExtras(model: ReturnType<typeof useOrderFormController>)
     packagingRows,
     packagingRowLabel,
     currentPackagingResult,
+    packagingQuoteStale,
     adminPackagingPrices,
   } = model;
   return {
@@ -3558,7 +3564,8 @@ function renderOrderFormExtras(model: ReturnType<typeof useOrderFormController>)
                 value={expandedWatchedItem.adminPrice}
                 factsKey={adminPriceFacts(expandedWatchedItem)}
                 disabled={orderFormControlsDisabled}
-                suggestedAmount={quoteViews[itemsArray.fields[expandedItem]?.id]?.result?.suggestedSubtotal}
+                suggestedAmount={railQuoteItems[expandedItem]?.suggestedAmount}
+                suggestedAmountStale={railQuoteItems[expandedItem]?.suggestedAmountStale}
                 error={adminPrices[expandedItem]?.error}
                 onChange={(price) => setValue(`items.${expandedItem}.adminPrice`, price, { shouldDirty: true, shouldValidate: true })}
               /> : null}
@@ -3573,6 +3580,7 @@ function renderOrderFormExtras(model: ReturnType<typeof useOrderFormController>)
                     scope={packagingRows.flatMap((row, item) => row.groupIndex === index ? [packagingRowLabel(item)] : []).join('、')}
                     note={packagingBoxType(group.mode) ? '包含盒子和装盒费用。' : ''}
                     suggestedAmount={currentPackagingResult?.groups[index]?.suggestedUnitPrice}
+                    suggestedAmountStale={packagingQuoteStale}
                     error={adminPackagingPrices[index]?.error}
                     onChange={(price) => setValue(`packagingGroups.${index}.adminPrice`, price, { shouldDirty: true, shouldValidate: true })}
                   />

@@ -397,7 +397,7 @@ PageHeader
 
 两端复用同一提交复核弹窗和费用组件。缺项不再仅靠禁用按钮表达：提交校验或点击缺项后定位对应款式/字段，报价刷新和输入本身不请求滚动。复核内容区可通过键盘滚动，确认按钮保持可达。离页保护覆盖未保存输入及待上传文件，已提交后的反馈流程沿用原角色约定。
 
-管理员的人工定价、款式名称和稿件版本入口由操作者身份控制；纸张/工艺可选范围、必填资料及是否计入物流费用继续由原业务规则控制。外部销售不能使用管理员定价，工作台报价保留加工费加价比例，不混入建单包装/物流收费。
+管理员的人工定价、款式名称和稿件版本入口由操作者身份控制；纸张/工艺可选范围、必填资料及是否计入物流费用继续由原业务规则控制。外部销售不能使用管理员定价，工作台报价保留加工费加价比例，不混入建单包装/物流收费。选择人工定价时，只用与当前数量和款式条件一致的自动报价预填金额；新报价返回前显示“自动报价待更新”，金额留空由管理员填写。
 
 验证入口：`components/business/order/__tests__/ExternalSalesOrderFormRail.browser.spec.tsx`、`components/business/order/__tests__/OrderCreateReview.browser.spec.tsx`、`components/business/order/__tests__/OrderFormBNavigation.browser.spec.tsx`（六视口×明暗主题、overflow、44px、axe、键盘与输入稳定性）；真实框架和持久化回归为 `tests/e2e/order-create-ui-parity.spec.ts`、`tests/e2e/admin-create-pricing.spec.ts`。2026-09-14 的范围与证据见 [跨端建单修复记录](./docs/audits/2026-09-14-order-create-ui-parity.md)。
 

@@ -1,7 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { Client } from 'pg';
 import sharp from 'sharp';
-import { E2E_PASSWORD, E2E_USERS, login } from './_helpers';
+import {
+  E2E_PASSWORD,
+  E2E_USERS,
+  login,
+  selectExternalSalesForAdminOrder,
+  withDb,
+} from './_helpers';
 
 // 业主 2026-09-24：管理员建单一律代外部销售，不再有未关联的工厂直单。
 test('管理员代外部销售建单保留人工价格并校验改量', async ({
@@ -112,6 +118,81 @@ test('管理员代外部销售建单保留人工价格并校验改量', async ({
   await page.context().clearCookies();
   await login(page, { from: `/orders?q=${encodeURIComponent(orderName)}`, username: E2E_USERS.billingSales.username, password: E2E_PASSWORD });
   await expect(page.locator('[data-sales-order-card], [data-sales-order-row]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('改数量后新报价返回前选人工定价，不沿用原数量的金额', async ({ page }) => {
+  test.setTimeout(120_000);
+  const orderName = `改量人工定价 ${Date.now()}`;
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await login(page, {
+    from: '/orders/new',
+    username: E2E_USERS.owner.username,
+    password: E2E_PASSWORD,
+  });
+  await selectExternalSalesForAdminOrder(page);
+  await page.getByRole('textbox', { name: '工单名称', exact: true }).fill(orderName);
+  await page
+    .getByRole('textbox', { name: '收货地址', exact: true })
+    .fill('张先生 13800138000 广东省佛山市南海区测试路1号');
+  for (const [group, label] of [
+    ['纸张材质', '红卡纸'],
+    ['克重', '180g'],
+    ['规格', '中号封'],
+  ]) {
+    await page
+      .getByRole('group', { name: group, exact: true })
+      .getByRole('button', { name: label, exact: true })
+      .click();
+  }
+  const quantity = page.getByRole('spinbutton', { name: '数量', exact: true });
+  const processing = page.getByRole('group', { name: '款式加工费', exact: true });
+  const manual = processing.getByRole('button', { name: '人工定价', exact: true });
+  const amount = processing.getByLabel('本款加工费（元）');
+  await quantity.fill('1000');
+  await expect(processing).toContainText('自动报价 ¥ 175.00', { timeout: 30_000 });
+
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let quoteRequested = false;
+  await page.route('**/orders/new', async (route) => {
+    if (route.request().method() === 'POST' && route.request().headers()['next-action']) {
+      quoteRequested = true;
+      await held;
+    }
+    await route.continue();
+  });
+  await quantity.fill('2000');
+  await manual.click();
+  await expect(amount).toHaveValue('');
+  await expect(processing).not.toContainText('¥ 175.00');
+  await processing.getByLabel('定价原因').fill('客户协议加工价');
+  await expect.poll(() => quoteRequested).toBe(true);
+  release();
+  await expect(processing).toContainText('自动报价 ¥ 350.00', { timeout: 30_000 });
+  await expect(amount).toHaveValue('');
+
+  await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+  await expect(processing.getByRole('status')).toContainText('请填写有效价格');
+  await expect(page).toHaveURL(/\/orders\/new/);
+  expect(await withDb(async (db) =>
+    (await db.query('SELECT id FROM "Order" WHERE "customName"=$1', [orderName])).rowCount)).toBe(0);
+
+  // 报价与当前数量一致后，重新选择人工定价仍以自动报价为起点。
+  await processing.getByRole('button', { name: '自动计价', exact: true }).click();
+  await manual.click();
+  await expect(amount).toHaveValue('350.00');
+  await amount.fill('340');
+  await processing.getByLabel('定价原因').fill('客户协议加工价');
+  await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+  await page.waitForURL(/\/orders\/(?!new\b)[a-z0-9]+$/, { timeout: 45_000 });
+  expect(await withDb(async (db) =>
+    (await db.query(
+      `SELECT i.quantity,i.subtotal::text FROM "OrderItem" i
+       JOIN "Order" o ON o.id=i."orderId" WHERE o."customName"=$1`,
+      [orderName],
+    )).rows)).toEqual([{ quantity: 2000, subtotal: '340.00' }]);
   expect(errors).toEqual([]);
 });
 
