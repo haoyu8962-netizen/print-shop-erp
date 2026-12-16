@@ -1908,19 +1908,24 @@ function createOrderPackagingCommands({
     });
   }
 
-  function resetShipmentCarrierFacts() {
+  /** 各地址的省份在到付期间保留，只是不参与报价和保存；重量按新的结算方式重新计算。 */
+  function changeSfCollect(collect: boolean) {
     invalidateOrderQuoteRequests(externalQuoteRequestGate.current);
     const chargeOptions = {
       shouldDirty: true,
       shouldValidate: true,
     } as const;
-    setValue('destinationProvince', null, chargeOptions);
+    const billingProvince = (current: string | null | undefined, address: string | null | undefined) =>
+      current || parsePastedReceiverAddress(address ?? '').province;
+    setValue('isSfCollect', collect, chargeOptions);
+    setValue('destinationProvince',
+      billingProvince(getValues('destinationProvince'), getValues('receiverAddress')), chargeOptions);
     setValue('quotedWeightKg', null, chargeOptions);
     setValue(
       'additionalShipments',
       getValues('additionalShipments').map((shipment) => ({
         ...shipment,
-        destinationProvince: null,
+        destinationProvince: billingProvince(shipment.destinationProvince, shipment.receiverAddress),
         quotedWeightKg: null,
       })),
       chargeOptions,
@@ -1933,7 +1938,7 @@ function createOrderPackagingCommands({
     changePackagingType,
     changePackagingMixing,
     changeExternalUnitsPerBag,
-    resetShipmentCarrierFacts,
+    changeSfCollect,
   };
 }
 
@@ -1986,7 +1991,7 @@ function useOrderQuoteInputs({
       shipments: [
         {
           shipmentKey: '1',
-          province: values.destinationProvince,
+          province: values.isSfCollect ? null : values.destinationProvince,
           billableWeightKg: null,
           itemQuantity: primaryItemQuantities.reduce(
             (sum, quantity) => sum + quantity,
@@ -1996,7 +2001,7 @@ function useOrderQuoteInputs({
         },
         ...additional.map((shipment, index) => ({
           shipmentKey: String(index + 2),
-          province: shipment.destinationProvince,
+          province: values.isSfCollect ? null : shipment.destinationProvince,
           billableWeightKg: null,
           itemQuantity: shipment.itemQuantities.reduce(
             (sum, quantity) => sum + quantity,
@@ -2170,7 +2175,7 @@ function useOrderQuoteProjection({
     shipments: [
       {
         shipmentKey: '1',
-        province: watchedDestinationProvince,
+        province: watchedIsSfCollect ? null : watchedDestinationProvince,
         billableWeightKg: null,
         itemQuantity: watchedPrimaryQuantities.reduce(
           (sum, quantity) => sum + quantity,
@@ -2180,7 +2185,7 @@ function useOrderQuoteProjection({
       },
       ...watchedShipments.map((shipment, index) => ({
         shipmentKey: String(index + 2),
-        province: shipment.destinationProvince,
+        province: watchedIsSfCollect ? null : shipment.destinationProvince,
         billableWeightKg: null,
         itemQuantity: shipment.itemQuantities.reduce(
           (sum, quantity) => sum + quantity,
@@ -3879,7 +3884,7 @@ function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController
     changePackagingMixing,
     changeExternalUnitsPerBag,
     updatePendingDesigns,
-    resetShipmentCarrierFacts,
+    changeSfCollect,
   } = model;
   return {
     onActiveIndexChange: (setExpandedItem),
@@ -3988,23 +3993,7 @@ function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController
               });
               setExternalInputRevision((current) => current + 1);
             }),
-    onSfCollectChange: ((value) => {
-              setValue('isSfCollect', value, {
-                shouldDirty: true,
-                shouldValidate: true,
-              });
-              if (value) {
-                resetShipmentCarrierFacts();
-              } else {
-                setValue(
-                  'destinationProvince',
-                  parsePastedReceiverAddress(
-                    getValues('receiverAddress') ?? '',
-                  ).province,
-                  { shouldDirty: true, shouldValidate: true },
-                );
-              }
-            }),
+    onSfCollectChange: (changeSfCollect),
   };
 }
 
