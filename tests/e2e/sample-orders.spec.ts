@@ -236,7 +236,12 @@ for (const entry of ['/workbench', '/orders/new']) for (const purpose of ['寄�
   });
 }
 
-test('姓名带有省名时，寄样按地址中的新疆核价并提交', async ({ page }) => {
+for (const { title, receiverName, receiverAddress, recognized } of [
+  { title: '姓名带有省名时，寄样按地址中的新疆核价并提交',
+    receiverName: '张广东', receiverAddress: '张广东 13800138000 新疆乌鲁木齐市测试路1号', recognized: '新疆' },
+  { title: '收货人以省名开头、地址没有写省份时，寄样选择新疆后才核价并提交',
+    receiverName: '广东老张', receiverAddress: '广东老张 13800138000 乌鲁木齐市天山区测试路1号', recognized: '' },
+]) test(title, async ({ page }) => {
   test.setTimeout(120_000);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -244,10 +249,15 @@ test('姓名带有省名时，寄样按地址中的新疆核价并提交', async
   await page.getByRole('button', { name: '寄样品', exact: true }).click();
   await page.getByLabel('样品名称').fill(`省份识别寄样 ${Date.now()}`);
   await page.getByLabel('样品数量').fill('2');
-  await page.getByLabel('收货地址', { exact: true }).fill('张广东 13800138000 新疆乌鲁木齐市测试路1号');
-  await expect(page.getByLabel('收货人', { exact: true })).toHaveValue('张广东');
+  await page.getByLabel('收货地址', { exact: true }).fill(receiverAddress);
+  await expect(page.getByLabel('收货人', { exact: true })).toHaveValue(receiverName);
   await expect(page.getByLabel('手机号', { exact: true })).toHaveValue('13800138000');
-  await expect(page.getByLabel('收件省份')).toHaveValue('新疆');
+  const province = page.getByLabel('收件省份');
+  await expect(province).toHaveValue(recognized);
+  if (!recognized) {
+    await expect(province).toHaveAccessibleDescription('没有从地址中识别到省份，请补充省份后再核对费用。');
+    await province.selectOption('新疆');
+  }
   await page.getByRole('button', { name: '核对费用', exact: true }).click();
   const save = page.getByRole('button', { name: '保存工单', exact: true });
   await expect(save).toBeEnabled({ timeout: 30_000 });
@@ -265,9 +275,7 @@ test('姓名带有省名时，寄样按地址中的新疆核价并提交', async
     const { rows: [shipment] } = await db.query(
       'SELECT "receiverName","receiverAddress","destinationProvince" FROM "OrderShipment" WHERE "orderId"=$1', [orderId],
     );
-    expect(shipment).toEqual({
-      receiverName: '张广东', receiverAddress: '张广东 13800138000 新疆乌鲁木齐市测试路1号', destinationProvince: '新疆',
-    });
+    expect(shipment).toEqual({ receiverName, receiverAddress, destinationProvince: '新疆' });
     const { rows: [fee] } = await db.query(
       `SELECT amount::text FROM "OrderCustomerCharge" WHERE "orderId"=$1 AND "businessKey"='SHIPMENT:1:SHIPPING_FEE'`, [orderId],
     );
@@ -282,6 +290,12 @@ test('寄样地址没有写明省份或与所选省份不同时，报价前提�
   await page.getByLabel('样品名称').fill('省份核对寄样');
   const address = page.getByLabel('收货地址', { exact: true });
   const province = page.getByLabel('收件省份');
+  await address.fill('张广东 13800138000 新疆乌鲁木齐市测试路1号');
+  await expect(province).toHaveValue('新疆');
+  // 店名以省名开头时，也不能按店名中的省份计费。
+  await address.fill('湖南土菜馆 13800138000 深圳市南山区科技路1号');
+  await expect(page.getByLabel('收货人', { exact: true })).toHaveValue('湖南土菜馆');
+  await expect(province).toHaveValue('');
   await address.fill('张广东 13800138000 新疆乌鲁木齐市测试路1号');
   await expect(province).toHaveValue('新疆');
   // 换成没有写明省份的地址后，不能沿用上一个地址的省份计费。

@@ -338,7 +338,7 @@ describe('OrderFormB', () => {
       receiverAddress: '张广东 13800138000 新疆乌鲁木齐市测试路1号',
     })).toMatch(/省份<\/span><p[^>]*>新疆<\/p>/);
     expect(render(undefined, { receiverAddress: '张三 13800138000 北京路88号' }))
-      .toContain('未识别，请在地址中写明省份，否则快递费待核价');
+      .toContain('未识别，请在地址中写明省市（如广东省佛山市），否则快递费待核价');
   });
 
   it('allows internal settlement to make the receiver phone optional', () => {

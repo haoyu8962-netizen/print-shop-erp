@@ -304,12 +304,17 @@ test('建单地址没有写明省份时快递费待核价，补上省份后按�
   const shippingFee = page.getByRole('region', { name: '费用明细', exact: true })
     .locator('dl > div').filter({ has: page.getByRole('term').filter({ hasText: /^快递费/ }) });
   await address.fill('张广东 13800138000 北京路88号');
-  await expect(form.getByText('未识别，请在地址中写明省份，否则快递费待核价', { exact: true })).toBeVisible();
+  await expect(form.getByText('未识别，请在地址中写明省市（如广东省佛山市），否则快递费待核价', { exact: true })).toBeVisible();
   await expect(shippingFee).toContainText('省份待确认');
   await expect(shippingFee.getByRole('definition')).toHaveText('待核价', { timeout: 30_000 });
   await address.fill('张广东 13800138000 新疆乌鲁木齐市北京路88号');
   await expect(form.getByText('新疆', { exact: true })).toBeVisible();
   await expect(shippingFee).toContainText('快递费 中通 · 新疆');
+  await expect(shippingFee.getByRole('definition')).toContainText(/¥\s*\d/, { timeout: 30_000 });
+  // 地址末尾带公司名时，仍按写明的省份报价。
+  await address.fill('张三 13800138000 广东省佛山市南海区桂城街道测试路1号某某科技有限公司');
+  await expect(form.getByText('广东', { exact: true })).toBeVisible();
+  await expect(shippingFee).toContainText('快递费 中通 · 广东');
   await expect(shippingFee.getByRole('definition')).toContainText(/¥\s*\d/, { timeout: 30_000 });
 });
 

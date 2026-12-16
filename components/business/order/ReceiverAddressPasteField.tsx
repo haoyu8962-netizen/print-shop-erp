@@ -147,7 +147,7 @@ export function ReceiverAddressPasteField({
                 省份
               </span>
               <p className="min-w-0 break-words text-sm font-semibold">
-                {parsed.province ?? '未识别，请在地址中写明省份，否则快递费待核价'}
+                {parsed.province ?? '未识别，请在地址中写明省市（如广东省佛山市），否则快递费待核价'}
               </p>
             </div>
           ) : null}
