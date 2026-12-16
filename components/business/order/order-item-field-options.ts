@@ -26,31 +26,22 @@ export function orderItemFieldOptions(
     item.paperType,
     options?.papers,
   );
+  const routePapers = externalOrderPapersForRoute(products, item.pricingRoute, options?.papers);
+  const suppliesSpecification = (paper: (typeof routePapers)[number]) =>
+    externalOrderWeightOptionsForSelection(paper, item.pricingRoute, item.specification ?? '')
+      .some((option) => !option.disabled);
+  // 原规格已没有纸张供应时，先选纸张，再由新纸张决定可用规格。
+  const paperDecidesSpecification = item.pricingRoute === OrderItemPricingRoute.STOCK_BLANK ||
+    !routePapers.some(suppliesSpecification);
   // Display order only (stable sort): normalizeExternalOrderItem still picks the
   // default paper from the catalog order, so reordering buttons cannot change it.
-  const externalPaperOptions: OrderPaperOption[] =
-    externalOrderPapersForRoute(
-      products,
-      item.pricingRoute,
-      options?.papers,
-    ).map((paper) => ({
-      value: paper.key,
-      label: paper.label,
-      disabled: (() => {
-        if (item.pricingRoute === OrderItemPricingRoute.STOCK_BLANK) {
-          return externalOrderAvailableSpecifications(paper, item.pricingRoute).length === 0;
-        }
-        const weightOptions = externalOrderWeightOptionsForSelection(
-          paper,
-          item.pricingRoute,
-          item.specification ?? '',
-        );
-        return (
-          weightOptions.length === 0 ||
-          weightOptions.every((option) => option.disabled)
-        );
-      })(),
-    })).sort((left, right) => paperDisplayRank(left.label) - paperDisplayRank(right.label));
+  const externalPaperOptions: OrderPaperOption[] = routePapers.map((paper) => ({
+    value: paper.key,
+    label: paper.label,
+    disabled: paperDecidesSpecification
+      ? externalOrderAvailableSpecifications(paper, item.pricingRoute).length === 0
+      : !suppliesSpecification(paper),
+  })).sort((left, right) => paperDisplayRank(left.label) - paperDisplayRank(right.label));
   const externalFoilOptions: OrderFoilSwatchOption[] =
     options?.foilColors.map((foil) => ({
       value: foil.name,

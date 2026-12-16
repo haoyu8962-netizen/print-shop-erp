@@ -83,6 +83,7 @@ function selectItem(
     paperMaterials: catalog.options?.papers,
     preserveCustomSize: selected.options.preserveCustomSize ?? true,
     preserveName: true,
+    keepUnavailable: change.type === 'foil' || change.type === 'technique' || change.type === 'printFoil',
   });
 }
 

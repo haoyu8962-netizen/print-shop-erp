@@ -52,6 +52,7 @@ import {
   createExternalOrderItem,
   normalizeExternalOrderItem,
 } from '@/lib/order/order-item-configuration';
+import { unavailableOrderItemSelections } from '@/lib/order/order-item-availability';
 
 import { externalShipmentContactIssues } from '@/lib/order/external-shipment-contact';
 import { extraShipmentIssues } from './extra-shipment-issues';
@@ -1568,6 +1569,7 @@ function createOrderItemSelection({
         paperMaterials: externalCreateOrderOptions?.papers,
         preserveCustomSize: true,
         preserveName: true,
+        keepUnavailable: true,
       }),
       { shouldDirty: true, shouldValidate: true },
     );
@@ -2003,6 +2005,12 @@ function useOrderQuoteInputs({
     };
   }, [getValues]);
 
+  const unavailableSelections = useMemo(() => watchedItems.flatMap((item, itemIndex) =>
+    unavailableOrderItemSelections(item, products, externalCreateOrderOptions?.papers).map((issue) => ({
+      ...issue,
+      itemIndex,
+      summary: `第 ${item.fig ?? itemIndex + 1} 款：${issue.message}`,
+    }))), [watchedItems, products, externalCreateOrderOptions?.papers]);
   const automaticItemFactsKey = watchedItems
     .map((item) => quoteFactsKey(item, watchedItems.length))
     .join('|');
@@ -2018,6 +2026,7 @@ function useOrderQuoteInputs({
         resetSpecification: !item.specification,
         preserveCustomSize: true,
         preserveName: true,
+        keepUnavailable: true,
       });
       if (JSON.stringify(normalized) !== JSON.stringify(item)) {
         setValue(`items.${index}`, normalized, {
@@ -2093,6 +2102,7 @@ function useOrderQuoteInputs({
 
 
   return {
+    unavailableSelections,
     currentLogisticsQuoteInput,
     packagingShipments,
     currentPackagingQuoteInput,
@@ -2114,6 +2124,7 @@ type UseOrderQuoteProjectionInput = Pick<
   | 'currentPackagingQuoteInput'
   | 'currentLogisticsQuoteInput'
   | 'missingLaminationIndex'
+  | 'unavailableSelections'
   | 'watchedPackagingGroups'
   | 'externalOrderQuote'
 >;
@@ -2129,6 +2140,7 @@ function useOrderQuoteProjection({
     currentPackagingQuoteInput,
     currentLogisticsQuoteInput,
     missingLaminationIndex,
+    unavailableSelections,
     watchedPackagingGroups,
     externalOrderQuote,
 }: UseOrderQuoteProjectionInput) {
@@ -2225,6 +2237,7 @@ function useOrderQuoteProjection({
   ]);
   const currentExternalQuoteRequestReady =
     missingLaminationIndex < 0 &&
+    unavailableSelections.length === 0 &&
     watchedItems.length > 0 &&
     watchedItems.every(
       (item) =>
@@ -2715,7 +2728,9 @@ type CreateOrderSubmissionInput = Pick<
   ReturnType<typeof createOrderDraftCommands> &
   ReturnType<typeof useOrderUploads> &
   ReturnType<typeof readOrderQuotePresentation> &
+  ReturnType<typeof useOrderQuoteInputs> &
   ReturnType<typeof useOrderQuoteProjection>,
+  | 'unavailableSelections'
   | 'handleSubmit'
   | 'setState'
   | 'setUploadError'
@@ -2747,6 +2762,7 @@ type CreateOrderSubmissionInput = Pick<
 >;
 
 function createOrderSubmission({
+    unavailableSelections,
     handleSubmit,
     setState,
     setUploadError,
@@ -2866,7 +2882,7 @@ function createOrderSubmission({
     if (!data.receiverAddress?.trim()) issues.push('收货地址必填');
     if (!data.receiverPhone?.trim()) issues.push('收货电话必填');
     issues.push(...externalShipmentContactIssues(data.additionalShipments).map((issue) => issue.message));
-    if (!currentExternalOrderQuote?.quoteToken) {
+    if (!currentExternalOrderQuote?.quoteToken && unavailableSelections.length === 0) {
       issues.push('请等待最新费用报价完成');
     }
     data.items.forEach((item, index) => {
@@ -2916,6 +2932,12 @@ function createOrderSubmission({
       // 与费用栏一致：保存草稿只拦外部销售，不亮出提交阶段才要求的名称、收货、设计图等校验。
       if (intent !== 'draft') setSubmissionValidationVisible(true);
       setErrorFocusMessage(ADMIN_EXTERNAL_SALES_REQUIRED_MESSAGE);
+      setErrorFocusRequest((current) => current + 1);
+      return;
+    }
+    if (unavailableSelections.length) {
+      if (intent !== 'draft') setSubmissionValidationVisible(true);
+      setErrorFocusMessage(unavailableSelections[0].summary);
       setErrorFocusRequest((current) => current + 1);
       return;
     }
@@ -3131,6 +3153,7 @@ type ReadOrderFormPresentationInput = Pick<
   ReturnType<typeof readOrderQuotePresentation> &
   ReturnType<typeof createOrderSubmission> &
   ReturnType<typeof useOrderQuoteProjection>,
+  | 'unavailableSelections'
   | 'watchedItems'
   | 'expandedItem'
   | 'initialItem'
@@ -3156,6 +3179,7 @@ type ReadOrderFormPresentationInput = Pick<
 >;
 
 function readOrderFormPresentation({
+    unavailableSelections,
     watchedItems,
     expandedItem,
     initialItem,
@@ -3238,11 +3262,13 @@ function readOrderFormPresentation({
           )
         : false;
       const quantityMessage = errors.items?.[index]?.quantity?.message;
+      const unavailable = (field: (typeof unavailableSelections)[number]['field']) =>
+        unavailableSelections.find((issue) => issue.itemIndex === index && issue.field === field)?.message;
       const itemError = {
         route: errors.items?.[index]?.pricingRoute?.message,
-        paper: errors.items?.[index]?.paperType?.message,
-        weight: errors.items?.[index]?.paperWeightGsm?.message,
-        specification: errors.items?.[index]?.specification?.message,
+        paper: errors.items?.[index]?.paperType?.message ?? unavailable('paper'),
+        weight: errors.items?.[index]?.paperWeightGsm?.message ?? unavailable('weight'),
+        specification: errors.items?.[index]?.specification?.message ?? unavailable('specification'),
         dimensions: errors.items?.[index]?.actualWidthMm?.message ?? errors.items?.[index]?.actualHeightMm?.message,
         foilColors:
           errors.items?.[index]?.frontFoilColors?.message ??
@@ -3299,6 +3325,9 @@ function readOrderFormPresentation({
         designNameIssueSummary(issue), { fieldId: `items.${issue.index}.name`, itemIndex: issue.index },
       ])),
       ...Object.fromEntries(shipmentIssues.map((issue) => [issue.summary, { fieldId: issue.fieldId }])),
+      ...Object.fromEntries(unavailableSelections.map((issue) => [
+        issue.summary, { fieldId: `items.${issue.itemIndex}.${issue.field}`, itemIndex: issue.itemIndex },
+      ])),
       [ADMIN_EXTERNAL_SALES_REQUIRED_MESSAGE]: { fieldId: 'externalSalesUserId' },
     },
     summary: [
@@ -3362,6 +3391,7 @@ function readOrderFormPresentation({
     packagingView,
     activeDesignNameIssue,
     externalFieldErrors,
+    unavailableSelections,
   };
 }
 
@@ -3382,6 +3412,7 @@ function useOrderFormController(props: OrderFormProps) {
     ...drafts,
     ...uploads,
     ...draftCommands,
+    ...quoteInputs,
     ...quoteProjection,
     ...quoteView,
   });
@@ -4129,6 +4160,9 @@ function OrderForm(props: OrderFormProps) {
     createdDraft,
     localDraftReady,
     missingLaminationIndex,
+    unavailableSelections,
+    setErrorFocusMessage,
+    setErrorFocusRequest,
     setExpandedItem,
     pendingLocalDraft,
     isExternalSalesActor,
@@ -4227,6 +4261,22 @@ function OrderForm(props: OrderFormProps) {
               }}
             >
               选择覆膜
+            </Button>
+          }
+        />
+      ) : null}
+      {localDraftReady && !createdDraft && unavailableSelections.length > 0 ? (
+        <ActionNotice
+          tone="warning"
+          title={unavailableSelections[0].summary}
+          description={`${unavailableSelections.length > 1 ? `共 ${unavailableSelections.length} 项需要重选。` : ''}原来的选择仍保留，重新选择后继续报价。`}
+          action={
+            <Button type="button" variant="outline" className="min-h-11"
+              onClick={() => {
+                setErrorFocusMessage(unavailableSelections[0].summary);
+                setErrorFocusRequest((current) => current + 1);
+              }}>
+              重新选择
             </Button>
           }
         />

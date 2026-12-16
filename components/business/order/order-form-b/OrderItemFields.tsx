@@ -411,6 +411,7 @@ export function OrderItemMaterialFields({
             label: `${option.value}g`,
           }))}
           disabled={disabled}
+          emptyHint="选择纸张后显示可选克重"
           error={itemErrors?.weight}
           onChange={onWeightChange}
         />

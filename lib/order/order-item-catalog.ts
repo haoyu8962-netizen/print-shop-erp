@@ -73,7 +73,8 @@ const AUTOMATIC_ROUTES = [
   OrderItemPricingRoute.COLOR_PRINT,
 ] as const;
 
-function paperFamilyLabel(paperType: string): string {
+/** 去掉克重后的目录纸名；同一纸张的不同克重共用。 */
+export function externalOrderPaperFamilyLabel(paperType: string): string {
   return paperType
     .replace(/^\s*\d+(?:\.\d+)?\s*(?:g|克)\s*/iu, '')
     .trim();
@@ -136,7 +137,7 @@ export function buildExternalOrderPapers<
       paperMaterialId,
       outOfStock,
     } = args;
-    const label = paperFamilyLabel(paperType);
+    const label = externalOrderPaperFamilyLabel(paperType);
     if (!label || isRetiredPaper({ paperType, weight })) return;
     const key = normalizeCatalogPricingText(label);
     const entry = byKey.get(key) ?? { label, variants: [] };
@@ -319,13 +320,8 @@ export function externalOrderPaperFromType(
   paperMaterials?: readonly ExternalOrderPaperMaterial[],
 ): ExternalOrderPaper | null {
   if (!paperType) return null;
-  return (
-    buildExternalOrderPapers(products, paperMaterials).find((paper) =>
-      paper.variants.some((candidate) =>
-        sameCatalogText(candidate.paperType, paperType),
-      ),
-    ) ?? null
-  );
+  const key = normalizeCatalogPricingText(externalOrderPaperFamilyLabel(paperType));
+  return buildExternalOrderPapers(products, paperMaterials).find((paper) => paper.key === key) ?? null;
 }
 
 export function externalOrderPaperType(
