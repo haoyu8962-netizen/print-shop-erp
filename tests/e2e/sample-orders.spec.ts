@@ -236,6 +236,67 @@ for (const entry of ['/workbench', '/orders/new']) for (const purpose of ['寄�
   });
 }
 
+test('姓名带有省名时，寄样按地址中的新疆核价并提交', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await login(page, 'e2e-sample-sales', '/workbench');
+  await page.getByRole('button', { name: '寄样品', exact: true }).click();
+  await page.getByLabel('样品名称').fill(`省份识别寄样 ${Date.now()}`);
+  await page.getByLabel('样品数量').fill('2');
+  await page.getByLabel('收货地址', { exact: true }).fill('张广东 13800138000 新疆乌鲁木齐市测试路1号');
+  await expect(page.getByLabel('收货人', { exact: true })).toHaveValue('张广东');
+  await expect(page.getByLabel('手机号', { exact: true })).toHaveValue('13800138000');
+  await expect(page.getByLabel('收件省份')).toHaveValue('新疆');
+  await page.getByRole('button', { name: '核对费用', exact: true }).click();
+  const save = page.getByRole('button', { name: '保存工单', exact: true });
+  await expect(save).toBeEnabled({ timeout: 30_000 });
+  await save.click();
+  await page.getByRole('button', { name: '查看已保存工单', exact: true }).click();
+  await page.waitForURL(/\/orders\/(?!new$)[a-z0-9]+$/);
+  const orderId = page.url().split('/').pop()!;
+  await page.getByRole('button', { name: '提交工单', exact: true }).click();
+  await page.getByRole('button', { name: '确认最新报价并提交', exact: true }).click();
+  const db = await database();
+  try {
+    await expect.poll(async () => (await db.query(
+      'SELECT status FROM "Order" WHERE id=$1', [orderId],
+    )).rows[0].status, { timeout: 30_000 }).toBe('PACKING');
+    const { rows: [shipment] } = await db.query(
+      'SELECT "receiverName","receiverAddress","destinationProvince" FROM "OrderShipment" WHERE "orderId"=$1', [orderId],
+    );
+    expect(shipment).toEqual({
+      receiverName: '张广东', receiverAddress: '张广东 13800138000 新疆乌鲁木齐市测试路1号', destinationProvince: '新疆',
+    });
+    const { rows: [fee] } = await db.query(
+      `SELECT amount::text FROM "OrderCustomerCharge" WHERE "orderId"=$1 AND "businessKey"='SHIPMENT:1:SHIPPING_FEE'`, [orderId],
+    );
+    expect(fee.amount).toBe('12.00');
+    expect(errors).toEqual([]);
+  } finally { await db.end(); }
+});
+
+test('寄样地址没有写明省份或与所选省份不同时，报价前提示核对', async ({ page }) => {
+  await login(page, 'e2e-sample-sales', '/workbench');
+  await page.getByRole('button', { name: '寄样品', exact: true }).click();
+  await page.getByLabel('样品名称').fill('省份核对寄样');
+  const address = page.getByLabel('收货地址', { exact: true });
+  const province = page.getByLabel('收件省份');
+  await address.fill('张广东 13800138000 新疆乌鲁木齐市测试路1号');
+  await expect(province).toHaveValue('新疆');
+  // 换成没有写明省份的地址后，不能沿用上一个地址的省份计费。
+  await address.fill('张广东 13800138000 乌鲁木齐市天山区测试路1号');
+  await expect(province).toHaveValue('');
+  await expect(province).toHaveAccessibleDescription('没有从地址中识别到省份，请补充省份后再核对费用。');
+  await page.getByRole('button', { name: '核对费用', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: '快递费' })).toContainText('待核价', { timeout: 30_000 });
+  await province.selectOption('新疆');
+  await expect(province).not.toHaveAccessibleDescription(/省份/);
+  await address.fill('张广东 13800138000 浙江省杭州市测试路1号');
+  await expect(province).toHaveValue('新疆');
+  await expect(province).toHaveAccessibleDescription('地址中的省份是浙江，与当前填写的新疆不同，请核对后再报价。');
+});
+
 test('新建工单样品入口六视口、明暗主题、触控和无障碍', async ({ page }) => {
   test.setTimeout(180_000);
   await page.emulateMedia({ reducedMotion: 'reduce' });

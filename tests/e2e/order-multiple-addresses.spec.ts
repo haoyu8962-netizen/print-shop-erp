@@ -244,6 +244,28 @@ test('更正收件人和电话后，键入门牌或粘贴街道都保留更正�
   expect(errors).toEqual([]);
 });
 
+test('建单地址没有写明省份时快递费待核价，补上省份后按该省报价', async ({ page }) => {
+  await login(page, {
+    username: E2E_USERS.owner.username,
+    password: E2E_PASSWORD,
+    from: '/orders/new',
+  });
+  await selectExternalSalesForAdminOrder(page);
+  const form = page.locator('[data-slot="order-form-b"]');
+  await form.getByRole('spinbutton', { name: '数量', exact: true }).fill('1000');
+  const address = form.getByRole('textbox', { name: '收货地址', exact: true });
+  const shippingFee = page.getByRole('region', { name: '费用明细', exact: true })
+    .locator('dl > div').filter({ has: page.getByRole('term').filter({ hasText: /^快递费/ }) });
+  await address.fill('张广东 13800138000 北京路88号');
+  await expect(form.getByText('未识别，请在地址中写明省份，否则快递费待核价', { exact: true })).toBeVisible();
+  await expect(shippingFee).toContainText('省份待确认');
+  await expect(shippingFee.getByRole('definition')).toHaveText('待核价', { timeout: 30_000 });
+  await address.fill('张广东 13800138000 新疆乌鲁木齐市北京路88号');
+  await expect(form.getByText('新疆', { exact: true })).toBeVisible();
+  await expect(shippingFee).toContainText('快递费 中通 · 新疆');
+  await expect(shippingFee.getByRole('definition')).toContainText(/¥\s*\d/, { timeout: 30_000 });
+});
+
 test('外部销售建单页添加地址并纳入报价和提交复核', async ({ page }) => {
   test.setTimeout(90_000);
   await login(page, {

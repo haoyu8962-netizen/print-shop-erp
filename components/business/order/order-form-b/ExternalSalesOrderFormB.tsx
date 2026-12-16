@@ -1029,6 +1029,7 @@ function OrderFormBShippingFields({ model }: { model: NonNullable<ReturnType<typ
             ? `${uid}-receiver-address-message`
             : undefined
         }
+        showProvince={!values.isSfCollect}
         onChange={onReceiverAddressChange}
         after={
           <FieldError id={`${uid}-receiver-address-message`} reservedLines={1}>

@@ -1,5 +1,6 @@
 import type { ClipboardEvent } from 'react';
-import { ZTO_PROVINCE_OPTIONS } from '../price/external-order-charges';
+import { normalizeZtoProvince } from '../price/external-order-charges';
+import { parseDestinationProvince, startsWithProvinceName } from './destination-province';
 
 /**
  * Pasted receiver strings ("张三，138…，浙江省杭州市…[平台码]") are parsed once,
@@ -22,23 +23,6 @@ export type ReceiverAddressDisplay = {
 export type ParsedReceiverAddress = PastedReceiverFacts &
   Pick<ReceiverAddressDisplay, 'address' | 'platformCode'>;
 
-const PROVINCE_SUFFIX = '(?:省|市|壮族自治区|回族自治区|维吾尔自治区|自治区)';
-
-/**
- * The billing province drives the freight tier, so a province name inside a
- * building, street or person name ("北京市朝阳区广东大厦", "青海省海南藏族自治州")
- * must not win. A name carrying its administrative suffix beats a bare one,
- * and within each class the earliest occurrence wins.
- */
-function parseDestinationProvince(normalized: string): string | null {
-  const earliest = (suffix: string) =>
-    ZTO_PROVINCE_OPTIONS
-      .map((candidate) => ({ candidate, index: normalized.search(new RegExp(`${candidate}${suffix}`)) }))
-      .filter((match) => match.index >= 0)
-      .sort((a, b) => a.index - b.index || b.candidate.length - a.candidate.length)[0]?.candidate;
-  return earliest(PROVINCE_SUFFIX) ?? earliest('') ?? null;
-}
-
 export function parsePastedReceiverAddress(value: string): PastedReceiverFacts {
   const normalized = value
     .trim()
@@ -48,7 +32,9 @@ export function parsePastedReceiverAddress(value: string): PastedReceiverFacts {
     /(?<!\d)(1[3-9](?:[-\s]?\d){9}|0\d{2,3}[-\s]?\d{7,8})(?!\d)/,
   );
   const receiverPhone = phoneMatch?.[1]?.replace(/\s/g, '') ?? null;
-  const province = parseDestinationProvince(normalized);
+  const province = parseDestinationProvince(
+    phoneMatch ? normalized.split(phoneMatch[0]) : [normalized],
+  );
   const explicitName = normalized.match(
     /(?:收货人|联系人|姓名)\s*[:：]?\s*([\p{Script=Han}A-Za-z·]{2,32}?)(?=\s|1[3-9]|0\d{2,3}|$)/u,
   )?.[1];
@@ -61,7 +47,7 @@ export function parsePastedReceiverAddress(value: string): PastedReceiverFacts {
       (candidate) =>
         /^[\p{Script=Han}A-Za-z·]{2,32}$/u.test(candidate) &&
         !/[省市区县旗镇乡街道路巷号弄栋座单元室村组社区花园大厦]/u.test(candidate) &&
-        !ZTO_PROVINCE_OPTIONS.includes(candidate),
+        !startsWithProvinceName(candidate),
     );
   const receiverName = (explicitName ?? nameCandidates[0] ?? null)?.slice(
     0,
@@ -164,11 +150,25 @@ export type ReceiverAddressChange = {
   parsed: ParsedReceiverAddress;
   /** 表单字段应保存的内容；current 为该字段现有内容。 */
   resolve: (fact: keyof ReceiverFacts, current: string | null | undefined) => string;
-  /** 截至本次修改，各字段最近一次识别到的内容。 */
-  recognized: ReceiverFacts;
+  /**
+   * 计费省份应保存的内容。自动识别的省份始终跟随当前地址，地址不再写明省份时清空待确认，
+   * 不沿用上一个地址的省份；手工选择的省份只在粘贴新的收货信息时替换。
+   */
+  resolveBillingProvince: (current: string | null | undefined) => string;
+  recognition: ReceiverRecognition;
 };
 
-export function receiverFacts(parsed: ParsedReceiverAddress): ReceiverFacts {
+export type ReceiverRecognition = {
+  text: string;
+  /** 截至这段文字，各字段最近一次识别到的内容。 */
+  facts: ReceiverFacts;
+};
+
+export function recognizeReceiver(text: string): ReceiverRecognition {
+  return { text, facts: receiverFacts(parseReceiverAddressInput(text)) };
+}
+
+function receiverFacts(parsed: ParsedReceiverAddress): ReceiverFacts {
   return {
     receiverName: parsed.receiverName,
     receiverPhone: parsed.receiverPhone,
@@ -179,13 +179,14 @@ export function receiverFacts(parsed: ParsedReceiverAddress): ReceiverFacts {
 
 /**
  * 地址文字每次变化后的处理结果。pasted 为本次粘贴的原文，键入时为 null；
- * previous 为修改前最近一次识别到的内容。
+ * before 为修改前的地址文字和识别结果。
  */
 export function receiverAddressChange(
   next: string,
   pasted: string | null,
-  previous: ReceiverFacts,
+  before: ReceiverRecognition,
 ): ReceiverAddressChange {
+  const previous = before.facts;
   const parsed = parseReceiverAddressInput(next);
   const facts = receiverFacts(parsed);
   const supplied = pasted === null ? null : {
@@ -205,12 +206,47 @@ export function receiverAddressChange(
       : applyParsedReceiverFact(
           current, facts[fact], 'input', keepsPrevious(fact) ? null : previous[fact],
         ),
-    recognized: {
-      receiverName: latest('receiverName'),
-      receiverPhone: latest('receiverPhone'),
-      province: latest('province'),
-      addressDetail: latest('addressDetail'),
+    resolveBillingProvince: (current) => {
+      const existing = current ?? '';
+      const follows = !existing.trim()
+        || existing === parseReceiverAddressInput(before.text).province
+        || Boolean(supplied?.province || supplied?.receiverPhone);
+      return follows ? (parsed.province ?? '') : existing;
     },
+    recognition: {
+      text: next,
+      facts: {
+        receiverName: latest('receiverName'),
+        receiverPhone: latest('receiverPhone'),
+        province: latest('province'),
+        addressDetail: latest('addressDetail'),
+      },
+    },
+  };
+}
+
+export type BillingProvinceCheck = { kind: 'missing' | 'conflict'; message: string };
+
+/** 报价前核对计费省份；尚未填写地址或省份与地址一致时返回 null。 */
+export function checkBillingProvince(
+  address: string,
+  billingProvince: string | null | undefined,
+): BillingProvinceCheck | null {
+  if (!address.trim()) return null;
+  const recognized = parseReceiverAddressInput(address).province;
+  const billing = billingProvince?.trim() ?? '';
+  if (!billing) {
+    return {
+      kind: 'missing',
+      message: recognized
+        ? `地址中的省份是${recognized}，请补充省份后再核对费用。`
+        : '没有从地址中识别到省份，请补充省份后再核对费用。',
+    };
+  }
+  if (!recognized || recognized === (normalizeZtoProvince(billing) ?? billing)) return null;
+  return {
+    kind: 'conflict',
+    message: `地址中的省份是${recognized}，与当前填写的${billing}不同，请核对后再报价。`,
   };
 }
 

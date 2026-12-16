@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Input } from '@/components/ui/input';
 import { ReceiverAddressPasteField } from './ReceiverAddressPasteField';
+import { BillingProvinceMessage, billingProvinceA11yProps } from './BillingProvinceMessage';
+import { checkBillingProvince } from '@/lib/order/receiver-address-paste';
 import { orderItemRowLabel } from '@/lib/order/item-label';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { Label } from '@/components/ui/label';
@@ -69,6 +71,7 @@ export function AddOrderShipmentForm({
   const auxiliary = useOrderEditorAuxiliary({ dirty: opened, pending });
   const source = sources.find((row) => row.id === sourceId);
   const blocked = pending || auxiliary.blocked;
+  const provinceCheck = checkBillingProvince(receiver.receiverAddress, receiver.destinationProvince);
   function submit(mode: 'preview' | 'save') {
     if (!source || blocked) return;
     const input: AddOrderShipmentInput = {
@@ -196,7 +199,7 @@ export function AddOrderShipmentForm({
                         receiverAddress: next,
                         receiverName: change.resolve('receiverName', current.receiverName),
                         receiverPhone: change.resolve('receiverPhone', current.receiverPhone),
-                        destinationProvince: change.resolve('province', current.destinationProvince),
+                        destinationProvince: change.resolveBillingProvince(current.destinationProvince),
                       }))
                     }
                   />
@@ -208,10 +211,18 @@ export function AddOrderShipmentForm({
                     required
                     maxLength={key === 'receiverName' ? 64 : 32}
                     value={receiver[key]}
+                    {...(key === 'destinationProvince'
+                      ? billingProvinceA11yProps(`${uid}-${key}`, provinceCheck)
+                      : {})}
                     onChange={(event) =>
                       setReceiver({ ...receiver, [key]: event.target.value })
                     }
                   />
+                  {key === 'destinationProvince' && provinceCheck ? (
+                    <div className="mt-2">
+                      <BillingProvinceMessage fieldId={`${uid}-${key}`} check={provinceCheck} />
+                    </div>
+                  ) : null}
                   </>
                 )}
               </div>

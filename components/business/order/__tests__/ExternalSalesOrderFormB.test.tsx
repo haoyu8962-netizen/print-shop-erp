@@ -326,6 +326,14 @@ describe('OrderFormB', () => {
     expect(html).toContain('顺丰到付（本单不计快递费）');
   });
 
+  it('收货预览显示计费省份，地址没有写明省份时说明怎么补', () => {
+    expect(render(undefined, {
+      receiverAddress: '张广东 13800138000 新疆乌鲁木齐市测试路1号',
+    })).toMatch(/省份<\/span><p[^>]*>新疆<\/p>/);
+    expect(render(undefined, { receiverAddress: '张三 13800138000 北京路88号' }))
+      .toContain('未识别，请在地址中写明省份，否则快递费待核价');
+  });
+
   it('allows internal settlement to make the receiver phone optional', () => {
     const html = render(undefined, {
       receiverAddress: '广东省佛山市测试路 1 号',

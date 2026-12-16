@@ -6,10 +6,10 @@ import {
   parsePastedReceiverAddress,
   parseReceiverAddressInput,
   pastedTextareaValue,
+  checkBillingProvince,
   receiverAddressChange,
-  receiverFacts,
+  recognizeReceiver,
   stripProvincePrefix,
-  type ReceiverFacts,
 } from '../receiver-address-paste';
 
 describe('parseReceiverAddressInput', () => {
@@ -40,6 +40,59 @@ describe('parseReceiverAddressInput', () => {
   ])('takes the billing province from the administrative prefix, not a later place name: %s', (text, province) => {
     expect(parsePastedReceiverAddress(text).province).toBe(province);
   });
+
+  it.each([
+    ['张广东 13800138000 新疆乌鲁木齐市测试路1号', '新疆'],
+    ['张广东13800138000新疆乌鲁木齐市测试路1号', '新疆'],
+    ['张广东新疆乌鲁木齐市测试路1号 13800138000', '新疆'],
+    ['新疆乌鲁木齐市测试路1号 13800138000 张广东', '新疆'],
+    ['江西平 13800138000 浙江杭州西湖区测试路1号', '浙江'],
+    ['收货人：张三 手机：13800138000 所在地区：广东省 深圳市 南山区 详细地址：科技园1号', '广东'],
+    ['张三 13800138000 广东 深圳市 南山区 上海路1号', '广东'],
+    ['张三广东深圳市南山区测试路1号', '广东'],
+    ['张三 13800138000 上海浦东新区测试路1号', '上海'],
+    ['张三 13800138000 上海南京西路1号', '上海'],
+    ['张三 13800138000 北京长安街1号', '北京'],
+    ['上海徐汇 龙华西路1号 张三 13800138000', '上海'],
+    ['张三 13800138000 内蒙古锡林郭勒盟锡林浩特市测试路1号', '内蒙古'],
+    ['张三 13800138000 内蒙古呼伦贝尔市阿荣旗测试路1号', '内蒙古'],
+    ['张三 13800138000 黑龙江西安区测试路1号', '黑龙江'],
+    ['张三黑龙江牡丹江市西安区测试路1号', '黑龙江'],
+    ['张三 13800138000 青海海南州共和县测试路1号', '青海'],
+    ['张三 13800138000 天津市河北区中山路1号', '天津'],
+    ['张三 13800138000 新疆克孜勒苏柯尔克孜自治州测试路1号', '新疆'],
+    ['张三 13800138000 中国广西南宁市测试路1号', '广西'],
+    ['吉林吉林市昌邑区测试路1号', '吉林'],
+    ['上海上海市浦东新区测试路1号', '上海'],
+  ])('姓名、道路和同名地区不影响计费省份：%s', (text, province) => {
+    expect(parsePastedReceiverAddress(text).province).toBe(province);
+  });
+
+  it.each([
+    ['张广东 13800138000 乌鲁木齐市天山区测试路1号'],
+    ['张广东乌鲁木齐市天山区测试路1号'],
+    ['江西平 13800138000 乌鲁木齐市天山区测试路1号'],
+    ['江苏 13800138000 乌鲁木齐市天山区测试路1号'],
+    ['北京路88号'],
+    ['张三 13800138000 北京东路88号'],
+    ['张三 13800138000 广东大厦1号'],
+    ['张三 13800138000 广东国际大厦A区1号'],
+    ['张三 13800138000 浙江大学紫金港校区'],
+    ['张三 13800138000 深圳市南山区科技园1号 上海仪电'],
+    ['上海仪电公司 13800138000 深圳市南山区科技园1号'],
+    ['河北区中山路1号'],
+    ['海南州共和县测试路1号'],
+    ['张三 13800138000 香港特别行政区九龙广东道1号'],
+    ['寄件 广东省深圳市南山区 收件 新疆乌鲁木齐市天山区'],
+  ])('地址没有写明省份或写了两个省份时留待确认：%s', (text) => {
+    expect(parsePastedReceiverAddress(text).province).toBeNull();
+  });
+
+  it('以省名开头的地区文字不作为收货人，省名首字是姓氏的姓名除外', () => {
+    expect(parsePastedReceiverAddress('广东深圳 南山科技园1号 张三 13800138000').receiverName).toBe('张三');
+    expect(parsePastedReceiverAddress('张广东 13800138000 新疆乌鲁木齐市测试路1号').receiverName).toBe('张广东');
+    expect(parsePastedReceiverAddress('江西平 13800138000 浙江杭州测试路1号').receiverName).toBe('江西平');
+  });
 });
 
 describe('applyParsedReceiverFact', () => {
@@ -59,20 +112,19 @@ describe('applyParsedReceiverFact', () => {
 });
 
 describe('receiverAddressChange', () => {
-  const BLANK = { receiverName: null, receiverPhone: null, province: null, addressDetail: null };
   const ORIGINAL = '王建国 13800138000 广东省佛山市南海区测试路2号';
-  const recognized = receiverFacts(parseReceiverAddressInput(ORIGINAL));
+  const recognized = recognizeReceiver(ORIGINAL);
 
   it('逐字键入完整收件信息后，姓名、电话和省份都取完整内容', () => {
     const typed = '欧阳建国 13800138000 黑龙江省哈尔滨市测试路2号';
-    let previous: ReceiverFacts = BLANK;
+    let previous = recognizeReceiver('');
     const form = { receiverName: '', receiverPhone: '', province: '' };
     for (let length = 1; length <= typed.length; length += 1) {
       const change = receiverAddressChange(typed.slice(0, length), null, previous);
       for (const fact of ['receiverName', 'receiverPhone', 'province'] as const) {
         form[fact] = change.resolve(fact, form[fact]);
       }
-      previous = change.recognized;
+      previous = change.recognition;
     }
     expect(form).toEqual({ receiverName: '欧阳建国', receiverPhone: '13800138000', province: '黑龙江' });
   });
@@ -114,15 +166,55 @@ describe('receiverAddressChange', () => {
     const change = receiverAddressChange('广东省佛山市 恒丰广场 5号', null, recognized);
     expect(change.resolve('receiverName', '王建国')).toBe('王建国');
     expect(change.resolve('receiverPhone', '13800138000')).toBe('13800138000');
-    expect(change.recognized.receiverName).toBe('王建国');
+    expect(change.recognition.facts.receiverName).toBe('王建国');
   });
 
   it('暂时删掉电话再重新键入时，仍能区分识别结果和更正内容', () => {
     const removed = receiverAddressChange('王建国 1380013800 广东省佛山市南海区测试路2号', null, recognized);
     expect(removed.resolve('receiverPhone', '13800138000')).toBe('13800138000');
-    const retyped = receiverAddressChange('王建国 13800138009 广东省佛山市南海区测试路2号', null, removed.recognized);
+    const retyped = receiverAddressChange('王建国 13800138009 广东省佛山市南海区测试路2号', null, removed.recognition);
     expect(retyped.resolve('receiverPhone', '13800138000')).toBe('13800138009');
     expect(retyped.resolve('receiverPhone', '13800138111')).toBe('13800138111');
+  });
+});
+
+describe('计费省份', () => {
+  const XINJIANG = '张先生 13800138000 新疆乌鲁木齐市测试路1号';
+  const WITHOUT_PROVINCE = '张先生 13800138000 乌鲁木齐市天山区测试路1号';
+
+  it('自动识别的省份跟随当前地址，地址不再写明省份时清空待确认', () => {
+    const before = recognizeReceiver(XINJIANG);
+    expect(receiverAddressChange('张先生 13800138000 浙江省杭州市测试路1号', null, before)
+      .resolveBillingProvince('新疆')).toBe('浙江');
+    expect(receiverAddressChange(WITHOUT_PROVINCE, null, before).resolveBillingProvince('新疆')).toBe('');
+    expect(receiverAddressChange(WITHOUT_PROVINCE, WITHOUT_PROVINCE, before).resolveBillingProvince('新疆')).toBe('');
+  });
+
+  it('手工选择的省份在修改门牌时保留，粘贴新的收货信息时替换', () => {
+    const before = recognizeReceiver(WITHOUT_PROVINCE);
+    const edited = receiverAddressChange(WITHOUT_PROVINCE.replace('1号', '2号'), null, before);
+    expect(edited.resolveBillingProvince('新疆')).toBe('新疆');
+    expect(receiverAddressChange('天山区新测试路8号', '天山区新测试路8号', before)
+      .resolveBillingProvince('新疆')).toBe('新疆');
+    const another = '李先生 13900139000 广州市天河区测试路1号';
+    expect(receiverAddressChange(another, another, before).resolveBillingProvince('新疆')).toBe('');
+    expect(receiverAddressChange(XINJIANG, XINJIANG, before).resolveBillingProvince('广东')).toBe('新疆');
+  });
+
+  it('报价前核对所选省份与地址是否一致', () => {
+    expect(checkBillingProvince('', '')).toBeNull();
+    expect(checkBillingProvince(XINJIANG, '新疆')).toBeNull();
+    expect(checkBillingProvince(XINJIANG, '新疆维吾尔自治区')).toBeNull();
+    expect(checkBillingProvince(WITHOUT_PROVINCE, '新疆')).toBeNull();
+    expect(checkBillingProvince(WITHOUT_PROVINCE, '')).toEqual({
+      kind: 'missing', message: '没有从地址中识别到省份，请补充省份后再核对费用。',
+    });
+    expect(checkBillingProvince(XINJIANG, null)).toEqual({
+      kind: 'missing', message: '地址中的省份是新疆，请补充省份后再核对费用。',
+    });
+    expect(checkBillingProvince(XINJIANG, '广东')).toEqual({
+      kind: 'conflict', message: '地址中的省份是新疆，与当前填写的广东不同，请核对后再报价。',
+    });
   });
 });
 

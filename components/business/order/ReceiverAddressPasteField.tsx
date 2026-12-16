@@ -8,9 +8,9 @@ import {
   parseReceiverAddressInput,
   pastedTextareaValue,
   receiverAddressChange,
-  receiverFacts,
+  recognizeReceiver,
   type ReceiverAddressChange,
-  type ReceiverFacts,
+  type ReceiverRecognition,
 } from '@/lib/order/receiver-address-paste';
 import { RequiredMark } from '@/components/business/form/RequiredMark';
 
@@ -35,6 +35,8 @@ type Props = {
   describedBy?: string;
   /** Parsed 地址 / 平台码 rows under the textarea; on by default. */
   preview?: boolean;
+  /** 表单没有单独的省份控件、直接按地址中的省份计费时，在预览中显示识别到的省份。 */
+  showProvince?: boolean;
   /** Contact fields shown at the top of the preview box (create forms). */
   children?: ReactNode;
   /** Error message slot rendered right after the textarea. */
@@ -62,6 +64,7 @@ export function ReceiverAddressPasteField({
   invalid,
   describedBy,
   preview = true,
+  showProvince = false,
   children,
   after,
   className,
@@ -74,12 +77,13 @@ export function ReceiverAddressPasteField({
   // tracking working). Cleared on the next tick in case nothing was inserted.
   const pasteRef = useRef<string | null>(null);
   // 最近一次识别到的内容；地址文字由外部改写（恢复草稿、切换用途）时按现有文字重新识别。
-  const recognizedRef = useRef<{ text: string; facts: ReceiverFacts } | null>(null);
+  const recognitionRef = useRef<ReceiverRecognition | null>(null);
   function report(next: string, pasted: string | null) {
-    const recognized = recognizedRef.current;
-    const previous = recognized?.text === value ? recognized.facts : receiverFacts(parsed);
-    const change = receiverAddressChange(next, pasted, previous);
-    recognizedRef.current = { text: next, facts: change.recognized };
+    const before = recognitionRef.current?.text === value
+      ? recognitionRef.current
+      : recognizeReceiver(value);
+    const change = receiverAddressChange(next, pasted, before);
+    recognitionRef.current = change.recognition;
     onChange(next, change);
   }
   return (
@@ -137,6 +141,16 @@ export function ReceiverAddressPasteField({
               {parsed.address || '—'}
             </p>
           </div>
+          {showProvince ? (
+            <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center border-t px-3 py-2.5">
+              <span className="text-xs font-bold tracking-widest text-muted-foreground">
+                省份
+              </span>
+              <p className="min-w-0 break-words text-sm font-semibold">
+                {parsed.province ?? '未识别，请在地址中写明省份，否则快递费待核价'}
+              </p>
+            </div>
+          ) : null}
           {parsed.platformCode ? (
             <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center border-t px-3 py-2.5">
               <span className="text-xs font-bold tracking-widest text-muted-foreground">

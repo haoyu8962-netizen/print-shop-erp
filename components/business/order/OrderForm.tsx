@@ -2612,7 +2612,7 @@ function readOrderQuotePresentation({
           ? '快递费 · 顺丰到付'
           : watchedShipments.length > 0
             ? `快递费 中通 · ${watchedShipments.length + 1} 个地址`
-          : `快递费 中通${watchedDestinationProvince ? ` · ${watchedDestinationProvince}` : ' · 未填地址'}${typeof billableWeight === 'string' || typeof billableWeight === 'number' ? ` · ${billableWeight}kg` : ''}`,
+          : `快递费 中通 · ${watchedDestinationProvince || (watchedReceiverAddress?.trim() ? '省份待确认' : '未填地址')}${typeof billableWeight === 'string' || typeof billableWeight === 'number' ? ` · ${billableWeight}kg` : ''}`,
         packagingLabel: `纸箱耗材 ${totalQuantity.toLocaleString('zh-CN')}个`,
         message:
           logisticsQuote?.error ??
@@ -3633,6 +3633,7 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
     submissionValidationVisible,
     watchedShipments,
     watchedItems,
+    watchedIsSfCollect,
   } = model;
   return {
     afterShipping: (<fieldset
@@ -3755,6 +3756,7 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
                                 label="详细地址"
                                 value={watchedShipments[shipmentIndex]?.receiverAddress ?? ''}
                                 invalid={Boolean(errors.additionalShipments?.[shipmentIndex]?.receiverAddress)}
+                                showProvince={!watchedIsSfCollect}
                                 onChange={(next, change) => {
                                   setValue(`additionalShipments.${shipmentIndex}.receiverAddress`, next, {
                                     shouldDirty: true,
