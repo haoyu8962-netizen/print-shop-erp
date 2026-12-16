@@ -6,7 +6,7 @@ type WageWithJob = {
   job: { workDate: Date | null; completedQty: Decimal.Value | null; completedAt: Date | null };
 };
 /** 一条已结算提成对应的生产登记。corrected 表示该日登记已更正为没有实际生产。 */
-export type SettledWageFacts = { corrected: boolean; completedQty: string | null; completedAt: Date | null };
+type SettledWageFacts = { corrected: boolean; completedQty: string | null; completedAt: Date | null };
 
 function currentWageFacts(wage: WageWithJob): SettledWageFacts {
   if (isCorrectedWage(wage.snapshot)) return { corrected: true, completedQty: null, completedAt: null };
