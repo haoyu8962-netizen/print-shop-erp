@@ -591,6 +591,27 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     expect((await db.orderLog.findFirstOrThrow({ where: { orderId: f.order.id, action: 'PRODUCTION_QUANTITY_REJECTED' } })).changedFields).toMatchObject({ requestedQty: '990', workDate: todayShanghai(), notActuallyProduced: true });
     await registerProductionCompletion(completion(reset), worker);
   });
+  it('rejects an approval that also declares no production, then keeps explicit rejection and a single valid approval', async () => {
+    const f = await assigned(); await registerProductionCompletion({ ...completion(f.job, '999'), reason: '申报 999 个' }, worker);
+    const pending = await db.productionJob.findUniqueOrThrow({ where: { id: f.job.id } });
+    const contradictory = { ...completion(pending, '999'), mode: 'APPROVE' as const, reason: '已核实未生产，请驳回本次误报', notActuallyProduced: true };
+    await expect(registerProductionCompletion(contradictory, admin)).rejects.toThrow('没有实际生产');
+    expect(await db.productionJob.findUniqueOrThrow({ where: { id: f.job.id } })).toEqual(pending);
+    expect(await db.productionWage.count({ where: { jobId: f.job.id } })).toBe(0);
+    expect(await db.orderLog.count({ where: { orderId: f.order.id, action: 'PRODUCTION_REGISTERED' } })).toBe(0);
+    await expect(registerProductionCompletion({ ...contradictory, mode: 'REJECT', confirmedAdditionalProduction: true }, admin)).rejects.toThrow('额外实际生产');
+    await registerProductionCompletion({ ...contradictory, mode: 'REJECT' }, admin);
+    const reset = await db.productionJob.findUniqueOrThrow({ where: { id: f.job.id } });
+    expect(reset).toMatchObject({ status: 'PENDING', completedQty: null, requestedQty: null });
+    expect(await db.productionWage.count({ where: { jobId: f.job.id } })).toBe(0);
+    await registerProductionCompletion({ ...completion(reset, '999'), reason: '实际完成 999 个' }, worker);
+    const again = await db.productionJob.findUniqueOrThrow({ where: { id: f.job.id } });
+    const approval = { ...completion(again, '999'), mode: 'APPROVE' as const, reason: '逐箱核实 999 个' };
+    await registerProductionCompletion(approval, admin);
+    await expect(registerProductionCompletion(approval, admin)).resolves.toMatchObject({ status: 'COMPLETED' });
+    const entries = await db.productionWageEntry.findMany({ where: { wage: { jobId: f.job.id } } });
+    expect(entries.map(entry => entry.amount.toString())).toEqual(['199.8']);
+  });
   it('rejects stale reassignment and non-admin publication', async () => {
     const f = await assigned();
     await expect(publishProductionDispatch({ ...f.request, requestKey: randomUUID() }, admin)).rejects.toThrow('已修改');

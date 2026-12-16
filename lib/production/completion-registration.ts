@@ -62,6 +62,9 @@ export async function registerProductionCompletionInTx(tx: Prisma.TransactionCli
   options: { recordSource?: PlannedCompletionRecordSource } = {}) {
   const input = completionSchema.parse(raw);
   if (options.recordSource && input.mode !== 'BACKFILL') throw new ProductionInputError('代登记只能按补登记处理');
+  // 声明与操作相互矛盾时不取任何一方：未生产只能驳回，驳回不能同时声明有额外生产。
+  if (input.notActuallyProduced && input.mode !== 'REJECT') throw new ProductionInputError('已勾选没有实际生产，只能驳回数量申请；确有生产请取消勾选后核定实际数量');
+  if (input.mode === 'REJECT' && input.confirmedAdditionalProduction) throw new ProductionInputError('已勾选额外实际生产，不能按没有实际生产驳回；请核对后只保留一项');
   const requestHash = createHash('sha256').update(JSON.stringify([actor.id, input])).digest('hex');
   if (input.mode !== 'COMPLETE') await assertProductionAdmin(tx, actor);
   else if (actor.role !== 'WORKER') throw new ProductionInputError('请使用生产师傅账号登记完成');
