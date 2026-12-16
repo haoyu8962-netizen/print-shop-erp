@@ -1176,8 +1176,9 @@ function formatFlowItemLabel(row: FlowRow): string | null {
 }
 
 function formatCarrier(shipment: PrintShipment, isSfCollect: boolean): string | null {
-  if (isSfCollect) return '顺丰到付';
   const carrier = clean(shipment.carrierCode);
+  // 到付工单中已按其他物流公司登记的地址，按实际登记打印。
+  if (isSfCollect && (!carrier || carrier === 'SF' || !shipment.carrierRegistered)) return '顺丰到付';
   return carrier ? CARRIER_LABEL[carrier] ?? carrier : null;
 }
 

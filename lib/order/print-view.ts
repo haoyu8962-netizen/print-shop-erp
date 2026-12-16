@@ -399,6 +399,7 @@ export async function getOrderForPrint(
     receiverAddress: shipment.receiverAddress,
     expressCode: shipment.expressCode,
     carrierCode: shipment.carrierCode,
+    carrierRegistered: shipment.registrationVersion > 0,
     trackingNo: shipment.trackingNo,
     lines: shipment.lines.map((line) => ({
       orderItemSequence: line.orderItem.sequence,

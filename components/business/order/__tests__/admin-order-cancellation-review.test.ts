@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CancellationSettlementReference } from '@/lib/order/change-request';
-import { cancellationReviewIssue } from '../admin-order-cancellation-review';
+import { cancellationReviewIssue, initialSettlementFee } from '../admin-order-cancellation-review';
 
 const preview: CancellationSettlementReference = {
   referenceSettleFee: '100.10',
@@ -27,6 +27,15 @@ describe('cancellation review before confirmation', () => {
   });
   it('allows explicitly reviewed zero-production cancellation', () => {
     expect(cancellationReviewIssue({ ...ready, producedQuantity: 0, previewQuantity: 0, preview: { ...preview, referenceSettleFee: '0.00', calculation: 'ZERO_PRODUCTION' }, finalFee: '0.00' })).toBeNull();
+  });
+  it('打样部分完工不预填金额，并要求金额与核定依据同时存在', () => {
+    const total: CancellationSettlementReference = { ...preview, referenceSettleFee: '88.00', calculation: 'PROOF_ORDER_TOTAL_V1' };
+    const partial: CancellationSettlementReference = { ...total, calculation: 'PROOF_PARTIAL_MANUAL_V1' };
+    expect([initialSettlementFee(total), initialSettlementFee(partial)]).toEqual(['88.00', '']);
+    expect(cancellationReviewIssue({ ...ready, preview: total, finalFee: '88.00' })).toBeNull();
+    expect(cancellationReviewIssue({ ...ready, preview: partial, finalFee: '' })).toContain('请核定最终结算金额');
+    expect(cancellationReviewIssue({ ...ready, preview: partial, finalFee: '88.00' })).toContain('核定依据');
+    expect(cancellationReviewIssue({ ...ready, preview: partial, finalFee: '44.00', adjustmentReason: '完成一半' })).toBeNull();
   });
   it('rejects quantity outside the order before approving', () => {
     for (const producedQuantity of [null, -1, 1.5, 1001, Number.NaN]) {

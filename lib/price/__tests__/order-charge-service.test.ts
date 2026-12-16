@@ -659,11 +659,13 @@ describe('external order charge persistence', () => {
     );
     expect(resolved.requiresAdminConfirmation).toBe(true);
     expect(shipping).toMatchObject({
-      status: 'ESTIMATED',
-      amount: '0.00',
+      status: 'PENDING_AMOUNT',
+      amount: null,
       suggestedAmount: null,
     });
+    expect(resolved.totalAmount).toBe('3.00');
     expect(shipping?.pricingSnapshot.actual).toMatchObject({
+      amount: null,
       provisional: true,
       requiresAdminConfirmation: true,
     });
@@ -701,6 +703,38 @@ describe('external order charge persistence', () => {
       overrideReason: '承运商与包材实际结算金额',
     });
     expect(resolved.totalAmount).toBe('7.35');
+  });
+
+  it.each([
+    ['未填写时保持待核且不沿用纸箱费说明', null, { status: 'PENDING_AMOUNT', amount: null, overrideReason: null }, '4.25'],
+    ['明确填写零元时保存零元和说明', '0', { status: 'ESTIMATED', amount: '0.00', overrideReason: '加固纸箱' }, '4.25'],
+    ['填写金额时保存金额和说明', '46.00', { status: 'ESTIMATED', amount: '46.00', overrideReason: '加固纸箱' }, '50.25'],
+  ])('无法自动计算的快递费%s', async (_name, shippingFee, expected, totalAmount) => {
+    const resolved = await resolveExternalOrderChargesForFinalization(
+      dbMock as never,
+      {
+        isSfCollect: false,
+        shipments: [
+          {
+            ...input.shipments[0]!,
+            province: '香港',
+            shippingFee,
+            packingMaterialFee: '4.25',
+            overrideReason: '加固纸箱',
+          },
+        ],
+      },
+      'logistics-book-1',
+      now,
+      { allowPending: true },
+    );
+
+    expect(resolved.charges.find((charge) => charge.categoryCode === 'SHIPPING_FEE'))
+      .toMatchObject({ suggestedAmount: null, ...expected });
+    expect(resolved.charges.find((charge) => charge.categoryCode === 'PACKING_MATERIAL'))
+      .toMatchObject({ amount: '4.25', overrideReason: '加固纸箱' });
+    expect(resolved.totalAmount).toBe(totalAmount);
+    expect(resolved.requiresAdminConfirmation).toBe(true);
   });
 
   it('keeps an administrator note when the confirmed amount equals the suggestion', async () => {
@@ -807,7 +841,8 @@ describe('external order charge persistence', () => {
 
     expect(resolved.requiresAdminConfirmation).toBe(true);
     expect(packaging?.suggestedAmount).toBeNull();
-    expect(packaging?.amount).toBe('0.00');
+    expect(packaging?.amount).toBeNull();
+    expect(packaging?.status).toBe('PENDING_AMOUNT');
     expect(
       (packaging?.pricingSnapshot.quote as { errors: string[] }).errors.join(
         '；',

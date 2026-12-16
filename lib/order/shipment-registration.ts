@@ -50,7 +50,9 @@ export async function registerShipment(raw: ShipmentRegistrationInput, actor: { 
       throw new OrderInvariantError('工单已被修改，请刷新后重新登记');
     }
     if ([OrderStatus.CANCELLED, OrderStatus.FINISHED].includes(order.status as 'CANCELLED' | 'FINISHED')) throw new OrderInvariantError('该工单已关闭，不能登记发货');
-    if ((input.confirm || shipment.status === ShipmentStatus.SHIPPED) && order.isSfCollect && input.carrierCode !== 'SF') {
+    const carrierChanged = input.carrierCode !== (shipment.carrierCode ?? '') || (input.carrierCode === 'OTHER' && input.carrierName !== (shipment.carrierName ?? ''));
+    // 改为到付前已用其他物流公司发出的地址，可以保留原公司更正单号。
+    if ((input.confirm || (shipment.status === ShipmentStatus.SHIPPED && carrierChanged)) && order.isSfCollect && input.carrierCode !== 'SF') {
       throw new OrderInvariantError('本单为顺丰到付，请选择顺丰或先更正物流费用');
     }
     const now = new Date();

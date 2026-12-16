@@ -5387,8 +5387,14 @@ describe('setOrderSfCollect — 后期履约标识', () => {
       }),
     });
     expect(dbMock.orderShipment.updateMany).toHaveBeenCalledWith({
-      where: { orderId: 'order-1' },
-      data: { carrierCode: 'SF' },
+      where: {
+        orderId: 'order-1',
+        OR: [
+          { registrationVersion: 0 },
+          { status: 'PLANNED', trackingNo: null, labels: { none: {} } },
+        ],
+      },
+      data: { carrierCode: 'SF', carrierName: null },
     });
     expect(dbMock.order.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -5776,9 +5782,10 @@ describe('setOrderSfCollect — 后期履约标识', () => {
       where: { id: 'charge-shipping' },
       data: expect.objectContaining({
         sourceRuleId: null,
+        status: 'PENDING_AMOUNT',
         suggestedAmount: null,
-        amount: '0.00',
-        overrideReason: '取消顺丰到付，快递费待发货时确认',
+        amount: null,
+        overrideReason: null,
       }),
     });
     expect(dbMock.orderShipment.update).not.toHaveBeenCalled();

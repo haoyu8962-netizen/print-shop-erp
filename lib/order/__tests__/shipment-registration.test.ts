@@ -69,6 +69,17 @@ describe('shipment registration', () => {
     expect(mocks.tx.orderShipment.update).toHaveBeenCalledTimes(1);
     expect(mocks.settle).not.toHaveBeenCalled();
   });
+  it('到付工单保留已发货地址的原物流公司时可以更正单号，换成其他公司则拒绝', async () => {
+    const order = await mocks.tx.order.findUnique();
+    const shipped = { ...row, status: 'SHIPPED', carrierCode: 'OTHER', carrierName: '德邦快递', trackingNo: 'DB1' };
+    mocks.tx.order.findUnique.mockResolvedValue({ ...order, isSfCollect: true, shipments: [shipped, { ...row, id: 's2', sequence: 2 }] });
+    await registerShipment({ ...input, confirm: false, carrierCode: 'OTHER', carrierName: '德邦快递', trackingNo: 'DB2' }, actor);
+    expect(mocks.tx.orderShipment.update.mock.calls[0][0].data).toMatchObject({ trackingNo: 'DB2', carrierCode: 'OTHER', carrierName: '德邦快递' });
+    for (const changed of [{ carrierCode: 'OTHER' as const, carrierName: '跨越速运' }, { carrierCode: 'ZTO' as const, carrierName: '' }]) {
+      await expect(registerShipment({ ...input, confirm: false, ...changed }, actor)).rejects.toThrow('本单为顺丰到付');
+    }
+    expect(mocks.tx.orderShipment.update).toHaveBeenCalledTimes(1);
+  });
   it('does not settle when final shipping changes the confirmed charge', async () => {
     mocks.tx.order.findUniqueOrThrow.mockResolvedValue({ revision: 2, workOrderVersion: 1, confirmedFee: new Decimal(30) });
     await expect(registerShipment(input, actor)).rejects.toThrow('物流费用有变化');

@@ -904,6 +904,18 @@ describe('buildPrintHtml', () => {
     expect(html.replace(/data:font\/woff2;base64,[A-Za-z0-9+/=]+/g, '')).not.toContain('ZTO');
   });
 
+  it.each([
+    ['未登记的地址', { carrierCode: 'ZTO', carrierRegistered: false }, '顺丰到付'],
+    ['没有物流公司的地址', { carrierCode: null, carrierRegistered: true }, '顺丰到付'],
+    ['已登记顺丰的地址', { carrierCode: 'SF', carrierRegistered: true }, '顺丰到付'],
+    ['已按中通登记的地址', { carrierCode: 'ZTO', carrierRegistered: true }, '中通'],
+  ])('到付工单%s打印对应的物流方式', async (_name, logistics, expected) => {
+    const { shipments } = fixtureOrder();
+    const html = await renderPrintHtml(fixtureOrder({ isSfCollect: true, shipments: [{ ...shipments[0]!, ...logistics }] }));
+
+    expect(html).toContain(`<div class="who"><b>张三</b> · 13800000000 · ${expected} · [6014]</div>`);
+  });
+
   it('加急与重做使用红色描边标签，不恢复旧版实底横幅', async () => {
     const html = await renderPrintHtml(
       fixtureOrder({

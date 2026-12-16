@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Prisma } from '../../../generated/prisma/client';
 import {
@@ -275,6 +276,10 @@ function txFor(
   order = draftOrder(),
   paperRows = availabilityRows(order),
 ) {
+  // 与数据库一致：按业务键覆盖原收费行，再汇总全部明细。
+  const chargeAmounts = new Map<string, string | null>(
+    (order.customerCharges as Array<{ businessKey?: string; amount: string | null }>).map((charge, index) => [charge.businessKey ?? `row-${index}`, charge.amount]),
+  );
   return {
     $executeRaw: vi.fn().mockResolvedValue(1),
     $queryRaw: vi.fn().mockResolvedValue(paperRows),
@@ -287,7 +292,11 @@ function txFor(
       update: vi.fn().mockResolvedValue({ id: 'pack-1' }),
     },
     orderCustomerCharge: {
-      upsert: vi.fn().mockResolvedValue({ id: 'charge' }),
+      upsert: vi.fn(async ({ create }: { create: { businessKey: string; amount: string | null } }) => {
+        chargeAmounts.set(create.businessKey, create.amount);
+        return { id: 'charge' };
+      }),
+      aggregate: vi.fn(async () => ({ _sum: { amount: [...chargeAmounts.values()].reduce((sum, amount) => sum.plus(amount ?? 0), new Decimal(0)).toFixed(2) } })),
     },
     customerChargeCategory: {
       findUnique: vi.fn().mockResolvedValue({
@@ -1466,6 +1475,50 @@ describe('finalizeExternalOrderQuoteInTx', () => {
     expect(mocks.resolveLogistics).not.toHaveBeenCalled();
     expect(tx.order.update).not.toHaveBeenCalled();
     expect(tx.orderPriceVersionLock.createMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('重提时保留的整单收费', () => {
+  const charge = (overrides: Record<string, unknown>) => ({ id: 'charge-1', businessKey: 'MANUAL:charge-1', status: OrderCustomerChargeStatus.FINAL, amount: '30.00', category: { code: 'OTHER_PACKAGING_FEE' }, ...overrides });
+  const submit = async (customerCharges: ReturnType<typeof charge>[]) => {
+    const order = draftOrder({ status: OrderStatus.REJECTED, customerCharges });
+    const tx = txFor(order);
+    const call = (token: string | null) => finalizeExternalOrderQuoteInTx(tx as unknown as Prisma.TransactionClient, order.id, 'sales-1', NOW, token);
+    const offered = await call(null).then(() => { throw new Error('应先要求确认最新报价'); }, (error: unknown) => {
+      if (error instanceof ExternalOrderQuoteChangedError) return error;
+      throw error;
+    });
+    return { tx, offered, result: await call(offered.quoteToken) };
+  };
+
+  it('附加费计入确认金额、合计和核价记录，物流行按新报价重写而不重复计入', async () => {
+    const base = await submit([]);
+    const stale = charge({ id: 'old-freight', businessKey: 'SHIPMENT:1:SHIPPING_FEE', amount: '99.00', category: { code: 'SHIPPING_FEE' } });
+    const { offered, result } = await submit([charge({}), stale, charge({ id: 'removed', businessKey: 'MANUAL:removed', status: OrderCustomerChargeStatus.WAIVED, amount: '0.00' })]);
+    expect(new Decimal(result.totalAmount).minus(base.result.totalAmount).toFixed(2)).toBe('30.00');
+    expect(offered.quotedFee).toBe(result.totalAmount);
+    expect(result.quotedFee).toBe(result.totalAmount);
+    expect(offered.quoteToken).not.toBe(base.offered.quoteToken);
+    expect(mocks.appendRevision).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
+      orderFeeSnapshot: expect.objectContaining({ quotedFee: result.totalAmount }),
+      metadata: expect.objectContaining({ knownAmounts: expect.objectContaining({ otherCharges: '30.00' }) }),
+    }));
+  });
+
+  it('保留的收费仍待核价时，报价标明不含待核款并转管理员确认', async () => {
+    const { offered, result } = await submit([charge({ businessKey: 'ORDER:PLATE_MAKING_FEE:PENDING', status: OrderCustomerChargeStatus.PENDING_AMOUNT, amount: null, category: { code: 'PLATE_MAKING_FEE' } })]);
+    expect([offered.quotedFeeCompleteness, result.quotedFeeCompleteness]).toEqual([OrderQuotedFeeCompleteness.EXCLUDES_MANUAL_ITEMS, OrderQuotedFeeCompleteness.EXCLUDES_MANUAL_ITEMS]);
+    expect(mocks.appendRevision).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ status: 'PENDING_ADMIN_CONFIRMATION' }));
+  });
+
+  it('减免可抵扣至加工费为止，超出时说明处理方式且不写入', async () => {
+    // 快递 41.30 元、耗材 5.00 元，合计可减免 46.30 元。
+    const reduction = (amount: string) => charge({ amount, category: { code: 'APPROVED_ADJUSTMENT' } });
+    const { result } = await submit([reduction('-46.30')]);
+    expect(result.totalAmount).toBe(result.processingAmount);
+    mocks.appendRevision.mockClear();
+    await expect(submit([reduction('-46.31')])).rejects.toThrow('请联系管理员调整减免后重新提交');
+    expect(mocks.appendRevision).not.toHaveBeenCalled();
   });
 });
 

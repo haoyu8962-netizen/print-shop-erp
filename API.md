@@ -278,7 +278,7 @@ Server Actions 位于 [`actions/`](./actions/)，不是稳定的外部 HTTP API�
 - 任一收货地址已发货（SHIPPED）后，修改申请只能改交期；取消申请、改款式数量的预览与取消结算预览都拒绝（`lib/order/change-request-shipment-guard.ts`）。
 - `previewOrderChangeRequestPricingAction` 接受 `requestId`、可选的 `expectedPriceRevision` 与 `pendingChargeResolutions`。人工物流决议只适用于本次预览实际待核的收费，需携带收费业务键、发货记录、预览数量、省份、金额和依据。
 - 批准修改须提交 `expectedPriceRevision`；涉及重新计价时，还须将预览返回的 `quoteToken` 作为 `expectedQuoteToken` 提交（`order-change-approval-v1:` 前缀）。服务端持有订单锁后重新核对报价、版本及人工收费内容，变化时拒绝写入并要求刷新预览。无需重新计价的修改不提交报价令牌；拒绝申请不依赖价格版本。
-- 取消参考结算预览返回原参考金额、明细及价目依据，并附 `priceRevision`、`quoteToken`。批准取消必须提交对应的 `expectedPriceRevision` 与 `expectedQuoteToken`；服务端持订单锁重算，核对材料补核、产量、发布价目与参考金额是否变化。过期预览拒绝批准；人工调整结算额仍保留原有依据要求。
+- 取消参考结算预览返回原参考金额、明细及价目依据，并附 `priceRevision`、`quoteToken`。批准取消必须提交对应的 `expectedPriceRevision` 与 `expectedQuoteToken`；服务端持订单锁重算，核对材料补核、产量、发布价目与参考金额是否变化。过期预览拒绝批准；人工调整结算额仍保留原有依据要求。打样工单按已确认的整单价给出参考价，不重算加工、装袋、纸箱：全部完工时 `calculation=PROOF_ORDER_TOTAL_V1`；部分完工时 `calculation=PROOF_PARTIAL_MANUAL_V1`，批准必须同时提交 `settleFee` 与 `settleFeeAdjustmentReason`，缺一即拒绝。
 - `confirmFactoryOrderAction` 的 `expectedQuoteToken` 仅保留旧请求解析兼容；自动准备使用已保存费用，不要求最新目录报价令牌。工单修订号、生产版本及其他守卫保留，详见下文「工单准备与生产安排」。
 - 以上令牌是预览一致性证据，不授予权限，也不替代资源范围、状态机及服务端金额校验。
 - `finalizeOrderPricingAction` 成功结果包含 `productionReadiness`：终价可以先保存，资料不齐时返回 `ready: false` 与具体问题，并记录 `PRICING_CONFIRMED_NOT_READY`；不能把核价成功等同于已经可生产。若实际工序物化抛出预期异常，则事务整体回滚并返回 `{ status: 'error', message }`，不暴露内部 `detail`。未知异常仍交给错误边界处理。
@@ -344,7 +344,7 @@ pnpm test --run
 
 `registerShipmentAction(FormData)` 仅允许具有 `order:ship` 权限的管理员，领域层再次检查管理员身份及地址所属工单。参数：`orderId`、`shipmentId`、`expectedVersion`（地址登记版本）、工单的 `expectedRevision/expectedEditVersion/expectedWorkOrderVersion/expectedPriceRevision`、UUID `idempotencyKey`、`trackingNo`、`carrierCode`（空/ZTO/SF/OTHER）、`carrierName`、`confirm`（true/false），可选 `photo` 文件。返回 `{ok,message}`，不返回内部错误。
 
-更正已发货地址的承运商也须符合已确定的到付方式。保存资料不改变发货状态；确认要求完整运单及承运商、完工、已确认费用、无待审变更和未完成外协。最后一票复用整单发货及 v2 结算服务，二者和地址、图片、审计记录在同一事务提交；若发货核算改变已确认金额，整个确认回滚，须先完成物流费用复核。重复 UUID 同内容直接返回已保存，不重复结算；不同内容拒绝。
+更改已发货地址的承运商也须符合已确定的到付方式；改为到付前已用其他承运商发出的地址，可以保留原承运商更正单号。保存资料不改变发货状态；确认要求完整运单及承运商、完工、已确认费用、无待审变更和未完成外协。最后一票复用整单发货及 v2 结算服务，二者和地址、图片、审计记录在同一事务提交；若发货核算改变已确认金额，整个确认回滚，须先完成物流费用复核。重复 UUID 同内容直接返回已保存，不重复结算；不同内容拒绝。
 
 `GET /api/orders/[id]/shipments/[shipmentId]/labels/[labelId]`：校验当前有效登录状态及工单可见范围，三个 ID 必须属于同一资源链。200 返回 JPEG（private/no-store、nosniff）；未登录 401；不存在或越权 404。图片不使用公开 URL，替换后旧图仍能从历史面单查看。
 
@@ -377,7 +377,11 @@ ADMIN（任意工单）或工单本人 SALES（`submitterId` 为本人），其�
 追加价格修订与操作日志。最多 10 个地址，原地址至少保留一件；拒绝跨工单
 款式/地址、超分配、待审批、已发货、已结算及来源地址已有物流登记的请求。
 外部销售沿用原物流价目，保留原地址人工确认金额及历史证据；新金额进入待核价。
-外部销售草稿按原流程在提交时物化费用（2026-09-24 起不再有内部结算工单）。
+物流费用按分货后的全部地址计算：整单总数量决定能否自动计快递费和纸箱费档位，
+纸箱费只由地址编号最小的一票承担。分货只更新来源地址与新地址的费用，其他地址
+的金额不变。快递费与纸箱费分别判断是否已填写：无法自动计算且未填写的一项返回
+并保存为空金额，状态为 `PENDING_AMOUNT`，界面显示“待核价”，`overrideReason`
+只记录在已填写的费用上；填写 0 才按零元保存。外部销售草稿按原流程在提交时物化费用（2026-09-24 起不再有内部结算工单）。
 
 
 ### 外部销售建单备注与额外地址（2026-09-12）
@@ -393,6 +397,17 @@ ADMIN（任意工单）或工单本人 SALES（`submitterId` 为本人），其�
 业务校验失败返回 `{ status: 'error', message }`；非预期持久化异常返回
 `配送方式更新失败，请刷新后重试`，由当前表单展示，不能导致整页错误边界。
 日志只记录操作、工单 ID 和异常类型，不返回数据库细节。失败不失效页面缓存。
+核价完成前取消到付时按原价目重算快递费；无法自动计算的地址恢复为 `PENDING_AMOUNT`
+和空金额，由管理员在核价时填写。切换配送方式不改纸箱费的金额和说明。
+
+已进入履约的工单由管理员用 `previewFulfillmentPricingAction` / `finalizeFulfillmentPricingAction` 更正物流费用。
+留空的快递费按工单原价目簿计算，能否自动计费以整单全部地址的总件数判断；超过上限或缺少计费依据时，
+预览返回 `canConfirm: false`，`issues` 按地址写明原因，须填写实际快递费及依据后才能确认。
+已审核的加工费和纸箱费不变。
+
+物流费用更正不写入承运商。切换配送方式时，从未登记的地址，以及尚无单号和面单的待发货地址改用默认承运商
+（到付为顺丰，寄付为中通）；登记过且已发货、已有单号或面单的地址保持原记录，只能用 `registerShipmentAction` 更正。
+到付工单中按其他承运商登记的地址，详情、列表和打印件都显示实际登记的承运商。
 
 ### 销售详情只读投影（2026-09-12）
 
@@ -414,7 +429,7 @@ ADMIN（任意工单）或工单本人 SALES（`submitterId` 为本人），其�
 - 建单与编辑不再提供客户选项（2026-09-27 客户字段停用）；原按销售限定的客户查询与写入校验随之删除。销售列表、详情与 `GET /api/orders/sales/[orderNo]` 不再返回 `customerRef/customerPartyId`。
 - 销售工单详情及编辑共同使用 `getSalesOrderDetailById` 的显式查询与序列化；通用 `getOrderDetail` 不再用于销售编辑。工单自身收件信息继续可见，内部改价说明、成本及生产记录不进入销售 DTO。
 - `cancelOrderAction` 允许 ADMIN / SALES。SALES 必须提交 `expectedEditVersion` 和取消原因；领域事务再次校验所有权、版本、无待审申请及 DRAFT / PENDING_FACTORY / REJECTED 状态。已确认订单仍走审批取消；ON_HOLD 通过已保存暂停决定还原原生产阶段后校验取消申请和结算。
-- `submitOrderAction` 支持 REJECTED 补正重提：禁止待审申请、缺图或失效报价；重新计算并确认报价，回到 PENDING_FACTORY 由工厂复核。补正通知使用独立去重键。
+- `submitOrderAction` 支持 REJECTED 补正重提：禁止待审申请、缺图或失效报价；重新计算并确认报价，回到 PENDING_FACTORY 由工厂复核。管理员已添加的整单费用、减免和制版明细继续有效，计入待确认金额、确认凭证、`quotedFee`、`totalAmount` 与核价记录；这些收费在确认前改动时须重新确认。减免使合计低于加工费时拒绝提交，提示联系管理员调整。补正通知使用独立去重键。
 - 图稿登记与删除只开放 DRAFT / REJECTED；驳回补正在工单锁内增加业务/编辑版本，操作记录保存文件前后标识、类型、URL 和大小，旧 OSS 对象不删除。确认/生产/暂停期间不能直接换稿。
 - `/sales/bills`、详情与标题均读取 `AgentMonthlyBill`，以当前销售 ID 限定归属；金额和明细来自月账单自身保存值，草稿不计入待支付。销售入口不再读取旧 `Bill`；管理端历史归档不变。
 - 销售详情返回当前驳回/暂停原因、说明、受影响款号和时间；不暴露执行人及恢复内部证据。有包装组时不提供新增款式入口，服务端原拒绝校验保留。

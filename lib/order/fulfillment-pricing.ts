@@ -25,6 +25,7 @@ import { isFulfillmentPricingStatus } from './fulfillment-pricing-policy';
 import { orderCascadeLockKey } from './locks';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
 import { reconcileSampleWeightBasis } from './sample-weight-basis';
+import { applyDefaultCarrierInTx } from './shipment-carrier';
 
 export { isFulfillmentPricingStatus } from './fulfillment-pricing-policy';
 
@@ -338,6 +339,38 @@ type PlannedShipping = {
   issue: string | null;
 };
 
+/** 更正后的计费省份和重量；未更正的沿用发货地址现值。 */
+function billingFacts(shipment: FulfillmentOrder['shipments'][number], correction: ShipmentCorrection | undefined) {
+  return {
+    destinationProvince: correction?.destinationProvince ?? shipment.destinationProvince,
+    weightKg: correction?.weightKg ?? shipment.weightKg?.toString() ?? null,
+  };
+}
+
+/**
+ * 能否自动计费按整单总数量判断，因此全部地址一起报价，调用方再取本票快递费。
+ * 使用工单原价目簿，不取当前发布的价格；纸箱费已审核，报价里的纸箱费不采用。
+ */
+function shippingQuoter(tx: Prisma.TransactionClient, order: FulfillmentOrder, corrections: ReadonlyMap<string, ShipmentCorrection>, now: Date) {
+  const itemById = new Map(order.items.map((item) => [item.id, item]));
+  const boxedItemIds = new Set(order.packagingGroups.filter((group) => packagingBoxType(group.mode)).flatMap((group) => group.lines.map((line) => line.orderItemId)));
+  const shipments = order.shipments.map((shipment) => {
+    const facts = billingFacts(shipment, corrections.get(shipment.id));
+    return {
+      shipmentKey: String(shipment.sequence), province: facts.destinationProvince, billableWeightKg: facts.weightKg,
+      requiresActualWeight: shipment.lines.some((line) => line.quantity > 0 && boxedItemIds.has(line.orderItemId)),
+      itemQuantity: shipment.lines.reduce((sum, line) => sum + line.quantity, 0),
+      weightItems: shipment.lines.flatMap((line) => {
+        const item = itemById.get(line.orderItemId);
+        return item ? [{ itemKey: item.id, quantity: line.quantity, paperWeightGsm: item.paperWeightGsm, paperType: item.paperType, productStructure: item.productStructure }] : [];
+      }),
+      shippingFee: null, packingMaterialFee: '0.00', overrideReason: '履约更正沿用已审核耗材费，仅计算快递费',
+    };
+  });
+  return (priceBookId: string) =>
+    resolveExternalOrderChargesForFinalization(tx, { isSfCollect: false, shipments }, priceBookId, now, { allowPending: true });
+}
+
 async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, input: Required<PreviewFulfillmentPricingCommand>, now: Date) {
   if (order.purpose === 'PROOF') throw new FulfillmentPricingError('打样按整单总价收费，请在整单核价中修改费用');
   const baseline = await verifiedBaseline(tx, order);
@@ -348,14 +381,14 @@ async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, 
     const costs = await tx.orderCostEntry.aggregate({ where: { orderId: order.id, category: OrderCostCategory.SHIPPING }, _sum: { amount: true } });
     if (!new Decimal(costs._sum.amount?.toString() ?? 0).isZero()) throw new FulfillmentPricingError('工单已有物流成本流水，需保持非到付并由财务核对');
   }
+  const quoteShipping = shippingQuoter(tx, order, corrections, now);
   const plans: PlannedShipping[] = [];
   for (const shipment of order.shipments) {
     const previous = byShipment.get(shipment.id)!;
     const correction = corrections.get(shipment.id);
     const plan: PlannedShipping = {
       previous, shipmentId: shipment.id, sequence: shipment.sequence,
-      destinationProvince: correction?.destinationProvince ?? shipment.destinationProvince,
-      weightKg: correction?.weightKg ?? shipment.weightKg?.toString() ?? null,
+      ...billingFacts(shipment, correction),
       amount: input.isSfCollect ? '0.00' : correction?.shippingFee ?? null,
       suggestedAmount: input.isSfCollect ? '0.00' : null,
       reason: correction?.customerChargeOverrideReason ?? null,
@@ -421,24 +454,7 @@ async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, 
       plan.issue = `地址 ${shipment.sequence} 缺少原物流价目簿，请填写实际快递费及依据`;
     } else {
       try {
-        // The resolver receives the original book ID, never the currently
-        // published processing price. Its packing result is deliberately not
-        // persisted: the approved packaging material fee is immutable here.
-        const itemById = new Map(order.items.map((item) => [item.id, item]));
-        const quote = await resolveExternalOrderChargesForFinalization(tx, {
-          isSfCollect: false,
-          shipments: [{
-            shipmentKey: String(shipment.sequence), province: plan.destinationProvince,
-            billableWeightKg: plan.weightKg,
-            requiresActualWeight: order.packagingGroups.some((group) => packagingBoxType(group.mode) && group.lines.some((line) => shipment.lines.some((allocation) => allocation.orderItemId === line.orderItemId && allocation.quantity > 0))),
-            itemQuantity: shipment.lines.reduce((sum, line) => sum + line.quantity, 0),
-            weightItems: shipment.lines.flatMap((line) => {
-              const item = itemById.get(line.orderItemId);
-              return item ? [{ itemKey: item.id, quantity: line.quantity, paperWeightGsm: item.paperWeightGsm, paperType: item.paperType, productStructure: item.productStructure }] : [];
-            }),
-            shippingFee: null, packingMaterialFee: '0.00', overrideReason: '履约更正沿用已审核耗材费，仅计算快递费',
-          }],
-        }, previous.priceBookId, now, { allowPending: true });
+        const quote = await quoteShipping(previous.priceBookId);
         if (quote.priceBook.id !== previous.priceBookId) throw new FulfillmentPricingError('物流计价依据与原工单不一致');
         const result = quote.charges.filter((row) => row.categoryCode === 'SHIPPING_FEE' && row.businessKey.toUpperCase() === previous.businessKey.toUpperCase());
         const line = result[0];
@@ -448,7 +464,9 @@ async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, 
         plan.pricingSnapshot = line.pricingSnapshot;
         plan.sourceRuleId = line.sourceRuleId;
         if (quotedActual.requiresAdminConfirmation === true || quotedActual.provisional === true || line.suggestedAmount === null) {
-          plan.issue = `地址 ${shipment.sequence} 快递费仍待确认，请补齐计费事实或实际金额与依据`;
+          const { errors } = record(record(line.pricingSnapshot).quote);
+          const cause = Array.isArray(errors) && errors.length > 0 ? `：${errors.join('、')}；` : '，';
+          plan.issue = `地址 ${shipment.sequence} 快递费仍待确认${cause}请填写实际快递费及依据`;
         } else {
           plan.amount = money(line.amount, '快递费');
         }
@@ -538,11 +556,11 @@ async function persistPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder
         finalizedAt: status === OrderCustomerChargeStatus.FINAL || status === OrderCustomerChargeStatus.WAIVED ? now : null },
     });
     await tx.orderShipment.update({ where: { id: row.shipmentId }, data: {
-      carrierCode: input.isSfCollect ? 'SF' : 'ZTO',
       ...(row.destinationProvince !== null ? { destinationProvince: row.destinationProvince } : {}),
       ...(row.weightKg !== null ? { weightKg: row.weightKg } : {}),
     }, select: { id: true } });
   }
+  if (order.isSfCollect !== input.isSfCollect) await applyDefaultCarrierInTx(tx, order.id, input.isSfCollect);
   const amount = confirmed ? plan.preview.newTotal! : plan.provisionalTotal;
   await tx.order.update({ where: { id: order.id }, data: {
     isSfCollect: input.isSfCollect, totalAmount: amount, confirmedFee: confirmed ? amount : null,

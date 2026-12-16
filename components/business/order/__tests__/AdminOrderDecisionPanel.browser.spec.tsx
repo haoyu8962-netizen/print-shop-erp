@@ -182,6 +182,25 @@ describe('admin order decisions require review before mutation', () => {
     expect(actions.preview).toHaveBeenLastCalledWith(null, { requestId: 'cancel-request-1', producedQty: 200 });
   });
 
+  it('打样部分完工不预填金额，填写金额和依据后才能批准取消', async () => {
+    actions.preview.mockResolvedValueOnce({ status: 'success', preview: { ...reference, referenceSettleFee: '88.00', calculation: 'PROOF_PARTIAL_MANUAL_V1',
+      components: { itemProcessing: '0.00', bagging: '0.00', carton: '0.00', preservedManualCharges: '88.00', shipping: '0.00' } } });
+    renderOrder();
+    await page.getByRole('button', { name: '批准取消', exact: true }).click();
+    await page.getByRole('spinbutton', { name: '已产数量', exact: true }).fill('100');
+    await page.getByRole('button', { name: '计算参考价', exact: true }).click();
+    await expect.element(page.getByText('打样整单价 ¥ 88.00', { exact: true })).toBeVisible();
+    expect(host.textContent).not.toContain('引擎参考价');
+    const amount = page.getByRole('textbox', { name: '最终结算金额', exact: true });
+    const submit = page.getByRole('button', { name: '确认取消并结算工单', exact: true });
+    await expect.element(amount).toHaveValue('');
+    await expect.element(submit).toBeDisabled();
+    await amount.fill('88.00');
+    await expect.element(submit).toBeDisabled();
+    await page.getByRole('textbox', { name: '结算调整原因' }).fill('材料已全部投入');
+    await expect.element(submit).toBeEnabled();
+  });
+
   it('a failed refresh invalidates an earlier successful preview for the same quantity', async () => {
     await prepareCancellation();
     actions.preview.mockResolvedValueOnce({ status: 'error', message: '参考价暂时无法计算' });
