@@ -24,7 +24,7 @@ export function confirmedChargeToKeep(charge: StoredShipmentCharge | undefined, 
   return submittedAmount == null || charge.amount.equals(submittedAmount) ? charge : null;
 }
 
-export type ShipmentBillingFacts = { destinationProvince: string | null; weightKg: Decimal.Value | null };
+type ShipmentBillingFacts = { destinationProvince: string | null; weightKg: Decimal.Value | null };
 
 export function sameBillingFacts(confirmed: ShipmentBillingFacts, shipped: ShipmentBillingFacts): boolean {
   return (confirmed.destinationProvince?.trim() || null) === (shipped.destinationProvince?.trim() || null) &&
