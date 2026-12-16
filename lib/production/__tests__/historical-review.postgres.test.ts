@@ -27,16 +27,17 @@ const reviewOf = (jobId: string) => db.productionFactReview.findUniqueOrThrow({ 
 const wagesOf = async (orderId: string) => (await db.productionWage.findMany({ where: { job: { orderId } }, orderBy: { job: { workOrderVersion: 'desc' } } })).map(wage => wage.amount?.toFixed(2) ?? null);
 const jobsAt = (orderId: string, workOrderVersion: number) => db.productionJob.findMany({ where: { orderId, workOrderVersion }, orderBy: { sourceKey: 'asc' } });
 
-/** 每款 1,000 个的局部烫金工单，已排给当前师傅。 */
-async function assignedOrder(itemCount = 1) {
-  const craft = await db.craft.findUniqueOrThrow({ where: { code: 'FLAT_FOIL_PARTIAL' } });
+/** 1,000 个的局部烫金工单，已排给当前师傅；可另加一款由专版师傅承接。 */
+async function assignedOrder(fullWorkerId?: string) {
+  const codes = ['FLAT_FOIL_PARTIAL', ...(fullWorkerId ? ['FLAT_FOIL_SINGLE'] : [])];
+  const crafts = await Promise.all(codes.map(code => db.craft.findUniqueOrThrow({ where: { code } })));
   const order = await db.order.create({ data: { orderNo: `HISTORY-${randomUUID()}`, customName: '历史生产核对', submitterId: `${prefix}_sales`, createdById: admin.id, submitterRole: 'SALES', settlementType: 'EXTERNAL_SALES',
     status: 'CONFIRMED', pricingStatus: 'ADMIN_CONFIRMED', pricingConfirmedAt: new Date(), pricingConfirmedById: admin.id, confirmedFee: '100', totalAmount: '100',
-    items: { create: Array.from({ length: itemCount }, (_, index) => ({ name: `验收款${index + 1}`, sequence: index + 1, quantity: 1000, craft: 'PARTIAL' as const, pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL' as const, productStructure: 'STANDARD_ENVELOPE' as const, foilTechnique: 'FLAT' as const, frontFoilColors: ['亚金'], crafts: [craft.id], paperType: '珠光纸' })) } },
+    items: { create: crafts.map((craft, index) => ({ name: `验收款${index + 1}`, sequence: index + 1, quantity: 1000, craft: index ? 'FULL' as const : 'PARTIAL' as const,pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL' as const, productStructure: 'STANDARD_ENVELOPE' as const, foilTechnique: 'FLAT' as const, frontFoilColors: ['亚金'], crafts: [craft.id], paperType: '珠光纸' })) } },
     include: { items: { orderBy: { sequence: 'asc' } } } });
   for (const item of order.items) await db.orderPackagingGroup.create({ data: { orderId: order.id, sequence: item.sequence, mode: 'SINGLE_STYLE', actualBagCount: 1000, lines: { create: { orderItemId: item.id, unitsPerBag: 1 } } } });
   const { targets } = await currentDispatchTargets(db, order.id);
-  await publishProductionDispatch({ requestKey: randomUUID(), orders: [{ id: order.id, revision: order.revision, version: order.workOrderVersion, assignments: Object.fromEntries(targets.map(target => [target.key, worker.id])) }] }, admin);
+  await publishProductionDispatch({ requestKey: randomUUID(), orders: [{ id: order.id, revision: order.revision, version: order.workOrderVersion, assignments: Object.fromEntries(targets.map(target => [target.key, target.operationType === 'FULL' ? fullWorkerId! : worker.id])) }] }, admin);
   return { orderId: order.id, jobs: await jobsAt(order.id, 1) };
 }
 
@@ -213,6 +214,60 @@ pg.sequential('历史生产核对 · isolated PostgreSQL', { timeout: 60_000 }, 
       await correct(next.id);
       expect(await jobOf(next.id)).toMatchObject({ status: 'PENDING', completedQty: null });
       expect(await wagesOf(orderId)).toEqual(['0.00']);
+    });
+  });
+
+  describe('恢复产量的待补工资与另一款核对的处理顺序', () => {
+    /** 两款改版后均未生产，原日已结算；甲款恢复 990 个形成待补工资，乙款仍待核对。 */
+    async function recoveredWithOpenSibling(quantity = '990') {
+      const fullWorkerId = `${prefix}_${randomUUID()}`;
+      await db.user.create({ data: { id: fullWorkerId, username: fullWorkerId, password: 'not-a-login-hash', displayName: '专版师傅', role: 'WORKER', workerType: 'MACHINE', machineType: 'WINDMILL', employmentType: 'FULL_TIME' } });
+      const { orderId, jobs } = await assignedOrder(fullWorkerId);
+      const first = jobs.find(job => job.workerId === worker.id)!; const second = jobs.find(job => job.workerId === fullWorkerId)!;
+      const { jobs: [earlier] } = await assignedOrder();
+      await register(earlier.id, 'COMPLETE', '1000');
+      for (const job of [first, second]) await review(job.id, 'UNPRODUCED');
+      const next = await reviseTo1300(orderId);
+      await lockPieceworkSettlement({ reporterId: worker.id, workDate: today, actor: admin, now: new Date(Date.now() + 86_400_000) });
+      for (const job of next) await review(job.id, 'UNPRODUCED');
+      for (const job of [first, second]) await review(job.id, 'OPEN');
+      await register(first.id, 'RECOVER', quantity, { confirmedSettledDay: true });
+      expect((await reviewOf(first.id)).status).toBe('WAGES_DUE');
+      const successor = (source: typeof first) => next.find(job => job.sourceKey === source.sourceKey)!.id;
+      return { first, second, firstNext: successor(first), secondNext: successor(second) };
+    }
+    const plan = async (id: string) => { const job = await jobOf(id); return [job.plannedQty.toString(), job.manualPricing]; };
+
+    it('旧产量已满足新版数量时，先关闭待补工资也不再安排该款生产', async () => {
+      const { first, second, firstNext } = await recoveredWithOpenSibling('1300');
+      await review(first.id, 'DISMISS_WAGE');
+      await review(second.id, 'UNPRODUCED');
+      const next = await jobOf(firstNext);
+      expect([next.plannedQty.toString(), next.status]).toEqual(['0', 'CARRIED']);
+      expect((await db.productionOperation.findUniqueOrThrow({ where: { id: next.operationId! } })).status).toBe('COMPLETED');
+    });
+
+    it.each(['先核对乙款', '先关闭待补工资', '旧数据已把标志存入原证据'] as const)('%s时新版余量一致', async order => {
+      const { first, second, firstNext, secondNext } = await recoveredWithOpenSibling();
+      if (order !== '先核对乙款') {
+        await review(first.id, 'DISMISS_WAGE');
+        expect(await plan(firstNext)).toEqual(['1300', false]);
+      }
+      if (order === '旧数据已把标志存入原证据') {
+        const stored = await reviewOf(first.id);
+        const { projectionPending: _pending, ...evidence } = stored.evidence as Record<string, object>;
+        await db.productionFactReview.update({ where: { id: stored.id }, data: { evidence, revision: { increment: 1 } } });
+      }
+      await review(second.id, 'UNPRODUCED');
+      expect(await plan(firstNext)).toEqual(['310', true]);
+      expect(await plan(secondNext)).toEqual(['1300', false]);
+      if (order === '先核对乙款') await review(first.id, 'DISMISS_WAGE');
+      expect(await plan(firstNext)).toEqual(['310', true]);
+      const closed = await reviewOf(first.id);
+      expect(closed).toMatchObject({ status: 'DISMISSED', evidence: { projectionPending: false, originalEvidence: { completedQty: '990' } } });
+
+      await register(firstNext, 'BACKFILL', '310', { confirmedSettledDay: true });
+      expect((await reviewOf(firstNext)).evidence).toMatchObject({ mode: 'MANUAL_REVISION', lateCommissionAmount: null });
     });
   });
 });

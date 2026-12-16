@@ -32,8 +32,8 @@ async function verifyUnproduced(page: Page, jobId: string) {
   await expect(job).toContainText('已核实未生产：现场核实尚未生产');
 }
 
-/** 独立师傅承接 v1 的 1,000 个并核实未生产，再改版为 v2 的 1,300 个。 */
-async function revisedOrder(page: Page) {
+/** 独立师傅承接 v1 的 1,000 个并核实未生产，再改版为 v2 的 1,300 个；可在旧版另加一项由同一师傅承接的起凸任务。 */
+async function revisedOrder(page: Page, siblingId?: string) {
   const fixture = await seedProductionDispatchFixture();
   const workerId = `history-${randomUUID()}`;
   await withDb(db => db.query(`INSERT INTO "User" (id, username, password, "displayName", role, "workerType", "machineType", "employmentType", "updatedAt") SELECT $1::text, $1::text::citext, password, '核对师傅', 'WORKER', 'MACHINE', 'HAND_PRESS', 'FULL_TIME', now() FROM "User" WHERE username='e2e-worker-hand'`, [workerId]));
@@ -44,6 +44,12 @@ async function revisedOrder(page: Page) {
   // 改单审批流程由其他用例覆盖；这里直接准备改版后的明细，再从页面安排新版生产。
   await withDb(async db => {
     await db.query('BEGIN');
+    if (siblingId) {
+      await db.query(`INSERT INTO "ProductionProgressStep" (id, "orderId", "orderItemId", "craftId", "craftCode", "craftName", "plannedQty", "workOrderVersion", "updatedAt")
+        SELECT $1, $2, $3, id, code, name, 1000, 1, now() FROM "Craft" WHERE code = 'EMBOSS'`, [`${siblingId}-step`, fixture.id, `${fixture.id}-item`]);
+      await db.query(`INSERT INTO "ProductionJob" (id, "orderId", "workOrderVersion", "progressStepId", "workerId", "workerName", label, "sourceKey", "plannedQty", status, snapshot, "updatedAt")
+        SELECT $1, "orderId", 1, $2, "workerId", "workerName", '起凸', 'EMBOSS:' || "orderId", 1000, 'CANCELLED', jsonb_set(snapshot, '{lane}', '"EMBOSS"'), now() FROM "ProductionJob" WHERE id = $3`, [siblingId, `${siblingId}-step`, old.id]);
+    }
     await db.query(`UPDATE "ProductionJob" SET status = 'CANCELLED', revision = revision + 1 WHERE id = $1`, [old.id]);
     await db.query(`UPDATE "ProductionOperation" SET status = 'CANCELLED' WHERE "orderId" = $1`, [fixture.id]);
     await db.query(`UPDATE "ProductionProgressStep" SET status = 'CANCELLED' WHERE "orderId" = $1`, [fixture.id]);
@@ -90,11 +96,46 @@ async function backfill(page: Page, orderId: string, jobId: string, settledDay =
   await expect(job).toContainText('已登记完成');
 }
 
-test('后续登记只有待补工资时可以确认旧产量已包含', async ({ page }) => {
-  const { orderId, workerId, oldId, nextId } = await revisedOrder(page);
-  // 当天工资不能从页面锁定，这里直接准备当天已结算的零金额结算单。
+/** 当天工资不能从页面锁定，这里直接准备当天已结算的零金额结算单。 */
+async function settleToday(workerId: string) {
   await withDb(db => db.query(`INSERT INTO "PieceworkSettlement" (id, "reporterId", "workDate", status, "reportAmount", "payableAmount", snapshot, "lockedAt", "updatedAt")
     VALUES ($1, $2, $3::date, 'LOCKED', 0, 0, '{}'::jsonb, now(), now())`,[`settlement-${randomUUID()}`, workerId, todayShanghai()]));
+}
+
+test('先关闭恢复产量的待补工资，再核对其他旧任务后，新版仍只剩未做数量', async ({ page }) => {
+  const siblingId = `sibling-${randomUUID()}`;
+  const { orderId, workerId, oldId, nextId } = await revisedOrder(page, siblingId);
+  await page.goto(`/orders/${orderId}#production-job-${nextId}`);
+  await verifyUnproduced(page, nextId);
+  await settleToday(workerId);
+  await openHistoryReview(page, orderId, siblingId);
+  await openHistoryReview(page, orderId, oldId);
+  const old = panel(page, oldId);
+  await old.getByLabel('完成数量', { exact: true }).fill('990');
+  await old.getByLabel('核定或补登记说明').fill('原始记录显示实际完成 990 个');
+  await old.getByRole('checkbox', { name: /原日工资已结算，仅登记实际生产及待补工资/ }).click();
+  await old.getByRole('button', { name: '核定历史生产' }).click();
+  await expect(old).toContainText('本次工资待补发');
+  await expect(old).not.toHaveAttribute('open');
+  await old.locator('summary').first().click();
+  await old.locator('form').filter({ has: page.getByRole('button', { name: '据证关闭待补工资' }) }).getByLabel('核对依据').fill('工资已在原结算外付清');
+  await old.getByRole('button', { name: '据证关闭待补工资' }).click();
+  await expect(old).not.toContainText('本次工资待补发');
+  await page.goto(`/orders/${orderId}#production-job-${siblingId}`);
+  await page.reload();
+  await expect(panel(page, siblingId)).toHaveAttribute('open');
+  await verifyUnproduced(page, siblingId);
+  await page.goto(`/orders/${orderId}`);
+  await expect(panel(page, nextId)).toContainText('v2 · 局部烫金 · 核对师傅 · 310 个');
+  const rows = await jobs(orderId);
+  expect(rows.find(job => job.id === oldId)).toEqual({ id: oldId, version: 1, status: 'COMPLETED', planned: 1000, completed: 990, review: 'DISMISSED', wages: [] });
+  expect(rows.find(job => job.id === nextId)).toEqual({ id: nextId, version: 2, status: 'PENDING', planned: 310, completed: null, review: 'UNPRODUCED', wages: [] });
+  expect(await withDb(async db => (await db.query(`SELECT "manualPricing" FROM "ProductionJob" WHERE id = $1`, [nextId])).rows)).toEqual([{ manualPricing: true }]);
+});
+
+test('后续登记只有待补工资时可以确认旧产量已包含', async ({ page }) => {
+  const { orderId, workerId, oldId, nextId } = await revisedOrder(page);
+  await settleToday(workerId);
   await backfill(page, orderId, nextId, true);
   await expect(panel(page, nextId)).toContainText('本次工资待补发');
   await openHistoryReview(page, orderId, oldId);

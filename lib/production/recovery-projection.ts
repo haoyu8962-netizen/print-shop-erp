@@ -39,7 +39,12 @@ async function reconcileRecoveredProductionInTx(tx: Prisma.TransactionClient, or
 /** Closing the last unknown fact must also apply earlier recovered production. */
 export async function reconcileResolvedHistoryInTx(tx: Prisma.TransactionClient, orderId: string, actorId: string) {
   if (await tx.productionFactReview.count({ where: { job: { orderId }, status: { in: ['OPEN', 'CONFLICT'] } } })) return;
-  const pending = await tx.productionFactReview.findMany({ where: { job: { orderId, status: 'COMPLETED', recordSource: 'HISTORICAL_REVIEW' }, evidence: { path: ['projectionPending'], equals: true } }, include: { job: { select: { workOrderVersion: true, sourceKey: true, snapshot: true } } } });
+  const recovered = await tx.productionFactReview.findMany({ where: { job: { orderId, status: 'COMPLETED', recordSource: 'HISTORICAL_REVIEW' } }, include: { job: { select: { workOrderVersion: true, sourceKey: true, snapshot: true } } } });
+  // 较早据证关闭的待补工资只在原证据中保存该标志，外层没有时以原证据为准。
+  const pending = recovered.filter(({ evidence }) => {
+    const stored = evidence as Prisma.JsonObject;
+    return (stored.projectionPending ?? (stored.originalEvidence as Prisma.JsonObject | undefined)?.projectionPending) === true;
+  });
   if (!pending.length) return;
   await reconcileRecoveredProductionInTx(tx, orderId, pending.map(review => review.job), actorId);
   for (const review of pending) await tx.productionFactReview.update({ where: { id: review.id }, data: { evidence: { ...(review.evidence as Prisma.JsonObject), projectionPending: false }, revision: { increment: 1 } } });

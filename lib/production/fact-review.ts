@@ -1,5 +1,6 @@
 import { ProductionInputError } from '@/lib/production/input-error';
 import { z } from 'zod';
+import type { Prisma } from '@/generated/prisma/client';
 import { db } from '@/lib/db';
 import { parseStrictYmd } from '@/lib/auth/schemas';
 import { databaseClockNow } from '@/lib/background-jobs/clock';
@@ -60,9 +61,12 @@ export async function reviewProductionFact(raw: z.infer<typeof factReviewSchema>
       || periodEnd.toISOString().slice(0, 10) > todayShanghai(now)) throw new ProductionInputError('核对期间须在原任务下发至今天之间');
     const status = input.mode === 'DISMISS_WAGE' ? 'DISMISSED' : input.mode;
     const resolved = status !== 'OPEN';
+    const projectionPending = (job.factReview?.evidence as Prisma.JsonObject | undefined)?.projectionPending;
     const evidence = { previousStatus: job.factReview?.status ?? null, jobStatus: job.status, jobRevision: job.revision,
       workerId: job.workerId, workerName: job.workerName, notActuallyProduced: input.notActuallyProduced ?? false,
-      ...(input.mode === 'DISMISS_WAGE' ? { originalEvidence: job.factReview!.evidence, completedFactPreserved: true } : {}) };
+      ...(input.mode === 'DISMISS_WAGE' ? { originalEvidence: job.factReview!.evidence, completedFactPreserved: true,
+        // 关闭工资义务不影响新版余量，仍待计算的标志须保留到其余核对完成。
+        ...(projectionPending === undefined ? {} : { projectionPending }) } : {}) };
     await tx.productionFactReview.upsert({ where: { jobId: job.id }, create: { jobId: job.id, jobRevision: job.revision, status, periodStart, periodEnd, reason: input.reason, evidence,
       createdById: actor.id, resolvedById: resolved ? actor.id : null, resolvedAt: resolved ? now : null },
       update: { jobRevision: job.revision, status, periodStart, periodEnd, reason: input.reason, evidence, resolvedById: resolved ? actor.id : null, resolvedAt: resolved ? now : null, revision: { increment: 1 } } });
