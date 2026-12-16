@@ -1,4 +1,4 @@
-export type OutsourceItemQuantity = { orderItemId: string; quantity: number };
+type OutsourceItemQuantity = { orderItemId: string; quantity: number };
 
 /** 表单提交时页面显示的数量（expected）与工单当前数量（current）不同的一款。 */
 export type OutsourceQuantityChange = {
