@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useActionState, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -15,6 +15,9 @@ type RegistrationJob = {
   hasLaterProduction?: boolean;
   items?: Array<{ id: string; name: string; quantity: string }>;
 };
+/** React 在提交返回后重置表单；未登记成功时保留已填内容，成功后页面按新的登记版本重新载入本表单。 */
+const keepInput = (event: FormEvent) => event.preventDefault();
+
 export function CompletionRegistrationForm({ job, admin, today }: { job: RegistrationJob; admin: boolean; today: string }) {
   const [state, action, pending] = useActionState(registerProductionCompletionAction, null);
   const [reportedQuantity, setReportedQuantity] = useState('');
@@ -32,7 +35,7 @@ export function CompletionRegistrationForm({ job, admin, today }: { job: Registr
     <WorkerQuickComplete job={{ id: job.id, revision: job.revision, plannedQty: job.quantity }} />
     <Disclosure className="rounded-lg border p-3">
       <DisclosureSummary className="gap-2"><span className="min-w-0 flex-1">实际数量与计划不一致？上报数量</span><ChevronDown aria-hidden className="size-4 shrink-0 transition-transform group-open:rotate-180" /></DisclosureSummary>
-      <form action={action} aria-busy={pending} className="space-y-3 pt-2">
+      <form action={action} onReset={keepInput} aria-busy={pending} className="space-y-3 pt-2">
         <input type="hidden" name="jobId" value={job.id} /><input type="hidden" name="revision" value={job.revision} />
         <div className="space-y-1"><label htmlFor={`${job.id}-quantity`}>实际完成数量</label><Input id={`${job.id}-quantity`} className="min-h-11" name="quantity" type="number" min="1" step="1" max="9999999999" required value={reportedQuantity} onChange={event => setReportedQuantity(event.target.value)} /></div>
         <div className="space-y-1"><label htmlFor={`${job.id}-reason`}>数量修改原因</label><Input id={`${job.id}-reason`} className="min-h-11" name="reason" maxLength={500} required /></div>
@@ -42,10 +45,10 @@ export function CompletionRegistrationForm({ job, admin, today }: { job: Registr
       </form>
     </Disclosure>
   </div>;
-  return <form action={action} aria-busy={pending} className="space-y-3">
+  return <form action={action} onReset={keepInput} aria-busy={pending} className="space-y-3">
     <input type="hidden" name="jobId" value={job.id} /><input type="hidden" name="revision" value={job.revision} />
     {recovery && <input type="hidden" name="reviewRevision" value={job.reviewRevision} />}
-    {/* 提交失败后 React 会重置表单控件；两项声明改由组件状态提交，与页面勾选保持一致。 */}
+    {/* 两项声明由组件状态提交，与页面勾选和互斥关系保持一致。 */}
     {additional && <input type="hidden" name="confirmedAdditionalProduction" value="on" />}
     {notProduced && <input type="hidden" name="notActuallyProduced" value="on" />}
     <p className="text-sm">生产师傅：{job.workerName} · 计划 {job.quantity} 个</p>
