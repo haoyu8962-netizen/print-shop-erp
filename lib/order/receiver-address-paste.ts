@@ -20,7 +20,7 @@ export type ReceiverAddressDisplay = {
   receiverPhone: string | null;
 };
 
-export type ParsedReceiverAddress = PastedReceiverFacts &
+type ParsedReceiverAddress = PastedReceiverFacts &
   Pick<ReceiverAddressDisplay, 'address' | 'platformCode'>;
 
 export function parsePastedReceiverAddress(value: string): PastedReceiverFacts {
@@ -122,7 +122,7 @@ export function parseReceiverAddressInput(value: string): ParsedReceiverAddress 
 
 const RECEIVER_NAME_LABEL = /收货人|联系人|姓名/;
 
-export type ReceiverFactSource = 'input' | 'paste';
+type ReceiverFactSource = 'input' | 'paste';
 
 /**
  * 所有收货地址表单共用一条规则：粘贴内容替换它识别到的字段；键入只填空字段，
@@ -139,7 +139,7 @@ export function applyParsedReceiverFact(
   return source === 'paste' || !existing.trim() || existing === recognized ? candidate : existing;
 }
 
-export type ReceiverFacts = PastedReceiverFacts & {
+type ReceiverFacts = PastedReceiverFacts & {
   /** 去掉省份前缀的详细地址，供分栏保存省市区的表单使用。 */
   addressDetail: string | null;
 };
