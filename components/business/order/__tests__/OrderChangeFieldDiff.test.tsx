@@ -56,6 +56,20 @@ describe('OrderChangeFieldDiff', () => {
     expect(html).not.toContain('生产影响');
   });
 
+  it('只改每袋数量时列出前后数量和袋数', () => {
+    const items = [{ operation: 'UPDATE', itemId: 'item-1', pack: 5 }];
+    const html = renderToStaticMarkup(<OrderChangeFieldDiff beforeSnapshot={beforeSnapshot} proposedChanges={{ items, packaging: {
+      items: [{ itemId: 'item-1', mode: 'SINGLE_STYLE', before: 10, after: 5 }],
+      groups: [{ groupId: 'group-1', sequence: 1, mode: 'SINGLE_STYLE', before: 100, after: 200 }],
+    } }} />);
+    for (const text of ['每袋数量', '10 个', '5 个', '袋数', '100 袋', '200 袋']) expect(html).toContain(text);
+    expect(html).not.toContain('没有可识别的逐字段差异');
+    const earlier = renderToStaticMarkup(<OrderChangeFieldDiff beforeSnapshot={beforeSnapshot} proposedChanges={{ items }} />);
+    expect(earlier).toContain('未记录');
+    expect(earlier).toContain('5 个');
+    expect(earlier).not.toContain('没有可识别的逐字段差异');
+  });
+
   it('makes newly added styles explicit and identifies the template', () => {
     const html = renderToStaticMarkup(
       <OrderChangeFieldDiff

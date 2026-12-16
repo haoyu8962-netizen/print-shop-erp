@@ -1,4 +1,4 @@
-import { orderChangeDisplayFields } from '@/lib/order/change-request-display';
+import { groupPackagingChangeTexts, orderChangeDisplayFields, proposedPackText, readPackagingChanges } from '@/lib/order/change-request-display';
 import { foilColorLabel } from '@/lib/order/foil-colors';
 import { paperDisplayLabel } from '@/lib/rules/paper-label';
 import { packagingModeLabel, packagingUnit } from '@/lib/order/packaging-mode';
@@ -159,6 +159,14 @@ function changeDiffs(request: Order['changeRequests'][number], currentItemIds: S
         ...(change.operation === 'ADD' ? { targetSection: 'items' as const } : {}),
       });
     }
+    const pack = source ? proposedPackText(proposal, change, source.pack) : null;
+    if (pack) {
+      rows.push({ id: `${request.id}-${index}-pack`, label: `${prefix}${pack.label}`, before: pack.before, after: pack.after,
+        targetItemId: itemId && currentItemIds.has(itemId) ? itemId : null });
+    }
+  }
+  for (const group of groupPackagingChangeTexts(readPackagingChanges(proposal))) {
+    rows.push({ id: `${request.id}-packaging-${group.groupId}`, label: group.label, before: group.before, after: group.after, targetItemId: null, targetSection: 'items' });
   }
   return rows;
 }

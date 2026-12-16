@@ -32,6 +32,7 @@ import { selectOrderCustomerFee } from './customer-fee';
 import { buildOrderWhere } from './list-query';
 import { applyOutsourceScope, collectOutsourceCraftIds, outsourceCoverageApplies, findUndercoveredOutsourceItems } from '../outsource/coverage';
 import { promisedDaysLeft } from './promised-date';
+import { packagingCountSummaries, proposedPackText } from './change-request-display';
 import { shippedShipmentViolation } from './change-request-shipment-guard';
 import { canConfirmOrderPrinted } from './print-eligibility';
 import {
@@ -1067,6 +1068,8 @@ export function summarizeAdminOrderChange(
     if (change.quantity !== undefined && change.quantity !== current.quantity) {
       facts.push(`${label}数量 ${current.quantity.toLocaleString('zh-CN')} → ${change.quantity.toLocaleString('zh-CN')}`);
     }
+    const pack = proposedPackText(proposedChanges, change, undefined);
+    if (pack) facts.push(`${label}${pack.label} ${pack.before} → ${pack.after}`);
     if ((change.specification !== undefined && change.specification !== current.specification) || change.targetProductId !== undefined || change.targetBlankIdentity !== undefined) {
       facts.push(`${label}调整规格`);
     }
@@ -1075,6 +1078,7 @@ export function summarizeAdminOrderChange(
       facts.push(`${label}调整烫金颜色`);
     }
   }
+  facts.push(...packagingCountSummaries(proposedChanges));
   if (facts.length === 0) return null;
   return `${facts.slice(0, 2).join('；')}${facts.length > 2 ? `；另 ${facts.length - 2} 项变更` : ''}`;
 }

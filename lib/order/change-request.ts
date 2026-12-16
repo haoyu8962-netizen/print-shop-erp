@@ -65,6 +65,7 @@ import { maybeCompleteProductionOrder, dispatchProductionCompletionNotification,
 import { MAX_ORDER_ITEMS_PER_ORDER } from './limits';
 import { resolveOrderChangeStageInTx } from './change-stage';
 import { proposedDueDateText, readProposedDueDate, dueDateChangePreview } from './change-due-date';
+import { collectPackagingChanges, type OrderPackagingChanges } from './change-request-display';
 import { orderCascadeLockKey } from './locks';
 import {
   applyPendingPlateChargeWaiverInTx,
@@ -575,7 +576,7 @@ export async function createOrderChangeRequest(
           throw new OrderChangeRequestError('申请中包含不属于该工单的款式');
         }
       }
-      const itemById = new Map(order.items.map((item) => [item.id, item]));
+      const itemById = indexOrderItems(order);
       const normalizedChanges = normalizeProposedChanges(input.items, itemById);
       const pricingNow = await databaseClockNow(tx);
       const resolvedChanges = await resolveProposedChangeCatalogIdentities(
@@ -628,6 +629,7 @@ export async function createOrderChangeRequest(
       const modifyChangesPricing =
         input.type !== 'CANCEL' &&
         hasPricingFactChanges(resolvedChanges, itemById);
+      let packaging = projectedPackagingChanges(order.packagingGroups ?? [], resolvedChanges, null);
       if (modifyChangesPricing) {
         const primaryShipment = order.shipments.find(
           (shipment) => shipment.sequence === 1,
@@ -637,7 +639,7 @@ export async function createOrderChangeRequest(
             '工单缺少主收货地址，不能安全预检修改后计价',
           );
         }
-        await calculateProjectedOrderQuote({
+        const projected = await calculateProjectedOrderQuote({
           client: tx,
           now: pricingNow,
           orderStatus: order.status,
@@ -650,6 +652,7 @@ export async function createOrderChangeRequest(
           packagingGroups: order.packagingGroups,
           changes: resolvedChanges,
         });
+        packaging = projectedPackagingChanges(order.packagingGroups ?? [], resolvedChanges, projected.calculation);
       }
 
       const created = await tx.orderChangeRequest.create({
@@ -677,6 +680,7 @@ export async function createOrderChangeRequest(
           proposedChanges: {
             items: resolvedChanges.map(toStoredProposedChange),
             ...(promisedDate !== undefined ? { promisedDate } : {}),
+            ...(packaging ? { packaging } : {}),
           },
         },
         include: {
@@ -3026,17 +3030,41 @@ function projectedQuoteItems(input: {
   return projected;
 }
 
-function projectPackagingUnits(
-  groups: readonly PackagingProjectionGroup[],
-  changes: readonly ResolvedProposedItemChange[],
-): PackagingProjectionGroup[] {
-  const updates = new Map(
+/** 每袋（盒）数量以包装明细为准；只有款式不在唯一一条明细中时才用款式行上的旧值。 */
+function indexOrderItems<T extends { id: string; pack: number | null }>(
+  order: { items: readonly T[]; packagingGroups?: readonly Pick<PackagingProjectionGroup, 'lines'>[] },
+): Map<string, T> {
+  const lines = (order.packagingGroups ?? []).flatMap((group) => group.lines);
+  return new Map(order.items.map((item) => {
+    const own = lines.filter((line) => line.orderItemId === item.id);
+    return [item.id, own.length === 1 ? { ...item, pack: own[0]!.unitsPerBag } : item];
+  }));
+}
+
+function proposedUnitsByItem(changes: readonly ResolvedProposedItemChange[]): Map<string, number> {
+  return new Map(
     changes.flatMap((change) =>
       change.operation === 'UPDATE' && change.pack !== undefined
         ? [[change.itemId, change.pack] as const]
         : [],
     ),
   );
+}
+
+function projectedPackagingChanges(
+  groups: readonly PackagingProjectionGroup[],
+  changes: readonly ResolvedProposedItemChange[],
+  calculation: CatalogCreateOrderQuoteCalculation | null,
+): OrderPackagingChanges | null {
+  return collectPackagingChanges(groups, proposedUnitsByItem(changes),
+    new Map(calculation?.quote.packagingGroups.map((group) => [group.groupKey, group.bagCount])));
+}
+
+function projectPackagingUnits(
+  groups: readonly PackagingProjectionGroup[],
+  changes: readonly ResolvedProposedItemChange[],
+): PackagingProjectionGroup[] {
+  const updates = proposedUnitsByItem(changes);
   for (const itemId of updates.keys()) {
     const memberships = groups.flatMap((group) =>
       group.lines.filter((line) => line.orderItemId === itemId),
@@ -3737,6 +3765,7 @@ export type OrderChangePricingPreviewItem = {
 export type OrderChangePricingPreview = {
   productionFactsToken?: string;
   promisedDateChange?: { before: string | null; after: string | null };
+  packaging?: OrderPackagingChanges | null;
   requestId: string;
   orderId: string;
   baseRevision: number;
@@ -3937,7 +3966,7 @@ export async function previewOrderChangeRequestPricing(
     const proposedChanges = readProposedChanges(request.proposedChanges);
     // 与批准路径同一道发货闸口：已有地址发货后不给出改款式/数量的计价预览。
     assertChangeRequestRespectsShippedShipments({ phase: 'REVIEW', isCancellation: false, itemChangeCount: proposedChanges.length, shipments: request.order.shipments });
-    const itemById = new Map(request.order.items.map((item) => [item.id, item]));
+    const itemById = indexOrderItems(request.order);
     const normalizedChanges = normalizeProposedChanges(
       proposedChanges,
       itemById,
@@ -4130,6 +4159,7 @@ export async function previewOrderChangeRequestPricing(
       productionFactsToken: factsToken,
       quotedAt: quotedAt.toISOString(),
       promisedDateChange: dueDateChangePreview(request.proposedChanges, request.order.promisedDate),
+      packaging: projectedPackagingChanges(request.order.packagingGroups ?? [], changes, projected.calculation),
       complete,
       requiresReviewRemark: false,
       totalExcludesPendingPlateFee:
@@ -5874,7 +5904,7 @@ export async function reviewOrderChangeRequest(
     // authoritative guard for legacy pending requests and any state change
     // that occurred after the proposal was recorded.
     assertOrderItemLimit(request.order.items.length, proposedChanges);
-    const itemById = new Map(request.order.items.map((item) => [item.id, item]));
+    const itemById = indexOrderItems(request.order);
     const normalizedChanges = normalizeProposedChanges(
       proposedChanges,
       itemById,

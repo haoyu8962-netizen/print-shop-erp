@@ -25,6 +25,7 @@ import type {
   OrderChangePendingChargePreview,
   OrderChangePricingPreview,
 } from '@/lib/order/change-request';
+import { groupPackagingChangeTexts, itemPackagingChangeText } from '@/lib/order/change-request-display';
 import { Button } from '@/components/ui/button';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { ConfirmActionController, ConfirmActionDialog } from '@/components/ui-business';
@@ -159,6 +160,13 @@ function orderChangePreviewFactDescriptions(
   return facts;
 }
 
+function updatedItemPackaging(
+  preview: OrderChangePricingPreviewWithCharges,
+  item: OrderChangePricingPreviewWithCharges['items'][number],
+) {
+  return item.operation === 'UPDATE' ? itemPackagingChangeText(preview.packaging, item.sourceItemId) : null;
+}
+
 export function orderChangeApprovalConfirmation(
   preview: OrderChangePricingPreviewWithCharges,
 ): {
@@ -171,6 +179,8 @@ export function orderChangeApprovalConfirmation(
     if (item.previousQuantity !== item.quantity) {
       changes.push({ label: `${label} · 数量`, old: item.previousQuantity === null ? '新增' : `${item.previousQuantity.toLocaleString('zh-CN')} 个`, new: `${item.quantity.toLocaleString('zh-CN')} 个` });
     }
+    const pack = updatedItemPackaging(preview, item);
+    if (pack) changes.push({ label: `${label} · ${pack.label}`, old: pack.before, new: pack.after });
     if (item.previousName && item.previousName !== item.name) {
       changes.push({ label: '款式名称', old: externalPriceBusinessText(item.previousName), new: label });
     }
@@ -188,6 +198,9 @@ export function orderChangeApprovalConfirmation(
     if (item.oldSubtotal !== item.newSubtotal) {
       changes.push({ label: `${label} · 加工费`, old: item.oldSubtotal === null ? '新增' : formatMoney(item.oldSubtotal), new: item.newSubtotal === null ? '待核价' : formatMoney(item.newSubtotal) });
     }
+  }
+  for (const group of groupPackagingChangeTexts(preview.packaging)) {
+    changes.push({ label: group.label, old: group.before, new: group.after });
   }
   if (preview.promisedDateChange) {
     changes.push({ label: '承诺交期', old: preview.promisedDateChange.before ?? '待定', new: preview.promisedDateChange.after ?? '待定' });
@@ -279,6 +292,9 @@ export function OrderChangePricingPreviewPanel({
       {preview.promisedDateChange ? (
         <p className="text-sm">承诺交期：{preview.promisedDateChange.before ?? '未设置'} → {preview.promisedDateChange.after ?? '未设置'}</p>
       ) : null}
+      {groupPackagingChangeTexts(preview.packaging).map((group) => (
+        <p key={group.groupId} className="text-sm">{group.label}：{group.before} → {group.after}</p>
+      ))}
       <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
         <div className="rounded-md border bg-background p-2">
           <dt className="text-xs text-muted-foreground">当前工单总额</dt>
@@ -374,9 +390,11 @@ export function OrderChangePricingPreviewPanel({
             item.operation === 'ADD'
               ? orderChangePreviewFactDescriptions(item)
               : [];
+          const pack = updatedItemPackaging(preview, item);
           const hasDetailedFacts =
             nameChanged ||
             quantityChanged ||
+            pack !== null ||
             specificationChanged ||
             frontFoilChanged ||
             backFoilChanged ||
@@ -421,6 +439,7 @@ export function OrderChangePricingPreviewPanel({
                       {item.quantity.toLocaleString('zh-CN')}
                     </li>
                   ) : null}
+                  {pack ? <li>{pack.label} {pack.before} → {pack.after}</li> : null}
                   {specificationChanged ? (
                     <li>
                       规格 {item.previousSpecification ?? '未填写'} →{' '}
@@ -452,7 +471,7 @@ export function OrderChangePricingPreviewPanel({
                 </ul>
               ) : (
                 <p className="mt-1 text-muted-foreground">
-                  本项没有数量、目录规格或正反面烫金颜色变化。
+                  本项没有数量、包装、目录规格或正反面烫金颜色变化。
                 </p>
               )}
               <p className="mt-1 text-muted-foreground">
@@ -489,19 +508,26 @@ export function OrderChangeCompactPreview({ preview, currentItems }: {
   return (
     <section aria-label="审批计价预览" className="space-y-3">
       <ul data-slot="order-change-summary" className="space-y-2 text-sm">
-        {preview.items.map((item) => (
-          <li key={`${item.changeIndex}-${item.sourceItemId}`} className="rounded-lg border p-3">
-            <p className="admin-wrap-anywhere font-medium">{item.operation === 'ADD' ? '添加款式' : '修改款式'} · {externalPriceBusinessText(item.name)}</p>
-            <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
-              <li>数量 {item.operation === 'ADD' ? '' : `${(item.previousQuantity ?? currentItems.find((current) => current.id === item.sourceItemId)?.quantity ?? 0).toLocaleString('zh-CN')} → `}{item.quantity.toLocaleString('zh-CN')} 个</li>
-              {item.previousName && item.previousName !== item.name && <li>名称 {externalPriceBusinessText(item.previousName)} → {externalPriceBusinessText(item.name)}</li>}
-              {orderChangePreviewFactDescriptions(item).map((fact) => <li key={fact}>{fact}</li>)}
-            </ul>
-            {item.errors.length > 0 && <p className="mt-2 text-xs text-warning-foreground">{item.errors.join('；')}</p>}
-          </li>
-        ))}
+        {preview.items.map((item) => {
+          const previousQuantity = item.previousQuantity ?? currentItems.find((current) => current.id === item.sourceItemId)?.quantity ?? 0;
+          const pack = updatedItemPackaging(preview, item);
+          return (
+            <li key={`${item.changeIndex}-${item.sourceItemId}`} className="rounded-lg border p-3">
+              <p className="admin-wrap-anywhere font-medium">{item.operation === 'ADD' ? '添加款式' : '修改款式'} · {externalPriceBusinessText(item.name)}</p>
+              <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
+                {item.operation === 'ADD' ? <li>数量 {item.quantity.toLocaleString('zh-CN')} 个</li>
+                  : previousQuantity !== item.quantity ? <li>数量 {previousQuantity.toLocaleString('zh-CN')} → {item.quantity.toLocaleString('zh-CN')} 个</li> : null}
+                {pack && <li>{pack.label} {pack.before} → {pack.after}</li>}
+                {item.previousName && item.previousName !== item.name && <li>名称 {externalPriceBusinessText(item.previousName)} → {externalPriceBusinessText(item.name)}</li>}
+                {orderChangePreviewFactDescriptions(item).map((fact) => <li key={fact}>{fact}</li>)}
+              </ul>
+              {item.errors.length > 0 && <p className="mt-2 text-xs text-warning-foreground">{item.errors.join('；')}</p>}
+            </li>
+          );
+        })}
       </ul>
       <dl data-slot="order-change-amounts" className="space-y-2 text-sm">
+        {groupPackagingChangeTexts(preview.packaging).map((group) => <div key={group.groupId} className="flex justify-between gap-3"><dt>{group.label}</dt><dd>{group.before} → {group.after}</dd></div>)}
         {preview.promisedDateChange ? <div className="flex justify-between gap-3"><dt>承诺交期</dt><dd>{preview.promisedDateChange.before ?? '未设置'} → {preview.promisedDateChange.after ?? '未设置'}</dd></div> : null}
         <div className="flex justify-between gap-3"><dt>原金额</dt><dd className="font-semibold">{formatMoney(preview.oldTotal)}</dd></div>
         <div className="flex justify-between gap-3"><dt>{preview.totalExcludesPendingPlateFee ? '修改后已知费用（不含版费）' : '修改后金额'}</dt><dd className="font-semibold">{preview.newTotal === null ? '待核定' : formatMoney(preview.newTotal)}</dd></div>
