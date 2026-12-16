@@ -26,7 +26,8 @@ import {
   type ReactNode,
 } from 'react';
 import { Button } from '@/components/ui/button';
-import { PageHeader, type PageHeaderProps } from '@/components/ui-business';
+import { ActionNotice, PageHeader, type PageHeaderProps } from '@/components/ui-business';
+import type { DesignSelectionIssue } from '@/lib/order/design-selection';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import {
@@ -171,6 +172,8 @@ export type OrderFormBProps = {
   /** Increment only after an explicit submit attempt fails. */
   errorFocusRequest?: number;
   errorFocusMessage?: string;
+  /** 当前设计款最近一次未执行的选择，显示在对应选项下方。 */
+  selectionIssue?: DesignSelectionIssue | null;
   rail: ReactNode;
   onActiveIndexChange: (index: number) => void;
   onAdd: () => void;
@@ -912,7 +915,19 @@ function OrderFormBStyleNavigation({ model }: { model: NonNullable<ReturnType<ty
   </>);
 }
 
-function OrderFormBOrderFields({ model }: { model: NonNullable<ReturnType<typeof useOrderFormBController>> }) {
+function SelectionIssueNotice({ issue, field }: {
+  issue: DesignSelectionIssue | null | undefined;
+  field: DesignSelectionIssue['field'];
+}) {
+  return issue?.field === field
+    ? <ActionNotice tone="error" title={issue.message} description={issue.recovery} className="mt-4" />
+    : null;
+}
+
+function OrderFormBOrderFields({ model, selectionIssue }: {
+  model: NonNullable<ReturnType<typeof useOrderFormBController>>;
+  selectionIssue: OrderFormBProps['selectionIssue'];
+}) {
   const {
     values,
     customNameRequired,
@@ -972,6 +987,7 @@ function OrderFormBOrderFields({ model }: { model: NonNullable<ReturnType<typeof
         else if (value === 'STOCK_BLANK' || value === 'CUSTOM_SINGLE_FLAT_FOIL' || value === 'COLOR_PRINT') onRouteChange(value);
       }}
     /> : null}
+    <SelectionIssueNotice issue={selectionIssue} field="route" />
     </div>
   </>);
 }
@@ -1168,7 +1184,7 @@ export function OrderFormB(props: Parameters<typeof useOrderFormBController>[0])
           data-slot="order-form-editor"
           className={cn('@container min-w-0', onAddSpecification ? 'space-y-6' : 'rounded-xl border bg-card p-5')}
         >
-          <OrderFormBOrderFields model={model} />
+          <OrderFormBOrderFields model={model} selectionIssue={props.selectionIssue} />
           <div data-slot="order-design-section" className={onAddSpecification ? 'min-w-0 rounded-xl border bg-card' : undefined}>
           {onAddSpecification ? <div className="space-y-3 rounded-t-xl bg-muted/30 px-4 pt-4 @min-[560px]:px-5">
             <div role="group" aria-label="设计款操作" className="flex flex-wrap items-start gap-2">
@@ -1227,6 +1243,7 @@ export function OrderFormB(props: Parameters<typeof useOrderFormBController>[0])
             onCustomSizeChange={onCustomSizeChange}
             onDimensionChange={onDimensionChange}
           />
+          <SelectionIssueNotice issue={props.selectionIssue} field="material" />
 
           <div data-slot="order-specification-section" className={onAddSpecification ? 'space-y-5 rounded-xl bg-muted/50 p-3 @min-[560px]:p-4' : undefined}>
           {onAddSpecification ? <OrderSpecificationTabs id={`${uid}-spec`}

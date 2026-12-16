@@ -41,7 +41,8 @@ import { WorkbenchOrderTransfer } from './WorkbenchOrderTransfer';
 import { LocalOrderDrafts } from './LocalOrderDrafts';
 import { ActionNotice } from '@/components/ui-business';
 import type { WorkbenchItemQuoteInput } from '@/lib/workbench/item-quote';
-import { orderItemSelectionUpdate, type OrderItemSelectionChange } from '@/lib/order/order-item-selection';
+import type { OrderItemSelectionChange } from '@/lib/order/order-item-selection';
+import { designSelectionFacts, updateDesignSelection, type DesignSelectionIssue } from '@/lib/order/design-selection';
 import { OrderItemProductField } from './order-form-b/OrderItemFields';
 import { FieldError, FieldLabel } from './order-form-b/OrderFieldPrimitives';
 import { externalOrderCatalogCandidates } from '@/lib/order/order-item-catalog';
@@ -755,6 +756,8 @@ function useOrderFormState({
     name: 'destinationProvince',
   });
   const [state, setState] = useState<CreateOrderMutationResult | null>(null);
+  const [selectionIssue, setSelectionIssue] =
+    useState<(DesignSelectionIssue & { facts: string }) | null>(null);
   const [pendingDesigns, setPendingDesigns] = useState<
     Record<string, PendingDesignImage[]>
   >(() => Object.fromEntries(itemsArray.fields.map((field, index) => [field.id, initialEditor?.files[index] ?? []])));
@@ -873,6 +876,8 @@ function useOrderFormState({
     watchedDestinationProvince,
     state,
     setState,
+    selectionIssue,
+    setSelectionIssue,
     pendingDesigns,
     setPendingDesigns,
     createdDraft,
@@ -1534,7 +1539,7 @@ type CreateOrderItemSelectionInput = Pick<
   | 'products'
   | 'handNamedDesignsRef'
   | 'form'
-  | 'setState'
+  | 'setSelectionIssue'
 >;
 
 function createOrderItemSelection({
@@ -1545,17 +1550,11 @@ function createOrderItemSelection({
     products,
     handNamedDesignsRef,
     form,
-    setState,
+    setSelectionIssue,
 }: CreateOrderItemSelectionInput) {
-  function commitExternalItem(
+  function commitOrderFormBItem(
     index: number,
     item: CreateOrderInput['items'][number],
-    options: {
-      paperKey?: ExternalOrderPaperKey;
-      resetPaper?: boolean;
-      resetSpecification?: boolean;
-      preserveCustomSize?: boolean;
-    } = {},
   ) {
     setValue(
       `items.${index}`,
@@ -1564,49 +1563,13 @@ function createOrderItemSelection({
         crafts,
         products,
         paperMaterials: externalCreateOrderOptions?.papers,
-        ...options,
-        preserveCustomSize: options.preserveCustomSize ?? true,
+        preserveCustomSize: true,
         preserveName: true,
       }),
       { shouldDirty: true, shouldValidate: true },
     );
   }
 
-  function commitOrderFormBItem(
-    index: number,
-    item: CreateOrderInput['items'][number],
-    options: {
-      paperKey?: ExternalOrderPaperKey;
-      resetPaper?: boolean;
-      resetSpecification?: boolean;
-      preserveCustomSize?: boolean;
-    } = {},
-  ) {
-    commitExternalItem(index, item, {
-      paperKey: options.paperKey,
-      resetPaper: options.resetPaper,
-      resetSpecification: options.resetSpecification,
-      preserveCustomSize: options.preserveCustomSize,
-    });
-  }
-
-  function applyItemSelection(index: number, change: OrderItemSelectionChange) {
-    const selected = orderItemSelectionUpdate(
-      getValues(`items.${index}`),
-      change,
-      products,
-      externalCreateOrderOptions,
-    );
-    if (!selected) return;
-    if (change.type === 'customSize' || change.type === 'dimension') {
-      setValue(`items.${index}`, selected.item, {
-        shouldDirty: true,
-        shouldValidate: true,
-      });
-    } else {
-      commitOrderFormBItem(index, selected.item, selected.options);
-    }
-  }
   function changeDesignText(index: number, field: 'name' | 'artworkVersion', value: string) {
     const items = getValues('items');
     if (field === 'name') {
@@ -1641,36 +1604,15 @@ function createOrderItemSelection({
   }
 
   function changeItemSelection(index: number, change: OrderItemSelectionChange) {
-    const indexes = change.type === 'specification' || change.type === 'customSize' || change.type === 'dimension'
-      ? [index] : designItemIndexes(getValues('items'), index);
-    if (change.type === 'specification') {
-      // A specification is local to one line, but normalizing it may move the
-      // paper/weight; the design group must keep one material (schema refines
-      // designGroupKey on that), so refuse instead of silently diverging.
-      const sibling = designItemIndexes(getValues('items'), index).find((member) => member !== index);
-      if (sibling !== undefined) {
-        const selected = orderItemSelectionUpdate(getValues(`items.${index}`), change, products, externalCreateOrderOptions);
-        const candidate = selected ? normalizeExternalOrderItem({ item: selected.item, crafts, products,
-          paperMaterials: externalCreateOrderOptions?.papers, ...selected.options }) : null;
-        const other = getValues(`items.${sibling}`);
-        if (!candidate || candidate.paperType !== other.paperType || candidate.paperWeightGsm !== other.paperWeightGsm) {
-          setState({ status: 'error', message: '该规格在当前材料或克重下不可用，无法与设计款的其他规格共用，请先调整材料或增加独立设计款。' });
-          return;
-        }
-      }
-    }
-    if (indexes.length > 1 && (change.type === 'paper' || change.type === 'weight')) {
-      const candidates = indexes.map((member) => {
-        const selected = orderItemSelectionUpdate(getValues(`items.${member}`), change, products, externalCreateOrderOptions);
-        return selected ? normalizeExternalOrderItem({ item: selected.item, crafts, products,
-          paperMaterials: externalCreateOrderOptions?.papers, ...selected.options }) : null;
-      });
-      if (candidates.some((candidate) => !candidate || candidate.paperType !== candidates[0]?.paperType || candidate.paperWeightGsm !== candidates[0]?.paperWeightGsm)) {
-        setState({ status: 'error', message: '该材料或克重无法同时用于当前设计款的所有规格，请先调整规格或增加独立设计款。' });
-        return;
-      }
-    }
-    for (const member of indexes) applyItemSelection(member, change);
+    const items = getValues('items');
+    const result = updateDesignSelection({
+      items, index, change, catalog: { crafts, products, options: externalCreateOrderOptions },
+    });
+    setSelectionIssue(result.status === 'rejected'
+      ? { ...result.issue, facts: designSelectionFacts(items, index) } : null);
+    if (result.status !== 'updated') return;
+    for (const { index: member, item } of result.items)
+      setValue(`items.${member}`, item, { shouldDirty: true, shouldValidate: true });
   }
   const changeExternalRoute = (index: number, value: OrderItemPricingRoute) =>
     changeItemSelection(index, { type: 'route', value });
@@ -4049,6 +3991,7 @@ function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController
 
 function OrderFormFields({ model }: { model: ReturnType<typeof useOrderFormController> }) {
   const {
+    selectionIssue,
     externalCreateOrderOptions,
     canAssignExternalSales,
     expandedItem,
@@ -4146,6 +4089,7 @@ function OrderFormFields({ model }: { model: ReturnType<typeof useOrderFormContr
           fieldErrors={externalFieldErrors}
           errorFocusRequest={errorFocusRequest}
           errorFocusMessage={errorFocusMessage}
+          selectionIssue={selectionIssue?.facts === designSelectionFacts(watchedItems, expandedItem) ? selectionIssue : null}
           rail={
             <OrderFormBRail allowEditFees={canAssignExternalSales}
               itemCount={itemsArray.fields.length}

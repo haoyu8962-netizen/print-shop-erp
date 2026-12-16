@@ -18,7 +18,8 @@ import {
 type Item = CreateOrderInput['items'][number];
 export type OrderItemSelectionChange =
   | { type: 'route'; value: OrderItemPricingRoute }
-  | { type: 'paper' | 'specification'; value: string }
+  | { type: 'paper'; value: string }
+  | { type: 'specification'; value: string }
   | { type: 'weight'; value: number }
   | { type: 'foil'; front: string[]; back: string[] }
   | { type: 'technique'; value: OrderFoilTechnique }
