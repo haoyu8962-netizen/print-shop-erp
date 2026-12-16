@@ -67,7 +67,10 @@ export type MaterialInventoryDashboard = {
     materialCount: number;
     activeMaterialCount: number;
     lowStockCount: number;
-    stockValue: string;
+    /** 已知参考成本的库存金额合计；有库存的物料全部缺参考成本时为空。 */
+    stockValue: string | null;
+    /** 有库存但缺参考成本、没有计入合计的物料种数。 */
+    missingCostCount: number;
     todayIn: string;
     todayOut: string;
   };
@@ -160,6 +163,8 @@ export async function getMaterialInventoryDashboard(
   const movementByMaterial = byMaterialId(movementRows);
   const todayByMaterial = byMaterialId(todayRows);
   let stockValueTotal = new Decimal(0);
+  let stockedCount = 0;
+  let missingCostCount = 0;
   let todayInTotal = new Decimal(0);
   let todayOutTotal = new Decimal(0);
 
@@ -176,6 +181,10 @@ export async function getMaterialInventoryDashboard(
     const todayOut = decimal(today?.totalOut);
 
     if (stockValue) stockValueTotal = stockValueTotal.plus(stockValue);
+    if (!currentStock.isZero()) {
+      stockedCount += 1;
+      if (averageCost == null) missingCostCount += 1;
+    }
     todayInTotal = todayInTotal.plus(todayIn);
     todayOutTotal = todayOutTotal.plus(todayOut);
 
@@ -219,7 +228,10 @@ export async function getMaterialInventoryDashboard(
       materialCount: rankedRows.length,
       activeMaterialCount: rankedRows.filter((row) => row.isActive).length,
       lowStockCount: lowStockRows.length,
-      stockValue: stockValueTotal.toFixed(2),
+      stockValue: missingCostCount > 0 && missingCostCount === stockedCount
+        ? null
+        : stockValueTotal.toFixed(2),
+      missingCostCount,
       todayIn: todayInTotal.toFixed(2),
       todayOut: todayOutTotal.toFixed(2),
     },
