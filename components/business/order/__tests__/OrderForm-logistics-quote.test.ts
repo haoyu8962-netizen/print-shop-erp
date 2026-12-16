@@ -6,6 +6,7 @@ import {
   createOrderQuoteRequestGate,
   invalidateOrderQuoteRequests,
   isCurrentOrderQuoteResponse,
+  releasePendingOrderQuote,
 } from '../create-order-quote-request';
 
 const source = readFileSync(
@@ -136,6 +137,19 @@ describe('unified create-order quote request gate', () => {
     expect(
       isCurrentOrderQuoteResponse({ ...shared, requestId: newRequestId }),
     ).toBe(true);
+  });
+
+  it('不再适用的响应只清除自己的等待记录', () => {
+    const gate = createOrderQuoteRequestGate();
+    const first = beginOrderQuoteRequest(gate);
+    const second = beginOrderQuoteRequest(gate);
+    type QuoteRecord = { inputKey: string; pendingRequestId?: number; result?: string };
+    const waiting: QuoteRecord = { inputKey: 'a', pendingRequestId: second };
+    const answered: QuoteRecord = { inputKey: 'a', result: '175.00' };
+    expect(releasePendingOrderQuote(waiting, second)).toBeNull();
+    expect(releasePendingOrderQuote(waiting, first)).toBe(waiting);
+    expect(releasePendingOrderQuote(answered, second)).toBe(answered);
+    expect(releasePendingOrderQuote(null, second)).toBeNull();
   });
 
   it('rejects a response after facts, row identity, or request validity changes', () => {

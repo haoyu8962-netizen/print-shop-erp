@@ -21,6 +21,14 @@ export function invalidateOrderQuoteRequests(
   gate.latestRequestId = ++gate.sequence;
 }
 
+/** 响应不再适用时清除它自己的等待记录，使相同内容可以重新报价；较新的请求和已返回的结果保留。 */
+export function releasePendingOrderQuote<T extends { pendingRequestId?: number }>(
+  current: T | null,
+  requestId: number,
+): T | null {
+  return current?.pendingRequestId === requestId ? null : current;
+}
+
 export function isCurrentOrderQuoteResponse(args: {
   gate: CreateOrderQuoteRequestGate;
   requestId: number;

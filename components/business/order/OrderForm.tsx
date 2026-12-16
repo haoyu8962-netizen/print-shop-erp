@@ -135,6 +135,7 @@ import {
   beginOrderQuoteRequest,
   createOrderQuoteRequestGate,
   invalidateOrderQuoteRequests,
+  releasePendingOrderQuote,
   isCurrentOrderQuoteResponse,
 } from './create-order-quote-request';
 import {
@@ -257,6 +258,8 @@ type PackagingQuoteViewState = {
 
 type ExternalCreateOrderQuoteViewState = {
   inputKey: string;
+  /** 只在等待返回期间填写，结果或错误返回后不再保留。 */
+  pendingRequestId?: number;
   result?: CreateOrderQuoteResult;
   error?: string;
 };
@@ -2334,7 +2337,7 @@ function useOrderAutomaticQuote({
         groups: input.packagingGroups,
       });
       const logisticsInputKey = JSON.stringify(input.logistics);
-      setExternalOrderQuote({ inputKey: input.factsKey });
+      setExternalOrderQuote({ inputKey: input.factsKey, pendingRequestId: requestId });
       startExternalQuote(async () => {
         const response = await quoteExternalCreateOrderAction(input).catch(() => ({
           status: 'error' as const,
@@ -2350,6 +2353,7 @@ function useOrderAutomaticQuote({
             currentFieldIds: itemFieldIdsRef.current,
           })
         ) {
+          setExternalOrderQuote((current) => releasePendingOrderQuote(current, requestId));
           return;
         }
 
