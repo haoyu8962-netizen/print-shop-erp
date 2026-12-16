@@ -15,7 +15,8 @@ vi.mock('@/lib/notification/dispatch', () => ({ dispatchNotification: vi.fn(), e
 const postgres = disposableDatabase ? describe : describe.skip;
 const prefix = `proof_cancel_${randomUUID().replaceAll('-', '').slice(0, 16)}`;
 
-postgres.sequential('打样取消结算 · 真实数据库', () => {
+// 每个用例都走完建单到结算的真实事务，单独放宽时限。
+postgres.sequential('打样取消结算 · 真实数据库', { timeout: 30_000 }, () => {
   let admin: FixtureActor;
   let sales: FixtureActor;
   let worker: FixtureActor & { role: 'WORKER' };
