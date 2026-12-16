@@ -1,6 +1,6 @@
 import type { Prisma } from '../generated/prisma/client';
 import { MaterialCategory, ProductCategory } from '../generated/prisma/enums';
-import { catalogPaperIdentityKeys } from './order/catalog-paper-identity';
+import { catalogPaperIdentityKeys, catalogPaperPricingFacts } from './order/catalog-paper-identity';
 
 type PaperIdentityInput = {
   category: MaterialCategory;
@@ -16,13 +16,17 @@ function identityKeys(paper: PaperIdentityInput | null): Set<string> {
   return paper?.category === MaterialCategory.PAPER ? catalogPaperIdentityKeys(paper) : new Set();
 }
 
-function rulePaperIdentityKeys(condition: unknown): Set<string> {
-  if (!condition || typeof condition !== 'object' || Array.isArray(condition)) return new Set();
+/** 计价按纸张名称原文匹配，大小写 X 与乘号是不同的名称。 */
+function pricingNames(paper: Pick<PaperIdentityInput, 'name' | 'specification'>): string[] {
+  return catalogPaperPricingFacts(paper).map((fact) => `${fact.paperWeightGsm}g${fact.paperType}`);
+}
+
+function rulePapers(condition: unknown): { name: string; specification: null }[] {
+  if (!condition || typeof condition !== 'object' || Array.isArray(condition)) return [];
   const paperTypes = (condition as Record<string, unknown>).paperTypes;
-  if (!Array.isArray(paperTypes)) return new Set();
+  if (!Array.isArray(paperTypes)) return [];
   // Reference protection must not disappear because an unrelated condition field is invalid.
-  return new Set(paperTypes.flatMap((name) => typeof name === 'string'
-    ? [...catalogPaperIdentityKeys({ name, specification: null })] : []));
+  return paperTypes.flatMap((name) => typeof name === 'string' ? [{ name, specification: null }] : []);
 }
 
 /** Caller holds acquirePriceRuleSnapshotWriteLock for this read and the ensuing mutation.
@@ -37,7 +41,9 @@ export async function paperIdentityMutationError(
   const newKeys = identityKeys(next);
   const removed = [...oldKeys].filter((key) => !newKeys.has(key));
   const added = [...newKeys].filter((key) => !oldKeys.has(key));
-  if (!removed.length && !added.length && previous?.category === next.category) return null;
+  const newNames = new Set(newKeys.size ? pricingNames(next) : []);
+  const removedNames = (previous && oldKeys.size ? pricingNames(previous) : []).filter((name) => !newNames.has(name));
+  if (!removed.length && !added.length && !removedNames.length && previous?.category === next.category) return null;
   if (previous && (removed.length || previous.category !== next.category) &&
       await tx.billOfMaterial.count({ where: { blankPaperMaterialId: previous.id } }) > 0) return REFERENCED_MESSAGE;
   if (!oldKeys.size && !newKeys.size) return null;
@@ -52,7 +58,18 @@ export async function paperIdentityMutationError(
 
   // Removing one duplicate is safe only while another PAPER still represents the identity.
   const protectedKeys = new Set(removed.filter((key) => !remainingKeys.has(key)));
+  const remainingNames = new Set(papers.flatMap(pricingNames));
+  const protectedNames = new Set(removedNames.filter((name) => !remainingNames.has(name)));
+  if (!protectedKeys.size && !protectedNames.size) return null;
+
+  const rules = await tx.customerPriceRule.findMany({
+    select: { triggerCondition: true },
+  });
+  if (rules.flatMap((rule) => rulePapers(rule.triggerCondition)).some((paper) =>
+    pricingNames(paper).some((name) => protectedNames.has(name)) ||
+    [...catalogPaperIdentityKeys(paper)].some((key) => protectedKeys.has(key)))) return REFERENCED_MESSAGE;
   if (!protectedKeys.size) return null;
+
   const products = await tx.product.findMany({
     where: { category: { in: [ProductCategory.BLANK_STOCK, ProductCategory.COLOR_PRINT] } },
     select: { paperType: true, weight: true },
@@ -61,12 +78,6 @@ export async function paperIdentityMutationError(
     name: product.paperType ?? '',
     specification: product.weight === null ? null : `${product.weight}g`,
   })].some((key) => protectedKeys.has(key)))) return REFERENCED_MESSAGE;
-
-  const rules = await tx.customerPriceRule.findMany({
-    select: { triggerCondition: true },
-  });
-  if (rules.some((rule) => [...rulePaperIdentityKeys(rule.triggerCondition)]
-    .some((key) => protectedKeys.has(key)))) return REFERENCED_MESSAGE;
 
   const historicalItems = await tx.orderItem.findMany({
     where: { paperType: { not: null } }, select: { paperType: true, paperWeightGsm: true },

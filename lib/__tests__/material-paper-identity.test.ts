@@ -106,6 +106,20 @@ describe('PLAN S4 paper identity write guard', () => {
     expect(await paperIdentityMutationError(client, { ...paper, name: '160g新纸' }, paper)).toContain('价格');
     expect(tx.customerPriceRule.findMany).toHaveBeenCalledWith({ select: { triggerCondition: true } });
   });
+  it.each([
+    ['价格规则使用原名称时不能只改大小写', '160g云纹X纸', '160g云纹x纸', '160g云纹X纸', true],
+    ['价格规则使用原名称时不能换成乘号', '160g云纹X纸', '160g云纹×纸', '160g 云纹X纸', true],
+    ['可以改回价格规则使用的名称', '160g云纹x纸', '160g云纹X纸', '160g云纹X纸', false],
+    ['没有价格规则使用原名称时可以改大小写', '160g云纹X纸', '160g云纹x纸', '180g云纹X纸', false],
+    ['只调整空格不算改名', '160g云纹X纸', '160g 云纹X 纸', '160g云纹X纸', false],
+  ])('%s', async (_label, from, to, rulePaper, blocked) => {
+    const { tx, client } = fixture();
+    tx.customerPriceRule.findMany.mockResolvedValue([{ triggerCondition: { paperTypes: [rulePaper] } }]);
+    const error = await paperIdentityMutationError(client, { ...paper, name: to }, { ...paper, name: from });
+    if (blocked) expect(error).toContain('仍被产品、价格');
+    else expect(error).toBeNull();
+    expect(tx.billOfMaterial.count).not.toHaveBeenCalled();
+  });
   it('direct BOM identity reference is protected even when a duplicate paper exists', async () => {
     const { tx, client } = fixture();
     tx.material.findMany.mockResolvedValue([paper]);

@@ -105,4 +105,25 @@ test.describe('空白封纸张从录价到建单', () => {
       expect(saved).toEqual([{ paperType: `180g${name}`, paperWeightGsm: 180 }]);
     }
   });
+
+  test('已发布单价的纸张不能只改 X 的大小写，建单选项保持不变', async ({ page }) => {
+    const name = `${marker}X纸`;
+    await addPaperAndPublish(page, name);
+    const stored = () => withDb(async (client) => (await client.query<{ id: string; name: string }>(
+      `SELECT id, name FROM "Material" WHERE category = 'PAPER' AND name LIKE $1`, [`%${marker}%`])).rows[0]!);
+    const paper = await stored();
+
+    for (const [from, to] of [['X', 'x'], ['X', '×']] as const) {
+      await page.goto(`/owner/rules/papers/${paper.id}`);
+      await page.getByLabel('物料名称', { exact: true }).fill(paper.name.replace(from, to));
+      await page.getByRole('button', { name: '保存修改', exact: true }).click();
+      await expect(page.getByText(/^纸张身份仍被产品、价格、用料或历史订单引用/)).toBeVisible();
+      expect(await stored()).toEqual(paper);
+    }
+
+    await openAdminOrderForm(page, `${marker}大小写`);
+    await choose(page, '工单类型', '局部烫金').click();
+    await choose(page, '纸张材质', name).click();
+    await expect(choose(page, '规格', '大号封')).toHaveAttribute('aria-pressed', 'true');
+  });
 });
