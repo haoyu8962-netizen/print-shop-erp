@@ -40,6 +40,73 @@ test('逐款数量与合计不一致时保留管理员填写的全部内容，�
   expect(errors).toEqual([]);
 });
 
+test('核定历史生产因后续版本已有生产被拒绝时，同一任务各表单的填写都保留，勾选额外生产后按原填写登记', async ({ page }) => {
+  test.setTimeout(150_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  // 旧版两款各 1,000 个，先核实未生产；改版为每款 1,300 个并登记完成后，再建立旧版的历史核对记录。
+  const { orderId, oldId, nextId } = prepareAssignedProduction<{ orderId: string; oldId: string; nextId: string }>(`
+    const { reviewProductionFact } = require('./lib/production/fact-review.ts');
+    const { activateProductionOperationsInTx } = require('./lib/production/operation-materialization-service.ts');
+    const worker = await facts.newWorker('历史核定师傅');
+    const { orderId, jobs: [old] } = await facts.releasedStyles([{ worker, foilColors: ['亚金'] }, { worker, foilColors: ['红金'] }], '2026-11-12');
+    const review = { jobId: old.id, jobRevision: old.revision, reason: '核对原始生产记录' };
+    await reviewProductionFact({ ...review, reviewRevision: -1, mode: 'UNPRODUCED', notActuallyProduced: true }, facts.admin);
+    await db.$transaction(async tx => {
+      await tx.orderItem.updateMany({ where: { orderId }, data: { quantity: 1300 } });
+      await tx.orderPackagingGroup.updateMany({ where: { orderId }, data: { actualBagCount: 1300 } });
+      await tx.order.update({ where: { id: orderId }, data: { workOrderVersion: 2 } });
+      await activateProductionOperationsInTx(tx, orderId, facts.admin, undefined, { targetStatus: 'RELEASED', allowVersionRematerialization: true });
+    });
+    await db.productionOperation.updateMany({ where: { orderId, workOrderVersion: 2 }, data: { createdAt: new Date('2026-11-14T09:00:00+08:00') } });
+    const next = await db.productionJob.findFirstOrThrow({ where: { orderId, workOrderVersion: 2 } });
+    await facts.register(next.id, 'BACKFILL', '2026-11-14', { quantity: '2600' });
+    await reviewProductionFact({ ...review, jobRevision: (await facts.jobOf(old.id)).revision, reviewRevision: 0, mode: 'OPEN' }, facts.admin);
+    return { orderId, oldId: old.id, nextId: next.id };
+  `);
+  const facts = (id: string) => withDb(async db => (await db.query<{ status: string; total: string | null; items: Record<string, string> | null; day: string | null; review: string | null; wages: number }>(
+    `SELECT job.status::text, job."completedQty"::int::text AS total, job.snapshot->'actualItemQuantities' AS items, job."workDate"::text AS day, review.status::text AS review,
+        (SELECT count(*)::int FROM "ProductionWage" WHERE "jobId" = job.id) AS wages
+       FROM "ProductionJob" job LEFT JOIN "ProductionFactReview" review ON review."jobId" = job.id WHERE job.id = $1`, [id])).rows[0]);
+  const next = await facts(nextId);
+  expect(next).toMatchObject({ status: 'COMPLETED', total: '2600', day: '2026-11-14', wages: 1 });
+
+  await login(page, { from: `/orders/${orderId}#production-job-${oldId}` });
+  const job = page.locator(`[id="production-job-${oldId}"]`);
+  const formOf = (button: string) => job.locator('form').filter({ has: page.getByRole('button', { name: button, exact: true }) });
+  const registration = formOf('核定历史生产');
+  const additional = registration.getByRole('checkbox', { name: /已核实这是额外实际生产/ });
+  await formOf('确认已计入后续登记').getByLabel('核对依据').fill('先核对是否已计入新版');
+  await formOf('记录未生产依据').getByLabel('核对依据').fill('先核对是否没有开机');
+  await registration.getByLabel('完成数量', { exact: true }).fill('1990');
+  await registration.getByLabel('实际生产日期', { exact: true }).fill('2026-11-13');
+  await registration.getByLabel('验收款1', { exact: true }).fill('980');
+  await registration.getByLabel('验收款2', { exact: true }).fill('1010');
+  await registration.getByLabel('核定或补登记说明').fill('原始记录显示旧版另做过 1990 个');
+  await registration.getByRole('button', { name: '核定历史生产' }).click();
+  await expect(job.getByText(/历史生产待核对：后续 v2 已有生产/)).toBeVisible();
+  await expect(registration.getByRole('button', { name: '核定历史生产' })).toBeEnabled();
+  await expect(registration.getByLabel('完成数量', { exact: true })).toHaveValue('1990');
+  await expect(registration.getByLabel('实际生产日期', { exact: true })).toHaveValue('2026-11-13');
+  await expect(registration.getByLabel('验收款1', { exact: true })).toHaveValue('980');
+  await expect(registration.getByLabel('验收款2', { exact: true })).toHaveValue('1010');
+  await expect(registration.getByLabel('核定或补登记说明')).toHaveValue('原始记录显示旧版另做过 1990 个');
+  await expect(registration.getByRole('status')).toContainText('不能重复计产');
+  await expect(additional).not.toBeChecked();
+  await expect(formOf('确认已计入后续登记').getByLabel('核对依据')).toHaveValue('先核对是否已计入新版');
+  await expect(formOf('记录未生产依据').getByLabel('核对依据')).toHaveValue('先核对是否没有开机');
+  expect(await facts(oldId)).toMatchObject({ status: 'CANCELLED', total: null, review: 'CONFLICT', wages: 0 });
+
+  await additional.click();
+  await registration.getByRole('button', { name: '核定历史生产' }).click();
+  await expect(job.getByText('已登记完成', { exact: true })).toBeVisible();
+  const saved = await facts(oldId);
+  expect(saved).toMatchObject({ status: 'COMPLETED', total: '1990', day: '2026-11-13', review: 'RESOLVED', wages: 1 });
+  expect(Object.values(saved.items!).map(Number).sort()).toEqual([1010, 980].sort());
+  expect(await facts(nextId)).toEqual(next);
+  expect(errors).toEqual([]);
+});
+
 test('记录未生产依据没有保存成功时，填写的依据和勾选都保留', async ({ page }) => {
   test.setTimeout(120_000);
   const { orderId, jobId } = prepareAssignedProduction<{ orderId: string; jobId: string }>(`

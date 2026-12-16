@@ -27,6 +27,8 @@ export async function ProductionJobPanel({ orderId }: { orderId: string }) {
       const currentWages = job.wages.filter(wage => wage.workDate.getTime() === job.workDate?.getTime());
       const settledDay = !!job.workDate && job.settledWorkDates.includes(job.workDate.toISOString().slice(0, 10));
       const needsReview = !!job.factReview && ['OPEN', 'CONFLICT'].includes(job.factReview.status);
+      // 核定被拒绝也会更新核对记录；有结论之前沿用同一份表单，保留各表单已填的内容。
+      const formKey = `${job.id}:${job.revision}:${needsReview ? 'review' : job.factReview?.revision}`;
       const resolution = (job.factReview?.evidence as { resolution?: string } | undefined)?.resolution;
       const canOpenReview = job.historical && (!job.factReview || job.factReview.status === 'UNPRODUCED') && ['PENDING', 'REQUESTED', 'CANCELLED'].includes(job.status);
       const laterJobs = jobs.filter(next => next.workOrderVersion > job.workOrderVersion && next.status === 'COMPLETED');
@@ -43,17 +45,17 @@ export async function ProductionJobPanel({ orderId }: { orderId: string }) {
         <ProductionTaskStyles styles={job.styles} />
         {needsReview && <p role="status" className="text-sm text-warning-foreground">历史生产待核对：{job.factReview!.reason}</p>}
         {job.factReview?.status === 'UNPRODUCED' && job.factReview.jobRevision === job.revision && <p className="text-sm">已核实未生产：{job.factReview.reason}</p>}
-        {((['PENDING', 'REQUESTED'].includes(job.status) && !job.historical) || (job.historical && needsReview)) && <CompletionRegistrationForm key={`${job.id}:${job.revision}:${job.factReview?.revision}`} job={{ id: job.id, revision: job.revision, workerName: job.workerName,
+        {((['PENDING', 'REQUESTED'].includes(job.status) && !job.historical) || (job.historical && needsReview)) && <CompletionRegistrationForm key={formKey} job={{ id: job.id, revision: job.revision, workerName: job.workerName,
           quantity: job.plannedQty.toString(), requestedQty: job.requestedQty?.toString() ?? null, requestReason: job.requestReason, status: job.status,
           workDate: job.workDate?.toISOString().slice(0, 10), historical: job.historical, reviewRevision: job.factReview?.revision, settledWorkDates: job.settledWorkDates, hasLaterProduction: laterJobs.length > 0,
           items: snapshot.items?.map(item => ({ id: item.id, name: item.name, quantity: snapshot.productionQuantities?.[item.id] ?? String(item.quantity) })),
         }} admin today={todayShanghai()} />}
         {resolution === 'CONTINUED' && <p className="text-sm">资料改版前的生产已由新版原师傅继续承接，实际完成后登记一次。</p>}
         {resolution === 'INCLUDED_LATER' && <p className="text-sm">已核实计入后续登记，未新增产量或工资。</p>}
-        {['PENDING', 'CANCELLED'].includes(job.status) && !job.requestedQty && !['CONTINUED', 'INCLUDED_LATER'].includes(resolution ?? '') && <ProductionFactReviewForm key={`verify:${job.revision}:${job.factReview?.revision}`} jobId={job.id} jobRevision={job.revision} reviewRevision={job.factReview?.revision ?? -1} mode="UNPRODUCED" />}
+        {['PENDING', 'CANCELLED'].includes(job.status) && !job.requestedQty && !['CONTINUED', 'INCLUDED_LATER'].includes(resolution ?? '') && <ProductionFactReviewForm key={`verify:${formKey}`} jobId={job.id} jobRevision={job.revision} reviewRevision={job.factReview?.revision ?? -1} mode="UNPRODUCED" />}
         {canOpenReview && job.laterQuantityRequest && <p className="text-sm">后续同款生产有数量申请待审批，<Link className="inline-flex min-h-11 items-center underline" href={`#production-job-${job.laterQuantityRequest.id}`}>先核定工单 v{job.laterQuantityRequest.version} 的申请</Link>后才能建立历史核对记录。</p>}
         {canOpenReview && !job.laterQuantityRequest && <ProductionFactReviewForm key={`open:${job.factReview?.revision}`} jobId={job.id} jobRevision={job.revision} reviewRevision={job.factReview?.revision ?? -1} mode="OPEN" />}
-        {job.historical && needsReview && laterJobs.length > 0 && <ProductionFactReviewForm key={`included:${job.factReview?.revision}`} jobId={job.id} jobRevision={job.revision} reviewRevision={job.factReview!.revision} mode="INCLUDED_LATER"
+        {job.historical && needsReview && laterJobs.length > 0 && <ProductionFactReviewForm key={`included:${formKey}`} jobId={job.id} jobRevision={job.revision} reviewRevision={job.factReview!.revision} mode="INCLUDED_LATER"
           quantity={job.requestedQty?.toString() ?? job.plannedQty.toString()} quantityLocked={!!job.requestedQty} workDate={job.workDate?.toISOString().slice(0, 10)} laterJobs={laterJobs.filter(next => next.workerId === job.workerId).map(next => ({ id: next.id, label: `v${next.workOrderVersion} · ${next.workerName} · ${next.completedQty} 个 · ${next.workDate?.toISOString().slice(0, 10)}` }))} />}
         {job.factReview?.status === 'WAGES_DUE' && <div className="space-y-3"><p role="status" className="text-sm text-warning-foreground">实际生产已核定，原日工资已结算，本次工资待补发。</p>
           <LateWageDueNote evidence={job.factReview.evidence} />

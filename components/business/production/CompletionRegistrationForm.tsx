@@ -15,7 +15,7 @@ type RegistrationJob = {
   hasLaterProduction?: boolean;
   items?: Array<{ id: string; name: string; quantity: string }>;
 };
-/** React 在提交返回后重置表单；未登记成功时保留已填内容，成功后页面按新的登记版本重新载入本表单。 */
+/** React 在提交返回后重置表单；这里阻止重置以保留已填内容。登记成功后由 ProductionJobPanel 按新的登记版本重新载入。 */
 const keepInput = (event: FormEvent) => event.preventDefault();
 
 export function CompletionRegistrationForm({ job, admin, today }: { job: RegistrationJob; admin: boolean; today: string }) {

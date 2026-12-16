@@ -230,10 +230,11 @@ test('新版有待审数量申请时先核定申请，再核对旧产量', async
   await next.getByLabel('核定或补登记说明').fill('申请误报，新版尚未生产');
   await next.getByRole('button', { name: '驳回数量申请' }).click();
   await expect.poll(async () => (await jobAt(orderId, 2)).status).toBe('PENDING');
+  await expect(next).toContainText('已核实未生产：申请误报，新版尚未生产');
 
-  await page.reload();
-  await old.getByLabel('完成数量').fill('990');
-  await old.getByLabel('核定或补登记说明').fill('原始记录显示完成 990 个');
+  // 处理完新版后不用重填，旧产量按第一次填写的内容核定。
+  await expect(old.getByLabel('完成数量')).toHaveValue('990');
+  await expect(old.getByLabel('核定或补登记说明')).toHaveValue('原始记录显示完成 990 个');
   await old.getByRole('button', { name: '核定历史生产' }).click();
   await expect.poll(async () => (await jobAt(orderId, 1)).status).toBe('COMPLETED');
   expect(await jobs(orderId)).toEqual([
