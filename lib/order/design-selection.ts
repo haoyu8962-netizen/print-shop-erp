@@ -21,7 +21,7 @@ type RouteChange = Extract<OrderItemSelectionChange, { type: 'route' }>;
 type PaperChange = Extract<OrderItemSelectionChange, { type: 'paper' }>;
 type WeightChange = Extract<OrderItemSelectionChange, { type: 'weight' }>;
 
-export type DesignSelectionCatalog = {
+type DesignSelectionCatalog = {
   crafts: readonly PricingCraftIdentity[];
   products: readonly ExternalOrderCatalogProduct[];
   options?: ExternalCreateOrderOptions;
@@ -32,7 +32,7 @@ export type DesignSelectionIssue = {
   message: string;
   recovery: string;
 };
-export type DesignSelectionResult =
+type DesignSelectionResult =
   | { status: 'unchanged' }
   | { status: 'rejected'; issue: DesignSelectionIssue }
   | { status: 'updated'; items: { index: number; item: Item }[] };
