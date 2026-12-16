@@ -45,41 +45,20 @@ import type {
   NotificationResolutionResult,
   SmartBotBindingCodeResult,
 } from './owner-notifications.types';
-import { collectFieldErrors } from '@/lib/admin/action-helpers';
+import { collectFieldErrors, mapPrismaUniqueViolation } from '@/lib/admin/action-helpers';
 import { notificationEventLabel } from '@/lib/notification/event-labels';
 
 // NB: 同 actions/owner-accounts.ts 的注释——`'use server'` module 只能
 // 导出 async function；类型 re-export 会被 RSC 编译时静默吃掉。客户端
 // 类型必须从 './owner-notifications.types' 直接 import。
 
-const CHANNEL_KEY_UNIQUE_SYNONYMS = [
-  'channelKey',
-  'NotificationChannel_channelKey_key',
+const CHANNEL_UNIQUE_VIOLATIONS = [
+  {
+    field: 'channelKey',
+    targets: ['channelKey', 'NotificationChannel_channelKey_key'],
+    message: '这个标识已被其他通知目标使用，请换一个',
+  },
 ] as const;
-
-function matchesUnique(targets: string[], synonyms: readonly string[]): boolean {
-  return targets.some((t) => synonyms.includes(t));
-}
-
-function mapPrismaError(err: unknown): NotificationMutationResult | null {
-  if (err instanceof Prisma.PrismaClientKnownRequestError) {
-    if (err.code === 'P2002') {
-      const raw = err.meta?.target;
-      const targets: string[] = Array.isArray(raw)
-        ? (raw as string[])
-        : typeof raw === 'string'
-          ? [raw]
-          : [];
-      if (matchesUnique(targets, CHANNEL_KEY_UNIQUE_SYNONYMS)) {
-        return {
-          status: 'invalid',
-          fieldErrors: { channelKey: ['该群标识已被占用'] },
-        };
-      }
-    }
-  }
-  return null;
-}
 
 // ─────────────────────────────────────────────────────────────────────
 // Channel CRUD
@@ -108,8 +87,8 @@ export async function createChannelAction(
   try {
     await createChannel(parsed.data);
   } catch (err) {
-    const mapped = mapPrismaError(err);
-    if (mapped) return mapped;
+    const duplicate = mapPrismaUniqueViolation(err, CHANNEL_UNIQUE_VIOLATIONS);
+    if (duplicate) return duplicate;
     // Unknown error — rethrow to onRequestError → Sentry rather than
     // swallowing it into a toast (hides real faults from monitoring).
     throw err;
@@ -161,8 +140,6 @@ export async function updateChannelAction(
           '机器人账号已变更，请恢复原账号或新建通知目标。',
       };
     }
-    const mapped = mapPrismaError(err);
-    if (mapped) return mapped;
     // Unknown error — rethrow to onRequestError → Sentry.
     throw err;
   }
