@@ -133,6 +133,46 @@ describe('piecework settlement owner actions', () => {
     expect(redirectMock).not.toHaveBeenCalled();
   });
 
+  it('部分师傅锁定成功时分别返回本次锁定、此前已锁定和未锁定，并更新工资与考勤页面', async () => {
+    lockDayMock.mockResolvedValue({
+      settled: [
+        { reporterName: '李师傅', idempotentReplay: false },
+        { reporterName: '王师傅', idempotentReplay: true },
+      ],
+      errors: [
+        { reporterId: 'worker-1', reporterName: '张师傅', message: '存在待补录提成' },
+      ],
+    });
+
+    expect(await lockPieceworkSettlementDayAction(null, form({ workDate: '2026-08-27' }))).toEqual({
+      status: 'partial',
+      locked: ['李师傅'],
+      alreadyLocked: ['王师傅'],
+      failures: ['张师傅：存在待补录提成'],
+    });
+    expect(redirectMock).not.toHaveBeenCalled();
+    expect(revalidatePathMock.mock.calls.flat()).toEqual([
+      '/owner/salary',
+      '/owner/salary/piecework',
+      '/worker/salary',
+      '/foreman/attendance',
+    ]);
+  });
+
+  it('全部锁定成功时，回执人数不含此前已锁定的师傅', async () => {
+    lockDayMock.mockResolvedValue({
+      settled: [
+        { reporterName: '李师傅', idempotentReplay: false },
+        { reporterName: '王师傅', idempotentReplay: true },
+      ],
+      errors: [],
+    });
+
+    await expect(
+      lockPieceworkSettlementDayAction(null, form({ workDate: '2026-08-27' })),
+    ).rejects.toThrow(/lockedCount=1$/);
+  });
+
   it('marks a locked settlement paid and refreshes owner and self reads', async () => {
     markPaidMock.mockResolvedValue({ reporterName: '张师傅' });
 

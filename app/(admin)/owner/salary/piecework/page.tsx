@@ -141,6 +141,7 @@ export default async function PieceworkSettlementPage({
               <p className="text-sm text-muted-foreground">含出勤日薪，以及只完成浮雕、激凸等非计件工艺的日薪。当天提成与日薪保底合并结算；全天请假且当天只有管理员代登记的，只计提成、不计日薪保底。</p>
             </div>
             <LockPieceworkSettlementDayForm
+              key={workDate}
               workDate={workDate}
               candidateCount={data.candidates.length}
               returnTo={returnTo}

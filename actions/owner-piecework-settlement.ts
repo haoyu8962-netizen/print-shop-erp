@@ -17,6 +17,19 @@ export type PieceworkSettlementMutationResult =
   | { status: 'invalid'; fieldErrors: Record<string, string[]> }
   | { status: 'error'; message: string };
 
+/** 批量锁定逐人提交，部分师傅未锁定时同时返回已经生效的结果。 */
+export type PieceworkSettlementBatchMutationResult =
+  | PieceworkSettlementMutationResult
+  | { status: 'partial'; locked: string[]; alreadyLocked: string[]; failures: string[] };
+
+/** 锁定后当日考勤不能再修改，考勤页与工资页一起更新。 */
+function revalidateLockedDay() {
+  revalidatePath('/owner/salary');
+  revalidatePath('/owner/salary/piecework');
+  revalidatePath('/worker/salary');
+  revalidatePath('/foreman/attendance');
+}
+
 function safeOwnerReturnTo(value: FormDataEntryValue | null): string {
   return safeReturnTo(value, '/owner/salary/piecework');
 }
@@ -40,9 +53,7 @@ export async function lockPieceworkSettlementAction(
       workDate,
       actor,
     });
-    revalidatePath('/owner/salary');
-    revalidatePath('/owner/salary/piecework');
-    revalidatePath('/worker/salary');
+    revalidateLockedDay();
     redirect(
       appendReceipt(safeOwnerReturnTo(formData.get('returnTo')), {
         locked: receipt.reporterName,
@@ -57,9 +68,9 @@ export async function lockPieceworkSettlementAction(
 }
 
 export async function lockPieceworkSettlementDayAction(
-  _previous: PieceworkSettlementMutationResult | null,
+  _previous: PieceworkSettlementBatchMutationResult | null,
   formData: FormData,
-): Promise<PieceworkSettlementMutationResult> {
+): Promise<PieceworkSettlementBatchMutationResult> {
   const actor = await requirePermission('salary:rule:manage');
   const workDate = formData.get('workDate');
   if (typeof workDate !== 'string' || !parseStrictYmd(workDate)) {
@@ -73,20 +84,27 @@ export async function lockPieceworkSettlementDayAction(
       workDate,
       actor,
     });
+    revalidateLockedDay();
+    const locked = result.settled.filter((row) => !row.idempotentReplay);
     if (result.errors.length > 0) {
+      const failures = result.errors.map(
+        (entry) => `${entry.reporterName}：${entry.message}`,
+      );
+      if (result.settled.length === 0) {
+        return { status: 'error', message: failures.join('；') };
+      }
       return {
-        status: 'error',
-        message: result.errors
-          .map((entry) => `${entry.reporterName}：${entry.message}`)
-          .join('；'),
+        status: 'partial',
+        locked: locked.map((row) => row.reporterName),
+        alreadyLocked: result.settled
+          .filter((row) => row.idempotentReplay)
+          .map((row) => row.reporterName),
+        failures,
       };
     }
-    revalidatePath('/owner/salary');
-    revalidatePath('/owner/salary/piecework');
-    revalidatePath('/worker/salary');
     redirect(
       appendReceipt(safeOwnerReturnTo(formData.get('returnTo')), {
-        lockedCount: String(result.settled.length),
+        lockedCount: String(locked.length),
       }),
     );
   } catch (error) {
