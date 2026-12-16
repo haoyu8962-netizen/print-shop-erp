@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { Client } from 'pg';
 import { assertActivatedE2eDatabase } from '../../scripts/lib/e2e-environment';
-import { E2E_PASSWORD, E2E_USERS, getUserIdByUsername, login } from './_helpers';
+import { createSubmittedOrderAsAdmin, E2E_PASSWORD, E2E_USERS, getUserIdByUsername, login, withDb } from './_helpers';
 import { detachedActionHeaders } from './_action-replay';
 
 async function database() {
@@ -117,4 +117,87 @@ test('详情脚本加载失败后，重新加载按钮能恢复真实页面', as
   await page.getByRole('button', { name: '重新加载页面', exact: true }).click();
   await expect(page.getByTestId('admin-order-detail')).toBeVisible();
   await expect(page.getByRole('heading', { name: '费用恢复验收', exact: true })).toBeVisible();
+});
+
+async function readPackagingFee(orderId: string) {
+  return withDb(async (db) => (await db.query<{
+    total: string; priceRevision: number; description: string; amount: string; reason: string; status: string;
+  }>(`SELECT o."totalAmount"::text AS total, o."priceRevision", c.description, c.amount::text, c."overrideReason" AS reason, c.status::text
+      FROM "Order" o JOIN "OrderCustomerCharge" c ON c."orderId"=o.id
+      JOIN "CustomerChargeCategory" k ON k.id=c."categoryId"
+      WHERE o.id=$1 AND k.code='OTHER_PACKAGING_FEE'`, [orderId])).rows);
+}
+
+async function addPackagingFee(page: Page) {
+  const fee = page.locator('#commercial-fees');
+  const add = fee.locator('details').filter({ has: page.locator('summary', { hasText: '添加整单费用' }) }).first();
+  await add.locator(':scope > summary').click();
+  await add.getByRole('combobox', { name: '费用类型', exact: true }).selectOption({ label: '其他包装费' });
+  await add.getByRole('textbox', { name: '整单费用金额', exact: true }).fill('30');
+  await add.getByRole('textbox', { name: '收费说明', exact: true }).fill('加固打包费');
+  await add.getByRole('textbox', { name: '原因', exact: true }).fill('客户要求加固');
+  await add.getByRole('button', { name: '添加费用', exact: true }).click();
+}
+
+async function changeAllFees(page: Page, amount: string, reason: string) {
+  const editor = page.locator('#admin-fee-editor');
+  await editor.getByRole('button', { name: '编辑全部收费', exact: true }).click();
+  const row = editor.locator('div.rounded-lg').filter({ has: page.getByRole('heading', { name: /^加固打包费/ }) });
+  await row.getByLabel('收费金额（元）').fill(amount, { timeout: 30_000 });
+  await editor.getByLabel('定价依据').fill(reason);
+  await editor.getByRole('button', { name: '保存收费', exact: true }).click();
+}
+
+test('整单收费改价后，费用明细显示最新金额，修改说明不改变应收', async ({ page }) => {
+  test.setTimeout(240_000);
+  await login(page, { username: E2E_USERS.owner.username, password: E2E_PASSWORD, from: '/orders/new' });
+  const id = await createSubmittedOrderAsAdmin(page, `收费改价 ${crypto.randomUUID()}`);
+  await page.goto(`/orders/${id}#commercial-fees`);
+  // 准备工单时会刷新页面，WebKit 把中断的请求也报告为页面错误，因此从添加费用开始记录。
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await addPackagingFee(page);
+  await expect.poll(() => readPackagingFee(id), { timeout: 20_000 }).toHaveLength(1);
+  const [added] = await readPackagingFee(id);
+  expect(added.amount).toBe('30.00');
+  const baseTotal = Number(added.total) - 30;
+
+  const row = page.locator('#commercial-fees').getByRole('group').filter({ hasText: '管理员已确认' });
+  const amount = row.getByRole('textbox', { name: '整单费用金额', exact: true });
+  const description = row.getByRole('textbox', { name: '收费说明', exact: true });
+  await expect(amount).toHaveValue('30');
+  await changeAllFees(page, '55', '重新核定加固费用');
+  await expect.poll(async () => (await readPackagingFee(id))[0].amount, { timeout: 20_000 }).toBe('55.00');
+  const [repriced] = await readPackagingFee(id);
+  expect(Number(repriced.total)).toBe(baseTotal + 55);
+  await expect(amount).toHaveValue('55', { timeout: 20_000 });
+
+  await description.fill('加固打包费（含护角）');
+  await row.getByRole('button', { name: '保存修改', exact: true }).click();
+  await expect.poll(async () => (await readPackagingFee(id))[0].description, { timeout: 20_000 }).toBe('加固打包费（含护角）');
+  const [described] = await readPackagingFee(id);
+  expect(described).toMatchObject({ amount: '55.00', total: repriced.total, reason: repriced.reason });
+  await expect(amount).toHaveValue('55');
+
+  // 填写中途价格又有变化：保留输入并提示核对，确认后只提交改过的内容。
+  await description.fill('加固打包费（双层纸箱）');
+  await changeAllFees(page, '60', '再次核定加固费用');
+  const notice = row.getByRole('status').filter({ hasText: '工单费用已更新' });
+  await expect(notice).toContainText('60', { timeout: 20_000 });
+  await expect(description).toHaveValue('加固打包费（双层纸箱）');
+  await expect(row.getByRole('button', { name: '保存修改', exact: true })).toBeDisabled();
+  await row.getByRole('button', { name: '保留我的修改', exact: true }).click();
+  await expect(amount).toHaveValue('60');
+  await expect(description).toHaveValue('加固打包费（双层纸箱）');
+  await row.getByRole('button', { name: '保存修改', exact: true }).click();
+  await expect.poll(async () => (await readPackagingFee(id))[0].description, { timeout: 20_000 }).toBe('加固打包费（双层纸箱）');
+  expect((await readPackagingFee(id))[0]).toMatchObject({ amount: '60.00', total: (baseTotal + 60).toFixed(2) });
+
+  await row.getByRole('textbox', { name: '移除原因', exact: true }).fill('客户改为自备纸箱');
+  await row.getByRole('button', { name: '移除并保留历史', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '移除对客费用', exact: true }).click();
+  const removed = page.locator('#commercial-fees').getByRole('group').filter({ hasText: '已移除（保留历史）' });
+  await expect(removed.getByRole('definition').nth(1)).toHaveText('客户改为自备纸箱', { timeout: 20_000 });
+  expect((await readPackagingFee(id))[0]).toMatchObject({ status: 'WAIVED', amount: '0.00', total: baseTotal.toFixed(2), reason: '客户改为自备纸箱' });
+  expect(pageErrors).toEqual([]);
 });
