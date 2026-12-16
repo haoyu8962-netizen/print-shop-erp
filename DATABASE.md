@@ -11,6 +11,12 @@ applies_to: repository source at last_verified
 
 > 2026-10-04 局部核对：仓库迁移链共 **188** 项；最近已记录生产 `f084d34e` 同为 188 项且摘要匹配，见 [发布记录](docs/audits/2026-10-04-production-release-f084d34e.md)。下文“本轮 148／175／179 项”“未部署”均指当日验证，不是当前迁移状态。下一次操作须重新比较实际待迁移文件；不重放已应用 SQL、seed 或历史修复。近期模型与契约入口见 [当前开发入口](docs/当前开发入口.md)。
 
+## 2026-12-17 历史生产核对的数据库保护
+
+以下前向迁移只更新触发器，不改表结构、不回填或改写已有数据。
+
+- `20261217000500_allow_request_decision_during_history_review` 更新 `guard_production_fact_write()`：旧版核对未决时，当前版本已有的 `REQUESTED` 记录可以转为 `COMPLETED` 或 `PENDING`，原日期、申请量和未生产驳回依据的校验保留；新的登记和数量申请仍须等旧版核对完成。
+
 ## 2026-12-04 锁定日提成待补发（ProductionWageSupplement）
 
 前向迁移 `20261204120000_production_wage_supplement` 只新增一张表、两个触发器函数与两个触发器，不改已有表、不回填数据、不重定义已有函数。业主 2026-12-04 规则 4：某参与人某工作日的计件日结（`PieceworkSettlement`）锁定后，再补登或上调的提成（协作者；选项 A 起也含生产师傅本人）不改原结算与原 `ProductionWage`，另记一行待补发。

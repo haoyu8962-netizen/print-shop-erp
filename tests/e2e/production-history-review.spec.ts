@@ -1,0 +1,108 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { seedProductionDispatchFixture } from '../visual/production-dispatch-fixture';
+import { E2E_PASSWORD, login, withDb } from './_helpers';
+
+type Job = { id: string; version: number; status: string; planned: number; completed: number | null; review: string | null; wages: string[] };
+
+async function jobs(orderId: string): Promise<Job[]> {
+  return withDb(async db => (await db.query<Job>(
+    `SELECT job.id, job."workOrderVersion" AS version, job.status, job."plannedQty"::integer AS planned, job."completedQty"::integer AS completed, review.status AS review,
+        ARRAY(SELECT amount::text FROM "ProductionWage" WHERE "jobId" = job.id ORDER BY id) AS wages
+       FROM "ProductionJob" job LEFT JOIN "ProductionFactReview" review ON review."jobId" = job.id WHERE job."orderId" = $1 ORDER BY job."workOrderVersion"`, [orderId])).rows);
+}
+const jobAt = async (orderId: string, version: number) => (await jobs(orderId)).find(job => job.version === version)!;
+const panel = (page: Page, id: string): Locator => page.locator(`[id="production-job-${id}"]`);
+
+async function publish(page: Page, orderId: string, quantity: number, workerId: string) {
+  await page.goto(`/orders/production?ids=${orderId}`);
+  await page.getByRole('combobox', { name: `局部烫金 · ${quantity} 个` }).selectOption(workerId);
+  await page.getByRole('button', { name: '核对排单' }).click();
+  await page.getByRole('button', { name: '发布排单', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('已安排 1 张工单');
+}
+
+async function verifyUnproduced(page: Page, jobId: string) {
+  const job = panel(page, jobId);
+  const form = job.locator('form').filter({ has: page.getByRole('button', { name: '记录未生产依据' }) });
+  await form.getByLabel('核对依据').fill('现场核实尚未生产');
+  await form.getByRole('checkbox', { name: '已核实该次任务没有实际生产' }).click();
+  await form.getByRole('button', { name: '记录未生产依据' }).click();
+  await expect(job).toContainText('已核实未生产：现场核实尚未生产');
+}
+
+/** 独立师傅承接 v1 的 1,000 个并核实未生产，再改版为 v2 的 1,300 个。 */
+async function revisedOrder(page: Page) {
+  const fixture = await seedProductionDispatchFixture();
+  const workerId = `history-${randomUUID()}`;
+  await withDb(db => db.query(`INSERT INTO "User" (id, username, password, "displayName", role, "workerType", "machineType", "employmentType", "updatedAt") SELECT $1::text, $1::text::citext, password, '核对师傅', 'WORKER', 'MACHINE', 'HAND_PRESS', 'FULL_TIME', now() FROM "User" WHERE username='e2e-worker-hand'`, [workerId]));
+  await publish(page, fixture.id, 1000, workerId);
+  const old = await jobAt(fixture.id, 1);
+  await page.goto(`/orders/${fixture.id}#production-job-${old.id}`);
+  await verifyUnproduced(page, old.id);
+  // 改单审批流程由其他用例覆盖；这里直接准备改版后的明细，再从页面安排新版生产。
+  await withDb(async db => {
+    await db.query('BEGIN');
+    await db.query(`UPDATE "ProductionJob" SET status = 'CANCELLED', revision = revision + 1 WHERE id = $1`, [old.id]);
+    await db.query(`UPDATE "ProductionOperation" SET status = 'CANCELLED' WHERE "orderId" = $1`, [fixture.id]);
+    await db.query(`UPDATE "ProductionProgressStep" SET status = 'CANCELLED' WHERE "orderId" = $1`, [fixture.id]);
+    await db.query(`UPDATE "OrderItem" SET quantity = 1300 WHERE "orderId" = $1`, [fixture.id]);
+    await db.query(`UPDATE "OrderPackagingGroup" SET "actualBagCount" = 1300 WHERE "orderId" = $1`, [fixture.id]);
+    await db.query(`UPDATE "Order" SET "workOrderVersion" = 2, status = 'CONFIRMED' WHERE id = $1`, [fixture.id]);
+    await db.query('COMMIT');
+  });
+  await publish(page, fixture.id, 1300, workerId);
+  return { orderId: fixture.id, workerId, oldId: old.id, nextId: (await jobAt(fixture.id, 2)).id };
+}
+
+test.beforeEach(async ({ page }) => {
+  test.setTimeout(240_000);
+  await login(page, { username: 'e2e-owner', password: E2E_PASSWORD, from: '/orders' });
+});
+
+test('新版有待审数量申请时先核定申请，再核对旧产量', async ({ page, browser }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const { orderId, workerId, oldId, nextId } = await revisedOrder(page);
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const worker = await context.newPage();
+    await login(worker, { from: `/worker/tasks/${nextId}`, username: workerId, password: E2E_PASSWORD });
+    await worker.getByText('实际数量与计划不一致？上报数量').click();
+    await worker.getByLabel('实际完成数量').fill('1270');
+    await worker.getByLabel('数量修改原因').fill('实际完成 1270 个');
+    await worker.getByRole('button', { name: '提交数量审批', exact: true }).click();
+    await expect(worker.getByRole('status')).toContainText('数量待审批');
+  } finally {
+    await context.close();
+  }
+
+  await page.goto(`/orders/${orderId}#production-job-${oldId}`);
+  const old = panel(page, oldId); const next = panel(page, nextId);
+  await expect(old).toHaveAttribute('open');
+  await expect(old.getByRole('link', { name: '先核定工单 v2 的申请' })).toBeVisible();
+  await expect(old.getByRole('button', { name: '建立历史核对记录' })).toHaveCount(0);
+
+  // 两项已同时未决的存量工单：恢复旧产量会提示先处理新版，新版申请仍可驳回。
+  await withDb(db => db.query(`UPDATE "ProductionFactReview" SET status = 'OPEN', "resolvedAt" = NULL, "resolvedById" = NULL, revision = revision + 1 WHERE "jobId" = $1`, [oldId]));
+  await page.reload();
+  await old.getByLabel('完成数量').fill('990');
+  await old.getByLabel('核定或补登记说明').fill('原始记录显示完成 990 个');
+  await old.getByRole('button', { name: '核定历史生产' }).click();
+  await expect(old).toContainText('请先处理后续任务，不能重复计产');
+  await next.getByRole('checkbox', { name: /驳回前已核实没有实际生产/ }).click();
+  await next.getByLabel('核定或补登记说明').fill('申请误报，新版尚未生产');
+  await next.getByRole('button', { name: '驳回数量申请' }).click();
+  await expect.poll(async () => (await jobAt(orderId, 2)).status).toBe('PENDING');
+
+  await page.reload();
+  await old.getByLabel('完成数量').fill('990');
+  await old.getByLabel('核定或补登记说明').fill('原始记录显示完成 990 个');
+  await old.getByRole('button', { name: '核定历史生产' }).click();
+  await expect.poll(async () => (await jobAt(orderId, 1)).status).toBe('COMPLETED');
+  expect(await jobs(orderId)).toEqual([
+    { id: oldId, version: 1, status: 'COMPLETED', planned: 1000, completed: 990, review: 'RESOLVED', wages: ['198.00'] },
+    { id: nextId, version: 2, status: 'PENDING', planned: 310, completed: null, review: 'UNPRODUCED', wages: [] },
+  ]);
+  expect(errors).toEqual([]);
+});

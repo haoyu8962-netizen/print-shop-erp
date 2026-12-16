@@ -107,7 +107,8 @@ export async function registerProductionCompletionInTx(tx: Prisma.TransactionCli
       return { orderId: job.orderId, status: 'CONFLICT', conflict };
     }
   } else if (historical && !['APPROVE', 'REJECT'].includes(input.mode)) throw new ProductionInputError('请从历史生产核对入口处理');
-  if (!['RECOVER', 'REJECT'].includes(input.mode)) await assertNoHistoricalProductionReview(tx, job.orderId, job.id);
+  // 已提交的申请必须能先核定或驳回，旧版核对要等它有结论后才能继续；新的登记仍须等旧版核对完成。
+  if (!['RECOVER', 'REJECT', 'APPROVE'].includes(input.mode)) await assertNoHistoricalProductionReview(tx, job.orderId, job.id);
   if (!['PENDING', 'REQUESTED'].includes(job.status) && !(job.status === 'CANCELLED' && (input.mode === 'RECOVER' || (input.mode === 'REJECT' && job.requestedQty && job.factReview && ['OPEN', 'CONFLICT'].includes(job.factReview.status))))) throw new ProductionInputError('该生产任务已经处理，请刷新查看');
   if (input.mode === 'REJECT') {
     if (!job.requestedQty || !input.reason || input.notActuallyProduced !== true || !job.workDate) throw new ProductionInputError('请确认没有实际生产，并填写驳回依据；已生产但数量有误请核定正确数量');

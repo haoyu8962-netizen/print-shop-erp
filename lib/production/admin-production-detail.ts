@@ -1,6 +1,9 @@
 import 'server-only';
+import type { ProductionJob } from '@/generated/prisma/client';
 import { db } from '@/lib/db';
 import { assertProductionAdmin, type ProductionActor } from './dispatch';
+import { ProductionInputError } from './input-error';
+import { findLaterQuantityRequest } from './production-scope';
 import { readProductionRouting } from './routing';
 import { inspectOrderProductionReadinessInTx } from '@/lib/order/production-readiness';
 import { correctedCollaboratorIds, settledAllocationBaseline } from '@/lib/salary/settled-day-allocation';
@@ -8,6 +11,17 @@ import { correctedCollaboratorIds, settledAllocationBaseline } from '@/lib/salar
 /** Panel-side baseline; a blocked or unknown baseline only hides the input, the command re-checks. */
 function displayBaseline(input: Parameters<typeof settledAllocationBaseline>[0]): string | null {
   try { return settledAllocationBaseline(input); } catch { return null; }
+}
+
+/** 款式资料缺失时页面不作判断，由提交命令复核并说明原因。 */
+function displayLaterRequest(...args: Parameters<typeof findLaterQuantityRequest<ProductionJob>>) {
+  try {
+    const request = findLaterQuantityRequest(...args);
+    return request ? { id: request.id, version: request.workOrderVersion } : null;
+  } catch (error) {
+    if (error instanceof ProductionInputError) return null;
+    throw error;
+  }
 }
 
 /** Internal DTO stays behind administrator authorization, separate from sales detail. */
@@ -34,6 +48,7 @@ export async function getAdminProductionDetail(orderId: string, actor: Productio
       historical: job.workOrderVersion !== order.workOrderVersion || ['CANCELLED', 'SHIPPED', 'SETTLED', 'FINISHED'].includes(order.status),
       settledWorkDates: settlements.filter(row => row.reporterId === job.workerId).map(row => row.workDate.toISOString().slice(0, 10)),
       ...settledAllocation(job, settlements),
+      laterQuantityRequest: displayLaterRequest(job, jobs),
       correctedWorkerIds: correctedCollaboratorIds(job),
     })) };
   });
