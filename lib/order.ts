@@ -77,6 +77,7 @@ import { enqueueNotificationInTransaction } from './notification/transactional-o
 import type { EnqueueClient } from './background-jobs/repository';
 import { backgroundJobsMode } from './background-jobs/mode';
 import { isDirectCancelStatus } from './order/direct-cancel';
+import { boxedOrderItemIds } from './order/packaging-mode';
 import { ADMIN_EXTERNAL_SALES_REQUIRED_MESSAGE, hasLogisticsChargeRows, LOGISTICS_CHARGE_CATEGORY_CODES, orderBillsLogistics, settlementBillsLogistics } from './order/settlement';
 import {
   OrderCustomerChargeError,
@@ -3190,6 +3191,9 @@ async function readSfCollectChargeContextInTx(
           productStructure: true,
         },
       },
+      packagingGroups: {
+        select: { mode: true, lines: { select: { orderItemId: true } } },
+      },
       shipments: {
         orderBy: { sequence: 'asc' },
         select: {
@@ -3339,6 +3343,8 @@ async function repriceSfCollectChargesInTx(
       prismaTx, orderId, order.status, isSfCollect, trustedCorrections,
     );
 
+  const boxedItemIds = boxedOrderItemIds(chargeContext.packagingGroups);
+
   let repriced: ResolvedExternalOrderCharges;
   try {
     const shipmentChargeFacts = deriveExternalOrderChargeShipments({
@@ -3401,6 +3407,9 @@ async function repriceSfCollectChargesInTx(
           const correction = correctionByShipmentId.get(shipment.id);
           return {
             ...fact,
+            requiresActualWeight: shipment.lines.some(
+              (line) => line.quantity > 0 && boxedItemIds.has(line.orderItemId),
+            ),
             shippingFee: isSfCollect
               ? '0.00'
               : correction?.shippingFee ?? null,

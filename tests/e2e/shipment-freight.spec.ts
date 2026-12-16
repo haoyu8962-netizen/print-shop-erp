@@ -4,8 +4,8 @@ import { E2E_PASSWORD, E2E_USERS, login, openFirstOrderItemEditor, submitDraftOr
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aMioAAAAASUVORK5CYII=';
 
-/** 销售从建单页创建并提交寄付广东的局部烫金工单，返回工单编号。 */
-async function submitOrder(page: Page, quantity: number): Promise<string> {
+/** 销售从建单页创建并提交寄付广东的局部烫金工单，每包或每盒 10 个，返回工单编号。 */
+async function submitOrder(page: Page, quantity: number, boxed = false): Promise<string> {
   const name = `分货计费 ${randomUUID().slice(0, 8)}`;
   await login(page, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: '/orders/new' });
   await page.route(url => url.hostname.endsWith('.aliyuncs.com'), route =>
@@ -14,7 +14,8 @@ async function submitOrder(page: Page, quantity: number): Promise<string> {
   const form = page.locator('[data-slot="order-form-b"]');
   await page.getByRole('textbox', { name: '工单名称', exact: true }).fill(name);
   await form.getByRole('spinbutton', { name: '数量', exact: true }).fill(String(quantity));
-  await form.getByRole('spinbutton', { name: '每包数量', exact: true }).fill('10');
+  if (boxed) await form.getByRole('group', { name: '包装类型', exact: true }).getByRole('button', { name: '装盒', exact: true }).click();
+  await form.getByRole('spinbutton', { name: boxed ? '每盒数量' : '每包数量', exact: true }).fill('10');
   await page.getByRole('textbox', { name: '收货地址', exact: true }).fill('测试收货人 13800138000 广东省佛山市南海区测试路1号');
   await form.locator('input[type="file"]').first().setInputFiles({ name: 'fixture.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
   await page.getByRole('button', { name: /^(创建并提交|提交并申请管理员终价)$/ }).click();
@@ -118,14 +119,14 @@ test('新地址只填纸箱费时快递费待核价，管理员填写后才能�
   } finally { await context.close(); }
 });
 
-test('2,200 件标记到付再取消后快递费待核价，管理员填写后才能确认', async ({ page, browser }) => {
+for (const [label, quantity, boxed] of [['2,200 件', 2200, false], ['未称重的 100 个红卡盒', 1000, true]] as const) test(`${label}标记到付再取消后快递费待核价，管理员填写后才能确认`, async ({ page, browser }) => {
   test.setTimeout(180_000);
   const errors: string[] = [];
   const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
   try {
     const sales = await context.newPage();
     for (const current of [page, sales]) current.on('pageerror', error => errors.push(error.message));
-    const id = await submitOrder(sales, 2200);
+    const id = await submitOrder(sales, quantity, boxed);
     expect((await freight(id)).shipments[0]!.shipping).toBe('PENDING_AMOUNT');
     await sales.goto(`/orders/${id}`);
     await sales.getByRole('button', { name: '标记顺丰到付', exact: true }).click();

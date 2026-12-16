@@ -195,6 +195,36 @@ postgres.sequential('未填写且无法自动计算的快递费保持待核 · �
     expect(result.total).toBe(result.details);
   });
 
+  it('100 个红卡盒未称重，标记到付再取消后快递费恢复待核，不按纸张重量估算', async () => {
+    const orderId = await submittedOrder(1000, { packagingMode: 'BOX_RED_CARD' });
+    const before = await facts(orderId);
+    expect(before.shipments).toEqual([{ quantity: 1000, shipping: 'PENDING_AMOUNT', carton: '3.00' }]);
+    await setOrderSfCollect(orderId, true, sales);
+    expect(await shippingCharge(orderId, 1)).toMatchObject({ status: 'WAIVED', amount: '0.00' });
+    await setOrderSfCollect(orderId, false, sales);
+    expect(await shippingCharge(orderId, 1)).toEqual(pendingFreight);
+    expect(await facts(orderId)).toEqual(before);
+    expect(await db.order.findUniqueOrThrow({ where: { id: orderId } })).toMatchObject({ pricingStatus: 'PENDING_ADMIN_CONFIRMATION', quotedFeeCompleteness: 'EXCLUDES_MANUAL_ITEMS' });
+
+    const { review, values } = await prefilledShipping(orderId);
+    expect(values).toEqual(['']);
+    await finalizeOrderPricing(feeEditorCommand(review, { [`${review.shipments[0]!.shipmentId}:shipping`]: '18.00' }, '按装盒后实重核定'), admin);
+    const result = await facts(orderId);
+    expect(new Decimal(result.total).minus(before.total).toFixed(2)).toBe('18.00');
+    expect(result.total).toBe(result.details);
+  });
+
+  it('装盒工单分两票，只有已称重的一票在取消到付后自动计费', async () => {
+    const orderId = await submittedOrder(1000, { packagingMode: 'BOX_TACTILE', unitsPerBag: 8, secondShipmentQuantity: 400 });
+    await db.orderShipment.updateMany({ where: { orderId, sequence: 2 }, data: { weightKg: '5' } });
+    await setOrderSfCollect(orderId, true, sales);
+    await setOrderSfCollect(orderId, false, sales);
+    expect(await shippingCharge(orderId, 1)).toEqual(pendingFreight);
+    expect(await shippingCharge(orderId, 2)).toMatchObject({ status: 'ESTIMATED', amount: '8.80' });
+    const result = await facts(orderId);
+    expect(result.total).toBe(result.details);
+  });
+
   it('取消到付不改动已核定的纸箱费及其说明', async () => {
     const orderId = await submittedOrder(2200);
     await split(orderId, 1, 1100, { packingMaterialFee: '3.00', overrideReason: '加固纸箱' });

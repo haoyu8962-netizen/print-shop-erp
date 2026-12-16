@@ -1,4 +1,4 @@
-import { packagingBoxType } from './packaging-mode';
+import { boxedOrderItemIds } from './packaging-mode';
 import { hasLogisticsChargeRows, orderBillsLogistics } from './settlement';
 import { createHash } from 'node:crypto';
 import Decimal from 'decimal.js';
@@ -353,7 +353,7 @@ function billingFacts(shipment: FulfillmentOrder['shipments'][number], correctio
  */
 function shippingQuoter(tx: Prisma.TransactionClient, order: FulfillmentOrder, corrections: ReadonlyMap<string, ShipmentCorrection>, now: Date) {
   const itemById = new Map(order.items.map((item) => [item.id, item]));
-  const boxedItemIds = new Set(order.packagingGroups.filter((group) => packagingBoxType(group.mode)).flatMap((group) => group.lines.map((line) => line.orderItemId)));
+  const boxedItemIds = boxedOrderItemIds(order.packagingGroups);
   const shipments = order.shipments.map((shipment) => {
     const facts = billingFacts(shipment, corrections.get(shipment.id));
     return {

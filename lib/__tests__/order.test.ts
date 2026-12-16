@@ -5126,6 +5126,7 @@ describe('setOrderSfCollect — 后期履约标识', () => {
           productStructure: 'STANDARD_ENVELOPE',
         },
       ],
+      packagingGroups: [{ mode: 'SINGLE_STYLE', lines: [{ orderItemId: 'item-1' }] }],
       shipments: [
         {
           id: 'shipment-1',
