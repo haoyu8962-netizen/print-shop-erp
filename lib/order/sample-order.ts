@@ -366,6 +366,9 @@ export async function finalizeSampleOrderInTx(
         line.amount === null
           ? ('PENDING_AMOUNT' as const)
           : ('ESTIMATED' as const),
+      // 重新提交按新报价恢复为预估，须清除切换到付或分货时留下的免收确认人和时间。
+      finalizedById: null,
+      finalizedAt: null,
       priceBookId:
         order.purpose === 'PROOF' ? null : snapshot.priceVersion.logistics.id,
       sourceRuleId: rule?.id ?? null,

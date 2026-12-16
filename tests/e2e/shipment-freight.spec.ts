@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { addDesignToOrder, createStandardDraftFromPage } from './_order-draft';
+import { addDesignToOrder, createStandardDraftFromPage, saveSampleDraftFromPage } from './_order-draft';
 import { E2E_PASSWORD, E2E_USERS, login, openFirstOrderItemEditor, submitDraftOrderAndWait, withDb } from './_helpers';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aMioAAAAASUVORK5CYII=';
@@ -147,6 +147,29 @@ test('顺丰到付工单分出 500 件到新地址，预览与保存的快递费
       .toEqual([{ status: 'WAIVED', username: E2E_USERS.owner.username, timed: true }]);
     expect(errors).toEqual([]);
   } finally { await context.close(); }
+});
+
+test('顺丰到付寄样单提交后，销售把 1 件样品分到新地址，两个地址的快递费都免收', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await login(page, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: '/orders/new' });
+  const id = await saveSampleDraftFromPage(page, '寄样品', `到付寄样分货 ${randomUUID().slice(0, 8)}`);
+  await page.getByRole('button', { name: '标记顺丰到付', exact: true }).click();
+  await expect(page.getByRole('button', { name: '取消顺丰到付', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '提交工单', exact: true }).click();
+  await page.getByRole('button', { name: '确认最新报价并提交', exact: true }).click();
+  await expect.poll(async () => (await freight(id)).shipments[0]!.shipping, { timeout: 30_000 }).toBe('0.00');
+  const before = await freight(id);
+
+  const form = await previewSplit(page, id, 1, 2, 1);
+  await expect(form.getByRole('status')).toContainText('地址 2 · 快递费 ¥ 0.00');
+  await saveSplit(form, id, 2);
+  expect(await freight(id)).toEqual({ ...before, shipments: [{ ...before.shipments[0]!, quantity: 1 }, { quantity: 1, shipping: '0.00', carton: '0.00' }] });
+  expect(await withDb(async db => (await db.query(`SELECT c.status::text, u.username, c."finalizedAt" IS NOT NULL AS timed
+    FROM "OrderCustomerCharge" c JOIN "CustomerChargeCategory" k ON k.id=c."categoryId" JOIN "User" u ON u.id=c."finalizedById" WHERE c."orderId"=$1 AND k.code='SHIPPING_FEE'`, [id])).rows))
+    .toEqual(Array(2).fill({ status: 'WAIVED', username: E2E_USERS.sales.username, timed: true }));
+  expect(errors).toEqual([]);
 });
 
 for (const [label, quantity, boxed] of[['2,200 件', 2200, false], ['未称重的 100 个红卡盒', 1000, true]] as const) test(`${label}标记到付再取消后快递费待核价，管理员填写后才能确认`, async ({ page, browser }) => {

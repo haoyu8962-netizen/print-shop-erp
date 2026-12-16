@@ -7,9 +7,10 @@ import { setOrderSfCollect } from '@/lib/order';
 import { addOrderShipment } from '../add-shipment';
 import type { AddOrderShipmentInput } from '../add-shipment-schema';
 import { adminFeeRows, feeEditorCommand } from '../admin-fee-draft';
+import { rejectFactoryOrder } from '../admin-workflow';
 import { finalizeFulfillmentPricing, previewFulfillmentPricing } from '../fulfillment-pricing';
 import { finalizeOrderPricing, previewOrderPricingReview } from '../pricing-review';
-import { createExternalDraft, createFixtureUser, disposableDatabase, submitWithLatestQuote, type FixtureActor } from './fixtures/external-order';
+import { createExternalDraft, createFixtureUser, createSampleShipmentDraft, disposableDatabase, submitWithLatestQuote, type FixtureActor } from './fixtures/external-order';
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/notification/dispatch', () => ({ dispatchNotification: vi.fn(), enqueueNotificationInTransaction: vi.fn() }));
@@ -175,6 +176,47 @@ postgres.sequential('顺丰到付工单分货 · 真实数据库', { timeout: 60
     expect(result.shipments.map((row) => row.shipping)).toEqual(['5.80', '5.80']);
     expect(result.total).toBe(result.details);
   });
+
+  const sampleDrafts = {
+    建单时选择到付: () => createSampleShipmentDraft(sales, true),
+    草稿改为到付: async () => {
+      const orderId = await createSampleShipmentDraft(sales);
+      await setOrderSfCollect(orderId, true, sales);
+      return orderId;
+    },
+  };
+  for (const entry of ['建单时选择到付', '草稿改为到付'] as const) for (const role of ['销售本人', '管理员'] as const) {
+    it(`寄样单${entry}，提交后由${role}分出 1 件，两个地址的快递费都免收并记录操作人`, async () => {
+      const actor = role === '管理员' ? admin : sales;
+      const orderId = await sampleDrafts[entry]();
+      await submitWithLatestQuote(orderId, sales);
+      const before = await facts(orderId);
+      const preview = await split(orderId, 1, 1, {}, actor);
+      expect(preview).toMatchObject({ delta: '0.00', newTotal: before.total });
+      const result = await facts(orderId);
+      expect(result.shipments).toEqual([
+        { quantity: 1, shipping: '0.00', carton: before.total },
+        { quantity: 1, shipping: '0.00', carton: '0.00' },
+      ]);
+      expect(result).toMatchObject({ total: before.total, details: before.total });
+      expect(await waivedBy(orderId)).toEqual([waived(sales.id, actor.id), waived(actor.id, actor.id)]);
+    });
+  }
+
+  for (const addressCount of [1, 2]) {
+    it(`寄往香港的寄样单改为到付后被驳回，${addressCount} 个地址都能重新提交，快递费仍为零元`, async () => {
+      const orderId = await createSampleShipmentDraft(sales, false, '香港');
+      await submitWithLatestQuote(orderId, sales);
+      expect(await shippingCharge(orderId, 1)).toEqual(pendingFreight);
+      await setOrderSfCollect(orderId, true, sales);
+      if (addressCount === 2) await split(orderId, 1, 1);
+      const before = await facts(orderId);
+      expect(before.shipments.map((row) => row.shipping)).toEqual(Array(addressCount).fill('0.00'));
+      await rejectFactoryOrder({ orderId, reasonCode: 'DESIGN_ERROR', reasonNote: '样品款式需核对', affectedFigs: [1], idempotencyKey: randomUUID() }, admin);
+      await submitWithLatestQuote(orderId, sales);
+      expect(await facts(orderId)).toEqual(before);
+    });
+  }
 });
 
 const pendingFreight = { status: 'PENDING_AMOUNT', amount: null, suggestedAmount: null, overrideReason: null };

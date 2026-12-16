@@ -68,11 +68,11 @@ export async function createAdminPricedDraft(admin: FixtureActor, sales: Fixture
   return created.id;
 }
 
-/** 两件样品寄往广东；经外部销售建单入口保存草稿。 */
-export async function createSampleShipmentDraft(sales: FixtureActor, isSfCollect = false) {
+/** 两件样品，默认寄往广东；经外部销售建单入口保存草稿。 */
+export async function createSampleShipmentDraft(sales: FixtureActor, isSfCollect = false, destinationProvince = '广东') {
   const parsed = createOrderSchema.parse({
     purpose: 'SAMPLE_SHIPMENT', customName: '样品', clientSubmissionId: randomUUID(), customerRef: null,
-    receiverName: '测试收件人', receiverPhone: '13800000000', receiverAddress: '广东省佛山市测试路1号', destinationProvince: '广东',
+    receiverName: '测试收件人', receiverPhone: '13800000000', receiverAddress: destinationProvince === '广东' ? '广东省佛山市测试路1号' : `${destinationProvince}测试路1号`, destinationProvince,
     expressCode: null, packageRequirement: null, remark: null, isUrgent: false, isSfCollect,
     items: [{ ...createBlankItem([]), name: '样品', pricingRoute: 'MANUAL_QUOTE', quantity: 2, pack: null, crafts: [],
       frontFoilColors: [], backFoilColors: [], foilColors: [], foilTechnique: 'NONE', hasLocalFoil: null }],

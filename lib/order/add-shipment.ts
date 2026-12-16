@@ -439,8 +439,11 @@ async function persistAddedShipment(
     data: { quotedWeightKg: null },
   });
   for (const charge of quote?.charges ?? []) {
-    const { shipmentKey, categoryCode, ...data } = charge;
+    const { shipmentKey, categoryCode, ...quoted } = charge;
     void categoryCode;
+    // 免收金额已确定，须同时记录确认人和时间；其余金额仍待核价。
+    const waived = quoted.status === 'WAIVED';
+    const data = { ...quoted, finalizedById: waived ? actor.id : null, finalizedAt: waived ? now : null };
     const existing = affected.find(
       (row) => row.businessKey.toUpperCase() === charge.businessKey,
     );
@@ -460,8 +463,6 @@ async function persistAddedShipment(
           orderId: order.id,
           shipmentId: created.id,
           createdById: actor.id,
-          // 免收金额已确定，须同时记录确认人和时间。
-          ...(charge.status === 'WAIVED' ? { finalizedById: actor.id, finalizedAt: now } : {}),
         },
       });
     }
