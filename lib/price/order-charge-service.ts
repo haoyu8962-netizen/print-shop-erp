@@ -600,10 +600,19 @@ function resolveAmount(params: {
  */
 export async function resolveExternalOrderChargesForProvisionalCreation(
   client: Prisma.TransactionClient,
-  input: SubmittedOrderCustomerCharges,
+  input: {
+    isSfCollect: boolean;
+    samplePackaging?: { ruleCode: string | null };
+    shipments: SubmittedShipmentCustomerCharges[];
+  },
   now: Date,
   options: { snapshotLockHeld?: boolean } = {},
-): Promise<ResolvedExternalOrderCharges> {
+): Promise<{
+  priceBook: ExternalOrderChargePriceBookSnapshot;
+  charges: ResolvedOrderCustomerCharge[];
+  totalAmount: string;
+  requiresAdminConfirmation: boolean;
+}> {
   return resolveExternalOrderCharges(
     client,
     input,
