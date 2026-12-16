@@ -1,14 +1,14 @@
+import { OrderItemPricingRoute } from '@/generated/prisma/enums';
 import type { CreateOrderInput } from '@/lib/auth/schemas';
-import { parseCatalogPaperWeight } from '@/lib/order/catalog-pricing-facts';
+import { catalogPaperFamilyLabel, parseCatalogPaperWeight } from '@/lib/order/catalog-pricing-facts';
 import { unavailableFoilColorMessage, unavailableFoilColors } from '@/lib/order/foil-color-availability';
 import {
   externalOrderAvailableSpecifications,
-  externalOrderPaperFamilyLabel,
   externalOrderPaperFromType,
   externalOrderPapersForRoute,
   externalOrderWeightOptionsForSelection,
-  isManualPaperWeight,
   type ExternalOrderCatalogProduct,
+  type ExternalOrderPaper,
   type ExternalOrderPaperMaterial,
 } from '@/lib/order/order-item-catalog';
 import { paperDisplayLabel } from '@/lib/rules/paper-label';
@@ -18,6 +18,16 @@ type UnavailableOrderItemSelection = {
   field: 'paper' | 'weight' | 'specification' | 'foil-front' | 'foil-back';
   message: string;
 };
+
+/** 专版手填的目录外克重；目录已有的克重（包括缺货）一律按目录处理。 */
+export function isManualPaperWeight(
+  item: Pick<CreateOrderInput['items'][number], 'pricingRoute' | 'paperWeightGsm' | 'manualPaperWeight'>,
+  paper: ExternalOrderPaper,
+): boolean {
+  return item.manualPaperWeight === true && item.paperWeightGsm !== null &&
+    item.pricingRoute === OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL &&
+    !paper.variants.some((variant) => variant.route === item.pricingRoute && variant.weight === item.paperWeightGsm);
+}
 
 /** 款式中已经选定、但当前目录不再供应的材料与规格；尚未选择的项目不列入。 */
 export function unavailableOrderItemSelections(
@@ -38,7 +48,7 @@ export function unavailableOrderItemSelections(
   const issues: UnavailableOrderItemSelection[] = [];
   const specificationSold = !specification || papers.some((paper) => enabledWeights(paper).length > 0);
   if (paperType) {
-    const label = paperDisplayLabel(externalOrderPaperFamilyLabel(paperType));
+    const label = paperDisplayLabel(catalogPaperFamilyLabel(paperType));
     const weight = item.paperWeightGsm ?? parseCatalogPaperWeight(paperType);
     const key = externalOrderPaperFromType(products, paperType, paperMaterials)?.key;
     const paper = papers.find((candidate) => candidate.key === key);

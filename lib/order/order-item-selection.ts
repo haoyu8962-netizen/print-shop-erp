@@ -12,11 +12,11 @@ import {
   externalOrderAvailableSpecifications,
   externalOrderDefaultSpecification,
   externalOrderDimensions,
-  externalOrderPaperFamilyLabel,
   externalOrderPaperFromType,
-  isManualPaperWeight,
   type ExternalOrderCatalogProduct,
 } from '@/lib/order/order-item-catalog';
+import { catalogPaperFamilyLabel } from '@/lib/order/catalog-pricing-facts';
+import { isManualPaperWeight } from '@/lib/order/order-item-availability';
 
 type Item = CreateOrderInput['items'][number];
 export type OrderItemSelectionChange =
@@ -115,7 +115,7 @@ export function orderItemSelectionUpdate(
       const paper = externalOrderPaperFromType(products, current.paperType, catalog?.papers);
       const item = {
         ...current,
-        paperType: current.paperType && `${change.value}g${externalOrderPaperFamilyLabel(current.paperType)}`,
+        paperType: current.paperType && `${change.value}g${catalogPaperFamilyLabel(current.paperType)}`,
         paperWeightGsm: change.value,
         manualPaperWeight: true,
       };

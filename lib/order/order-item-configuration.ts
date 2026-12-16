@@ -18,19 +18,18 @@ import {
   externalOrderDefaultSpecification,
   externalOrderWeightOptionsForSelection,
   externalOrderAvailableSpecifications,
-  externalOrderPaperFamilyLabel,
   externalOrderPaperFromType,
   externalOrderPaperType,
   externalOrderDimensions,
   externalOrderCatalogCandidates,
   externalOrderProductStructure,
   externalOrderStyleName,
-  isManualPaperWeight,
   type ExternalOrderPaperMaterial,
   type ExternalOrderPaperKey,
   type ExternalOrderCatalogProduct,
 } from '@/lib/order/order-item-catalog';
-import { unavailableOrderItemSelections } from '@/lib/order/order-item-availability';
+import { catalogPaperFamilyLabel } from '@/lib/order/catalog-pricing-facts';
+import { isManualPaperWeight, unavailableOrderItemSelections } from '@/lib/order/order-item-availability';
 import { paperDisplayLabel, paperDisplayRank } from '@/lib/rules/paper-label';
 
 export function createBlankItem(
@@ -189,7 +188,7 @@ export function normalizeExternalOrderItem(args: {
         ? args.item.name
         : externalOrderStyleName({
             routeLabel: ORDER_PRICING_ROUTE_LABELS[route],
-            paperLabel: paperDisplayLabel(externalOrderPaperFamilyLabel(paperType)),
+            paperLabel: paperDisplayLabel(catalogPaperFamilyLabel(paperType)),
             weight: paperWeightGsm,
             specification,
           }),
@@ -275,7 +274,7 @@ export function normalizeExternalOrderItem(args: {
       : (enabledWeights[0] ?? currentWeight);
   if (weight === null) return args.item;
   const paperType = manualPaperWeight
-    ? `${weight}g${externalOrderPaperFamilyLabel(args.item.paperType ?? '')}`
+    ? `${weight}g${catalogPaperFamilyLabel(args.item.paperType ?? '')}`
     : externalOrderPaperType(paper, route, specification, weight);
   if (!paperType) return args.item;
 
