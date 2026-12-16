@@ -109,6 +109,40 @@ it('clears the submitted draft even when revalidation advances the order revisio
   expect(localStorage.getItem(`${draftKey}-unrelated`)).toBe('keep');
 });
 
+it('恢复草稿时还原留空的任务，并列出师傅已不能安排的任务', async () => {
+  const tasks = ['foil', 'emboss'].map((key, index) => ({ ...order.tasks[0], key, label: ['局部烫金', '压纹'][index] }));
+  await page.viewport(320, 844);
+  render([{ ...order, name: '排单核查ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJ', tasks }]);
+  const choices = page.getByRole('combobox');
+  localStorage.setItem(draftKey, JSON.stringify({ [order.id]: { foil: 'worker', emboss: '' } }));
+  for (const choice of choices.all()) await choice.selectOptions('worker');
+  await page.getByRole('button', { name: '恢复草稿' }).click();
+  await expect.element(page.getByRole('status')).toHaveTextContent('已恢复草稿，请核对师傅');
+  await expect.element(choices.nth(0)).toHaveValue('worker');
+  await expect.element(choices.nth(1)).toHaveValue('');
+  await expect.element(page.getByRole('button', { name: '核对排单', exact: true })).toBeDisabled();
+
+  localStorage.setItem(draftKey, JSON.stringify({ [order.id]: { foil: 'worker', emboss: 'left-worker' } }));
+  await choices.nth(1).selectOptions('worker');
+  await page.getByRole('button', { name: '恢复草稿' }).click();
+  await expect.element(page.getByRole('status')).toHaveTextContent('有 1 项任务原来选择的师傅已不能安排，请重新选择');
+  await expect.element(page.getByRole('status')).toHaveTextContent('HIJ的压纹');
+  await expect.element(choices.nth(1)).toHaveValue('');
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320);
+});
+
+it('发布失败后恢复草稿，失败原因和草稿提示同时可见', async () => {
+  mocked.publish.mockResolvedValue({ ok: false, message: '本次未保存，请核对后重试' });
+  localStorage.setItem(draftKey, JSON.stringify({ [order.id]: { foil: 'left-worker' } }));
+  await review();
+  await page.getByRole('button', { name: '发布排单', exact: true }).click();
+  await expect.element(page.getByRole('alert')).toHaveTextContent('本次未保存');
+  await page.getByRole('button', { name: '返回修改', exact: true }).click();
+  await page.getByRole('button', { name: '恢复草稿' }).click();
+  await expect.element(page.getByRole('status')).toHaveTextContent('有 1 项任务原来选择的师傅已不能安排');
+  await expect.element(page.getByRole('combobox')).toHaveValue('');
+});
+
 it('keeps locked owners unchanged when restoring a draft', async () => {
   render([{ ...order, tasks: [{ ...order.tasks[0], workerId: 'worker', locked: true }] }]);
   localStorage.setItem(draftKey, JSON.stringify({ [order.id]: { foil: 'someone-else' } }));
