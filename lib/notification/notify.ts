@@ -1166,6 +1166,15 @@ export async function replayDurableNotificationLogs(
       outcome.unknown += unresolvedChannelIds.size;
       recordErrorCode(outcome, 'delivery outcome requires owner review');
     }
+    const skipSuperseded = async (target: ManualNotificationReplayTarget) => {
+      await closeUndeliveredDurableDeliveries({
+        deliveryKey: options.deliveryKey,
+        jobAttempt: options.deliveryAttempt,
+        errorMessage: SUPERSEDED_BEFORE_SEND_ERROR,
+        replayTarget: target,
+      });
+      outcome.skipped += 1;
+    };
 
     for (const target of options.targets) {
       await options.assertLease?.();
@@ -1178,7 +1187,7 @@ export async function replayDurableNotificationLogs(
       if (
         !(await completionDeliveryIsCurrent(event, options.payload ?? {}))
       ) {
-        outcome.skipped += 1;
+        await skipSuperseded(target);
         continue;
       }
 
@@ -1282,7 +1291,7 @@ export async function replayDurableNotificationLogs(
           ),
         };
         if (!(await beforeRequest())) {
-          outcome.skipped += 1;
+          await skipSuperseded(target);
           continue;
         }
         await options.assertLease?.();
@@ -1304,7 +1313,7 @@ export async function replayDurableNotificationLogs(
           };
         }
         if (!(await beforeRequest())) {
-          outcome.skipped += 1;
+          await skipSuperseded(target);
           continue;
         }
         await options.assertLease?.();

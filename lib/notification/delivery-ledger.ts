@@ -123,17 +123,27 @@ export async function reserveDurableDeliveries(input: {
  * 把确定没有送达、也不会再发送的 RETRYING 记录结束为 FAILED，返回关闭的条数。
  * 由更新的执行次数持有的记录不受影响。
  */
-export async function closeUndeliveredDurableDeliveries(input: {
-  deliveryKey: string;
-  jobAttempt: number;
-  errorMessage: string;
-  channelIds: { in: string[] } | { notIn: string[] };
-}): Promise<number> {
+export async function closeUndeliveredDurableDeliveries(
+  input: {
+    deliveryKey: string;
+    jobAttempt: number;
+    errorMessage: string;
+  } & (
+    | { channelIds: { in: string[] } | { notIn: string[] } }
+    /** 人工重发的目标；版本不早于核对时，避免误改核对之前的记录。 */
+    | { replayTarget: { logId: string; stateVersion: number } }
+  ),
+): Promise<number> {
   const at = await databaseNow();
   const closed = await db.notificationLog.updateMany({
     where: {
       deliveryKey: input.deliveryKey,
-      channelId: input.channelIds,
+      ...('channelIds' in input
+        ? { channelId: input.channelIds }
+        : {
+            id: input.replayTarget.logId,
+            deliveryStateVersion: { gte: input.replayTarget.stateVersion },
+          }),
       status: NotificationStatus.RETRYING,
       OR: [
         { deliveryJobAttempt: null },

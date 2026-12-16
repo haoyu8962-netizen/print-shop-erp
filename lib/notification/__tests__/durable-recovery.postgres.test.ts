@@ -6,7 +6,7 @@ import { reconcileExpiredBackgroundJobLeases } from '@/lib/background-jobs/lease
 import { handleNotificationJob } from '@/lib/background-jobs/notification';
 import { failBackgroundJob } from '@/lib/background-jobs/repository';
 import { db } from '@/lib/db';
-import { createFixtureUser, disposableDatabase } from '@/lib/order/__tests__/fixtures/external-order';
+import { createExternalDraft, createFixtureUser, disposableDatabase, submitWithLatestQuote } from '@/lib/order/__tests__/fixtures/external-order';
 import { closeUndeliveredNotification, resolveUnknownNotification, type UnknownNotificationResolution } from '../resolve';
 import type { WebhookResult } from '../webhook';
 import { claimJob, createGroup, createNotificationJob, deliveryLog, deliveryLogs, replaceRule, runJobOnce } from './fixtures/durable-delivery';
@@ -188,6 +188,59 @@ postgres('通知投递中断后的恢复', () => {
       expect(await resolve(job.dedupeKey, first.id, 'NOT_DELIVERED_RETRY')).toMatchObject({ rearmed: true });
       expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
       expect(await deliveryLog(job.dedupeKey, first.id)).toMatchObject({ status: NotificationStatus.SUCCESS });
+    });
+  });
+
+  describe('重发前完工信息已失效', () => {
+    async function completedOrderWithUnknown(replies: WebhookResult[]) {
+      round += 1;
+      const first = await createGroup(prefix, `first_${round}`);
+      const second = await createGroup(prefix, `second_${round}`);
+      restoreRule = await replaceRule('ORDER_COMPLETED', [first.id, second.id], '{orderNo} 已完工');
+      const sales = await createFixtureUser(`${prefix}_sales_${round}`, Role.SALES, '通知销售');
+      const orderId = await createExternalDraft(sales, { quantity: 1000, unitsPerBag: 10 });
+      await submitWithLatestQuote(orderId, sales);
+      const order = await db.order.update({ where: { id: orderId }, data: { status: 'COMPLETED', completedAt: new Date() } });
+      const job = await createNotificationJob('ORDER_COMPLETED', {
+        orderId, orderNo: order.orderNo, workOrderVersion: order.workOrderVersion, externalSalesName: '通知销售' });
+      for (const reply of replies) transport.send.mockResolvedValueOnce(reply);
+      expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.DEAD, lastErrorCode: 'NotificationDeliveryUnknownError' });
+      transport.send.mockClear();
+      return { first, second, job, orderId };
+    }
+
+    const changes = [
+      ['工单已取消', { status: 'CANCELLED' as const }],
+      ['工单已改版', { workOrderVersion: { increment: 1 } }],
+    ] as const;
+
+    it.each(changes)('%s：不再发送，消息结束为失败', async (_name, data) => {
+      const { first, job, orderId } = await completedOrderWithUnknown([unknown, ok]);
+      await db.order.update({ where: { id: orderId }, data });
+
+      expect(await resolve(job.dedupeKey, first.id, 'NOT_DELIVERED_RETRY')).toMatchObject({ rearmed: true });
+      expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
+
+      expect(sent()).toEqual([]);
+      expect(await deliveryLog(job.dedupeKey, first.id)).toMatchObject({
+        status: NotificationStatus.FAILED, errorMessage: 'notification superseded before webhook send' });
+    });
+
+    it.each(changes)('等待发送期间%s：不再发送，消息结束为失败', async (_name, data) => {
+      const { first, second, job, orderId } = await completedOrderWithUnknown([unknown, unknown]);
+      await resolve(job.dedupeKey, first.id, 'NOT_DELIVERED_RETRY');
+      await resolve(job.dedupeKey, second.id, 'NOT_DELIVERED_RETRY');
+      transport.prepare.mockResolvedValueOnce({}).mockImplementationOnce(async () => {
+        await db.order.update({ where: { id: orderId }, data });
+        return {};
+      });
+
+      expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
+
+      expect(sent().map(({ url }) => url)).toEqual([first.webhookUrl]);
+      expect(await deliveryLog(job.dedupeKey, first.id)).toMatchObject({ status: NotificationStatus.SUCCESS });
+      expect(await deliveryLog(job.dedupeKey, second.id)).toMatchObject({
+        status: NotificationStatus.FAILED, errorMessage: 'notification superseded before webhook send' });
     });
   });
 

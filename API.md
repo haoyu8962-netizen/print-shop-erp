@@ -610,6 +610,7 @@ pending/unavailable 另有 `phase`（queued/rendering/merging）。
 - `resolveUnknownNotification` 接受已经结束的任务（`DEAD` 或 `SUCCEEDED`），升级前误记为普通超时或成功的任务也能核对；任务仍在等待或执行时返回 `JOB_NOT_READY`。
 - 没有 `destinationFingerprint` 的历史日志无法核对原群，`NOT_DELIVERED_RETRY` 在写入前返回 `DESTINATION_UNVERIFIABLE`，通知页同时禁用按钮并说明原因；`DELIVERED` / `IGNORED` 照常可用。同组重新入队时，缺少该字段的 `RETRYING` 日志先关闭为 `FAILED`，其余群照常补发，返回值 `unverifiableClosedCount` 与审计 `after.unverifiableClosedLogs` 记录这些日志。
 - `closeUndeliveredNotificationAction`（`notification:config`）结束自动重试已经停止的消息：仅接受 `RETRYING` 且任务为 `DEAD` 的日志，按 `deliveryStateVersion` 校验并要求 1–500 字理由。日志改为 `FAILED`（“人工关闭：理由”），审计动作为 `CLOSE_UNDELIVERED_NOTIFICATION`，任务保持原状，不发送消息。
+- 完工通知人工重发前重新核对工单：已取消或已改版时不发送，重发目标的 `RETRYING` 日志关闭为 `FAILED` / `notification superseded before webhook send`，任务正常结束。
 
 ### PDF 单张下载、状态查询与恢复（2026-09-30）
 
