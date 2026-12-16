@@ -171,7 +171,7 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 | 路径 | 可选 JSON 输入 | 默认业务范围 |
 |---|---|---|
 | `/api/cron/daily-salary` | `{ "date": "YYYY-MM-DD" }` | 上海日历昨天；格式错误为 `400`，当天为 `400 open date`，未来日期为 `400 future date` |
-| `/api/cron/generate-bills` | `{ "period": "YYYY-MM" }` | 上海日历上月；显式空值或格式错误为 `400` |
+| `/api/cron/generate-bills` | `{ "period": "YYYY-MM" }` | 上海日历上月；显式空值或格式错误为 `400`，当月和未来月份为 `400 period is not closed`，不创建任务 |
 | `/api/cron/outsource-overdue` | 无 | 入队时确定上海业务日，按该日期扫描及去重 |
 | `/api/cron/order-overdue` | 无 | 入队时确定上海业务日，按该日期扫描及去重 |
 | `/api/cron/order-export-cleanup` | 无 | 当前上海业务日清理范围 |
