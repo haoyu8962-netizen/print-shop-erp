@@ -168,6 +168,85 @@ test.describe('价目草稿发布前的确认', () => {
     await expect(mixed).toHaveValue('0.1234');
   });
 
+  const PRECISE_AMOUNTS: {
+    title: string;
+    section: string;
+    fields: { name: RegExp; code: string; column?: 'incrementAmount'; value: string }[];
+  }[] = [
+    {
+      title: '装盒费、纸箱费和快递费',
+      section: 'ship',
+      fields: [
+        { name: /^红卡盒子 230g 空盒/, code: 'BOX_RED_CARD_EMPTY', value: '1.3012' },
+        { name: /^触感盒子 250g 空盒/, code: 'BOX_TACTILE_EMPTY', value: '1.8012' },
+        { name: /^红包装盒加工费/, code: 'BOX_PACKING_LABOR', value: '0.5012' },
+        { name: /^第2档纸箱费用/, code: 'CARTON_Q501_1000', value: '3.05' },
+        { name: /^A档首重费用/, code: 'ZTO_GUANGDONG', value: '2.85' },
+        { name: /^A档续重费用/, code: 'ZTO_GUANGDONG', column: 'incrementAmount', value: '1.5512' },
+      ],
+    },
+    {
+      title: '专版加价和调版费',
+      section: 'adds',
+      fields: [
+        { name: /^莱尼纹 150g元\/个/, code: 'CUSTOM_PAPER_LINEN_150', value: '0.0312' },
+        { name: /^双色元\/个/, code: 'CUSTOM_DOUBLE_COLOR', value: '0.0912' },
+        { name: /^调版费元/, code: 'CUSTOM_RELIEF_OR_RAISED_SETUP', value: '90.05' },
+      ],
+    },
+    {
+      title: '彩印整单总价和烫金套餐价',
+      section: 'print',
+      fields: [
+        { name: /^铜版200g 大号100档整单总价/, code: 'BASE_COLOR-COATED-200-LARGE_Q100', value: '130.05' },
+        { name: /^单色烫金1千档含版费套餐价/, code: 'COLOR_SINGLE_FRONT_FOIL_Q1000', value: '200.0512' },
+      ],
+    },
+    {
+      title: '机烫费率和固定费',
+      section: 'machine',
+      fields: [
+        { name: /^费率/, code: 'STOCK_LOCAL_FOIL_GTE_1000_PER_PASS', value: '0.0412' },
+        { name: /^固定费/, code: 'STOCK_LOCAL_FOIL_LT_1000_PER_PASS', value: '40.05' },
+      ],
+    },
+  ];
+  for (const { title, section, fields } of PRECISE_AMOUNTS) {
+    test(`${title}可以保存到四位小数，重新打开后保持不变`, async ({ page }) => {
+      const drafts = await resetPriceDrafts(true);
+      const route = `/owner/rules/customer-pricing?section=${section}`;
+      await login(page, { from: route, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+      await page.goto(route);
+      const input = (name: RegExp) => page.getByRole('spinbutton', { name });
+      const save = page.getByRole('button', { name: '保存调价草稿', exact: true });
+      const [first, ...rest] = fields;
+      await expect(async () => {
+        await input(first!.name).fill('');
+        await input(first!.name).fill(first!.value);
+        await expect(save).toBeEnabled({ timeout: 1_000 });
+      }).toPass();
+      for (const field of rest) await input(field.name).fill(field.value);
+      await save.click();
+      await expect(page.getByText('调价草稿已保存。', { exact: true })).toBeVisible();
+      const stored = await withDb(async (client) => (await client.query<{
+        code: string; amount: string | null; incrementAmount: string | null;
+      }>(`SELECT code, trim_scale(amount)::text AS amount, trim_scale("incrementAmount")::text AS "incrementAmount"
+          FROM "CustomerPriceRule" WHERE "priceBookId" = ANY($1)`, [[drafts.PROCESSING, drafts.LOGISTICS]],
+      )).rows);
+      for (const field of fields) {
+        expect(stored.filter((rule) => rule.code === field.code)
+          .map((rule) => rule[field.column ?? 'amount']), field.code).toEqual([field.value]);
+      }
+      await page.goto(route);
+      for (const field of fields) {
+        await expect(input(field.name)).toHaveValue(field.value);
+        // 价格被截短会让管理员读错金额。
+        expect(await input(field.name).evaluate((element) => element.scrollWidth - element.clientWidth), field.code)
+          .toBeLessThanOrEqual(0);
+      }
+    });
+  }
+
   test('其他页面改价后，旧页面不能发布，刷新后要重新核对新价格', async ({ page, context }) => {
     const drafts = await resetPriceDrafts(true);
     await login(page, { from: EDIT_ROUTE, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
