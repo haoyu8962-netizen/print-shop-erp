@@ -15,10 +15,9 @@ import {
   normalizeExternalOrderItem,
   withGeneratedStyleName,
 } from '@/lib/order/order-item-configuration';
-import {
-  orderItemSelectionUpdate,
-  type OrderItemSelectionChange,
-} from '@/lib/order/order-item-selection';
+import { selectOrderItem } from '@/lib/order/design-selection';
+import { unavailableOrderItemSelections } from '@/lib/order/order-item-availability';
+import type { OrderItemSelectionChange } from '@/lib/order/order-item-selection';
 import { externalOrderCatalogCandidates } from '@/lib/order/order-item-catalog';
 import { orderItemFieldOptions } from '@/components/business/order/order-item-field-options';
 import {
@@ -49,19 +48,32 @@ function workbenchInputIssue(item: { productId: string | null; pricingRoute: str
         : null;
 }
 
-function selectWorkbenchItem(
-  item: import('@/lib/auth/schemas').CreateOrderInput['items'][number],
-  change: OrderItemSelectionChange,
-  options: ExternalCreateOrderOptions,
-  crafts: readonly PricingCraftIdentity[],
-) {
-  const next = orderItemSelectionUpdate(item, change, options.products, options);
-  if (!next) return null;
-  return change.type === 'customSize' || change.type === 'dimension' ? next.item : normalizeExternalOrderItem({
-    ...next.options, item: next.item, crafts, products: options.products,
-    paperMaterials: options.papers,
-    preserveCustomSize: next.options.preserveCustomSize ?? true,
-  });
+type UnavailableSelections = ReturnType<typeof unavailableOrderItemSelections>;
+
+/** 停用、缺货的材料和颜色在对应选项下方说明原因。 */
+function unavailableItemErrors(issues: UnavailableSelections) {
+  const message = (field: UnavailableSelections[number]['field']) => issues.find((issue) => issue.field === field)?.message;
+  return {
+    paper: message('paper'),
+    weight: message('weight'),
+    specification: message('specification'),
+    foilColors: message('foil-front') ?? message('foil-back'),
+  };
+}
+
+function UnavailableSelectionNotice({ issues, purpose, onReselect }: {
+  issues: UnavailableSelections;
+  purpose: 'STANDARD' | 'PROOF';
+  onReselect: () => void;
+}) {
+  if (issues.length === 0) return null;
+  return <ActionNotice
+    className="my-4"
+    tone="warning"
+    title={issues[0].message}
+    description={`${issues.length > 1 ? `共 ${issues.length} 项需要重选。` : ''}原来的选择仍保留，重新选择后${purpose === 'PROOF' ? '再核对费用' : '继续报价'}。`}
+    action={<Button type="button" variant="outline" className="min-h-11" onClick={onReselect}>重新选择</Button>}
+  />;
 }
 
 type WorkbenchCalculatorProps = {
@@ -113,10 +125,15 @@ function WorkbenchCalculatorEditor({
   const [markup, setMarkup] = useState('35');
   const [transferError, setTransferError] = useState<string | null>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
+  const itemFields = useRef<HTMLFieldSetElement>(null);
   const fields = orderItemFieldOptions(item, options.products, options);
   const parsed = workbenchItemQuoteSchema.safeParse({ item });
   const dimensionIssue = parsed.error?.issues.find((issue) => issue.path[1] === 'actualWidthMm' || issue.path[1] === 'actualHeightMm')?.message;
-  const inputIssue = dimensionIssue ?? workbenchInputIssue(item, parsed.success);
+  // 已保存为工单的打样不能在这里改款式，由提交时核对。
+  const unavailable = specialLocked ? [] : unavailableOrderItemSelections(
+    item, options.products, options.papers, options.foilColors.map((foil) => foil.name));
+  const itemErrors = { ...unavailableItemErrors(unavailable), dimensions: dimensionIssue };
+  const inputIssue = unavailable[0]?.message ?? dimensionIssue ?? workbenchInputIssue(item, parsed.success);
   const { result, pending, invalidate, calculate } = useWorkbenchAutoQuote(
     purpose === 'STANDARD' && parsed.success && !inputIssue ? parsed.data : null,
     resultHeading,
@@ -128,8 +145,14 @@ function WorkbenchCalculatorEditor({
     setItem(next);
   }
   function select(change: OrderItemSelectionChange) {
-    const next = selectWorkbenchItem(item, change, options, crafts);
+    const next = selectOrderItem(item, change, { crafts, products: options.products, options }, { generateName: true });
     if (next) update(next);
+  }
+  function focusUnavailable() {
+    const target = itemFields.current?.querySelector<HTMLElement>(
+      `fieldset[id$="-${unavailable[0]?.field}"] button:not(:disabled)`);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'center' });
   }
   const quote = result?.status === 'success' ? result.quote : null;
   const markupValid =
@@ -166,11 +189,13 @@ function WorkbenchCalculatorEditor({
               if (value === 'SAMPLE_SHIPMENT' || value === 'PROOF') { setPurpose(value); createEntry?.onPurposeChange(value); }
               else if (value === 'STOCK_BLANK' || value === 'CUSTOM_SINGLE_FLAT_FOIL' || value === 'COLOR_PRINT') { if (createEntry) createEntry.onStandard(value, sampleFormProps.value); else { setPurpose('STANDARD'); select({ type: 'route', value }); } }
             }} />
-          {purpose === 'SAMPLE_SHIPMENT' ? <div className="mt-4"><SampleOrderForm lifecycle={createEntry?.lifecycle} canEditFees={createEntry?.canEditFees} externalSalesAccounts={externalSalesAccounts} purpose="SAMPLE_SHIPMENT" {...sampleFormProps} onComplete={() => { sampleFormProps.onComplete(); createEntry?.onComplete(); }} /></div> : !options.products.length ? <EmptyState title="暂无可报价产品" description="请联系管理员配置产品后重试" /> : <fieldset disabled={specialLocked} className="min-w-0">
+          {purpose === 'SAMPLE_SHIPMENT' ? <div className="mt-4"><SampleOrderForm lifecycle={createEntry?.lifecycle} canEditFees={createEntry?.canEditFees} externalSalesAccounts={externalSalesAccounts} purpose="SAMPLE_SHIPMENT" {...sampleFormProps} onComplete={() => { sampleFormProps.onComplete(); createEntry?.onComplete(); }} /></div> : !options.products.length ? <EmptyState title="暂无可报价产品" description="请联系管理员配置产品后重试" /> : <fieldset ref={itemFields} disabled={specialLocked} className="min-w-0">
+          <UnavailableSelectionNotice issues={unavailable} purpose={purpose} onReselect={focusUnavailable} />
           <OrderItemCraftFields
             hideRoute={purpose === 'STANDARD'}
             uid={uid}
             item={item}
+            itemErrors={itemErrors}
             first
             paperKey={fields.activeExternalPaper?.key ?? null}
             paperOptions={fields.externalPaperOptions}
@@ -184,6 +209,7 @@ function WorkbenchCalculatorEditor({
                   products: options.products,
                   paperMaterials: options.papers,
                   preserveCustomSize: true,
+                  keepUnavailable: true,
                 }),
               )
             }
@@ -207,7 +233,7 @@ function WorkbenchCalculatorEditor({
           <OrderItemMaterialFields
             uid={uid}
             item={item}
-            itemErrors={{ dimensions: dimensionIssue }}
+            itemErrors={itemErrors}
             paperKey={fields.activeExternalPaper?.key ?? null}
             paperOptions={fields.externalPaperOptions}
             weightOptions={fields.externalWeightOptions}
@@ -243,7 +269,7 @@ function WorkbenchCalculatorEditor({
           </fieldset>}
         </Card>
         {purpose !== 'SAMPLE_SHIPMENT' && options.products.length > 0 ? <aside className="min-w-0 @min-[881px]:sticky @min-[881px]:top-20 @min-[881px]:self-start">
-          {purpose === 'PROOF' ? <SampleOrderForm lifecycle={createEntry?.lifecycle} canEditFees={createEntry?.canEditFees} externalSalesAccounts={externalSalesAccounts} purpose="PROOF" item={withGeneratedStyleName(item, crafts, options.products, options.papers)} {...sampleFormProps} onComplete={() => { sampleFormProps.onComplete(); createEntry?.onComplete(); }} /> : <Card className="min-w-0 gap-4 p-4 sm:p-5">
+          {purpose === 'PROOF' ? <SampleOrderForm lifecycle={createEntry?.lifecycle} canEditFees={createEntry?.canEditFees} externalSalesAccounts={externalSalesAccounts} purpose="PROOF" item={withGeneratedStyleName(item, crafts, options.products, options.papers)} onReselectItem={unavailable.length ? focusUnavailable : undefined} {...sampleFormProps} onComplete={() => { sampleFormProps.onComplete(); createEntry?.onComplete(); }} /> : <Card className="min-w-0 gap-4 p-4 sm:p-5">
             <h2
               ref={resultHeading}
               tabIndex={-1}

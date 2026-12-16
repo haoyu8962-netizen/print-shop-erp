@@ -4,7 +4,7 @@ import { orderItemFieldOptions } from '@/components/business/order/order-item-fi
 import type { CreateOrderInput } from '@/lib/auth/schemas';
 import type { ExternalCreateOrderOptions } from '@/lib/order/create-order-options';
 import { WORKBENCH_CATALOG, WORKBENCH_CRAFTS } from '@/lib/workbench/__tests__/item-fixtures';
-import { updateDesignSelection } from '../design-selection';
+import { selectOrderItem, updateDesignSelection } from '../design-selection';
 import { unavailableOrderItemSelections } from '../order-item-availability';
 import { createExternalOrderItem, normalizeExternalOrderItem, withGeneratedStyleName } from '../order-item-configuration';
 import type { OrderItemSelectionChange } from '../order-item-selection';
@@ -131,6 +131,20 @@ describe('已选材料与规格的供应情况', () => {
         paperType: '230g金葱', paperWeightGsm: 230, specification: MEDIUM, productId: item.productId,
       });
     }
+  });
+
+  it('工作台和打样按原纸张重新生成款名，改颜色不更换停用的纸张，重选纸张后款名随之更新', () => {
+    const item = draft({ paperType: '230g金葱', paperWeightGsm: 230, specification: MEDIUM });
+    const options = catalogOf([{ name: '珠光艳闪', weight: 160 }, { name: '红卡', weight: 160 }]);
+    const choose = (current: Item, change: OrderItemSelectionChange) => selectOrderItem(
+      current, change, { crafts: WORKBENCH_CRAFTS, products: options.products, options }, { generateName: true })!;
+    const recolored = choose(item, { type: 'foil', front: ['红色'], back: [] });
+    expect(recolored).toMatchObject({ paperType: '230g金葱', paperWeightGsm: 230, specification: MEDIUM, frontFoilColors: ['红色'] });
+    expect(recolored.name).toContain('金葱纸 230g');
+    const replaced = choose(recolored, { type: 'paper', value: '红卡' });
+    expect(replaced).toMatchObject({ paperType: '160g红卡', paperWeightGsm: 160, specification: MEDIUM, frontFoilColors: ['红色'] });
+    expect(replaced.name).toContain('红卡纸 160g');
+    expect(issues(replaced, options)).toEqual([]);
   });
 
   it('按颜色身份核对启用的烫金颜色，并指向需要重选的正面或反面', () => {

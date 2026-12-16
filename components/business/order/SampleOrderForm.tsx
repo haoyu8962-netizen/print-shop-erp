@@ -55,6 +55,8 @@ type SampleOrderFormProps = {
   onContextChange?: (context: SampleOrderContext) => void;
   purpose: 'SAMPLE_SHIPMENT' | 'PROOF';
   item?: CreateOrderInput['items'][number];
+  /** 款式有停用的材料或颜色时传入：核对费用和保存都改为定位到需要重选的选项。 */
+  onReselectItem?: () => void;
   value: SampleOrderFormState;
   onChange: (value: SampleOrderFormState) => void;
   draft: SavedSampleDraft | null;
@@ -62,6 +64,23 @@ type SampleOrderFormProps = {
   onComplete: () => void;
   onBusyChange?: (busy: boolean) => void;
 };
+
+/** 寄样品只有名称和数量，没有材料与工艺。 */
+function sampleShipmentItem(name: string, quantity: string): CreateOrderInput['items'][number] {
+  return {
+    ...createBlankItem([]),
+    name,
+    quantity: Number(quantity),
+    pricingRoute: 'MANUAL_QUOTE',
+    pack: null,
+    crafts: [],
+    frontFoilColors: [],
+    backFoilColors: [],
+    foilColors: [],
+    foilTechnique: 'NONE',
+    hasLocalFoil: null,
+  };
+}
 
 function completeSavedSample(
   draft: SavedSampleDraft, intent: 'draft' | 'submit' | 'fees',
@@ -77,6 +96,7 @@ export function SampleOrderForm({
   lifecycle,
   purpose,
   item,
+  onReselectItem,
   value,
   onChange,
   draft,
@@ -117,19 +137,6 @@ export function SampleOrderForm({
   }, [onUploadingChange]);
   const [salesError, setSalesError] = useState<string | null>(null);
   const salesField = useRef<HTMLSelectElement>(null);
-  const sampleItem: CreateOrderInput['items'][number] = {
-    ...createBlankItem([]),
-    name,
-    quantity: Number(quantity),
-    pricingRoute: 'MANUAL_QUOTE',
-    pack: null,
-    crafts: [],
-    frontFoilColors: [],
-    backFoilColors: [],
-    foilColors: [],
-    foilTechnique: 'NONE',
-    hasLocalFoil: null,
-  };
   const facts = {
     purpose,
     customName: purpose === 'PROOF' ? context?.customName || item?.name : name,
@@ -146,7 +153,7 @@ export function SampleOrderForm({
     remark,
     isUrgent: context?.isUrgent ?? false,
     isSfCollect: collect,
-    items: [purpose === 'PROOF' ? item : sampleItem],
+    items: [purpose === 'PROOF' ? item : sampleShipmentItem(name, quantity)],
     additionalShipments: [],
     packagingGroups:
       purpose === 'PROOF'
@@ -163,6 +170,11 @@ export function SampleOrderForm({
   const factsKey = JSON.stringify(facts);
   const currentQuote = quotedFacts === factsKey ? quote : null;
   function input() {
+    if (onReselectItem) {
+      setError(null);
+      onReselectItem();
+      return null;
+    }
     const parsed = createOrderSchema.safeParse(facts);
     if (!receiverName.trim() || !receiverPhone.trim()) {
       setError('请填写收货人和手机号');

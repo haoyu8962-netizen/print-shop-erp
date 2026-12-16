@@ -73,11 +73,15 @@ function choosesOutOfStockWeight(item: Item, catalog: DesignSelectionCatalog): b
     .some((option) => option.value === item.paperWeightGsm && option.disabled);
 }
 
-function selectItem(
+/**
+ * 单个款式执行一次选择，建单页与销售工作台（含打样）共用；返回 null 表示没有变化。
+ * `generateName` 为 true 时按新的选择重新生成款名，默认保留建单人填写的名称。
+ */
+export function selectOrderItem(
   item: Item,
   change: OrderItemSelectionChange,
   catalog: DesignSelectionCatalog,
-  material?: SharedMaterial,
+  { material, generateName = false }: { material?: SharedMaterial; generateName?: boolean } = {},
 ): Item | null {
   const selected = orderItemSelectionUpdate(item, change, catalog.products, catalog.options);
   if (!selected) return null;
@@ -90,7 +94,7 @@ function selectItem(
     products: catalog.products,
     paperMaterials: catalog.options?.papers,
     preserveCustomSize: selected.options.preserveCustomSize ?? true,
-    preserveName: true,
+    preserveName: !generateName,
     keepUnavailable: change.type === 'foil' || change.type === 'technique' || change.type === 'printFoil' ||
       (change.type === 'weight' && choosesOutOfStockWeight(selected.item, catalog)),
   });
@@ -152,7 +156,7 @@ function updateSharedSelection(
     : resolveSharedMaterial(indexes.map((index) => items[index]), change, catalog);
   if (shared && 'issue' in shared) return { status: 'rejected', issue: shared.issue };
   const updated = indexes.flatMap((index) => {
-    const item = selectItem(items[index], change, catalog, shared?.material);
+    const item = selectOrderItem(items[index], change, catalog, { material: shared?.material });
     return item ? [{ index, item }] : [];
   });
   if (!updated.length) return { status: 'unchanged' };
@@ -180,7 +184,7 @@ export function updateDesignSelection({ items, index, change, catalog }: {
     return updateSharedSelection(items, design, change, catalog);
   const lineOnly = change.type === 'specification' || change.type === 'customSize' || change.type === 'dimension';
   const updated = (lineOnly ? [index] : design).flatMap((member) => {
-    const item = selectItem(items[member], change, catalog);
+    const item = selectOrderItem(items[member], change, catalog);
     return item ? [{ index: member, item }] : [];
   });
   if (!updated.length) return { status: 'unchanged' };
