@@ -6,7 +6,7 @@ import { OrderFoilTechnique, OrderItemPricingRoute, OrderLamination, OrderPackag
 import { MAX_ORDER_ITEM_FOIL_COLORS } from '../../order/foil-colors';
 import { hasDuplicateFoilColors } from '@/lib/order/foil-color-identity';
 import { orderDimensionMm, persistedOrderItemFoilSideColorsField } from '@/lib/auth/schemas/shared';
-import { MAX_ORDER_ITEMS_PER_ORDER } from '../../order/limits';
+import { MAX_ORDER_ITEMS_PER_ORDER, MAX_PAPER_LABEL_LENGTH } from '../../order/limits';
 import { MAX_ORDER_ITEM_PRINT_COLORS } from '../../order/print-colors';
 import { MAX_ORDER_ITEM_FOIL_COLORS_PER_SIDE, isNewOrderPricingRoute, resolveOrderItemFoilSides } from '../../order/pricing-route';
 import { calculateCreateOrderBagCount, MAX_CREATE_ORDER_UNITS_PER_BAG, CREATE_ORDER_PACKAGING_LIMIT_MESSAGE } from '../../order/create-order-packaging';
@@ -52,7 +52,7 @@ const orderItemBaseSchema = z.object({
   customSizeRequested: z.boolean().transform((value): boolean | undefined => value || undefined).optional(),
   actualWidthMm: orderDimensionMm('实际宽度'),
   actualHeightMm: orderDimensionMm('实际高度'),
-  paperType: optionalTrimmedText('纸张', 32),
+  paperType: optionalTrimmedText('纸张', MAX_PAPER_LABEL_LENGTH),
   paperWeightGsm: z.preprocess(
     (value) => (value === '' || value === undefined ? null : value),
     z
@@ -509,7 +509,7 @@ const externalOrderChargeQuoteItemSchema = z.object({
     .min(1)
     .max(2_000)
     .nullable(),
-  paperType: optionalTrimmedText('纸张', 64).optional(),
+  paperType: optionalTrimmedText('纸张', MAX_PAPER_LABEL_LENGTH).optional(),
   productStructure: z.enum(OrderProductStructure),
 });
 

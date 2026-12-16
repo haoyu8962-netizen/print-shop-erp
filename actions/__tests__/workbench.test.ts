@@ -484,9 +484,9 @@ describe('workbench automatic quote failure guidance', () => {
 });
 
 
-it('quotes a full 32-character paper name with its catalog weight without truncating its identity', async () => {
+it.each([32, 33, 64])('quotes a full %i-character paper name with its catalog weight without truncating its identity', async (length) => {
   const custom = useFoilCatalog('CUSTOM_FLAT_FOIL');
-  const paperType = '纸'.repeat(32);
+  const paperType = '纸'.repeat(length);
   const longProduct = { ...product, category: 'CUSTOM_FLAT_FOIL', paperType, paperMaterialId: 'paper', weight: null };
   const paper = { id: 'paper', name: paperType, specification: '160g', weight: 160, isActive: true, outOfStock: false };
   mocks.options.mockResolvedValue({ products: [longProduct], papers: [paper], foilColors: [{ name: '哑金' }] });

@@ -4,6 +4,7 @@ import {
   canonicalizeCreateOrderSpecification,
 } from './create-order/canonical-facts';
 import { parseCatalogPaperWeight } from '../order/catalog-pricing-facts';
+import { MAX_MATERIAL_NAME_LENGTH } from '../order/limits';
 
 export const BLANK_SPECIFICATIONS = [
   { key: 'mini', label: '迷你封', specification: '迷你封50×80' },
@@ -75,6 +76,13 @@ export const addBlankPaperSchema = z
           (paper) =>
             canonicalizeCreateOrderPaperFact(paper.name, paper.weight) !== null,
           { message: '纸张名称与克重不一致', path: ['weight'] },
+        )
+        .refine(
+          (paper) => {
+            const fact = canonicalizeCreateOrderPaperFact(paper.name, paper.weight);
+            return !fact || `${fact.paperWeightGsm}g${fact.paperType}`.length <= MAX_MATERIAL_NAME_LENGTH;
+          },
+          { message: `纸张名称加上克重最多 ${MAX_MATERIAL_NAME_LENGTH} 个字符，请缩短名称`, path: ['name'] },
         ),
     ]),
     specifications: z

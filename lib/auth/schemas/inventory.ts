@@ -2,6 +2,7 @@
 // 由 lib/auth/schemas.ts 按域拆出（2026-09-14）；对外仍通过 lib/auth/schemas.ts 统一导出。
 import { z } from 'zod';
 import { BLANK_SPECIFICATIONS } from '@/lib/price/blank-paper';
+import { MAX_MATERIAL_NAME_LENGTH } from '@/lib/order/limits';
 import { MaterialCategory } from '../../../generated/prisma/enums';
 import { productTextFieldOptional } from './shared';
 
@@ -23,7 +24,7 @@ const materialNameField = z
   .string()
   .trim()
   .min(1, '请填写物料名称')
-  .max(64, '物料名称过长（最多 64 个字符）');
+  .max(MAX_MATERIAL_NAME_LENGTH, `物料名称过长（最多 ${MAX_MATERIAL_NAME_LENGTH} 个字符）`);
 
 const materialUnitField = z
   .string()

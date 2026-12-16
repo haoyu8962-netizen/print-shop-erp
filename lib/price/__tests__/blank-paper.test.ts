@@ -57,6 +57,16 @@ describe('新增空白封纸张输入边界', () => {
         }).success,
       ).toBe(false);
   });
+  it.each([
+    ['纸'.repeat(60), 180, null],
+    ['纸'.repeat(59), 1_000, null],
+    [`1000g${'纸'.repeat(55)}`, 1_000, null],
+    ['纸'.repeat(60), 1_000, '纸张名称加上克重最多 64 个字符，请缩短名称'],
+  ])('新纸张名称连同克重不能超过物料名称长度：%s %i', (name, weight, message) => {
+    const result = addBlankPaperSchema.safeParse({ ...valid, paper: { mode: 'new', name, weight } });
+    expect(result.error?.issues.map((issue) => [issue.path, issue.message]) ?? null)
+      .toEqual(message === null ? null : [[['paper', 'name'], message]]);
+  });
   it('从规格事实识别列，无需产品编码', () => {
     expect(blankSpecificationKey('西封中号80×120')).toBe('west-mid');
     expect(blankSpecificationKey('方形')).toBe('square');
