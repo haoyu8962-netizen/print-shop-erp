@@ -432,6 +432,7 @@ ADMIN（任意工单）或工单本人 SALES（`submitterId` 为本人），其�
 - 建单与编辑不再提供客户选项（2026-09-27 客户字段停用）；原按销售限定的客户查询与写入校验随之删除。销售列表、详情与 `GET /api/orders/sales/[orderNo]` 不再返回 `customerRef/customerPartyId`。
 - 销售工单详情及编辑共同使用 `getSalesOrderDetailById` 的显式查询与序列化；通用 `getOrderDetail` 不再用于销售编辑。工单自身收件信息继续可见，内部改价说明、成本及生产记录不进入销售 DTO。
 - `cancelOrderAction` 允许 ADMIN / SALES。SALES 必须提交 `expectedEditVersion` 和取消原因；领域事务再次校验所有权、版本、无待审申请及 DRAFT / PENDING_FACTORY / REJECTED 状态。已确认订单仍走审批取消；ON_HOLD 通过已保存暂停决定还原原生产阶段后校验取消申请和结算。
+- `readOrderSubmissionResultAction(orderId)` 供建单页在没有收到提交回执时核对原工单，需要 `order:create`，销售只能读到自己的工单。返回 `state`：`draft`、`submitted`（附是否可安排生产和报价是否含待核价项）、`rejected`、`cancelled` 或 `missing`。建单页每次重试提交前先核对，`submitted` 直接按提交成功处理，不再次提交。
 - `submitOrderAction` 支持 REJECTED 补正重提：禁止待审申请、缺图或失效报价；重新计算并确认报价，回到 PENDING_FACTORY 由工厂复核。管理员已添加的整单费用、减免和制版明细继续有效，计入待确认金额、确认凭证、`quotedFee`、`totalAmount` 与核价记录；这些收费在确认前改动时须重新确认。减免使合计低于加工费时拒绝提交，提示联系管理员调整。补正通知使用独立去重键。
 - 图稿登记与删除只开放 DRAFT / REJECTED；驳回补正在工单锁内增加业务/编辑版本，操作记录保存文件前后标识、类型、URL 和大小，旧 OSS 对象不删除。确认/生产/暂停期间不能直接换稿。
 - `/sales/bills`、详情与标题均读取 `AgentMonthlyBill`，以当前销售 ID 限定归属；金额和明细来自月账单自身保存值，草稿不计入待支付。销售入口不再读取旧 `Bill`；管理端历史归档不变。

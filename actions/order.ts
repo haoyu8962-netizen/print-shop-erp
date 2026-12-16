@@ -88,6 +88,7 @@ import { Role } from '@/generated/prisma/enums';
 import { ProductionOperationMaterializationError } from '@/lib/production/operation-materialization-service';
 import { ProductionInputError } from '@/lib/production/input-error';
 import { cancelReworkOrder, ReworkCancelError } from '@/lib/order/rework-cancel';
+import { readOrderSubmissionResult, type OrderSubmissionResult } from '@/lib/order/submission-result';
 
 // Accepts a pre-parsed `CreateOrderInput` rather than FormData because
 // items is a nested array and `FormData` flattens poorly. The UI layer
@@ -242,6 +243,15 @@ export async function submitOrderAction(
     }
     throw err;
   }
+}
+
+/** 建单页没有收到提交回执时核对原工单，只返回本人（管理员为全部）的工单。 */
+export async function readOrderSubmissionResultAction(
+  orderId: unknown,
+): Promise<OrderSubmissionResult> {
+  const actor = await requirePermission('order:create');
+  if (typeof orderId !== 'string' || !orderId) return { state: 'missing' };
+  return readOrderSubmissionResult(orderId, actor);
 }
 
 export async function cancelOrderAction(

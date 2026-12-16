@@ -78,13 +78,12 @@ import {
   type SubmitHandler,
 } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
-import Link from 'next/link';
 import { OrderCreationLeaveBoundary, useOrderCompletion, useOrderLeaveReport, type LocalDraftSaveFailure } from './order-creation-leave';
 import { OrderCreatedSuccessView } from './OrderCreatedSuccessView';
 import { createOrderSchema, type CreateOrderInput } from '@/lib/auth/schemas';
@@ -98,7 +97,7 @@ import {
   OrderQuotedFeeCompleteness,
   OrderSettlementType,
 } from '@/generated/prisma/enums';
-import { createOrderAction, submitOrderAction } from '@/actions/order';
+import { createOrderAction } from '@/actions/order';
 import { quoteExternalCreateOrderAction } from '@/actions/create-order-quote';
 import type { CreateOrderMutationResult } from '@/actions/order.types';
 import type { CreateOrderPackagingQuotePreview } from '@/lib/order/create-order-quote-presentation';
@@ -113,10 +112,9 @@ import {
 import type { PendingDesignImage } from './pending-design-image';
 import { uploadOrderItemDesignFile } from './design-upload-client';
 import { formatDesignFileSize } from './design-file-display';
-import {
-  runCreateOrderAction,
-  runSubmitOrderAction,
-} from './order-create-invocation';
+import { runCreateOrderAction } from './order-create-invocation';
+import { readCreatedOrderSubmission, submitCreatedOrder } from './created-order-submission';
+import { CreatedOrderNotice } from './CreatedOrderNotice';
 import {
   OrderFormBRail,
   externalSalesOrderFormTotal,
@@ -1323,20 +1321,31 @@ function useOrderUploads({
   async function finishCreatedOrder(
     draft: NonNullable<UseOrderUploadsInput['createdDraft']>,
     queues: Record<string, PendingDesignImage[]>,
+    retry = false,
   ) {
     setUploading(true);
     setUploadError(null);
     let submittedManualQuote = draft.manualQuote;
     let readyForProduction = false;
     try {
+      if (retry && draft.intent !== 'draft') {
+        // 上次的提交可能已经生效，先核对原工单再决定是否继续。
+        const actual = await readCreatedOrderSubmission(draft.orderId);
+        if (actual.status === 'submitted') {
+          setCompletion({ draft, manualQuote: actual.manualQuote, readyForProduction: actual.readyForProduction });
+          return;
+        }
+        if (actual.status === 'blocked') {
+          setUploadError(actual.message);
+          return;
+        }
+      }
       const uploaded = await uploadPendingDesigns(draft, queues);
       if (!uploaded) return;
 
       setUploadProgress(null);
       if (draft.intent !== 'draft') {
-        const submitResult = await runSubmitOrderAction(() =>
-          submitOrderAction(draft.orderId, draft.quoteToken),
-        );
+        const submitResult = await submitCreatedOrder(draft.orderId, draft.quoteToken);
         if (submitResult.status === 'quote_changed') {
           setSubmitQuoteChange({
             quoteToken: submitResult.quoteToken,
@@ -1353,18 +1362,12 @@ function useOrderUploads({
           );
           return;
         }
-        if (submitResult.status !== 'success') {
-          const message =
-            submitResult.status === 'error'
-              ? submitResult.message
-              : Object.values(submitResult.fieldErrors).flat().join('；');
-          setUploadError(`草稿已安全保存，但提交失败：${message}`);
+        if (submitResult.status === 'blocked') {
+          setUploadError(submitResult.message);
           return;
         }
-        readyForProduction = submitResult.readyForProduction === true;
-        submittedManualQuote =
-          submitResult.quotedFeeCompleteness ===
-          OrderQuotedFeeCompleteness.EXCLUDES_MANUAL_ITEMS;
+        readyForProduction = submitResult.readyForProduction;
+        submittedManualQuote = submitResult.manualQuote;
       }
 
       setCompletion({ draft, manualQuote: submittedManualQuote, readyForProduction });
@@ -4164,25 +4167,6 @@ function OrderForm(props: OrderFormProps) {
     isExternalSalesActor,
     restoreLocalDraft,
     discardLocalDraft,
-    submitting,
-    uploading,
-    railQuoteItems,
-    railPackaging,
-    railLogistics,
-    displayedTotalSemantics,
-    currentCreateOrderQuote,
-    uploadError,
-    uploadProgress,
-    finishCreatedOrder,
-    pendingDesigns,
-    pendingSubmission,
-    setPendingSubmission,
-    externalReviewItems,
-    submitQuoteChange,
-    externalTotal,
-    externalReviewRequiresManualQuote,
-    serverGeneralError,
-    persistOrder,
     samplePurpose,
     externalCreateOrderOptions,
     clientSubmissionId,
@@ -4284,52 +4268,60 @@ function OrderForm(props: OrderFormProps) {
       ) : null}
 
       <OrderFormFields model={model} />
-      {createdDraft && createdDraft.intent === 'draft' ? (
-        <section
-          className={
-            uploadError
-              ? 'rounded-xl border border-warning/50 bg-warning/10 p-4'
-              : 'rounded-xl border border-primary/30 bg-primary/5 p-4'
-          }
-        >
-          <p className="font-semibold text-foreground">工单草稿已创建</p>
-          {uploading && uploadProgress ? (
-            <p role="status" aria-live="polite" className="mt-1 text-sm text-muted-foreground">
-              正在上传设计文件：{uploadProgress.completed} / {uploadProgress.total}
-            </p>
-          ) : null}
-          {uploadError ? (
-            <p role="alert" className="mt-1 break-words text-sm text-warning-foreground">
-              {uploadError}
-            </p>
-          ) : null}
-          {!uploading && uploadError ? (
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button
-                type="button"
-                onClick={() => void finishCreatedOrder(createdDraft, pendingDesigns)}
-              >
-                继续完成
-              </Button>
-              <Link
-                href={`/orders/${createdDraft.orderId}`}
-                onNavigate={leave.guard?.(`/orders/${createdDraft.orderId}`)}
-                className={buttonVariants({ variant: 'outline' })}
-              >
-                打开草稿
-              </Link>
-            </div>
-          ) : null}
-        </section>
+      <OrderFormSubmission model={model} />
+    </form>
+  );
+}
+
+function OrderFormSubmission({ model }: { model: ReturnType<typeof useOrderFormController> }) {
+  const {
+    leave,
+    createdDraft,
+    submitting,
+    uploading,
+    railQuoteItems,
+    railPackaging,
+    railLogistics,
+    displayedTotalSemantics,
+    currentCreateOrderQuote,
+    uploadError,
+    uploadProgress,
+    finishCreatedOrder,
+    pendingDesigns,
+    pendingSubmission,
+    setPendingSubmission,
+    externalReviewItems,
+    submitQuoteChange,
+    externalTotal,
+    externalReviewRequiresManualQuote,
+    serverGeneralError,
+    persistOrder,
+  } = model;
+  // 工单已建后退出复核，保留待提交内容，供用户继续完成。
+  const [reviewClosed, setReviewClosed] = useState(false);
+  const createdNotice = createdDraft ? {
+    order: createdDraft, error: uploadError, uploading, uploadProgress, pendingFileCount: Object.values(pendingDesigns).flat().length,
+    onNavigate: leave.guard?.(`/orders/${createdDraft.orderId}`),
+  } : null;
+  function closeReview() {
+    if (submitting || uploading) return;
+    if (createdDraft) setReviewClosed(true);
+    else setPendingSubmission(null);
+  }
+  return (
+    <>
+      {createdDraft && createdNotice && (createdDraft.intent === 'draft' || reviewClosed) ? (
+        <CreatedOrderNotice {...createdNotice} onContinue={() => {
+          if (createdDraft.intent === 'draft') void finishCreatedOrder(createdDraft, pendingDesigns, true);
+          else setReviewClosed(false);
+        }} />
       ) : null}
-      {pendingSubmission ? (
+      {pendingSubmission && !reviewClosed ? (
         <OrderSubmissionReviewDialog
           open
-          onOpenChange={(open) => {
-            if (!open && !submitting && !uploading && !createdDraft) {
-              setPendingSubmission(null);
-            }
-          }}
+          onOpenChange={(open) => { if (!open) closeReview(); }}
+          notice={createdNotice && uploadError ? <CreatedOrderNotice {...createdNotice} /> : undefined}
+          backLabel={createdDraft ? '返回' : '返回修改'}
           orderName={pendingSubmission.data.customName?.trim() || pendingSubmission.data.items[0]?.name || '新建工单'}
           remark={pendingSubmission.data.remark}
           items={externalReviewItems}
@@ -4359,7 +4351,7 @@ function OrderForm(props: OrderFormProps) {
           totalRequiresManualQuote={
             externalReviewRequiresManualQuote
           }
-          totalNote={uploadError ?? serverGeneralError ?? orderCreateFeeSummary({
+          totalNote={serverGeneralError ?? orderCreateFeeSummary({
             quoteItems: railQuoteItems, packaging: railPackaging, logistics: railLogistics,
             usesExternalSalesPricing: true, totalSemantics: displayedTotalSemantics,
             plateFee: currentCreateOrderQuote?.plateFee,
@@ -4373,12 +4365,10 @@ function OrderForm(props: OrderFormProps) {
           }
           confirmPending={submitting || uploading}
           confirmDisabled={submitting || uploading}
-          onBack={() => {
-            if (!createdDraft) setPendingSubmission(null);
-          }}
+          onBack={closeReview}
           onConfirm={() => {
             if (createdDraft) {
-              void finishCreatedOrder(createdDraft, pendingDesigns);
+              void finishCreatedOrder(createdDraft, pendingDesigns, true);
               return;
             }
             persistOrder(
@@ -4391,7 +4381,7 @@ function OrderForm(props: OrderFormProps) {
           }}
         />
       ) : null}
-    </form>
+    </>
   );
 }
 

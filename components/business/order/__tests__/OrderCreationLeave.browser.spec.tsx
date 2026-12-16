@@ -37,7 +37,7 @@ vi.mock('next/link', () => ({
     }} />;
   },
 }));
-vi.mock('@/actions/order', () => ({ createOrderAction: mocks.create, submitOrderAction: mocks.submit }));
+vi.mock('@/actions/order', () => ({ createOrderAction: mocks.create, submitOrderAction: mocks.submit, readOrderSubmissionResultAction: vi.fn() }));
 vi.mock('@/actions/create-order-quote', () => ({
   quoteExternalCreateOrderAction: vi.fn().mockResolvedValue({ status: 'error', message: '测试不请求报价' }),
   quoteSampleOrderAction: mocks.quote,
@@ -320,7 +320,7 @@ it('opening a server draft after an upload failure checks all queued files', asy
   mocks.upload.mockResolvedValue({ ok: false, message: '上传失败' });
   await page.getByRole('button', { name: '保存草稿', exact: true }).click();
   await expect.poll(() => mocks.create.mock.calls.length).toBe(1);
-  await page.getByRole('link', { name: '打开草稿', exact: true }).click();
+  await page.getByRole('link', { name: '打开工单', exact: true }).click();
   await expect.element(dialog()).toHaveTextContent('工单 1 的 1 个未上传的设计文件将丢失。');
   await expect.element(dialog()).toHaveTextContent('工单 2 的 1 个未上传的设计文件将丢失。');
   expect(mocks.navigations).toEqual([]);
