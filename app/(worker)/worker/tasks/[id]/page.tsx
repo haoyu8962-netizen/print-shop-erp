@@ -24,6 +24,7 @@ import {
 } from '@/lib/production/operation-portal';
 import { getLegacyProductionTaskDetail } from '@/lib/production/legacy-task-reader';
 import { defaultReportBatch } from '@/lib/production/report-batch';
+import { reportingClosedNotice } from '@/lib/production/reportable-order';
 import { OperationReportingError } from '@/lib/production/operation-reporting';
 import {
   OperationReportForm,
@@ -82,7 +83,9 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
     }
   }
   if (operation) {
-    const reportBatch = await pinnedReportBatch(id, requestedBatch, 'operation', operation.status, user.id);
+    const closedNotice = reportingClosedNotice(operation.orderStatus);
+    const reportable = closedNotice === null && isUnfinished(operation.status);
+    const reportBatch = reportable ? await pinnedReportBatch(id, requestedBatch, 'operation', user.id) : '0';
     const { currentRate, rateError } = await readWorkerRate(user.id, operation);
     const remainingQty = Decimal.max(
       new Decimal(operation.plannedCompletedQty).minus(operation.completedQty),
@@ -117,10 +120,10 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
           </>}
         />
 
+        <ClosedNotice text={closedNotice} />
         <WorkerOperationSources sources={operation.sources} />
 
-        {operation.status === ProductionOperationStatus.PENDING ||
-        operation.status === ProductionOperationStatus.IN_PROGRESS ? (
+        {reportable ? (
           <section className="rounded-xl border bg-card p-4 shadow-sm">
             <h2 className="mb-1 text-sm font-semibold">扫码报工</h2>
             <p className="mb-3 text-sm text-muted-foreground">
@@ -191,7 +194,9 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
 
   const progress = await getProductionProgressForReporter(id, actor);
   if (progress) {
-    const reportBatch = await pinnedReportBatch(id, requestedBatch, 'progress', progress.status, user.id);
+    const closedNotice = reportingClosedNotice(progress.orderStatus);
+    const reportable = closedNotice === null && isUnfinished(progress.status);
+    const reportBatch = reportable ? await pinnedReportBatch(id, requestedBatch, 'progress', user.id) : '0';
     const remainingQty = Decimal.max(
       new Decimal(progress.plannedQty).minus(progress.completedQty),
       0,
@@ -214,8 +219,8 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
           </>}
         />
 
-        {progress.status === ProductionOperationStatus.PENDING ||
-        progress.status === ProductionOperationStatus.IN_PROGRESS ? (
+        <ClosedNotice text={closedNotice} />
+        {reportable ? (
           <section className="rounded-xl border bg-card p-4 shadow-sm">
             <h2 className="mb-1 text-sm font-semibold">扫码报进度</h2>
             <p className="mb-3 text-sm text-muted-foreground">
@@ -303,10 +308,8 @@ async function pinnedReportBatch(
   id: string,
   requested: string | string[] | undefined,
   kind: 'operation' | 'progress',
-  status: ProductionOperationStatus,
   reporterId: string,
 ): Promise<string> {
-  if (status !== ProductionOperationStatus.PENDING && status !== ProductionOperationStatus.IN_PROGRESS) return '0';
   const derived = await defaultReportBatch(kind, id, reporterId);
   if (typeof requested === 'string' && /^(0|[1-9]\d{0,8})$/.test(requested) && Number(requested) <= derived) return requested;
   redirect(`/worker/tasks/${encodeURIComponent(id)}?reportBatch=${derived}`);
@@ -320,6 +323,14 @@ async function renderLegacyTaskDetail(
   const legacyTask = await getLegacyProductionTaskDetail(id, actor);
   if (!legacyTask) notFound();
   return <LegacyTaskDetail task={legacyTask} disputes={await listWorkerTaskDisputes(id, actor)} />;
+}
+
+function isUnfinished(status: ProductionOperationStatus): boolean {
+  return status === ProductionOperationStatus.PENDING || status === ProductionOperationStatus.IN_PROGRESS;
+}
+
+function ClosedNotice({ text }: { text: string | null }) {
+  return text ? <p className="rounded-xl border bg-muted/30 p-4 text-sm">{text}</p> : null;
 }
 
 function OperationStatusBadge({

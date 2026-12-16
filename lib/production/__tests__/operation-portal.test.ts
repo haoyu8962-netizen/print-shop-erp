@@ -212,7 +212,7 @@ describe('getProductionOperationForReporter', () => {
     expect(where).toEqual({
       id: 'packing-1',
       operationType: PieceworkOperationType.PACKING,
-      order: { simpleProduction: false, status: { in: ['RELEASED', 'FOILING', 'PACKING', 'SCHEDULING', 'IN_PRODUCTION'] } },
+      order: { simpleProduction: false, status: { not: 'SUBMITTED' } },
     });
     expect(JSON.stringify(where)).not.toContain('workerId');
   });
@@ -321,17 +321,18 @@ describe('listProductionOperationsForReporter', () => {
   });
 });
 
-it('detail readers use the same active order predicate as their lists', async () => {
+it('待办列表只含可报工的工单，详情与师傅工单页的可见范围一致', async () => {
+  const reportable = { simpleProduction: false, status: { in: ['RELEASED', 'FOILING', 'PACKING', 'SCHEDULING', 'IN_PRODUCTION'] } };
+  const readable = { simpleProduction: false, status: { not: 'SUBMITTED' } };
   dbMock.productionOperation.findMany.mockResolvedValue([]);
   await listProductionOperationsForReporter({ id: 'packer-1', role: Role.WORKER });
   await getProductionOperationForReporter('hidden', { id: 'packer-1', role: Role.WORKER });
-  expect(dbMock.productionOperation.findFirst.mock.calls[0]![0].where.order)
-    .toEqual(dbMock.productionOperation.findMany.mock.calls[0]![0].where.order);
-  expect(dbMock.productionOperation.findFirst.mock.calls[0]![0].where.order).toBeDefined();
+  expect(dbMock.productionOperation.findMany.mock.calls[0]![0].where.order).toEqual(reportable);
+  expect(dbMock.productionOperation.findFirst.mock.calls[0]![0].where.order).toEqual(readable);
   await listProductionProgressForReporter({ id: 'packer-1', role: Role.WORKER });
   await getProductionProgressForReporter('hidden', { id: 'packer-1', role: Role.WORKER });
-  expect(dbMock.productionProgressStep.findFirst.mock.calls[0]![0].where.order)
-    .toEqual(dbMock.productionProgressStep.findMany.mock.calls[0]![0].where.order);
+  expect(dbMock.productionProgressStep.findMany.mock.calls[0]![0].where.order).toEqual(reportable);
+  expect(dbMock.productionProgressStep.findFirst.mock.calls[0]![0].where.order).toEqual(readable);
 });
 
 it('rejects a worker without a paid lane before reading paid operation details', async () => {

@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { db } from '@/lib/db';
 import type { OrderPackagingMode } from '@/generated/prisma/enums';
+import { holdFactoryOrder } from '@/lib/order/admin-workflow';
 import { calculatePackagingBagCount } from '@/lib/order/packaging-bag-count';
+import { registerShipment } from '@/lib/order/shipment-registration';
 import { activateProductionOperationsInTx } from '../../operation-materialization-service';
 import { reportProductionOperation } from '../../operation-reporting';
 import { assignedProduction } from './assigned-production';
@@ -22,7 +24,7 @@ export function scanProduction(name: string) {
     const craft = await db.craft.findUniqueOrThrow({ where: { code: 'FLAT_FOIL_PARTIAL' } });
     const order = await db.order.create({ data: { orderNo: `${name}-${randomUUID()}`, customName: '扫码生产验收', submitterId: base.sales.id, createdById: base.admin.id, submitterRole: 'SALES', settlementType: 'EXTERNAL_SALES',
       status: 'CONFIRMED', pricingStatus: 'ADMIN_CONFIRMED', pricingConfirmedAt: new Date(), pricingConfirmedById: base.admin.id, confirmedFee: '100', totalAmount: '100',
-      items: { create: styles.map((style, index) => ({ name: `扫码款${index + 1}`, sequence: index + 1, quantity: style.quantity, productStructure: 'STANDARD_ENVELOPE' as const, paperType: '珠光纸', frontFoilColors: style.foilColors,
+      items: { create: styles.map((style, index) => ({ name: `扫码款${index + 1}`, sequence: index + 1, fig: index + 1, quantity: style.quantity, productStructure: 'STANDARD_ENVELOPE' as const, paperType: '珠光纸', frontFoilColors: style.foilColors,
         ...(style.foilColors.length ? { craft: 'PARTIAL' as const, pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL' as const, foilTechnique: 'FLAT' as const, crafts: [craft.id] }
           : { craft: 'PRINT' as const, pricingRoute: 'COLOR_PRINT' as const, foilTechnique: 'NONE' as const, crafts: [] }) })) } }, include: { items: { orderBy: { sequence: 'asc' } } } });
     for (const [index, item] of order.items.entries()) {
@@ -50,5 +52,25 @@ export function scanProduction(name: string) {
     return reportProductionOperation({ operationId, completedQty: completed, defectQty: 0, reworkQty: 0, workOrderProgressQuantity: pieces, idempotencyKey: randomUUID() }, worker);
   }
 
-  return { ...base, releasedScanOrder, currentOperations, report };
+  async function hold(orderId: string) {
+    return holdFactoryOrder({ orderId, reasonCode: 'DESIGN_ERROR', reasonNote: '图稿有误，先停止生产', affectedFigs: [1], idempotencyKey: randomUUID() }, base.admin);
+  }
+
+  /** 全部报工后发货并结算。收费工单发货还要先核定物流费用，这里改为免费重做。 */
+  async function shipAndSettle(orderId: string) {
+    const source = await db.order.create({ data: { orderNo: `${name}-source-${randomUUID()}`, submitterId: base.sales.id, createdById: base.admin.id, submitterRole: 'SALES', settlementType: 'EXTERNAL_SALES', status: 'SHIPPED', shippedAt: new Date() } });
+    await db.$transaction(async tx => {
+      await tx.order.update({ where: { id: orderId }, data: { kind: 'REWORK', sourceOrderId: source.id, settlementType: 'NO_CHARGE', billingMode: 'NO_CHARGE', pricingStatus: 'AUTO_CONFIRMED', pricingConfirmedById: null, confirmedFee: '0', totalAmount: '0' } });
+      for (const item of await tx.orderItem.findMany({ where: { orderId } })) {
+        await tx.orderItem.update({ where: { id: item.id }, data: { pricingSnapshot: { source: 'FREE_REWORK', version: 1, sourceOrderId: source.id, sourceOrderItemId: item.id } } });
+      }
+    });
+    const shipment = await db.orderShipment.create({ data: { orderId, sequence: 1, receiverName: '验收', receiverPhone: '13800138000', receiverAddress: '验收地址' } });
+    const order = await db.order.findUniqueOrThrow({ where: { id: orderId } });
+    await registerShipment({ orderId, shipmentId: shipment.id, expectedVersion: shipment.registrationVersion, expectedRevision: order.revision, expectedEditVersion: order.editVersion,
+      expectedWorkOrderVersion: order.workOrderVersion, expectedPriceRevision: order.priceRevision, idempotencyKey: randomUUID(), trackingNo: `ZT${Date.now()}`, carrierCode: 'ZTO', carrierName: '', confirm: true }, base.admin);
+    return (await db.order.findUniqueOrThrow({ where: { id: orderId } })).status;
+  }
+
+  return { ...base, releasedScanOrder, currentOperations, report, hold, shipAndSettle };
 }

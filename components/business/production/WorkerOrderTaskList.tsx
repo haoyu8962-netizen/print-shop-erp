@@ -22,23 +22,28 @@ export type WorkerOrderTaskCard = {
 export function WorkerOrderTaskList({
   reporterName,
   laneLabel,
+  closedNotice = null,
   operations,
   progressSteps,
 }: {
   reporterName: string;
   laneLabel: string;
+  /** 工单暂停或结束时的说明；有说明时工序只能查看进度。 */
+  closedNotice?: string | null;
   operations: WorkerOrderTaskCard[];
   progressSteps: WorkerOrderTaskCard[];
 }) {
+  const open = closedNotice === null;
   return (
-    <section className="min-w-0 space-y-4" aria-label="选择报工工序">
+    <section className="min-w-0 space-y-4" aria-label={open ? '选择报工工序' : '工序进度'}>
       <div className="rounded-xl border bg-card p-4">
-        <h2 className="font-semibold">选择本次报工工序</h2>
+        <h2 className="font-semibold">{open ? '选择本次报工工序' : '工序进度'}</h2>
+        {closedNotice ? <p className="worker-wrap-anywhere mt-2 text-sm">{closedNotice}</p> : null}
         <p className="worker-wrap-anywhere mt-2 text-sm">{reporterName} · {laneLabel}</p>
       </div>
-      <TaskGroup title="本岗位计件工序" tasks={operations} paid />
+      <TaskGroup title="本岗位计件工序" tasks={operations} paid open={open} />
       {progressSteps.length > 0 ? (
-        <TaskGroup title="共享生产进度" tasks={progressSteps} paid={false} />
+        <TaskGroup title="共享生产进度" tasks={progressSteps} paid={false} open={open} />
       ) : null}
     </section>
   );
@@ -49,10 +54,11 @@ function isUnfinished(task: WorkerOrderTaskCard) {
     task.status === ProductionOperationStatus.IN_PROGRESS;
 }
 
-function TaskGroup({ title, tasks, paid }: {
+function TaskGroup({ title, tasks, paid, open }: {
   title: string;
   tasks: WorkerOrderTaskCard[];
   paid: boolean;
+  open: boolean;
 }) {
   const unfinished = tasks.filter(isUnfinished);
   const finished = tasks.filter((task) => !isUnfinished(task));
@@ -60,7 +66,7 @@ function TaskGroup({ title, tasks, paid }: {
     <section className="min-w-0 space-y-3" aria-label={title}>
       <h3 className="text-sm font-semibold">{title}</h3>
       {!paid ? <p className="text-xs text-muted-foreground">不计薪</p> : null}
-      {unfinished.map((task) => <TaskCard key={task.id} task={task} paid={paid} />)}
+      {unfinished.map((task) => <TaskCard key={task.id} task={task} paid={paid} open={open} />)}
       {unfinished.length === 0 ? (
         <p role="status" className="rounded-xl border bg-muted/30 p-4 text-sm text-muted-foreground">
           {tasks.length > 0 ? '本组工序已完成，暂无待报工任务。' : '当前工单没有本岗位计件工序。'}
@@ -73,7 +79,7 @@ function TaskGroup({ title, tasks, paid }: {
             <ChevronDown aria-hidden="true" className="size-4 shrink-0 transition-transform group-open:rotate-180" />
           </DisclosureSummary>
           <div className="mt-3 space-y-3">
-            {finished.map((task) => <TaskCard key={task.id} task={task} paid={paid} />)}
+            {finished.map((task) => <TaskCard key={task.id} task={task} paid={paid} open={open} />)}
           </div>
         </Disclosure>
       ) : null}
@@ -81,8 +87,10 @@ function TaskGroup({ title, tasks, paid }: {
   );
 }
 
-function TaskCard({ task, paid }: { task: WorkerOrderTaskCard; paid: boolean }) {
-  const body = <TaskCardBody task={task} paid={paid} />;
+type TaskCardProps = { task: WorkerOrderTaskCard; paid: boolean; open: boolean };
+
+function TaskCard({ task, paid, open }: TaskCardProps) {
+  const body = <TaskCardBody task={task} paid={paid} open={open} />;
   if (task.readOnly) {
     return <div className="worker-wrap-anywhere block min-h-11 min-w-0 rounded-xl border bg-muted/20 p-4">{body}</div>;
   }
@@ -96,7 +104,7 @@ function TaskCard({ task, paid }: { task: WorkerOrderTaskCard; paid: boolean }) 
   );
 }
 
-function TaskCardBody({ task, paid }: { task: WorkerOrderTaskCard; paid: boolean }) {
+function TaskCardBody({ task, paid, open }: TaskCardProps) {
   const status = PRODUCTION_OPERATION_STATUS_REGISTRY[task.status];
   return (
     <>
@@ -113,7 +121,7 @@ function TaskCardBody({ task, paid }: { task: WorkerOrderTaskCard; paid: boolean
         <span className="text-muted-foreground">{paid ? `我的已报计件 ${task.myAmount ?? '—'}` : '不计薪'}</span>
         {task.readOnly
           ? <span className="text-muted-foreground">由其他岗位报工</span>
-          : <span className="font-semibold">{isUnfinished(task) ? '进入报工 →' : '查看进度 →'}</span>}
+          : <span className="font-semibold">{open && isUnfinished(task) ? '进入报工 →' : '查看进度 →'}</span>}
       </div>
     </>
   );

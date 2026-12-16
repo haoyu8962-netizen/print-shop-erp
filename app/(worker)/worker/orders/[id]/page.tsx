@@ -23,6 +23,7 @@ import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { formatMoney } from '@/lib/dashboard/format';
 import { WorkerOrderTaskList } from '@/components/business/production/WorkerOrderTaskList';
 import { productionOperationPassCount } from '@/lib/production/operation-quantity';
+import { reportingClosedNotice } from '@/lib/production/reportable-order';
 
 type PageProps = { params: Promise<{ id: string }>; searchParams?: Promise<{ productionPage?: string }> };
 
@@ -86,6 +87,7 @@ export default async function WorkerOrderDetailPage({ params, searchParams }: Pa
 
       {order.simpleProduction ? <WorkerProductionJobs actor={user} orderId={id} page={query?.productionPage} /> : <WorkerOrderTaskList
         reporterName={user.displayName}
+        closedNotice={reportingClosedNotice(order.status)}
         laneLabel={order.productionOperations[0]
           ? OPERATION_LABELS[order.productionOperations[0].operationType]
           : '共享进度报工'}

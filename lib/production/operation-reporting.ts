@@ -29,6 +29,7 @@ import {
   pieceworkSettlementLockKey,
 } from '../salary/piecework-lock';
 import { employmentCoversDate } from '../salary/employment';
+import { reportingClosedNotice } from './reportable-order';
 import {
   operationTypeForReporterAccount,
   type OperationReporterAccount,
@@ -555,18 +556,8 @@ function assertOperationIsReportable(operation: ReportableOperation): void {
       '该工序已终态，不能再追加报工',
     );
   }
-  if (
-    operation.order.status !== OrderStatus.SCHEDULING &&
-    operation.order.status !== OrderStatus.IN_PRODUCTION &&
-    operation.order.status !== OrderStatus.RELEASED &&
-    operation.order.status !== OrderStatus.FOILING &&
-    operation.order.status !== OrderStatus.PACKING
-  ) {
-    throw new OperationReportingError(
-      'ORDER_NOT_REPORTABLE',
-      `工单状态 ${operation.order.status} 不允许报工`,
-    );
-  }
+  const closedNotice = reportingClosedNotice(operation.order.status);
+  if (closedNotice) throw new OperationReportingError('ORDER_NOT_REPORTABLE', closedNotice);
 }
 
 async function computeCompletedAggregate(

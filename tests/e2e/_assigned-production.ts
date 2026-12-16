@@ -2,16 +2,26 @@ import { execFileSync } from 'node:child_process';
 import { assertActivatedE2eDatabase } from '../../scripts/lib/e2e-environment';
 
 const MARK = 'ASSIGNED_PRODUCTION:';
+const FIXTURES = './lib/production/__tests__/fixtures';
 
 /**
  * 在隔离库中用真实业务函数准备过去日期的单人生产数据。
  * 脚本正文可使用 facts（assignedProduction 的返回值）、db 与 lockDay(workerId, day)，返回值须能转为 JSON。
  */
 export function prepareAssignedProduction<T>(body: string): T {
+  return prepareProduction<T>(`require('${FIXTURES}/assigned-production.ts').assignedProduction('e2e_production')`, body);
+}
+
+/** 同上，facts 为旧扫码流程 scanProduction 的返回值。 */
+export function prepareScanProduction<T>(body: string): T {
+  return prepareProduction<T>(`require('${FIXTURES}/scan-production.ts').scanProduction('e2e_scan')`, body);
+}
+
+function prepareProduction<T>(facts: string, body: string): T {
   const output = execFileSync(process.execPath, ['--conditions=react-server', '--import', 'tsx', '-e', `
     const { db } = require('./lib/db.ts');
     const { lockPieceworkSettlement } = require('./lib/salary/piecework-settlement.ts');
-    const facts = require('./lib/production/__tests__/fixtures/assigned-production.ts').assignedProduction('e2e_production');
+    const facts = ${facts};
     const lockDay = (reporterId, workDate) => lockPieceworkSettlement({ reporterId, workDate, actor: facts.admin });
     (async () => {
       await facts.createAccounts();
