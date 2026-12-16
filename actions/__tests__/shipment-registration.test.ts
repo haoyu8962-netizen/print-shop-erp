@@ -11,4 +11,10 @@ function form() { const form = new FormData(); Object.entries({ orderId: 'o1', s
 it('requires shipping permission before accepting a payload', async () => { mocks.permission.mockRejectedValue(new Error('forbidden')); await expect(registerShipmentAction(form())).rejects.toThrow('forbidden'); expect(mocks.register).not.toHaveBeenCalled(); });
 it('rejects invalid input and oversized images without mutation', async () => { const invalid = form(); invalid.set('trackingNo', ''); expect((await registerShipmentAction(invalid)).ok).toBe(false); const large = form(); large.set('photo', new File([new Uint8Array(600000)], 'large.jpg')); expect((await registerShipmentAction(large)).ok).toBe(false); expect(mocks.register).not.toHaveBeenCalled(); });
 it('refreshes the order and billing views after success', async () => { mocks.register.mockResolvedValue({ completed: true }); expect((await registerShipmentAction(form())).ok).toBe(true); expect(mocks.permission).toHaveBeenCalledWith('order:ship'); expect(mocks.revalidate).toHaveBeenCalledWith('/owner/agent-bills'); });
+it('物流资料没有变化时说明无需保存，不刷新页面数据', async () => {
+  mocks.register.mockResolvedValue({ completed: false, replay: false, unchanged: true, orderNo: 'GD1' });
+  const unchanged = form(); unchanged.set('confirm', 'false');
+  expect(await registerShipmentAction(unchanged)).toEqual({ ok: true, unchanged: true, message: '物流资料没有变化，无需保存' });
+  expect(mocks.revalidate).not.toHaveBeenCalled();
+});
 it('does not expose infrastructure errors', async () => { mocks.register.mockRejectedValue(new Error('secret database connection')); const result = await registerShipmentAction(form()); expect(result.ok).toBe(false); expect(result.message).not.toContain('secret'); });

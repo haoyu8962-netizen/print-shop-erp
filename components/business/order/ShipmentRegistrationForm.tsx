@@ -76,7 +76,8 @@ export function ShipmentRegistrationForm(props: ShipmentRegistrationProps) {
       try {
         const result = await registerShipmentAction(form);
         setMessage(result.message); setFailed(!result.ok);
-        if (result.ok) setSaved(true);
+        // 没有变化时页面不会重新载入表单，保持可编辑。
+        if (result.ok && !result.unchanged) setSaved(true);
       } catch { setFailed(true); setMessage('保存失败，请重试；若提示内容已更新，请刷新查看'); }
     });
   }

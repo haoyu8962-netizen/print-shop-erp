@@ -24,6 +24,19 @@ it('saves without confirming shipment and preserves failed input for retry', asy
   await page.getByRole('button', { name: '保存物流资料', exact: true }).click();
   expect(mocks.save.mock.calls[1][0].get('idempotencyKey')).toBe(key);
 });
+it('原样保存提示没有变化，表单仍可继续填写和保存', async () => {
+  mocks.save.mockResolvedValueOnce({ ok: true, unchanged: true, message: '物流资料没有变化，无需保存' }).mockResolvedValueOnce({ ok: true, message: '物流资料已保存' });
+  render({ ...props, trackingNo: null });
+  const save = page.getByRole('button', { name: '保存物流资料', exact: true });
+  await save.click();
+  await expect.element(page.getByRole('status')).toHaveTextContent('物流资料没有变化，无需保存');
+  await expect.element(save).toBeEnabled();
+  await page.getByRole('textbox', { name: '运单号', exact: true }).fill('ZTO-new');
+  await save.click();
+  await expect.element(page.getByRole('status')).toHaveTextContent('物流资料已保存');
+  await expect.element(save).toBeDisabled();
+  expect(mocks.save.mock.calls[1][0].get('trackingNo')).toBe('ZTO-new');
+});
 it('requires explicit confirmation and leads with the receivable that settlement locks', async () => {
   mocks.save.mockResolvedValue({ ok: true, message: '已发货' }); render();
   await page.getByRole('button', { name: '确认该地址已发货', exact: true }).click();

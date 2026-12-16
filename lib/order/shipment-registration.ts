@@ -92,9 +92,17 @@ export async function registerShipment(raw: ShipmentRegistrationInput, actor: { 
     }
     // Do not clear previously registered logistics when saving corrections after shipment.
     if (shipment.status === ShipmentStatus.SHIPPED && (!input.trackingNo || !input.carrierCode || (input.carrierCode === 'OTHER' && !input.carrierName))) throw new OrderInvariantError('已发货地址须保留完整物流资料');
-    const updated = await tx.orderShipment.update({ where: { id: shipment.id }, data: {
+    const logistics = {
       trackingNo: input.trackingNo || null, carrierCode: input.carrierCode || null,
       carrierName: input.carrierCode === 'OTHER' ? input.carrierName || null : null,
+    };
+    // 原样保存不算登记：地址没有新增任何物流资料，仍可从中分货。
+    if (!input.confirm && !photo && logistics.trackingNo === shipment.trackingNo &&
+      logistics.carrierCode === shipment.carrierCode && logistics.carrierName === shipment.carrierName) {
+      return { completed: false, replay: false, unchanged: true, orderNo: order.orderNo };
+    }
+    const updated = await tx.orderShipment.update({ where: { id: shipment.id }, data: {
+      ...logistics,
       registrationVersion: { increment: 1 },
       ...(input.confirm ? { status: ShipmentStatus.SHIPPED, shippedAt: now } : {}),
     } });

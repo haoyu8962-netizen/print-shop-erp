@@ -459,6 +459,36 @@ test('已确认的工单添加地址后，详情页和编辑页都引导到编�
   } finally { await context.close(); }
 });
 
+test('原样保存物流资料提示没有变化，唯一地址仍可分货', async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const sales = await context.newPage();
+    for (const current of [page, sales]) current.on('pageerror', error => errors.push(error.message));
+    const id = await submitOrder(sales, 1000);
+    const before = await logistics(id);
+    expect(before).toEqual([{ carrier: 'ZTO', tracking: null, version: 0, status: 'PLANNED' }]);
+
+    await login(page, { from: '/orders' });
+    await page.goto(`/orders/${id}`);
+    const address = page.locator('#detail-delivery-records li').filter({ has: page.locator('summary', { hasText: '登记物流资料' }) });
+    const save = address.getByRole('button', { name: '保存物流资料', exact: true });
+    await expect(async () => {
+      if (!await save.isVisible()) await address.locator('summary').filter({ hasText: '登记物流资料' }).click();
+      await expect(save).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 30_000 });
+    await save.click();
+    await expect(address.getByText('物流资料没有变化，无需保存', { exact: true })).toBeVisible();
+    await expect(save).toBeEnabled();
+    expect(await logistics(id)).toEqual(before);
+
+    await saveSplit(await previewSplit(page, id, 1, 2, 500), id, 2);
+    expect((await freight(id)).shipments.map(row => row.quantity)).toEqual([500, 500]);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
 test('寄样单的快递费和纸箱费等额反向调整后，确认发货不恢复原金额', async ({ page, browser }) => {
   test.setTimeout(240_000);
   const errors: string[] = [];

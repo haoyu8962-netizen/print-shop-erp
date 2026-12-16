@@ -19,4 +19,4 @@ export const shipmentRegistrationSchema = z.object({
   }
 });
 export type ShipmentRegistrationInput = z.infer<typeof shipmentRegistrationSchema>;
-export type ShipmentRegistrationResult = { ok: true; message: string } | { ok: false; message: string };
+export type ShipmentRegistrationResult = { ok: true; message: string; unchanged?: boolean } | { ok: false; message: string };
