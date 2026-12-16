@@ -162,7 +162,7 @@ describe('fulfilment charge confirmation', () => {
     const value = { ...order(), pricingStatus: 'PENDING_ADMIN_CONFIRMATION', confirmedFee: null };
     mocks.tx.order.findUnique.mockResolvedValue(value);
     mocks.tx.orderPricingRevision.findMany.mockResolvedValue([revision(order(), 5, 'PENDING_ADMIN_CONFIRMATION', 'OTHER_PENDING')]);
-    await expect(confirm()).rejects.toThrow(/来源|审计/);
+    await expect(confirm()).rejects.toThrow('新增地址或修改内容后费用待核对，请在“编辑全部收费”中核对并保存');
     expect(mocks.tx.order.update).not.toHaveBeenCalled();
   });
 

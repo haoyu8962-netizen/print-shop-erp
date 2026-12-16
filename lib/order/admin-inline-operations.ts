@@ -5,7 +5,8 @@ import { OrderChangeRequestStatus, OrderPricingStatus, OrderSettlementType, Orde
 import { db } from '@/lib/db';
 import { UnauthorizedError } from '@/lib/auth/errors';
 import { isOrderPricingReviewAllowedStatus } from './pricing-status';
-import { isFulfillmentPricingStatus } from './fulfillment-pricing-policy';
+import { canEditAllOrderFees } from './admin-fee-policy';
+import { isFreightOnlyPricingPending, isFulfillmentPricingStatus } from './fulfillment-pricing-policy';
 import { buildShipOrderShipmentInputs } from '@/lib/order/shipping-availability';
 import type { AdminOrdersActor, AdminOrderWorkspaceRow } from './admin-workspace';
 import type { AdminOrderInlineOperationsData } from './admin-inline-types';
@@ -30,6 +31,7 @@ export async function getAdminOrderInlineOperations(
       purpose: true, revision: true, editVersion: true, workOrderVersion: true, priceRevision: true,
       status: true, settlementType: true, pricingStatus: true, isSfCollect: true,
       settledAt: true, settledFee: true,
+      pricingRevisions: { orderBy: { revision: 'desc' }, take: 20, select: { status: true, source: true } },
       workflowDecisions: { where: { action: 'HOLD' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, select: { fromStatus: true } },
       shipments: {
         orderBy: [{ sequence: 'asc' }, { id: 'asc' }],
@@ -60,6 +62,8 @@ export async function getAdminOrderInlineOperations(
   const awaitingProduction = row.purpose !== 'SAMPLE_SHIPMENT' && (row.status === OrderStatus.CONFIRMED || (row.status === OrderStatus.ON_HOLD && (!heldFrom || heldFrom === OrderStatus.CONFIRMED)));
   const pricing = canPrice && isOrderPricingReviewAllowedStatus(row.status, row.purpose)
     ? 'factory'
+    : isPricingPending && canEditAllOrderFees(row) && !isFreightOnlyPricingPending(row.pricingRevisions)
+      ? 'fees'
     : canPrice && billsLogistics && isFulfillmentPricingStatus(row.status) && row.settledAt === null && row.settledFee === null
       && !awaitingProduction
       ? 'fulfillment' : null;

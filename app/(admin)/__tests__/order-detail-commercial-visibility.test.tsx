@@ -893,7 +893,7 @@ describe('order detail commercial visibility', () => {
     requireSessionMock.mockResolvedValue({ user: { id: 'admin-1', role: Role.ADMIN } });
     getOrderDetailMock.mockResolvedValue({
       ...orderFixture(), status, pricingStatus: 'PENDING_ADMIN_CONFIRMATION',
-      priceRevision: 1, pricingRevisions: [],
+      priceRevision: 1, pricingRevisions: [{ status: 'PENDING_ADMIN_CONFIRMATION', source: 'SF_COLLECT_CHANGED_PENDING' }],
     });
     const html = renderToStaticMarkup(await OrderDetailPage({ params: Promise.resolve({ id: 'order-1' }) }));
     expect(html).toContain('fulfillment-pricing-review');
@@ -902,6 +902,20 @@ describe('order detail commercial visibility', () => {
     expect(html).toContain('href="#fulfillment-pricing"');
     expect(sfCollectTogglePropsMock).not.toHaveBeenCalled();
     expect(fulfillmentPricingPropsMock).toHaveBeenCalledWith(expect.objectContaining({ isPricingPending: true }));
+  });
+
+  it.each([OrderStatus.CONFIRMED, OrderStatus.RELEASED, OrderStatus.PACKING])('履约状态 %s 的工单添加地址后引导到编辑全部收费，不再给出物流费用表单', async (status) => {
+    requireSessionMock.mockResolvedValue({ user: { id: 'admin-1', role: Role.ADMIN } });
+    getOrderDetailMock.mockResolvedValue({
+      ...orderFixture(), status, pricingStatus: 'PENDING_ADMIN_CONFIRMATION',
+      priceRevision: 1, pricingRevisions: [{ status: 'PENDING_ADMIN_CONFIRMATION', source: 'SHIPMENT_ADDED' }],
+    });
+    const html = renderToStaticMarkup(await OrderDetailPage({ params: Promise.resolve({ id: 'order-1' }) }));
+    expect(html).toContain('请在“编辑全部收费”中核对并保存');
+    expect(html).toContain('href="#admin-fee-editor"');
+    expect(html).toContain('all-fee-editor');
+    expect(html).not.toContain('fulfillment-pricing-review');
+    expect(html).not.toContain('href="#fulfillment-pricing"');
   });
 
   it('管理员工单详情只读展示无计件进度及完成数', async () => {

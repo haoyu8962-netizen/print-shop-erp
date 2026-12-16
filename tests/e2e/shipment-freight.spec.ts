@@ -422,6 +422,43 @@ test('打包中的寄样单改为到付后出现在待核价和待办中，确�
   } finally { await context.close(); }
 });
 
+test('已确认的工单添加地址后，详情页和编辑页都引导到编辑全部收费并能完成核价', async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const sales = await context.newPage();
+    for (const current of [page, sales]) current.on('pageerror', error => errors.push(error.message));
+    const id = await submitOrder(sales, 1000);
+    const pricing = () => withDb(async db => (await db.query<{ status: string; pricing: string }>('SELECT status::text, "pricingStatus"::text AS pricing FROM "Order" WHERE id=$1', [id])).rows[0]!);
+    expect(await pricing()).toEqual({ status: 'CONFIRMED', pricing: 'AUTO_CONFIRMED' });
+
+    await login(page, { from: '/orders' });
+    await saveSplit(await previewSplit(page, id, 1, 2, 500), id, 2);
+    expect(await pricing()).toEqual({ status: 'CONFIRMED', pricing: 'PENDING_ADMIN_CONFIRMATION' });
+
+    await page.goto(`/orders/${id}/edit`);
+    await expect(page.getByRole('button', { name: '编辑全部收费', exact: true })).toBeVisible();
+    await expect(page.locator('#fulfillment-pricing')).toHaveCount(0);
+
+    await page.goto(`/orders/${id}`);
+    await expect(page.getByText('新增地址或修改内容后费用待核对', { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: '核对物流费用', exact: true })).toHaveCount(0);
+    await expect(page.locator('#fulfillment-pricing')).toHaveCount(0);
+    await page.getByRole('link', { name: '编辑全部收费', exact: true }).click();
+    const editor = page.locator('#admin-fee-editor');
+    await editor.getByRole('button', { name: '编辑全部收费', exact: true }).click();
+    await editor.getByLabel('定价依据').fill('核对新增地址费用');
+    await editor.getByRole('button', { name: '保存收费', exact: true }).click();
+    await expect.poll(pricing).toEqual({ status: 'CONFIRMED', pricing: 'ADMIN_CONFIRMED' });
+    await expect(page.getByRole('link', { name: '编辑全部收费', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: '更正物流费用', exact: true })).toBeVisible();
+    const result = await freight(id);
+    expect(result.total).toBe(result.details);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
 test('寄样单的快递费和纸箱费等额反向调整后，确认发货不恢复原金额', async ({ page, browser }) => {
   test.setTimeout(240_000);
   const errors: string[] = [];

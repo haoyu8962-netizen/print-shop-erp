@@ -7,10 +7,13 @@ import { publishProductionDispatch } from '@/lib/production/dispatch';
 import { currentDispatchTargets } from '@/lib/production/dispatch-targets';
 import { addOrderShipment } from '../add-shipment';
 import type { AddOrderShipmentInput } from '../add-shipment-schema';
+import { feeEditorCommand } from '../admin-fee-draft';
+import { getAdminOrderInlineOperations } from '../admin-inline-operations';
 import { loadAdminOrderWorkspace } from '../admin-workspace';
 import { parseAdminOrderWorkspaceQuery, type AdminOrderQueue, type AdminOrderSignal } from '../admin-workspace-query';
 import { createOrderChangeRequest } from '../change-request';
 import { finalizeFulfillmentPricing, previewFulfillmentPricing } from '../fulfillment-pricing';
+import { finalizeOrderPricing, previewOrderPricingReview } from '../pricing-review';
 import { createExternalDraft, createFixtureUser, createSampleShipmentDraft, disposableDatabase, submitWithLatestQuote, type FixtureActor } from './fixtures/external-order';
 
 vi.mock('server-only', () => ({}));
@@ -87,6 +90,43 @@ async function membership(orderId: string) {
   }
   return found;
 }
+
+/** 工作台为这张工单给出的核价入口。 */
+async function pricingEntry(orderId: string) {
+  const { rows } = await workspace('all');
+  return (await getAdminOrderInlineOperations(admin, rows.find((row) => row.id === orderId)!))!.pricing;
+}
+
+/** 管理员在“编辑全部收费”中按参考价保存。 */
+async function saveAllFees(orderId: string) {
+  const review = await previewOrderPricingReview(orderId, admin, new Date(), true);
+  await finalizeOrderPricing(feeEditorCommand(review, {}, '核对新增地址费用'), admin);
+}
+
+postgres.sequential('待核价工单按价格变动来源给出核价入口 · 真实数据库', { timeout: 60_000 }, () => {
+  it('已下发的工单添加地址后进入编辑全部收费，保存后不再待核价', async () => {
+    const orderId = await releasedOrder();
+    expect(await pricingEntry(orderId)).toBeNull();
+    await splitHalf(orderId);
+    expect(await pricingEntry(orderId)).toBe('fees');
+    await expect(previewFulfillmentPricing({ orderId, isSfCollect: false }, admin)).rejects.toThrow('请在“编辑全部收费”中核对并保存');
+    await saveAllFees(orderId);
+    expect((await readOrder(orderId)).pricingStatus).toBe('ADMIN_CONFIRMED');
+    expect(await pricingEntry(orderId)).toBeNull();
+  });
+
+  it('只改过配送方式时进入物流费用确认；核价前又添加地址的，改为编辑全部收费', async () => {
+    const orderId = await releasedOrder();
+    await switchToSfCollect(orderId);
+    expect(await pricingEntry(orderId)).toBe('fulfillment');
+    await splitHalf(orderId);
+    expect(await pricingEntry(orderId)).toBe('fees');
+    await saveAllFees(orderId);
+    // 全部收费核对后再改配送方式，前面已处理的新增地址不影响入口。
+    await setOrderSfCollect(orderId, false, sales, [], await guardOf(orderId));
+    expect(await pricingEntry(orderId)).toBe('fulfillment');
+  });
+});
 
 // 建单、提交、下发与费用变更都走真实事务，单独放宽时限。
 postgres.sequential('生产期间费用待核价的工单进入待办 · 真实数据库', { timeout: 60_000 }, () => {

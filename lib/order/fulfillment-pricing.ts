@@ -22,7 +22,7 @@ import {
   isTrustedAdminChargePricingSnapshot,
 } from './admin-pricing-snapshot';
 import { finalizedChargeSnapshot } from './confirmed-shipment-charges';
-import { isFulfillmentPricingStatus } from './fulfillment-pricing-policy';
+import { isFulfillmentPricingStatus, SF_COLLECT_PENDING_SOURCE } from './fulfillment-pricing-policy';
 import { orderCascadeLockKey } from './locks';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
 import { reconcileSampleWeightBasis } from './sample-weight-basis';
@@ -102,7 +102,6 @@ export type FulfillmentPricingResult = {
   idempotentReplay: boolean;
 };
 
-const PENDING_SOURCE = 'SF_COLLECT_CHANGED_PENDING';
 const CONFIRMED_SOURCE = 'FULFILLMENT_SHIPPING_CONFIRMED';
 const CONFIRMED_ACTION = 'FULFILLMENT_PRICING_CONFIRMED';
 const PENDING_ACTION = 'SF_COLLECT_FULFILLMENT_CHANGED';
@@ -279,7 +278,7 @@ async function verifiedBaseline(tx: Prisma.TransactionClient, order: Fulfillment
       throw new FulfillmentPricingError('已审核加工或非物流金额与审计来源不一致，不能自动恢复');
     }
     if (row.status === OrderPricingStatus.PENDING_ADMIN_CONFIRMATION) {
-      if (row.source !== PENDING_SOURCE) throw new FulfillmentPricingError('待核价来源并非单纯顺丰到付更正，需人工核查');
+      if (row.source !== SF_COLLECT_PENDING_SOURCE) throw new FulfillmentPricingError('新增地址或修改内容后费用待核对，请在“编辑全部收费”中核对并保存');
       pending.push(row);
       continue;
     }
@@ -586,7 +585,7 @@ async function persistPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder
   }, select: { id: true } });
   const pricing = await appendOrderPricingRevisionInTx(tx, {
     orderId: order.id, status: confirmed ? OrderPricingStatus.ADMIN_CONFIRMED : OrderPricingStatus.PENDING_ADMIN_CONFIRMATION,
-    source: confirmed ? CONFIRMED_SOURCE : PENDING_SOURCE,
+    source: confirmed ? CONFIRMED_SOURCE : SF_COLLECT_PENDING_SOURCE,
     actorId: actor.id, now, expectedPriceRevision: order.priceRevision, incrementOrderRevision: true,
     orderFeeSnapshot: { quotedFee: confirmed ? order.quotedFee : amount, confirmedFee: confirmed ? amount : null, settledFee: null },
     remark: confirmed ? '管理员明确确认履约快递费；沿用已审核加工和非物流收费' : '顺丰到付更正，等待管理员复核物流费用',

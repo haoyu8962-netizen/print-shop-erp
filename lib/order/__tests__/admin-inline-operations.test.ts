@@ -19,6 +19,10 @@ function record() {
     status: OrderStatus.PACKING, settlementType: OrderSettlementType.EXTERNAL_SALES,
     pricingStatus: OrderPricingStatus.ADMIN_CONFIRMED, isSfCollect: false,
     settledAt: null, settledFee: null, workflowDecisions: [],
+    pricingRevisions: [
+      { status: OrderPricingStatus.PENDING_ADMIN_CONFIRMATION, source: 'SF_COLLECT_CHANGED_PENDING' },
+      { status: OrderPricingStatus.AUTO_CONFIRMED, source: 'SUBMISSION' },
+    ],
     shipments: [{ id: 'shipment', sequence: 1, receiverName: '张先生', receiverAddress: '浙江杭州', trackingNo: null, weightKg: new Decimal('12.50'), destinationProvince: '浙江' }],
     customerCharges: [{ shipmentId: 'shipment', category: { code: 'SHIPPING_FEE' }, amount: new Decimal('18.20'), overrideReason: '物流报价' }],
   };
@@ -79,6 +83,23 @@ it.each([
   const data = await getAdminOrderInlineOperations(actor, { ...order, status, capabilities: { ...order.capabilities, ship: false, release: false } });
   expect(data?.pricing).toBe(pricing);
   if (pricing === null) expect(data?.fulfillment).toBeNull();
+});
+it.each([
+  ['添加地址', ['SHIPMENT_ADDED']],
+  ['先改到付再添加地址', ['SHIPMENT_ADDED', 'SF_COLLECT_CHANGED_PENDING']],
+  ['先添加地址再改到付', ['SF_COLLECT_CHANGED_PENDING', 'SHIPMENT_ADDED']],
+  ['应用工单变更', ['CHANGE_REQUEST_APPLIED_PENDING']],
+  ['缺少价格记录', []],
+] as const)('%s后待核价时引导到编辑全部收费', async (_name, sources) => {
+  const pricingRevisions = [
+    ...sources.map((source) => ({ status: OrderPricingStatus.PENDING_ADMIN_CONFIRMATION, source })),
+    { status: OrderPricingStatus.AUTO_CONFIRMED, source: 'SUBMISSION' },
+    { status: OrderPricingStatus.PENDING_ADMIN_CONFIRMATION, source: 'SF_COLLECT_CHANGED_PENDING' },
+  ];
+  for (const status of [OrderStatus.CONFIRMED, OrderStatus.RELEASED, OrderStatus.PACKING]) {
+    findFirst.mockResolvedValue({ ...record(), status, pricingRevisions, pricingStatus: OrderPricingStatus.PENDING_ADMIN_CONFIRMATION });
+    expect(await getAdminOrderInlineOperations(actor, { ...order, status })).toMatchObject({ pricing: 'fees', fulfillment: null, shipping: null });
+  }
 });
 it('keeps a confirmed order with a pending change free of editable logistics to-dos', async () => {
   expect(await getAdminOrderInlineOperations(actor, { ...order, status: OrderStatus.CONFIRMED,
