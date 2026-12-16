@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { Prisma } from '@/generated/prisma/client';
 import { db } from '@/lib/db';
 import { createOrderChangeRequest, previewOrderChangeRequestPricing, reviewOrderChangeRequest } from '@/lib/order/change-request';
 import { correctProductionRegistration } from '../../correct-registration';
@@ -11,6 +12,7 @@ export const isolatedDatabase = !!url && url === process.env.E2E_DATABASE_URL &&
 
 type Worker = { id: string; role: 'WORKER' };
 type Completion = Parameters<typeof registerProductionCompletion>[0];
+type PriceRule = Pick<Prisma.PieceworkPriceRuleCreateManyInput, 'operationType' | 'unit' | 'amount' | 'smallOrderAmount' | 'setupAmount'>;
 
 /** 隔离库中的单人生产数据：师傅有自己的工价，可以按过去的日期登记。 */
 export function assignedProduction(name: string) {
@@ -27,17 +29,29 @@ export function assignedProduction(name: string) {
   async function newWorker(displayName = '生产师傅'): Promise<Worker> {
     const id = `worker-${randomUUID()}`;
     await db.user.create({ data: { id, username: id, password: 'not-a-login-hash', displayName, role: 'WORKER', workerType: 'MACHINE', machineType: 'HAND_PRESS', employmentType: 'FULL_TIME' } });
+    await publishPersonalRates(id, rules => rules.filter(rule => rule.operationType === 'PARTIAL'));
+    return { id, role: 'WORKER' };
+  }
+  /** 打包师傅：入袋每袋 0.10 元，装盒每盒 0.50 元。 */
+  async function newPacker(displayName = '打包师傅'): Promise<Worker> {
+    const id = `packer-${randomUUID()}`;
+    await db.user.create({ data: { id, username: id, password: 'not-a-login-hash', displayName, role: 'WORKER', workerType: 'PACKER', employmentType: 'FULL_TIME' } });
+    const packing = { operationType: 'PACKING' as const, smallOrderAmount: null, setupAmount: null };
+    await publishPersonalRates(id, () => [{ ...packing, unit: 'PER_BAG', amount: '0.1' }, { ...packing, unit: 'PER_BOX', amount: '0.5' }]);
+    return { id, role: 'WORKER' };
+  }
+
+  async function publishPersonalRates(workerId: string, choose: (rules: PriceRule[]) => PriceRule[]) {
     await db.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('print-shop-erp:piecework-price-book:publish'))`;
       const template = await tx.pieceworkPriceBook.findFirstOrThrow({ where: { workerId: null, status: 'PUBLISHED' }, include: { rules: true } });
       const latest = await tx.pieceworkPriceBook.aggregate({ _max: { version: true } });
-      const book = await tx.pieceworkPriceBook.create({ data: { workerId: id, version: latest._max.version! + 1, sourceName: '隔离测试的过去日期个人工价',
-        rules: { create: template.rules.filter(rule => rule.operationType === 'PARTIAL').map(rule => ({ operationType: rule.operationType, unit: rule.unit, amount: rule.amount, smallOrderAmount: rule.smallOrderAmount, setupAmount: rule.setupAmount })) } } });
+      const book = await tx.pieceworkPriceBook.create({ data: { workerId, version: latest._max.version! + 1, sourceName: '隔离测试的过去日期个人工价',
+        rules: { create: choose(template.rules).map(rule => ({ operationType: rule.operationType, unit: rule.unit, amount: rule.amount, smallOrderAmount: rule.smallOrderAmount, setupAmount: rule.setupAmount })) } } });
       const effectiveFrom = new Date('2026-10-01T00:00:00+08:00');
       await tx.pieceworkPriceBook.update({ where: { id: book.id }, data: { status: 'PUBLISHED', effectiveFrom, publishedAt: effectiveFrom, publishedById: admin.id,
         sourceSha256: template.sourceSha256, manifestSha256: template.manifestSha256, ruleSetSha256: template.ruleSetSha256, publishNote: '仅用于隔离测试' } });
     });
-    return { id, role: 'WORKER' };
   }
 
   /** 每款 1,000 个局部烫金、各派一名师傅，首款单色提成 200 元，次款双色；同烫次的款式会合成一个任务，最多两款。生产明细的下发时间改为指定日期。 */
@@ -75,5 +89,5 @@ export function assignedProduction(name: string) {
     return db.productionJob.findMany({ where: { orderId, workOrderVersion: after.workOrderVersion }, orderBy: { sourceKey: 'asc' } });
   }
 
-  return { admin, createAccounts, newWorker, releasedOrder, register, correct, attendance, changePromisedDate, jobOf };
+  return { admin, sales, createAccounts, newWorker, newPacker, releasedOrder, register, correct, attendance, changePromisedDate, jobOf };
 }

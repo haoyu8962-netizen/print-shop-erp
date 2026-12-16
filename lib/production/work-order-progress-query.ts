@@ -3,6 +3,7 @@ import { Prisma } from '../../generated/prisma/client';
 import { OrderPurpose, OrderStatus, ProductionOperationStatus, ProductionWorkOrderStage } from '../../generated/prisma/enums';
 import { databaseClockNow } from '../background-jobs/clock';
 import { db } from '../db';
+import { foilFreeQuantity, isPackingAhead } from './stage-progress';
 
 const ACTIVE_PRODUCTION_STATUSES = [
   OrderStatus.RELEASED,
@@ -33,6 +34,13 @@ function hasClaimableCurrentGeneration(order: {
     [...operations, ...order.productionProgressSteps]
       .some((unit) => unit.workOrderVersion === order.workOrderVersion);
 }
+
+const STAGE_OPERATION_SELECT = {
+  workOrderVersion: true,
+  operationType: true,
+  carriedWorkOrderProgressQty: true,
+  sources: { select: { orderItem: { select: { quantity: true } } } },
+} satisfies Prisma.ProductionOperationSelect;
 
 export type WorkOrderProgressProjection = {
   orderId: string;
@@ -67,7 +75,7 @@ export async function getWorkOrderProgressByOrderIds(
     client.order.findMany({
       where: { id: { in: uniqueIds } },
       select: { id: true, workOrderVersion: true, scheduledAt: true,
-        productionOperations: { where: { carriedWorkOrderProgressQty: { gt: 0 } }, select: { workOrderVersion: true, operationType: true, carriedWorkOrderProgressQty: true } },
+        productionOperations: { select: STAGE_OPERATION_SELECT },
       },
     }),
     client.orderItem.groupBy({
@@ -117,14 +125,16 @@ export async function getWorkOrderProgressByOrderIds(
     string,
     { foiling: Decimal; packing: Decimal }
   >();
+  const foilFreeByOrder = new Map<string, Decimal>();
   for (const order of orders) {
     const totals = { foiling: new Decimal(0), packing: new Decimal(0) };
-    for (const operation of order.productionOperations ?? []) {
+    for (const operation of order.productionOperations) {
       if (operation.workOrderVersion !== order.workOrderVersion) continue;
       const key = operation.operationType === 'PACKING' ? 'packing' : 'foiling';
       totals[key] = totals[key].plus(operation.carriedWorkOrderProgressQty.toString());
     }
     progressByOrder.set(order.id, totals);
+    foilFreeByOrder.set(order.id, foilFreeQuantity(totalByOrder.get(order.id) ?? new Decimal(0), order.workOrderVersion, order.productionOperations));
   }
   for (const row of progressTotals) {
     if (
@@ -167,7 +177,7 @@ export async function getWorkOrderProgressByOrderIds(
           foilingOverLimit: progress.foiling.gt(orderTotal),
           packingOverLimit: progress.packing.gt(orderTotal),
           // Derived live; never persisted as a stale anomaly flag.
-          packingAhead: progress.packing.gt(progress.foiling),
+          packingAhead: isPackingAhead(progress.foiling, progress.packing, foilFreeByOrder.get(orderId) ?? 0),
           firstClaimedAt: claimByOrder.get(orderId) ?? null,
         },
       ];
@@ -280,6 +290,7 @@ export type ProductionAlertFactBatch = {
     completedQty: string;
     reportedAt: Date;
   }>;
+  stages: Array<{ orderId: string; foilFreeQty: string }>;
   releasedOrders: Array<{
     orderId: string;
     orderNo: string;
@@ -362,10 +373,15 @@ export async function loadProductionAlertFacts(input: {
       : null;
   const orderIds = orders.map((order) => order.id);
   if (orderIds.length === 0) {
-    return { progress: [], releasedOrders: [], claims: [], nextCursor: null };
+    return { progress: [], stages: [], releasedOrders: [], claims: [], nextCursor: null };
   }
 
-  const [progressRows, claims] = await Promise.all([
+  const [orderTotals, progressRows, stageOperations, claims] = await Promise.all([
+    db.orderItem.groupBy({
+      by: ['orderId'],
+      where: { orderId: { in: orderIds } },
+      _sum: { quantity: true },
+    }),
     db.productionWorkOrderProgress.findMany({
       where: { orderId: { in: orderIds } },
       select: {
@@ -378,6 +394,10 @@ export async function loadProductionAlertFacts(input: {
         order: { select: { orderNo: true } },
       },
       orderBy: [{ reportedAt: 'asc' }, { id: 'asc' }],
+    }),
+    db.productionOperation.findMany({
+      where: { orderId: { in: orderIds } },
+      select: { orderId: true, ...STAGE_OPERATION_SELECT },
     }),
     db.productionScanClaim.findMany({
       where: { orderId: { in: orderIds } },
@@ -416,6 +436,11 @@ export async function loadProductionAlertFacts(input: {
         completedQty: row.workOrderProgressQuantity.toString(),
         reportedAt: row.reportedAt,
       })),
+    stages: orders.map((order) => {
+      const orderTotal = new Decimal(orderTotals.find((row) => row.orderId === order.id)?._sum.quantity ?? 0);
+      const operations = stageOperations.filter((row) => row.orderId === order.id);
+      return { orderId: order.id, foilFreeQty: foilFreeQuantity(orderTotal, order.workOrderVersion, operations).toString() };
+    }),
     releasedOrders: orders.flatMap((order) =>
       order.scheduledAt && hasClaimableCurrentGeneration(order)
         ? [

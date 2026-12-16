@@ -1,5 +1,6 @@
 import Decimal from 'decimal.js';
 import { assertExecutionFence, type ExecutionFence } from '../execution-fence';
+import { isPackingAhead } from '../production/stage-progress';
 import type { dispatchNotification } from './dispatch';
 
 export type WorkOrderProgressOperation = 'FOILING' | 'PACKING';
@@ -16,6 +17,12 @@ export type ProductionWorkOrderProgressFact = {
   operationType: WorkOrderProgressOperation;
   completedQty: Decimal.Value;
   reportedAt: Date;
+};
+
+/** 一张工单当前版本中不需要烫金、可以直接包装的件数。 */
+type ProductionStageFact = {
+  orderId: string;
+  foilFreeQty: Decimal.Value;
 };
 
 /** Append-only first-scan evidence from the future ProductionScanClaim model. */
@@ -84,7 +91,9 @@ function progressQuantity(fact: ProductionWorkOrderProgressFact): Decimal {
  */
 export function deriveProductionProgressAnomalies(
   facts: readonly ProductionWorkOrderProgressFact[],
+  stages: readonly ProductionStageFact[],
 ): ProductionProgressAnomalyCandidate[] {
+  const stageByOrder = new Map(stages.map((stage) => [stage.orderId, stage]));
   const byOrder = new Map<string, ProductionWorkOrderProgressFact[]>();
   for (const fact of facts) {
     const rows = byOrder.get(fact.orderId) ?? [];
@@ -93,7 +102,9 @@ export function deriveProductionProgressAnomalies(
   }
 
   const candidates: ProductionProgressAnomalyCandidate[] = [];
-  for (const rows of byOrder.values()) {
+  for (const [orderId, rows] of byOrder) {
+    const stage = stageByOrder.get(orderId);
+    if (!stage) throw new TypeError(`missing stage fact for progress order: ${orderId}`);
     rows.sort(compareFacts);
     let orderNo: string | null = null;
     let foiling = new Decimal(0);
@@ -104,14 +115,14 @@ export function deriveProductionProgressAnomalies(
         throw new TypeError(`inconsistent order number for progress order: ${fact.orderId}`);
       }
       orderNo = fact.orderNo;
-      const before = packing.gt(foiling);
+      const before = isPackingAhead(foiling, packing, stage.foilFreeQty);
       const increment = progressQuantity(fact);
       if (fact.operationType === 'FOILING') {
         foiling = foiling.plus(increment);
       } else {
         packing = packing.plus(increment);
       }
-      const after = packing.gt(foiling);
+      const after = isPackingAhead(foiling, packing, stage.foilFreeQty);
       if (!before && after) {
         candidates.push({
           orderId: fact.orderId,
@@ -188,6 +199,7 @@ export type ProductionAlertFactSource = {
     cursor?: ProductionAlertFactCursor;
   }): Promise<{
     progress: ProductionWorkOrderProgressFact[];
+    stages: ProductionStageFact[];
     releasedOrders: ProductionReleasedOrderFact[];
     claims: ProductionScanClaimFact[];
     nextCursor?: ProductionAlertFactCursor | null;
@@ -278,7 +290,7 @@ export async function runProductionAlertNotificationTask(
       ...(cursor ? { cursor } : {}),
     });
     const anomalies = configuration.anomalyEnabled
-      ? deriveProductionProgressAnomalies(facts.progress)
+      ? deriveProductionProgressAnomalies(facts.progress, facts.stages)
       : [];
     const stagnations =
       configuration.stagnationEnabled && scanNow
