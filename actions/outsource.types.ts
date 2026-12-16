@@ -1,3 +1,5 @@
+import type { OutsourceQuantityChange } from '@/lib/outsource/quantity-changes';
+
 export type OutsourceMutationResult =
   // notice：操作本身成功，但顺带有主管必须知道的后果（目前只有一种——
   // 收货后工单仍未完工，因为还有款式没被任何外协单覆盖）。它不是错误，
@@ -5,7 +7,8 @@ export type OutsourceMutationResult =
   // 已经提交，那才是真正的误导）。
   | { status: 'success'; id: string; notice?: string }
   | { status: 'invalid'; fieldErrors: Record<string, string[]> }
-  | { status: 'error'; message: string };
+  // quantityChanges：创建时发现款式数量与页面不同，列出每款差异供重新确认。
+  | { status: 'error'; message: string; quantityChanges?: OutsourceQuantityChange[] };
 
 export type OutsourceAmountMutationResult =
   | { status: 'success'; id: string; amount: string }

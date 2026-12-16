@@ -451,6 +451,7 @@ describe('outsource mutation schemas', () => {
     idempotencyKey: requestKey,
     orderId: 'order-1',
     orderItemIds: ['item-1'],
+    itemQuantities: [{ orderItemId: 'item-1', quantity: 1000 }],
     supplierName: '外协厂',
     supplierContact: null,
     craftDescription: null,
@@ -494,9 +495,23 @@ describe('outsource mutation schemas', () => {
       createOutsourceSchema.safeParse({
         ...createPayload,
         orderItemIds: ['item-1', 'item-2'],
+        itemQuantities: ['item-1', 'item-2'].map((orderItemId) => ({ orderItemId, quantity: 9_999_999 })),
         totalQty: 19_999_998,
       }).success,
     ).toBe(true);
+  });
+
+  it.each([
+    ['缺少逐款数量', undefined],
+    ['少一款', []],
+    ['款式不一致', [{ orderItemId: 'item-2', quantity: 1000 }]],
+    ['同一款重复', [{ orderItemId: 'item-1', quantity: 400 }, { orderItemId: 'item-1', quantity: 600 }]],
+  ])('外协逐款数量必须与所选款式对应：%s', (_name, itemQuantities) => {
+    const result = createOutsourceSchema.safeParse({ ...createPayload, itemQuantities });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({ path: ['itemQuantities'], message: '款式数量不完整，请刷新页面后重新勾选' }),
+    ]);
   });
 
   it('validates confirmed outsource money and its audit reason', () => {

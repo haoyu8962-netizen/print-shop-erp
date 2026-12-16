@@ -7,6 +7,7 @@ const {
   outsourceMock,
   revalidatePathMock,
   MockOutsourceError,
+  MockOutsourceQuantityChangedError,
   MockInvalidOutsourceTransitionError,
 } = vi.hoisted(() => ({
   permissionsMock: { requirePermission: vi.fn() },
@@ -24,6 +25,12 @@ const {
       this.name = 'OutsourceError';
     }
   },
+  MockOutsourceQuantityChangedError: class extends Error {
+    constructor(readonly changes: unknown[]) {
+      super('款式数量已变化');
+      this.name = 'OutsourceQuantityChangedError';
+    }
+  },
   MockInvalidOutsourceTransitionError: class extends Error {
     constructor(message: string) {
       super(message);
@@ -38,6 +45,7 @@ vi.mock('@/lib/auth/permissions', () => ({
 vi.mock('@/lib/outsource', () => ({
   ...outsourceMock,
   OutsourceError: MockOutsourceError,
+  OutsourceQuantityChangedError: MockOutsourceQuantityChangedError,
   InvalidOutsourceTransitionError: MockInvalidOutsourceTransitionError,
 }));
 vi.mock('next/cache', () => ({ revalidatePath: revalidatePathMock }));
@@ -62,6 +70,7 @@ const createPayload = {
   idempotencyKey: requestKey,
   orderId: 'order-1',
   orderItemIds: ['item-1'],
+  itemQuantities: [{ orderItemId: 'item-1', quantity: 1000 }],
   supplierName: '外协厂',
   supplierContact: null,
   craftDescription: '局部 UV',
@@ -117,6 +126,15 @@ describe('createOutsourceAction', () => {
     });
     expect(result.status).toBe('invalid');
     expect(outsourceMock.createOutsourceOrder).not.toHaveBeenCalled();
+  });
+
+  it('款式数量已变化时返回逐款差异，并让表单取得当前数量', async () => {
+    const changes = [{ orderItemId: 'item-1', sequence: 1, name: '甲款', expected: 1000, current: 500 }];
+    outsourceMock.createOutsourceOrder.mockRejectedValue(new MockOutsourceQuantityChangedError(changes));
+    await expect(createOutsourceAction(null, createPayload)).resolves.toEqual({
+      status: 'error', message: '款式数量已变化', quantityChanges: changes,
+    });
+    expect(revalidatePathMock).toHaveBeenCalledExactlyOnceWith('/foreman/outsource/new');
   });
 });
 

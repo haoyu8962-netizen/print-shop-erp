@@ -66,6 +66,11 @@ export function CreateOutsourceForm({
       if (result.status === 'success') {
         router.push(`/foreman/outsource/${result.id}`);
       }
+      if (result.status === 'error' && result.quantityChanges) {
+        // 数量变化的款式取消勾选，经办人看过新数量后再重新勾选。
+        const changed = result.quantityChanges.map((change) => [change.orderItemId, false] as const);
+        setSelected((current) => ({ ...current, ...Object.fromEntries(changed) }));
+      }
       return result;
     },
     [router],
@@ -99,6 +104,9 @@ export function CreateOutsourceForm({
       idempotencyKey,
       orderId,
       orderItemIds: chosenIds,
+      itemQuantities: items
+        .filter((item) => selected[item.id])
+        .map((item) => ({ orderItemId: item.id, quantity: item.quantity })),
       supplierName,
       supplierContact: supplierContact || null,
       craftDescription: craftDescription || null,
@@ -112,6 +120,8 @@ export function CreateOutsourceForm({
     };
     startTransition(() => action(payload));
   }
+
+  const itemErrors = [...fieldErrors(state, 'orderItemIds'), ...fieldErrors(state, 'itemQuantities')];
 
   return (
     <form onSubmit={handleSubmit} aria-busy={pending} className="admin-wrap-anywhere min-w-0 space-y-6">
@@ -147,10 +157,8 @@ export function CreateOutsourceForm({
             ))}
           </ul>
         )}
-        {fieldErrors(state, 'orderItemIds').length > 0 ? (
-          <p className="text-xs text-destructive">
-            {fieldErrors(state, 'orderItemIds')[0]}
-          </p>
+        {itemErrors.length > 0 ? (
+          <p className="text-xs text-destructive">{itemErrors[0]}</p>
         ) : null}
         <div className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
           <span className="text-muted-foreground">已选款式合计：</span>{' '}
@@ -224,9 +232,18 @@ export function CreateOutsourceForm({
       </section>
 
       {state?.status === 'error' ? (
-        <p role="alert" className="text-sm text-destructive" aria-live="polite">
-          {state.message}
-        </p>
+        <div role="alert" className="space-y-1 text-sm text-destructive" aria-live="polite">
+          <p>{state.message}</p>
+          {state.quantityChanges ? (
+            <ul className="list-disc space-y-1 pl-5 tabular-nums">
+              {state.quantityChanges.map((change) => (
+                <li key={change.orderItemId}>
+                  {`#${change.sequence} · ${externalPriceBusinessText(change.name)}：原为 ${change.expected.toLocaleString()} 个，现为 ${change.current.toLocaleString()} 个`}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
       ) : null}
 
       <div className="flex flex-wrap items-center gap-3">

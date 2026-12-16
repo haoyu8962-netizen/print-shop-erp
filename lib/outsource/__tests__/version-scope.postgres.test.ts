@@ -52,7 +52,7 @@ async function releasedOrder(craftIds: readonly [string, string], addresses = 1)
 }
 
 async function outsource(orderId: string, orderItemId: string) {
-  return createOutsourceOrder({ idempotencyKey: randomUUID(), orderId, orderItemIds: [orderItemId], supplierName: '隔离测试外协厂', supplierContact: null,
+  return createOutsourceOrder({ idempotencyKey: randomUUID(), orderId, orderItemIds: [orderItemId], itemQuantities: [{ orderItemId, quantity: 1000 }], supplierName: '隔离测试外协厂', supplierContact: null,
     craftDescription: '彩印', specialRequirement: null, totalQty: null, expectedDate: null, amount: null, remark: null }, admin);
 }
 

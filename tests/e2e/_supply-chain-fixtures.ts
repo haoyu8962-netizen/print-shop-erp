@@ -157,6 +157,13 @@ export async function readOutsourceScope(orderId: string) {
   )).rows[0]);
 }
 
+/** 模拟另一端已批准的数量修改。 */
+export async function setOutsourceItemQuantities(quantities: ReadonlyArray<readonly [itemId: string, quantity: number]>) {
+  await seedInTransaction(async (db) => {
+    for (const [itemId, quantity] of quantities) await db.query('UPDATE "OrderItem" SET quantity=$2,"updatedAt"=NOW() WHERE id=$1', [itemId, quantity]);
+  });
+}
+
 export async function readCraftOutsourceFlag(craftId: string) {
   return withSupplyChainDb(async (db) => (await db.query<{ isOutsource: boolean }>('SELECT "isOutsource" FROM "Craft" WHERE id=$1', [craftId])).rows[0]?.isOutsource);
 }

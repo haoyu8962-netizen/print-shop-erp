@@ -298,7 +298,7 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     const f = await readyPending();
     const craft = await db.craft.create({ data: { code: `OUT_${randomUUID()}`, name: `验收外协${randomUUID()}`, isOutsource: true } });
     await db.orderItem.updateMany({ where: { orderId: f.order.id }, data: { craft: 'PRINT', crafts: [craft.id], hasLocalFoil: false, frontFoilColors: [] } });
-    const input = { idempotencyKey: randomUUID(), orderId: f.order.id, orderItemIds: [f.order.items[0].id], supplierName: '隔离测试供应商', craftDescription: '外协印刷', amount: '50', supplierContact: null, specialRequirement: null, totalQty: null, expectedDate: null, remark: null };
+    const input = { idempotencyKey: randomUUID(), orderId: f.order.id, orderItemIds: [f.order.items[0].id], itemQuantities: [{ orderItemId: f.order.items[0].id, quantity: f.order.items[0].quantity }], supplierName: '隔离测试供应商', craftDescription: '外协印刷', amount: '50', supplierContact: null, specialRequirement: null, totalQty: null, expectedDate: null, remark: null };
     const created = await createOutsourceOrder(input, admin);
     await expect(createOutsourceOrder(input, admin)).resolves.toEqual(created);
     expect((await db.order.findUniqueOrThrow({ where: { id: f.order.id } })).status).toBe('RELEASED');
@@ -311,7 +311,7 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     await db.$transaction(tx => prepareOrderForProductionInTx(tx, f.order.id, admin, new Date()));
     await db.productionOperation.updateMany({ where: { orderId: f.order.id }, data: { plannedQty: '999' } });
     const before = await db.order.update({ where: { id: f.order.id }, data: { status: 'CONFIRMED' } });
-    const input = { idempotencyKey: randomUUID(), orderId: f.order.id, orderItemIds: [f.order.items[0].id], supplierName: '隔离测试供应商', craftDescription: '外协印刷', amount: '50', supplierContact: null, specialRequirement: null, totalQty: null, expectedDate: null, remark: null };
+    const input = { idempotencyKey: randomUUID(), orderId: f.order.id, orderItemIds: [f.order.items[0].id], itemQuantities: [{ orderItemId: f.order.items[0].id, quantity: f.order.items[0].quantity }], supplierName: '隔离测试供应商', craftDescription: '外协印刷', amount: '50', supplierContact: null, specialRequirement: null, totalQty: null, expectedDate: null, remark: null };
     const created = await createOutsourceOrder(input, admin);
     await expect(createOutsourceOrder(input, admin)).resolves.toEqual(created);
     expect(await db.outsourceOrder.count({ where: { orderId: f.order.id } })).toBe(1);
