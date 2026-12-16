@@ -181,6 +181,106 @@ test('2,200 件分两票更正重量时，留空快递费不能确认，填写�
   } finally { await context.close(); }
 });
 
+/** 建单、分成两票、核对费用并安排师傅，再从详情页确认第一票发货。 */
+async function shipFirstAddress(admin: Page, sales: Page, carrier: 'SF' | 'ZTO', trackingNo: string): Promise<string> {
+  const id = await submitOrder(sales, 1000);
+  await login(admin, { from: '/orders' });
+  await saveSplit(await previewSplit(admin, id, 1, 2, 500), id, 2);
+  await confirmPendingFreight(admin, id, {}, '分货后核对费用');
+  await expect.poll(() => withDb(async db => (await db.query<{ pricingStatus: string }>('SELECT "pricingStatus" FROM "Order" WHERE id=$1', [id])).rows[0]!.pricingStatus)).toBe('ADMIN_CONFIRMED');
+  const workerId = await withDb(async db => (await db.query<{ id: string }>('SELECT id FROM "User" WHERE username=$1', [E2E_USERS.workerHandPress!.username])).rows[0]!.id);
+  await admin.goto(`/orders/${id}`);
+  await admin.getByRole('link', { name: '安排生产师傅', exact: true }).first().click();
+  await admin.getByRole('combobox', { name: /1,?000 个/ }).selectOption(workerId);
+  await admin.getByRole('button', { name: '核对排单' }).click();
+  await admin.getByRole('button', { name: '发布排单', exact: true }).click();
+  await expect(admin.getByRole('region', { name: '排单结果' })).toBeVisible({ timeout: 30_000 });
+
+  await admin.goto(`/orders/${id}`);
+  const first = admin.locator('#detail-delivery-records li').filter({ has: admin.getByRole('textbox', { name: '运单号', exact: true }) }).first();
+  const ship = first.getByRole('button', { name: '确认该地址已发货', exact: true });
+  // 页面可交互之前填写的内容会被清空，以确认按钮可用为准。
+  await expect(async () => {
+    await first.getByRole('textbox', { name: '运单号', exact: true }).fill(trackingNo);
+    await first.getByRole('combobox', { name: '物流公司', exact: true }).selectOption(carrier);
+    await expect(ship).toBeEnabled({ timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
+  await ship.click();
+  await admin.getByRole('alertdialog').getByRole('button', { name: '确认发货', exact: true }).click();
+  await expect.poll(async () => (await logistics(id))[0]).toEqual({ carrier, tracking: trackingNo, version: 1, status: 'SHIPPED' });
+  await expect(ship).toHaveCount(0);
+  return id;
+}
+
+const logistics = (id: string) => withDb(async db => (await db.query<{ carrier: string; tracking: string | null; version: number; status: string }>(
+  'SELECT "carrierCode" AS carrier, "trackingNo" AS tracking, "registrationVersion" AS version, status::text FROM "OrderShipment" WHERE "orderId"=$1 ORDER BY sequence', [id])).rows);
+
+/** 销售详情和打印件逐地址显示的物流公司。 */
+async function expectDisplayedCarriers(sales: Page, admin: Page, id: string, detail: string[], print: string[]) {
+  await sales.goto(`/orders/${id}`);
+  for (const [index, carrier] of detail.entries()) {
+    await expect(sales.getByRole('listitem').filter({ has: sales.getByText(`地址 ${index + 1}`, { exact: true }) }).getByText(/^快递：/)).toHaveText(`快递：${carrier}`);
+  }
+  await admin.goto(`/print/orders/${id}`);
+  await expect(admin.locator('.ship .who')).toHaveText(print.map(carrier => new RegExp(` · ${carrier}$`)));
+}
+
+test('首票用顺丰寄付发货后，更正第二票重量不改首票的物流公司', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const sales = await context.newPage();
+    for (const current of [page, sales]) current.on('pageerror', error => errors.push(error.message));
+    const id = await shipFirstAddress(page, sales, 'SF', 'SF-FIRST-1');
+    const before = await freight(id);
+    const registered = await logistics(id);
+
+    await page.goto(`/orders/${id}`);
+    await page.getByRole('link', { name: '更正物流费用', exact: true }).click();
+    const panel = page.locator('#fulfillment-pricing');
+    await panel.getByRole('group', { name: '地址 2', exact: true }).getByLabel('计费重量（kg）').fill('5');
+    await panel.getByRole('button', { name: '预览费用差额', exact: true }).click();
+    await expect(panel).toContainText('¥ 3.00');
+    await panel.getByRole('button', { name: '确认物流费用', exact: true }).click();
+    await expect.poll(async () => (await freight(id)).shipments.map(row => row.shipping)).toEqual(['5.80', '8.80']);
+    expect(Number((await freight(id)).total) - Number(before.total)).toBeCloseTo(3, 2);
+    expect(await logistics(id)).toEqual(registered);
+    await expectDisplayedCarriers(sales, page, id, ['顺丰', '中通'], ['顺丰', '中通']);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('首票用中通发货后销售改为到付，首票仍为中通，管理员可更正首票单号', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const sales = await context.newPage();
+    for (const current of [page, sales]) current.on('pageerror', error => errors.push(error.message));
+    const id = await shipFirstAddress(page, sales, 'ZTO', 'ZT-FIRST-1');
+    await sales.goto(`/orders/${id}`);
+    await sales.getByRole('button', { name: '标记顺丰到付', exact: true }).click();
+    await expect.poll(() => logistics(id)).toEqual([
+      { carrier: 'ZTO', tracking: 'ZT-FIRST-1', version: 1, status: 'SHIPPED' },
+      { carrier: 'SF', tracking: null, version: 0, status: 'PLANNED' },
+    ]);
+    await expect(sales.getByRole('button', { name: '标记顺丰到付', exact: true })).toHaveCount(0);
+    await expectDisplayedCarriers(sales, page, id, ['中通', '顺丰'], ['中通', '顺丰到付']);
+
+    await page.goto(`/orders/${id}`);
+    const first = page.locator('#detail-delivery-records li').filter({ has: page.getByRole('textbox', { name: '运单号', exact: true }) }).first();
+    await expect(first.getByRole('combobox', { name: '物流公司', exact: true })).toHaveValue('ZTO');
+    const trackingNo = first.getByRole('textbox', { name: '运单号', exact: true });
+    await trackingNo.fill('ZT-FIRST-2');
+    await expect(trackingNo).toHaveValue('ZT-FIRST-2');
+    await first.getByRole('button', { name: '保存物流资料', exact: true }).click();
+    await expect.poll(async () => (await logistics(id))[0]).toEqual({ carrier: 'ZTO', tracking: 'ZT-FIRST-2', version: 2, status: 'SHIPPED' });
+    await expect(first.getByRole('status')).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
 test('同一工单再次分货时，纸箱费按整单只收一次', async ({ page, browser }) => {
   test.setTimeout(180_000);
   const errors: string[] = [];

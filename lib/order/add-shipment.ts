@@ -11,6 +11,7 @@ import { orderCascadeLockKey } from './locks';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
 import { hasAdminPricingConfirmationMarker } from './admin-pricing-snapshot';
 import { repriceShipmentBoxes } from './shipment-box-pricing';
+import { defaultCarrierCode } from './shipment-carrier';
 import { packagingBoxType } from './packaging-mode';
 import {
   addOrderShipmentSchema,
@@ -415,7 +416,7 @@ async function persistAddedShipment(
       receiverPhone: input.receiverPhone,
       receiverAddress: input.receiverAddress,
       destinationProvince: input.destinationProvince,
-      carrierCode: order.isSfCollect ? 'SF' : 'ZTO',
+      carrierCode: defaultCarrierCode(order.isSfCollect),
       lines: { create: input.lines.filter((line) => line.quantity > 0) },
     },
   });

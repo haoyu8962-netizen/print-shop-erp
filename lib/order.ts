@@ -117,6 +117,7 @@ import { getSetting } from './settings';
 import { dispatchProductionCompletionNotification, findRequiredOutsourceBlocker, type ProductionCompletionNotification, type ProductionCompletionTx } from './production-completion';
 import { completePlannedProductionBeforeShipInTx, PlannedCompletionError } from './production/planned-completion';
 import { reconcileSampleWeightBasis } from './order/sample-weight-basis';
+import { applyDefaultCarrierInTx, defaultCarrierCode } from './order/shipment-carrier';
 
 export class OrderInvariantError extends Error {
   constructor(message: string) {
@@ -1032,7 +1033,7 @@ export async function createOrder(
           receiverPhone: shipment.receiverPhone,
           receiverAddress: shipment.receiverAddress,
           expressCode: shipment.expressCode,
-          carrierCode: input.isSfCollect ? 'SF' : 'ZTO',
+          carrierCode: defaultCarrierCode(input.isSfCollect),
           destinationProvince: shipment.destinationProvince,
           quotedWeightKg: shipment.quotedWeightKg,
           status: ShipmentStatus.PLANNED,
@@ -3473,10 +3474,7 @@ async function repriceSfCollectChargesInTx(
     });
   }
 
-  await prismaTx.orderShipment.updateMany({
-    where: { orderId },
-    data: { carrierCode: isSfCollect ? 'SF' : 'ZTO' },
-  });
+  await applyDefaultCarrierInTx(prismaTx, orderId, isSfCollect);
   if (!isSfCollect) {
     for (const correction of trustedCorrections) {
       await prismaTx.orderShipment.update({

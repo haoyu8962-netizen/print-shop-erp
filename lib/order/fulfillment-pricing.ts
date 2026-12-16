@@ -25,6 +25,7 @@ import { isFulfillmentPricingStatus } from './fulfillment-pricing-policy';
 import { orderCascadeLockKey } from './locks';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
 import { reconcileSampleWeightBasis } from './sample-weight-basis';
+import { applyDefaultCarrierInTx } from './shipment-carrier';
 
 export { isFulfillmentPricingStatus } from './fulfillment-pricing-policy';
 
@@ -555,11 +556,11 @@ async function persistPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder
         finalizedAt: status === OrderCustomerChargeStatus.FINAL || status === OrderCustomerChargeStatus.WAIVED ? now : null },
     });
     await tx.orderShipment.update({ where: { id: row.shipmentId }, data: {
-      carrierCode: input.isSfCollect ? 'SF' : 'ZTO',
       ...(row.destinationProvince !== null ? { destinationProvince: row.destinationProvince } : {}),
       ...(row.weightKg !== null ? { weightKg: row.weightKg } : {}),
     }, select: { id: true } });
   }
+  if (order.isSfCollect !== input.isSfCollect) await applyDefaultCarrierInTx(tx, order.id, input.isSfCollect);
   const amount = confirmed ? plan.preview.newTotal! : plan.provisionalTotal;
   await tx.order.update({ where: { id: order.id }, data: {
     isSfCollect: input.isSfCollect, totalAmount: amount, confirmedFee: confirmed ? amount : null,

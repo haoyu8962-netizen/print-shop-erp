@@ -53,6 +53,8 @@ export type PrintShipment = {
   receiverAddress?: string | null;
   expressCode?: string | null;
   carrierCode?: string | null;
+  /** 管理员登记过该地址的物流资料；未登记时 carrierCode 只是默认值。 */
+  carrierRegistered?: boolean;
   trackingNo?: string | null;
   lines: Array<{
     orderItemSequence: number;

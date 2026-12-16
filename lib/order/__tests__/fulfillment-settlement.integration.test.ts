@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => {
     orderPricingRevision: { findMany: vi.fn() },
     orderLog: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn() },
     orderCustomerCharge: { update: vi.fn() },
-    orderShipment: { update: vi.fn() },
+    orderShipment: { update: vi.fn(), updateMany: vi.fn() },
     orderCostEntry: { aggregate: vi.fn() },
   };
   return { tx, append: vi.fn() };

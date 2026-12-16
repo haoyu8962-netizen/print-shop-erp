@@ -344,7 +344,7 @@ pnpm test --run
 
 `registerShipmentAction(FormData)` 仅允许具有 `order:ship` 权限的管理员，领域层再次检查管理员身份及地址所属工单。参数：`orderId`、`shipmentId`、`expectedVersion`（地址登记版本）、工单的 `expectedRevision/expectedEditVersion/expectedWorkOrderVersion/expectedPriceRevision`、UUID `idempotencyKey`、`trackingNo`、`carrierCode`（空/ZTO/SF/OTHER）、`carrierName`、`confirm`（true/false），可选 `photo` 文件。返回 `{ok,message}`，不返回内部错误。
 
-更正已发货地址的承运商也须符合已确定的到付方式。保存资料不改变发货状态；确认要求完整运单及承运商、完工、已确认费用、无待审变更和未完成外协。最后一票复用整单发货及 v2 结算服务，二者和地址、图片、审计记录在同一事务提交；若发货核算改变已确认金额，整个确认回滚，须先完成物流费用复核。重复 UUID 同内容直接返回已保存，不重复结算；不同内容拒绝。
+更改已发货地址的承运商也须符合已确定的到付方式；改为到付前已用其他承运商发出的地址，可以保留原承运商更正单号。保存资料不改变发货状态；确认要求完整运单及承运商、完工、已确认费用、无待审变更和未完成外协。最后一票复用整单发货及 v2 结算服务，二者和地址、图片、审计记录在同一事务提交；若发货核算改变已确认金额，整个确认回滚，须先完成物流费用复核。重复 UUID 同内容直接返回已保存，不重复结算；不同内容拒绝。
 
 `GET /api/orders/[id]/shipments/[shipmentId]/labels/[labelId]`：校验当前有效登录状态及工单可见范围，三个 ID 必须属于同一资源链。200 返回 JPEG（private/no-store、nosniff）；未登录 401；不存在或越权 404。图片不使用公开 URL，替换后旧图仍能从历史面单查看。
 
@@ -404,6 +404,10 @@ ADMIN（任意工单）或工单本人 SALES（`submitterId` 为本人），其�
 留空的快递费按工单原价目簿计算，能否自动计费以整单全部地址的总件数判断；超过上限或缺少计费依据时，
 预览返回 `canConfirm: false`，`issues` 按地址写明原因，须填写实际快递费及依据后才能确认。
 已审核的加工费和纸箱费不变。
+
+物流费用更正不写入承运商。切换配送方式时，从未登记的地址，以及尚无单号和面单的待发货地址改用默认承运商
+（到付为顺丰，寄付为中通）；登记过且已发货、已有单号或面单的地址保持原记录，只能用 `registerShipmentAction` 更正。
+到付工单中按其他承运商登记的地址，详情、列表和打印件都显示实际登记的承运商。
 
 ### 销售详情只读投影（2026-09-12）
 

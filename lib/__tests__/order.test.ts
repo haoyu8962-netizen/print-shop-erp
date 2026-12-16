@@ -5387,8 +5387,14 @@ describe('setOrderSfCollect — 后期履约标识', () => {
       }),
     });
     expect(dbMock.orderShipment.updateMany).toHaveBeenCalledWith({
-      where: { orderId: 'order-1' },
-      data: { carrierCode: 'SF' },
+      where: {
+        orderId: 'order-1',
+        OR: [
+          { registrationVersion: 0 },
+          { status: 'PLANNED', trackingNo: null, labels: { none: {} } },
+        ],
+      },
+      data: { carrierCode: 'SF', carrierName: null },
     });
     expect(dbMock.order.update).toHaveBeenCalledWith(
       expect.objectContaining({
