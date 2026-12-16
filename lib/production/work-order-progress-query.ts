@@ -3,7 +3,7 @@ import { Prisma } from '../../generated/prisma/client';
 import { OrderPurpose, OrderStatus, ProductionOperationStatus, ProductionWorkOrderStage } from '../../generated/prisma/enums';
 import { databaseClockNow } from '../background-jobs/clock';
 import { db } from '../db';
-import { foilFreeQuantity, isPackingAhead } from './stage-progress';
+import { carriedStageProgress, foilFreeQuantity, isPackingAhead } from './stage-progress';
 
 const ACTIVE_PRODUCTION_STATUSES = [
   OrderStatus.RELEASED,
@@ -127,13 +127,7 @@ export async function getWorkOrderProgressByOrderIds(
   >();
   const foilFreeByOrder = new Map<string, Decimal>();
   for (const order of orders) {
-    const totals = { foiling: new Decimal(0), packing: new Decimal(0) };
-    for (const operation of order.productionOperations) {
-      if (operation.workOrderVersion !== order.workOrderVersion) continue;
-      const key = operation.operationType === 'PACKING' ? 'packing' : 'foiling';
-      totals[key] = totals[key].plus(operation.carriedWorkOrderProgressQty.toString());
-    }
-    progressByOrder.set(order.id, totals);
+    progressByOrder.set(order.id, carriedStageProgress(order.workOrderVersion, order.productionOperations));
     foilFreeByOrder.set(order.id, foilFreeQuantity(totalByOrder.get(order.id) ?? new Decimal(0), order.workOrderVersion, order.productionOperations));
   }
   for (const row of progressTotals) {
@@ -290,7 +284,7 @@ export type ProductionAlertFactBatch = {
     completedQty: string;
     reportedAt: Date;
   }>;
-  stages: Array<{ orderId: string; foilFreeQty: string }>;
+  stages: Array<{ orderId: string; foilFreeQty: string; carriedFoilingQty: string; carriedPackingQty: string }>;
   releasedOrders: Array<{
     orderId: string;
     orderNo: string;
@@ -439,7 +433,13 @@ export async function loadProductionAlertFacts(input: {
     stages: orders.map((order) => {
       const orderTotal = new Decimal(orderTotals.find((row) => row.orderId === order.id)?._sum.quantity ?? 0);
       const operations = stageOperations.filter((row) => row.orderId === order.id);
-      return { orderId: order.id, foilFreeQty: foilFreeQuantity(orderTotal, order.workOrderVersion, operations).toString() };
+      const carried = carriedStageProgress(order.workOrderVersion, operations);
+      return {
+        orderId: order.id,
+        foilFreeQty: foilFreeQuantity(orderTotal, order.workOrderVersion, operations).toString(),
+        carriedFoilingQty: carried.foiling.toString(),
+        carriedPackingQty: carried.packing.toString(),
+      };
     }),
     releasedOrders: orders.flatMap((order) =>
       order.scheduledAt && hasClaimableCurrentGeneration(order)

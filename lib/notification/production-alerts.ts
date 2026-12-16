@@ -19,10 +19,12 @@ export type ProductionWorkOrderProgressFact = {
   reportedAt: Date;
 };
 
-/** 一张工单当前版本中不需要烫金、可以直接包装的件数。 */
+/** 一张工单当前版本中不需要烫金的件数，以及承接自上一版本的两道工序件数。 */
 type ProductionStageFact = {
   orderId: string;
   foilFreeQty: Decimal.Value;
+  carriedFoilingQty: Decimal.Value;
+  carriedPackingQty: Decimal.Value;
 };
 
 /** Append-only first-scan evidence from the future ProductionScanClaim model. */
@@ -107,8 +109,8 @@ export function deriveProductionProgressAnomalies(
     if (!stage) throw new TypeError(`missing stage fact for progress order: ${orderId}`);
     rows.sort(compareFacts);
     let orderNo: string | null = null;
-    let foiling = new Decimal(0);
-    let packing = new Decimal(0);
+    let foiling = new Decimal(stage.carriedFoilingQty);
+    let packing = new Decimal(stage.carriedPackingQty);
 
     for (const fact of rows) {
       if (orderNo !== null && orderNo !== fact.orderNo) {

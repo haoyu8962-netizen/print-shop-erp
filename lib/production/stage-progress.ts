@@ -3,8 +3,20 @@ import Decimal from 'decimal.js';
 type StageOperation = {
   workOrderVersion: number;
   operationType: string;
+  carriedWorkOrderProgressQty: { toString(): string };
   sources: ReadonlyArray<{ orderItem: { quantity: number } | null }>;
 };
+
+/** 当前版本承接自上一版本的烫金与包装件数。 */
+export function carriedStageProgress(workOrderVersion: number, operations: readonly StageOperation[]) {
+  const totals = { foiling: new Decimal(0), packing: new Decimal(0) };
+  for (const operation of operations) {
+    if (operation.workOrderVersion !== workOrderVersion) continue;
+    const key = operation.operationType === 'PACKING' ? 'packing' : 'foiling';
+    totals[key] = totals[key].plus(operation.carriedWorkOrderProgressQty.toString());
+  }
+  return totals;
+}
 
 /** 当前版本没有烫金工序的款式件数，这部分不经过烫金就能包装。 */
 export function foilFreeQuantity(

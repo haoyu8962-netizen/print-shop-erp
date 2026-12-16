@@ -52,6 +52,38 @@ pg.sequential('扫码进度提醒 · isolated PostgreSQL', { timeout: 60_000 }, 
     expect((await progressOf(orderId)).packingAhead).toBe(false);
   });
 
+  it('只改交期换版后，提醒计入已承接的烫金和包装件数', async () => {
+    const [worker, packer] = [await facts.newWorker(), await facts.newPacker()];
+    const { orderId, operations } = await facts.releasedScanOrder([{ foilColors: ['亚金'], quantity: 1000, mode: 'SINGLE_STYLE', unitsPerPackage: 10 }]);
+    await facts.report(operations.foiling[0].id, worker, 400, 400);
+    await facts.report(operations.packing[0].id, packer, 5, 50);
+    await facts.changePromisedDate(orderId, '2026-12-28');
+    const [packing] = (await facts.currentOperations(orderId)).packing;
+    expect(packing.carriedWorkOrderProgressQty.toString()).toBe('50');
+    await facts.report(packing.id, packer, 10, 100);
+    expect(await progressOf(orderId)).toMatchObject({ foilingProgress: '400', packingProgress: '150', packingAhead: false });
+    expect(await alertsOf(orderId)).toEqual([]);
+    // 累计包装超过累计烫金后才提示，数量与工单进度一致。
+    await facts.report(packing.id, packer, 30, 300);
+    expect(await progressOf(orderId)).toMatchObject({ foilingProgress: '400', packingProgress: '450', packingAhead: true });
+    expect(await alertsOf(orderId)).toEqual([{ foiling: '400', packing: '450' }]);
+  });
+
+  it('换版前已经超过的包装进度，换版后不重复提示，补报烫金后再超过才提示', async () => {
+    const [worker, packer] = [await facts.newWorker(), await facts.newPacker()];
+    const { orderId, operations } = await facts.releasedScanOrder([{ foilColors: ['亚金'], quantity: 1000, mode: 'SINGLE_STYLE', unitsPerPackage: 10 }]);
+    await facts.report(operations.packing[0].id, packer, 10, 100);
+    expect(await alertsOf(orderId)).toEqual([{ foiling: '0', packing: '100' }]);
+    await facts.changePromisedDate(orderId, '2026-12-29');
+    const current = await facts.currentOperations(orderId);
+    await facts.report(current.packing[0].id, packer, 5, 50);
+    expect((await progressOf(orderId)).packingAhead).toBe(true);
+    expect(await alertsOf(orderId)).toEqual([]);
+    await facts.report(current.foiling[0].id, worker, 200, 200);
+    await facts.report(current.packing[0].id, packer, 10, 100);
+    expect(await alertsOf(orderId)).toEqual([{ foiling: '200', packing: '250' }]);
+  });
+
   it('有烫金工序而未报烫金时，报包装仍提示核对', async () => {
     const packer = await facts.newPacker();
     const { orderId, operations } = await facts.releasedScanOrder([{ foilColors: ['亚金'], quantity: 1000, mode: 'SINGLE_STYLE', unitsPerPackage: 10 }]);

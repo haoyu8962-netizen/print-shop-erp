@@ -23,7 +23,7 @@ function progress(
   };
 }
 
-const allFoiled = [{ orderId: 'order-1', foilFreeQty: 0 }, { orderId: 'order-2', foilFreeQty: 0 }];
+const allFoiled = ['order-1', 'order-2'].map(orderId => ({ orderId, foilFreeQty: 0, carriedFoilingQty: 0, carriedPackingQty: 0 }));
 
 describe('deriveProductionProgressAnomalies', () => {
   it('不需要烫金的件数可以直接包装，超出部分才提示', () => {
@@ -31,10 +31,16 @@ describe('deriveProductionProgressAnomalies', () => {
       progress('p-1', 'PACKING', 60, '2026-09-02T01:00:00.000Z'),
       progress('p-2', 'PACKING', 1, '2026-09-02T01:01:00.000Z'),
     ];
-    const stages = [{ orderId: 'order-1', foilFreeQty: 60 }];
+    const stages = [{ ...allFoiled[0], foilFreeQty: 60 }];
     expect(deriveProductionProgressAnomalies(facts.slice(0, 1), stages)).toEqual([]);
     expect(deriveProductionProgressAnomalies(facts, stages)).toMatchObject([{ triggerProgressId: 'p-2', foilingProgress: '0', packingProgress: '61' }]);
     expect(() => deriveProductionProgressAnomalies(facts, [])).toThrow('missing stage fact');
+  });
+
+  it('从当前版本承接的件数开始累计', () => {
+    const facts = [progress('p-1', 'PACKING', 20, '2026-09-02T01:00:00.000Z')];
+    expect(deriveProductionProgressAnomalies(facts, [{ ...allFoiled[0], carriedFoilingQty: 40, carriedPackingQty: 20 }])).toEqual([]);
+    expect(deriveProductionProgressAnomalies(facts, [{ ...allFoiled[0], carriedFoilingQty: 39, carriedPackingQty: 20 }])).toMatchObject([{ foilingProgress: '39', packingProgress: '40' }]);
   });
 
   it('emits only false-to-true edges and allows a later resolved anomaly to reappear', () => {

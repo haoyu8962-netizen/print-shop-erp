@@ -235,10 +235,10 @@ describe('loadProductionAlertFacts', () => {
     // 150 个中 100 个有当前版本的烫金工序；旧版本与其他工单的工序不参与。
     dbMock.orderItem.groupBy.mockResolvedValue([{ orderId: 'order-1', _sum: { quantity: 150 } }]);
     dbMock.productionOperation.findMany.mockResolvedValue([
-      { orderId: 'order-1', ...foilOperation(1) },
-      { orderId: 'order-1', ...foilOperation(2) },
-      { orderId: 'order-2', ...foilOperation(2) },
-      { orderId: 'order-1', ...foilOperation(2), operationType: 'PACKING', sources: [{ orderItem: null }] },
+      { orderId: 'order-1', ...foilOperation(1, 60) },
+      { orderId: 'order-1', ...foilOperation(2, 70) },
+      { orderId: 'order-2', ...foilOperation(2, 80) },
+      { orderId: 'order-1', ...foilOperation(2, 15), operationType: 'PACKING', sources: [{ orderItem: null }] },
     ]);
     dbMock.productionWorkOrderProgress.findMany.mockResolvedValue([
       {
@@ -290,7 +290,7 @@ describe('loadProductionAlertFacts', () => {
           reportedAt: new Date('2026-09-01T08:00:00.000Z'),
         },
       ],
-      stages: [{ orderId: 'order-1', foilFreeQty: '50' }],
+      stages: [{ orderId: 'order-1', foilFreeQty: '50', carriedFoilingQty: '70', carriedPackingQty: '15' }],
       releasedOrders: [
         {
           orderId: 'order-1',
