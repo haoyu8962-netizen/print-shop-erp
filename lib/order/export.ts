@@ -34,6 +34,7 @@ import { agentMonthlyBillStatusLabel } from '../agent-monthly-billing/status-lab
 import { BACKGROUND_JOB_TYPES } from '../background-jobs/types';
 import { enqueueBackgroundJob } from '../background-jobs/repository';
 import { db } from '../db';
+import { fileSystemErrorCode, isFileSystemError } from '../export/file-system-error';
 import { writeLineManifest } from '../export/line-manifest';
 import { writeXlsxFile, xlsxDecimal, type XlsxRow, type XlsxSheet } from '../export/xlsx';
 import { formatDateShanghai, formatDateTimeShanghai } from '../format/dates';
@@ -484,7 +485,11 @@ export async function prepareOrderExportDownload(
   let artifact: Awaited<ReturnType<typeof openOrderExportArtifact>>;
   try {
     artifact = await openOrderExportArtifact(row.artifactName);
-  } catch {
+  } catch (error) {
+    if (!isFileSystemError(error, 'ENOENT')) {
+      console.error('[order-export] artifact unavailable', { exportId: row.id, code: fileSystemErrorCode(error) });
+      throw new OrderExportUnavailableError({ cause: error });
+    }
     await db.orderExport.updateMany({
       where: { id: row.id, status: OrderExportStatus.READY },
       data: {
@@ -2300,6 +2305,13 @@ export class OrderExportNotReadyError extends Error {
   constructor() {
     super('工单导出尚未生成');
     this.name = 'OrderExportNotReadyError';
+  }
+}
+/** 文件仍登记为可下载，只是这次没能打开；记录不变，可以重试。 */
+export class OrderExportUnavailableError extends Error {
+  constructor(options?: ErrorOptions) {
+    super('工单导出文件暂时无法读取', options);
+    this.name = 'OrderExportUnavailableError';
   }
 }
 export class OrderExportFailedError extends Error {

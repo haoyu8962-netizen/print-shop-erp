@@ -112,6 +112,7 @@ import {
   OrderExportFailedError,
   OrderExportNotFoundError,
   OrderExportNotReadyError,
+  OrderExportUnavailableError,
   cleanupExpiredOrderExports,
   prepareOrderExportDownload,
   processOrderExportInline,
@@ -1752,7 +1753,7 @@ describe('prepareOrderExportDownload', () => {
         artifactName: 'missing.xlsx',
       }),
     );
-    openArtifactMock.mockRejectedValue(new Error('ENOENT'));
+    openArtifactMock.mockRejectedValue(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
 
     await expect(
       prepareOrderExportDownload('export-1', actor, NOW),
@@ -1769,6 +1770,26 @@ describe('prepareOrderExportDownload', () => {
       },
     });
     expect(auditMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['EMFILE', 'ENFILE', 'EACCES', 'EIO'])('打开文件遇到 %s 时不改动记录，恢复后可再次下载', async (code) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    dbMock.orderExport.findUnique.mockResolvedValue(
+      exportRow({ status: OrderExportStatus.READY, artifactName: 'export-1.xlsx' }),
+    );
+    const cause = Object.assign(new Error(code), { code });
+    openArtifactMock.mockRejectedValueOnce(cause);
+
+    const failure = await prepareOrderExportDownload('export-1', actor, NOW).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(OrderExportUnavailableError);
+    expect(failure).toMatchObject({ cause });
+    expect(log).toHaveBeenCalledWith('[order-export] artifact unavailable', { exportId: 'export-1', code });
+    expect(dbMock.orderExport.updateMany).not.toHaveBeenCalled();
+    expect(auditMock).not.toHaveBeenCalled();
+    log.mockRestore();
+
+    openArtifactMock.mockResolvedValue({ stream: Readable.from(Buffer.from('xlsx')), byteLength: 4 });
+    await expect(prepareOrderExportDownload('export-1', actor, NOW)).resolves.toMatchObject({ byteLength: 4 });
   });
 
   it('destroys the opened stream when download auditing fails', async () => {

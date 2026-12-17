@@ -71,8 +71,10 @@ import {
 import {
   AgentMonthlyBillExportActorInvalidError,
   AgentMonthlyBillExportExpiredError,
+  AgentMonthlyBillExportFailedError,
   AgentMonthlyBillExportNotFoundError,
   AgentMonthlyBillExportSnapshotError,
+  AgentMonthlyBillExportUnavailableError,
   InvalidAgentMonthlyBillExportRequestError,
   prepareAgentMonthlyBillExportDownload,
   processQueuedAgentMonthlyBillExport,
@@ -624,6 +626,39 @@ describe('prepareAgentMonthlyBillExportDownload', () => {
         actor,
       }),
     );
+  });
+
+  const readyExport = () => exportRow({
+    status: AgentMonthlyBillExportStatus.READY, artifactName: 'export-1.xlsx', byteSize: BigInt(4), completedAt: NOW,
+  });
+
+  it.each(['EMFILE', 'ENFILE', 'EACCES', 'EIO'])('打开文件遇到 %s 时不改动记录，恢复后可再次下载', async (code) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    dbMock.agentMonthlyBillExport.findUnique.mockResolvedValue(readyExport());
+    const cause = Object.assign(new Error(code), { code });
+    artifactMock.openAgentMonthlyBillExportArtifact.mockRejectedValueOnce(cause);
+
+    const failure = await prepareAgentMonthlyBillExportDownload('export-1', actor, NOW).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(AgentMonthlyBillExportUnavailableError);
+    expect(failure).toMatchObject({ cause });
+    expect(log).toHaveBeenCalledWith('[agent-bill-export] artifact unavailable', { exportId: 'export-1', code });
+    expect(dbMock.agentMonthlyBillExport.updateMany).not.toHaveBeenCalled();
+    expect(auditMock).not.toHaveBeenCalled();
+    log.mockRestore();
+
+    artifactMock.openAgentMonthlyBillExportArtifact.mockResolvedValue({ stream: Readable.from([Buffer.from('xlsx')]), byteLength: 4 });
+    await expect(prepareAgentMonthlyBillExportDownload('export-1', actor, NOW)).resolves.toMatchObject({ byteLength: 4 });
+  });
+
+  it('文件已经丢失时把记录改为失败，不计下载', async () => {
+    dbMock.agentMonthlyBillExport.findUnique.mockResolvedValue(readyExport());
+    artifactMock.openAgentMonthlyBillExportArtifact.mockRejectedValue(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+    await expect(prepareAgentMonthlyBillExportDownload('export-1', actor, NOW)).rejects.toBeInstanceOf(AgentMonthlyBillExportFailedError);
+    expect(dbMock.agentMonthlyBillExport.updateMany).toHaveBeenCalledWith({
+      where: { id: 'export-1', status: AgentMonthlyBillExportStatus.READY, artifactName: 'export-1.xlsx' },
+      data: expect.objectContaining({ status: AgentMonthlyBillExportStatus.FAILED, lastErrorCode: 'AgentMonthlyBillExportArtifactMissingError' }),
+    });
+    expect(auditMock).not.toHaveBeenCalled();
   });
 });
 

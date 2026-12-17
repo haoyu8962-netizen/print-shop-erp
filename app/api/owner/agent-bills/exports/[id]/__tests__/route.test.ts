@@ -8,11 +8,13 @@ const { exportMock, permissionsMock } = vi.hoisted(() => {
   class FailedError extends Error {}
   class NotFoundError extends Error {}
   class NotReadyError extends Error {}
+  class UnavailableError extends Error {}
   return {
     exportMock: {
       AgentMonthlyBillExportFailedError: FailedError,
       AgentMonthlyBillExportNotFoundError: NotFoundError,
       AgentMonthlyBillExportNotReadyError: NotReadyError,
+      AgentMonthlyBillExportUnavailableError: UnavailableError,
       prepareAgentMonthlyBillExportDownload: vi.fn(),
     },
     permissionsMock: { requireSessionPermission: vi.fn() },
@@ -61,6 +63,7 @@ describe('GET monthly bill export download', () => {
 
   it.each([
     [new exportMock.AgentMonthlyBillExportNotReadyError(), 409],
+    [new exportMock.AgentMonthlyBillExportUnavailableError(), 503],
     [new exportMock.AgentMonthlyBillExportFailedError(), 410],
     [new exportMock.AgentMonthlyBillExportNotFoundError(), 404],
   ])('maps a safe terminal response', async (error, status) => {

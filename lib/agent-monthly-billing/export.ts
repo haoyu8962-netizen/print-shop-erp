@@ -18,6 +18,7 @@ import { enqueueBackgroundJob } from '../background-jobs/repository';
 import { BACKGROUND_JOB_TYPES } from '../background-jobs/types';
 import { databaseClockNow } from '../background-jobs/clock';
 import { db } from '../db';
+import { fileSystemErrorCode, isFileSystemError } from '../export/file-system-error';
 import { writeLineManifest } from '../export/line-manifest';
 import { writeXlsxFile, xlsxDecimal, type XlsxRow, type XlsxSheet } from '../export/xlsx';
 import { formatDateTimeShanghai } from '../format/dates';
@@ -612,7 +613,11 @@ export async function prepareAgentMonthlyBillExportDownload(
   let artifact: Awaited<ReturnType<typeof openAgentMonthlyBillExportArtifact>>;
   try {
     artifact = await openAgentMonthlyBillExportArtifact(row.artifactName);
-  } catch {
+  } catch (error) {
+    if (!isFileSystemError(error, 'ENOENT')) {
+      console.error('[agent-bill-export] artifact unavailable', { exportId: row.id, code: fileSystemErrorCode(error) });
+      throw new AgentMonthlyBillExportUnavailableError({ cause: error });
+    }
     await db.agentMonthlyBillExport.updateMany({
       where: {
         id: row.id,
@@ -1347,6 +1352,14 @@ export class AgentMonthlyBillExportNotReadyError extends Error {
   constructor() {
     super('月账单导出正在生成');
     this.name = 'AgentMonthlyBillExportNotReadyError';
+  }
+}
+
+/** 文件仍登记为可下载，只是这次没能打开；记录不变，可以重试。 */
+export class AgentMonthlyBillExportUnavailableError extends Error {
+  constructor(options?: ErrorOptions) {
+    super('月账单导出文件暂时无法读取', options);
+    this.name = 'AgentMonthlyBillExportUnavailableError';
   }
 }
 

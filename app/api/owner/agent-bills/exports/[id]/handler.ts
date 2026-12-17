@@ -7,6 +7,7 @@ import {
   AgentMonthlyBillExportFailedError,
   AgentMonthlyBillExportNotFoundError,
   AgentMonthlyBillExportNotReadyError,
+  AgentMonthlyBillExportUnavailableError,
   prepareAgentMonthlyBillExportDownload,
 } from '@/lib/agent-monthly-billing/export';
 
@@ -48,6 +49,12 @@ export async function handleAgentMonthlyBillExportDownload(
       return NextResponse.json(
         { error: '导出文件正在生成' },
         { status: 409, headers: { 'Retry-After': '5' } },
+      );
+    }
+    if (error instanceof AgentMonthlyBillExportUnavailableError) {
+      return NextResponse.json(
+        { error: '导出文件暂时无法读取，请稍后重试' },
+        { status: 503, headers: { 'Retry-After': '5' } },
       );
     }
     if (error instanceof AgentMonthlyBillExportFailedError) {

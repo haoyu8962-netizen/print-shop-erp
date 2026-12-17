@@ -7,6 +7,7 @@ import {
   OrderExportFailedError,
   OrderExportNotFoundError,
   OrderExportNotReadyError,
+  OrderExportUnavailableError,
   prepareOrderExportDownload,
 } from '@/lib/order/export';
 
@@ -48,6 +49,12 @@ export async function handleOrderExportDownload(
       return NextResponse.json(
         { error: '导出文件正在生成' },
         { status: 409, headers: { 'Retry-After': '5' } },
+      );
+    }
+    if (error instanceof OrderExportUnavailableError) {
+      return NextResponse.json(
+        { error: '导出文件暂时无法读取，请稍后重试' },
+        { status: 503, headers: { 'Retry-After': '5' } },
       );
     }
     if (error instanceof OrderExportFailedError) {
