@@ -271,6 +271,30 @@ test('incomplete dispatch orders show recovery without partial publication', asy
 });
 
 
+test('厂内工艺缺少生产机型的提示和补选表单在各视口与明暗主题下可用', async ({ page }, info) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const fixture = await seedProductionDispatchFixture();
+  const craftId = `${fixture.id}-craft`;
+  const craftName = `待选机型工艺${fixture.id.slice(-12)}`;
+  await withDb(async db => {
+    await db.query(`INSERT INTO "Craft" (id, name, code, "isOutsource", "isActive", "updatedAt") VALUES ($1, $2, $1, FALSE, TRUE, NOW())`, [craftId, craftName]);
+    await db.query('UPDATE "OrderItem" SET crafts=array_append(crafts, $2) WHERE "orderId"=$1', [fixture.id, craftId]);
+  });
+  await login(page, { from: `/orders/production?ids=${fixture.id}` });
+  await expect(page.getByText(`工艺“${craftName}”还没有选择生产机型`)).toBeVisible();
+  await gates(page, info, 'dispatch-missing-machine-types');
+
+  await page.getByRole('link', { name: '补选生产机型', exact: true }).click();
+  await page.waitForURL(`**/owner/rules/crafts/${craftId}`);
+  await page.getByRole('spinbutton', { name: '排序' }).fill('60');
+  await page.getByRole('button', { name: '保存修改', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: '请选择生产机型' })).toBeVisible();
+  await gates(page, info, 'craft-machine-types-required');
+  expect(errors).toEqual([]);
+});
+
+
 test('dispatch invalidated after review rejects the complete batch with a safe reason', async ({ page }, info) => {
   const fixtures = [await seedProductionDispatchFixture(), await seedProductionDispatchFixture()].sort((a, b) => a.id.localeCompare(b.id));
   const ids = fixtures.map(row => row.id);

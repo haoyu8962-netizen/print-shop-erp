@@ -64,7 +64,7 @@ async function outsource(orderId: string, orderItemId: string) {
 }
 
 async function setOutsource(row: { id: string; name: string }, isOutsource: boolean) {
-  await updateCraft(row.id, { name: row.name, isOutsource, sortOrder: 1 });
+  await updateCraft(row.id, { name: row.name, isOutsource, ...(isOutsource ? {} : { machineTypes: ['WINDMILL' as const] }), sortOrder: 1 });
 }
 
 async function ship(orderId: string, index: number) {

@@ -1,5 +1,7 @@
 import { type Craft } from '../generated/prisma/client';
+import { WorkerType, type MachineType } from '../generated/prisma/enums';
 import { resolveBusinessCode } from './business-code';
+import { CRAFT_MACHINE_TYPES, craftMachineTypes, usesCraftMachineTypes } from './craft-machine-types';
 import { db } from './db';
 import {
   paginatedResult,
@@ -17,7 +19,7 @@ export { isRetiredCraft } from './rules/retired-catalog';
 // Thrown when a mutation is refused for a reason the UI should surface,
 // not a generic 500. Same pattern as AccountInvariantError in lib/account.ts.
 export class CraftInvariantError extends Error {
-  constructor(message: string) {
+  constructor(message: string, readonly field?: 'machineTypes') {
     super(message);
     this.name = 'CraftInvariantError';
   }
@@ -29,6 +31,9 @@ export type CraftSummary = Pick<
   | 'name'
   | 'code'
   | 'isOutsource'
+  | 'defaultWorkerType'
+  | 'defaultMachineType'
+  | 'inHouseMachineTypes'
   | 'sortOrder'
   | 'isActive'
   | 'createdAt'
@@ -49,11 +54,47 @@ const SUMMARY_SELECT = {
   name: true,
   code: true,
   isOutsource: true,
+  defaultWorkerType: true,
+  defaultMachineType: true,
+  inHouseMachineTypes: true,
   sortOrder: true,
   isActive: true,
   createdAt: true,
   updatedAt: true,
 } as const;
+
+type MachineTypeTarget = Pick<
+  Craft,
+  'code' | 'defaultWorkerType' | 'defaultMachineType' | 'inHouseMachineTypes'
+>;
+
+/**
+ * 核对并生成要写入的生产机型；没有变化时返回空对象。
+ * 厂内工艺必须有机型，否则新工单没有可安排的师傅。已有机型不能清空：改回外协后，
+ * 已投产的工单仍按它确定由谁登记进度。
+ */
+function machineTypeChanges(
+  target: MachineTypeTarget,
+  isOutsource: boolean,
+  selected: readonly MachineType[] | undefined,
+) {
+  if (!usesCraftMachineTypes(target)) return {};
+  const current = craftMachineTypes(target);
+  const next = selected ? CRAFT_MACHINE_TYPES.filter((type) => selected.includes(type)) : current;
+  if (next.length === 0 && current.length > 0) {
+    throw new CraftInvariantError('请至少保留一个生产机型，已投产的工单仍按它登记进度', 'machineTypes');
+  }
+  if (next.length === 0 && !isOutsource) {
+    throw new CraftInvariantError('请选择生产机型，否则新工单没有可安排的师傅', 'machineTypes');
+  }
+  if (next.length === current.length && next.every((type) => current.includes(type))) return {};
+  const keepDefault = target.defaultMachineType !== null && next.includes(target.defaultMachineType);
+  return {
+    defaultWorkerType: WorkerType.MACHINE,
+    defaultMachineType: keepDefault ? target.defaultMachineType : next[0]!,
+    inHouseMachineTypes: next,
+  };
+}
 
 // Stable order for list views: active first, then by sortOrder, then by
 // name as a tiebreaker. Foreman / sales pick from this list during order
@@ -117,6 +158,7 @@ export type CreateCraftData = {
   name: string;
   code: string | null;
   isOutsource: boolean;
+  machineTypes?: readonly MachineType[];
   sortOrder: number;
 };
 
@@ -125,6 +167,11 @@ export async function createCraft(data: CreateCraftData): Promise<CraftSummary> 
   if (isRetiredCraft({ code })) {
     throw new CraftInvariantError('历史工艺已退役，不能新建或重新启用');
   }
+  const machineTypes = machineTypeChanges(
+    { code, defaultWorkerType: null, defaultMachineType: null, inHouseMachineTypes: [] },
+    data.isOutsource,
+    data.machineTypes,
+  );
   return db.$transaction(async (tx) => {
     await acquirePriceRuleSnapshotWriteLock(tx);
     return tx.craft.create({
@@ -132,6 +179,7 @@ export async function createCraft(data: CreateCraftData): Promise<CraftSummary> 
         name: data.name,
         code,
         isOutsource: data.isOutsource,
+        ...machineTypes,
         sortOrder: data.sortOrder,
         isActive: true,
       },
@@ -145,6 +193,8 @@ export async function createCraft(data: CreateCraftData): Promise<CraftSummary> 
 export type UpdateCraftData = {
   name: string;
   isOutsource: boolean;
+  /** 省略时沿用已有机型。 */
+  machineTypes?: readonly MachineType[];
   sortOrder: number;
 };
 
@@ -156,7 +206,7 @@ export async function updateCraft(
     await acquirePriceRuleSnapshotWriteLock(tx);
     const target = await tx.craft.findUnique({
       where: { id },
-      select: { id: true },
+      select: SUMMARY_SELECT,
     });
     if (!target) throw new CraftInvariantError('目标工艺不存在');
 
@@ -165,6 +215,7 @@ export async function updateCraft(
       data: {
         name: data.name,
         isOutsource: data.isOutsource,
+        ...machineTypeChanges(target, data.isOutsource, data.machineTypes),
         sortOrder: data.sortOrder,
       },
       select: SUMMARY_SELECT,
@@ -190,6 +241,12 @@ export async function setCraftActive(
       throw new CraftInvariantError('历史工艺已退役，不能重新启用');
     }
     if (target.isActive === isActive) return target;
+    if (
+      isActive && !target.isOutsource && usesCraftMachineTypes(target) &&
+      craftMachineTypes(target).length === 0
+    ) {
+      throw new CraftInvariantError('这个厂内工艺还没有生产机型，请先在基本信息中选择并保存，再启用');
+    }
 
     return tx.craft.update({
       where: { id },

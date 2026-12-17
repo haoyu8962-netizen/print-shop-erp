@@ -7,6 +7,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { ActionNotice, DisabledReason, PendingLink } from '@/components/ui-business';
 import { publishProductionDispatchAction } from '@/actions/production-dispatch';
+import { RULE_CENTER_HREFS } from '@/lib/navigation/rule-center';
 import { ProductionTaskStyles } from './ProductionTaskStyles';
 
 type OrderRow = {
@@ -15,8 +16,25 @@ type OrderRow = {
     key: string; label: string; quantity: string; workerId: string; locked: boolean;
     styles: Array<{ id: string; text: string }>;
     options: Array<{ id: string; name: string }>;
+    missingWorker?: MissingWorker;
   }>;
 };
+type MissingWorker =
+  | { kind: 'CRAFT_MACHINE_TYPES'; craftId: string; craftName: string }
+  | { kind: 'WORKER'; machineNames: string };
+
+function MissingWorkerNotice({ reason }: { reason: MissingWorker }) {
+  const craft = reason.kind === 'CRAFT_MACHINE_TYPES';
+  return (
+    <ActionNotice tone="warning" className="sm:col-span-2"
+      title={craft ? `工艺“${reason.craftName}”还没有选择生产机型` : `没有主机型为${reason.machineNames}的在职师傅`}
+      description={craft ? '选好机型后，对应的在职师傅才会出现在这里。' : '请先在用户管理中添加师傅，或调整师傅的主机型。'}
+      action={<Link href={craft ? `${RULE_CENTER_HREFS.crafts}/${reason.craftId}` : '/owner/accounts'}
+        className={buttonVariants({ variant: 'outline', className: 'min-h-11' })}>
+        {craft ? '补选生产机型' : '前往用户管理'}
+      </Link>} />
+  );
+}
 
 export function ProductionDispatchForm({ orders, actorId }: { orders: OrderRow[]; actorId: string }) {
   const [assignments, setAssignments] = useState(() => Object.fromEntries(orders.map(order => [order.id, Object.fromEntries(order.tasks.map(task => [task.key, task.workerId]))])));
@@ -113,7 +131,7 @@ export function ProductionDispatchForm({ orders, actorId }: { orders: OrderRow[]
                 <option value="">选择生产师傅</option>
                 {task.options.map(worker => <option key={worker.id} value={worker.id}>{worker.name}</option>)}
               </NativeSelect>
-              {task.options.length === 0 && <p className="text-sm text-destructive sm:col-span-2">没有符合此工序的在职师傅，请先在员工管理中配置师傅岗位。</p>}
+              {task.missingWorker && <MissingWorkerNotice reason={task.missingWorker} />}
             </div>
           ))}
         </fieldset>

@@ -24,6 +24,7 @@ import { requirePermission } from '@/lib/auth/permissions';
 import { hasPermission } from '@/lib/auth/permissions-dict';
 import { getSession } from '@/lib/auth/session';
 import { getCraftSummary, isRetiredCraft, listCraftsPage } from '@/lib/craft';
+import { craftMachineTypes, usesCraftMachineTypes } from '@/lib/craft-machine-types';
 import { FormPendingScope } from '@/components/business/form/FormPendingScope';
 
 export type CraftCatalogListProps = {
@@ -168,7 +169,13 @@ export async function EditCraftCatalogItem({
           key={`${craft.id}-${craft.updatedAt.toISOString()}`}
           mode="edit"
           action={boundUpdate}
-          initial={craft}
+          initial={{
+            name: craft.name,
+            isOutsource: craft.isOutsource,
+            machineTypes: usesCraftMachineTypes(craft) ? craftMachineTypes(craft) : null,
+            sortOrder: craft.sortOrder,
+            isActive: craft.isActive,
+          }}
           routeBase={routeBase}
         />
       </section>

@@ -85,6 +85,23 @@ describe('loadDispatchPageOrders', () => {
     expect(row.tasks[1].options).toEqual([{ id: 'w-foil', name: '烫金师傅' }]);
   });
 
+  it.each([
+    ['工艺没有机型', { defaultWorkerType: null, defaultMachineType: null, inHouseMachineTypes: [] },
+      { kind: 'CRAFT_MACHINE_TYPES', craftId: 'craft-foil', craftName: '纯彩印' }],
+    ['工艺只登记旧的单一机型', { defaultWorkerType: 'MACHINE', defaultMachineType: 'GLUE', inHouseMachineTypes: [] },
+      { kind: 'WORKER', machineNames: '黏封机' }],
+    ['工艺允许多种机型', { defaultWorkerType: 'MACHINE', defaultMachineType: 'WINDMILL', inHouseMachineTypes: ['HAND_PRESS', 'WINDMILL'] },
+      { kind: 'WORKER', machineNames: '开机仔或风车机' }],
+  ])('没有可选师傅时区分原因：%s', async (_label, config, reason) => {
+    const current = await mocks.targets();
+    mocks.targets.mockResolvedValueOnce({ ...current, crafts: [{ id: 'craft-foil', name: '纯彩印', ...config }],
+      targets: [{ ...current.targets[0], operationType: 'FULL' }, current.targets[1]] });
+    mocks.lane.mockReturnValue(null);
+    mocks.crafts.mockResolvedValue([]);
+    const [row] = await loadDispatchPageOrders(['o1'], client([]));
+    expect(row.tasks.map(task => task.missingWorker)).toEqual([{ kind: 'WORKER', machineNames: '风车机' }, reason]);
+  });
+
   it('keeps an assigned worker who no longer qualifies and locks started jobs', async () => {
     const jobs = [{ sourceKey: 'op', workerId: 'w-gone', workerName: '离岗师傅', plannedQty: { toString: () => '800' }, status: 'IN_PROGRESS' }];
     const [row] = await loadDispatchPageOrders(['o1'], client(jobs));

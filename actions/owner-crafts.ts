@@ -53,6 +53,12 @@ function mapPrismaError(err: unknown): CraftMutationResult | null {
   return mapped;
 }
 
+function mapInvariantError(err: CraftInvariantError): CraftMutationResult {
+  return err.field
+    ? { status: 'invalid', fieldErrors: { [err.field]: [err.message] } }
+    : { status: 'error', message: err.message };
+}
+
 function normalizeFormInput(formData: FormData) {
   const get = (k: string) => {
     const v = formData.get(k);
@@ -61,6 +67,7 @@ function normalizeFormInput(formData: FormData) {
   return {
     name: get('name'),
     isOutsource: get('isOutsource'),
+    machineTypes: formData.getAll('machineTypes'),
     sortOrder: get('sortOrder') ?? '0',
     isActive: get('isActive'),
   };
@@ -84,9 +91,7 @@ export async function createRuleCenterCraftAction(
   } catch (err) {
     const mapped = mapPrismaError(err);
     if (mapped) return mapped;
-    if (err instanceof CraftInvariantError) {
-      return { status: 'error', message: err.message };
-    }
+    if (err instanceof CraftInvariantError) return mapInvariantError(err);
     throw err;
   }
 
@@ -113,9 +118,7 @@ export async function updateCraftAction(
   } catch (err) {
     const mapped = mapPrismaError(err);
     if (mapped) return mapped;
-    if (err instanceof CraftInvariantError) {
-      return { status: 'error', message: err.message };
-    }
+    if (err instanceof CraftInvariantError) return mapInvariantError(err);
     throw err;
   }
 
@@ -132,9 +135,7 @@ export async function setCraftActiveAction(
   try {
     await setCraftActive(id, isActive);
   } catch (err) {
-    if (err instanceof CraftInvariantError) {
-      return { status: 'error', message: err.message };
-    }
+    if (err instanceof CraftInvariantError) return mapInvariantError(err);
     throw err;
   }
 
