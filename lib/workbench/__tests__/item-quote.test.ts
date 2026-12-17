@@ -10,6 +10,7 @@ import {
 import { orderItemSelectionUpdate } from '@/lib/order/order-item-selection';
 import { workbenchItemQuoteSchema } from '../item-quote';
 import {
+  matchWorkbenchTransferItem,
   readWorkbenchTransfer,
   saveWorkbenchTransfer,
   workbenchTransferKey,
@@ -150,10 +151,9 @@ describe('shared order configuration', () => {
       paperWeightGsm: 160,
     });
     const unavailable = catalog.papers.map((p) => ({ ...p, outOfStock: true }));
-    expect(
-      createExternalOrderItem(crafts, catalog.products, unavailable, '亚金')
-        .productId,
-    ).toBeNull();
+    // 可售的空白封也没有产品编号，缺货时以没有选定纸张、克重和规格为准。
+    expect(createExternalOrderItem(crafts, catalog.products, unavailable, '亚金'))
+      .toMatchObject({ productId: null, paperType: null, paperWeightGsm: null, specification: null });
   });
   it('preserves lamination and distinguishes partial from full printed foil', () => {
     const route = orderItemSelectionUpdate(
@@ -224,6 +224,26 @@ describe('shared order configuration', () => {
   });
 });
 describe('order transfer', () => {
+  const blank = catalog.products.find((product) => product.id === null)!;
+  const others = catalog.products.filter((product) => product !== blank);
+  const smaller = { ...blank, selectionKey: 'blank:paper:small', specification: '中号封80×115' };
+  const heavier = { ...blank, selectionKey: 'blank:heavy:large', paperType: '200g珠光艳闪', paperMaterialId: 'heavy', weight: 200 };
+  const heavy = { ...catalog.papers[0]!, id: 'heavy', code: 'HEAVY', specification: '200g', weight: 200 };
+  it.each([
+    { title: '最后一种纸张已停用', products: others, papers: catalog.papers.slice(1) },
+    { title: '最后一种纸张缺货', products: catalog.products, papers: catalog.papers.map((paper) => ({ ...paper, outOfStock: paper.id === 'paper' })) },
+    { title: '原规格已停售', products: [...others, smaller], papers: catalog.papers },
+    { title: '原克重已停用', products: [...others, heavier], papers: [...catalog.papers.slice(1), heavy] },
+  ])('目录变化后不带入报价时的款式：$title', ({ products, papers }) => {
+    const input = workbenchItemQuoteSchema.parse({ item: initial() });
+    expect(matchWorkbenchTransferItem(input, { crafts, ...catalog }))
+      .toMatchObject({ paperType: '160g珠光艳闪', paperWeightGsm: 160, specification: '大号封90×165' });
+    expect(matchWorkbenchTransferItem(input, { crafts, products, papers })).toBeNull();
+  });
+  it('停用的烫金颜色仍带入，由建单页提示重选', () => {
+    const input = workbenchItemQuoteSchema.parse({ item: { ...initial(), frontFoilColors: ['已停用颜色'], foilColors: ['已停用颜色'] } });
+    expect(matchWorkbenchTransferItem(input, { crafts, ...catalog })).toMatchObject({ frontFoilColors: ['已停用颜色'] });
+  });
   it('isolates each account and transfer, retaining only validated facts', () => {
     const storage = store();
     const input = workbenchItemQuoteSchema.parse({ item: initial() });

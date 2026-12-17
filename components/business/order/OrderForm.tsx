@@ -42,6 +42,7 @@ import { WorkbenchOrderTransfer } from './WorkbenchOrderTransfer';
 import { LocalOrderDrafts } from './LocalOrderDrafts';
 import { ActionNotice } from '@/components/ui-business';
 import type { WorkbenchItemQuoteInput } from '@/lib/workbench/item-quote';
+import { matchWorkbenchTransferItem } from '@/lib/workbench/order-transfer';
 import type { OrderItemSelectionChange } from '@/lib/order/order-item-selection';
 import { designSelectionFacts, updateDesignSelection, type DesignSelectionIssue } from '@/lib/order/design-selection';
 import { OrderItemProductField } from './order-form-b/OrderItemFields';
@@ -49,7 +50,6 @@ import { FieldError, FieldLabel } from './order-form-b/OrderFieldPrimitives';
 import { externalOrderCatalogCandidates } from '@/lib/order/order-item-catalog';
 import { orderItemFieldOptions } from './order-item-field-options';
 import {
-  createBlankItem,
   createExternalOrderItem,
   normalizeExternalOrderItem,
 } from '@/lib/order/order-item-configuration';
@@ -1422,34 +1422,10 @@ function createOrderDraftCommands({
     setLocalDraftError,
 }: CreateOrderDraftCommandsInput) {
   function applyWorkbenchTransfer(input: WorkbenchItemQuoteInput): string | null {
-    const requested = { ...createBlankItem(crafts), ...input.item };
-    const normalized = normalizeExternalOrderItem({
-      item: requested,
-      crafts,
-      products,
-      paperMaterials: externalCreateOrderOptions?.papers,
-      preserveCustomSize: true,
-    });
-    const facts = (item: CreateOrderInput['items'][number]) =>
-      JSON.stringify([
-        item.productId,
-        item.pricingRoute,
-        item.specification,
-        item.paperType,
-        item.paperWeightGsm,
-        item.frontFoilColors,
-        item.backFoilColors,
-        item.foilTechnique,
-        item.hasLocalFoil,
-        item.lamination,
-        item.actualWidthMm,
-        item.customSizeRequested === true,
-        item.actualHeightMm,
-      ]);
-    if (facts(normalized) !== facts(requested))
-      return '产品资料已变更，请返回工作台重新选择';
+    const item = matchWorkbenchTransferItem(input, { crafts, products, papers: externalCreateOrderOptions?.papers });
+    if (!item) return '产品资料已变更，请返回工作台重新选择';
     const values = initialOrderFormValues(clientSubmissionId, {
-      ...normalized,
+      ...item,
       name: '',
       designGroupKey: globalThis.crypto.randomUUID(),
     });

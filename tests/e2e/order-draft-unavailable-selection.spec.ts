@@ -176,6 +176,35 @@ test('管理员恢复多规格草稿后，保存草稿前须先为整个设计�
   expect(rows[0]!.paperType).toContain('珠光艳闪');
 });
 
+for (const remaining of ['没有其他可用的空白封纸张', '还有其他可用的空白封纸张'] as const) {
+  test(`工作台报价后纸张停用，${remaining}时不带入建单，也不写入本机草稿`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await login(page, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: '/workbench' });
+    const create = page.getByRole('button', { name: '按此款式新建工单', exact: true });
+    const papers = page.getByRole('group', { name: '纸张材质', exact: true });
+    await papers.getByRole('button', { name: '艳红珠光纸', exact: true }).click();
+    await page.getByRole('group', { name: '克重', exact: true }).getByRole('button', { name: '160g', exact: true }).click();
+    await expect(page.getByRole('region', { name: '报价计算', exact: true }).locator('p.text-3xl')).toContainText('¥', { timeout: 30_000 });
+    const retired = await withDb(async (db) => (await db.query<{ id: string }>(
+      `UPDATE "Material" SET "isActive"=false WHERE category='PAPER' AND "isActive"
+         AND (name='160g珠光艳闪' OR ($1 AND name !~ '铜版纸|双铜纸')) RETURNING id`,
+      [remaining === '没有其他可用的空白封纸张'])).rows.map((row) => row.id));
+    try {
+      await create.click();
+      await expect(page).toHaveURL(/\/orders\/new\?fromWorkbench=/);
+      const transfer = page.getByRole('region', { name: '带入报价条件', exact: true });
+      await expect(transfer.getByRole('alert')).toContainText('产品资料已变更，请返回工作台重新选择');
+      expect(await page.evaluate(() => Object.values(localStorage).filter((value) => value.includes('珠光艳闪')))).toEqual([]);
+      await transfer.getByRole('button', { name: '返回工作台', exact: true }).click();
+      await expect(page).toHaveURL(/\/workbench$/);
+      expect(errors).toEqual([]);
+    } finally {
+      await withDb((db) => db.query('UPDATE "Material" SET "isActive"=true WHERE id=ANY($1::text[])', [retired]));
+    }
+  });
+}
+
 for (const entry of ['恢复打样草稿', '恢复普通单草稿后改为打样'] as const) {
   test(`${entry}时保留已停用的纸张，重选后才能核对费用并保存`, async ({ page }) => {
     test.setTimeout(150_000);
