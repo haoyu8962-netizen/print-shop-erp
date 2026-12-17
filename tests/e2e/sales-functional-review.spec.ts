@@ -432,7 +432,10 @@ test('管理员确认月账单后销售查看同一金额和冻结明细，其�
   });
   // Confirmation invokes the administrator's real scoped synchronization and freezing command.
   await login(page, { from: `/owner/agent-bills/${billId}`, username: E2E_USERS.owner.username, password: E2E_PASSWORD });
-  await page.getByRole('button', { name: /确认.*账单/ }).click();
+  // 准备的草稿还没有工单：首次确认先归集工单并要求核对，再按页面金额确认。
+  await page.getByRole('button', { name: '确认账单', exact: true }).click();
+  await expect(page.getByText('账单内容已更新，当前整单金额 ¥ 123.45，请核对后再次确认', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '确认账单', exact: true }).click();
   await expect(page.getByRole('button', { name: '标记已收' })).toBeVisible();
   await page.context().clearCookies();
   await login(page, { from: '/sales/bills', username: fixture.agentUsername, password: E2E_PASSWORD });
