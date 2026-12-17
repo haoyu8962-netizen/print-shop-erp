@@ -11,6 +11,7 @@ import { isAwaitingFactoryConfirmation } from './factory-confirmation-preflight'
 import { prepareOrderForProductionInTx } from './production-readiness';
 import { dispatchPreparedProduction, type PreparedProductionNotification } from '../production/preparation-notification';
 import { OrderChangeRequestError } from './change-request-error';
+import { resolveCancellationAllocation, scannedMinimumByItem, type ProducedAllocationBasis, type ProducedItem } from './cancellation-allocation';
 import { assertChangeRequestRespectsShippedShipments } from './change-request-shipment-guard';
 import { ORDER_MODIFIABLE_STATUSES, canChangeOrderPackaging } from './editable-fields';
 import { LOGISTICS_CHARGE_CATEGORY_CODES } from './settlement';
@@ -241,11 +242,12 @@ const CANCELLATION_REQUEST_INCLUDE = {
       productionWorkOrderProgress: {
         select: {
           workOrderVersion: true,
+          operationId: true,
           stage: true,
           workOrderProgressQuantity: true,
         },
       },
-      productionOperations: { select: { id: true, status: true, workOrderVersion: true, operationType: true, carriedWorkOrderProgressQty: true } },
+      productionOperations: { select: { id: true, status: true, workOrderVersion: true, operationType: true, carriedWorkOrderProgressQty: true, sources: { select: { orderItemId: true } } } },
       productionProgressSteps: { select: { id: true, status: true } },
       outsourceOrders: {
         where: {
@@ -4653,11 +4655,12 @@ export type CancellationSettlementReference = {
     preservedManualCharges: string;
     shipping: '0.00';
   };
-  allocation: Array<{ orderItemId: string; producedQty: number }>;
+  allocation: ProducedItem[];
   priceVersions: PriceVersionEvidence;
 };
 
 export type CancellationSettlementPreview = CancellationSettlementReference & {
+  allocationBasis: ProducedAllocationBasis;
   productionFactsToken?: string;
   priceRevision: number;
   quoteToken: string;
@@ -4667,8 +4670,9 @@ function cancellationSettlementPreview(
   request: CancellationRequest,
   producedQty: number,
   reference: CancellationSettlementReference,
+  allocationBasis: ProducedAllocationBasis,
 ): CancellationSettlementPreview {
-  return { ...reference, priceRevision: request.order.priceRevision,
+  return { ...reference, allocationBasis, priceRevision: request.order.priceRevision,
     quoteToken: createOrderChangeApprovalToken({
       requestId: request.id, baseRevision: request.baseRevision,
       priceRevision: request.order.priceRevision,
@@ -4682,46 +4686,18 @@ function cancellationSettlementPreview(
   };
 }
 
-/** Deterministic largest-remainder allocation for the aggregate producedQty. */
-export function allocateCancellationProducedQuantity(
-  items: readonly { id: string; sequence: number; quantity: number }[],
-  producedQty: number,
-): Array<{ orderItemId: string; producedQty: number }> {
-  const totalQty = items.reduce((sum, item) => sum + item.quantity, 0);
-  if (
-    totalQty < 1 ||
-    !Number.isSafeInteger(producedQty) ||
-    producedQty < 0 ||
-    producedQty > totalQty
-  ) {
-    throw new OrderChangeRequestError('已产数量不能超过工单总数量');
-  }
-  const rows = items.map((item) => {
-    const exact = new Decimal(producedQty).mul(item.quantity).div(totalQty);
-    const base = exact.floor().toNumber();
-    return { item, base, remainder: exact.minus(base) };
+function cancellationAllocation(request: CancellationRequest, producedQty: number, producedItems?: readonly ProducedItem[]) {
+  const { order } = request;
+  const registered = productionMinimumByItem(order.productionJobs ?? []);
+  return resolveCancellationAllocation({
+    items: order.items,
+    minimums: registered.size > 0 ? registered : scannedMinimumByItem({
+      items: order.items, workOrderVersion: order.workOrderVersion,
+      operations: order.productionOperations ?? [], progress: order.productionWorkOrderProgress,
+    }),
+    producedQty,
+    producedItems,
   });
-  let remaining = producedQty - rows.reduce((sum, row) => sum + row.base, 0);
-  rows.sort(
-    (left, right) =>
-      right.remainder.comparedTo(left.remainder) ||
-      left.item.sequence - right.item.sequence ||
-      left.item.id.localeCompare(right.item.id),
-  );
-  for (const row of rows) {
-    if (remaining < 1) break;
-    if (row.base < row.item.quantity) {
-      row.base += 1;
-      remaining -= 1;
-    }
-  }
-  return rows
-    .sort(
-      (left, right) =>
-        left.item.sequence - right.item.sequence ||
-        left.item.id.localeCompare(right.item.id),
-    )
-    .map((row) => ({ orderItemId: row.item.id, producedQty: row.base }));
 }
 
 export function cancellationReferenceFromCalculation(input: {
@@ -4883,17 +4859,9 @@ async function cancellationSettlementReferenceInTx(
   tx: Prisma.TransactionClient,
   request: CancellationRequest,
   producedQty: number,
+  allocation: ProducedItem[],
   now: Date,
 ): Promise<CancellationSettlementReference> {
-  const minimums = productionMinimumByItem(request.order.productionJobs ?? []);
-  if ([...minimums].some(([id, qty]) => !request.order.items.some(item => item.id === id && qty.lte(item.quantity)))) throw new OrderChangeRequestError('历史实际生产超出当前款式数量，请核对取消结算，原生产工资保持不变');
-  const minimumTotal = [...minimums.values()].reduce((sum, qty) => sum.plus(qty), new Decimal(0));
-  const additional = new Decimal(producedQty).minus(minimumTotal);
-  if (additional.isNegative()) throw new OrderChangeRequestError('已产数量少于已核定的实际生产');
-  const remainder = additional.isZero() ? [] : allocateCancellationProducedQuantity(
-    request.order.items.map(item => ({ ...item, quantity: new Decimal(item.quantity).minus(minimums.get(item.id) ?? 0).toNumber() })), additional.toNumber());
-  const allocation = request.order.items.map(item => ({ orderItemId: item.id,
-    producedQty: (minimums.get(item.id) ?? new Decimal(0)).plus(remainder.find(row => row.orderItemId === item.id)?.producedQty ?? 0).toNumber() }));
   if (producedQty === 0) {
     return {
       referenceSettleFee: '0.00',
@@ -5041,13 +5009,15 @@ export async function previewOrderCancellationSettlement(
       request,
       input.producedQty,
     );
+    const { allocation, basis } = cancellationAllocation(request, producedQty, input.producedItems);
     const reference = await cancellationSettlementReferenceInTx(
       tx,
       request,
       producedQty,
+      allocation,
       await databaseClockNow(tx),
     );
-    return { ...cancellationSettlementPreview(request, producedQty, reference), productionFactsToken: request.order.simpleProduction ? await productionFactsToken(tx, request.orderId) : undefined };
+    return { ...cancellationSettlementPreview(request, producedQty, reference, basis), productionFactsToken: request.order.simpleProduction ? await productionFactsToken(tx, request.orderId) : undefined };
   });
 }
 
@@ -5146,14 +5116,19 @@ async function reviewOrderCancellationRequest(
     if (request.order.confirmedFee === null) {
       throw new OrderChangeRequestError('工单缺少已确认费用，禁止猜测取消结算');
     }
+    const { allocation, basis: allocationBasis } = cancellationAllocation(request, producedQty, input.producedItems);
     const reference = await cancellationSettlementReferenceInTx(
       tx,
       request,
       producedQty,
+      allocation,
       reviewedAt,
     );
-    if (input.expectedQuoteToken !== cancellationSettlementPreview(request, producedQty, reference).quoteToken) {
+    if (input.expectedQuoteToken !== cancellationSettlementPreview(request, producedQty, reference, allocationBasis).quoteToken) {
       throw new OrderChangeRequestError('参考结算价已变化，请重新计算并核对后批准取消');
+    }
+    if (allocationBasis === 'COUNTED' && !input.reviewRemark?.trim()) {
+      throw new OrderChangeRequestError('已逐款填写已产数量，请在审核备注中写明清点依据');
     }
     const settleFee = new Decimal(
       input.settleFee ?? reference.referenceSettleFee,
@@ -5210,6 +5185,8 @@ async function reviewOrderCancellationRequest(
           },
           calculationComponents: { before: null, after: reference.components },
           producedAllocation: { before: null, after: reference.allocation },
+          producedAllocationBasis: { before: null, after: allocationBasis },
+          ...(allocationBasis === 'COUNTED' ? { producedAllocationReason: { before: null, after: input.reviewRemark!.trim() } } : {}),
           priceVersions: { before: null, after: reference.priceVersions },
         },
         remark:

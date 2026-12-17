@@ -123,8 +123,8 @@ vi.mock('@/lib/price/order-charge-service', () => ({
   resolveExternalOrderChargesForFinalization: mocks.finalizeCharges,
 }));
 
+import { allocateCancellationProducedQuantity } from '../cancellation-allocation';
 import {
-  allocateCancellationProducedQuantity,
   cancellationReferenceFromCalculation,
   confirmOrderPricingAtCurrentPublishedVersionInTx,
   createOrderChangeRequest,

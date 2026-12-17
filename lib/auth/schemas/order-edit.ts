@@ -400,6 +400,9 @@ const reviewOrderChangeRequestBaseSchema = z.object({
   decision: z.enum(['APPROVE', 'DENY', 'REJECT']),
   reviewRemark: optionalTrimmedText('审核备注', 500),
   producedQty: z.number().int().nonnegative().optional(),
+  producedItems: z
+    .array(z.object({ orderItemId: orderChangeId, producedQty: z.number().int().nonnegative() }))
+    .optional(),
   settleFee: z
     .string()
     .trim()
@@ -441,7 +444,7 @@ export const previewOrderChangeRequestPricingSchema =
 
 export const previewOrderCancellationSettlementSchema =
   reviewOrderChangeRequestBaseSchema
-    .pick({ requestId: true, producedQty: true })
+    .pick({ requestId: true, producedQty: true, producedItems: true })
     .required({ producedQty: true });
 
 export type PreviewOrderCancellationSettlementInput = z.infer<

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CancellationSettlementReference } from '@/lib/order/change-request';
-import { cancellationReviewIssue, initialSettlementFee } from '../admin-order-cancellation-review';
+import { cancellationReviewIssue, initialSettlementFee, reviewProducedItems } from '../admin-order-cancellation-review';
 
 const preview: CancellationSettlementReference = {
   referenceSettleFee: '100.10',
@@ -43,6 +43,23 @@ describe('cancellation review before confirmation', () => {
     expect(cancellationReviewIssue({ ...ready, preview: mixed, finalFee: '' })).toContain('混装各款已产数量不能换算包装数量，请核定');
     expect(cancellationReviewIssue({ ...ready, preview: mixed })).toContain('核定依据');
     expect(cancellationReviewIssue({ ...ready, preview: mixed, adjustmentReason: '现场清点' })).toBeNull();
+  });
+  it('逐款数量须为计划以内的整数且合计一致，批准时须写明清点依据', () => {
+    const items = [
+      { id: 'a', sequence: 1, name: '福字', specification: null, quantity: 500 },
+      { id: 'b', sequence: 2, name: '喜字', specification: null, quantity: 496 },
+    ];
+    for (const value of ['', '-1', '1.5', '497']) {
+      expect(reviewProducedItems(items, { a: '245', b: value }, 490).issue, value).toBe('请填写 #2 喜字 的已产数量，0–496 之间的整数。');
+    }
+    expect(reviewProducedItems(items, { a: '245', b: '244' }, 490).issue).toBe('逐款合计 489 个，须与已产数量 490 个一致。');
+    expect(reviewProducedItems(items, { a: '245', b: '245' }, 490)).toEqual({
+      issue: null, producedItems: [{ orderItemId: 'a', producedQty: 245 }, { orderItemId: 'b', producedQty: 245 }],
+    });
+    const counted = { ...ready, preview: { ...preview, allocationBasis: 'COUNTED' as const } };
+    expect(cancellationReviewIssue({ ...counted, itemsIssue: '逐款合计不一致' })).toBe('逐款合计不一致');
+    expect(cancellationReviewIssue(counted)).toContain('清点依据');
+    expect(cancellationReviewIssue({ ...counted, note: '现场清点' })).toBeNull();
   });
   it('rejects quantity outside the order before approving', () => {
     for (const producedQuantity of [null, -1, 1.5, 1001, Number.NaN]) {
