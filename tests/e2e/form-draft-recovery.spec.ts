@@ -402,6 +402,20 @@ test('核对结果未知仍可用原请求键续填重试，不能默认另建',
   await expect(page).toHaveURL(/\/owner\/purchases\/(?!new)[a-z0-9_-]+$/i);
 });
 
+test('地址里的草稿编号已失效时重新填写，刷新后仍能找回刚填的内容和请求标识', async ({ page }) => {
+  const fixture = await seedPurchasePrerequisites();
+  const staleId = randomUUID();
+  await login(page, { ...owner, from: `/owner/purchases/new?draft=${staleId}` });
+  await expect(page.getByText('此标签页没有可恢复的录入', { exact: false })).toBeVisible();
+  await fillPurchase(page, fixture.supplierId, fixture.materialId);
+  const requestId = await page.locator('input[name="clientRequestId"]').inputValue();
+  await expect.poll(() => new URL(page.url()).searchParams.get('draft')).not.toBe(staleId);
+  await page.reload();
+  await page.getByRole('button', { name: '继续上次录入', exact: true }).click();
+  await assertPurchase(page);
+  await expect(page.locator('input[name="clientRequestId"]')).toHaveValue(requestId);
+});
+
 test('脚本尚未加载时输入的内容不会被挂载默认值覆盖', async ({ page }) => {
   const fixture = await seedPurchasePrerequisites();
   await login(page, { ...owner, from: '/owner' });

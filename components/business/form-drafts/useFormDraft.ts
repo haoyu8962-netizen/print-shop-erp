@@ -76,7 +76,8 @@ export function useFormDraft<T extends FormDraftPayload>(initialContext: FormDra
       }
       if (saved && !supplement) {
         const query = new URLSearchParams(window.location.search);
-        if (!query.has('draft') && !query.has('form_origin')) consumeReturn(context);
+        const staleDraft = query.has('draft') && query.get('draft') !== context.draftId;
+        if ((!query.has('draft') || staleDraft) && !query.has('form_origin')) consumeReturn(context);
       }
       return saved;
     } catch { setMessage(storageMessage); return false; }
