@@ -170,6 +170,19 @@ assert_live_tree_can_advance() {
   fi
 }
 
+# 检查切换后 PM2 实际加载的配置：本机修改过的文件会原样保留，未修改时换成新版本的文件。
+assert_pm2_config_loads() {
+  local config=deploy/ecosystem.config.cjs
+  local effective="$PROJECT_DIR/$config"
+  if git -C "$PROJECT_DIR" show "HEAD:$config" | cmp -s - "$effective"; then
+    effective="$CANDIDATE_DIR/$config"
+  fi
+  if ! node --check "$effective"; then
+    echo >&2 "PM2 配置无法加载：${effective}。请修正后重新发布（尚未进入停机窗口）"
+    return 1
+  fi
+}
+
 prepare_candidate() {
   local env_file
   git worktree prune
@@ -256,7 +269,7 @@ RELEASE_DATABASE_URL="$(pm2 jlist | NODE_ENV=production node scripts/deploy-data
 DATABASE_URL="$RELEASE_DATABASE_URL" NODE_ENV=production node scripts/check-env.mjs
 # Validate changed timing overrides/URL while the previous release is online.
 node scripts/deploy-jobs-gate.mjs --check-config "$JOBS_HEALTH_URL"
-node --check deploy/ecosystem.config.cjs
+assert_pm2_config_loads
 # Fail while the old release is still online if this one-time cutover was not
 # completed through its explicit target/preflight/locking entry point.
 DATABASE_URL="$RELEASE_DATABASE_URL" pnpm exec tsx scripts/maintenance/deploy-blank-price-migrations.ts --check-applied
@@ -270,8 +283,9 @@ for artifact in node_modules generated .next; do
   fi
 done
 cd "$PROJECT_DIR"
-# 构建耗时较长，停机前再次确认部署目录未被改动。
+# 构建耗时较长，停机前再次确认部署目录未被改动、本机的 PM2 配置仍可加载。
 assert_live_tree_can_advance
+assert_pm2_config_loads
 
 echo "==> [6/9] 停止 Web 与 worker，进入数据库迁移窗口"
 DEPLOYMENT_QUIESCED=1

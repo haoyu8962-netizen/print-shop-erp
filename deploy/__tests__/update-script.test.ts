@@ -163,6 +163,58 @@ describe('在独立候选目录构建（F176）', () => {
     expect(await callsOf('started')).toEqual([fixture.newSha]);
   });
 
+  describe('PM2 配置有语法错误时停机前拒绝', () => {
+    const CONFIG = 'deploy/ecosystem.config.cjs';
+    const broken = async () => (await fixture.read(CONFIG))
+      .replace("const cwd = '/var/www/print-shop-erp';", 'const cwd = /srv/print shop;');
+
+    async function expectRefusedOnline(configPath: string) {
+      const result = await fixture.run();
+
+      expect((await callsOf('pm2')).filter((call) => /^(stop|startOrReload)/.test(call))).toEqual([]);
+      expect(await callsOf('migrate')).toEqual([]);
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toContain(`PM2 配置无法加载：${configPath}`);
+      expect(await readRelease()).toEqual(OLD);
+    }
+
+    it('部署目录里按本机修改的配置有错误', async () => {
+      await writeFile(resolve(fixture.live, CONFIG), await broken());
+
+      await expectRefusedOnline(resolve(fixture.live, CONFIG));
+      expect((await callsOf('pnpm')).some((call) => call.endsWith('|build'))).toBe(false);
+    });
+
+    it('本机未修改，新版本的配置有错误', async () => {
+      await writeFile(resolve(fixture.source, CONFIG), await broken());
+      fixture.commit('broken config');
+
+      await expectRefusedOnline(resolve(candidate(), CONFIG));
+    });
+
+    it('构建期间本机配置被改错', async () => {
+      await writeFile(resolve(fixture.root, 'broken.cjs'), await broken());
+      await fixture.hook('pnpm',
+        `if [ "$*" = build ]; then cp '${fixture.root}/broken.cjs' '${fixture.live}/${CONFIG}'; fi`);
+
+      await expectRefusedOnline(resolve(fixture.live, CONFIG));
+    });
+
+    it('本机未修改的旧配置有错误、新版本已修正时可以发布', async () => {
+      const fixed = await fixture.read(CONFIG);
+      await writeFile(resolve(fixture.source, CONFIG), await broken());
+      fixture.commit('broken config');
+      fixture.git(fixture.live, 'pull', '-q', '--ff-only');
+      await writeFile(resolve(fixture.source, CONFIG), fixed);
+      fixture.commit('fixed config');
+
+      const result = await fixture.run();
+
+      expect(result.code, result.stderr).toBe(0);
+      expect(await fixture.read(CONFIG)).toBe(fixed);
+    });
+  });
+
   it('新版本会覆盖线上目录的改动或未跟踪文件时，停机前拒绝', async () => {
     await writeFile(resolve(fixture.source, 'added.txt'), 'from release\n');
     fixture.commit('add file');
