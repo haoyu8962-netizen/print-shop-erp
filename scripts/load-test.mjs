@@ -6,6 +6,13 @@ import { randomBytes } from 'node:crypto';
 import { cpus, totalmem } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import {
+  assertReadPages,
+  countBy,
+  distribution,
+  rolePaths,
+  summarizeHttpSamples,
+} from './lib/load-test-read.mjs';
 
 const DEFAULT_BASE_URL = 'http://127.0.0.1:3000';
 const DEFAULT_DENIED_HOSTS = new Set(['bag.sshapi.cn']);
@@ -380,24 +387,6 @@ async function loginWithBrowser(browser, url, credentials, ipIndex) {
   }
 }
 
-function rolePaths(role, configuredPaths) {
-  const defaults = {
-    ADMIN: ['/owner', '/orders'],
-    SALES: ['/orders'],
-    WORKER: ['/worker'],
-  };
-  const paths = configuredPaths ?? defaults[role];
-  if (!Array.isArray(paths) || paths.length === 0) {
-    throw new Error(`No read paths configured for role ${role}`);
-  }
-  for (const path of paths) {
-    if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) {
-      throw new Error('Credential paths must start with one / and remain local');
-    }
-  }
-  return paths;
-}
-
 async function runReadScenario(url, headers, sessions) {
   const concurrency = positiveInteger('concurrency', 28);
   const durationSeconds = positiveNumber('duration-seconds', 60);
@@ -440,6 +429,30 @@ async function runReadScenario(url, headers, sessions) {
         urls: requestUrls,
       }));
 
+  const fetchPage = async (worker, requestUrl) => {
+    const target = workerTargets[worker];
+    const sample = await timedFetch(requestUrl, {
+      headers: {
+        ...headers,
+        cookie: target.cookie,
+        accept: 'text/html,application/xhtml+xml',
+        'x-real-ip': documentationIp(worker + 1),
+      },
+      timeoutMs,
+    });
+    if (sample.status === 200 && !sample.contentType.includes('text/html')) {
+      sample.error = `unexpected content type: ${sample.contentType || '(missing)'}`;
+    }
+    sample.role = target.role;
+    return sample;
+  };
+
+  // 共享会话的各并发读取同一组页面，只核对一次。
+  await assertReadPages(
+    sessions ? workerTargets : workerTargets.slice(0, 1),
+    fetchPage,
+  );
+
   const deadline = performance.now() + durationSeconds * 1_000;
   const samples = [];
   await Promise.all(
@@ -449,22 +462,7 @@ async function runReadScenario(url, headers, sessions) {
         let sequence = worker;
         while (performance.now() < deadline) {
           const requestUrl = target.urls[sequence % target.urls.length];
-          const sample = await timedFetch(requestUrl, {
-            headers: {
-              ...headers,
-              cookie: target.cookie,
-              accept: 'text/html,application/xhtml+xml',
-              'x-real-ip': documentationIp(worker + 1),
-            },
-            timeoutMs,
-          });
-          if (
-            sample.status === 200 &&
-            !sample.contentType.includes('text/html')
-          ) {
-            sample.error = `unexpected content type: ${sample.contentType || '(missing)'}`;
-          }
-          sample.role = target.role;
+          const sample = await fetchPage(worker, requestUrl);
           samples.push(sample);
           sequence += 1;
           await delay(jitter(thinkMs, 0.25));
@@ -809,36 +807,6 @@ async function readJobHealth(url) {
   }
 }
 
-function summarizeHttpSamples(samples, configured) {
-  const latencyMs = distribution(samples.map((sample) => sample.durationMs));
-  const statuses = countBy(samples, (sample) => String(sample.status));
-  const unexpectedErrors = samples.filter(
-    (sample) => sample.status !== 200 || sample.error !== null,
-  ).length;
-  return {
-    requests: samples.length,
-    bytes: samples.reduce((sum, sample) => sum + sample.bytes, 0),
-    statuses,
-    unexpectedErrors,
-    latencyMs,
-    requestsPerSecond:
-      configured.durationSeconds === null
-        ? null
-        : round(samples.length / configured.durationSeconds),
-    byPath: summarizeHttpByPath(samples),
-    byRole: summarizeHttpGroups(samples, (sample) => sample.role ?? 'UNKNOWN'),
-    errors: countBy(
-      samples.filter((sample) => sample.error),
-      (sample) => sample.error,
-    ),
-    configured,
-    thresholds: {
-      p95LimitMs: configured.p95LimitMs,
-      passed: unexpectedErrors === 0 && latencyMs.p95 <= configured.p95LimitMs,
-    },
-  };
-}
-
 function summarizePdfSamples(samples) {
   const completed = samples.filter(
     (sample) => sample.status === 200 && sample.error === null,
@@ -942,33 +910,6 @@ function summarizeHealth(samples) {
   };
 }
 
-function summarizeHttpByPath(samples) {
-  return summarizeHttpGroups(samples, (sample) => sample.url);
-}
-
-function summarizeHttpGroups(samples, keyFor) {
-  const groups = new Map();
-  for (const sample of samples) {
-    const key = String(keyFor(sample));
-    const group = groups.get(key) ?? [];
-    group.push(sample);
-    groups.set(key, group);
-  }
-  return Object.fromEntries(
-    [...groups.entries()].map(([path, group]) => [
-      path,
-      {
-        requests: group.length,
-        statuses: countBy(group, (sample) => String(sample.status)),
-        unexpectedErrors: group.filter(
-          (sample) => sample.status !== 200 || sample.error !== null,
-        ).length,
-        latencyMs: distribution(group.map((sample) => sample.durationMs)),
-      },
-    ]),
-  );
-}
-
 function countByRolePaths(sessions) {
   const result = {};
   for (const session of sessions) {
@@ -977,35 +918,6 @@ function countByRolePaths(sessions) {
     result[session.role] = [...paths].sort();
   }
   return result;
-}
-
-function distribution(values) {
-  if (values.length === 0) {
-    return { min: 0, mean: 0, p50: 0, p95: 0, p99: 0, max: 0 };
-  }
-  const sorted = [...values].sort((a, b) => a - b);
-  return {
-    min: round(sorted[0]),
-    mean: round(sorted.reduce((sum, value) => sum + value, 0) / sorted.length),
-    p50: round(quantile(sorted, 0.5)),
-    p95: round(quantile(sorted, 0.95)),
-    p99: round(quantile(sorted, 0.99)),
-    max: round(sorted.at(-1)),
-  };
-}
-
-function quantile(sorted, percentile) {
-  const index = Math.max(0, Math.ceil(sorted.length * percentile) - 1);
-  return sorted[index];
-}
-
-function countBy(items, keyFor) {
-  const counts = {};
-  for (const item of items) {
-    const key = String(keyFor(item));
-    counts[key] = (counts[key] ?? 0) + 1;
-  }
-  return counts;
 }
 
 async function loadFormalPreflight() {
@@ -1106,10 +1018,6 @@ function jitter(value, ratio) {
 
 function delay(ms) {
   return new Promise((resolveDelay) => setTimeout(resolveDelay, ms));
-}
-
-function round(value) {
-  return Math.round(value * 100) / 100;
 }
 
 function printHelp() {
