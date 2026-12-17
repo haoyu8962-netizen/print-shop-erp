@@ -231,7 +231,9 @@ describe('runBackgroundWorker', () => {
     });
     let finish!: () => void;
     const handler = vi.fn(
-      () => new Promise<null>((resolve) => { finish = () => resolve(null); }),
+      () => new Promise<{ ok: true }>((resolve) => {
+        finish = () => resolve({ ok: true });
+      }),
     );
 
     const running = runBackgroundWorker({
