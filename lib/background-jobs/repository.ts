@@ -713,8 +713,10 @@ export async function retryDeadBackgroundJob(jobId: string): Promise<boolean> {
     });
     if (updated.count !== 1) return false;
     if (job.type === 'CDR_BUNDLE') {
+      // 最后一次执行可能在写入可用下载包之后才中断；已就绪的包继续可下载，
+      // 处理器会直接沿用它结束任务。
       await tx.designBundle.updateMany({
-        where: { backgroundJobId: jobId },
+        where: { backgroundJobId: jobId, status: 'FAILED' },
         data: { status: 'PENDING', lastErrorCode: null },
       });
     }

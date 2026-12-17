@@ -93,6 +93,49 @@ test.describe('CDR 汇总下载 — golden path', () => {
   });
 });
 
+test('重试最后一次执行中断的打包任务，已生成的下载包仍可打开', async ({ page, request }) => {
+  test.setTimeout(90_000);
+  const jobId = 'e2e-cdr-retry-job';
+  const deleteJob = () => withDb((db) => db.query(`DELETE FROM "BackgroundJob" WHERE id = $1`, [jobId]));
+  await deleteJob();
+  try {
+    const { orderId } = await seedCdrOrder({
+      submitterId: await getUserIdByUsername(E2E_USERS.sales.username), cdrCount: 1, key: 'retry',
+    });
+    await login(page, { from: '/foreman/cdr', username: E2E_USERS.foreman.username, password: E2E_PASSWORD });
+    const form = page.locator('#cdr-bundle-form');
+    await form.getByRole('button', { name: '生成下载包', exact: true }).click();
+    const href = await form.locator('a[href*="/api/cdr/bundles/"]').first().getAttribute('href');
+    const open = async () => (await request.get(new URL(href!).pathname)).status();
+    // 未配置文件存储时，就绪的包返回 503；未就绪的包返回 409。
+    expect(await open()).toBe(503);
+
+    // 包已写入、任务尚未结束时中断；之后源文件也被移除。
+    await withDb(async (db) => {
+      await db.query(
+        `INSERT INTO "BackgroundJob" (id, type, queue, "dedupeKey", payload, status, attempts, "maxAttempts", "finishedAt", "lastErrorCode", "createdAt", "updatedAt")
+         VALUES ($1, 'CDR_BUNDLE', 'HEAVY', $1, '{}', 'DEAD', 3, 3, now() AT TIME ZONE 'UTC', 'WorkerLeaseExpired', now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC')`,
+        [jobId],
+      );
+      await db.query(`UPDATE "DesignBundle" SET "backgroundJobId" = $1 WHERE "orderIds" @> ARRAY[$2]`, [jobId, orderId]);
+      await db.query(`DELETE FROM "OrderItemDesign" WHERE "orderItemId" = $1`, [`${orderId}-item`]);
+    });
+    await page.goto('/owner/background-jobs');
+    await page.locator('form', { has: page.locator(`input[name="jobId"][value="${jobId}"]`) })
+      .getByRole('button', { name: '重试', exact: true }).click();
+    const state = () => withDb(async (db) => (await db.query<{ job: string; bundle: string }>(
+      `SELECT j.status AS job, b.status AS bundle FROM "BackgroundJob" j JOIN "DesignBundle" b ON b."backgroundJobId" = j.id WHERE j.id = $1`,
+      [jobId],
+    )).rows[0]);
+    await expect.poll(async () => (await state())?.job).toBe('PENDING');
+    expect(await state()).toEqual({ job: 'PENDING', bundle: 'READY' });
+    expect(await open()).toBe(503);
+  } finally {
+    await deleteJob();
+    await withDb((db) => db.query(`DELETE FROM "Order" WHERE id = 'e2e-cdr-retry'`));
+  }
+});
+
 test.describe('CDR 汇总下载 — 同一页面连续生成', () => {
   test.describe.configure({ timeout: 90_000 });
 

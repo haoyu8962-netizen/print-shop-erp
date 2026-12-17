@@ -1298,7 +1298,7 @@ describe('terminal CDR state', () => {
 
     await expect(retryDeadBackgroundJob('job-cdr')).resolves.toBe(true);
     expect(dbMock.designBundle.updateMany).toHaveBeenCalledWith({
-      where: { backgroundJobId: 'job-cdr' },
+      where: { backgroundJobId: 'job-cdr', status: 'FAILED' },
       data: { status: 'PENDING', lastErrorCode: null },
     });
   });
