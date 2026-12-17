@@ -1,7 +1,6 @@
 import { billOrderStatus } from './presentation';
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createReadStream } from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
@@ -19,6 +18,7 @@ import { enqueueBackgroundJob } from '../background-jobs/repository';
 import { BACKGROUND_JOB_TYPES } from '../background-jobs/types';
 import { databaseClockNow } from '../background-jobs/clock';
 import { db } from '../db';
+import { writeLineManifest } from '../export/line-manifest';
 import { writeXlsxFile, xlsxDecimal, type XlsxRow, type XlsxSheet } from '../export/xlsx';
 import { formatDateTimeShanghai } from '../format/dates';
 import {
@@ -873,11 +873,9 @@ async function writeMembershipManifest(
   client: ExportReadClient,
   context: ExportExecutionContext,
 ): Promise<number> {
-  const output = createWriteStream(filePath, { flags: 'wx', mode: 0o600 });
-  await once(output, 'open');
-  let cursor: string | undefined;
   let count = 0;
-  try {
+  async function* batches(): AsyncGenerator<string> {
+    let cursor: string | undefined;
     while (true) {
       await executionCheckpoint(context);
       const rows = await client.agentMonthlyBillExportSnapshot.findMany({
@@ -887,25 +885,15 @@ async function writeMembershipManifest(
         take: EXPORT_BATCH_SIZE,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       });
-      if (rows.length === 0) break;
-      for (const row of rows) {
-        if (!output.write(`${JSON.stringify(row.id)}\n`)) {
-          await once(output, 'drain');
-        }
-        count += 1;
-      }
+      if (rows.length === 0) return;
+      count += rows.length;
+      yield rows.map((row) => `${JSON.stringify(row.id)}\n`).join('');
       cursor = rows.at(-1)?.id;
-      if (rows.length < EXPORT_BATCH_SIZE) break;
+      if (rows.length < EXPORT_BATCH_SIZE) return;
     }
-    const finished = once(output, 'finish');
-    output.end();
-    await finished;
-    return count;
-  } catch (error) {
-    output.destroy();
-    await unlink(filePath).catch(() => undefined);
-    throw error;
   }
+  await writeLineManifest(filePath, batches());
+  return count;
 }
 
 async function* membershipBatches(

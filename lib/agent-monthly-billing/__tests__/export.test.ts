@@ -1,4 +1,4 @@
-import { Readable } from 'node:stream';
+import { Readable, Writable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { artifactMock, auditMock, clockMock, dbMock, enqueueMock, xlsxMock } = vi.hoisted(
@@ -39,6 +39,13 @@ const { artifactMock, auditMock, clockMock, dbMock, enqueueMock, xlsxMock } = vi
     },
   }),
 );
+
+const { createWriteStreamMock } = vi.hoisted(() => ({ createWriteStreamMock: vi.fn() }));
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  createWriteStreamMock.mockImplementation(actual.createWriteStream);
+  return { ...actual, createWriteStream: createWriteStreamMock };
+});
 
 vi.mock('@/lib/db', () => ({ db: dbMock }));
 vi.mock('@/lib/audit-log', () => ({ writeAuditLogInTx: auditMock }));
@@ -396,6 +403,41 @@ describe('processQueuedAgentMonthlyBillExport', () => {
     expect(artifactMock.deleteAgentMonthlyBillExportArtifact).not.toHaveBeenCalled();
     // 无法确认是否已发布时报告原错误，由后台重试复查。
     expect(outcome).toBe(responseLost);
+  });
+
+  it('等待下一批账单时清单写入失败（磁盘已满），导出失败并清理，进程不退出', async () => {
+    dbMock.agentMonthlyBillExport.findUnique.mockResolvedValueOnce(
+      exportRow({ createdBy: { ...actor, isActive: true } }),
+    );
+    const manifest = new Writable({
+      highWaterMark: 1 << 20,
+      write(_chunk, _encoding, callback) {
+        callback();
+      },
+    });
+    process.nextTick(() => manifest.emit('open'));
+    createWriteStreamMock.mockReturnValueOnce(manifest);
+    const diskFull = Object.assign(new Error('ENOSPC: no space left on device, write'), {
+      code: 'ENOSPC',
+    });
+    let errorListenersWhileWaiting = -1;
+    dbMock.agentMonthlyBillExportSnapshot.findMany
+      .mockResolvedValueOnce(
+        Array.from({ length: 500 }, (_, index) => ({ id: `snapshot-${index}` })),
+      )
+      .mockImplementationOnce(async () => {
+        // 首批已写入缓冲、未触发等待；查询下一批期间写入失败。
+        errorListenersWhileWaiting = manifest.listenerCount('error');
+        manifest.destroy(diskFull);
+        await new Promise((resolve) => setImmediate(resolve));
+        return [];
+      });
+
+    await expect(processQueuedAgentMonthlyBillExport('export-1')).rejects.toBe(diskFull);
+    expect(errorListenersWhileWaiting).toBeGreaterThan(0);
+    expect(xlsxMock).not.toHaveBeenCalled();
+    expect(artifactMock.deleteAgentMonthlyBillExportArtifact).toHaveBeenCalledTimes(1);
+    expect(dbMock.agentMonthlyBillExport.updateMany).not.toHaveBeenCalled();
   });
 
   it('keeps the request-time DRAFT row when the live bill becomes CONFIRMED before execution', async () => {
