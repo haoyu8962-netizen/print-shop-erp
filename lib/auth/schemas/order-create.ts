@@ -6,7 +6,7 @@ import { OrderFoilTechnique, OrderItemPricingRoute, OrderLamination, OrderPackag
 import { MAX_ORDER_ITEM_FOIL_COLORS } from '../../order/foil-colors';
 import { hasDuplicateFoilColors } from '@/lib/order/foil-color-identity';
 import { orderDimensionMm, persistedOrderItemFoilSideColorsField } from '@/lib/auth/schemas/shared';
-import { MAX_ORDER_ITEMS_PER_ORDER, MAX_PAPER_LABEL_LENGTH } from '../../order/limits';
+import { MAX_ORDER_ITEMS_PER_ORDER, MAX_ORDER_PACKAGING_GROUPS, MAX_PAPER_LABEL_LENGTH, ORDER_ITEM_LIMIT_MESSAGE, ORDER_PACKAGING_GROUP_LIMIT_MESSAGE } from '../../order/limits';
 import { MAX_ORDER_ITEM_PRINT_COLORS } from '../../order/print-colors';
 import { MAX_ORDER_ITEM_FOIL_COLORS_PER_SIDE, isNewOrderPricingRoute, resolveOrderItemFoilSides } from '../../order/pricing-route';
 import { calculateCreateOrderBagCount, MAX_CREATE_ORDER_UNITS_PER_BAG, CREATE_ORDER_PACKAGING_LIMIT_MESSAGE } from '../../order/create-order-packaging';
@@ -399,7 +399,7 @@ export const createOrderQuoteItemsSchema = z.object({
         .superRefine(validateOrderItemPricingFacts),
     )
     .min(1, '至少需要一个款式')
-    .max(20, '单次最多计算 20 个款式'),
+    .max(MAX_ORDER_ITEMS_PER_ORDER, ORDER_ITEM_LIMIT_MESSAGE),
   // The form may preview one completed line while other lines are still being
   // edited.  Preserve the real order-level item count for packing/mixed-item
   // rules without asking the quote endpoint to accept invalid placeholder
@@ -650,7 +650,7 @@ export const quoteCreateOrderPackagingGroupsSchema = z
         error: '包装组数据格式非法',
       })
       .min(1, '至少需要一个包装组')
-      .max(20, '单工单包装组不超过 20 组'),
+      .max(MAX_ORDER_PACKAGING_GROUPS, ORDER_PACKAGING_GROUP_LIMIT_MESSAGE),
   })
   .superRefine((input, ctx) => {
     const seen = new Set<string>();
@@ -771,15 +771,12 @@ export const createOrderSchema = z
       .default([]),
     packagingGroups: z
       .array(packagingGroupSchema)
-      .max(20, '单工单包装组不超过 20 组')
+      .max(MAX_ORDER_PACKAGING_GROUPS, ORDER_PACKAGING_GROUP_LIMIT_MESSAGE)
       .default([]),
     items: z
       .array(orderItemSchema)
       .min(1, '至少一个款式')
-      .max(
-        MAX_ORDER_ITEMS_PER_ORDER,
-        `单工单款式不超过 ${MAX_ORDER_ITEMS_PER_ORDER} 项`,
-      ),
+      .max(MAX_ORDER_ITEMS_PER_ORDER, ORDER_ITEM_LIMIT_MESSAGE),
   })
   .superRefine((input, ctx) => {
     const designFacts = new Map<string, string>();

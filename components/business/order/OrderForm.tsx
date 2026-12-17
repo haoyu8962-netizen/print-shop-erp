@@ -4,7 +4,7 @@ import {
   appendCreatePackagingGroup, applyOrderPackagingMixing, applyOrderPackagingType, applySpecPackagingType,
   createPackagingGroupIndex, createPackagingRows, orderPackagingSelection, summarizeCreatePackaging,
 } from '@/lib/order/create-packaging-selection';
-import type { OrderPackagingView } from './order-form-b/OrderPackagingSection';
+import { PACKAGING_GROUPS_FIELD_ID, type OrderPackagingView } from './order-form-b/OrderPackagingSection';
 import { parsePastedReceiverAddress } from '@/lib/order/receiver-address-paste';
 import { ReceiverAddressPasteField } from './ReceiverAddressPasteField';
 // Tests and older callers import the parser from here.
@@ -22,7 +22,7 @@ import {
   hasOnlyDesignNameErrors,
   unifyDesignNames,
 } from './order-form-design-names';
-import { MAX_ORDER_ITEMS_PER_ORDER } from '@/lib/order/limits';
+import { MAX_ORDER_ITEMS_PER_ORDER, packagingGroupLimitIssue } from '@/lib/order/limits';
 import { OrderSampleEntry, prepareSampleOrderEntry, useSampleOrderEntry } from './OrderSampleEntry';
 import { OrderCreateFeeDetails } from './OrderCreateFeeDetails';
 import { orderCreateFeeSummary } from './order-create-fee-summary';
@@ -2526,7 +2526,9 @@ function readOrderQuotePresentation({
       shipments: shipmentGapInputs,
     },
   });
+  const packagingLimitIssue = packagingGroupLimitIssue(watchedPackagingGroups.length);
   const adminPriceGaps: Array<{ label: string; fieldId: string; itemIndex?: number }> = [
+    ...(packagingLimitIssue ? [{ label: packagingLimitIssue, fieldId: PACKAGING_GROUPS_FIELD_ID }] : []),
     ...adminPrices.flatMap((value, index) => value?.error ? [{ label: `款式 #${index + 1}：${value.error}`, fieldId: `items.${index}.adminPrice.amount`, itemIndex: index }] : []),
     ...adminPackagingPrices.flatMap((value, index) => value?.error ? [{ label: `包装组 ${index + 1}：${value.error}`, fieldId: `packagingGroups.${index}.adminPrice.amount`, itemIndex: watchedItems.findIndex((_, item) => createPackagingGroupIndex(watchedPackagingGroups, item) === index) }] : []),
   ];
@@ -2967,6 +2969,13 @@ function createOrderSubmission({
     setPendingSubmission(null);
     const submitter = (event?.nativeEvent as SubmitEvent | undefined)
       ?.submitter as HTMLButtonElement | null | undefined;
+    // 包装组超过上限时草稿也无法保存，先引导到包装设置。
+    const packagingLimitGap = adminPriceGaps.find((gap) => gap.fieldId === PACKAGING_GROUPS_FIELD_ID);
+    if (packagingLimitGap) {
+      if (submitter?.value !== 'draft') setSubmissionValidationVisible(true);
+      setErrorFocusMessage(packagingLimitGap.label);
+      return;
+    }
     if (submitter?.value === 'draft' && hasOnlyDesignNameErrors(invalid)) {
       // 与草稿的外部销售拦截一致：只提示外部销售与设计款名称，不亮出提交阶段校验。
       setDesignNameValidationVisible(true);
@@ -3235,6 +3244,7 @@ function readOrderFormPresentation({
       error: row.error,
     })),
     selection: orderPackagingSelection(watchedPackagingGroups, watchedItems.length),
+    limitIssue: packagingGroupLimitIssue(watchedPackagingGroups.length),
     summary: summarizeCreatePackaging({
       rows: packagingRows,
       itemQuantities: watchedItems.map((item) => item.quantity),

@@ -301,6 +301,77 @@ for (const actor of ['owner', 'sales'] as const) test(`${actor}: 同时清空混
   expect(errors).toEqual([]);
 });
 
+test('外部销售录入 21 个规格、20 个包装组时取得整单报价并完成提交', async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.route((url) => url.hostname.endsWith('.aliyuncs.com'), (route) =>
+    route.request().method() === 'PUT' ? route.abort('failed') : route.continue());
+  const name = `二十一个规格 ${Date.now()}`;
+  await login(page, { from: '/orders/new', username: E2E_USERS.sales.username, password: E2E_PASSWORD });
+  await openFirstOrderItemEditor(page);
+  await page.getByRole('textbox', { name: '工单名称', exact: true }).fill(name);
+  await page.getByRole('textbox', { name: '收货地址', exact: true }).fill('张三 13800138000 广东省佛山市南海区测试路1号');
+  const packs = page.getByRole('spinbutton', { name: '每包数量', exact: true });
+  const addSpecification = page.getByRole('button', { name: '＋ 添加规格', exact: true });
+  await addSpecification.click();
+  await expect(packs).toHaveCount(2);
+  await page.getByRole('button', { name: '混装', exact: true }).click();
+  await packs.nth(0).fill('5');
+  await packs.nth(1).fill('5');
+  for (let count = 3; count <= 21; count += 1) {
+    await addSpecification.click();
+    await expect(packs).toHaveCount(count);
+  }
+  await page.locator('input[type="file"]').first().setInputFiles({ name: 'specifications.png', mimeType: 'image/png',
+    buffer: await sharp({ create: { width: 64, height: 64, channels: 3, background: 'white' } }).png().toBuffer() });
+
+  const submit = page.getByRole('button', { name: '创建并提交', exact: true });
+  await expect(submit).toBeEnabled({ timeout: 30_000 });
+  await expect(page.locator('[data-slot="order-form-errors"]')).toHaveCount(0);
+  await expect(page.getByText(/最多 20 个包装组/)).toHaveCount(0);
+  await submit.click();
+  await page.getByRole('dialog').getByRole('button', { name: /^(确认提交并申请核价|确认无误，提交)$/ }).click();
+  await expect.poll(() => withDb(async (db) => (await db.query(
+    `SELECT (SELECT count(*)::int FROM "OrderItem" i WHERE i."orderId"=o.id) AS items,
+            (SELECT count(*)::int FROM "OrderPackagingGroup" g WHERE g."orderId"=o.id) AS groups,
+            (SELECT count(*)::int FROM "OrderPackagingGroupLine" l JOIN "OrderPackagingGroup" g ON g.id=l."packagingGroupId" WHERE g."orderId"=o.id) AS lines
+     FROM "Order" o WHERE o."customName"=$1`, [name])).rows), { timeout: 45_000 }).toEqual([{ items: 21, groups: 20, lines: 21 }]);
+});
+
+for (const actor of ['owner', 'sales'] as const) test(`${actor}: 包装组超过 20 组时说明原因并定位到包装，减少规格后恢复报价`, async ({ page }) => {
+  test.setTimeout(150_000);
+  await login(page, { from: '/orders/new', username: E2E_USERS[actor].username, password: E2E_PASSWORD });
+  await openFirstOrderItemEditor(page);
+  if (actor === 'owner') await selectExternalSalesForAdminOrder(page);
+  await page.getByRole('textbox', { name: '工单名称', exact: true }).fill(`包装组上限 ${actor} ${Date.now()}`);
+  await page.getByRole('textbox', { name: '收货地址', exact: true }).fill('张三 13800138000 广东省佛山市南海区测试路1号');
+  const packs = page.getByRole('spinbutton', { name: '每包数量', exact: true });
+  const addSpecification = page.getByRole('button', { name: '＋ 添加规格', exact: true });
+  for (let count = 2; count <= 21; count += 1) {
+    await addSpecification.click();
+    await expect(packs).toHaveCount(count);
+  }
+  const reason = '每张工单最多 20 个包装组（混装的规格合为 1 组），当前 21 组。请移除部分规格，其余另建工单。';
+  const packaging = page.locator('[data-slot="order-packaging-section"]');
+  await expect(packaging.getByText(reason, { exact: true })).toBeVisible();
+
+  await page.getByRole('textbox', { name: '工单名称', exact: true }).focus();
+  await page.getByRole('region', { name: '待补信息', exact: true }).getByRole('button', { name: reason, exact: true }).click();
+  await expect(packaging.getByRole('group', { name: '包装方式' }).getByRole('button', { name: '常规装', exact: true })).toBeFocused();
+  if (actor === 'owner') {
+    await page.getByRole('textbox', { name: '工单名称', exact: true }).focus();
+    await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+    await expect(packaging.getByRole('group', { name: '包装方式' }).getByRole('button', { name: '常规装', exact: true })).toBeFocused();
+  }
+
+  await page.getByRole('button', { name: '移除当前规格', exact: true }).click();
+  await expect(packs).toHaveCount(20);
+  await expect(page.getByText(reason, { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '创建并提交', exact: true })).toBeEnabled({ timeout: 30_000 });
+  await expect(page.locator('[data-slot="order-form-rail"]')).toContainText('20 条规格明细');
+  await expect(page.locator('[data-slot="order-form-rail"]').getByText('已知合计', { exact: true })
+    .or(page.locator('[data-slot="order-form-rail"]').getByText('当前合计', { exact: true })).locator('xpath=following-sibling::p[1]')).toContainText('¥');
+});
+
 test('管理员多地址装盒分别进位，保存两盒而非一盒', async ({page}) => {
   // 与同文件其它装盒用例一致：CI 的 2 核 runner 上登录 + 报价 + 保存跳转超过默认 30 秒。
   test.setTimeout(150_000);

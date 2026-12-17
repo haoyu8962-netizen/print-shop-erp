@@ -92,6 +92,19 @@ it('纸张资料允许的最长名称加上最大克重后，建单和报价都�
   expect(accepts(`2000g${name}纸`)).toEqual({ order: false, quote: false, charges: false });
 });
 
+it.each([[20, true], [21, true], [50, true], [51, false]])('%s 款在建单与整单报价使用同一上限', (count, expected) => {
+  const items = Array.from({ length: count }, (_, index) => item({ name: `款式 ${index + 1}` }));
+  const results = [
+    createOrderSchema.safeParse(order({ items })),
+    createOrderQuoteItemsSchema.safeParse({ items, orderItemCount: Math.min(count, 50) }),
+  ];
+  expect(results.map((result) => result.success)).toEqual([expected, expected]);
+  if (!expected) {
+    expect(results.map((result) => result.error?.issues.map((issue) => issue.message)))
+      .toEqual([['单工单款式不超过 50 项'], ['单工单款式不超过 50 项']]);
+  }
+});
+
 describe('new-order pricing route schema', () => {
   it('allows three front-side custom colors and leaves their price to admin final pricing', () => {
     const result = createOrderSchema.safeParse(

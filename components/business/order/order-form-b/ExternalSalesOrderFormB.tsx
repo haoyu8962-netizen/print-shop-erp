@@ -5,7 +5,7 @@ import { orderDesignGroups } from '@/lib/order/design-groups';
 import { MAX_ORDER_ITEMS_PER_ORDER } from '@/lib/order/limits';
 import { OrderPurposePicker } from '../OrderPurposePicker';
 import type { PackagingBoxType, PackagingType } from '@/lib/order/packaging-mode';
-import { OrderPackagingSection, type OrderPackagingView } from './OrderPackagingSection';
+import { OrderPackagingSection, PACKAGING_GROUPS_FIELD_ID, type OrderPackagingView } from './OrderPackagingSection';
 
 import { Group, FieldLabel, FieldError, RequiredMark } from './OrderFieldPrimitives';
 import { OrderItemCraftFields, OrderItemMaterialFields, OrderItemSpecificationFields, OrderItemQuantityField, ROUTE_OPTIONS, type OrderPaperOption } from './OrderItemFields';
@@ -632,7 +632,10 @@ function useOrderFormBController({
       );
       const optionGroup = /^items\.\d+\.(paper|weight|specification|foil-front|foil-back)$/.exec(explicitTarget?.fieldId ?? '')?.[1];
       const target =
-        (optionGroup ? root.querySelector<HTMLElement>(`fieldset[id$="-${optionGroup}"] button:not(:disabled)`) : null) ??
+        (explicitTarget?.fieldId === PACKAGING_GROUPS_FIELD_ID
+          ? root.querySelector<HTMLElement>('fieldset[aria-invalid="true"][id$="-packaging-mode"] button:not(:disabled), fieldset[aria-invalid="true"][id$="-packaging-type"] button:not(:disabled)')
+          : null) ??
+        (optionGroup ?root.querySelector<HTMLElement>(`fieldset[id$="-${optionGroup}"] button:not(:disabled)`) : null) ??
         (explicitTarget?.fieldId.endsWith('.quantity') ? root.querySelector<HTMLElement>('[id$="-quantity"]') : null) ??
         (explicitTarget?.fieldId === 'receiverAddress' ? root.querySelector<HTMLElement>('[id$="-receiver-address-paste"]') : null) ??
         (directSelector
