@@ -5,18 +5,18 @@ import { OrderBillingMode, OrderSettlementType, OrderStatus } from '../../genera
 const BILLABLE_STATUSES: OrderStatus[] = [OrderStatus.SETTLED, OrderStatus.CANCELLED];
 
 /** 已结算、应计入外部销售月账的工单；结算月份由调用方按 settledAt 限定。 */
-export const MONTHLY_BILLABLE_ORDER_WHERE = {
+export const MONTHLY_BILLABLE_ORDER_WHERE: Prisma.OrderWhereInput = {
   settlementType: OrderSettlementType.EXTERNAL_SALES,
   billingMode: OrderBillingMode.CHARGE,
   status: { in: BILLABLE_STATUSES },
   settledFee: { not: null },
   settledAt: { not: null },
-} satisfies Prisma.OrderWhereInput;
+};
 
-export const UNBILLED_ORDER_WHERE = {
+export const UNBILLED_ORDER_WHERE: Prisma.OrderWhereInput = {
   ...MONTHLY_BILLABLE_ORDER_WHERE,
   agentMonthlyBillItem: { is: null },
-} satisfies Prisma.OrderWhereInput;
+};
 
 /** 与 UNBILLED_ORDER_WHERE 相同的判断，用于已读出的工单。 */
 export function isUnbilledOrder(order: {
