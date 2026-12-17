@@ -41,8 +41,8 @@ export function useSampleWorkbenchDraft(
   const [sampleForm, setSampleForm] =
     useState<SampleOrderFormState>(initial?.editorSnapshot?.form ?? initial?.form ?? EMPTY_SAMPLE_FORM);
   const [sampleDraft, setSampleDraft] = useState<SavedSampleDraft | null>(initial?.editorSnapshot?.draft ?? null);
-  /** 工作台没有建单列表，建单编号随样品草稿保存；新建工单页使用列表中该工单的编号。 */
-  const [draftSubmissionId, setDraftSubmissionId] = useState<string | null>(null);
+  /** 样品有自己的建单编号，随样品草稿保存；新建工单页里普通单的编号留给普通单。 */
+  const [draftSubmissionId, setDraftSubmissionId] = useState<string | null>(initial?.editorSnapshot?.submissionId ?? null);
   const [draftReady, setDraftReady] = useState(Boolean(initial?.editorSnapshot));
   const sampleStorageKey = `workbench-sample:v1:${draftScope}`;
   const specialLocked = specialBusy || sampleDraft !== null;
@@ -124,15 +124,13 @@ export function useSampleWorkbenchDraft(
   const onEditorSnapshot = initial?.onEditorSnapshot;
   useEffect(() => {
     if (draftReady && (purpose === 'SAMPLE_SHIPMENT' || purpose === 'PROOF')) {
-      onEditorSnapshot?.({ purpose, item, form: sampleForm, context, draft: sampleDraft, persistedContent });
+      onEditorSnapshot?.({ purpose, item, form: sampleForm, context, draft: sampleDraft, submissionId: draftSubmissionId, persistedContent });
     }
-  }, [draftReady, purpose, item, sampleForm, context, sampleDraft, onEditorSnapshot, persistedContent]);
+  }, [draftReady, purpose, item, sampleForm, context, sampleDraft, draftSubmissionId, onEditorSnapshot, persistedContent]);
 
-  const entryLifecycle = initial?.lifecycle;
   /** 编号在首次请求之前写入本机，没有收到保存结果时刷新或改内容都沿用同一编号。 */
   function beginSubmission() {
-    const current = entryLifecycle?.submissionId ?? draftSubmissionId;
-    if (current) return current;
+    if (draftSubmissionId) return draftSubmissionId;
     const submissionId = crypto.randomUUID();
     setDraftSubmissionId(submissionId);
     try {
@@ -168,7 +166,7 @@ export function useSampleWorkbenchDraft(
     draft: sampleDraft,
     onDraftChange: setSampleDraft,
     beginSubmission,
-    onSaveAsNew: entryLifecycle ? entryLifecycle.onSaveAsNew : () => setDraftSubmissionId(null),
+    onSaveAsNew: () => setDraftSubmissionId(null),
     onComplete: clearSampleDraft,
     onBusyChange: setSpecialBusy,
     onUploadingChange: setUploading,

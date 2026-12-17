@@ -111,6 +111,12 @@ export function useOrderCreationLeave({ labelFor, removedFileCount = 0, enabled 
       if (belongsTo(key, orderId)) report(key, { ...state, dirty: false, pendingFileCount: 0, busy: false, submitted: true });
     }
   }, [report]);
+  /** 卸载这张表单会丢失内容：还有没上传的设计文件，或已填写的内容存不进本机草稿。 */
+  function losesWork(key: string) {
+    const state = reportsRef.current[key];
+    if (!state || state.submitted) return false;
+    return state.pendingFileCount > 0 || (state.dirty && !saveDrafts(key));
+  }
   function currentPlan() { return planOrderCreationLeave(reportsRef.current, labelFor, removedFileCount); }
   function rememberSource() {
     sourceRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -190,7 +196,7 @@ export function useOrderCreationLeave({ labelFor, removedFileCount = 0, enabled 
     </ConfirmActionController>
   </>;
   return {
-    context, dialog, pending: plan.busy, guard, saveDrafts,
+    context, dialog, pending: plan.busy, guard, saveDrafts, losesWork,
     back: (href: string, label: string): PageHeaderBack => ({ href, label, pending: plan.busy, onNavigate: guard(href) }),
     Provider: OrderCreationLeaveContext.Provider,
   };

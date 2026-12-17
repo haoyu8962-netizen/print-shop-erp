@@ -97,8 +97,9 @@ function completeSavedSample(
   lifecycle: OrderCreationLifecycle | undefined, onComplete: () => void, navigate: (url: string) => void,
 ) {
   lifecycle?.onCompleted({ orderId: draft.orderId, orderNo: draft.orderId, intent });
-  if (lifecycle?.retainResult && intent !== 'fees') return;
+  // 样品完成后一律清除本机的填写内容和用途；批量建单只是不跳转。
   onComplete();
+  if (lifecycle?.retainResult && intent !== 'fees') return;
   navigate(`/orders/${draft.orderId}${intent === 'fees' ? '#admin-fee-editor' : ''}`);
 }
 
@@ -305,7 +306,8 @@ export function SampleOrderForm({
   }
   useOrderCompletion(completion, busy || uploading, (completed) => {
     setCompletion(null);
-    if (lifecycle?.submissionId) leave?.finishOrder(lifecycle.submissionId);
+    // 只结束样品；同一张待建工单里的普通单可能还有没上传的设计文件。
+    if (lifecycle?.submissionId) leave?.finishOrder(`${lifecycle.submissionId}:sample`);
     completeSavedSample(completed.draft, completed.intent, lifecycle, onComplete, (url) => {
       if (leave) leave.navigate(url);
       else router.push(url);

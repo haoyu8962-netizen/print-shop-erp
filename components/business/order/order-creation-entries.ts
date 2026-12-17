@@ -24,7 +24,8 @@ export function entryDraftKey({ account, transferId }: EntrySource, entry: Order
 function readSessionEntries(key: string): OrderCreationEntry[] | null {
   try {
     const data: unknown = JSON.parse(sessionStorage.getItem(key) ?? 'null');
-    if (Array.isArray(data) && data.length > 0 && data.length <= MAX_BATCH_ORDERS && data.every((entry) =>
+    // 样品完成后普通单另占一张，已有记录可以多于新增上限。
+    if (Array.isArray(data) && data.length > 0 && data.every((entry) =>
       entry && typeof entry.id === 'string' && /^[\da-f-]{36}$/i.test(entry.id) &&
       (!entry.created || (typeof entry.created.orderId === 'string' && typeof entry.created.orderNo === 'string' && ['draft', 'fees', 'submit'].includes(entry.created.intent))),
     ) && new Set(data.map((entry) => entry.id)).size === data.length) {

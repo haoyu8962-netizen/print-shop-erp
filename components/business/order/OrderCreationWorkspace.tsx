@@ -45,6 +45,8 @@ export function OrderCreationWorkspace(props: OrderFormProps) {
   const [sampleBusy, setSampleBusy] = useState(false);
   const [removed, setRemoved] = useState<{ entry: Entry; draft: string | null } | null>(null);
   const [storageError, setStorageError] = useState(false);
+  /** 样品已完成、普通单内容仍保留的待建工单，以及刚完成的样品工单号。 */
+  const [keptOrdinary, setKeptOrdinary] = useState<{ id: string; orderNo: string } | null>(null);
   const [remainingDrafts, setRemainingDrafts] = useState(0);
   const pricingScope = props.externalSalesAccounts ? 'internal' as const : 'external-sales' as const;
   const { draftScope, workbenchTransferId } = props;
@@ -167,13 +169,24 @@ export function OrderCreationWorkspace(props: OrderFormProps) {
   }
 
   function completed(entryId: string, result: OrderCreatedEntry) {
+    const entry = entriesRef.current.find((current) => current.id === entryId);
+    const created = { ...result, orderNo: entry?.created?.orderNo ?? result.orderNo };
+    // 样品完成时，同一张待建工单里的普通单可能还有没上传的文件：表单和原编号都留给普通单。
+    const ordinary = entry && leave.losesWork(entryId) ? { id: entry.id, primary: entry.primary } : null;
+    setKeptOrdinary(ordinary && { id: ordinary.id, orderNo: created.orderNo });
     if (entriesRef.current.length === 1) {
+      if (ordinary) {
+        saveEntries([ordinary]);
+        setLocked(false);
+        return;
+      }
       try { sessionStorage.removeItem(storageKey); } catch { setStorageError(true); }
       return;
     }
-    const next = entriesRef.current.map((entry) => entry.id === entryId
-      ? { ...entry, done: true, created: { ...result, orderNo: entry.created?.orderNo ?? result.orderNo } }
-      : entry);
+    const next = entriesRef.current.flatMap((current): Entry[] => {
+      if (current.id !== entryId) return [current];
+      return ordinary ? [{ id: crypto.randomUUID(), done: true, created }, ordinary] : [{ ...current, done: true, created }];
+    });
     saveEntries(next);
     setSnapshots((current) => { const next = { ...current }; delete next[entryId]; return next; });
     setLocked(false);
@@ -217,6 +230,7 @@ export function OrderCreationWorkspace(props: OrderFormProps) {
           工单 {index + 1}{entry.done ? ' · 已完成' : entry.created ? ' · 已保存' : ''}
         </Button>)}
       </nav>
+      {entries.some((entry) => entry.id === keptOrdinary?.id && !entry.created) ? <p role="status" className="text-sm text-muted-foreground">样品工单 {keptOrdinary?.orderNo} 已保存。普通单里没上传的设计文件和填写的内容已保留，可以继续建单。</p> : null}
       {storageError ? <p role="alert" className="text-sm text-destructive">本次批量列表未能保存，请完成当前操作后再关闭页面。</p> : null}
       {entries.length >= MAX_BATCH_ORDERS ? <p role="status" className="text-sm text-muted-foreground">本批已达 {MAX_BATCH_ORDERS} 张，全部保存后可开始新一批。</p> : null}
       {canStartNextBatch && entries.some((entry) => !entry.done) ? <p className="text-sm text-muted-foreground">工单均已保存，未完成的上传或提交可从工单详情继续。</p> : null}

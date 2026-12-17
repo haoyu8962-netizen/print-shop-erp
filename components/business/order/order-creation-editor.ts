@@ -9,6 +9,8 @@ export type SampleOrderEditorSnapshot = {
   form: SampleOrderFormState;
   context?: SampleOrderContext;
   draft: SavedSampleDraft | null;
+  /** 样品自己的建单编号；还没请求过保存时为空。 */
+  submissionId?: string | null;
 };
 
 export type OrderEditorSnapshot = {
