@@ -153,15 +153,74 @@ export type LogChangeRow = {
   after: string;
 };
 
+const SHIPMENT_CHANGE_FIELDS = ['receiverName', 'receiverPhone', 'receiverAddress', 'expressCode'];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** 记录里有变更但内容无法识别：只提示有变更，不输出原始内容。 */
+function unknownChangeRow(field: string): LogChangeRow {
+  return { field, label: UNKNOWN_FIELD_LABEL, before: UNKNOWN_VALUE_LABEL, after: UNKNOWN_VALUE_LABEL };
+}
+
+/** 添加地址时的分货数量合计；明细不完整时返回 null。 */
+function shipmentLineQuantity(lines: unknown): number | null {
+  if (!Array.isArray(lines) || lines.length === 0) return null;
+  let total = 0;
+  for (const line of lines) {
+    const quantity = isRecord(line) ? line.quantity : null;
+    if (typeof quantity !== 'number' || !Number.isSafeInteger(quantity) || quantity < 0) return null;
+    total += quantity;
+  }
+  return total;
+}
+
+/** 一个地址的收件信息变更；原地址为 null 表示新添加的地址。内容无法识别时返回 null。 */
+function shipmentChangeRows(entry: unknown, orderFields: Record<string, unknown>): LogChangeRow[] | null {
+  if (!isRecord(entry) || !isRecord(entry.after)) return null;
+  const { sequence, before, after } = entry;
+  if (typeof sequence !== 'number' || !Number.isSafeInteger(sequence) || sequence < 1) return null;
+  if (before !== null && !isRecord(before)) return null;
+  const rows: LogChangeRow[] = [];
+  for (const [field, next] of Object.entries(after)) {
+    const key = `shipments.${sequence}.${field}`;
+    if (field === 'lines' && before === null) {
+      const quantity = shipmentLineQuantity(next);
+      if (quantity === null) return null;
+      rows.push({ field: key, label: `地址 ${sequence} 分货数量`, before: '—', after: String(quantity) });
+      continue;
+    }
+    const previous = before?.[field] ?? null;
+    if (!SHIPMENT_CHANGE_FIELDS.includes(field) || [previous, next].some((value) => value !== null && typeof value !== 'string')) return null;
+    if (previous === next) continue;
+    // 主地址的同一项更正已写在工单字段里，不重复列出。
+    const orderEntry = orderFields[field];
+    if (sequence === 1 && isRecord(orderEntry) && orderEntry.before === previous && orderEntry.after === next) continue;
+    rows.push({ field: key, label: `地址 ${sequence} ${fieldLabel(field)}`, before: formatLogValue(field, previous), after: formatLogValue(field, next) });
+  }
+  return rows;
+}
+
 // Accept raw JSON shape as stored — `Record<field, { before, after }>`.
 // Unknown / malformed entries are skipped rather than throwing; an
 // OrderLog that pre-dates a field rename shouldn't break the detail
-// page.
+// page. 逐项变更列表（如逐个地址的收件信息）里无法识别的部分保留一行提示。
 export function formatOrderLogChanges(changedFields: unknown): LogChangeRow[] {
-  if (!changedFields || typeof changedFields !== 'object') return [];
+  if (!isRecord(changedFields)) return [];
   const rows: LogChangeRow[] = [];
-  for (const [field, entry] of Object.entries(changedFields as Record<string, unknown>)) {
+  for (const [field, entry] of Object.entries(changedFields)) {
     if (INTERNAL_AUDIT_FIELDS.has(field)) continue;
+    if (field === 'shipments') {
+      const shipments = Array.isArray(entry) && entry.length > 0 ? entry.map((shipment) => shipmentChangeRows(shipment, changedFields)) : [null];
+      rows.push(...shipments.flatMap((shipment) => shipment ?? []));
+      if (shipments.includes(null)) rows.push(unknownChangeRow(field));
+      continue;
+    }
+    if (Array.isArray(entry)) {
+      if (entry.some((item) => isRecord(item) && ('before' in item || 'after' in item))) rows.push(unknownChangeRow(field));
+      continue;
+    }
     if (!entry || typeof entry !== 'object') continue;
     const e = entry as { before?: unknown; after?: unknown };
     if (!('before' in e) && !('after' in e)) continue;

@@ -656,7 +656,7 @@ describe('processQueuedOrderExport', () => {
     ]);
     const rowCounts = Object.fromEntries(sheetNames.map((name) => [
       name,
-      singleRowSheets.has(name) ? 1 : name === '款式' || name === '操作记录' ? 2 : 0,
+      singleRowSheets.has(name) ? 1 : name === '款式' ? 2 : name === '操作记录' ? 3 : 0,
     ]));
     const consumed = new Map<string, XlsxRow[]>();
     const order = {
@@ -895,6 +895,7 @@ describe('processQueuedOrderExport', () => {
           taskId: { before: null, after: 'task-secret-id' },
           sourceOrderId: { before: null, after: 'source-secret-id' },
           reworkOrderId: { before: null, after: 'rework-secret-id' },
+          shipments: [{ sequence: 2, before: { id: 'shipment-secret-id', receiverName: '李四', receiverPhone: '13900139000' }, after: { receiverName: '王五', receiverPhone: '13900139000' } }],
         },
         operator: { displayName: '管理员' },
         remark: '更新工单',
@@ -1182,9 +1183,13 @@ describe('processQueuedOrderExport', () => {
         'GD-260807-001', '编辑', '工单备注', '旧备注', '新备注', '管理员', '更新工单',
         '2026/08/07 16:00',
       ],
+      [
+        'GD-260807-001', '编辑', '地址 2 收货人', '李四', '王五', '管理员', '更新工单',
+        '2026/08/07 16:00',
+      ],
     ]);
     expect(JSON.stringify(consumed.get('操作记录'))).not.toMatch(
-      /worker-secret-id|task-secret-id|source-secret-id|rework-secret-id|workerId|taskId|sourceOrderId|reworkOrderId/,
+      /shipment-secret-id|worker-secret-id|task-secret-id|source-secret-id|rework-secret-id|workerId|taskId|sourceOrderId|reworkOrderId/,
     );
 
     expect(txMock.orderExport.updateMany).toHaveBeenCalledTimes(1);

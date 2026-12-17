@@ -22,10 +22,10 @@ export function presentActivityChanges(raw: unknown): {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { primary, details, unavailable: raw != null };
   for (const row of formatOrderLogChanges(raw)) {
     if (INTERNAL_FIELDS.has(row.field)) continue;
-    const entry = (raw as Record<string, { before?: unknown; after?: unknown }>)[row.field];
-    if (!entry) continue;
+    // 逐个地址的变更没有同名的原始字段，格式化时已只保留实际变化。
+    const entry = (raw as Record<string, { before?: unknown; after?: unknown } | undefined>)[row.field];
     const moneyLabel = Object.hasOwn(MONEY_LABELS, row.field) ? MONEY_LABELS[row.field] : undefined;
-    if (moneyLabel) {
+    if (moneyLabel && entry) {
       const before = decimal(entry.before);
       const after = decimal(entry.after);
       if (before && after && before.eq(after)) continue;
@@ -37,7 +37,7 @@ export function presentActivityChanges(raw: unknown): {
     } else {
       if (row.label === '其他变更' || row.before === '未识别变更内容' || row.after === '未识别变更内容') { unavailable = true; continue; }
       // Only exact raw scalar equality can suppress non-money changes.
-      if (entry.before === entry.after && (entry.before == null || typeof entry.before !== 'object')) continue;
+      if (entry && entry.before === entry.after && (entry.before == null || typeof entry.before !== 'object')) continue;
       if (row.before === '—') row.before = '未记录';
       if (row.after === '—') row.after = '已清空';
     }

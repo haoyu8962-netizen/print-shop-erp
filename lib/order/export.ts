@@ -2198,6 +2198,7 @@ const ORDER_LOG_EXPORT_FIELDS = new Set([
   'receiverPhone',
   'receiverAddress',
   'expressCode',
+  'shipments',
   'packageRequirement',
   'remark',
   'promisedDate',
