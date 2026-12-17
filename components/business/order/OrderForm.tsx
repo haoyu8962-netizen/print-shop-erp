@@ -1066,8 +1066,9 @@ function useOrderLocalDrafts({
     quoting: externalQuoteQuoting,
     logisticsQuoting: externalQuoteQuoting,
   });
+  // 工单已建后，本页的修改不会写入工单，全部控件锁定，调整在工单编辑页进行。
   const orderFormControlsDisabled =
-    !localDraftReady || submitting || uploading;
+    !localDraftReady || submitting || uploading || Boolean(createdDraft);
   const pendingDesignFileCount = Object.values(pendingDesigns).reduce(
     (total, queue) => total + queue.length,
     0,

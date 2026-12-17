@@ -48,6 +48,7 @@ export function CreatedOrderNotice({
           {pendingFileCount > 0 ? (
             <p>{pendingFileCount} 个设计文件尚未上传，离开或刷新后需要重新选择。</p>
           ) : null}
+          {onContinue ? <p>本页内容不能再修改，需要调整时请打开工单。</p> : null}
         </div>
       ) : null}
       {!uploading && error ? (
