@@ -18,7 +18,7 @@
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
-    "test:e2e:install": "playwright install chromium",
+    "test:e2e:install": "playwright install chromium && puppeteer browsers install chrome",
     "test:load": "node scripts/load-test.mjs",
     "test:load:seed": "node scripts/load-test-seed.mjs",
     "test:load:preflight": "node scripts/load-test-preflight.mjs",

@@ -19,13 +19,13 @@ applies_to: deploy smoke script and repository test configuration; production st
 终端 1（开发模式诊断）：
 
 ```bash
+pnpm exec puppeteer browsers install chrome
 NOTIFICATION_MOCK_MODE=true BACKGROUND_JOBS_MODE=inline pnpm dev --port 3003
 ```
 
 终端 2：
 
 ```bash
-pnpm exec puppeteer browsers install chrome
 NODE_ENV=development \
 DEPLOY_SMOKE_RUN_SEED=false \
 NOTIFICATION_MOCK_MODE=true \
