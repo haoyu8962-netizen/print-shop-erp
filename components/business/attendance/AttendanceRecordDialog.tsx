@@ -55,7 +55,10 @@ function AttendanceRecordEditor({
   const [remark, setRemarkRaw] = useState(existing?.remark ?? '');
   const [workUnits, setWorkUnitsRaw] = useState(existing?.workUnits ?? '1');
   const [leaveUnits, setLeaveUnitsRaw] = useState(existing?.leaveUnits ?? '0');
-  const [leaveType, setLeaveTypeRaw] = useState(existing?.leaveType ?? '');
+  // 旧记录可能在请假 0 天时仍留有类型，不带进面板。
+  const [leaveType, setLeaveTypeRaw] = useState(
+    existing && Number(existing.leaveUnits) > 0 ? (existing.leaveType ?? '') : '',
+  );
   // 上次保存之后又改过录入内容：此时「已保存」回执不再代表面板上的值。
   const [editedSinceSave, setEditedSinceSave] = useState(false);
   const touched =
@@ -165,7 +168,10 @@ function AttendanceRecordEditor({
           <NativeSelect
             aria-label="请假"
             value={leaveUnits}
-            onChange={(event) => setLeaveUnits(event.target.value)}
+            onChange={(event) => {
+              setLeaveUnits(event.target.value);
+              if (Number(event.target.value) === 0) setLeaveType('');
+            }}
             disabled={pending}
             className="w-full"
           >

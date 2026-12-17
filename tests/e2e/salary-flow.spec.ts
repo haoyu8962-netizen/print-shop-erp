@@ -98,6 +98,44 @@ test('工时段精确到分钟时，快速填全勤可以直接保存；工时�
   expect(errors).toEqual([]);
 });
 
+test('把请假改成 0 天后，保存和再次打开都不再带原来的请假类型', async ({ page }) => {
+  test.setTimeout(120_000);
+  const fixture = await seedSalaryLedgerFixture();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const leaveFacts = () => withLedgerDb(async (db) => (await db.query(
+    'SELECT "workUnits"::text,"leaveUnits"::text,"leaveType" FROM "Attendance" WHERE "workerId"=$1', [fixture.worker.id])).rows);
+  await login(page, { username: fixture.admin.username, password: E2E_PASSWORD, from: '/foreman/attendance' });
+  let panel = await attendancePanel(page, fixture);
+  const save = async () => {
+    await panel.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(panel.getByRole('status')).toContainText(`已保存 ${fixture.date} 的考勤`);
+  };
+  await panel.getByLabel('实际上班', { exact: true }).selectOption('0');
+  await panel.getByLabel('请假', { exact: true }).selectOption('1');
+  await panel.getByLabel('请假类型', { exact: true }).fill('病假');
+  await save();
+  expect(await leaveFacts()).toEqual([{ workUnits: '0.0', leaveUnits: '1.0', leaveType: '病假' }]);
+
+  panel = await attendancePanel(page, fixture);
+  await expect(panel.getByLabel('请假类型', { exact: true })).toHaveValue('病假');
+  await panel.getByLabel('请假', { exact: true }).selectOption('0');
+  await panel.getByLabel('实际上班', { exact: true }).selectOption('1');
+  await save();
+  expect(await leaveFacts()).toEqual([{ workUnits: '1.0', leaveUnits: '0.0', leaveType: null }]);
+
+  // 旧记录可能留有 0 天请假的类型，再次选择请假时同样不带出。
+  await withLedgerDb((db) => db.query(`UPDATE "Attendance" SET "leaveType"='病假' WHERE "workerId"=$1`, [fixture.worker.id]));
+  panel = await attendancePanel(page, fixture);
+  await panel.getByLabel('实际上班', { exact: true }).selectOption('0.5');
+  await panel.getByLabel('请假', { exact: true }).selectOption('0.5');
+  await expect(panel.getByLabel('请假类型', { exact: true })).toHaveValue('');
+  await panel.getByLabel('请假类型', { exact: true }).fill('事假');
+  await save();
+  expect(await leaveFacts()).toEqual([{ workUnits: '0.5', leaveUnits: '0.5', leaveType: '事假' }]);
+  expect(errors).toEqual([]);
+});
+
 test('开机师傅可从历史工资档案查阅调岗前的打包时薪', async ({ page }) => {
   const fixture = await seedSalaryLedgerFixture();
   await archiveHourlyPayroll(fixture.worker.id, fixture.month);

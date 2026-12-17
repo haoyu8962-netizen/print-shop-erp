@@ -352,6 +352,12 @@ describe('recordAttendance — hours validation', () => {
     expect(result.leaveType).toBe('事假');
   });
 
+  it('请假为 0 天时，新增和覆盖都不保存请假类型', async () => {
+    const result = await recordAttendance('worker-1', '2026-05-01', { normalHours: 8, otHours: 0, workUnits: 1, leaveUnits: 0, leaveType: '病假' }, foremanActor);
+    const { create, update } = dbMock.attendance.upsert.mock.calls[0][0];
+    expect([create.leaveType, update.leaveType, result.leaveType]).toEqual([null, null, null]);
+  });
+
   it('rejects attendance units over one day', async () => {
     await expect(
       recordAttendance(
