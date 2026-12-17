@@ -22,6 +22,9 @@ set -euo pipefail
 
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:3000/api/health/ready}"
 JOBS_HEALTH_URL="${JOBS_HEALTH_URL:-${HEALTH_URL%/ready}/jobs}"
+# 单次就绪请求与整段就绪等待的上限；总时限与 jobs 门禁的启动观察时间一致。
+DEPLOY_READY_REQUEST_SECONDS="${DEPLOY_READY_REQUEST_SECONDS:-10}"
+DEPLOY_READY_MAX_SECONDS="${DEPLOY_READY_MAX_SECONDS:-120}"
 WEB_APP_NAME="print-shop-erp"
 LIGHT_WORKER_NAME="print-shop-erp-worker-light"
 HEAVY_WORKER_NAME="print-shop-erp-worker-heavy"
@@ -100,6 +103,31 @@ assert_process_stopped() {
   fi
 }
 
+assert_ready_limits() {
+  local name
+  for name in DEPLOY_READY_REQUEST_SECONDS DEPLOY_READY_MAX_SECONDS; do
+    if ! [[ "${!name}" =~ ^[1-9][0-9]{0,2}$ ]] || [ "${!name}" -gt 600 ]; then
+      echo >&2 "$name 必须是 1 到 600 的整数秒数"
+      return 1
+    fi
+  done
+}
+
+# 每次请求和整段等待都有上限；连接建立后一直不返回的请求也会结束并重试。
+wait_until_ready() {
+  local deadline=$((SECONDS + DEPLOY_READY_MAX_SECONDS))
+  local remaining
+  local limit
+  while remaining=$((deadline - SECONDS)); [ "$remaining" -gt 0 ]; do
+    limit=$((remaining < DEPLOY_READY_REQUEST_SECONDS ? remaining : DEPLOY_READY_REQUEST_SECONDS))
+    if curl -fsS --max-time "$limit" "$HEALTH_URL" >/dev/null 2>&1; then return 0; fi
+    remaining=$((deadline - SECONDS))
+    if [ "$remaining" -gt 0 ]; then sleep "$((remaining < 2 ? remaining : 2))"; fi
+  done
+  echo >&2 "应用在 ${DEPLOY_READY_MAX_SECONDS} 秒内未就绪：$HEALTH_URL"
+  return 1
+}
+
 assert_web_loopback_binding() {
   if ! command -v ss >/dev/null 2>&1; then
     echo >&2 "未找到 ss，无法验收 Web 是否仅监听回环地址"
@@ -176,6 +204,7 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+assert_ready_limits
 cd "$(dirname "$0")/.."   # 切到项目根
 PROJECT_DIR="$(pwd -P)"
 # 与部署目录同级，保证切换时只是改名；不能放在部署目录内，否则会被构建扫描。
@@ -263,10 +292,7 @@ env -u DATABASE_URL pm2 startOrReload deploy/ecosystem.config.cjs --update-env
 
 echo "==> [9/9] 等待应用就绪并探活…"
 ok=0
-for i in $(seq 1 15); do
-  if curl -fsS "$HEALTH_URL" >/dev/null 2>&1; then ok=1; break; fi
-  sleep 2
-done
+if wait_until_ready; then ok=1; fi
 
 if [ "$ok" = "1" ]; then
   assert_web_loopback_binding

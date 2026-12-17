@@ -1,5 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createReleaseFixture, HEAVY, LIGHT, WEB, type ReleaseFixture } from './update-script-fixture';
@@ -260,6 +262,73 @@ describe('停机窗口内失败后的停止结果（F177）', () => {
     expect(result.code).toBe(9);
     expect(result.stderr).toMatch(new RegExp(`${WEB}：停止命令失败`));
     expect(result.stderr).not.toContain(ALL_STOPPED);
+  });
+});
+
+describe('就绪等待上限（F178）', () => {
+  /** 本机就绪服务；respond 决定第几次请求如何回答。用真实 curl 访问。 */
+  async function runWithReadyServer(
+    respond: (response: ServerResponse, attempt: number) => void, env: Record<string, string> = {},
+  ) {
+    let attempts = 0;
+    const server = createServer((_request, response) => { attempts += 1; respond(response, attempts); });
+    await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done); });
+    const { port } = server.address() as AddressInfo;
+    await fixture.useRealCurl();
+    let safety: NodeJS.Timeout | undefined;
+    try {
+      const result = await fixture.run({
+        HEALTH_URL: `http://127.0.0.1:${port}/api/health/ready`,
+        DEPLOY_READY_REQUEST_SECONDS: '1', DEPLOY_READY_MAX_SECONDS: '5', ...env,
+      }, (kill) => { safety = setTimeout(() => kill('SIGTERM'), 30_000); });
+      return { ...result, attempts };
+    } finally {
+      clearTimeout(safety);
+      server.closeAllConnections();
+      await new Promise((done) => { server.close(done); });
+    }
+  }
+
+  it.each([
+    { name: '建立连接后没有响应', respond: () => {} },
+    { name: '返回 200 但内容一直不结束', respond: (response: ServerResponse) => {
+      response.writeHead(200); response.write('{');
+    } },
+  ])('就绪请求$name时会再次尝试，到达总时限后进入失败处理并停止进程', async ({ respond }) => {
+    const result = await runWithReadyServer(respond);
+
+    expect(result.code, result.stderr).toBe(1);
+    expect(result.attempts).toBeGreaterThan(1);
+    expect(result.stderr).toContain('5 秒内未就绪');
+    expect(result.stderr).toContain('Web 与两个 worker 已确认停止');
+  });
+
+  it('第一次请求无响应、之后恢复时可以完成发布', async () => {
+    const result = await runWithReadyServer((response, attempt) => {
+      if (attempt > 1) response.end('{}');
+    });
+
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.attempts).toBe(2);
+  });
+
+  it('持续返回 503 时在总时限后失败', async () => {
+    const result = await runWithReadyServer((response) => { response.writeHead(503).end('{}'); },
+      { DEPLOY_READY_MAX_SECONDS: '3' });
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('3 秒内未就绪');
+  });
+
+  it.each([
+    ['DEPLOY_READY_REQUEST_SECONDS', '0'], ['DEPLOY_READY_REQUEST_SECONDS', '1.5'],
+    ['DEPLOY_READY_MAX_SECONDS', 'abc'], ['DEPLOY_READY_MAX_SECONDS', '601'],
+  ])('时限设置无效时停机前拒绝：%s=%s', async (name, value) => {
+    const result = await fixture.run({ [name]: value });
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain(name);
+    expect(await fixture.calls()).toEqual([]);
   });
 });
 
