@@ -130,4 +130,17 @@ test.describe('工单打印件的图号、负责款式与分货', () => {
     expect((await pdf.body()).subarray(0, 5).toString()).toBe('%PDF-');
     expect(errors).toEqual([]);
   });
+
+  test('图号不连续时，款式表、图稿和工序使用与详情一致的已保存图号', async ({ page }) => {
+    const orderId = await seedScopedOrder();
+    const saved = await withDb(async (db) => (await db.query<{ name: string; fig: number }>(
+      'SELECT name, fig FROM "OrderItem" WHERE "orderId" = $1 ORDER BY sequence', [orderId],
+    )).rows);
+    expect(saved).toEqual([{ name: '甲款', fig: 1 }, { name: '丙款', fig: 3 }]);
+    await openPrint(page, orderId);
+    await expect(page.locator('.items tbody tr').filter({ hasText: '丙款' }).locator('.badge')).toHaveText('3');
+    await expect(page.locator('figure.thumb').filter({ hasText: '丙款' })).toHaveAttribute('data-fig', '3');
+    await expect(page.locator('figure.thumb[data-fig="2"]')).toHaveCount(0);
+    await expect(page.locator('table.flow tbody tr').filter({ hasText: '乙师傅' })).toContainText('图 3');
+  });
 });

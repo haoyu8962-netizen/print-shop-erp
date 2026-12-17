@@ -41,7 +41,7 @@ type ItemPackaging = {
 
 type FlowRow = {
   key: string;
-  itemSequence: number | null;
+  itemFigure: number | null;
   itemName: string | null;
   scopeLabel?: string | null;
   name: string;
@@ -717,10 +717,10 @@ function ItemTable({
             const processFacts = formatItemProcess(item);
             return (
               <tr key={item.id}>
-                <td><span className="badge">{item.sequence}</span></td>
+                <td><span className="badge">{itemFigure(item)}</span></td>
                 <ItemSpecificationCell item={item} />
                 <td>
-                  <div>{clean(item.name) ?? `款式 ${item.sequence}`}</div>
+                  <div>{clean(item.name) ?? `款式 ${itemFigure(item)}`}</div>
                   {itemPaper ? <div className="item-material">{itemPaper}</div> : null}
                   {processFacts ? <div className="item-process">{processFacts}</div> : null}
                   {itemPack?.mode && packagingType(itemPack.mode) === 'BOX' ? <div className="item-process">{packagingModeLabel(itemPack.mode)}</div> : null}
@@ -926,17 +926,18 @@ function estimateShipmentLines(shipment: PrintShipment): number {
 function buildArtworks(order: PrintOrder): Artwork[] {
   return order.items.flatMap<Artwork>((item) => {
     const images = item.designs.filter((design) => design.fileType === 'IMAGE');
+    const fig = itemFigure(item);
     if (images.length === 0) {
-      return [{ id: `missing-${item.id}`, fig: item.sequence,
-        title: clean(item.name) ?? `款式 ${item.sequence}`,
+      return [{ id: `missing-${item.id}`, fig,
+        title: clean(item.name) ?? `款式 ${fig}`,
         sub: clean(item.artworkVersion), url: null }];
     }
     return images.map((design, index) => ({
       id: design.id,
-      fig: item.sequence,
+      fig,
       title: images.length > 1
-        ? `${clean(item.name) ?? `款式 ${item.sequence}`}（${index + 1}）`
-        : clean(item.name) ?? `款式 ${item.sequence}`,
+        ? `${clean(item.name) ?? `款式 ${fig}`}（${index + 1}）`
+        : clean(item.name) ?? `款式 ${fig}`,
       sub: clean(item.artworkVersion),
       url: design.fileUrl,
     }));
@@ -977,9 +978,10 @@ function calculateTotalBags(order: PrintOrder, packaging: Map<string, ItemPackag
 }
 
 function buildFlowRows(order: PrintOrder): FlowRow[] {
+  const figureBySequence = new Map(order.items.map((item) => [item.sequence, itemFigure(item)]));
   return order.productionSteps.map((step) => ({
     key: `production-${step.source.toLowerCase()}-${step.id}`,
-    itemSequence: step.itemSequence ?? null,
+    itemFigure: step.itemSequence == null ? null : figureBySequence.get(step.itemSequence) ?? step.itemSequence,
     itemName: step.itemName ?? null,
     scopeLabel: step.scopeLabel,
     name: clean(step.craftName) ?? '工序未填',
@@ -1010,7 +1012,7 @@ function auditOrder(order: PrintOrder, packaging: Map<string, ItemPackaging>): s
   }
   if (order.items.length === 0) warnings.push('无生产明细');
   for (const item of order.items) {
-    const prefix = `图 ${item.sequence}`;
+    const prefix = `图 ${itemFigure(item)}`;
     if (!clean(item.specification)) warnings.push(`${prefix} 规格未填`);
     const size = printItemSize(item);
     if (size && !size.dimensions) warnings.push(`${prefix} 改尺寸待核定`);
@@ -1168,11 +1170,16 @@ function declaredCraftNames(item: PrintOrderItem): string[] {
   return unique(explicitSteps);
 }
 
+// 与详情一致的图号；历史款式没有保存图号时用序号。
+function itemFigure(item: Pick<PrintOrderItem, 'fig' | 'sequence'>): number {
+  return item.fig ?? item.sequence;
+}
+
 function formatFlowItemLabel(row: FlowRow): string | null {
   if (clean(row.scopeLabel)) return clean(row.scopeLabel);
-  if (row.itemSequence === null) return null;
-  const itemName = clean(row.itemName) ?? `款式 ${row.itemSequence}`;
-  return `图 ${row.itemSequence} · ${itemName}`;
+  if (row.itemFigure === null) return null;
+  const itemName = clean(row.itemName) ?? `款式 ${row.itemFigure}`;
+  return `图 ${row.itemFigure} · ${itemName}`;
 }
 
 function formatCarrier(shipment: PrintShipment, isSfCollect: boolean): string | null {

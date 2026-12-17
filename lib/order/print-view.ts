@@ -39,6 +39,7 @@ type PrintOperationRow = {
   sources: Array<{
     orderItem: null | {
       sequence: number;
+      fig?: number | null;
       name: string;
       frontFoilColors: string[];
       backFoilColors: string[];
@@ -46,7 +47,7 @@ type PrintOperationRow = {
     packagingGroup?: null | {
       sequence: number;
       name: string | null;
-      lines: Array<{ orderItem: { sequence: number } }>;
+      lines: Array<{ orderItem: { sequence: number; fig?: number | null } }>;
     };
   }>;
   reports: Array<{
@@ -106,7 +107,7 @@ function buildCurrentProductionSteps(input: {
       const scopes = operation.sources.flatMap((source) => {
         if (source.packagingGroup) {
           const group = source.packagingGroup;
-          const items = [...new Set(group.lines.map((line) => line.orderItem.sequence))];
+          const items = [...new Set(group.lines.map((line) => line.orderItem.fig ?? line.orderItem.sequence))];
           return [
             `包装组 ${group.sequence}${group.name ? ` · ${group.name}` : ''}${items.length ? ` · 图 ${items.join('、')}` : ''}`,
           ];
@@ -117,12 +118,11 @@ function buildCurrentProductionSteps(input: {
         // One operation can cover all 50 styles. Repeating every full name in
         // a single table row can exceed A4; figure references keep the scope
         // complete while names remain on the item sheet and scan detail.
-        const itemSequences = [...new Set(operation.sources.flatMap((source) =>
-          !source.packagingGroup && source.orderItem
-            ? [source.orderItem.sequence]
-            : [],
-        ))].sort((left, right) => left - right);
-        if (itemSequences.length > 0) scopes.push(`图 ${itemSequences.join('、')}`);
+        const figures = [...new Set(operation.sources.flatMap((source) =>
+          !source.packagingGroup && source.orderItem ? [source.orderItem] : [],
+        ).sort((left, right) => left.sequence - right.sequence)
+          .map((item) => item.fig ?? item.sequence))];
+        if (figures.length > 0) scopes.push(`图 ${figures.join('、')}`);
       }
       return {
         id: operation.id,
@@ -247,13 +247,14 @@ export async function getOrderForPrint(
                   name: true,
                   lines: {
                     orderBy: { orderItem: { sequence: 'asc' } },
-                    select: { orderItem: { select: { sequence: true } } },
+                    select: { orderItem: { select: { sequence: true, fig: true } } },
                   },
                 },
               },
               orderItem: {
                 select: {
                   sequence: true,
+                  fig: true,
                   name: true,
                   frontFoilColors: true,
                   backFoilColors: true,
@@ -336,6 +337,7 @@ export async function getOrderForPrint(
   const printItems: PrintOrderItem[] = order.items.map((item) => ({
     id: item.id,
     sequence: item.sequence,
+    fig: item.fig,
     name: item.name,
     pricingRoute: item.pricingRoute,
     artworkVersion: item.artworkVersion,

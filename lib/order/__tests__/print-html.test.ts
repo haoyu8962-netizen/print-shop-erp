@@ -500,6 +500,25 @@ describe('buildPrintHtml', () => {
     expect(visibleText(html)).not.toContain('彩印颜色待确认');
   });
 
+  it('图号不连续时，款式表、图稿、工序和缺项提示都用已保存的图号', async () => {
+    const items = [
+      fixtureItem({ id: 'item-1', sequence: 1, fig: 1, name: '甲款' }),
+      fixtureItem({ id: 'item-3', sequence: 2, fig: 3, name: '丙款', paperType: null, designs: [] }),
+    ];
+    const html = await renderPrintHtml(fixtureOrder({ items, packagingGroups: [], productionSteps: [
+      fixtureStep({ id: 'operation-3', itemSequence: 2, itemName: '丙款' }),
+    ] }));
+    expect(html).toContain('<td><span class="badge">3</span></td>');
+    expect(html).not.toContain('<td><span class="badge">2</span></td>');
+    expect(html).toContain('data-fig="3"');
+    expect(html).not.toContain('data-fig="2"');
+    expect(html).toContain('图 3 · 丙款');
+    const single = await renderPrintHtml(fixtureOrder({ items: [items[1]!], packagingGroups: [] }));
+    expect(visibleText(single)).toContain('图 3 缺设计图');
+    const legacy = await renderPrintHtml(fixtureOrder({ items: [fixtureItem({ sequence: 2, fig: null })] }));
+    expect(legacy).toContain('<td><span class="badge">2</span></td>');
+  });
+
   it('使用真实图片 URL，不显示内部文件名，图稿标题始终来自款式名', async () => {
     const html = await renderPrintHtml(
       fixtureOrder({

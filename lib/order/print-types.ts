@@ -65,7 +65,9 @@ export type PrintShipment = {
 
 export type PrintOrderItem = {
   id: string;
+  // sequence 只用于排序；纸面图号与详情一致，用已保存的图号，历史空值才用序号。
   sequence: number;
+  fig?: number | null;
   name: string;
   pricingRoute:
     | 'STOCK_BLANK'

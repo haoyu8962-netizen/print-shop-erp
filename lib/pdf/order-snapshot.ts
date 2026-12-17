@@ -5,7 +5,7 @@ import type { PrintOrder } from '../order/print-types';
 /** Signing timestamps rotate without changing the underlying design object. */
 export function orderPdfSnapshotKey(order: PrintOrder, factoryName: string): string {
   const snapshot = {
-    templateVersion: 10, // 单人生产的工序行注明负责图号；旧模板生成的 PDF 失效。
+    templateVersion: 11, // 纸面图号改用已保存的图号；旧模板生成的 PDF 失效。
     order: {
       ...order,
       items: order.items.map((item) => ({
@@ -47,7 +47,7 @@ export function orderPrintInstructionKey(order: PrintOrder, factoryName: string)
     submittedAt: order.submittedAt ?? null,
     createdAt: order.createdAt,
     items: order.items.map((item) => ({
-      id: item.id, sequence: item.sequence, name: item.name, artworkVersion: item.artworkVersion ?? null,
+      id: item.id, sequence: item.sequence, fig: item.fig ?? null, name: item.name, artworkVersion: item.artworkVersion ?? null,
       specification: item.specification ?? null, size: printItemSize(item),
       paperType: item.paperType ?? null, paperWeightGsm: item.paperWeightGsm ?? null,
       quantity: item.quantity, frontFoilColors: item.frontFoilColors, backFoilColors: item.backFoilColors,
@@ -72,7 +72,7 @@ export function orderPrintInstructionKey(order: PrintOrder, factoryName: string)
       plannedQty: step.plannedQty,
     })),
   };
-  return createHash('sha256').update(JSON.stringify({ templateVersion: 9, instructions, factoryName })).digest('hex');
+  return createHash('sha256').update(JSON.stringify({ templateVersion: 10, instructions, factoryName })).digest('hex');
 }
 
 function stableDesignUrl(value: string): string {
