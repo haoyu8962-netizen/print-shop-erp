@@ -71,4 +71,22 @@ describe('structured order commercial detail schemas', () => {
     });
     expect(parsed).not.toHaveProperty('amount');
   });
+
+  it('制版单价以收费明细能保存的 99,999,999.99 元为上限', () => {
+    const parse = (unitPrice: string) => saveOrderPlateDetailSchema.safeParse({
+      orderId: 'order-1', orderItemId: 'item-1', plateDetailId: null, expectedPriceRevision: 3,
+      name: '烫金版', plateGroupId: null, specification: null, quantity: 1, unitPrice, remark: null,
+    });
+    const messages = (unitPrice: string) => parse(unitPrice).error?.issues.map((issue) => [issue.path.join('.'), issue.message]);
+
+    expect(parse('99999999.99').data?.unitPrice).toBe('99999999.99');
+    expect(parse('0').success).toBe(true);
+    for (const value of ['100000000', '100000000.00', '9999999999.99', '10000000000']) {
+      expect(messages(value)).toEqual([['unitPrice', '制版单价不能超过 99,999,999.99 元']]);
+    }
+    expect(messages(' ')).toEqual([['unitPrice', '请填写金额']]);
+    for (const value of ['abc', '1.005', '-1', '1e3']) {
+      expect(messages(value)).toEqual([['unitPrice', '制版单价须为非负数，小数最多 2 位']]);
+    }
+  });
 });

@@ -2,6 +2,14 @@ import Decimal from 'decimal.js';
 import { OrderItemPricingRoute } from '../../generated/prisma/enums';
 import { deriveLegacyOrderItemFoilFacts } from './pricing-route';
 
+/** 制版单价同时写入制版明细和收费行，以整数位较少的收费行单价（Decimal(12,4)）为上限。 */
+const MAX_PLATE_UNIT_PRICE = new Decimal('99999999.99');
+export const PLATE_UNIT_PRICE_LIMIT_MESSAGE = '制版单价不能超过 99,999,999.99 元';
+
+export function plateUnitPriceExceedsLimit(unitPrice: string | Decimal): boolean {
+  return new Decimal(unitPrice).gt(MAX_PLATE_UNIT_PRICE);
+}
+
 type PlateItem = {
   id: string;
   pricingRoute: OrderItemPricingRoute;
