@@ -1,10 +1,11 @@
 // Shared by the Next workspace and the normal Node background worker.
 // Keep this read/authorization layer free of Next-only runtime imports.
 import {
-  OrderBillingMode, OrderChangeRequestStatus, OrderCustomerChargeStatus,
+  OrderChangeRequestStatus, OrderCustomerChargeStatus,
   OrderItemQuoteDisposition, OrderPricingStatus, OrderQuotedFeeCompleteness, OrderSettlementType,
   OrderStatus, Prisma, Role,
 } from '../../generated/prisma/client';
+import { UNBILLED_ORDER_WHERE } from '../agent-monthly-billing/eligibility';
 import { UnauthorizedError } from '../auth/errors';
 import { shanghaiDayBoundary, todayShanghai } from '../dashboard/shanghai-clock';
 import { buildOrderWhere, loadWorkerJobVersions } from './list-query';
@@ -266,16 +267,7 @@ export function buildAdminWorkspaceBaseWhere(
     buildOrderWhere(actor, query.list.filters, workerJobVersions),
     ...(query.pendingWages ? [{ productionJobs: { some: { OR: [{ wages: { some: { amount: null } } }, { factReview: { is: { status: 'WAGES_DUE' } } }, { wageSupplements: { some: { status: 'DUE' } } }] } } }] : []),
     query.starred ? { stars: { some: { userId: actor.id } } } : {},
-    query.unbilled
-      ? {
-          settlementType: OrderSettlementType.EXTERNAL_SALES,
-          billingMode: OrderBillingMode.CHARGE,
-          status: { in: [OrderStatus.SETTLED, OrderStatus.CANCELLED] },
-          settledFee: { not: null },
-          settledAt: { not: null },
-          agentMonthlyBillItem: { is: null },
-        }
-      : {},
+    query.unbilled ? UNBILLED_ORDER_WHERE : {},
   );
 }
 

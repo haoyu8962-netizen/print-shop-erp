@@ -287,7 +287,7 @@ function AdminOrderRow({
         <p className="mt-0.5 text-xs text-muted-foreground">
           {order.status === 'DRAFT' && order.fee.source === 'PENDING' ? '提交后报价' : feeSourceLabel(order.fee.source)}
         </p>
-        {order.fee.source === 'SETTLED' ? (
+        {order.billing || order.unbilled ? (
           <p className="mt-0.5 text-xs font-medium text-muted-foreground">
             {order.billing ? `${order.billing.period} 账单` : '未出账'}
           </p>

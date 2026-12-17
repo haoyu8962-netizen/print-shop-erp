@@ -3,8 +3,6 @@ import { createBillSettlementDetail } from './settlement-detail';
 import { Prisma } from '../../generated/prisma/client';
 import {
   AgentMonthlyBillStatus,
-  OrderBillingMode,
-  OrderSettlementType,
   OrderStatus,
   Role,
 } from '../../generated/prisma/enums';
@@ -15,6 +13,7 @@ import {
   type ExecutionFence,
 } from '../execution-fence';
 import { lockSettlementCutoffExclusive } from '../finance/settlement-cutoff-lock';
+import { MONTHLY_BILLABLE_ORDER_WHERE } from './eligibility';
 import { AgentMonthlyBillingError, AgentMonthlyBillFrozenError } from './errors';
 import {
   lockAgentBill,
@@ -91,10 +90,7 @@ function candidateWhere(
   const { start, end } = agentBillPeriodRange(period);
   return {
     ...(agentUserId ? { submitterId: agentUserId } : {}),
-    settlementType: OrderSettlementType.EXTERNAL_SALES,
-    billingMode: OrderBillingMode.CHARGE,
-    status: { in: [OrderStatus.SETTLED, OrderStatus.CANCELLED] },
-    settledFee: { not: null },
+    ...MONTHLY_BILLABLE_ORDER_WHERE,
     settledAt: { gte: start, lt: end },
   };
 }

@@ -5,11 +5,10 @@ import { agentBillWhere } from './list-filter';
 import { summarizeAgentBills } from './list-summary';
 import {
   AgentMonthlyBillStatus,
-  OrderBillingMode,
   OrderSettlementType,
-  OrderStatus,
 } from '../../generated/prisma/enums';
 import { db } from '../db';
+import { UNBILLED_ORDER_WHERE } from './eligibility';
 import { AgentMonthlyBillingError } from './errors';
 import { assertAgentBillPeriod } from './period';
 
@@ -134,7 +133,7 @@ export async function getAgentMonthlyBillingStats() {
       _count: { _all: true },
     }),
     db.order.count({
-      where: UNBILLED_AGENT_ORDER_WHERE,
+      where: UNBILLED_ORDER_WHERE,
     }),
     db.agentMonthlyBill.count({
       where: { status: AgentMonthlyBillStatus.DRAFT },
@@ -165,19 +164,10 @@ export async function listAgentBillAccounts() {
   });
 }
 
-const UNBILLED_AGENT_ORDER_WHERE = {
-  settlementType: OrderSettlementType.EXTERNAL_SALES,
-  billingMode: OrderBillingMode.CHARGE,
-  status: { in: [OrderStatus.SETTLED, OrderStatus.CANCELLED] },
-  settledFee: { not: null },
-  settledAt: { not: null },
-  agentMonthlyBillItem: { is: null },
-} satisfies Prisma.OrderWhereInput;
-
 export async function listUnbilledAgentOrders(filter: { page: number; period?: string }) {
   const range = filter.period ? agentBillPeriodRange(filter.period) : undefined;
   const where: Prisma.OrderWhereInput = {
-    ...UNBILLED_AGENT_ORDER_WHERE,
+    ...UNBILLED_ORDER_WHERE,
     ...(range ? { settledAt: { gte: range.start, lt: range.end } } : {}),
   };
   return db.$transaction(async (tx) => {

@@ -972,6 +972,21 @@ describe('admin order workspace predicates', () => {
     expect(pending?.capabilities.confirm).toBe(false);
   });
 
+  it.each([
+    { name: '收费工单已结算', overrides: {}, unbilled: true },
+    { name: '收费工单按金额取消', overrides: { status: OrderStatus.CANCELLED }, unbilled: true },
+    { name: '已有账单', overrides: { agentMonthlyBillItem: { bill: { id: 'bill-1', period: '2026-09', status: 'DRAFT' } } }, unbilled: false },
+    { name: '免费重做已结算', overrides: { settlementType: 'NO_CHARGE', billingMode: 'NO_CHARGE', settledFee: new Prisma.Decimal(0) }, unbilled: false },
+    { name: '尚未结算', overrides: { status: OrderStatus.SHIPPED, settledFee: null, settledAt: null }, unbilled: false },
+    { name: '历史完工单没有结算时间', overrides: { status: OrderStatus.FINISHED, settledAt: null }, unbilled: false },
+  ])('$name时未出账标记与月账资格一致', async ({ overrides, unbilled }) => {
+    dbMock.order.findFirst.mockResolvedValue(adminOrderRecord({
+      status: OrderStatus.SETTLED, settlementType: 'EXTERNAL_SALES', billingMode: 'CHARGE',
+      settledFee: new Prisma.Decimal('100.00'), settledAt: new Date('2026-09-02T09:00:00.000Z'), ...overrides,
+    }));
+    expect((await getAdminOrderByOrderNo(actor, 'GD-260902-001'))?.unbilled).toBe(unbilled);
+  });
+
   it('aggregates canonical craft types independently of display dictionary names', async () => {
     const record = adminOrderRecord();
     const crafts = ['PRINT', 'PARTIAL', 'FULL', 'PARTIAL', null];

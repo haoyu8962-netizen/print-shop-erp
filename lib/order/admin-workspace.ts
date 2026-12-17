@@ -19,6 +19,7 @@ import {
   TaskStatus,
 } from '../../generated/prisma/client';
 import { paginationWindow } from '../admin/table';
+import { isUnbilledOrder } from '../agent-monthly-billing/eligibility';
 import { orderChangeRequestItemsSchema } from '../auth/schemas';
 import { db } from '../db';
 import { signDesignReadUrl } from '../oss/read-url';
@@ -156,6 +157,8 @@ export type AdminOrderWorkspaceRow = {
     period: string;
     status: AgentMonthlyBillStatus;
   } | null;
+  /** 应计入月账但还没有账单；与“仅未出账”筛选同一条件，免费重做始终为 false。 */
+  unbilled?: boolean;
   pendingChangeRequest: {
     id: string;
     type: 'MODIFY' | 'CANCEL';
@@ -305,6 +308,8 @@ async function loadAdminWorkspaceCounts(
 const adminOrderSelect = {
   purpose: true,
   settlementType: true,
+  billingMode: true,
+  settledAt: true,
   id: true,
   orderNo: true,
   revision: true,
@@ -968,6 +973,7 @@ function mapAdminOrderRow(
     confirmationPreflight,
     capabilities: resolveAdminOrderCapabilities(capabilityFacts),
     billing: row.agentMonthlyBillItem?.bill ?? null,
+    unbilled: isUnbilledOrder(row),
     pendingChangeRequest: pendingChange
       ? {
           id: pendingChange.id,
