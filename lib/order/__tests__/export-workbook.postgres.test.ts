@@ -16,11 +16,24 @@ import { loadAdminOrderWorkspace } from '../admin-workspace';
 import { adminOrderExportParamsFromQuery, parseAdminOrderWorkspaceQuery } from '../admin-workspace-query';
 import { processQueuedOrderExport, requestOrderExport } from '../export';
 import { orderExportArtifactPath } from '../export-artifact';
+import { recordRenderedPrintInTx } from '../print-jobs';
 import { finalizeOrderPricing, previewOrderPricingReview } from '../pricing-review';
 import { createExternalDraft, submitWithLatestQuote } from './fixtures/external-order';
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/notification/dispatch', () => ({ dispatchNotification: vi.fn(), enqueueNotificationInTransaction: vi.fn() }));
+
+/** 工单清单写好、各工作表尚未查询时执行一次。 */
+const afterManifest = vi.hoisted(() => ({ run: null as (() => Promise<void>) | null }));
+vi.mock('@/lib/export/line-manifest', async (original) => {
+  const actual = await original<typeof import('@/lib/export/line-manifest')>();
+  return { ...actual, writeLineManifest: async (...args: Parameters<typeof actual.writeLineManifest>) => {
+    await actual.writeLineManifest(...args);
+    const run = afterManifest.run;
+    afterManifest.run = null;
+    await run?.();
+  } };
+});
 
 const pg = isolatedDatabase ? describe : describe.skip;
 const facts = assignedProduction('export_workbook');
@@ -210,6 +223,42 @@ pg.sequential('工单导出文件内容 · 真实数据库', { timeout: 120_000 
         [shared.label, '1', '已完工', '2000', '2000'],
         [shared.label, '2', '沿用已产，无新增生产', '0', null],
       ]);
+    });
+  });
+
+  describe('待打印筛选', () => {
+    const printQuery = (orderNo: string) => parseAdminOrderWorkspaceQuery({ queue: 'print', orderNo }).query;
+    const listedCount = async (orderNo: string) => (await loadAdminOrderWorkspace(facts.admin, printQuery(orderNo))).rows.length;
+    async function waitingPrint() {
+      const { orderId } = await facts.releasedOrder([await facts.newWorker()], workDay);
+      const order = await db.order.findUniqueOrThrow({ where: { id: orderId } });
+      expect(await listedCount(order.orderNo)).toBe(1);
+      const request = await requestOrderExport({ actor: facts.admin, requestKey: randomUUID(), scope: 'filtered', params: adminOrderExportParamsFromQuery(printQuery(order.orderNo)), durable: false });
+      const print = () => db.$transaction((tx) => recordRenderedPrintInTx(tx,
+        { orderId, workOrderVersion: order.workOrderVersion, attemptKey: `test-print:${randomUUID()}` }, facts.admin, async () => true));
+      return { orderNo: order.orderNo, exportId: request.id, print };
+    }
+    const exportedPrint = async (exportId: string) => {
+      const sheets = await readExport(exportId);
+      return { orders: sheets['工单']!.map((row) => row['工单号']), actions: sheets['操作记录']!.map((row) => row['操作']) };
+    };
+
+    it('开始生成文件前已登记打印的工单不再导出', async () => {
+      const { orderNo, exportId, print } = await waitingPrint();
+      await processQueuedOrderExport(exportId, { assertLease: vi.fn().mockImplementationOnce(async () => { expect(await print()).toBe('MARKED'); }) });
+      expect(await listedCount(orderNo)).toBe(0);
+      expect(await exportedPrint(exportId)).toEqual({ orders: [], actions: [] });
+    });
+
+    it('生成文件期间才登记打印的工单仍导出，操作记录同样停留在打印之前', async () => {
+      const { orderNo, exportId, print } = await waitingPrint();
+      afterManifest.run = async () => { expect(await print()).toBe('MARKED'); };
+      await processQueuedOrderExport(exportId);
+      expect(afterManifest.run).toBeNull();
+      expect(await listedCount(orderNo)).toBe(0);
+      const { orders, actions } = await exportedPrint(exportId);
+      expect(orders).toEqual([orderNo]);
+      expect(actions).not.toContain('已打印');
     });
   });
 

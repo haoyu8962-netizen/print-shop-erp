@@ -156,6 +156,24 @@ test('取消工单按结算金额筛选后导出，文件保留原总额并列�
   expect(saved.rows).toEqual([{ settledFee: '13.00', settleFee: '13.00' }]);
 });
 
+test('待打印的筛选结果导出后只含尚未打印的工单', async ({ page }) => {
+  test.setTimeout(150_000);
+  const orders = prepareAssignedProduction<{ salesId: string; waitingNo: string; printedId: string }>(`
+    const { recordRenderedPrintInTx } = require('./lib/order/print-jobs.ts');
+    const [waiting, printed] = [await facts.releasedOrder([await facts.newWorker()], '${WORK_DAY}'), await facts.releasedOrder([await facts.newWorker()], '${WORK_DAY}')];
+    const order = await db.order.findUniqueOrThrow({ where: { id: printed.orderId } });
+    await db.$transaction((tx) => recordRenderedPrintInTx(tx, { orderId: order.id, workOrderVersion: order.workOrderVersion, attemptKey: 'e2e-print:' + order.id }, facts.admin, async () => true));
+    return { salesId: facts.sales.id, waitingNo: (await db.order.findUniqueOrThrow({ where: { id: waiting.orderId } })).orderNo, printedId: printed.orderId };
+  `);
+  await login(page, { from: `/orders?queue=print&submitterId=${orders.salesId}`, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+  await expect(page.getByRole('list', { name: '管理端工单列表', exact: true }).locator(':scope > li')).toHaveCount(1);
+  const sheets = await exportFiltered(page, 1);
+  expect(sheets['工单']!.map((row) => row['工单号'])).toEqual([orders.waitingNo]);
+  expect(sheets['操作记录']!.map((row) => row['操作'])).not.toContain('已打印');
+  const printed = await withDb((db) => db.query('SELECT 1 FROM "OrderPrintJob" WHERE "orderId" = $1 AND state = \'PRINTED\'', [orders.printedId]));
+  expect(printed.rowCount).toBe(1);
+});
+
 test('勾选工单导出后执行定期清理，最近导出仍显示所选工单并可下载', async ({ page }) => {
   test.setTimeout(150_000);
   const order = prepareAssignedProduction<{ orderId: string; orderNo: string }>(`

@@ -292,40 +292,6 @@ export async function processQueuedOrderExport(
   }
 
   const stored = parseStoredFilter(orderExport.filters);
-  const actor = { id: orderExport.createdById, role: Role.ADMIN } as const;
-  let snapshotWhere: Prisma.OrderWhereInput | null = null;
-  if (stored.scope !== 'selected') {
-    let resultWhere: Prisma.OrderWhereInput;
-    if (
-      stored.scope === 'filtered' &&
-      isAdminOrderWorkspaceExportParams(stored.params)
-    ) {
-      const parsed = parseAdminOrderWorkspaceQuery(stored.params);
-      if (parsed.issues.length > 0) {
-        throw new InvalidOrderExportStoredFilterError();
-      }
-      const { resolveAdminWorkspaceResultWhere } = await import(
-        './admin-workspace-filters'
-      );
-      resultWhere = await resolveAdminWorkspaceResultWhere(
-        actor,
-        parsed.query,
-        orderExport.snapshotAt,
-      );
-    } else {
-      const { query, issues } = parseOrderListQuery(stored.params);
-      if (issues.length > 0) throw new InvalidOrderExportStoredFilterError();
-      resultWhere = buildOrderWhere(
-        actor,
-        stored.scope === 'all'
-          ? parseOrderListQuery({}).query.filters
-          : query.filters,
-      );
-    }
-    snapshotWhere = {
-      AND: [resultWhere, { createdAt: { lte: orderExport.snapshotAt } }],
-    };
-  }
   // A lease reclaim can briefly leave two workers finishing the same export.
   // Each attempt must own its file so the worker that loses the READY CAS can
   // delete only its own artifact, never the winner's published workbook.
@@ -358,7 +324,7 @@ export async function processQueuedOrderExport(
       } else {
         matchedOrderCount = await writeMembershipManifest(
           membershipPath,
-          snapshotWhere!,
+          await exportMembershipWhere(stored, orderExport, tx),
           tx,
         );
       }
@@ -1666,6 +1632,44 @@ async function* billRows(membershipPath: string, tx: Prisma.TransactionClient): 
       }
     }
   }
+}
+
+/** 待打印名单需查库得到，必须与明细使用同一事务，文件内各表才是同一时刻的数据。 */
+async function exportMembershipWhere(
+  stored: StoredExportFilter,
+  orderExport: { createdById: string; snapshotAt: Date },
+  tx: Prisma.TransactionClient,
+): Promise<Prisma.OrderWhereInput> {
+  const actor = { id: orderExport.createdById, role: Role.ADMIN } as const;
+  let resultWhere: Prisma.OrderWhereInput;
+  if (
+    stored.scope === 'filtered' &&
+    isAdminOrderWorkspaceExportParams(stored.params)
+  ) {
+    const parsed = parseAdminOrderWorkspaceQuery(stored.params);
+    if (parsed.issues.length > 0) {
+      throw new InvalidOrderExportStoredFilterError();
+    }
+    const { resolveAdminWorkspaceResultWhere } = await import(
+      './admin-workspace-filters'
+    );
+    resultWhere = await resolveAdminWorkspaceResultWhere(
+      actor,
+      parsed.query,
+      orderExport.snapshotAt,
+      tx,
+    );
+  } else {
+    const { query, issues } = parseOrderListQuery(stored.params);
+    if (issues.length > 0) throw new InvalidOrderExportStoredFilterError();
+    resultWhere = buildOrderWhere(
+      actor,
+      stored.scope === 'all'
+        ? parseOrderListQuery({}).query.filters
+        : query.filters,
+    );
+  }
+  return { AND: [resultWhere, { createdAt: { lte: orderExport.snapshotAt } }] };
 }
 
 async function writeMembershipManifest(

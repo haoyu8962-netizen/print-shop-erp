@@ -512,6 +512,7 @@ describe('processQueuedOrderExport', () => {
         starred: true,
       }),
       NOW,
+      txMock,
     );
   });
 
