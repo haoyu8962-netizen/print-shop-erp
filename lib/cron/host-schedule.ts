@@ -1,4 +1,4 @@
-export type HostCronTask = {
+type HostCronTask = {
   endpoint: string;
   schedule: string;
   name: string;
