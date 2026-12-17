@@ -18,7 +18,7 @@ export const ORDER_FEE_SELECT = {
   quotedFeeCompleteness: true,
   items: { select: { quoteDisposition: true } },
   customerCharges: { select: { status: true } },
-} as const satisfies Prisma.OrderSelect;
+} as const;
 
 type FeeRow = Prisma.OrderGetPayload<{ select: typeof ORDER_FEE_SELECT }>;
 
@@ -54,7 +54,7 @@ export function orderAmountCells(row: FeeRow): XlsxCellValue[] {
   ];
 }
 
-export type PricedCellState = '未报价' | '待核价' | '已定价';
+type PricedCellState = '未报价' | '待核价' | '已定价';
 
 /** 本批工单中还没有任何报价的草稿；其款式与包装保存的金额只是默认值。 */
 export async function loadUnquotedDraftIds(tx: Prisma.TransactionClient, orderIds: readonly string[]): Promise<Set<string>> {
