@@ -28,6 +28,7 @@ import { parseCatalogPaperWeight } from './order/catalog-pricing-facts';
 import { hasPaperNameSeparator } from './price/blank-paper';
 import { acquirePriceRuleSnapshotWriteLock } from './price/rule-snapshot-lock';
 import { materialStockAlertForCrossing } from './material-stock-alert';
+import { exceedsStockQuantityMax, STOCK_QUANTITY_MAX } from './stock-quantity-limit';
 import { activePaperNameConflict, paperIdentityMutationError } from './material-paper-identity';
 
 export { MATERIAL_CATEGORY_LABELS } from './material-labels';
@@ -704,6 +705,11 @@ export async function applyMaterialStockMovement(
 
   if (next.lt(0) || nextLocation.lt(0)) {
     throw new LocationStockShortageError(locationCurrent.toFixed(2));
+  }
+  if (data.direction === TxDirection.IN && exceedsStockQuantityMax(next)) {
+    throw new MaterialInvariantError(
+      `入库后该物料库存合计为 ${next.toFixed(2)}，超过可保存的上限 ${STOCK_QUANTITY_MAX}，本次未入库。请核对数量后重试`,
+    );
   }
 
   // Location stock is authoritative. Its database trigger synchronizes the
