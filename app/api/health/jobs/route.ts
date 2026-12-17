@@ -9,6 +9,7 @@ import {
   smartBotRecoveryWaitMs,
 } from '@/lib/background-jobs/health';
 import { backgroundJobsMode } from '@/lib/background-jobs/mode';
+import { orderPdfMode } from '@/lib/pdf/mode.mjs';
 import { configuredSmartBotIdDigest } from '@/lib/notification/smart-bot-identity';
 
 export const runtime = 'nodejs';
@@ -66,7 +67,10 @@ export async function GET(): Promise<Response> {
         status: report.level,
         time: health.observedAt.toISOString(),
         mode,
-        pdf: { ready: mode === 'durable' ? hasReadyPdfWorker(health, version) : null },
+        pdf: {
+          ready: mode === 'durable' ? hasReadyPdfWorker(health, version) : null,
+          orderMode: orderPdfMode(),
+        },
         jobs: {
           pending: health.pending,
           running: health.running,

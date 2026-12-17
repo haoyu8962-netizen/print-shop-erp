@@ -92,6 +92,7 @@ describe('order PDF route', () => {
     const response = await request(query);
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('application/pdf');
+    expect(response.headers.get('x-pdf-render-mode')).toBe('direct');
     expect(mocks.html).toHaveBeenCalledWith(expect.anything(), { factoryName: '测试工厂' });
     expect(decodeURIComponent(response.headers.get('content-disposition') ?? '')).toContain('_外销甲.pdf');
   });
@@ -230,6 +231,16 @@ it('returns ready JSON only after download checks, without exposing artifact nam
   expect(mocks.order).toHaveBeenCalledTimes(2);
 });
 
+it('marks a finished queued PDF with its render mode and task id', async () => {
+  mocks.mode.mockReturnValue('durable');
+  mocks.wait.mockResolvedValue({ status: 'ready', artifactName: 'job-1.pdf' });
+  mocks.read.mockResolvedValue(Buffer.from('pdf'));
+  const response = await request();
+  expect(response.status).toBe(200);
+  expect(response.headers.get('x-pdf-render-mode')).toBe('queued');
+  expect(response.headers.get('x-pdf-job-id')).toBe('job-1');
+});
+
 it('defaults a single download to direct rendering even when workers use durable mode', async () => {
   vi.stubEnv('PDF_ORDER_MODE', '');
   mocks.mode.mockReturnValue('durable');
@@ -243,6 +254,8 @@ it('defaults a single download to direct rendering even when workers use durable
   }));
   expect(response.headers.get('cache-control')).toBe('private, no-store');
   expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+  expect(response.headers.get('x-pdf-render-mode')).toBe('direct');
+  expect(response.headers.get('x-pdf-job-id')).toBeNull();
 });
 
 it('preserves existing authorized task links after switching to direct mode', async () => {

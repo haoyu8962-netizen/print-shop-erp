@@ -6,6 +6,13 @@ import { randomBytes } from 'node:crypto';
 import { cpus, totalmem } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import {
+  judgeSalaryExport,
+  pdfQueueEvidence,
+  pdfQueueEvidenceSatisfied,
+  readSalaryWorkbookStats,
+  summarizePdfQueueEvidence,
+} from './load-test-judge.mjs';
 
 const DEFAULT_BASE_URL = 'http://127.0.0.1:3000';
 const DEFAULT_DENIED_HOSTS = new Set(['bag.sshapi.cn']);
@@ -516,10 +523,15 @@ async function runSalaryExportScenario(url, headers) {
           'x-real-ip': documentationIp(worker + 1),
         },
         timeoutMs,
+        keepBody: true,
       }),
     ),
   );
 
+  const formal = executionMode === 'formal';
+  const minRows = Math.max(9_000, preflight?.thresholds?.minSalaryRows ?? 0);
+  const minWorkers = Math.max(50, preflight?.thresholds?.minSalaryWorkers ?? 0);
+  const workbooks = [];
   for (const sample of samples) {
     if (
       sample.status === 200 &&
@@ -529,10 +541,26 @@ async function runSalaryExportScenario(url, headers) {
         sample.bodyHexPrefix !== '504b0304')
     ) {
       sample.error = 'invalid XLSX response';
+    } else if (sample.status === 200) {
+      let stats = null;
+      try {
+        stats = readSalaryWorkbookStats(sample.body);
+      } catch {
+        stats = null;
+      }
+      workbooks.push(stats);
+      sample.error = judgeSalaryExport({
+        formal,
+        workerId,
+        stats,
+        minRows,
+        minWorkers,
+      });
     }
+    delete sample.body;
   }
 
-  return summarizeHttpSamples(samples, {
+  const summary = summarizeHttpSamples(samples, {
     concurrency,
     durationSeconds: null,
     paths: [requestUrl.pathname],
@@ -542,6 +570,14 @@ async function runSalaryExportScenario(url, headers) {
     workerId: workerId ?? null,
     p95LimitMs: positiveNumber('p95-ms', 10_000),
   });
+  return {
+    ...summary,
+    workbook: {
+      targetWorkers: minWorkers,
+      targetRows: minRows,
+      observed: workbooks.filter(Boolean),
+    },
+  };
 }
 
 async function runPdfScenario(url, headers) {
@@ -632,7 +668,13 @@ async function runPdfScenario(url, headers) {
       passed:
         count === requestedCount &&
         summary.unexpectedErrors === 0 &&
-        (executionMode !== 'formal' || healthSummary.formalReady) &&
+        (executionMode !== 'formal' ||
+          (healthSummary.formalReady &&
+            pdfQueueEvidenceSatisfied({
+              evidence: summary.queueEvidence,
+              completed: summary.completed,
+              healthOrderModes: healthSummary.orderModes,
+            }))) &&
         summary.completionLatencyMs.mean <= positiveNumber('mean-ms', 8_300),
     },
   };
@@ -684,6 +726,7 @@ async function fetchPdfUntilComplete(initialUrl, { headers, timeoutMs }) {
         firstResponseMs,
         completionMs: performance.now() - started,
         bytes: sample.bytes,
+        ...pdfQueueEvidence(sample.headers),
         error: null,
       };
     }
@@ -753,7 +796,7 @@ function retryTarget(headers, currentUrl) {
   };
 }
 
-async function timedFetch(url, { headers, timeoutMs }) {
+async function timedFetch(url, { headers, timeoutMs, keepBody = false }) {
   const started = performance.now();
   try {
     const response = await fetch(url, {
@@ -773,6 +816,7 @@ async function timedFetch(url, { headers, timeoutMs }) {
       bytes: body.byteLength,
       bodyPrefix,
       bodyHexPrefix,
+      ...(keepBody ? { body: Buffer.from(body) } : {}),
       contentType: response.headers.get('content-type') ?? '',
       headers: Object.fromEntries(response.headers.entries()),
       error: null,
@@ -860,6 +904,7 @@ function summarizePdfSamples(samples) {
     completionLatencyMs: distribution(
       samples.map((sample) => sample.completionMs),
     ),
+    queueEvidence: summarizePdfQueueEvidence(samples),
     totalBytes: samples.reduce((sum, sample) => sum + sample.bytes, 0),
     maxAttempts: Math.max(0, ...samples.map((sample) => sample.attempts)),
     schedulingDelayMs: distribution(
@@ -877,6 +922,10 @@ function summarizeHealth(samples) {
     (sample) => sample.status === 200 && sample.body,
   );
   const modes = countBy(successful, (sample) => sample.body.mode ?? '(missing)');
+  const orderModes = countBy(
+    successful,
+    (sample) => sample.body.pdf?.orderMode ?? '(missing)',
+  );
   const maxPendingLight = Math.max(
     0,
     ...successful.map((sample) => sample.body.jobs?.pending?.LIGHT ?? 0),
@@ -928,6 +977,7 @@ function summarizeHealth(samples) {
     samples: samples.length,
     statuses: countBy(samples, (sample) => String(sample.status)),
     modes,
+    orderModes,
     maxPending: { LIGHT: maxPendingLight, HEAVY: maxPendingHeavy },
     maxRunning,
     maxStaleRunning,
@@ -1050,6 +1100,9 @@ async function loadFormalPreflight() {
     ['dev', '(unset)'].includes(report.configuration.appVersion)
   ) {
     throw new Error('Formal preflight must confirm a non-dev APP_VERSION');
+  }
+  if (report.configuration?.pdfOrderMode !== 'queued') {
+    throw new Error('Formal preflight must confirm PDF_ORDER_MODE=queued');
   }
   if (report.configuration?.ossConfigured !== true) {
     throw new Error('Formal preflight must confirm a complete test OSS configuration');
