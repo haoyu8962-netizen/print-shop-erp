@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 import { db } from '@/lib/db';
+import { cancelOrder } from '@/lib/order';
 import { parseAnalyticsFilters } from '../filters';
 import { analyticsCsv } from '../export';
 import { getAnalyticsOverview } from '../overview';
 import { getAnalyticsReport } from '../service';
-import { getAnalyticsSales, getAnalyticsTrend } from '../queries';
+import { getAnalyticsFinance, getAnalyticsSales, getAnalyticsTrend } from '../queries';
 
 const url = process.env.DATABASE_URL;
 const isolated = !!url && url === process.env.E2E_DATABASE_URL &&
@@ -122,6 +123,24 @@ pg('analytics sales attribution · real PostgreSQL', () => {
     expect(options.every(option => !option.current)).toBe(true);
     expect((await getAnalyticsReport(admin, { ...filters, sales: id('order') })).total).toBe(1);
     expect((await getAnalyticsReport(admin, { ...filters, sales: id('rework') })).total).toBe(1);
+  });
+
+  it('转岗账号只有未提交就取消的草稿时不在选项中，缺少提交日期但已完工或已结算的仍保留', async () => {
+    const id = (name: string) => `${prefix}_dated_${name}`;
+    const names = ['withdrawn', 'completed', 'settled'];
+    await db.user.createMany({ data: names.map(name => ({ id: id(name), username: id(name), displayName: `转岗${name}`, role: 'SALES' as const, password: 'not-a-login-hash' })) });
+    const order = (name: string) => ({ orderNo: `${id(name)}_order`, customName: `转岗${name}`, submitterId: id(name), createdById: id(name), submitterRole: 'SALES' as const, settlementType: 'EXTERNAL_SALES' as const });
+    const draft = await db.order.create({ data: { ...order('withdrawn'), status: 'DRAFT' } });
+    await cancelOrder(draft.id, { id: id('withdrawn'), role: 'SALES' }, '客户不再需要', day, draft.editVersion);
+    expect(await db.order.findUniqueOrThrow({ where: { id: draft.id } })).toMatchObject({ status: 'CANCELLED', submittedAt: null, completedAt: null, settledAt: null });
+    await db.order.create({ data: { ...order('completed'), status: 'COMPLETED', completedAt: day } });
+    await db.order.create({ data: { ...order('settled'), status: 'CANCELLED', settledAt: day, settledFee: '8' } });
+    await db.user.updateMany({ where: { id: { in: names.map(id) } }, data: { role: 'WORKER', workerType: 'MACHINE' } });
+
+    const options = (await getAnalyticsSales(admin)).filter(option => option.id.startsWith(id('')));
+    expect(options.map(option => option.id).sort()).toEqual(['completed', 'settled'].map(id));
+    expect(await getAnalyticsTrend(admin, { ...filters, sales: id('completed') })).toEqual([{ day: '2026-06-15', count: 1, submitted: 0 }]);
+    expect((await getAnalyticsFinance(admin, { ...filters, sales: id('settled') })).settled).toBe('8.00');
   });
 
   it('销售超过千名时选项仍然完整，现任销售排在转岗账号之前', async () => {
