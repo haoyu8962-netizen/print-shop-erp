@@ -76,6 +76,7 @@ export function PillPicker<T extends string | number>({
   disabled,
   required,
   note,
+  emptyHint,
   error,
   onChange,
 }: {
@@ -86,12 +87,15 @@ export function PillPicker<T extends string | number>({
   disabled?: boolean;
   required?: boolean;
   note?: string;
+  /** 没有可选项时显示的说明。 */
+  emptyHint?: string;
   error?: string;
   onChange: (value: T) => void;
 }) {
   const messageId = `${id}-message`;
   return (
     <fieldset
+      id={id}
       className="min-w-0"
       aria-invalid={Boolean(error)}
       aria-describedby={error ? messageId : undefined}
@@ -105,6 +109,7 @@ export function PillPicker<T extends string | number>({
           </span>
         ) : null}
       </legend>
+      {emptyHint && options.length === 0 ? <p className="text-xs text-muted-foreground">{emptyHint}</p> : null}
       <div className="flex flex-wrap gap-1.5">
         {options.map((option) => {
           const selected = option.value === value;

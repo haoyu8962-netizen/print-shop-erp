@@ -3,6 +3,7 @@ import { hasRetiredPaperItem, RETIRED_PAPER_MESSAGE } from '@/lib/rules/paper-av
 import type { WorkbenchItemQuoteInput } from '@/lib/workbench/item-quote';
 import { calculateCreateOrderQuoteFromCatalogInTx } from '@/lib/order/create-order-quote-service';
 import { presentCreateOrderPlateFee } from '@/lib/order/create-order-quote-presentation';
+import { findUnavailableFoilColors } from '@/lib/order/foil-color-availability';
 import {
   suggestWorkbenchAmount,
   workbenchPricingReasons,
@@ -16,8 +17,10 @@ export async function calculateWorkbenchItem(
   if (hasRetiredPaperItem([item])) {
     return { status: 'error', message: RETIRED_PAPER_MESSAGE };
   }
-  const calculated = await db.$transaction((tx) =>
-    calculateCreateOrderQuoteFromCatalogInTx(tx, {
+  const calculated = await db.$transaction(async (tx) => {
+    const [foilIssue] = await findUnavailableFoilColors(tx, [item]);
+    if (foilIssue) return foilIssue.message;
+    return calculateCreateOrderQuoteFromCatalogInTx(tx, {
       now: new Date(),
       includeOrderCharges: false,
       facts: {
@@ -34,8 +37,9 @@ export async function calculateWorkbenchItem(
           },
         ],
       },
-    }),
-  );
+    });
+  });
+  if (typeof calculated === 'string') return { status: 'error', message: calculated };
   const preview = calculated.processing.items[0]!;
   const baseAmount = preview.complete ? preview.suggestedSubtotal : null;
   return {

@@ -6,6 +6,7 @@ import { LocalDesignImagePreview } from '../LocalDesignImagePreview';
 
 function prepared(fileType: DesignFileType) {
   return {
+    clientUploadId: 'design',
     file: { name: 'design.png', size: 48 * 1024 } as File,
     fileType,
     mimeType:

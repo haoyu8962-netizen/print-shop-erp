@@ -2,6 +2,7 @@ import type {
   CancellationSettlementPreview,
   OrderChangePricingPreview,
 } from '@/lib/order/change-request';
+import type { LatestOrderFees } from '@/lib/order/create-order-quote-presentation';
 import type { OrderPricingReviewPreview } from '@/lib/order/pricing-review';
 import type { OrderPricingStatusValue } from '@/lib/order/pricing-status';
 import type { OrderQuotedFeeCompleteness } from '@/generated/prisma/enums';
@@ -23,6 +24,8 @@ export type SubmitOrderMutationResult =
       quoteToken: string;
       quotedFee: string;
       quotedFeeCompleteness: OrderQuotedFeeCompleteness;
+      /** 与新凭证对应的逐项费用；寄样、打样为 null。 */
+      latestFees: LatestOrderFees | null;
       message: string;
     }
   | { status: 'invalid'; fieldErrors: Record<string, string[]> }

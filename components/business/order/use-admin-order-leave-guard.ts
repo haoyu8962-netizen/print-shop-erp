@@ -17,8 +17,10 @@ type BrowserNavigateEvent = Event & {
 };
 
 export type PendingOrderEditorNavigation = {
-  /** Display/debug information only; resume preserves the original navigation. */
   href: string;
+  /** 被点击的链接；浏览器前进和后退时为空。 */
+  source: HTMLAnchorElement | null;
+  /** 重放原来的点击或历史跳转，之后不再拦截。 */
   resume: () => void;
 };
 
@@ -35,8 +37,10 @@ export function isDifferentOrderEditorPage(
 }
 
 /**
- * Guard admin drafts without inserting duplicate history entries or replacing
- * Next's history state. Navigation API cancellation happens before App Router
+ * Guard order drafts (admin editor, sales editor and order creation) against
+ * links anywhere in the document, including the sidebar and breadcrumb outside
+ * the page, without inserting duplicate history entries or replacing Next's
+ * history state. Navigation API cancellation happens before App Router
  * receives popstate, so cancelling keeps both the URL and the draft in place.
  * Older browsers retain link and full-document beforeunload protection.
  */
@@ -81,6 +85,8 @@ export function useAdminOrderLeaveGuard({
         !link ||
         (link.target && link.target !== '_self') ||
         link.hasAttribute('download') ||
+        // 已停用的链接自己会取消跳转。
+        link.getAttribute('aria-disabled') === 'true' ||
         !isDifferentOrderEditorPage(location.href, link.href)
       )
         return;
@@ -88,6 +94,7 @@ export function useAdminOrderLeaveGuard({
       event.stopPropagation();
       onBlocked({
         href: link.href,
+        source: link,
         resume: () => {
           released.current = true;
           // Replaying the original link preserves Next Link's replace/scroll
@@ -113,6 +120,7 @@ export function useAdminOrderLeaveGuard({
       const { key, url } = event.destination;
       onBlocked({
         href: url,
+        source: null,
         resume: () => {
           released.current = true;
           const result = navigation!.traverseTo(key);

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { Client } from 'pg';
 import sharp from 'sharp';
-import { E2E_PASSWORD, E2E_USERS, login, selectExternalSalesForAdminOrder } from './_helpers';
+import { E2E_PASSWORD, E2E_USERS, login, openFirstOrderItemEditor, selectExternalSalesForAdminOrder, withDb } from './_helpers';
 
 for (const actor of ['owner', 'sales'] as const) {
   for (const variant of [
@@ -237,6 +237,69 @@ for (const actor of ['owner', 'sales'] as const) {
     });
   }
 }
+
+for (const actor of ['owner', 'sales'] as const) test(`${actor}: 同时清空混装和单独包装的每包数量后可以重新填写，保存的包装归属不变`, async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.route((url) => url.hostname.endsWith('.aliyuncs.com'), (route) =>
+    route.request().method() === 'PUT' ? route.abort('failed') : route.continue());
+  const name = `清空每包数量 ${actor} ${Date.now()}`;
+  await login(page, { from: '/orders/new', username: E2E_USERS[actor].username, password: E2E_PASSWORD });
+  await openFirstOrderItemEditor(page);
+  if (actor === 'owner') await selectExternalSalesForAdminOrder(page);
+  await page.getByRole('textbox', { name: '工单名称', exact: true }).fill(name);
+  await page.getByRole('textbox', { name: '收货地址', exact: true }).fill('张三 13800138000 广东省佛山市南海区测试路1号');
+  await page.getByRole('group', { name: '纸张材质', exact: true }).getByRole('button', { name: '艳红珠光纸', exact: true }).click();
+  const packs = page.getByRole('spinbutton', { name: '每包数量', exact: true });
+  const addSpecification = page.getByRole('button', { name: '＋ 添加规格', exact: true });
+  await addSpecification.click();
+  await expect(packs).toHaveCount(2);
+  await page.getByRole('button', { name: '混装', exact: true }).click();
+  await packs.nth(0).fill('5');
+  await packs.nth(1).fill('5');
+  await addSpecification.click();
+  await expect(packs).toHaveCount(3);
+  await packs.nth(2).fill('5');
+
+  await packs.nth(1).fill('');
+  await packs.nth(2).fill('');
+  await packs.nth(1).fill('4');
+  await packs.nth(2).fill('6');
+  await packs.nth(2).blur();
+  await expect(packs.nth(1)).toHaveValue('4');
+  await expect(packs.nth(2)).toHaveValue('6');
+
+  // 清空后移除其他规格，留下的规格仍可填写。
+  await packs.nth(1).fill('');
+  await packs.nth(2).fill('');
+  await page.getByRole('tablist', { name: '规格明细' }).getByRole('tab').first().click();
+  await page.getByRole('button', { name: '移除当前规格', exact: true }).click();
+  await expect(packs).toHaveCount(2);
+  await packs.nth(0).fill('4');
+  await packs.nth(1).fill('6');
+  await packs.nth(1).blur();
+  await expect(packs.nth(0)).toHaveValue('4');
+  await expect(packs.nth(1)).toHaveValue('6');
+
+  if (actor === 'owner') await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+  else {
+    await page.locator('input[type="file"]').first().setInputFiles({ name: 'packaging-test.png', mimeType: 'image/png',
+      buffer: await sharp({ create: { width: 64, height: 64, channels: 3, background: 'white' } }).png().toBuffer() });
+    await page.getByRole('button', { name: '创建并提交', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: /^(确认提交并申请核价|确认无误，提交)$/ }).click();
+  }
+  const savedGroups = () => withDb(async (db) => (await db.query(
+    `SELECT g.mode, g."actualBagCount", l."unitsPerBag", i.sequence
+     FROM "Order" o JOIN "OrderPackagingGroup" g ON g."orderId"=o.id
+     JOIN "OrderPackagingGroupLine" l ON l."packagingGroupId"=g.id JOIN "OrderItem" i ON i.id=l."orderItemId"
+     WHERE o."customName"=$1 ORDER BY i.sequence`, [name])).rows);
+  await expect.poll(savedGroups, { timeout: 30_000 }).toEqual([
+    { mode: 'SINGLE_STYLE', actualBagCount: 250, unitsPerBag: 4, sequence: 1 },
+    { mode: 'SINGLE_STYLE', actualBagCount: 167, unitsPerBag: 6, sequence: 2 },
+  ]);
+  expect(errors).toEqual([]);
+});
 
 test('管理员多地址装盒分别进位，保存两盒而非一盒', async ({page}) => {
   // 与同文件其它装盒用例一致：CI 的 2 核 runner 上登录 + 报价 + 保存跳转超过默认 30 秒。

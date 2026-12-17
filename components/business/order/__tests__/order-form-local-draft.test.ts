@@ -91,6 +91,16 @@ describe('order form local draft', () => {
       })]);
     }
   });
+  it('恢复专版手填的目录外克重', () => {
+    const values = formValues();
+    const item = { ...values.items[0], paperType: '175g珠光艳闪', paperWeightGsm: 175, manualPaperWeight: true };
+    const parsed = parseLocalOrderFormDraft(JSON.stringify({
+      version: 5, pricingScope: 'external-sales', savedAt: '2026-12-17T01:00:00Z', values: { ...values, items: [item] },
+    }), 'external-sales');
+    expect(parsed?.values.items).toEqual([expect.objectContaining({
+      paperType: '175g珠光艳闪', paperWeightGsm: 175, manualPaperWeight: true,
+    })]);
+  });
   it.each([undefined, null, 'foil', [5]])(
     'rejects structurally corrupt craft lists: %j',
     (crafts) => {

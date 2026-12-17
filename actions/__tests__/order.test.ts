@@ -69,6 +69,7 @@ const {
     readonly quoteToken: string;
     readonly quotedFee: string;
     readonly quotedFeeCompleteness: OrderQuotedFeeCompleteness;
+    readonly latestFees = { quote: { knownTotal: '536.30' }, otherCharges: { amount: '30.00', pending: false } };
     constructor() {
       super('报价已变化，请再次复核');
       this.name = 'OrderQuoteChangedError';
@@ -799,6 +800,7 @@ describe('submitOrderAction', () => {
       status: 'quote_changed',
       quotedFee: '566.30',
       quotedFeeCompleteness: OrderQuotedFeeCompleteness.COMPLETE,
+      latestFees: { quote: { knownTotal: '536.30' }, otherCharges: { amount: '30.00', pending: false } },
     });
     expect(revalidatePathMock).not.toHaveBeenCalled();
   });

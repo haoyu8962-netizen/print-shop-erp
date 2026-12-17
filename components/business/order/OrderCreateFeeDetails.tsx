@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { formatMoney } from '@/lib/dashboard/format';
 import { cn } from '@/lib/utils';
+import type { LatestOrderFees } from '@/lib/order/create-order-quote-presentation';
 import type {
   OrderFormBRailProps,
   OrderFormBQuoteStatus,
@@ -64,6 +65,7 @@ export function OrderCreateFeeDetails({
   packaging,
   plateFee,
   logistics,
+  otherCharges,
   onItemClick,
 }: Pick<
   OrderFormBRailProps,
@@ -73,7 +75,7 @@ export function OrderCreateFeeDetails({
   | 'logistics'
   | 'usesExternalSalesPricing'
   | 'onItemClick'
->) {
+> & { otherCharges?: LatestOrderFees['otherCharges'] }) {
   return (
     <div className="divide-y text-sm">
       {feeDesignGroups(quoteItems).map((group) => <section key={group.key}>
@@ -122,6 +124,10 @@ export function OrderCreateFeeDetails({
               }
               source="AUTO"
             />
+        {otherCharges ? (
+          <FeeRow label={otherCharges.pending ? '整单费用与减免（另有待核金额）' : '整单费用与减免'}
+            amount={otherCharges.amount} source="ADMIN" />
+        ) : null}
       </dl>
     </div>
   );

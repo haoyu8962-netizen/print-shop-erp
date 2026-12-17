@@ -7,6 +7,7 @@ import {
 import {
   normalizeCatalogPricingText,
   parseCatalogPaperWeight,
+  catalogPaperFamilyLabel,
   catalogPricingFactChoices,
 } from '@/lib/order/catalog-pricing-facts';
 import { productCategoryMatchesPricingRoute } from '@/lib/order/pricing-route';
@@ -73,12 +74,6 @@ const AUTOMATIC_ROUTES = [
   OrderItemPricingRoute.COLOR_PRINT,
 ] as const;
 
-function paperFamilyLabel(paperType: string): string {
-  return paperType
-    .replace(/^\s*\d+(?:\.\d+)?\s*(?:g|克)\s*/iu, '')
-    .trim();
-}
-
 function paperAppearance(
   label: string,
 ): ExternalOrderPaper['appearance'] {
@@ -136,7 +131,7 @@ export function buildExternalOrderPapers<
       paperMaterialId,
       outOfStock,
     } = args;
-    const label = paperFamilyLabel(paperType);
+    const label = catalogPaperFamilyLabel(paperType);
     if (!label || isRetiredPaper({ paperType, weight })) return;
     const key = normalizeCatalogPricingText(label);
     const entry = byKey.get(key) ?? { label, variants: [] };
@@ -319,13 +314,8 @@ export function externalOrderPaperFromType(
   paperMaterials?: readonly ExternalOrderPaperMaterial[],
 ): ExternalOrderPaper | null {
   if (!paperType) return null;
-  return (
-    buildExternalOrderPapers(products, paperMaterials).find((paper) =>
-      paper.variants.some((candidate) =>
-        sameCatalogText(candidate.paperType, paperType),
-      ),
-    ) ?? null
-  );
+  const key = normalizeCatalogPricingText(catalogPaperFamilyLabel(paperType));
+  return buildExternalOrderPapers(products, paperMaterials).find((paper) => paper.key === key) ?? null;
 }
 
 export function externalOrderPaperType(

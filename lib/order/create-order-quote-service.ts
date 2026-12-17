@@ -37,6 +37,7 @@ import {
   PublishedCreateOrderPriceAdapterError,
   readPublishedCreateOrderPriceSnapshot,
 } from './create-order-published-rule-adapter';
+import { findUnavailableFoilColorSummary } from './foil-color-availability';
 import { isNewOrderPricingRoute } from './pricing-route';
 
 export type CreateOrderQuoteItemInput = Omit<
@@ -224,6 +225,8 @@ export async function quoteExternalCreateOrder(
 
   try {
     return await db.$transaction(async (tx) => {
+      const foilSummary = await findUnavailableFoilColorSummary(tx, input.items);
+      if (foilSummary) throw new CreateOrderQuoteError(foilSummary);
       const itemKeys = input.items.map((_, index) => String(index + 1));
       const catalogItems = input.items.map((item, index) => {
         if (item.manualQuoteReason?.trim()) {

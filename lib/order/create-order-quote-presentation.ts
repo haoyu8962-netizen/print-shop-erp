@@ -70,6 +70,14 @@ export type CreateOrderQuotePresentation = {
   quoteToken: string;
 };
 
+/** 提交时重新核价得到的完整费用，与新的确认凭证和合计对应。 */
+export type LatestOrderFees = {
+  /** 款式、包装组的顺序与工单一致。 */
+  quote: CreateOrderQuotePresentation;
+  /** 管理员添加的整单费用与减免，没有时为 null。 */
+  otherCharges: { amount: string; pending: boolean } | null;
+};
+
 export type CreateOrderPlateFeePreview = {
   status: 'PENDING';
   amount: null;

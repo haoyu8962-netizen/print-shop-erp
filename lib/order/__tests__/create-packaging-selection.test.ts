@@ -59,6 +59,43 @@ it('混装组成暂时清空时可继续编辑原混装组', () => {
   expect(createPackagingGroupIndex([{ name: null, mode: Mode.MIXED_STYLE, actualBagCount: 10, itemUnitsPerBag: [5, 0] }], 1)).toBe(0);
 });
 
+describe('清空每包数量不改变规格所属的包装组', () => {
+  type Groups = Parameters<typeof createPackagingGroupIndex>[0];
+  const memberships = (groups: Groups, itemCount: number) =>
+    Array.from({ length: itemCount }, (_, index) => createPackagingGroupIndex(groups, index));
+  const single = (index: number, itemCount: number) => ({ name: null, mode: Mode.SINGLE_STYLE, actualBagCount: 1,
+    itemUnitsPerBag: Array.from({ length: itemCount }, (_, item) => (item === index ? 5 : 0)) });
+  const mixedThenSingles = (mixed: number, singles: number): Groups => {
+    const itemCount = mixed + singles;
+    return [
+      ...(mixed ? [{ name: null, mode: Mode.MIXED_STYLE, actualBagCount: 1,
+        itemUnitsPerBag: Array.from({ length: itemCount }, (_, item) => (item < mixed ? 5 : 0)) }] : []),
+      ...Array.from({ length: singles }, (_, index) => single(mixed + index, itemCount)),
+    ];
+  };
+
+  it.each([[0, 3], [2, 0], [2, 1], [2, 2], [3, 2]])('混装 %i 个、单独包装 %i 个，任意组合清空后归属不变', (mixed, singles) => {
+    const itemCount = mixed + singles;
+    const groups = mixedThenSingles(mixed, singles);
+    const expected = memberships(groups, itemCount);
+    expect(expected).not.toContain(-1);
+    for (let cleared = 0; cleared < 2 ** itemCount; cleared += 1) {
+      const unfinished = groups.map((group) => ({ ...group,
+        itemUnitsPerBag: group.itemUnitsPerBag.map((units, index) => ((cleared >> index) & 1 ? 0 : units)) }));
+      expect(memberships(unfinished, itemCount), `清空组合 ${cleared.toString(2)}`).toEqual(expected);
+    }
+  });
+
+  it('混装组排在单独包装的规格之间时，清空后仍各归原组', () => {
+    const groups = [single(0, 4), { ...single(1, 4), mode: Mode.MIXED_STYLE, itemUnitsPerBag: [0, 5, 5, 0] }, single(3, 4)];
+    for (let cleared = 0; cleared < 16; cleared += 1) {
+      const unfinished = groups.map((group) => ({ ...group,
+        itemUnitsPerBag: group.itemUnitsPerBag.map((units, index) => ((cleared >> index) & 1 ? 0 : units)) }));
+      expect(memberships(unfinished, 4)).toEqual([0, 1, 1, 2]);
+    }
+  });
+});
+
 it('清空每包数量后改为不包装仍保留规格归属', () => {
   const incomplete = [{ ...groups[0], itemUnitsPerBag: [0, 0] }, groups[1]];
   const changed = changeCreatePackagingMode(incomplete, 2, 0, Mode.UNPACKED);

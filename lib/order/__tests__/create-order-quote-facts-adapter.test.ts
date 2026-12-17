@@ -381,6 +381,33 @@ describe('buildCreateOrderQuoteInputFromCatalog', () => {
     expect(error.code).toBe('CATALOG_PAPER_CHANGED');
   });
 
+  it('通用专版纸张在售但克重不在目录时按手填克重转人工核价；克重停用或纸名不在目录时说明原因', async () => {
+    const customProduct = product({
+      id: 'custom-large', code: 'EXT-CUSTOM-LARGE', category: 'CUSTOM_FLAT_FOIL',
+      paperType: null, paperMaterialId: null, weight: null,
+    });
+    const fullCraft = craft({ id: 'craft-full', code: 'FLAT_FOIL_SINGLE' });
+    const papers = [
+      paper({ id: 'paper-linen-150', name: '150g莱尼纹', specification: null }),
+      paper({ id: 'paper-linen-180', name: '180g莱尼纹', specification: null, isActive: false }),
+    ];
+    const build = (facts: { paperType: string; paperWeightGsm: number }) => buildCreateOrderQuoteInputFromCatalog(
+      client({ products: [customProduct], crafts: [fullCraft], papers }),
+      input([item({
+        productId: customProduct.id, pricingRoute: OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL,
+        crafts: [fullCraft.id], hasLocalFoil: false, ...facts,
+      })]),
+    );
+
+    expect((await build({ paperType: '175g莱尼纹', paperWeightGsm: 175 })).items[0]).toMatchObject({
+      paperType: '莱尼纹', paperWeightGsm: 175, configuration: { paper: 'CATALOG', paperWeight: 'MANUAL' },
+    });
+    const inactive = await adapterError(build({ paperType: '180g莱尼纹', paperWeightGsm: 180 }));
+    expect(inactive).toMatchObject({ code: 'CATALOG_PAPER_CHANGED', message: expect.stringContaining('180g莱尼纹 已停用或缺货') });
+    const unknown = await adapterError(build({ paperType: '175g客供云纹纸', paperWeightGsm: 175 }));
+    expect(unknown).toMatchObject({ code: 'CATALOG_PAPER_CHANGED', message: expect.stringContaining('请重新选择') });
+  });
+
   it('事实层保留空白封改尺寸事实，准入层另行拒绝新业务', async () => {
     const result = await buildCreateOrderQuoteInputFromCatalog(
       client({ products: [] }), input([item({ actualWidthMm: 95, actualHeightMm: 170 })]),

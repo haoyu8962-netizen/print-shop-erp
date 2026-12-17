@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CREATE_ORDER_GOLDEN_SNAPSHOT } from '@/lib/price/__tests__/fixtures/create-order-golden-fixtures';
 import { createBlankItem } from '../order-item-configuration';
 
-const mocks = vi.hoisted(() => ({ snapshot: vi.fn(), transaction: vi.fn(), papers: vi.fn() }));
+const mocks = vi.hoisted(() => ({ snapshot: vi.fn(), transaction: vi.fn(), papers: vi.fn(), foils: vi.fn() }));
 vi.mock('@/lib/db', () => ({ db: { $transaction: mocks.transaction } }));
 vi.mock('../create-order-published-rule-adapter', () => ({
   readPublishedCreateOrderPriceSnapshot: mocks.snapshot,
@@ -10,7 +10,10 @@ vi.mock('../create-order-published-rule-adapter', () => ({
 
 import { quoteSampleOrder, SampleOrderError } from '../sample-order';
 
-const tx = { material: { findMany: mocks.papers } };
+const tx = { material: {
+  findMany: (args: { where?: { category?: unknown } }) =>
+    args.where?.category === 'FOIL' ? mocks.foils(args) : mocks.papers(args),
+} };
 function input(purpose: 'PROOF' | 'SAMPLE_SHIPMENT' = 'PROOF') {
   return {
     purpose, customerRef: null, receiverName: '测试', receiverPhone: '13800000000',
@@ -36,6 +39,17 @@ beforeEach(() => {
   mocks.papers.mockResolvedValue([{
     id: 'paper', name: '珠光艳闪', specification: '160g', isActive: true, outOfStock: false,
   }]);
+  mocks.foils.mockResolvedValue([{ name: '亚金' }]);
+});
+
+it('打样报价说明停用的烫金颜色，寄样不核对颜色', async () => {
+  mocks.foils.mockResolvedValue([{ name: '红色' }]);
+  const result = quoteSampleOrder(input());
+  await expect(result).rejects.toBeInstanceOf(SampleOrderError);
+  await expect(result).rejects.toThrow('第 1 款：烫金颜色「哑金」已停用或不可选，请重新选择');
+  mocks.foils.mockClear();
+  await expect(quoteSampleOrder(input('SAMPLE_SHIPMENT'))).resolves.toBeDefined();
+  expect(mocks.foils).not.toHaveBeenCalled();
 });
 
 describe('proof preview uses the published blank sale gate', () => {

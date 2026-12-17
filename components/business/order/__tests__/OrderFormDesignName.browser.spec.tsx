@@ -13,7 +13,7 @@ import { adminCreatePriceFactsKey, adminPackagingPriceFactsKey } from '@/lib/ord
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }) }));
 vi.mock('next/link', () => ({ __esModule: true, default: (props: ComponentProps<'a'>) => <a {...props} /> }));
 vi.mock('next/image', () => ({ default: ({ alt }: { alt: string }) => <span>{alt}</span> }));
-vi.mock('@/actions/order', () => ({ createOrderAction: vi.fn(), submitOrderAction: vi.fn() }));
+vi.mock('@/actions/order', () => ({ createOrderAction: vi.fn(), submitOrderAction: vi.fn(), readOrderSubmissionResultAction: vi.fn(), findCreatedOrdersAction: vi.fn() }));
 vi.mock('@/actions/create-order-quote', () => ({
   quoteExternalCreateOrderAction: vi.fn().mockResolvedValue({ status: 'error', message: '测试不请求报价' }),
   quoteSampleOrderAction: vi.fn(),
@@ -23,6 +23,8 @@ vi.mock('@/actions/design-upload', () => ({
   deleteOrderItemDesignAction: vi.fn(),
   recordDesignUploadAction: vi.fn(),
   signDesignUploadAction: vi.fn(),
+  refreshDesignFilesAction: vi.fn(),
+  listOrderItemDesignsAction: vi.fn(async () => ({ ok: true, designs: [] })),
 }));
 
 import { OrderForm } from '../OrderForm';
@@ -87,7 +89,7 @@ it('whole-design deletion keeps other shipping, packaging and files aligned', as
     ),
   };
   const file = (name: string): PendingDesignImage => ({
-    id: name, prepared: { file: new File(['test'], name), fileType: 'CDR', mimeType: 'application/octet-stream' },
+    id: name, prepared: { clientUploadId: name, file: new File(['test'], name), fileType: 'CDR', mimeType: 'application/octet-stream' },
   });
   snapshot.files = [[file('A.cdr')], [file('B.cdr')], [], [file('C.cdr')]];
   remount('admin', snapshot);
@@ -116,7 +118,7 @@ it('removing the first specification retains its shared design files on the rema
   const item = snapshot.values.items[0];
   snapshot.values.items = [1, 2].map((fig) => ({ ...item, name: '共享款', designGroupKey: 'a', fig }));
   snapshot.files = [[{ id: 'shared', prepared: {
-    file: new File(['test'], 'shared.cdr'), fileType: 'CDR', mimeType: 'application/octet-stream',
+    clientUploadId: 'shared', file: new File(['test'], 'shared.cdr'), fileType: 'CDR', mimeType: 'application/octet-stream',
   } }], []];
   remount('external-sales', snapshot);
   await expect.element(page.getByRole('button', { name: '删除设计款', exact: true })).not.toBeInTheDocument();

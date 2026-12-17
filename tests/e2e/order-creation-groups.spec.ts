@@ -413,15 +413,17 @@ for (const changed of [false, true]) {
       } else await route.continue();
     });
     await page.getByRole('button', { name: '保存工单', exact: true }).click();
-    await expect(page.getByText('工单保存失败，请重试', { exact: true })).toBeVisible();
+    await expect(page.getByText(/没有收到保存结果，工单可能已经保存/)).toBeVisible();
     expect(dropped).toBe(true);
     if (changed) {
       await page.getByLabel('收货地址', { exact: true }).fill('广东省佛山市新地址');
       await page.getByRole('button', { name: '核对费用', exact: true }).click();
     }
     await page.getByRole('button', { name: '保存工单', exact: true }).click();
-    if (changed) await expect(page.getByText(/本次填写与原记录不一致或无法核对/)).toBeVisible();
-    else await expect(page.getByRole('button', { name: '查看已保存工单', exact: true })).toBeVisible();
+    if (changed) {
+      await expect(page.getByText(/上次已经保存，这次修改的内容没有写入/)).toBeVisible();
+      await expect(page.getByRole('link', { name: '打开工单', exact: true })).toBeVisible();
+    } else await expect(page.getByRole('button', { name: '查看已保存工单', exact: true })).toBeVisible();
     const db = new Client({ connectionString: process.env.DATABASE_URL });
     await db.connect();
     try {

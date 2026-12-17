@@ -38,7 +38,7 @@ import {
   resolveOrderItemFoilSides,
   type NewOrderPricingRoute,
 } from './pricing-route';
-import { catalogPaperPricingFacts } from './catalog-paper-identity';
+import { catalogPaperPricingFacts, isManualCatalogPaperWeight } from './catalog-paper-identity';
 
 export { catalogPaperPricingFacts } from './catalog-paper-identity';
 
@@ -392,17 +392,17 @@ function resolvePaperFacts(args: {
     const identityMatches = papers.filter((paper) =>
       matchesPaperIdentity(paper, submitted),
     );
-    if (identityMatches.length !== 1) {
+    if (identityMatches.length !== 1 && !isManualCatalogPaperWeight(papers, submitted)) {
       return fail(
         'CATALOG_PAPER_CHANGED',
         `款式 ${item.itemKey} 的纸张目录身份不存在或不唯一，请重新选择`,
       );
     }
-    const identityPaper = identityMatches[0]!;
-    if (!identityPaper.isActive || identityPaper.outOfStock) {
+    const identityPaper = identityMatches[0];
+    if (identityPaper && (!identityPaper.isActive || identityPaper.outOfStock)) {
       return fail(
         'CATALOG_PAPER_CHANGED',
-        `款式 ${item.itemKey} 的纸张已停用或缺货`,
+        `款式 ${item.itemKey} 的纸张 ${identityPaper.name} 已停用或缺货，请重新选择`,
       );
     }
   }

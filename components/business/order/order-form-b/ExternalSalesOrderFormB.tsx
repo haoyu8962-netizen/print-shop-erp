@@ -592,9 +592,6 @@ function useOrderFormBController({
     fieldId: string;
     message: string;
   } | null>(null);
-  const [customNameOverride, setCustomNameOverride] = useState<string | null>(
-    null,
-  );
   const { rootRef, handledErrorFocusRequestRef, issueFocusTimerRef, removeButtonRef,
     styleNavRef, specificationNavRef, removeSpecificationRef, restoreDeleteFocusRef, cancelIssueFocus } = useOrderFormFocus(itemFields.length);
 
@@ -633,7 +630,9 @@ function useOrderFormBController({
       const invalidOwner = root.querySelector<HTMLElement>(
         '[aria-invalid="true"]:not([tabindex="-1"]), [data-invalid="true"]',
       );
+      const optionGroup = /^items\.\d+\.(paper|weight|specification|foil-front|foil-back)$/.exec(explicitTarget?.fieldId ?? '')?.[1];
       const target =
+        (optionGroup ? root.querySelector<HTMLElement>(`fieldset[id$="-${optionGroup}"] button:not(:disabled)`) : null) ??
         (explicitTarget?.fieldId.endsWith('.quantity') ? root.querySelector<HTMLElement>('[id$="-quantity"]') : null) ??
         (explicitTarget?.fieldId === 'receiverAddress' ? root.querySelector<HTMLElement>('[id$="-receiver-address-paste"]') : null) ??
         (directSelector
@@ -785,8 +784,6 @@ function useOrderFormBController({
     queue,
     imageFileError,
     cdrFileError,
-    customNameOverride,
-    setCustomNameOverride,
     rootRef,
     removeButtonRef,
     styleNavRef,
@@ -932,8 +929,6 @@ function OrderFormBOrderFields({ model, selectionIssue }: {
     onPurposeChange,
     uid,
     item,
-    customNameOverride,
-    setCustomNameOverride,
   } = model;
   return (<>
     <div className={onAddSpecification ? 'space-y-5 rounded-xl border bg-card p-4 @min-[560px]:p-5' : undefined}>
@@ -947,7 +942,7 @@ function OrderFormBOrderFields({ model, selectionIssue }: {
         </FieldLabel>
     <Input
       id={`${uid}-custom-name`}
-      value={customNameOverride ?? values.customName}
+      value={values.customName}
           required={customNameRequired}
           aria-required={customNameRequired}
           aria-invalid={Boolean(fieldErrors?.customName)}
@@ -959,11 +954,7 @@ function OrderFormBOrderFields({ model, selectionIssue }: {
           disabled={disabled}
           placeholder="例：新年快樂 六款"
           className="h-10"
-      onChange={(event) => {
-        const nextValue = event.currentTarget.value;
-        setCustomNameOverride(nextValue);
-        onCustomNameChange(nextValue);
-      }}
+      onChange={(event) => onCustomNameChange(event.currentTarget.value)}
         />
         <FieldError id={`${uid}-custom-name-message`} reservedLines={1}>
           {fieldErrors?.customName}

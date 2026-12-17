@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   snapshot: vi.fn(),
   products: vi.fn(),
   materials: vi.fn(),
+  foils: vi.fn(),
   catalogCrafts: vi.fn(),
 }));
 vi.mock('@/lib/auth/permissions', () => ({
@@ -51,7 +52,10 @@ const craft = {
 };
 const tx = {
   product: { findMany: mocks.products },
-  material: { findMany: mocks.materials },
+  material: {
+    findMany: (args: { where?: { category?: unknown } }) =>
+      args.where?.category === 'FOIL' ? mocks.foils(args) : mocks.materials(args),
+  },
   craft: { findMany: mocks.catalogCrafts },
 };
 const input = {
@@ -78,6 +82,7 @@ beforeEach(() => {
   mocks.snapshot.mockResolvedValue(CREATE_ORDER_GOLDEN_SNAPSHOT);
   mocks.products.mockResolvedValue([product]);
   mocks.catalogCrafts.mockResolvedValue([craft]);
+  mocks.foils.mockResolvedValue([{ name: '哑金' }, { name: '红金' }, { name: '银' }]);
   mocks.materials.mockResolvedValue([
     {
       id: 'paper',

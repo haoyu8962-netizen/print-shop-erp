@@ -37,7 +37,7 @@ vi.mock('next/link', () => ({
     }} />;
   },
 }));
-vi.mock('@/actions/order', () => ({ createOrderAction: mocks.create, submitOrderAction: mocks.submit }));
+vi.mock('@/actions/order', () => ({ createOrderAction: mocks.create, submitOrderAction: mocks.submit, readOrderSubmissionResultAction: vi.fn(), findCreatedOrdersAction: vi.fn().mockResolvedValue([]) }));
 vi.mock('@/actions/create-order-quote', () => ({
   quoteExternalCreateOrderAction: vi.fn().mockResolvedValue({ status: 'error', message: '测试不请求报价' }),
   quoteSampleOrderAction: mocks.quote,
@@ -45,6 +45,7 @@ vi.mock('@/actions/create-order-quote', () => ({
 vi.mock('@/actions/workbench', () => ({ quoteWorkbenchItemAction: vi.fn() }));
 vi.mock('@/actions/design-upload', () => ({
   deleteOrderItemDesignAction: vi.fn(), recordDesignUploadAction: vi.fn(), signDesignUploadAction: vi.fn(),
+  listOrderItemDesignsAction: vi.fn(async () => ({ ok: true, designs: [] })), refreshDesignFilesAction: vi.fn(),
 }));
 vi.mock('@/components/business/order/design-upload-client', async (importOriginal) => ({
   ...await importOriginal<typeof import('../design-upload-client')>(),
@@ -269,11 +270,10 @@ it('restoring a quote draft checks files in every batch order', async () => {
   await orderName().fill('报价草稿');
   selectCdr('整批保护.cdr');
   await page.getByRole('button', { name: '＋ 添加工单' }).click();
-  const base = localOrderFormDraftStorageKey(SCOPE, true);
-  const saved = localStorage.getItem(base)!;
+  const firstId = JSON.parse(sessionStorage.getItem(`order-creation-batch:v1:${SCOPE}:new`)!)[0].id;
+  const saved = localStorage.getItem(localOrderFormDraftStorageKey(`${SCOPE}:batch:${firstId}`, true))!;
   const id = crypto.randomUUID();
-  const currentId = JSON.parse(sessionStorage.getItem(`order-creation-batch:v1:${SCOPE}:new`)!).at(-1).id;
-  localStorage.setItem(`${localOrderFormDraftStorageKey(`${SCOPE}:batch:${currentId}`, true)}:workbench:${id}`, saved);
+  localStorage.setItem(`${localOrderFormDraftStorageKey(SCOPE, true)}:workbench:${id}`, saved);
   window.dispatchEvent(new StorageEvent('storage'));
   await page.getByText('报价工单草稿（1）', { exact: true }).click();
   await page.getByRole('link', { name: '恢复草稿', exact: true }).click();
@@ -320,7 +320,7 @@ it('opening a server draft after an upload failure checks all queued files', asy
   mocks.upload.mockResolvedValue({ ok: false, message: '上传失败' });
   await page.getByRole('button', { name: '保存草稿', exact: true }).click();
   await expect.poll(() => mocks.create.mock.calls.length).toBe(1);
-  await page.getByRole('link', { name: '打开草稿', exact: true }).click();
+  await page.getByRole('link', { name: '打开工单', exact: true }).click();
   await expect.element(dialog()).toHaveTextContent('工单 1 的 1 个未上传的设计文件将丢失。');
   await expect.element(dialog()).toHaveTextContent('工单 2 的 1 个未上传的设计文件将丢失。');
   expect(mocks.navigations).toEqual([]);
