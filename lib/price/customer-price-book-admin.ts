@@ -5,6 +5,7 @@ import { BlankPaperCatalogError, resolveBlankPaperInTx } from './blank-paper-cat
 import { BOX_PRICE_RULES, CONFIRMED_BOX_RATES } from './box-packaging-rules';
 import 'server-only';
 
+import { nextBusinessCode } from '../business-code';
 import { createHash } from 'node:crypto';
 import {
   addBlankPaperSchema,
@@ -3777,6 +3778,7 @@ export async function addBlankPaperDraft(
 ): Promise<{ paperId: string; priceBookId: string }> {
   const input = addBlankPaperSchema.parse(raw);
   assertBlankPricePermission(actor, input.paper.mode === 'new');
+  const newPaperCode = input.paper.mode === 'new' ? await nextBusinessCode('MATERIAL') : null;
   return db.$transaction(async (tx) => {
     await acquirePriceRuleSnapshotWriteLock(tx);
     const book = await tx.customerPriceBook.findUnique({
@@ -3802,7 +3804,7 @@ export async function addBlankPaperDraft(
     });
     const categoryId = await blankBaseCategoryId(tx);
     const catalog = { papers: await tx.material.findMany({ where: { category: 'PAPER' } }) };
-    const resolved = await resolveBlankPaperInTx(tx, input.paper, catalog, actor);
+    const resolved = await resolveBlankPaperInTx(tx, input.paper, catalog, actor, newPaperCode);
     const { paper, fact, label, hash } = resolved;
     const createdRuleIds: string[] = [];
     for (const entry of input.specifications) {

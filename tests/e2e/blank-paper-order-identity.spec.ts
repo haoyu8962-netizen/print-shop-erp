@@ -41,10 +41,9 @@ const stopSelling = (marker: string) => priceBook(`await reset();
     cells:papers.map(paper=>({paperId:paper.id,paperLabel:paper.name,specificationKey:'large',amount:null}))},actor);
   if(cleared.ruleIds.length) await publish(draft.id); else await reset();`);
 
-/** 在「新建纸张与规格价格」页新增 180g 纸张及大号封单价，然后发布。 */
-async function addPaperAndPublish(page: Page, name: string) {
-  const draftId = await createDraft();
-  await login(page, { from: '/owner/rules/customer-pricing/blank/new', ...owner });
+/** 在「新建纸张与规格价格」页新增 180g 纸张，只填大号封单价；amount 为空时只新增纸张。 */
+async function addPaper(page: Page, name: string, amount: string) {
+  await page.goto('/owner/rules/customer-pricing/blank/new');
   const form = page.getByRole('form', { name: '新建纸张与规格价格' });
   await expect(async () => {
     await form.getByRole('radio', { name: '新建纸张' }).check();
@@ -52,9 +51,15 @@ async function addPaperAndPublish(page: Page, name: string) {
   }).toPass();
   await form.getByLabel('纸张名称', { exact: true }).fill(name);
   await form.getByLabel('克重（g）', { exact: true }).fill('180');
-  await form.getByRole('spinbutton', { name: '大号封单价', exact: true }).fill('0.145');
+  await form.getByRole('spinbutton', { name: '大号封单价', exact: true }).fill(amount);
   await form.getByRole('button', { name: '保存纸张与规格价格', exact: true }).click();
   await page.waitForURL((url) => url.searchParams.get('section') === 'blank');
+}
+
+async function addPaperAndPublish(page: Page, name: string) {
+  const draftId = await createDraft();
+  await login(page, { from: '/owner/rules', ...owner });
+  await addPaper(page, name, '0.145');
   await priceBook(`await publish(${JSON.stringify(draftId)});`);
 }
 
@@ -104,6 +109,32 @@ test.describe('空白封纸张从录价到建单', () => {
          JOIN "Order" o ON o.id = item."orderId" WHERE o."customName" = $1`, [orderName])).rows);
       expect(saved).toEqual([{ paperType: `180g${name}`, paperWeightGsm: 180 }]);
     }
+  });
+
+  test('未定价纸张改名后，可以用原名再新增一种纸张', async ({ page }) => {
+    const papers = () => withDb(async (client) => (await client.query<{ id: string; code: string; name: string; prices: number }>(
+      `SELECT paper.id, paper.code, paper.name, (SELECT count(*)::int FROM "CustomerPriceRule" rule
+         WHERE rule."exclusiveGroup" = 'STOCK_BASE' AND rule.name LIKE paper.name || ' %') AS prices
+       FROM "Material" paper WHERE paper.category = 'PAPER' AND paper.name LIKE $1 ORDER BY paper."createdAt"`,
+      [`%${marker}%`])).rows);
+    await createDraft();
+    await login(page, { from: '/owner/rules', ...owner });
+    await addPaper(page, `${marker}原名`, '');
+    const [first] = await papers();
+    expect(first).toMatchObject({ name: `180g${marker}原名`, prices: 0 });
+
+    await page.goto(`/owner/rules/papers/${first!.id}`);
+    await page.getByLabel('物料名称', { exact: true }).fill(`180g${marker}新名`);
+    await page.getByRole('button', { name: '保存修改', exact: true }).click();
+    await expect.poll(async () => (await papers())[0]!.name).toBe(`180g${marker}新名`);
+
+    await addPaper(page, `${marker}原名`, '0.145');
+    const stored = await papers();
+    expect(stored).toEqual([
+      { ...first, name: `180g${marker}新名` },
+      { id: expect.any(String), code: expect.stringMatching(/^MAT-\d{6}$/), name: `180g${marker}原名`, prices: 1 },
+    ]);
+    expect(stored[1]!.code).not.toBe(first!.code);
   });
 
   test('已发布单价的纸张不能只改 X 的大小写，建单选项保持不变', async ({ page }) => {

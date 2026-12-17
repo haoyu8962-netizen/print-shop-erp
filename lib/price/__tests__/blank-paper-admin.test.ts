@@ -3,6 +3,7 @@ import { Prisma, Role } from '@/generated/prisma/client';
 vi.mock('server-only', () => ({}));
 const mocks = vi.hoisted(() => ({
   validate: vi.fn(() => []),
+  nextCode: vi.fn(),
   tx: {
     $executeRaw: vi.fn(), $queryRaw: vi.fn(), customerPriceBook: { findUnique: vi.fn(), update: vi.fn() },
     customerPriceRule: { findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
@@ -10,7 +11,10 @@ const mocks = vi.hoisted(() => ({
     product: { findMany: vi.fn(), create: vi.fn(), update: vi.fn() }, businessAuditLog: { create: vi.fn() },
   },
 }));
-vi.mock('@/lib/db', () => ({ db: { $transaction: (callback: (tx: typeof mocks.tx) => unknown) => callback(mocks.tx) } }));
+vi.mock('@/lib/db', () => ({ db: {
+  $transaction: (callback: (tx: typeof mocks.tx) => unknown) => callback(mocks.tx),
+  businessCodeSequence: { upsert: mocks.nextCode },
+} }));
 vi.mock('@/lib/price/customer-price-book-draft-validation', () => ({ validateDraftPriceBookRules: mocks.validate }));
 import { addBlankPaperDraft, updateBlankPriceMatrixDraft } from '../customer-price-book-admin';
 const actor = { id: 'owner', username: 'owner', displayName: '管理员', role: Role.ADMIN };
@@ -23,7 +27,8 @@ const existingRule = { category: { code: 'BASE_PROCESSING' }, exclusiveGroup: 'S
   triggerCondition: { schemaVersion: 1, target: 'ITEM', pricingRoutes: ['STOCK_BLANK'], paperTypes: ['160g测试纸'], specifications: ['中号封'] } };
 const matrix = { priceBookId: 'draft', expectedUpdatedAt: time, cells: [{ paperId: 'paper', paperLabel: '160g测试纸', specificationKey: 'mid' as const, amount: '0.3251' }] };
 beforeEach(() => {
-  vi.clearAllMocks(); mocks.tx.customerPriceBook.findUnique.mockResolvedValue(book);
+  vi.clearAllMocks(); mocks.nextCode.mockReset().mockResolvedValueOnce({ value: 41 }).mockResolvedValue({ value: 42 });
+mocks.tx.customerPriceBook.findUnique.mockResolvedValue(book);
   mocks.tx.customerPriceRule.findMany.mockResolvedValue([]); mocks.tx.$queryRaw.mockResolvedValue([]);
   mocks.tx.customerChargeCategory.findMany.mockResolvedValue([{ id: 'base-category' }]);
   mocks.tx.material.findMany.mockResolvedValue([paper]); mocks.tx.material.create.mockResolvedValue(paper);
@@ -43,6 +48,24 @@ it('新纸张与启用纸张重名但克重资料不同时拒绝，不写入纸�
   mocks.tx.$queryRaw.mockResolvedValue([{ code: 'MAT-1', specification: '180g' }]);
   await expect(addBlankPaperDraft(input, actor)).rejects.toThrow('已存在同名的启用纸张（编码 MAT-1，规格 180g）');
   expect(mocks.tx.material.create).not.toHaveBeenCalled(); expect(mocks.tx.customerPriceRule.create).not.toHaveBeenCalled();
+});
+it('新纸张使用物料自动编码；编码被占用时说明原因，再次保存换用下一个编码', async () => {
+  mocks.tx.material.findMany.mockResolvedValue([]);
+  mocks.tx.material.create.mockRejectedValueOnce(Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }));
+  await expect(addBlankPaperDraft(input, actor)).rejects.toThrow('新增纸张时编码 MAT-000041 或纸张名称已被占用，请重新保存');
+  expect(mocks.tx.customerPriceRule.create).not.toHaveBeenCalled(); expect(mocks.tx.customerPriceBook.update).not.toHaveBeenCalled();
+  mocks.tx.material.findMany.mockResolvedValue([]);
+  await addBlankPaperDraft(input, actor);
+  expect(mocks.tx.material.create.mock.lastCall![0].data).toMatchObject({ code: 'MAT-000042', name: '160g测试纸' });
+});
+it('新增纸张遇到其他数据库错误时原样抛出', async () => {
+  mocks.tx.material.findMany.mockResolvedValue([]);
+  mocks.tx.material.create.mockRejectedValueOnce(Object.assign(new Error('连接中断'), { code: 'P1017' }));
+  await expect(addBlankPaperDraft(input, actor)).rejects.toThrow('连接中断');
+});
+it('使用已有纸张不占用物料编码', async () => {
+  await addBlankPaperDraft({ ...input, paper: { mode: 'existing', id: 'paper', label: '160g测试纸' } }, actor);
+  expect(mocks.nextCode).not.toHaveBeenCalled(); expect(mocks.tx.material.create).not.toHaveBeenCalled();
 });
 it('没有规格价格时仅保存纸张资料', async () => {
   await addBlankPaperDraft({ ...input, specifications: [{ key: 'large', amount: null }] }, actor);
