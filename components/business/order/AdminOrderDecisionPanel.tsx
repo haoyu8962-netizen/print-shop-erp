@@ -664,7 +664,7 @@ function AdminOrderDecisionSession({ order, compact, hideHeading }: {
   }, []);
   return <>
     <AdminOrderDecisionPanelContent
-      key={`${order.revision}:${order.workOrderVersion}:${order.pendingChangeRequest?.id ?? ''}:${order.currentHold?.id ?? ''}`}
+      key={`${order.revision}:${order.workOrderVersion}:${order.pendingPrintJobId ?? ''}:${order.pendingChangeRequest?.id ?? ''}:${order.currentHold?.id ?? ''}`}
       order={order}
       compact={compact}
       hideHeading={hideHeading}
@@ -902,7 +902,7 @@ function AdminOrderDecisionPanelContent({ order, compact, hideHeading, onComplet
   return (
     <DecisionPanelSection {...{
       compact, hideHeading, order, awaitingConfirmation, settlementBlockedByMissingFee,
-      pending, onCompleted, openMode, run,
+      pending, onCompleted, clearReceipt, openMode, run,
       runOneBatch, mode, reasonCode, figs,
       producedQty, producedItems, setProducedItems, settlementPreview, settlementPreviewQuantity, settleFee,
       settleFeeAdjustmentReason, note, setReasonCode, setFigs,
@@ -921,6 +921,7 @@ type RenderDecisionPanelOptions = {
   settlementBlockedByMissingFee: boolean;
   pending: boolean;
   onCompleted: (text: string, tone?: DecisionReceipt['tone']) => void;
+  clearReceipt: () => void;
   openMode: (nextMode: Exclude<FormMode, null>) => void;
   run: (task: DecisionTask) => void;
   runOneBatch: (command: 'CREATE_PRINT') => void;
@@ -961,6 +962,7 @@ function DecisionPanelSection({
   settlementBlockedByMissingFee,
   pending,
   onCompleted,
+  clearReceipt,
   openMode,
   run,
   runOneBatch,
@@ -1063,6 +1065,8 @@ function DecisionPanelSection({
                 name: item.name,
                 quantity: item.quantity,
               }))}
+              onReviewStart={clearReceipt}
+              onReviewed={onCompleted}
             />
           </div>
         ) : null}
