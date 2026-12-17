@@ -149,6 +149,8 @@ export function AccountForm(props: Props) {
   return (
     <form
       action={formAction}
+      // 保存完成后的自动重置会让角色、岗位等下拉框与已选内容不一致，下次保存会写错。
+      onReset={(event) => event.preventDefault()}
       aria-busy={pending}
       className="space-y-5"
       noValidate

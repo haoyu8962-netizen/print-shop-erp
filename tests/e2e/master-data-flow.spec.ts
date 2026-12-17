@@ -94,6 +94,8 @@ test('账号创建、修改、重置密码与停用生效，既有会话不能�
     await page.getByRole('button', { name: '创建账号', exact: true }).click();
     await expect(page.locator('main')).toContainText('该用户名已被占用');
     await expect(page.getByLabel('用户名', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByLabel('用户名', { exact: true })).toHaveValue(username.toUpperCase());
+    await expect(page.getByLabel('角色', { exact: true })).toHaveValue('SALES');
     await expect(page).toHaveURL(/\/owner\/accounts\/new$/);
     expect(await readMasterRow('account', accountId)).toEqual(original);
   });
@@ -419,4 +421,135 @@ test('分类适用类别被调整后，已有彩印产品仍能保存名称修�
     )).toBeVisible();
     expect(await readMasterRow('category', nodeId)).toMatchObject({ legacyCategory: 'COLOR_PRINT' });
   });
+});
+
+const readAccountRole = (id: string) => withLedgerDb(async (db) => (await db.query(
+  `SELECT "displayName",phone,role,"workerType","machineType","employmentType" FROM "User" WHERE id=$1`, [id],
+)).rows[0]);
+
+for (const entry of ['从列表点进', '整页加载'] as const) {
+  test(`${entry}账号编辑页，保存成功后在同页再次保存，角色、岗位、主机型和用工类型不变`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const actor = await seedMasterDataAdmin();
+    const salesId = `e2e-sales-${actor.suffix}`;
+    const workerId = `e2e-worker-${actor.suffix}`;
+    await withLedgerDb((db) => db.query(
+      `INSERT INTO "User" (id,username,password,role,"displayName","workerType","machineType","employmentType","updatedAt")
+       VALUES ($1::text,$1::text::citext,'x','SALES',$3,NULL,NULL,NULL,NOW()),
+              ($2::text,$2::text::citext,'x','WORKER',$3,'MACHINE','WINDMILL','FULL_TIME',NOW())`,
+      [salesId, workerId, `账号${actor.suffix}`],
+    ));
+    await login(page, { username: actor.username, password: E2E_PASSWORD, from: '/owner/accounts' });
+    const open = async (id: string) => {
+      if (entry === '整页加载') {
+        await page.goto(`/owner/accounts/${id}`);
+      } else {
+        await page.goto(`/owner/accounts?q=${id}`);
+        await page.locator(`a[href="/owner/accounts/${id}"]:visible`).click();
+      }
+      await expect(page.getByLabel('姓名', { exact: true })).toHaveValue(`账号${actor.suffix}`);
+    };
+    const save = async (phone: string, id: string, displayName: string) => {
+      await page.getByLabel('姓名', { exact: true }).fill(displayName);
+      await page.getByLabel('电话（选填）', { exact: true }).fill(phone);
+      await page.getByRole('button', { name: '保存修改', exact: true }).click();
+      await expect.poll(() => readAccountRole(id)).toMatchObject({ phone, displayName });
+      await expect(page.getByText('账号已保存', { exact: true })).toBeVisible();
+    };
+
+    await open(salesId);
+    for (const phone of ['13800000001', '13800000002']) {
+      await save(phone, salesId, `销售${phone.at(-1)}${actor.suffix}`);
+      await expect(page.getByLabel('角色', { exact: true })).toHaveValue('SALES');
+      expect(await readAccountRole(salesId)).toMatchObject({ role: 'SALES', workerType: null, machineType: null });
+    }
+
+    await open(workerId);
+    await page.getByLabel('主机型', { exact: true }).selectOption('HAND_PRESS');
+    await page.getByLabel('用工类型', { exact: true }).selectOption('PART_TIME');
+    for (const phone of ['13800000003', '13800000004']) {
+      await save(phone, workerId, `师傅${phone.at(-1)}${actor.suffix}`);
+      await expect(page.getByLabel('角色', { exact: true })).toHaveValue('WORKER');
+      await expect(page.getByLabel('岗位类型', { exact: true })).toHaveValue('MACHINE');
+      await expect(page.getByLabel('主机型', { exact: true })).toHaveValue('HAND_PRESS');
+      await expect(page.getByLabel('用工类型', { exact: true })).toHaveValue('PART_TIME');
+      expect(await readAccountRole(workerId)).toMatchObject({
+        role: 'WORKER', workerType: 'MACHINE', machineType: 'HAND_PRESS', employmentType: 'PART_TIME',
+      });
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
+test('产品、产品结构分类和工艺编辑页填写未保存内容后启用，内容保留并能正确保存', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const actor = await seedMasterDataAdmin();
+  const s = actor.suffix;
+  const ids = { category: `e2e-keep-cat-${s}`, product: `e2e-keep-product-${s}`, craft: `e2e-keep-craft-${s}` };
+  await withLedgerDb(async (db) => {
+    await db.query(`INSERT INTO "ProductCategoryNode" (id,path,name,"legacyCategory","sortOrder","isActive","updatedAt")
+      VALUES ($1,$2,$3,'CUSTOM_FLAT_FOIL',900,false,NOW())`, [ids.category, `product.e2ekeep${s}`, `原分类${s}`]);
+    await db.query(`INSERT INTO "Product" (id,category,"categoryNodeId",code,name,specification,"paperType","isActive","updatedAt")
+      VALUES ($1,'CUSTOM_FLAT_FOIL',$2,$3,$4,'中号','触感纸',false,NOW())`, [ids.product, ids.category, `KEEP-${s}`, `原产品${s}`]);
+    await db.query(`INSERT INTO "Craft" (id,code,name,"isOutsource","sortOrder","isActive","updatedAt")
+      VALUES ($1,$2,$3,false,900,false,NOW())`, [ids.craft, `KEEP-${s}`, `原工艺${s}`]);
+  });
+  await login(page, { username: actor.username, password: E2E_PASSWORD, from: `${categories}/${ids.category}` });
+  const save = page.getByRole('button', { name: '保存修改', exact: true });
+
+  await test.step('产品结构分类', async () => {
+    const name = page.getByLabel('分类名', { exact: true });
+    await name.fill(`新分类${s}`);
+    await confirmState(page, '启用分类');
+    await expect(page.getByRole('heading', { name: '停用分类', exact: true })).toBeVisible();
+    await expect(name).toHaveValue(`新分类${s}`);
+    await save.click();
+    await expect.poll(() => readMasterRow('category', ids.category)).toMatchObject({
+      name: `新分类${s}`, legacyCategory: 'CUSTOM_FLAT_FOIL', sortOrder: 900, isActive: true,
+    });
+  });
+
+  await test.step('产品', async () => {
+    await page.goto(`${products}/${ids.product}`);
+    const name = page.getByLabel('产品名称', { exact: true });
+    await name.fill(`新产品${s}`);
+    await page.getByLabel('规格（选填）', { exact: true }).fill('大号');
+    await page.getByLabel('纸张（选填）', { exact: true }).fill('珠光纸');
+    await page.getByRole('button', { name: '启用产品', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '确认启用', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '停用产品资料', exact: true })).toBeVisible();
+    await expect(name).toHaveValue(`新产品${s}`);
+    await save.click();
+    await expect.poll(() => readMasterRow('product', ids.product)).toMatchObject({
+      name: `新产品${s}`, specification: '大号', paperType: '珠光纸', isActive: true,
+    });
+    await expect(page.getByText('产品已保存', { exact: true })).toBeVisible();
+    await page.getByLabel('规格（选填）', { exact: true }).fill('小号');
+    await save.click();
+    await expect.poll(() => readMasterRow('product', ids.product)).toMatchObject({
+      name: `新产品${s}`, specification: '小号', paperType: '珠光纸', categoryNodeId: ids.category,
+    });
+  });
+
+  await test.step('工艺', async () => {
+    await page.goto(`${crafts}/${ids.craft}`);
+    const name = page.getByLabel('工艺名', { exact: true });
+    const outsource = page.getByRole('checkbox', { name: /^外协工艺/ });
+    await name.fill(`新工艺${s}`);
+    await outsource.check();
+    await confirmState(page, '启用工艺');
+    await expect(page.getByRole('heading', { name: '停用工艺', exact: true })).toBeVisible();
+    await expect(name).toHaveValue(`新工艺${s}`);
+    await expect(outsource).toBeChecked();
+    await save.click();
+    await expect.poll(() => readMasterRow('craft', ids.craft)).toMatchObject({ name: `新工艺${s}`, isOutsource: true, isActive: true });
+    await page.getByLabel('排序', { exact: true }).fill('901');
+    await expect(save).toBeEnabled();
+    await save.click();
+    await expect.poll(() => readMasterRow('craft', ids.craft)).toMatchObject({ name: `新工艺${s}`, isOutsource: true, sortOrder: 901 });
+  });
+  expect(errors).toEqual([]);
 });

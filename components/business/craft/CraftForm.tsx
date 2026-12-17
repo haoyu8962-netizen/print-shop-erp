@@ -57,7 +57,13 @@ export function CraftForm(props: Props) {
   );
 
   return (
-    <form action={formAction} aria-busy={pending} className="space-y-5" noValidate>
+    <form
+      action={formAction}
+      onReset={(event) => event.preventDefault()}
+      aria-busy={pending}
+      className="space-y-5"
+      noValidate
+    >
       <TextField
         id="name"
         label="工艺名"
