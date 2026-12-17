@@ -18,6 +18,7 @@ import {
   type CronHttpJobReadiness,
   type QueryObservabilityReadiness,
 } from '@/lib/ops-readiness';
+import { HOST_CRON_TASKS, hostCronCommand } from '@/lib/cron/host-schedule';
 import { getPartitionMaintenanceReadiness } from '@/lib/partition-maintenance';
 import {
   getSecurityExtensionReadiness,
@@ -99,33 +100,24 @@ function PigstyReadinessSummary({ ops, searchIndexes, security, partitions }: {
 }) {
   return (
     <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <StatCard
+        label="主机定时任务"
+        value={`${HOST_CRON_TASKS.length} 项`}
+        icon={Timer}
+        tone="neutral"
+        hint="是否已安装需在应用主机查看"
+      />
       {ops.ok ? (
-        <>
-          <StatCard
-            label="HTTP Cron"
-            value={ops.data.readyForPgCronHttp ? '就绪' : '未就绪'}
-            icon={Timer}
-            tone={ops.data.readyForPgCronHttp ? 'success' : 'warning'}
-            hint={`${ops.data.enabledCronJobCount} 个候选任务 · ${blockersLabel(
-              ops.data.blockers.filter((b) =>
-                b.startsWith('pg_cron') ||
-                b.startsWith('pg_net') ||
-                b.startsWith('cron_') ||
-                b.startsWith('app_'),
-              ),
-            )}`}
-          />
-          <StatCard
-            label="查询观测"
-            value={ops.data.readyForQueryStats ? '就绪' : '未就绪'}
-            icon={Activity}
-            tone={ops.data.readyForQueryStats ? 'success' : 'warning'}
-            hint={`${ops.data.queryObservationCandidateCount} 个诊断候选`}
-          />
-        </>
+        <StatCard
+          label="查询观测"
+          value={ops.data.readyForQueryStats ? '就绪' : '未就绪'}
+          icon={Activity}
+          tone={ops.data.readyForQueryStats ? 'success' : 'warning'}
+          hint={`${ops.data.queryObservationCandidateCount} 个诊断候选`}
+        />
       ) : (
         <StatCard
-          label="调度与观测"
+          label="查询观测"
           value="待迁移"
           icon={Database}
           tone="warning"
@@ -235,7 +227,7 @@ export default async function PigstyOpsPage() {
   if (!searchIndexes.ok) {
     migrationErrors.push(['搜索索引 readiness', searchIndexes.error]);
   }
-  if (!cronJobs.ok) migrationErrors.push(['Cron job manifest', cronJobs.error]);
+  if (!cronJobs.ok) migrationErrors.push(['数据库旧调度记录', cronJobs.error]);
   if (!queryObservability.ok) {
     migrationErrors.push(['查询诊断候选', queryObservability.error]);
   }
@@ -252,7 +244,7 @@ export default async function PigstyOpsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Pigsty 运维"
-        subtitle="扩展启用状态、调度 SQL、脱敏审计与分区预检"
+        subtitle="扩展启用状态、定时任务、脱敏审计与分区预检"
       />
 
       {migrationErrors.length > 0 ? (
@@ -320,8 +312,10 @@ export default async function PigstyOpsPage() {
         <SearchReadinessTable rows={searchIndexes.data} />
       ) : null}
 
+      <HostCronTable />
+
       {cronJobs.ok ? (
-        <CronJobsTable rows={cronJobs.data} />
+        <RetiredDatabaseCronTable rows={cronJobs.data} />
       ) : null}
 
       {queryObservability.ok ? (
@@ -559,51 +553,71 @@ function ExtensionLine({
   );
 }
 
-function CronJobsTable({ rows }: { rows: CronHttpJobReadiness[] }) {
+function HostCronTable() {
   return (
     <Section
-      title="主机 Cron 任务"
-      description="数据库 HTTP 调度已停用；请在应用主机安装 deploy/run-cron.sh 与 deploy/crontab.example，密钥仅保存在 root 可读文件中。"
+      title="主机定时任务"
+      description="按 deploy/crontab.example 列出全部任务，时间均为上海时间。实际安装了哪些，请在应用主机执行 sudo crontab -l 核对；手工执行命令时，需带上其中的 APP_PUBLIC_URL 与 CRON_SECRET_FILE。"
     >
-      <TableScrollArea label="HTTP Cron 任务" className="rounded-lg border bg-card">
-        <table className="w-full min-w-[980px] text-sm">
+      <TableScrollArea label="主机定时任务" className="rounded-lg border bg-card">
+        <table className="w-full min-w-[760px] text-sm">
           <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
             <tr>
               <th className="px-3 py-2 font-medium">任务</th>
-              <th className="px-3 py-2 font-medium">Endpoint</th>
-              <th className="px-3 py-2 font-medium">计划</th>
-              <th className="px-3 py-2 font-medium">状态</th>
-              <th className="px-3 py-2 font-medium">SQL</th>
+              <th className="px-3 py-2 font-medium">执行时间</th>
+              <th className="px-3 py-2 font-medium">crontab 时间</th>
+              <th className="px-3 py-2 font-medium">主机命令</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {HOST_CRON_TASKS.map((task) => (
+              <tr key={task.endpoint}>
+                <td className="px-3 py-2 font-medium">{task.name}</td>
+                <td className="whitespace-nowrap px-3 py-2">{task.timing}</td>
+                <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">{task.schedule}</td>
+                <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">
+                  {hostCronCommand(task.endpoint)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScrollArea>
+    </Section>
+  );
+}
+
+function RetiredDatabaseCronTable({ rows }: { rows: CronHttpJobReadiness[] }) {
+  const currentPaths = new Set(
+    HOST_CRON_TASKS.map((task) => `/api/cron/${task.endpoint}`),
+  );
+  return (
+    <Section
+      title="历史记录：数据库旧调度"
+      description="数据库调度已停用，以下时间不再生效，仅供查阅。现行任务见上方“主机定时任务”。"
+    >
+      <TableScrollArea label="数据库旧调度记录" className="rounded-lg border bg-card">
+        <table className="w-full min-w-[760px] text-sm">
+          <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
+            <tr>
+              <th className="px-3 py-2 font-medium">旧任务</th>
+              <th className="px-3 py-2 font-medium">接口</th>
+              <th className="px-3 py-2 font-medium">原计划</th>
+              <th className="px-3 py-2 font-medium">现状</th>
             </tr>
           </thead>
           <tbody className="divide-y">
             {rows.map((row) => (
               <tr key={row.jobName}>
-                <td className="px-3 py-2">
-                  <div className="font-medium">{row.jobName}</div>
-                  <div className="mt-1 text-xs text-muted-foreground">
-                    {row.scheduleNote}
-                  </div>
-                </td>
+                <td className="px-3 py-2">{row.jobName}</td>
                 <td className="px-3 py-2 font-mono text-xs">{row.endpointPath}</td>
                 <td className="px-3 py-2 font-mono text-xs">{row.scheduleExpr}</td>
                 <td className="px-3 py-2">
-                  <div className="space-y-1">
-                    <OpsReadinessBadge
-                      ready={row.readyToSchedule}
-                      blockers={row.blockers}
-                    />
-                    <div className="max-w-[220px] break-words text-xs text-muted-foreground">
-                      {blockersLabel(row.blockers)}
-                    </div>
-                  </div>
-                </td>
-                <td className="px-3 py-2">
-                  <div className="space-y-2">
-                    <SqlBlock sql={row.scheduleSql} emptyLabel="暂无调度 SQL" />
-                    <SqlBlock sql={row.unscheduleSql} emptyLabel="暂无取消 SQL" />
-                    <SqlBlock sql={row.manualCurl} emptyLabel="暂无手工 curl" />
-                  </div>
+                  <StatusBadge tone="neutral">
+                    {currentPaths.has(row.endpointPath)
+                      ? '改由主机执行'
+                      : '功能已删除'}
+                  </StatusBadge>
                 </td>
               </tr>
             ))}

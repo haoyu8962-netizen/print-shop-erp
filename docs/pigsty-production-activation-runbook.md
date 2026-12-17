@@ -311,9 +311,13 @@ FROM app_ops.cron_http_job_readiness
 ORDER BY priority, job_name;
 ```
 
-`ready_to_schedule` is always false, `schedule_sql` is null, and `manual_curl`
-is now the safe host command (`/usr/local/sbin/print-shop-erp-cron <endpoint>`).
-This retained view is an inventory/retirement aid, not an activation surface.
+`ready_to_schedule` is always false and `schedule_sql` is null. The view keeps
+the retired database plans as history: its times are no longer in effect, it
+still lists three deleted endpoints (`hourly-payroll`, `cs-settle`,
+`cs-period-ending`, all rejected by `deploy/run-cron.sh`), and it omits newer
+tasks. Do not use its `schedule_expr` or `manual_curl` to run or install jobs;
+the current list is `deploy/crontab.example`, also shown under 主机定时任务 on
+`/owner/pigsty`.
 
 ```sql
 SELECT
