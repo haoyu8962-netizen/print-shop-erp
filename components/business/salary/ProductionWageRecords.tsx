@@ -1,25 +1,16 @@
-import { paginationWindow, parsePositiveInt } from '@/lib/admin/table';
 import { AdminPagination } from '@/components/business/admin/AdminDataTable';
-import type { Prisma } from '@/generated/prisma/client';
 import { formatMoney } from '@/lib/dashboard/format';
 import Link from 'next/link';
 import type { Role } from '@/generated/prisma/enums';
-import { db } from '@/lib/db';
-import { assertWorkerPortalActor } from '@/lib/production/worker-report-portal';
+import { listWorkerPendingWages } from '@/lib/salary/worker-pending-wages';
 import { parseStrictYmd } from '@/lib/auth/schemas';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
 import { formatDateShanghai, formatDateTimeShanghai } from '@/lib/format/dates';
 
 export async function WorkerProductionWages({ actor, from, to, page }: { actor: { id: string; role: Role }; from?: string; to?: string; page?: string | string[] }) {
-  await assertWorkerPortalActor(actor);
-  const where: Prisma.ProductionWageWhereInput = { workerId: actor.id, settlementId: null,
-    ...((from || to) ? { workDate: { ...(from ? { gte: parseStrictYmd(from)! } : {}), ...(to ? { lte: parseStrictYmd(to)! } : {}) } } : {}) };
-  const total = await db.productionWage.count({ where });
-  const window = paginationWindow(total, parsePositiveInt(page, { defaultValue: 1 }), 20);
-  const wages = await db.productionWage.findMany({ where,
-    orderBy: [{ workDate: 'desc' }, { id: 'asc' }], skip: window.skip, take: window.take, include: { job: { select: { label: true, orderId: true, order: { select: { orderNo: true, customName: true } } } } } });
+  const { rows: wages, ...pagination } = await listWorkerPendingWages(actor, { from: from ? parseStrictYmd(from)! : undefined, to: to ? parseStrictYmd(to)! : undefined, page });
   if (!wages.length) return null;
-  return <section className="min-w-0 space-y-3 rounded-xl border bg-card p-4"><h2 className="font-semibold">完工提成 · 待结算</h2><ul className="divide-y">{wages.map(wage => <li className="space-y-1 py-3" key={wage.id}><p>{wage.workDate.toISOString().slice(0, 10)} · {wage.job.label}</p><p className="break-words">{wage.job.order.customName || wage.job.order.orderNo}</p><strong>{wage.amount === null ? '待管理员补录' : formatMoney(wage.amount)}</strong></li>)}</ul>{window.pageCount > 1 && <AdminPagination basePath="/worker/salary" total={total} {...window} pageParam="wagePage" queryParams={{ from, to }} />}</section>;
+  return <section className="min-w-0 space-y-3 rounded-xl border bg-card p-4"><h2 className="font-semibold">完工提成 · 待结算</h2><ul className="divide-y">{wages.map(wage => <li className="space-y-1 py-3" key={wage.id}><p>{wage.workDate.toISOString().slice(0, 10)} · {wage.job.label}</p><p className="break-words">{wage.job.order.customName || wage.job.order.orderNo}</p><strong>{wage.amount === null ? '待管理员补录' : formatMoney(wage.amount)}</strong></li>)}</ul>{pagination.pageCount > 1 && <AdminPagination basePath="/worker/salary" {...pagination} pageParam="wagePage" queryParams={{ from, to }} />}</section>;
 }
 
 type WageRow = {
