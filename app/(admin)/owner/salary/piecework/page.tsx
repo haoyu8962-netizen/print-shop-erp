@@ -234,7 +234,7 @@ export default async function PieceworkSettlementPage({
                       </p>
                     </td>
                     <td className="px-4 py-3 text-center font-sans tabular-nums">
-                      {row._count.items}
+                      {row._count.items + row._count.productionWages}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right font-sans tabular-nums">
                       {formatMoney(row.reportAmount)}
