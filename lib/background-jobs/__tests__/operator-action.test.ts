@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BackgroundJobStatus } from '../../../generated/prisma/enums';
-import { backgroundJobOperatorAction } from '../operator-action';
+import { backgroundJobExportRequestPage, backgroundJobOperatorAction } from '../operator-action';
 
 describe('backgroundJobOperatorAction', () => {
   it('does not offer an unsafe retry for an ad-hoc notification test', () => {
@@ -27,6 +27,18 @@ describe('backgroundJobOperatorAction', () => {
         status: BackgroundJobStatus.DEAD,
       }),
     ).toBe('REQUEST_NEW_EXPORT');
+  });
+
+  it('每种失败导出指向自己的申请页面，其他任务没有申请页面', () => {
+    expect(backgroundJobExportRequestPage('ORDER_EXPORT')).toEqual({
+      href: '/orders',
+      label: '请在工单列表重新导出',
+    });
+    expect(backgroundJobExportRequestPage('AGENT_MONTHLY_BILL_EXPORT')).toEqual({
+      href: '/owner/agent-bills',
+      label: '请在外部销售月账单重新导出',
+    });
+    expect(backgroundJobExportRequestPage('ORDER_PDF')).toBeUndefined();
   });
 
   it('sends an ambiguous notification to the audited log workflow instead of offering a no-op retry', () => {

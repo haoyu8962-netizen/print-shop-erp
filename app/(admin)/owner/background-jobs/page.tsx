@@ -8,7 +8,10 @@ import { PageHeader, StatusBadge as UiStatusBadge, TableScrollArea } from '@/com
 import { requirePermission } from '@/lib/auth/permissions';
 import { listBackgroundJobs } from '@/lib/background-jobs/repository';
 import { getBackgroundJobHealth } from '@/lib/background-jobs/health';
-import { backgroundJobOperatorAction } from '@/lib/background-jobs/operator-action';
+import {
+  backgroundJobExportRequestPage,
+  backgroundJobOperatorAction,
+} from '@/lib/background-jobs/operator-action';
 import { backgroundJobFailureSummary } from '@/lib/background-jobs/result-summary';
 import {
   cancelBackgroundJobAction,
@@ -146,12 +149,15 @@ function JobOperation({ job }: {
       </Link>
     );
   }
-  if (operation === 'REQUEST_NEW_EXPORT') {
+  const exportPage = operation === 'REQUEST_NEW_EXPORT'
+    ? backgroundJobExportRequestPage(job.type)
+    : undefined;
+  if (exportPage) {
     return (
       <Link
-        href="/orders"
+        href={exportPage.href}
         className={buttonVariants({ variant: 'outline', size: 'xs' })}
-        aria-label="请在工单列表重新导出"
+        aria-label={exportPage.label}
       >
         重新导出
       </Link>
