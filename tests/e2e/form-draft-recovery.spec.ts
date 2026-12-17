@@ -416,6 +416,65 @@ test('地址里的草稿编号已失效时重新填写，刷新后仍能找回�
   await expect(page.locator('input[name="clientRequestId"]')).toHaveValue(requestId);
 });
 
+test('补资料期间原录入过期：返回后重新填写，刷新能找回新内容和请求标识', async ({ page }) => {
+  const fixture = await seedPurchasePrerequisites();
+  await login(page, { ...owner, from: '/owner/purchases/new' });
+  await fillPurchase(page, fixture.supplierId, fixture.materialId);
+  const originalKey = await page.locator('input[name="clientRequestId"]').inputValue();
+  await page.getByRole('link', { name: '新建物料', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '新建物料', exact: true })).toBeVisible();
+  const expired = await page.evaluate(() => {
+    const keys = Object.keys(sessionStorage).filter((key) => key.startsWith('erp:form-draft:') && !key.endsWith(':complete'));
+    for (const key of keys) {
+      const draft = JSON.parse(sessionStorage.getItem(key)!);
+      draft.savedAt -= 25 * 60 * 60 * 1000;
+      sessionStorage.setItem(key, JSON.stringify(draft));
+    }
+    return keys.length;
+  });
+  expect(expired).toBe(1);
+  await page.getByRole('link', { name: '返回原录入', exact: true }).first().click();
+  await expect(page.getByText('此标签页没有可恢复的录入', { exact: false })).toBeVisible();
+  await fillPurchase(page, fixture.supplierId, fixture.materialId);
+  const requestId = await page.locator('input[name="clientRequestId"]').inputValue();
+  expect(requestId).not.toBe(originalKey);
+  await page.reload();
+  await page.getByRole('button', { name: '继续上次录入', exact: true }).click();
+  await assertPurchase(page);
+  await expect(page.locator('input[name="clientRequestId"]')).toHaveValue(requestId);
+});
+
+for (const kind of ['purchase-new', 'bom-new'] as const) test(`${kind} 在新标签页打开补资料返回地址：重新填写后刷新能找回，原标签页录入不受影响`, async ({ page, context }) => {
+  const fixture = await seedPurchasePrerequisites();
+  const isPurchase = kind === 'purchase-new';
+  const quantityName = isPurchase ? 'quantity' : 'items.0.quantity';
+  const materialName = isPurchase ? 'materialId' : 'items.0.materialId';
+  await login(page, { ...owner, from: isPurchase ? '/owner/purchases/new' : '/owner/boms/new' });
+  await page.locator(`[name="${quantityName}"]`).fill('123');
+  const originalKey = await page.locator('input[name="clientRequestId"]').inputValue();
+  await page.getByRole('link', { name: '新建物料', exact: true }).click();
+  const returnLink = page.getByRole('link', { name: '返回原录入', exact: true }).first();
+  const returnHref = await returnLink.getAttribute('href');
+
+  const second = await context.newPage();
+  await second.goto(returnHref!);
+  await expect(second.getByText('此标签页没有可恢复的录入', { exact: false })).toBeVisible();
+  await second.locator(`[name="${materialName}"]`).selectOption(fixture.materialId);
+  await second.locator(`[name="${quantityName}"]`).fill('96');
+  const requestId = await second.locator('input[name="clientRequestId"]').inputValue();
+  expect(requestId).not.toBe(originalKey);
+  await second.reload();
+  await second.getByRole('button', { name: '继续上次录入', exact: true }).click();
+  await expect(second.locator(`[name="${quantityName}"]`)).toHaveValue('96');
+  await expect(second.locator(`[name="${materialName}"]`)).toHaveValue(fixture.materialId);
+  await expect(second.locator('input[name="clientRequestId"]')).toHaveValue(requestId);
+  await second.close();
+
+  await returnLink.click();
+  await expect(page.locator(`[name="${quantityName}"]`)).toHaveValue('123');
+  await expect(page.locator('input[name="clientRequestId"]')).toHaveValue(originalKey);
+});
+
 test('脚本尚未加载时输入的内容不会被挂载默认值覆盖', async ({ page }) => {
   const fixture = await seedPurchasePrerequisites();
   await login(page, { ...owner, from: '/owner' });

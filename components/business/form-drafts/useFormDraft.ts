@@ -18,6 +18,13 @@ function bounded<T>(promise: Promise<T>): Promise<T> {
     .finally(() => clearTimeout(timer));
 }
 
+/** 地址指定的录入编号：补资料返回地址优先，其次是 draft 参数。 */
+function readAddress() {
+  const search: Record<string, string | undefined> = Object.fromEntries(new URLSearchParams(window.location.search));
+  const returning = readSupplementContext(search);
+  return { search, returning, draftId: returning?.draftId ?? search.draft };
+}
+
 function applySupplement<T extends FormDraftPayload>(payload: T, context: SupplementContext, entityId: string): T | null {
   if (context.origin === 'purchase-new' && 'supplierPartyId' in payload) return { ...payload, [context.target]: entityId };
   if (context.origin === 'bom-new' && 'rows' in payload) {
@@ -74,11 +81,8 @@ export function useFormDraft<T extends FormDraftPayload>(initialContext: FormDra
         setMessage('这份录入已经保存，请查看已创建单据或另建一单。');
         void check({ ...context, payload: next, supplement: null, schemaVersion: 1, savedAt: Date.now() } as StoredDraft);
       }
-      if (saved && !supplement) {
-        const query = new URLSearchParams(window.location.search);
-        const staleDraft = query.has('draft') && query.get('draft') !== context.draftId;
-        if ((!query.has('draft') || staleDraft) && !query.has('form_origin')) consumeReturn(context);
-      }
+      // 刷新时按地址里的编号查找录入，编号不一致就要同步，否则刚填的内容找不回来。
+      if (saved && !supplement && readAddress().draftId !== context.draftId) consumeReturn(context);
       return saved;
     } catch { setMessage(storageMessage); return false; }
   }
@@ -128,9 +132,7 @@ export function useFormDraft<T extends FormDraftPayload>(initialContext: FormDra
       let drafts: StoredDraft[];
       try { drafts = listDrafts(sessionStorage, initialContext.actorId, initialContext.kind); }
       catch { setMessage(storageMessage); initialized.current = true; return; }
-      const search = Object.fromEntries(new URLSearchParams(window.location.search));
-      const returning = readSupplementContext(search);
-      const requestedId = returning?.draftId ?? search.draft;
+      const { search, returning, draftId: requestedId } = readAddress();
       const completedIdentity = completedDraftIdentity(sessionStorage, { ...initialContext, draftId: requestedId ?? initialContext.draftId });
       if (completedIdentity) {
         const context = { ...initialContext, ...completedIdentity };
