@@ -121,6 +121,27 @@ test('新建、改名或启用与启用纸张重名时，在表单中提示原�
   expect(errors).toEqual([]);
 });
 
+test('同页启用或停用物料后，基本资料里未保存的成本仍保留，保存成功的提示不消失', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const id = suffix();
+  const paperId = await seedPaper(`启停纸${id}`, '160g', false);
+  await loginAsAdmin(page, `/foreman/materials/${paperId}`);
+  const cost = page.getByLabel('参考平均成本（手工维护，选填）', { exact: true });
+  await cost.fill('21.3350');
+  await page.getByRole('button', { name: '启用物料', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '启用物料', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '停用物料', exact: true })).toBeVisible();
+  await expect(cost).toHaveValue('21.3350');
+
+  await page.getByRole('button', { name: '保存修改', exact: true }).click();
+  await expect(page.getByText('物料已保存', { exact: true })).toBeVisible();
+  await expect.poll(() => withDb(async (db) => (await db.query<{ averageCost: string | null }>(
+    'SELECT "averageCost"::text FROM "Material" WHERE id=$1', [paperId])).rows[0]!.averageCost)).toBe('21.3350');
+  await expect(page.getByText('物料已保存', { exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('空白封用料纸张补填尺寸后，工单用料估算保持不变，也可以改回', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));

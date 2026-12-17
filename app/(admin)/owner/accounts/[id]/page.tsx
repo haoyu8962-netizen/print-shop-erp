@@ -62,18 +62,9 @@ export default async function EditAccountPage({ params, searchParams }: PageProp
 
       <section className="rounded-xl border bg-card p-6 shadow-sm">
         <h2 className="mb-4 text-base font-semibold">基本信息</h2>
-        {/*
-          Key on updatedAt so the client component remounts after a successful
-          save (revalidatePath brings a fresh `account` with a newer timestamp).
-          Without this, useState seeded from `initial` keeps the pre-submit
-          value and the form can drift away from the DB on subsequent edits
-          — React's canonical "reset state when the underlying row changes"
-          pattern. Accepted trade-off: the inline "✓ 已保存" banner is very
-          short-lived because the form unmounts as soon as the revalidated
-          render arrives.
-        */}
+        {/* 只按账号编号作键：同页重置密码、启停会刷新更新时间，不能让表单重挂载而丢掉未保存的输入和保存提示。 */}
         <AccountForm
-          key={`${account.id}-${account.updatedAt.toISOString()}`}
+          key={account.id}
           mode="edit"
           action={boundUpdate}
           initial={account}
