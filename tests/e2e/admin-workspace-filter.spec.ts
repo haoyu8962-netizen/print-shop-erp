@@ -257,6 +257,72 @@ test('较早提交、仍在生成或有效期内的导出不会被更新的导�
   }
 });
 
+test('按纸张显示名称的片段搜索或筛选，列表与筛选导出都能找到原名存储的工单', async ({ page }) => {
+  test.setTimeout(120_000);
+  const suffix = randomBytes(6).toString('hex');
+  const orderNoPrefix = `E2E-PAPER-${suffix}`;
+  const papers = [['bright', '160g珠光艳闪'], ['dark', '160g珠光闪红']] as const;
+  const exportKeys: string[] = [];
+  await withDb(async (db) => {
+    for (const [key, paperType] of papers) {
+      const id = `e2e-paper-${suffix}-${key}`;
+      await db.query(
+        `INSERT INTO "Order" (id, "orderNo", "submitterId", "submitterRole", "createdById", "settlementType", "customName", status, "createdAt", "updatedAt")
+         SELECT $1, $2, u.id, 'SALES', u.id, 'EXTERNAL_SALES', $3, 'CONFIRMED',
+           (now() AT TIME ZONE 'UTC') - interval '1 minute', now() AT TIME ZONE 'UTC'
+         FROM "User" u WHERE u.username = $4`,
+        [id, `${orderNoPrefix}-${key}`, `纸张搜索 ${key}`, E2E_USERS.sales.username],
+      );
+      await db.query(
+        `INSERT INTO "OrderItem" (
+           id, "orderId", sequence, name, "pricingRoute", "productStructure", specification,
+           "paperType", "paperWeightGsm", quantity, "foilColors", "frontFoilColors", "foilTechnique", crafts, "createdAt", "updatedAt"
+         ) VALUES ($1, $2, 1, '红包测试款', 'CUSTOM_SINGLE_FLAT_FOIL', 'STANDARD_ENVELOPE', '大号封 90×165',
+           $3, 160, 1000, ARRAY['亚金'], ARRAY['亚金'], 'FLAT', ARRAY[]::text[], NOW(), NOW())`,
+        [`${id}-item`, id, paperType],
+      );
+    }
+  });
+  const expectMatches = async (params: Record<string, string>, keys: string[]) => {
+    const response = await page.goto(`/orders?${new URLSearchParams({ queue: 'all', orderNo: orderNoPrefix, ...params })}`);
+    expect(response?.status()).toBe(200);
+    await expect(page.getByRole('region', { name: '当前筛选合计' })).toContainText(`当前筛选 ${keys.length} 单`);
+    const list = page.getByRole('list', { name: '管理端工单列表', exact: true });
+    for (const key of keys) await expect(list.getByText(`纸张搜索 ${key}`, { exact: true })).toBeVisible();
+  };
+  try {
+    await login(page, { from: '/orders', username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+    await expectMatches({ q: '艳红' }, ['bright']);
+    await expectMatches({ q: '暗红' }, ['dark']);
+    await expectMatches({ paperType: '艳红' }, ['bright']);
+    await expectMatches({ paperType: '暗红' }, ['dark']);
+    await expectMatches({ paperType: '红珠光' }, ['bright', 'dark']);
+    await expectMatches({ paperType: '暗红珠光纸' }, ['dark']);
+    await expectMatches({ paperType: '珠光艳闪' }, ['bright']);
+
+    await expectMatches({ q: '暗红' }, ['dark']);
+    await page.getByRole('button', { name: /导出工单/ }).click();
+    const dialog = page.getByRole('dialog', { name: '导出工单', exact: true });
+    const requestKey = await dialog.locator('form:has(button:text-is("导出筛选结果（1 条）")) input[name="requestKey"]').inputValue();
+    exportKeys.push(requestKey);
+    await dialog.getByRole('button', { name: '导出筛选结果（1 条）', exact: true }).click();
+    await expect(dialog.getByRole('status').filter({ hasText: /导出已生成|已排队/ })).toBeVisible();
+    await expect.poll(async () => {
+      const exported = await withDb((db) => db.query<{ status: string; matchedOrderCount: number }>(
+        `SELECT status, "matchedOrderCount" FROM "OrderExport" WHERE "requestKey" = $1`,
+        [requestKey],
+      ));
+      return exported.rows[0] ?? null;
+    }).toEqual({ status: 'READY', matchedOrderCount: 1 });
+  } finally {
+    await withDb(async (db) => {
+      await db.query(`DELETE FROM "OrderExport" WHERE "requestKey" = ANY($1::text[])`, [exportKeys]);
+      await db.query(`DELETE FROM "OrderItem" WHERE "orderId" LIKE $1`, [`e2e-paper-${suffix}-%`]);
+      await db.query(`DELETE FROM "Order" WHERE id LIKE $1`, [`e2e-paper-${suffix}-%`]);
+    });
+  }
+});
+
 test('按已转为师傅的历史业务员筛选后再搜索，仍只显示该业务员的工单', async ({ page }) => {
   const suffix = randomBytes(6).toString('hex');
   const formerSalesId = `e2e-former-sales-${suffix}`;

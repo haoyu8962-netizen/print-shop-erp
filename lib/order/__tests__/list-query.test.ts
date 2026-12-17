@@ -576,6 +576,26 @@ describe('buildOrderWhere', () => {
     });
   });
 
+  it('matches a fragment of a displayed paper name against the stored name (F186)', () => {
+    const { query } = parseOrderListQuery({ paperType: '艳红' });
+
+    expect(buildOrderWhere(salesActor, query.filters)).toEqual({
+      AND: [
+        { submitterId: 'sales-1' },
+        {
+          items: {
+            some: {
+              OR: [
+                { paperType: { contains: '艳红', mode: 'insensitive' } },
+                { paperType: { contains: '珠光艳闪', mode: 'insensitive' } },
+              ],
+            },
+          },
+        },
+      ],
+    });
+  });
+
   it('ANDs role scope with filters and keeps shipment/item/task predicates on the same child', () => {
     const { query } = parseOrderListQuery({
       receiverName: '张',
@@ -607,7 +627,11 @@ describe('buildOrderWhere', () => {
           items: {
             some: {
               name: { contains: '礼盒', mode: 'insensitive' },
-              OR: [{ paperType: { contains: '珠光', mode: 'insensitive' } }],
+              // 冰白纸 is shown as 冰白珠光纸, so the fragment 珠光 reaches it too.
+              OR: [
+                { paperType: { contains: '珠光', mode: 'insensitive' } },
+                { paperType: { contains: '冰白纸', mode: 'insensitive' } },
+              ],
               crafts: { hasSome: ['craft-1'] },
               tasks: {
                 some: {

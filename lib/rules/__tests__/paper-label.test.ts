@@ -55,10 +55,27 @@ describe('paperSearchValues', () => {
     expect(paperSearchValues('160g杂色珠光纸')).toEqual(['160g杂色珠光纸', '160g杂色珠光']);
   });
 
-  it('keeps stored or partial text as the only term', () => {
+  it('keeps stored text and names without a renamed term as the only term', () => {
     expect(paperSearchValues('珠光艳闪')).toEqual(['珠光艳闪']);
-    expect(paperSearchValues('珠光')).toEqual(['珠光']);
     expect(paperSearchValues('触感纸')).toEqual(['触感纸']);
+    expect(paperSearchValues('160g')).toEqual(['160g']);
+  });
+
+  // F186: users type part of what the screen shows; stored names differ in the middle.
+  it('reaches the stored spellings from a fragment of a displayed name', () => {
+    expect(paperSearchValues('艳红')).toEqual(['艳红', '珠光艳闪']);
+    // 珠光暗红 already contains 暗红, so only 珠光闪红 is added.
+    expect(paperSearchValues('暗红')).toEqual(['暗红', '珠光闪红']);
+    expect(paperSearchValues('红珠光')).toEqual(['红珠光', '珠光闪红', '珠光暗红', '珠光艳闪']);
+    // 冰白纸 shows as 冰白珠光纸; the other stored names already contain 珠光.
+    expect(paperSearchValues('珠光')).toEqual(['珠光', '冰白纸']);
+    expect(paperSearchValues('红')).toEqual(['红', '珠光艳闪']);
+  });
+
+  it('reaches the stored spellings when the text runs into or out of a displayed name', () => {
+    expect(paperSearchValues('160g艳红')).toEqual(['160g艳红', '160g珠光艳闪']);
+    expect(paperSearchValues('160g暗红珠光')).toEqual(['160g暗红珠光', '160g珠光闪红', '160g珠光暗红']);
+    expect(paperSearchValues('光纸')).toContain('冰白纸');
   });
 });
 
