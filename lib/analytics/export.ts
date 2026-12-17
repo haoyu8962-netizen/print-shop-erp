@@ -11,7 +11,8 @@ export function analyticsCsv(report: AnalyticsReport, filters: AnalyticsFilters,
   for (const table of [...report.tables, report.details, ...extra]) {
     rows.push([], [table.title]);
     if (table.note) rows.push(['说明', table.note]);
-    rows.push(table.columns, ...table.rows.map(row => row.map(cell)));
+    rows.push(table.columns);
+    for (const row of table.rows) rows.push(row.map(cell));
   }
   return csvDocument(rows);
 }

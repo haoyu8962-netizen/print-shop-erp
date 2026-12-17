@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { BundleExpiredError, BundleNotFoundError, BundleNotReadyError, consumeBundle } from '@/lib/cdr/bundle';
+import { BundleExpiredError, BundleNotFoundError, BundleNotReadyError, getDownloadableBundle, recordBundleDownload } from '@/lib/cdr/bundle';
 import { consumeCdrDownloadRateLimit } from '@/lib/cdr/download-rate-limit';
 import { signBundleDownloadUrl } from '@/lib/cdr/download-url';
 
@@ -25,11 +25,13 @@ export async function GET(
     return NextResponse.json({ error: '下载服务暂不可用，请稍后重试' }, { status: 503, headers: privateHeaders });
   }
   try {
-    const bundle = await consumeBundle(token);
+    const bundle = await getDownloadableBundle(token);
     if (bundle.zipFileUrl.startsWith('mock://')) {
       return NextResponse.json({ error: 'CDR 下载暂不可用，请联系管理员' }, { status: 503, headers: privateHeaders });
     }
-    return new NextResponse(null, { status: 302, headers: { ...privateHeaders, Location: signBundleDownloadUrl(bundle) } });
+    const location = signBundleDownloadUrl(bundle);
+    await recordBundleDownload(bundle.id);
+    return new NextResponse(null, { status: 302, headers: { ...privateHeaders, Location: location } });
   } catch (error) {
     if (error instanceof BundleNotFoundError || error instanceof BundleExpiredError) {
       return NextResponse.json({ error: '链接已失效或不存在，请联系管理员重新生成' }, { status: 404, headers: privateHeaders });

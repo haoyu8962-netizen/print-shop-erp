@@ -356,6 +356,6 @@ PDF 补强验证：`node --import tsx scripts/pdf-lifecycle-check.ts` 在本机�
 `E2E_DATABASE_URL` / `E2E_DATABASE_CONFIRM_DATABASE` / `E2E_ADMIN_PASSWORD` 的既有隔离门禁。
 先按既有流程 migrate / seed / `pnpm test:e2e:prepare`。默认端口3312运行 Next build/start，3313是用例内的本地对象存储 HTTP fixture（虚拟凭证），
 由用例控制真实 HEAVY worker 启停。覆盖真实 ZIP 流与下载、文件更新、确定性失败不重试、
-分享撤销与过期；不代替真实 OSS 服务验收。专项已接入 CI durable 作业，并从通用 durable 配置排除。
+分享撤销与过期，以及日期汇总页创建区在失败、完成和撤销后的状态；不代替真实 OSS 服务验收。专项已接入 CI durable 作业，并从通用 durable 配置排除。
 诊断可用 `E2E_CDR_DEV=1`，不作为生产构建证据。
 普通交互与六视口明暗门禁运行 `tests/e2e/cdr-workbench.spec.ts`。

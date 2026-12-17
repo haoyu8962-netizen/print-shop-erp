@@ -36,12 +36,13 @@ import {
   BundleExpiredError,
   BundleNotFoundError,
   CdrBundleError,
-  consumeBundle,
   createBundle,
   enqueueBundle,
+  getDownloadableBundle,
   processQueuedBundle,
   listEligibleOrders,
   listRecentBundles,
+  recordBundleDownload,
   revokeBundleAccess,
 } from '../bundle';
 import { hashBundleAccessToken } from '../access-token';
@@ -457,12 +458,12 @@ describe('enqueueBundle durable path', () => {
   });
 });
 
-describe('consumeBundle', () => {
+describe('getDownloadableBundle', () => {
   const token = 'A'.repeat(43);
   const tokenHash = hashBundleAccessToken(token);
   it('id 不存在 → BundleNotFoundError', async () => {
     dbMock.designBundle.findUnique.mockResolvedValue(null);
-    await expect(consumeBundle('B'.repeat(43))).rejects.toBeInstanceOf(
+    await expect(getDownloadableBundle('B'.repeat(43))).rejects.toBeInstanceOf(
       BundleNotFoundError,
     );
   });
@@ -479,11 +480,11 @@ describe('consumeBundle', () => {
       downloadCount: 0,
     });
     await expect(
-      consumeBundle(token, new Date('2026-05-05T00:00:00Z')),
+      getDownloadableBundle(token, new Date('2026-05-05T00:00:00Z')),
     ).rejects.toBeInstanceOf(BundleExpiredError);
   });
 
-  it('未过期 → 返 row + 增 downloadCount（best-effort）', async () => {
+  it('未过期 → 返 row，读取本身不增 downloadCount', async () => {
     dbMock.designBundle.findUnique.mockResolvedValue({
       id: 'b1',
       accessTokenHash: tokenHash,
@@ -494,29 +495,22 @@ describe('consumeBundle', () => {
       expiresAt: new Date('2026-05-06T00:00:00Z'),
       downloadCount: 5,
     });
-    const r = await consumeBundle(token, new Date('2026-05-05T00:00:00Z'));
+    const r = await getDownloadableBundle(token, new Date('2026-05-05T00:00:00Z'));
     expect(r.id).toBe('b1');
+    expect(dbMock.designBundle.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('recordBundleDownload', () => {
+  it('每次增 1，写入失败不影响下载（best-effort）', async () => {
+    dbMock.designBundle.update.mockResolvedValueOnce({});
+    await recordBundleDownload('b1');
     expect(dbMock.designBundle.update).toHaveBeenCalledWith({
       where: { id: 'b1' },
       data: { downloadCount: { increment: 1 } },
     });
-  });
-
-  it('downloadCount 自增写入失败不影响下载（best-effort）', async () => {
-    dbMock.designBundle.findUnique.mockResolvedValue({
-      id: 'b1',
-      accessTokenHash: tokenHash,
-      revokedAt: null,
-      zipObjectKey: 'bundles/b1.zip',
-      status: 'READY',
-      zipFileUrl: 'https://oss/b1.zip',
-      expiresAt: new Date('2026-05-06T00:00:00Z'),
-      downloadCount: 0,
-    });
     dbMock.designBundle.update.mockRejectedValue(new Error('connection lost'));
-    await expect(
-      consumeBundle(token, new Date('2026-05-05T00:00:00Z')),
-    ).resolves.toBeDefined();
+    await expect(recordBundleDownload('b1')).resolves.toBeUndefined();
   });
 });
 

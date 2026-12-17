@@ -6,7 +6,6 @@ import {
   OrderStatus, Prisma, Role,
 } from '../../generated/prisma/client';
 import { UnauthorizedError } from '../auth/errors';
-import { db } from '../db';
 import { shanghaiDayBoundary, todayShanghai } from '../dashboard/shanghai-clock';
 import { buildOrderWhere, loadWorkerJobVersions } from './list-query';
 import { overdueCutoff } from './promised-date';
@@ -298,14 +297,15 @@ export async function resolveAdminWorkspaceResultWhere(
   actor: AdminOrdersActor,
   query: AdminOrderWorkspaceQuery,
   now: Date,
+  client: Pick<Prisma.TransactionClient, '$queryRaw' | 'productionJob'>,
 ): Promise<Prisma.OrderWhereInput> {
   assertAdmin(actor);
   const queueWhere =
     query.signal === 'pending-quantity' ? {} : query.queue === 'print'
-      ? { id: { in: await loadCurrentPrintOrderIds(db) } }
+      ? { id: { in: await loadCurrentPrintOrderIds(client) } }
       : adminQueueWhere(query.queue);
   return andWhere(
-    buildAdminWorkspaceBaseWhere(actor, query, await loadWorkerJobVersions(db, query.list.filters)),
+    buildAdminWorkspaceBaseWhere(actor, query, await loadWorkerJobVersions(client, query.list.filters)),
     queueWhere,
     query.signal ? adminSignalWhere(query.signal, now) : {},
   );

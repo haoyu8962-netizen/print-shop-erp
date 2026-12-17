@@ -6,6 +6,7 @@ const { dbMock } = vi.hoisted(() => ({
 
 vi.mock('@/lib/db', () => ({ db: dbMock }));
 
+import type { Prisma } from '@/generated/prisma/client';
 import {
   scrubOrderExportFiltersForBackgroundJob,
   scrubTerminalOrderExportFilters,
@@ -15,20 +16,22 @@ beforeEach(() => {
   dbMock.$executeRaw.mockReset().mockResolvedValue(1);
 });
 
+/** 实际执行结果由 export-retention.postgres.test.ts 核对。 */
+function executed(): Prisma.Sql {
+  return dbMock.$executeRaw.mock.calls[0]![0] as Prisma.Sql;
+}
+
 describe('order export filter retention', () => {
   it('retains only normalized scope for a failed export owned by the terminal job', async () => {
     await expect(
       scrubOrderExportFiltersForBackgroundJob('job-export-1'),
     ).resolves.toBe(1);
 
-    const [strings, jobId] = dbMock.$executeRaw.mock.calls[0] as [
-      TemplateStringsArray,
-      string,
-    ];
-    const sql = strings.join('?');
-    expect(jobId).toBe('job-export-1');
+    const { sql, values } = executed();
+    expect(values).toEqual(['job-export-1']);
     expect(sql).toContain('"filters" = jsonb_build_object(');
-    expect(sql).toContain("WHEN \"filters\"->>'scope' = 'all' THEN 'all'");
+    expect(sql).toContain('FROM "OrderExportSelection" AS selection');
+    expect(sql).toContain("IN ('all', 'selected')");
     expect(sql).toContain("ELSE 'filtered'");
     expect(sql).toContain('"backgroundJobId" = ?');
     expect(sql).toContain('"status" = \'FAILED\'::"OrderExportStatus"');
@@ -40,12 +43,11 @@ describe('order export filter retention', () => {
   it('backfills scope-only receipts for every terminal status', async () => {
     await expect(scrubTerminalOrderExportFilters()).resolves.toBe(1);
 
-    const [strings] = dbMock.$executeRaw.mock.calls[0] as [
-      TemplateStringsArray,
-    ];
-    const sql = strings.join('?');
+    const { sql, values } = executed();
+    expect(values).toEqual([]);
     expect(sql).toContain('"filters" = jsonb_build_object(');
-    expect(sql).toContain("WHEN \"filters\"->>'scope' = 'all' THEN 'all'");
+    expect(sql).toContain('FROM "OrderExportSelection" AS selection');
+    expect(sql).toContain("IN ('all', 'selected')");
     expect(sql).toContain("ELSE 'filtered'");
     expect(sql).toContain('\'READY\'::"OrderExportStatus"');
     expect(sql).toContain('\'FAILED\'::"OrderExportStatus"');

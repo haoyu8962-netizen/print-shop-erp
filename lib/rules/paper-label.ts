@@ -67,6 +67,19 @@ export function paperSearchValues(query: string): string[] {
 }
 
 /**
+ * 精确筛选纸张时可接受的全部写法：只含现行展示名与输入相同的名称，
+ * 这样筛选结果与按展示名分组的统计一致。
+ */
+export function paperFilterValues(query: string): string[] {
+  const display = paperDisplayLabel(query);
+  let values = [display];
+  for (const [term, stored] of STORED_PAPER_TERMS) {
+    values = values.flatMap(value => value.includes(term) ? [value, ...stored.map(name => value.replaceAll(term, name))] : [value]);
+  }
+  return [...new Set([query, ...values])].filter(value => paperDisplayLabel(value) === display);
+}
+
+/**
  * 建单纸张按钮的顺序（按显示名）。尚未建档的纸张先占位，建好物料和价格后
  * 自动排到这里；清单外的纸张排在最后并保持原有相对顺序。
  */

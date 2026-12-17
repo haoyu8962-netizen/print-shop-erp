@@ -29,7 +29,8 @@ import {
 //        b. 调 zip.uploadBundleZip 拿 zipFileUrl + expiresAt
 //        c. 写 DesignBundle 行
 //        d. 返回 bundle.id（UI 跳到 detail 页 / 复制下载链接）
-//   3. getBundle(id) — 下载路由用，校验 expiresAt + 增 downloadCount
+//   3. getDownloadableBundle(token) — 下载路由用，校验停用、状态和 expiresAt；
+//      取得下载地址后用 recordBundleDownload 增 downloadCount
 //
 // 时间窗口：dateRangeFrom / To 走 `Order.submittedAt`（业务上&ldquo;某天提交
 // 的工单的 CDR&rdquo;最直观；和 dashboard 业绩归属保持同一口径——DECISIONS
@@ -477,9 +478,9 @@ export class BundleNotReadyError extends Error {
 }
 
 /**
- * 按 token hash 读取并校验停用、有效期及状态，返回受控对象 key。
+ * 按 token hash 读取并校验停用、有效期及状态，返回受控对象 key。不计下载次数。
  */
-export async function consumeBundle(
+export async function getDownloadableBundle(
   accessToken: string,
   now: Date = new Date(),
 ): Promise<BundleAccessRow> {
@@ -503,14 +504,17 @@ export async function consumeBundle(
   if (row.expiresAt.getTime() <= now.getTime()) {
     throw new BundleExpiredError(row.expiresAt);
   }
-  // 增 1（best-effort，失败不阻下载）
+  return row;
+}
+
+/** 下载次数指已给出下载地址的次数，取得地址后才调用；记录失败不影响下载。 */
+export async function recordBundleDownload(bundleId: string): Promise<void> {
   await db.designBundle
     .update({
-      where: { id: row.id },
+      where: { id: bundleId },
       data: { downloadCount: { increment: 1 } },
     })
     .catch(() => {});
-  return row;
 }
 
 /** Immediately invalidate an issued CDR bearer token while retaining its audit row. */

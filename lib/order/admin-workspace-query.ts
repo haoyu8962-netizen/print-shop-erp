@@ -102,6 +102,11 @@ export function parseAdminOrderWorkspaceQuery(
     issues.push('未出账筛选不合法');
   }
 
+  const requestedPendingWages = firstValue(params.pendingWages);
+  if (requestedPendingWages && requestedPendingWages !== 'yes' && requestedPendingWages !== 'no') {
+    issues.push('待补录提成筛选不合法');
+  }
+
   return {
     query: {
       list: {
@@ -117,7 +122,7 @@ export function parseAdminOrderWorkspaceQuery(
       ...(signal ? { signal } : {}),
       starred,
       unbilled,
-      ...(firstValue(params.pendingWages) === 'yes' ? { pendingWages: true } : {}),
+      ...(requestedPendingWages === 'yes' ? { pendingWages: true } : {}),
     },
     issues,
   };
@@ -145,9 +150,24 @@ export function serializeAdminOrderWorkspaceQuery(
     signal: query.signal,
     starred: query.starred ? 'yes' : undefined,
     unbilled: query.unbilled ? 'yes' : undefined,
-    ...(query.pendingWages ? { pendingWages: 'yes' } : {}),
+    pendingWages: query.pendingWages ? 'yes' : undefined,
   };
 }
+
+function serializeAdminOrderExportQuery(query: AdminOrderWorkspaceQuery) {
+  const serialized = serializeAdminOrderWorkspaceQuery({
+    ...query,
+    list: { ...query.list, page: 1 },
+  });
+  delete serialized.page;
+  delete serialized.pageSize;
+  return { ...serialized, adminWorkspace: ADMIN_ORDER_WORKSPACE_EXPORT_VERSION };
+}
+
+/** 导出接受的筛选参数名，直接取自列表链接的序列化结果，列表新增筛选时不会漏掉。 */
+export const ADMIN_ORDER_EXPORT_PARAM_KEYS: readonly string[] = Object.keys(
+  serializeAdminOrderExportQuery(parseAdminOrderWorkspaceQuery({}).query),
+);
 
 /**
  * Produces the canonical, page-independent filter receipt stored by the
@@ -157,17 +177,8 @@ export function serializeAdminOrderWorkspaceQuery(
 export function adminOrderExportParamsFromQuery(
   query: AdminOrderWorkspaceQuery,
 ): Record<string, string> {
-  const serialized = serializeAdminOrderWorkspaceQuery({
-    ...query,
-    list: { ...query.list, page: 1 },
-  });
-  delete serialized.page;
-  delete serialized.pageSize;
   return Object.fromEntries(
-    Object.entries({
-      ...serialized,
-      adminWorkspace: ADMIN_ORDER_WORKSPACE_EXPORT_VERSION,
-    }).flatMap(([key, value]) =>
+    Object.entries(serializeAdminOrderExportQuery(query)).flatMap(([key, value]) =>
       value === undefined || value === null || value === ''
         ? []
         : [[key, String(value)]],

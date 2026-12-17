@@ -2,6 +2,7 @@ import type { ReadStream } from 'node:fs';
 import { chmod, mkdir, open, readdir, stat, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join } from 'node:path';
+import { isFileSystemError } from '../export/file-system-error';
 
 const EXPORT_ARTIFACT_PATTERN = /^[A-Za-z0-9_-]+\.xlsx$/;
 const EXPORT_MANIFEST_PATTERN =
@@ -102,14 +103,6 @@ export async function cleanupUntrackedOrderExportArtifacts(input: {
     }
   }
   return deleted;
-}
-
-function isFileSystemError(error: unknown, code: string): boolean {
-  return (
-    error instanceof Error &&
-    'code' in error &&
-    (error as NodeJS.ErrnoException).code === code
-  );
 }
 
 export class InvalidOrderExportArtifactError extends Error {

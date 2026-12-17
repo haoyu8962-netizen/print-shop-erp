@@ -38,6 +38,8 @@ async function settleEffects() {
   });
 }
 
+const noRecords = Promise.resolve(null);
+
 type Eligible = ComponentProps<typeof CreateBundleForm>['eligible'];
 
 function candidate(key: string, cdrCount: number): Eligible[number] {
@@ -68,7 +70,7 @@ async function withForm(eligible: Eligible, run: (view: {
   document.body.append(host);
   const root = createRoot(host);
   const render = (next: Eligible) => flushSync(() => root.render(
-    <CreateBundleForm from="2026-08-24" to="2026-08-24" eligible={next} />,
+    <CreateBundleForm from="2026-08-24" to="2026-08-24" eligible={next} recentBundles={noRecords} />,
   ));
   try {
     render(eligible);
@@ -168,6 +170,7 @@ it('CDR 全选在部分勾选时保留 mixed 语义与 FormData', async () => {
               cdrCount: 3,
             },
           ]}
+          recentBundles={noRecords}
         />,
       ),
     );

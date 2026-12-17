@@ -3,6 +3,7 @@ import {
   type BackgroundJobQueue,
 } from '../../generated/prisma/client';
 import { db } from '../db';
+import { ORDER_EXPORT_SCOPE_RECEIPT } from '../order/export-retention';
 import { NOTIFICATION_DELIVERY_UNKNOWN_ERROR_CODE } from './terminal-policy';
 
 type TerminalJobRow = {
@@ -185,13 +186,7 @@ export async function reconcileExpiredBackgroundJobLeases(input: {
                job."lastErrorCode",
                'WorkerLeaseExpired'
              ),
-             "filters" = jsonb_build_object(
-               'scope',
-               CASE
-                 WHEN order_export."filters"->>'scope' = 'all' THEN 'all'
-                 ELSE 'filtered'
-               END
-             ),
+             "filters" = ${ORDER_EXPORT_SCOPE_RECEIPT},
              "updatedAt" = now()
         FROM "terminal_jobs" AS job
        WHERE order_export."backgroundJobId" = job."id"

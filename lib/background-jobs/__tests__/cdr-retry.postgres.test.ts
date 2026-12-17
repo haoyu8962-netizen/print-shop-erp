@@ -4,7 +4,7 @@ import { isDisposableE2eDatabaseName, postgresDatabaseIdentity } from '@/scripts
 vi.mock('server-only', () => ({}));
 import { db } from '@/lib/db';
 import { createBundleAccessToken, hashBundleAccessToken } from '@/lib/cdr/access-token';
-import { BundleNotReadyError, consumeBundle, processQueuedBundle } from '@/lib/cdr/bundle';
+import { BundleNotReadyError, getDownloadableBundle, processQueuedBundle } from '@/lib/cdr/bundle';
 import { retryDeadBackgroundJob } from '../repository';
 
 const scope = `cdr-retry-${randomUUID()}`;
@@ -45,7 +45,7 @@ describe.skipIf(!identity || !isDisposableE2eDatabaseName(identity.databaseName)
     await expect(retryDeadBackgroundJob(jobId)).resolves.toBe(true);
     expect(await db.backgroundJob.findUniqueOrThrow({ where: { id: jobId } })).toMatchObject({ status: 'PENDING', maxAttempts: 6 });
     expect(await bundleState(bundleId)).toEqual(before);
-    await expect(consumeBundle(token)).resolves.toMatchObject({ id: bundleId });
+    await expect(getDownloadableBundle(token)).resolves.toMatchObject({ id: bundleId });
     await expect(processQueuedBundle(bundleId)).resolves.toMatchObject({ bundleId, fileCount: 1 });
     expect(await bundleState(bundleId)).toEqual(before);
   });
@@ -54,6 +54,6 @@ describe.skipIf(!identity || !isDisposableE2eDatabaseName(identity.databaseName)
     const { jobId, bundleId, token } = await deadJobWithBundle({ status: 'FAILED', lastErrorCode: 'WorkerLeaseExpired' });
     expect(await Promise.all([retryDeadBackgroundJob(jobId), retryDeadBackgroundJob(jobId)])).toEqual(expect.arrayContaining([true, false]));
     expect(await bundleState(bundleId)).toEqual({ status: 'PENDING', lastErrorCode: null, zipFileUrl: '' });
-    await expect(consumeBundle(token)).rejects.toBeInstanceOf(BundleNotReadyError);
+    await expect(getDownloadableBundle(token)).rejects.toBeInstanceOf(BundleNotReadyError);
   });
 });

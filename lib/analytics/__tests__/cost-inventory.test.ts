@@ -4,6 +4,7 @@ vi.mock('@/lib/db', () => ({ db: {} }));
 import Decimal from 'decimal.js';
 import { costReport } from '../costs';
 import { inventoryReport } from '../inventory';
+import { analyticsCsv } from '../export';
 import { parseAnalyticsFilters } from '../filters';
 import type { AnalyticsOrder, AnalyticsTx } from '../queries';
 const filters = parseAnalyticsFilters({ view: 'costs' });
@@ -28,6 +29,16 @@ describe('analytics cost evidence', () => {
   it('uses reports instead of legacy tasks, includes wages once and adds rework to original', async () => {
     const result = await costReport(tx([row, { ...row, id: 'child', reportAmount: '-2', wageAmount: '0', outsourceAmount: '0' }], [], [{ id: 'child', sourceOrderId: 'root', orderNo: 'B' }]), [root], filters);
     expect(result.metrics[1].value).toBe('43.00'); expect(result.metrics[2].value).toBe('57.00');
+  });
+  it('重做工单表同时列出重做单号和原单号，导出文件里能区分同一原单的多次重做', async () => {
+    const redo = (id: string, orderNo: string) => ({ id, orderNo, customName: '同名重做', sourceOrderId: 'root', sourceOrder: { orderNo: 'A-ORIG' }, agentMonthlyBillItem: null }) as unknown as AnalyticsOrder;
+    const result = await costReport(tx(), [root, redo('r1', 'R-001'), redo('r2', 'R-002')], filters);
+    const table = result.tables[1];
+    expect(table.columns).toEqual(['重做工单', '重做单号', '原工单号']);
+    expect(table.rows.map(row => row.map(cell => cell.value))).toEqual([['同名重做', 'R-001', 'A-ORIG'], ['同名重做', 'R-002', 'A-ORIG']]);
+    expect(table.rows[0][2].href).toBe('/orders/root');
+    const csv = analyticsCsv(result, filters);
+    expect(csv).toContain('R-001'); expect(csv).toContain('R-002'); expect(csv).toContain('A-ORIG');
   });
   it('counts completion-only wages even without legacy tasks or operations', async () => {
     const result = await costReport(tx([{ ...row, tasks: BigInt(0), operations: BigInt(0), reports: BigInt(0), outsources: BigInt(0) }]), [root], filters);

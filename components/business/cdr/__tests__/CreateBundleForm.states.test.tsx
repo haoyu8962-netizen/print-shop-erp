@@ -40,7 +40,7 @@ const eligible: ComponentProps<typeof CreateBundleForm>['eligible'] = [
 
 function render(items = eligible) {
   return renderToStaticMarkup(
-    <CreateBundleForm from="2026-08-24" to="2026-08-24" eligible={items} />,
+    <CreateBundleForm from="2026-08-24" to="2026-08-24" eligible={items} recentBundles={Promise.resolve(null)} />,
   );
 }
 

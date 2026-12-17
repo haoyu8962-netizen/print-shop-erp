@@ -2,13 +2,13 @@
 
 import { useActionState, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { createBundleAction } from '@/actions/foreman-cdr';
 import type { CreateBundleResult } from '@/actions/foreman-cdr.types';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { ActionNotice, DisabledReason, EmptyState, EnvNotice, LongTaskReceipt, PendingButton, TableScrollArea } from '@/components/ui-business';
+import { ActionNotice, DisabledReason, EmptyState, PendingButton, TableScrollArea } from '@/components/ui-business';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
+import { CreateBundleReceipt, type RecentBundleSnapshot } from './CreateBundleReceipt';
 
 type EligibleOrder = {
   id: string;
@@ -29,12 +29,13 @@ export function CreateBundleForm({
   from,
   to,
   eligible,
+  recentBundles,
 }: {
   from: string;
   to: string;
   eligible: readonly EligibleOrder[];
+  recentBundles: Promise<RecentBundleSnapshot>;
 }) {
-  const router = useRouter();
   const [state, formAction, isPending] = useActionState<
     CreateBundleResult | null,
     FormData
@@ -197,55 +198,8 @@ export function CreateBundleForm({
         ) : null}
       </div>
 
-      {state?.status === 'success' ? (
-        <div className="space-y-3">
-          <LongTaskReceipt
-            taskId={state.bundleId}
-            status="ready"
-            title={`已生成 ${state.fileCount} 个 CDR 文件的下载包`}
-            description="可以离开页面；之后仍可从下方“最近生成的下载包”取回。"
-            expiresAt={state.expiresAt}
-            action={
-              <div className="min-w-0 space-y-2 text-sm">
-                <p className="break-all font-mono text-xs">
-                  <a
-                    href={state.downloadUrl}
-                    className="underline underline-offset-2"
-                    rel="noreferrer"
-                  >
-                    {state.downloadUrl}
-                  </a>
-                </p>
-                <Button
-                  render={<a href={state.downloadUrl} rel="noreferrer" />}
-                  nativeButton={false}
-                  variant="outline"
-                >
-                  打开下载链接
-                </Button>
-              </div>
-            }
-          />
-          {state.isMock ? (
-            <EnvNotice>
-              文件存储尚未启用，当前下载地址不可用。
-            </EnvNotice>
-          ) : null}
-        </div>
-      ) : null}
-
-      {state?.status === 'queued' ? (
-        <LongTaskReceipt
-          taskId={state.jobId}
-          status="accepted"
-          title={`已受理：正在生成 ${state.fileCount} 个 CDR 文件`}
-          description="可以离开页面；完成后会出现在下方“最近生成的下载包”。"
-          action={
-            <Button type="button" variant="outline" onClick={() => router.refresh()}>
-              刷新进度
-            </Button>
-          }
-        />
+      {state?.status === 'success' || state?.status === 'queued' ? (
+        <CreateBundleReceipt result={state} recentBundles={recentBundles} />
       ) : null}
     </form>
   );

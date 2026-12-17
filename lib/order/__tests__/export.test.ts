@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Readable } from 'node:stream';
+import { Readable, Writable } from 'node:stream';
 import { access } from 'node:fs/promises';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -9,6 +9,7 @@ import {
   MachineType,
   OrderBillingMode,
   OrderChangeRequestStatus,
+  OrderChangeRequestType,
   OrderExportStatus,
   OrderItemPricingRoute,
   OrderKind,
@@ -52,7 +53,6 @@ const {
       orderCustomerCharge: { findMany: vi.fn() },
       orderPricingRevision: { findMany: vi.fn() },
       productionTask: { findMany: vi.fn() },
-      productionJob: { groupBy: vi.fn().mockResolvedValue([]) },
       orderShipment: { findMany: vi.fn() },
       orderShipmentLine: { findMany: vi.fn() },
       outsourceOrder: { findMany: vi.fn() },
@@ -61,6 +61,8 @@ const {
       orderLog: { findMany: vi.fn() },
       orderItemDesign: { findMany: vi.fn() },
       billItem: { findMany: vi.fn() },
+      agentMonthlyBillItem: { findMany: vi.fn() },
+      productionJob: { findMany: vi.fn(), groupBy: vi.fn().mockResolvedValue([]) },
       orderExport: {
         findUnique: vi.fn(),
         findMany: vi.fn(),
@@ -75,6 +77,13 @@ const {
     writeXlsxFileMock: vi.fn(),
     resolveAdminWorkspaceResultWhereMock: vi.fn(),
   };
+});
+
+const { createWriteStreamMock } = vi.hoisted(() => ({ createWriteStreamMock: vi.fn() }));
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  createWriteStreamMock.mockImplementation(actual.createWriteStream);
+  return { ...actual, createWriteStream: createWriteStreamMock };
 });
 
 vi.mock('@/lib/db', () => ({ db: dbMock }));
@@ -103,6 +112,7 @@ import {
   OrderExportFailedError,
   OrderExportNotFoundError,
   OrderExportNotReadyError,
+  OrderExportUnavailableError,
   cleanupExpiredOrderExports,
   prepareOrderExportDownload,
   processOrderExportInline,
@@ -182,6 +192,8 @@ beforeEach(() => {
   dbMock.orderLog.findMany.mockReset().mockResolvedValue([]);
   dbMock.orderItemDesign.findMany.mockReset().mockResolvedValue([]);
   dbMock.billItem.findMany.mockReset().mockResolvedValue([]);
+  dbMock.agentMonthlyBillItem.findMany.mockReset().mockResolvedValue([]);
+  dbMock.productionJob.findMany.mockReset().mockResolvedValue([]);
   dbMock.orderExport.findUnique.mockReset().mockResolvedValue(null);
   dbMock.orderExport.findMany.mockReset().mockResolvedValue([]);
   dbMock.orderExport.updateMany.mockReset().mockResolvedValue({ count: 1 });
@@ -391,6 +403,30 @@ describe('requestOrderExport', () => {
     });
   });
 
+  it('工作台能带出的每个筛选条件都能入队，并原样保存', async () => {
+    const { adminOrderExportParamsFromQuery, parseAdminOrderWorkspaceQuery, serializeAdminOrderWorkspaceQuery } = await import('../admin-workspace-query');
+    const { query, issues } = parseAdminOrderWorkspaceQuery({
+      queue: 'production', signal: 'overdue', starred: 'yes', unbilled: 'yes', pendingWages: 'yes',
+      q: 'a', orderNo: 'b', customName: 'c', receiverName: 'd', receiverPhone: 'e', receiverAddress: 'f', submitterId: 'g', workerId: 'h',
+      status: 'CONFIRMED', kind: 'NORMAL', isUrgent: 'yes', isSfCollect: 'no', addressMode: 'single', amountMin: '1', amountMax: '2',
+      createdFrom: '2026-08-01', createdTo: '2026-08-02', promisedFrom: '2026-08-03', promisedTo: '2026-08-04', trackingNo: 'i',
+      expressCode: 'SF', shipmentStatus: 'PLANNED', itemName: 'j', productName: 'k', specification: 'l', paperType: 'm', quantityMin: '1',
+      quantityMax: '2', craftId: 'n', foilColor: '红金', taskStatus: 'PENDING', machineType: 'HAND_PRESS', requiresOutsource: 'yes',
+      outsourceStatus: 'SENT', supplierName: 'o',
+    });
+    expect(issues).toEqual([]);
+    const params = adminOrderExportParamsFromQuery(query);
+    const linkKeys = Object.keys(serializeAdminOrderWorkspaceQuery(query)).filter((key) => key !== 'page' && key !== 'pageSize');
+    expect(Object.keys(params).sort()).toEqual([...linkKeys, 'adminWorkspace'].sort());
+    expect(params.pendingWages).toBe('yes');
+
+    await requestOrderExport({ actor, requestKey: REQUEST_KEY, scope: 'filtered', params, durable: true, now: NOW });
+
+    expect(txMock.orderExport.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ filters: { scope: 'filtered', params, filterHash: expect.any(String) } }),
+    });
+  });
+
   it('rejects a direct domain request whose normalized params exceed 10,000 characters', async () => {
     await expect(
       requestOrderExport({
@@ -477,6 +513,7 @@ describe('processQueuedOrderExport', () => {
         starred: true,
       }),
       NOW,
+      txMock,
     );
   });
 
@@ -615,6 +652,7 @@ describe('processQueuedOrderExport', () => {
       '价格修订',
       '生产任务',
       '修改申请',
+      '账单关联',
     ]);
     const rowCounts = Object.fromEntries(sheetNames.map((name) => [
       name,
@@ -643,6 +681,13 @@ describe('processQueuedOrderExport', () => {
       expressCode: 'SF',
       trackingNo: 'SF123',
       totalAmount: new Prisma.Decimal('1234.56'),
+      pricingStatus: 'PENDING_ADMIN_CONFIRMATION',
+      quotedFee: new Prisma.Decimal('1234.56'),
+      confirmedFee: null,
+      settledFee: null,
+      quotedFeeCompleteness: 'COMPLETE',
+      items: [{ quoteDisposition: 'PRICED' }],
+      customerCharges: [{ status: 'FINAL' }],
       revision: 2,
       workOrderVersion: 3,
       promisedDate: new Date('2026-08-10T00:00:00.000Z'),
@@ -798,12 +843,15 @@ describe('processQueuedOrderExport', () => {
     const changeRequest = {
       orderId: 'order-1',
       baseRevision: 1,
+      type: OrderChangeRequestType.MODIFY,
       status: OrderChangeRequestStatus.APPROVED,
       reason: '客户改数量',
       requester: { displayName: '销售甲' },
       reviewedBy: { displayName: '管理员' },
       reviewRemark: '同意',
       reviewedAt: NOW,
+      producedQty: null,
+      settleFee: null,
       createdAt: NOW,
       updatedAt: NOW,
     };
@@ -830,6 +878,11 @@ describe('processQueuedOrderExport', () => {
     dbMock.orderPricingRevision.findMany.mockResolvedValue([pricingRevision]);
     dbMock.productionTask.findMany.mockResolvedValue([task]);
     dbMock.orderChangeRequest.findMany.mockResolvedValue([changeRequest]);
+    // 旧账单关联仍按原样导出，并注明来源。
+    dbMock.billItem.findMany.mockResolvedValue([{
+      orderId: 'order-1', orderAmount: new Prisma.Decimal('315.40'), createdAt: NOW,
+      bill: { period: '2026-08', status: 'ISSUED', issuedAt: NOW, paidAt: null, salesUser: { displayName: '销售甲' } },
+    }]);
     dbMock.orderLog.findMany.mockResolvedValue([
       {
         id: 'log-1',
@@ -914,8 +967,8 @@ describe('processQueuedOrderExport', () => {
       '主收件人',
     ]);
     expect(consumed.get('工单')?.[1]?.slice(11, 14)).toEqual(['否', '销售甲', '张三']);
-    expect(consumed.get('工单')?.[0]).toHaveLength(35);
-    expect(consumed.get('工单')?.[0]?.slice(24, 26)).toEqual(['提交人', '提交人角色']);
+    expect(consumed.get('工单')?.[0]).toHaveLength(39);
+    expect(consumed.get('工单')?.[0]?.slice(28, 30)).toEqual(['提交人', '提交人角色']);
     expect(JSON.stringify(consumed.get('工单'))).not.toMatch(/客户甲|客户名称/);
     const orderSheetSelect = dbMock.order.findMany.mock.calls
       .map(([args]) => args.select as Record<string, unknown>)
@@ -928,14 +981,15 @@ describe('processQueuedOrderExport', () => {
         select: { orderNo: true, submitter: { select: { displayName: true } } },
       },
     });
-    expect(consumed.get('工单')?.[1]?.[18]).toEqual(
-      xlsxDecimal('1234.56'),
-    );
-    expect(consumed.get('工单')?.[0]?.slice(19, 21)).toEqual([
+    expect(consumed.get('工单')?.[0]?.slice(18, 23)).toEqual(['工单总额', '当前金额', '金额依据', '已知金额', '核价状态']);
+    expect(consumed.get('工单')?.[1]?.slice(18, 23)).toEqual([
+      xlsxDecimal('1234.56'), xlsxDecimal('1234.56'), '提交报价', null, '待管理员终审',
+    ]);
+    expect(consumed.get('工单')?.[0]?.slice(23, 25)).toEqual([
       '数据修订版本',
       '工单版本',
     ]);
-    expect(consumed.get('工单')?.[1]?.slice(19, 21)).toEqual([2, 3]);
+    expect(consumed.get('工单')?.[1]?.slice(23, 25)).toEqual([2, 3]);
     expect(consumed.get('款式')).toHaveLength(3);
     expect(consumed.get('款式')?.[0]?.slice(6, 11)).toEqual([
       '规格',
@@ -971,11 +1025,12 @@ describe('processQueuedOrderExport', () => {
       null,
       '局部烫金（通版现货）',
     ]);
-    expect(consumed.get('款式')?.[1]?.slice(15, 20)).toEqual([
+    expect(consumed.get('款式')?.[1]?.slice(15, 21)).toEqual([
       xlsxDecimal('0.1234'),
       xlsxDecimal('12.00'),
       xlsxDecimal('135.40'),
       xlsxDecimal('150.00'),
+      '已定价',
       '客户协议价',
     ]);
     expect(consumed.get('包装组及组成')).toEqual([
@@ -987,6 +1042,7 @@ describe('processQueuedOrderExport', () => {
         '实际包装数量',
         '每袋/盒单价',
         '小计',
+        '核价状态',
         '每袋/盒各款组成',
       ],
       [
@@ -997,6 +1053,7 @@ describe('processQueuedOrderExport', () => {
         500,
         xlsxDecimal('0.2000'),
         xlsxDecimal('100.00'),
+        '已定价',
         '#1 款式 A × 2',
       ],
     ]);
@@ -1041,11 +1098,14 @@ describe('processQueuedOrderExport', () => {
     expect(consumed.get('生产任务')?.[1]).toEqual([
       'GD-260807-001', 1, '款式 A', '铜版纸彩印+烫金', '师傅甲', '开机师傅', '开机仔',
       '已完工', 1000, 4, 2000, 980, 15, 5, xlsxDecimal('40.00'),
-      '2026/08/07 16:00', '2026/08/07 16:00', '首件已确认',
+      '2026/08/07 16:00', '2026/08/07 16:00', '首件已确认', '历史工序任务', null,
     ]);
     expect(consumed.get('修改申请')?.[1]).toEqual([
-      'GD-260807-001', 1, '已同意', '客户改数量', '销售甲', '2026/08/07 16:00',
-      '管理员', '同意', '2026/08/07 16:00', '2026/08/07 16:00',
+      'GD-260807-001', 1, '修改申请', '已同意', '客户改数量', '销售甲', '2026/08/07 16:00',
+      '管理员', '同意', '2026/08/07 16:00', null, null, '2026/08/07 16:00',
+    ]);
+    expect(consumed.get('账单关联')?.[1]).toEqual([
+      'GD-260807-001', '旧账单', '2026-08', '销售甲', '已发单', xlsxDecimal('315.40'), '2026/08/07 16:00', null, '2026/08/07 16:00',
     ]);
     // 工作表查询一律显式 select：任何一处退回 include 都会把
     // pricingSnapshot / salaryRuleSnapshot / beforeSnapshot 整列拖回来。
@@ -1065,6 +1125,8 @@ describe('processQueuedOrderExport', () => {
       dbMock.orderLog.findMany,
       dbMock.orderItemDesign.findMany,
       dbMock.billItem.findMany,
+      dbMock.agentMonthlyBillItem.findMany,
+      dbMock.productionJob.findMany,
     ] as unknown as { mock: { calls: [Record<string, unknown>][] } }[];
     const sheetQueryArgs = sheetQueries.flatMap((query) =>
       query.mock.calls.map(([args]) => args),
@@ -1275,6 +1337,64 @@ describe('processQueuedOrderExport', () => {
     expect(deleteArtifactMock).not.toHaveBeenCalled();
   });
 
+  it('发布结果丢失且复查也失败时保留本次文件，交给未登记文件清理', async () => {
+    const responseLost = new Error('commit response lost');
+    const recheckFailed = new Error('connection reset');
+    dbMock.orderExport.findUnique
+      .mockResolvedValueOnce(queuedExportRow())
+      .mockRejectedValueOnce(recheckFailed);
+    dbMock.order.findMany.mockResolvedValue([]);
+    writeXlsxFileMock.mockResolvedValue({ byteLength: 128, sheetCount: 15 });
+    txMock.orderExport.findUniqueOrThrow.mockResolvedValue(queuedExportRow({ status: OrderExportStatus.READY }));
+    dbMock.$transaction.mockImplementationOnce(async (callback) => callback(txMock));
+    dbMock.$transaction.mockImplementationOnce(async (callback: unknown) => {
+      await (callback as (tx: typeof txMock) => Promise<unknown>)(txMock);
+      throw responseLost;
+    });
+
+    const outcome = await processQueuedOrderExport('export-1').catch((error: unknown) => error);
+    expect(dbMock.orderExport.findUnique).toHaveBeenCalledTimes(2);
+    expect(deleteArtifactMock).not.toHaveBeenCalled();
+    // 无法确认是否已发布时报告原错误，由后台重试复查。
+    expect(outcome).toBe(responseLost);
+  });
+
+  it('等待下一批工单时清单写入失败（磁盘已满），导出失败并清理，进程不退出', async () => {
+    dbMock.orderExport.findUnique.mockResolvedValue(queuedExportRow());
+    const manifest = new Writable({
+      highWaterMark: 1 << 20,
+      write(_chunk, _encoding, callback) {
+        callback();
+      },
+    });
+    process.nextTick(() => manifest.emit('open'));
+    createWriteStreamMock.mockReturnValueOnce(manifest);
+    const diskFull = Object.assign(new Error('ENOSPC: no space left on device, write'), {
+      code: 'ENOSPC',
+    });
+    let errorListenersWhileWaiting = -1;
+    dbMock.order.findMany
+      .mockResolvedValueOnce(
+        Array.from({ length: 500 }, (_, index) => ({
+          id: `order-${index}`,
+          orderNo: `GD-260807-${String(index).padStart(3, '0')}`,
+        })),
+      )
+      .mockImplementationOnce(async () => {
+        // 首批已写入缓冲、未触发等待；查询下一批期间写入失败。
+        errorListenersWhileWaiting = manifest.listenerCount('error');
+        manifest.destroy(diskFull);
+        await new Promise((resolve) => setImmediate(resolve));
+        return [];
+      });
+
+    await expect(processQueuedOrderExport('export-1')).rejects.toBe(diskFull);
+    expect(errorListenersWhileWaiting).toBeGreaterThan(0);
+    expect(writeXlsxFileMock).not.toHaveBeenCalled();
+    expect(deleteArtifactMock).toHaveBeenCalledTimes(1);
+    expect(txMock.orderExport.updateMany).not.toHaveBeenCalled();
+  });
+
   it('expires and deletes an attempt that crosses its deadline before READY publish', async () => {
     vi.useFakeTimers();
     try {
@@ -1464,6 +1584,13 @@ describe('客户名称/简称停用（业主 2026-09-27）', () => {
       expressCode: null,
       trackingNo: null,
       totalAmount: new Prisma.Decimal('0'),
+      pricingStatus: 'LEGACY_CONFIRMED',
+      quotedFee: null,
+      confirmedFee: null,
+      settledFee: null,
+      quotedFeeCompleteness: null,
+      items: [],
+      customerCharges: [],
       revision: 1,
       workOrderVersion: 1,
       promisedDate: null,
@@ -1502,7 +1629,7 @@ describe('客户名称/简称停用（业主 2026-09-27）', () => {
     expect(orderSheet[0]?.[12]).toBe('外部销售');
     expect(orderSheet[1]?.[6]).toBe('GD-260801-001');
     expect(orderSheet[1]?.[12]).toBe('桂林');
-    expect(orderSheet[1]?.[24]).toBe('管理员');
+    expect(orderSheet[1]?.[28]).toBe('管理员');
   });
 });
 
@@ -1626,7 +1753,7 @@ describe('prepareOrderExportDownload', () => {
         artifactName: 'missing.xlsx',
       }),
     );
-    openArtifactMock.mockRejectedValue(new Error('ENOENT'));
+    openArtifactMock.mockRejectedValue(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
 
     await expect(
       prepareOrderExportDownload('export-1', actor, NOW),
@@ -1643,6 +1770,26 @@ describe('prepareOrderExportDownload', () => {
       },
     });
     expect(auditMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['EMFILE', 'ENFILE', 'EACCES', 'EIO'])('打开文件遇到 %s 时不改动记录，恢复后可再次下载', async (code) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    dbMock.orderExport.findUnique.mockResolvedValue(
+      exportRow({ status: OrderExportStatus.READY, artifactName: 'export-1.xlsx' }),
+    );
+    const cause = Object.assign(new Error(code), { code });
+    openArtifactMock.mockRejectedValueOnce(cause);
+
+    const failure = await prepareOrderExportDownload('export-1', actor, NOW).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(OrderExportUnavailableError);
+    expect(failure).toMatchObject({ cause });
+    expect(log).toHaveBeenCalledWith('[order-export] artifact unavailable', { exportId: 'export-1', code });
+    expect(dbMock.orderExport.updateMany).not.toHaveBeenCalled();
+    expect(auditMock).not.toHaveBeenCalled();
+    log.mockRestore();
+
+    openArtifactMock.mockResolvedValue({ stream: Readable.from(Buffer.from('xlsx')), byteLength: 4 });
+    await expect(prepareOrderExportDownload('export-1', actor, NOW)).resolves.toMatchObject({ byteLength: 4 });
   });
 
   it('destroys the opened stream when download auditing fails', async () => {

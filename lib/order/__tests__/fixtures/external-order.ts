@@ -8,7 +8,7 @@ import { adminCreatePriceFactsKey, adminPackagingPriceFactsKey } from '@/lib/ord
 import { loadExternalCreateOrderBootstrap } from '@/lib/order/create-order-bootstrap';
 import { parseExternalCreateOrderCommand } from '@/lib/order/external-create-order-command';
 import { buildExternalCreateOrderPayload } from '@/lib/order/external-create-order-payload';
-import { createBlankItem, createExternalOrderItem } from '@/lib/order/order-item-configuration';
+import { createBlankItem, createExternalOrderItem, normalizeExternalOrderItem } from '@/lib/order/order-item-configuration';
 import { finalizeOrderPricing, previewOrderPricingReview } from '@/lib/order/pricing-review';
 
 export type FixtureActor = { id: string; role: Role };
@@ -30,17 +30,24 @@ type ExternalDraftInput = {
   secondShipmentQuantity?: number;
   /** 再加一款规格相同的款式，两款按相同的每袋数量混装；填数字时为第二款的数量，否则与第一款相同。 */
   mixedSecondStyle?: boolean | number;
+  /** 与 mixedSecondStyle 同用：第二款改为改尺寸的专版，须由管理员核价。 */
+  customSizeSecondStyle?: boolean;
 };
 
 /** 大号封局部烫哑金，160g 珠光艳闪。 */
 async function externalOrderInput(input: ExternalDraftInput): Promise<CreateOrderInput> {
   const { options } = await loadExternalCreateOrderBootstrap();
-  const item = { ...createExternalOrderItem(await listActiveCraftOrderOptions(), options.products, options.papers, '亚金'), quantity: input.quantity };
+  const crafts = await listActiveCraftOrderOptions();
+  const item = { ...createExternalOrderItem(crafts, options.products, options.papers, '亚金'), quantity: input.quantity };
+  const second = input.customSizeSecondStyle
+    ? normalizeExternalOrderItem({ item: { ...item, pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL', customSizeRequested: true, actualWidthMm: 90.5, actualHeightMm: 165 },
+      crafts, products: options.products, paperMaterials: options.papers, resetPaper: true, resetSpecification: true, preserveCustomSize: true })
+    : item;
   return createOrderSchema.parse({
     purpose: input.purpose ?? 'STANDARD', customName: item.name, clientSubmissionId: randomUUID(), customerRef: null,
     receiverName: '测试收件人', receiverPhone: '13800000000', receiverAddress: '广东省佛山市测试路1号', destinationProvince: '广东',
     expressCode: null, packageRequirement: null, remark: null, isUrgent: false, isSfCollect: input.isSfCollect ?? false,
-    items: input.mixedSecondStyle ? [item, { ...item, fig: 2, name: `${item.name} B 款`, ...(typeof input.mixedSecondStyle === 'number' ? { quantity: input.mixedSecondStyle } : {}) }] : [item], additionalShipments: input.secondShipmentQuantity ? [{
+    items: input.mixedSecondStyle ? [item, { ...second, fig: 2, name: `${item.name} B 款`, ...(typeof input.mixedSecondStyle === 'number' ? { quantity: input.mixedSecondStyle } : {}) }] : [item], additionalShipments: input.secondShipmentQuantity ? [{
       receiverName: '第二收件人', receiverPhone: '13900000000', receiverAddress: '广东省广州市测试路2号', destinationProvince: '广东',
       expressCode: null, itemQuantities: [input.secondShipmentQuantity],
     }] : [],

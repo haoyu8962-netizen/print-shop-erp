@@ -201,9 +201,10 @@ v2 月账单入账前使用 Decimal 核对加工费＋对客收费明细＝工�
 |---|---|---|---|
 | `GET /api/admin/inventory-count/materials` | Permission `material:manage` | query `q`、`limit` | `200 {materials}`；未授权 `401` |
 | `GET /api/orders/admin/:orderNo` | Permission `order:view:all` + ADMIN | path `orderNo` | `200 {order}`；未授权 `401`，非管理员 `403`，不可见或不存在 `404`；响应 `private, no-store` |
-| `GET /api/cdr/bundles/:accessToken` | 256-bit capability URL | 服务端生成的 43 位 base64url token；不接受数据库 id | 就绪后校验 token 并 `302` 到 60 秒 OSS GET 签名；生成中 `409` + `Retry-After`；失效、撤销或不存在统一 `404`；频率超限 `429`；OSS 不可用 `503` |
+| `GET /api/cdr/bundles/:accessToken` | 256-bit capability URL | 服务端生成的 43 位 base64url token；不接受数据库 id | 就绪后校验 token 并 `302` 到 60 秒 OSS GET 签名，给出跳转地址时才增加下载次数；生成中 `409` + `Retry-After`；失效、撤销或不存在统一 `404`；频率超限 `429`；OSS 不可用 `503` |
 | `GET /api/orders/:id/pdf` | Session + production print scope | path `id`；query `mode=order`（可省略）；durable 重试可带 `jobId` | PDF `200`；排队为就地查询进度的 HTML `202`；非法模式 `400`；未授权 `401`；不可见 `404`；升版 `409`；渲染或分页失败 `500`；生成服务不可用或任务等待达到两分钟 `503`（手动查询原任务，不自动刷新） |
-| `GET /api/orders/exports/:id` | Permission `order:export:all` | export id | XLSX `200`；生成中 `409`；失败 `410`；不存在或过期 `404` |
+| `GET /api/orders/exports/:id` | Permission `order:export:all` | export id | XLSX `200`；生成中 `409`；失败或文件已丢失 `410`；不存在或过期 `404`；文件暂时无法读取 `503` + `Retry-After`，记录仍可下载 |
+| `GET /api/owner/agent-bills/exports/:id` | Permission `bill:view:all`，仅导出发起人 | export id | 同上 |
 | `GET /api/salary/piecework-settlements/export` | Permission `salary:view:all`，复核数据库账号状态 | query `from`/`to`，可选 `workerId` | XLSX `200`；输入错误 `400`；未授权 `401` |
 | `GET /api/salary/piecework/export` | Permission `salary:view:all` | query `date` 或 `from`/`to`，可选 `workerId` | XLSX `200`；输入错误 `400`；未授权 `401` |
 
@@ -687,6 +688,6 @@ READY 下载链接。工作台每5秒读取当前任务进度，最多2分钟，
 都是确定性失败，不占用三次重试。管理员重试已停止的打包任务时，只把失败的下载包改回等待中；
 已就绪的包保持可下载，任务直接沿用它结束。
 
-CDR 工作台分页保留 `#cdr-download`，下载记录与当前回执在最近有效期边界更新，页面恢复焦点或可见时重新核对有效期；不按秒重渲染工单列表。工单导出下载读取 HTTP 状态和文件类型，失效、未授权及生成中的响应作为可恢复提示展示，不保存为文件。
+CDR 工作台分页保留 `#cdr-download`，下载记录与当前回执在最近有效期边界更新，页面恢复焦点或可见时重新核对有效期；不按秒重渲染工单列表。`/foreman/cdr` 创建区的回执按下载包编号读取下方最近记录的状态，生成完成、失败、撤销或过期后随记录更新；记录读取失败时保留提交时的结果，不影响候选工单。工单导出下载读取 HTTP 状态和文件类型，失效、未授权及生成中的响应作为可恢复提示展示，不保存为文件。
 
 管理员代登记完工还要求师傅账号启用、角色仍为 WORKER 且当天在雇佣期内；不满足时整单回滚并要求改派。整单发货写入生产及工资事实后，同时失效生产、工人任务和工资页面。私有设计图只读签名按 30 分钟时间桶复用，剩余有效期至少 30 分钟、少于 60 分钟；此签名策略不适用于 CDR 下载令牌。

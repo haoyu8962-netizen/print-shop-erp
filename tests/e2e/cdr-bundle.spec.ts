@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page, type TestInfo } from '@playwright/test';
 import {
@@ -134,6 +135,45 @@ test('重试最后一次执行中断的打包任务，已生成的下载包仍�
     await deleteJob();
     await withDb((db) => db.query(`DELETE FROM "Order" WHERE id = 'e2e-cdr-retry'`));
   }
+});
+
+test.describe('CDR 汇总下载 — 下载次数', () => {
+  const token = 'e2eCdrCount'.padEnd(43, 'x');
+  const id = 'e2e-cdr-count';
+  const href = `/api/cdr/bundles/${token}`;
+  const removeBundle = () => withDb((db) => db.query('DELETE FROM "DesignBundle" WHERE id = $1', [id]));
+
+  test.beforeEach(async () => {
+    const ownerId = await getUserIdByUsername(E2E_USERS.owner!.username);
+    await removeBundle();
+    // 下载包已上传，但测试环境没有配置文件存储。
+    await withDb((db) => db.query(
+      `INSERT INTO "DesignBundle" (id, "createdById", "dateRangeFrom", "dateRangeTo", "orderIds", "designIds", "zipFileUrl", "zipObjectKey", "downloadUrl", "accessTokenHash", status, "expiresAt", "createdAt")
+       VALUES ($1, $2, now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC', '{}', '{}', 'https://files.example.test/cdr.zip', $3, '', $4, 'READY', (now() AT TIME ZONE 'UTC') + interval '1 hour', now() AT TIME ZONE 'UTC')`,
+      [id, ownerId, `bundles/${id}.zip`, createHash('sha256').update(token).digest('hex')],
+    ));
+  });
+  test.afterEach(removeBundle);
+
+  const downloads = () => withDb(async (db) => (await db.query<{ downloadCount: number }>(
+    'SELECT "downloadCount" FROM "DesignBundle" WHERE id = $1', [id])).rows[0]!.downloadCount);
+
+  test('没有给出下载地址时不计下载次数，管理页同样显示 0 次', async ({ page, request }) => {
+    const unavailable = await request.get(href, { maxRedirects: 0 });
+    expect(unavailable.status()).toBe(503);
+    expect(unavailable.headers().location).toBeUndefined();
+    expect(await downloads()).toBe(0);
+
+    await withDb((db) => db.query(`UPDATE "DesignBundle" SET "zipFileUrl" = 'mock://bundle/count.zip' WHERE id = $1`, [id]));
+    expect((await request.get(href, { maxRedirects: 0 })).status()).toBe(503);
+    expect(await downloads()).toBe(0);
+
+    await login(page, { from: '/foreman/cdr', username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+    const table = page.getByRole('region', { name: 'CDR 下载包历史' }).getByRole('table');
+    const column = (await table.getByRole('columnheader').allTextContents()).findIndex((text) => text.includes('下载次数'));
+    expect(column).toBeGreaterThanOrEqual(0);
+    await expect(table.locator('tbody tr').first().getByRole('cell').nth(column)).toHaveText('0');
+  });
 });
 
 test.describe('CDR 汇总下载 — 同一页面连续生成', () => {
@@ -302,6 +342,36 @@ test.describe('CDR 汇总下载 — 同一页面连续生成', () => {
     await setDesignType('CDR');
     await refresh.click();
     await expect(row(kept.orderNo)).not.toBeChecked();
+  });
+
+  test('直接生成的下载包撤销或过期后，创建区不再提供原下载链接', async ({ page }) => {
+    const { form } = await openWithOneOfTwoSelected(page);
+    const submit = form.getByRole('button', { name: '生成下载包', exact: true });
+    const link = form.locator('a[href*="/api/cdr/bundles/"]').first();
+    const reloadRecords = () => page.getByRole('button', { name: '刷新候选工单', exact: true }).click();
+    // 测试环境没有文件存储，改成已上传的状态后才能撤销。
+    const update = (assignment: string) => withDb((db) => db.query(
+      `UPDATE "DesignBundle" SET ${assignment} WHERE id = (SELECT id FROM "DesignBundle" WHERE "orderIds" = ARRAY['e2e-cdr-kept'] ORDER BY "createdAt" DESC LIMIT 1) RETURNING id`));
+    const row = page.getByRole('region', { name: 'CDR 下载包历史' }).locator('tbody tr').first();
+
+    await submit.click();
+    await expect(form.getByText('已生成 2 个 CDR 文件的下载包')).toBeVisible();
+    await update(`"zipFileUrl" = 'https://files.example.test/cdr.zip'`);
+    await reloadRecords();
+    await row.getByRole('button', { name: '撤销下载链接' }).click();
+    await page.getByRole('button', { name: '确认撤销链接' }).click();
+    await expect(row).toContainText('已撤销');
+    await expect(form.getByText('下载包已撤销', { exact: true })).toBeVisible();
+    await expect(form.getByText('已生成 2 个 CDR 文件的下载包')).toHaveCount(0);
+    await expect(link).toHaveCount(0);
+
+    await submit.click();
+    await expect(form.getByText('已生成 2 个 CDR 文件的下载包')).toBeVisible();
+    await expect(link).toBeVisible();
+    await update(`"expiresAt" = (now() AT TIME ZONE 'UTC') - interval '1 minute'`);
+    await reloadRecords();
+    await expect(form.getByText('下载包已过期', { exact: true })).toBeVisible();
+    await expect(link).toHaveCount(0);
   });
 
   test('生成失败后原页重试，仍只包含勾选的工单', async ({ page }) => {

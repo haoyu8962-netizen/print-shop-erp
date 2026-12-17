@@ -269,7 +269,7 @@ describe('admin order workspace predicates', () => {
     });
     expect(JSON.stringify(where)).toContain('"submitterId":"sales-1"');
     // Exports must retain the same status, change-request and user filters.
-    await expect(resolveAdminWorkspaceResultWhere(actor, query, now)).resolves.toEqual(
+    await expect(resolveAdminWorkspaceResultWhere(actor, query, now, dbMock as unknown as Prisma.TransactionClient)).resolves.toEqual(
       where,
     );
   });
@@ -664,6 +664,7 @@ describe('admin order workspace predicates', () => {
       actor,
       query,
       new Date('2026-09-02T00:00:00.000Z'),
+      dbMock as unknown as Prisma.TransactionClient,
     );
 
     expect(where).toEqual({
