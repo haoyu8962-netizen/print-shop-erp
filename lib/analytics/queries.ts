@@ -7,7 +7,7 @@ import { db } from '@/lib/db';
 import { UnauthorizedError } from '@/lib/auth/errors';
 import { paperFilterValues } from '@/lib/rules/paper-label';
 import { canonicalAnalyticsCraft } from './crafts';
-import { analyticsSalesCondition, analyticsSalesWhere } from './sales-scope';
+import { analyticsSalesAccountCondition, analyticsSalesCondition, analyticsSalesWhere } from './sales-scope';
 import { todayShanghai } from '@/lib/dashboard/shanghai-clock';
 import { ANALYTICS_RECORD_LIMIT, AnalyticsInputError, analyticsRange, type AnalyticsFilters } from './filters';
 
@@ -76,10 +76,12 @@ export async function readOrders(tx: AnalyticsTx, filters: AnalyticsFilters, inc
 
 export const getAnalyticsCrafts = cache((actor: AnalyticsActor) => analyticsRead(actor, tx => tx.craft.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } })));
 
-export const getAnalyticsSales = cache(async (actor: AnalyticsActor) => {
-  assertAnalyticsActor(actor);
-  return db.user.findMany({ where: { role: 'SALES' }, select: { id: true, displayName: true }, orderBy: [{ displayName: 'asc' }, { id: 'asc' }], take: 1000 });
-});
+export type AnalyticsSalesOption = { id: string; displayName: string; current: boolean };
+/** 不设人数上限：报表能统计到的销售都要能选到。 */
+export const getAnalyticsSales = cache((actor: AnalyticsActor) => analyticsRead(actor, tx => tx.$queryRaw<AnalyticsSalesOption[]>`
+  SELECT u.id, u."displayName", u.role = 'SALES' AS current FROM "User" u
+  WHERE ${analyticsSalesAccountCondition}
+  ORDER BY current DESC, u."displayName", u.id`));
 
 export async function readAnalyticsFinance(tx: AnalyticsTx, filters: AnalyticsFilters) {
     const scope = filters.sales ? { agentUserId: filters.sales } : {};

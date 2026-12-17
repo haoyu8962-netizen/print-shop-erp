@@ -104,4 +104,41 @@ pg('analytics sales attribution · real PostgreSQL', () => {
     expect((await getAnalyticsReport(admin, completed)).total).toBe(0);
     expect(await getAnalyticsTrend(admin, completed)).toEqual([{ day: '2026-06-17', count: 1, submitted: 0 }]);
   });
+
+  it('销售选项保留仍有工单、重做或账单归属的转岗账号，不含无归属的师傅和只有草稿的账号', async () => {
+    const id = (name: string) => `${prefix}_moved_${name}`;
+    const worker = { role: 'WORKER' as const, workerType: 'MACHINE' as const, password: 'not-a-login-hash' };
+    await db.user.createMany({ data: ['order', 'cancelled', 'rework', 'bill', 'draft', 'none'].map(name => ({ ...worker, id: id(name), username: id(name), displayName: `转岗${name}` })) });
+    const order = (name: string) => ({ orderNo: `${id(name)}_order`, customName: `转岗${name}`, submitterId: id(name), createdById: id(name), submitterRole: 'SALES' as const, settlementType: 'EXTERNAL_SALES' as const });
+    await db.order.create({ data: { ...order('order'), submittedAt: day, status: 'COMPLETED' } });
+    await db.order.create({ data: { ...order('cancelled'), submittedAt: day, status: 'CANCELLED' } });
+    await db.order.create({ data: { ...order('draft'), status: 'DRAFT' } });
+    const source = await db.order.create({ data: { ...order('rework'), settlementType: 'NO_CHARGE', billingMode: 'NO_CHARGE', submittedAt: day, status: 'COMPLETED' } });
+    await db.order.create({ data: { ...order('rework'), orderNo: `${id('rework')}_child`, submitterId: admin.id, createdById: admin.id, submitterRole: 'ADMIN', settlementType: 'NO_CHARGE', billingMode: 'NO_CHARGE', kind: 'REWORK', sourceOrderId: source.id, submittedAt: day, status: 'COMPLETED' } });
+    await db.agentMonthlyBill.create({ data: { agentUserId: id('bill'), agentUsernameSnapshot: id('bill'), agentDisplayNameSnapshot: '转岗bill', period: '2026-06' } });
+
+    const options = (await getAnalyticsSales(admin)).filter(option => option.id.startsWith(id('')));
+    expect(options.map(option => option.id).sort()).toEqual(['bill', 'cancelled', 'order', 'rework'].map(id));
+    expect(options.every(option => !option.current)).toBe(true);
+    expect((await getAnalyticsReport(admin, { ...filters, sales: id('order') })).total).toBe(1);
+    expect((await getAnalyticsReport(admin, { ...filters, sales: id('rework') })).total).toBe(1);
+  });
+
+  it('销售超过千名时选项仍然完整，现任销售排在转岗账号之前', async () => {
+    const ids = Array.from({ length: 1001 }, (_, index) => `${prefix}_many_${index}`);
+    try {
+      await db.user.createMany({ data: ids.map(id => ({ id, username: id, displayName: id, role: 'SALES' as const, password: 'not-a-login-hash' })) });
+      const options = await getAnalyticsSales(admin);
+      const listed = new Set(options.map(option => option.id));
+      expect(ids.filter(id => !listed.has(id))).toEqual([]);
+      const currentCount = options.filter(option => option.current).length;
+      expect(options.slice(0, currentCount).every(option => option.current)).toBe(true);
+    } finally {
+      await db.user.deleteMany({ where: { id: { in: ids } } });
+    }
+  });
+
+  it('销售账号不能读取销售选项', async () => {
+    await expect(getAnalyticsSales({ id: sales, role: 'SALES' })).rejects.toThrow('无权');
+  });
 });
