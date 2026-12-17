@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requirePermission } from '@/lib/auth/permissions';
 import { getAdminBillDetail } from '@/lib/bill';
+import { isLegacyOpeningBillPayment } from '@/lib/bill/payment-display';
 import { formatMoney } from '@/lib/dashboard/format';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
 import { PageHeader, TableEmptyState, TableScrollArea, ReceiptNotice } from '@/components/ui-business';
@@ -19,6 +20,11 @@ export default async function LegacyBillArchiveDetailPage({ params, searchParams
   const bill = await getAdminBillDetail(id);
   if (!bill) notFound();
   const receipt = readReceipt(await searchParams);
+  // 期初记录的时间是占位值，不参与按时间排序，固定列在最前。
+  const payments = [
+    ...bill.payments.filter((payment) => isLegacyOpeningBillPayment(payment)),
+    ...bill.payments.filter((payment) => !isLegacyOpeningBillPayment(payment)),
+  ];
 
   return (
     <div className="space-y-6">
@@ -69,9 +75,13 @@ export default async function LegacyBillArchiveDetailPage({ params, searchParams
           />
         ) : (
           <ul className="mt-3 divide-y text-sm">
-            {bill.payments.map((payment) => (
+            {payments.map((payment) => (
               <li key={payment.id} className="flex flex-wrap justify-between gap-3 py-3">
-                <span>{formatDateTimeShanghai(payment.paidAt)} · {payment.paymentMethod ?? '未记录方式'}</span>
+                <span>
+                  {isLegacyOpeningBillPayment(payment)
+                    ? '历史期初 · 时间未知'
+                    : `${formatDateTimeShanghai(payment.paidAt)} · ${payment.paymentMethod ?? '未记录方式'}`}
+                </span>
                 <strong className="font-sans tabular-nums">{formatMoney(payment.amount)}</strong>
               </li>
             ))}
