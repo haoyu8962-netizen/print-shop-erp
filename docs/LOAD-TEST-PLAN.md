@@ -59,7 +59,7 @@ pnpm test:load:seed --run-id representative-v1 \
   --credentials-output /var/lib/print-shop-erp-load/load-test-users.json
 ```
 
-同一 `--run-id` 重跑会 upsert 同一批确定性 ID，不会把 30,000 张变成 60,000 张。为避免留下长期有效的弱凭据，每次运行会轮换 28 个登录密码，仅将明文写入指定 JSON 文件并强制 `chmod 600`；不要把该文件放入仓库。三张代表 PNG 默认生成到 `public/load-test/<run-id>/`，PDF worker 会通过内网 Web 地址真实拉取，而不是只伪造 `fileSize` 元数据。
+同一 `--run-id` 重跑会 upsert 同一批确定性 ID，不会把 30,000 张变成 60,000 张。工资日、对应任务和明细的完工日沿用该批次首次生成时的日期，隔日重跑也不移动，结束前会核对三者一致；需要截至当日的工资数据，或要改 `--salary-days` 时，换用新的 `--run-id`。为避免留下长期有效的弱凭据，每次运行会轮换 28 个登录密码，仅将明文写入指定 JSON 文件并强制 `chmod 600`；不要把该文件放入仓库。三张代表 PNG 默认生成到 `public/load-test/<run-id>/`，PDF worker 会通过内网 Web 地址真实拉取，而不是只伪造 `fileSize` 元数据。
 
 ## 压测前闸门
 
