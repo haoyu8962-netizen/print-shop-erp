@@ -131,6 +131,8 @@ HTTP 接口只用于 Auth.js、健康检查、cron、下载、导出和少量查
 - HEAVY：CDR、PDF、XLSX 等资源密集任务；部署配置保持低并发。
 - `/api/health/ready` 判断实例能否接流量。
 - `/api/health/jobs` 单独表达队列积压、worker 或死信告警，避免队列故障错误地触发 Web 发布回退。
+- 运行中的任务按租期三分之一续期，最长 2 分钟一次；连续 6 分钟没有续期时健康检查按停滞告警。两个时间定义在
+  `lib/background-jobs/lease-timing.ts`，调长 `BACKGROUND_JOB_LEASE_MS` 不会让正常任务触发告警。
 - 任务类型以 `BACKGROUND_JOB_TYPES`（与处理器表一一对应）为准。已删除功能的历史任务
   （`CRON_HOURLY_PAYROLL`、`CRON_CS_SETTLE`、`CRON_CS_PERIOD_ENDING`）与已删除事件的通知任务保留为
   运行记录，运维页不给重试，`retryDeadBackgroundJob` 抛 `RetiredBackgroundJobTypeError`；已删除事件的

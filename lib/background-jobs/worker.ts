@@ -1,5 +1,6 @@
 import type { BackgroundJobQueue } from '../../generated/prisma/enums';
 import { reconcileExpiredBackgroundJobLeases } from './lease-reaper';
+import { jobLeaseRenewalIntervalMs } from './lease-timing';
 import {
   claimNextBackgroundJob,
   completeBackgroundJob,
@@ -170,7 +171,7 @@ function startHeartbeat(
   leaseController: AbortController,
   onError: BackgroundWorkerOptions['onError'],
 ): { stop: () => Promise<void> } {
-  const intervalMs = Math.max(1_000, Math.floor(leaseMs / 3));
+  const intervalMs = jobLeaseRenewalIntervalMs(leaseMs);
   let stopped = false;
   let inFlight: Promise<void> | null = null;
   const timer = setInterval(() => {
