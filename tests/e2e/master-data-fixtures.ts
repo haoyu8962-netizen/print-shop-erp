@@ -16,6 +16,25 @@ export async function seedMasterDataAdmin() {
   return { username, suffix };
 }
 
+/** 入职日期为空的包装工，用于验证只改电话不会补填入职日期。 */
+export async function seedWorkerWithoutEmploymentStart() {
+  const suffix = randomUUID().slice(0, 8);
+  const username = `e2e-nostart-${suffix}`;
+  const password = await bcrypt.hash(E2E_PASSWORD, 10);
+  const id = await withLedgerDb(async (db) => (await db.query<{ id: string }>(
+    `INSERT INTO "User" (id,username,password,role,"workerType","employmentType","displayName","updatedAt")
+     VALUES ($1::text,$1::text::citext,$2,'WORKER','PACKER','FULL_TIME',$3,NOW()) RETURNING id`,
+    [username, password, `无入职日${suffix}`],
+  )).rows[0]!.id);
+  return { id, username, suffix };
+}
+
+export async function readEmploymentStart(id: string) {
+  return withLedgerDb(async (db) => (await db.query<{ start: string | null; phone: string | null }>(
+    `SELECT "employmentStartDate"::text AS start, phone FROM "User" WHERE id=$1`, [id],
+  )).rows[0]);
+}
+
 const MASTER_READS = {
   account: 'SELECT id,username,"displayName",phone,role,"workerType","isActive","createdAt" FROM "User" WHERE id=$1',
   category: 'SELECT id,path,name,"legacyCategory","sortOrder","isActive","createdAt" FROM "ProductCategoryNode" WHERE id=$1',

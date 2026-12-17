@@ -317,8 +317,10 @@ export function AccountForm(props: Props) {
             disabled={pending}
             error={errs.employmentStartDate?.[0]}
             defaultValue={
-              initial?.employmentStartDate
-                ? formatDateInputShanghai(initial.employmentStartDate)
+              initial
+                ? initial.employmentStartDate
+                  ? formatDateInputShanghai(initial.employmentStartDate)
+                  : ''
                 : formatDateInputShanghai(new Date())
             }
           />
