@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
+import { open } from 'node:fs/promises';
 import { Client } from 'pg';
 import { expect, test, type Page } from '@playwright/test';
 import { E2E_PASSWORD, E2E_USERS, login, openFirstOrderItemEditor, selectExternalSalesForAdminOrder, withDb } from './_helpers';
@@ -89,6 +90,33 @@ for (const role of ['owner', 'sales'] as const) {
   });
 }
 
+
+test('建单可选择 150 MB 和正好 200 MB 的 CDR，超过 200 MB 一个字节时说明上限', async ({ page }, testInfo) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const megabyte = 1024 * 1024;
+  const sparseFile = async (name: string, bytes: number) => {
+    const path = testInfo.outputPath(name);
+    const handle = await open(path, 'w');
+    await handle.truncate(bytes);
+    await handle.close();
+    return path;
+  };
+  await login(page, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: '/orders/new' });
+  await openFirstOrderItemEditor(page);
+  const files = page.locator('[data-slot="order-design-section"]').getByRole('region', { name: '设计图与设计文件', exact: true });
+  const cdrInput = files.locator('input[type="file"]').last();
+  await cdrInput.setInputFiles([await sparseFile('medium-source.cdr', 150 * megabyte), await sparseFile('limit-source.cdr', 200 * megabyte)]);
+  const removeCdr = (name: string) => files.getByRole('button', { name: `移除第 1 款 CDR 文件 ${name}`, exact: true });
+  await expect(files.getByText(/文件过大/)).toHaveCount(0);
+  await expect(removeCdr('medium-source.cdr')).toBeVisible();
+  await expect(removeCdr('limit-source.cdr')).toBeVisible();
+  await cdrInput.setInputFiles(await sparseFile('oversized-source.cdr', 200 * megabyte + 1));
+  await expect(files.getByText('oversized-source.cdr：文件过大，上限 200 MB', { exact: true })).toBeVisible();
+  await expect(removeCdr('oversized-source.cdr')).toHaveCount(0);
+  await expect(removeCdr('limit-source.cdr')).toBeVisible();
+  expect(errors).toEqual([]);
+});
 
 test('管理员按材料和克重限制规格，切换克重后报价正常', async ({ page }) => {
   await login(page, { username: E2E_USERS.owner.username, password: E2E_PASSWORD, from: '/orders/new' });
