@@ -5,6 +5,7 @@ import { db } from '@/lib/db';
 import { createAgentMonthlyBillCredit } from '../commands';
 import { generateAgentMonthlyBillsForPeriod } from '../generation';
 import { confirmCurrentBill } from './confirm-current-bill';
+import { removeDraftBills } from './remove-draft-bills';
 
 vi.mock('server-only', () => ({}));
 
@@ -49,8 +50,7 @@ postgres.sequential('agent bill surcharge · real schema and triggers (owner 202
 
   afterAll(async () => {
     // 次月草稿可删；已确认的来源账单受触发器保护，按唯一前缀留在一次性库里。
-    await db.agentMonthlyBillAdjustment.deleteMany({ where: { billId: nextBillId } }).catch(() => undefined);
-    await db.agentMonthlyBill.deleteMany({ where: { id: nextBillId } }).catch(() => undefined);
+    await removeDraftBills(salesId, [nextBillId]);
   });
 
   const request = (direction: 'CREDIT' | 'SURCHARGE', amount: string) => createAgentMonthlyBillCredit({

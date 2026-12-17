@@ -8,6 +8,7 @@ import { correctSettledOrder } from '@/lib/order/settled-correction';
 import { createAgentMonthlyBillCredit } from '../commands';
 import { agentBillCreditLockKey } from '../locks';
 import { confirmCurrentBill } from './confirm-current-bill';
+import { removeDraftBills } from './remove-draft-bills';
 
 vi.mock('server-only', () => ({}));
 
@@ -75,9 +76,7 @@ postgres.sequential('settled correction vs. cross-month credit allocation · Pos
   });
 
   afterAll(async () => {
-    await db.agentMonthlyBillAdjustment.deleteMany({ where: { billId: { in: draftIds } } }).catch(() => undefined);
-    await db.agentMonthlyBillItem.deleteMany({ where: { billId: { in: draftIds } } }).catch(() => undefined);
-    await db.agentMonthlyBill.deleteMany({ where: { id: { in: draftIds } } }).catch(() => undefined);
+    await removeDraftBills(salesId, draftIds);
   });
 
   it('lets two months be corrected at once without over-allocating the shared credit', async () => {

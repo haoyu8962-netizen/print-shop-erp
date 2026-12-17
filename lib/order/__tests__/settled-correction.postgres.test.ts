@@ -3,6 +3,7 @@ import Decimal from 'decimal.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Role } from '@/generated/prisma/enums';
 import { db } from '@/lib/db';
+import { removeDraftBills } from '@/lib/agent-monthly-billing/__tests__/remove-draft-bills';
 import { readBillSettlementDetail } from '@/lib/agent-monthly-billing/settlement-detail';
 import { correctSettledOrder, SettledOrderCorrectionError } from '../settled-correction';
 
@@ -44,7 +45,7 @@ async function settledOrder(suffix: string) {
 postgres.sequential('settled order correction · real schema and triggers', () => {
   let unbilled: Awaited<ReturnType<typeof settledOrder>>;
   let billed: Awaited<ReturnType<typeof settledOrder>>;
-  let billId: string;
+  let billId: string | undefined;
 
   beforeAll(async () => {
     await db.user.createMany({ data: [
@@ -68,8 +69,7 @@ postgres.sequential('settled order correction · real schema and triggers', () =
 
   afterAll(async () => {
     // DRAFT 账单可删；工单带不可删的价格修订，按唯一前缀留在一次性库里。
-    await db.agentMonthlyBillItem.deleteMany({ where: { billId } }).catch(() => undefined);
-    await db.agentMonthlyBill.deleteMany({ where: { id: billId } }).catch(() => undefined);
+    await removeDraftBills(salesId, [billId]);
   });
 
   it('adds a correction line to an unbilled settled order and keeps every amount consistent', async () => {
