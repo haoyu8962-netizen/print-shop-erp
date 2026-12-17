@@ -26,12 +26,15 @@ NOTIFICATION_MOCK_MODE=true BACKGROUND_JOBS_MODE=inline pnpm dev --port 3003
 
 ```bash
 pnpm exec puppeteer browsers install chrome
+NODE_ENV=development \
 DEPLOY_SMOKE_RUN_SEED=false \
 NOTIFICATION_MOCK_MODE=true \
 BACKGROUND_JOBS_MODE=inline \
 DEPLOY_SMOKE_BASE_URL=http://localhost:3003 \
 pnpm deploy:smoke --skip-build --require-base-url
 ```
+
+检查进程不会从服务得知运行环境，终端 2 必须写明 `NODE_ENV=development`；不写时，未配置机器人的正常状态会被判为不通过。生产检查使用下文的 `NODE_ENV=production`，不能套用本例。
 
 这里刻意使用 `--skip-build`，避免运行中的 `next dev` 与 `next build` 共用同一工作目录的产物。此命令是开发环境诊断，不能证明生产构建可用。若需要验证本地构建产物，先停止开发服务，执行 `pnpm build`，再用 `pnpm start --port 3003` 启动，确保服务和检查进程采用相同测试库、mock 及后台模式；也可使用独立工作目录。默认 Playwright 启动开发服务器；生产构建使用 `pnpm test:release`，隔离前置见 [开发指南](../DEVELOPMENT.md#测试环境约束)。
 
