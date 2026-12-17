@@ -11,6 +11,7 @@ import { lockPieceworkSettlement } from '@/lib/salary/piecework-settlement';
 import { allocateProductionWages } from '@/lib/salary/production-wages';
 import { readWorkbookSheets } from '@/tests/durable/_xlsx';
 import { feeEditorCommand } from '../admin-fee-draft';
+import { createOrderChangeRequest, previewOrderCancellationSettlement, reviewOrderChangeRequest } from '../change-request';
 import { loadAdminOrderWorkspace } from '../admin-workspace';
 import { adminOrderExportParamsFromQuery, parseAdminOrderWorkspaceQuery } from '../admin-workspace-query';
 import { processQueuedOrderExport, requestOrderExport } from '../export';
@@ -138,6 +139,50 @@ pg.sequential('工单导出文件内容 · 真实数据库', { timeout: 120_000 
       expect(confirmed['工单']![0]).toMatchObject({ 工单总额: fee.amount, 当前金额: fee.amount, 金额依据: '确认金额（含暂估费用）', 已知金额: null, 核价状态: '管理员终价已确认' });
       expect(confirmed['款式']![1]).toMatchObject({ 成交单价: '0.0000', 一次性费用: '0.00', 成交小计: '0.00', 核价状态: '已定价' });
       expect(confirmed['包装组及组成']![0]).toMatchObject({ '每袋/盒单价': '0.0000', 小计: '0.00', 核价状态: '已定价' });
+    });
+  });
+
+  describe('取消结算', () => {
+    /** 提交后由销售申请取消，管理员按指定金额批准。 */
+    async function cancelledOrder(settleFee: string) {
+      const orderId = await createExternalDraft(facts.sales, { quantity: 1000, unitsPerBag: 1 });
+      await submitWithLatestQuote(orderId, facts.sales);
+      const order = await db.order.findUniqueOrThrow({ where: { id: orderId } });
+      const request = await createOrderChangeRequest({ orderId, expectedRevision: order.revision, expectedWorkOrderVersion: order.workOrderVersion,
+        type: 'CANCEL', reason: '客户不再需要', items: [] }, facts.sales);
+      const preview = await previewOrderCancellationSettlement({ requestId: request.id, producedQty: 0 }, facts.admin);
+      await reviewOrderChangeRequest({ requestId: request.id, decision: 'APPROVE', reviewRemark: null, producedQty: 0, pendingChargeResolutions: [],
+        expectedPriceRevision: preview.priceRevision, expectedQuoteToken: preview.quoteToken, expectedProductionFactsToken: preview.productionFactsToken,
+        settleFee, settleFeeAdjustmentReason: '与客户核定' }, facts.admin);
+      const cancelled = await db.order.findUniqueOrThrow({ where: { id: orderId } });
+      expect(cancelled).toMatchObject({ status: 'CANCELLED' });
+      expect(cancelled.settledFee?.toFixed(2)).toBe(settleFee);
+      return cancelled;
+    }
+
+    it('按结算金额筛选时导出与列表一致，保留原总额并列出当前金额、依据和取消结算金额（含零元）', async () => {
+      const charged = await cancelledOrder('13.00');
+      const free = await cancelledOrder('0.00');
+      const original = charged.totalAmount.toFixed(2);
+      expect(Number(original)).toBeGreaterThan(14);
+
+      // 金额上限低于原总额、高于结算金额：列表按结算金额筛中并合计。
+      const { query, issues } = parseAdminOrderWorkspaceQuery({ queue: 'all', submitterId: facts.sales.id, status: 'CANCELLED', amountMax: '14' });
+      expect(issues).toEqual([]);
+      const workspace = await loadAdminOrderWorkspace(facts.admin, query);
+      expect(workspace.rows.map((row) => row.orderNo).sort()).toEqual([charged.orderNo, free.orderNo].sort());
+      expect(workspace.summary.effectiveFee).toBe('13.00');
+
+      const created = await requestOrderExport({ actor: facts.admin, requestKey: randomUUID(), scope: 'filtered', params: adminOrderExportParamsFromQuery(query), durable: false });
+      await processQueuedOrderExport(created.id);
+      const sheets = await readExport(created.id);
+      const byNo = new Map(sheets['工单']!.map((row) => [row['工单号'], row]));
+      expect([...byNo.keys()].sort()).toEqual([charged.orderNo, free.orderNo].sort());
+      expect(byNo.get(charged.orderNo)).toMatchObject({ 工单总额: original, 当前金额: '13.00', 金额依据: '结算金额' });
+      expect(byNo.get(free.orderNo)).toMatchObject({ 工单总额: free.totalAmount.toFixed(2), 当前金额: '0.00', 金额依据: '结算金额' });
+      const requests = new Map(sheets['修改申请']!.map((row) => [row['工单号'], row]));
+      expect(requests.get(charged.orderNo)).toMatchObject({ 申请类型: '取消申请', 申请状态: '已同意', 已生产数量: '0', 取消结算金额: '13.00' });
+      expect(requests.get(free.orderNo)).toMatchObject({ 申请类型: '取消申请', 申请状态: '已同意', 已生产数量: '0', 取消结算金额: '0.00' });
     });
   });
 

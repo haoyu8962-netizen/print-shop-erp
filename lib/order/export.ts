@@ -37,6 +37,7 @@ import { db } from '../db';
 import { writeLineManifest } from '../export/line-manifest';
 import { writeXlsxFile, xlsxDecimal, type XlsxRow, type XlsxSheet } from '../export/xlsx';
 import { formatDateShanghai, formatDateTimeShanghai } from '../format/dates';
+import { ORDER_CHANGE_REQUEST_TYPE_REGISTRY } from '../ui/status-registry';
 import { actionLabel, formatOrderLogChanges, orderStatusZh } from './log-format';
 import { orderItemTypeLabel } from './item-label';
 import { ORDER_EXTERNAL_SALES_SELECT, orderExternalSalesName } from './external-sales-name';
@@ -1480,8 +1481,8 @@ async function* costRows(membershipPath: string, tx: Prisma.TransactionClient): 
 
 async function* changeRequestRows(membershipPath: string, tx: Prisma.TransactionClient): AsyncGenerator<XlsxRow> {
   yield [
-    '工单号', '基准版本', '申请状态', '申请原因', '申请人', '申请时间', '审核人',
-    '审核意见', '审核时间', '更新时间',
+    '工单号', '基准版本', '申请类型', '申请状态', '申请原因', '申请人', '申请时间', '审核人',
+    '审核意见', '审核时间', '已生产数量', '取消结算金额', '更新时间',
   ];
   for await (const keys of membershipBatches(membershipPath)) {
     // beforeSnapshot 里存的是整单 items（每个 item 又各带一份 pricingSnapshot），
@@ -1491,10 +1492,13 @@ async function* changeRequestRows(membershipPath: string, tx: Prisma.Transaction
       select: {
         orderId: true,
         baseRevision: true,
+        type: true,
         status: true,
         reason: true,
         reviewRemark: true,
         reviewedAt: true,
+        producedQty: true,
+        settleFee: true,
         createdAt: true,
         updatedAt: true,
         requester: { select: { displayName: true } },
@@ -1508,6 +1512,7 @@ async function* changeRequestRows(membershipPath: string, tx: Prisma.Transaction
         yield [
           key.orderNo,
           row.baseRevision,
+          ORDER_CHANGE_REQUEST_TYPE_REGISTRY[row.type].label,
           CHANGE_REQUEST_STATUS_LABELS[row.status],
           row.reason,
           row.requester.displayName,
@@ -1515,6 +1520,9 @@ async function* changeRequestRows(membershipPath: string, tx: Prisma.Transaction
           row.reviewedBy?.displayName,
           row.reviewRemark,
           dateTime(row.reviewedAt),
+          // 批准取消时记录的已生产数量与结算金额；修改申请没有这两项。
+          row.producedQty,
+          row.settleFee !== null ? decimal(row.settleFee, 2) : null,
           dateTime(row.updatedAt),
         ];
       }

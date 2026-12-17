@@ -9,6 +9,7 @@ import {
   MachineType,
   OrderBillingMode,
   OrderChangeRequestStatus,
+  OrderChangeRequestType,
   OrderExportStatus,
   OrderItemPricingRoute,
   OrderKind,
@@ -840,12 +841,15 @@ describe('processQueuedOrderExport', () => {
     const changeRequest = {
       orderId: 'order-1',
       baseRevision: 1,
+      type: OrderChangeRequestType.MODIFY,
       status: OrderChangeRequestStatus.APPROVED,
       reason: '客户改数量',
       requester: { displayName: '销售甲' },
       reviewedBy: { displayName: '管理员' },
       reviewRemark: '同意',
       reviewedAt: NOW,
+      producedQty: null,
+      settleFee: null,
       createdAt: NOW,
       updatedAt: NOW,
     };
@@ -1095,8 +1099,8 @@ describe('processQueuedOrderExport', () => {
       '2026/08/07 16:00', '2026/08/07 16:00', '首件已确认', '历史工序任务', null,
     ]);
     expect(consumed.get('修改申请')?.[1]).toEqual([
-      'GD-260807-001', 1, '已同意', '客户改数量', '销售甲', '2026/08/07 16:00',
-      '管理员', '同意', '2026/08/07 16:00', '2026/08/07 16:00',
+      'GD-260807-001', 1, '修改申请', '已同意', '客户改数量', '销售甲', '2026/08/07 16:00',
+      '管理员', '同意', '2026/08/07 16:00', null, null, '2026/08/07 16:00',
     ]);
     expect(consumed.get('账单关联')?.[1]).toEqual([
       'GD-260807-001', '旧账单', '2026-08', '销售甲', '已发单', xlsxDecimal('315.40'), '2026/08/07 16:00', null, '2026/08/07 16:00',

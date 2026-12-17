@@ -121,3 +121,37 @@ test('待核价工单导出时总额与待核款式的价格留空，与列表�
       WHERE o.id = $1 AND i.sequence = 2`, [order.orderId]));
   expect(saved.rows[0]).toEqual({ quotedFeeCompleteness: 'EXCLUDES_MANUAL_ITEMS', quoteDisposition: 'MANUAL_PRICING_REQUIRED' });
 });
+
+test('取消工单按结算金额筛选后导出，文件保留原总额并列出当前金额和取消结算金额', async ({ page }) => {
+  test.setTimeout(150_000);
+  const order = prepareAssignedProduction<{ orderId: string; orderNo: string; totalAmount: string }>(`
+    const { createExternalDraft, submitWithLatestQuote } = require('./lib/order/__tests__/fixtures/external-order.ts');
+    const { createOrderChangeRequest, previewOrderCancellationSettlement, reviewOrderChangeRequest } = require('./lib/order/change-request.ts');
+    const orderId = await createExternalDraft(facts.sales, { quantity: 1000, unitsPerBag: 1 });
+    await submitWithLatestQuote(orderId, facts.sales);
+    const submitted = await db.order.findUniqueOrThrow({ where: { id: orderId } });
+    const request = await createOrderChangeRequest({ orderId, expectedRevision: submitted.revision, expectedWorkOrderVersion: submitted.workOrderVersion,
+      type: 'CANCEL', reason: '客户不再需要', items: [] }, facts.sales);
+    const preview = await previewOrderCancellationSettlement({ requestId: request.id, producedQty: 0 }, facts.admin);
+    await reviewOrderChangeRequest({ requestId: request.id, decision: 'APPROVE', reviewRemark: null, producedQty: 0, pendingChargeResolutions: [],
+      expectedPriceRevision: preview.priceRevision, expectedQuoteToken: preview.quoteToken, expectedProductionFactsToken: preview.productionFactsToken,
+      settleFee: '13.00', settleFeeAdjustmentReason: '与客户核定' }, facts.admin);
+    const cancelled = await db.order.findUniqueOrThrow({ where: { id: orderId } });
+    return { orderId, orderNo: cancelled.orderNo, totalAmount: cancelled.totalAmount.toFixed(2) };
+  `);
+  expect(Number(order.totalAmount)).toBeGreaterThan(14);
+  // 金额上限低于原总额、高于结算金额。
+  await login(page, { from: `/orders?queue=all&orderNo=${order.orderNo}&status=CANCELLED&amountMax=14`, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+  const row = page.getByRole('list', { name: '管理端工单列表', exact: true }).locator(':scope > li');
+  await expect(row).toHaveCount(1);
+  await expect(row).toHaveAttribute('data-order-id', order.orderId);
+  await expect(page.locator('span').filter({ hasText: /^金额合计/ })).toContainText('13.00');
+
+  const sheets = await exportFiltered(page, 1);
+  expect(sheets['工单']![0]).toMatchObject({ 工单号: order.orderNo, 工单总额: order.totalAmount, 当前金额: '13.00', 金额依据: '结算金额' });
+  expect(sheets['修改申请']).toHaveLength(1);
+  expect(sheets['修改申请']![0]).toMatchObject({ 工单号: order.orderNo, 申请类型: '取消申请', 申请状态: '已同意', 已生产数量: '0', 取消结算金额: '13.00' });
+  const saved = await withDb((db) => db.query<{ settledFee: string; settleFee: string }>(
+    `SELECT o."settledFee"::text, r."settleFee"::text FROM "Order" o JOIN "OrderChangeRequest" r ON r."orderId" = o.id WHERE o.id = $1`, [order.orderId]));
+  expect(saved.rows).toEqual([{ settledFee: '13.00', settleFee: '13.00' }]);
+});
