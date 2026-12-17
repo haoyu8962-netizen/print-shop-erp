@@ -138,6 +138,8 @@ export async function registerProductionCompletionInTx(tx: Prisma.TransactionCli
   if (!employmentCoversDate(workDate, worker)) throw new ProductionInputError('生产日期不在师傅的雇佣期间，请核对日期');
   const quantity = new Decimal(input.quantity);
   const basis = await completionPricingBasis(tx, job, job.requestedAt ?? (day === todayShanghai(now) ? now : new Date(`${day}T12:00:00+08:00`)));
+  // 数量申请会固定当时的工价，提成超过上限时不能提交，否则之后无法核定。
+  const amount = priceCompletionQuantity(basis, quantity);
   if (input.mode === 'COMPLETE' && !quantity.eq(job.plannedQty.toString())) {
     if (!input.reason) throw new ProductionInputError('请填写数量修改原因');
     await tx.productionJob.update({ where: { id: job.id }, data: { status: 'REQUESTED', requestedQty: input.quantity, requestReason: input.reason, requestedAt: now, workDate,
@@ -150,7 +152,6 @@ export async function registerProductionCompletionInTx(tx: Prisma.TransactionCli
   const actualByItem = input.itemQuantities ?? (items.length === 1 ? { [items[0].id]: quantity.toString() } : quantity.eq(job.plannedQty.toString()) ? plannedByItem : null);
   if (!actualByItem || Object.keys(actualByItem).length !== items.length || items.some(item => actualByItem[item.id] === undefined)
     || !Object.values(actualByItem).reduce((sum, qty) => sum.plus(qty), new Decimal(0)).eq(quantity)) throw new ProductionInputError('请逐款核对实际生产数量，各款合计须与核定数量一致');
-  const amount = priceCompletionQuantity(basis, quantity);
   const wageSnapshot: Prisma.InputJsonObject = { ...basis, jobId: job.id, workerName: job.workerName, completedQty: quantity.toString(), actualItemQuantities: actualByItem, actorId: actor.id, workDate: day, reason: input.reason,
     ...(input.mode === 'RECOVER' ? { resolution: input.confirmedAdditionalProduction ? 'ADDITIONAL_PRODUCTION' : 'RECOVERED', projectionPending: !input.confirmedAdditionalProduction } : {}) };
   const recordSource = options.recordSource ?? (input.mode === 'COMPLETE' ? 'WORKER_SCAN' : input.mode === 'BACKFILL' ? 'ADMIN_BACKFILL' : input.mode === 'RECOVER' ? 'HISTORICAL_REVIEW' : 'QUANTITY_APPROVAL');
