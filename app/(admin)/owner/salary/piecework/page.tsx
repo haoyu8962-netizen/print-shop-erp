@@ -56,6 +56,8 @@ export default async function PieceworkSettlementPage({
   const unpaidTotal = data.settlements
     .filter((row) => row.status !== PieceworkSettlementStatus.PAID)
     .reduce((sum, row) => sum.plus(row.payableAmount), new Decimal(0));
+  const alreadyLockedCount = data.candidates.filter((row) => row.settled).length;
+  const lockableCount = data.candidates.length - alreadyLockedCount;
 
   return (
     <div className="space-y-6">
@@ -66,10 +68,16 @@ export default async function PieceworkSettlementPage({
             title: '计件结算已锁定',
             description: `${name} 的报工已结算。`,
           }),
-          lockedCount: (count) => ({
-            title: '当日结算处理完成',
-            description: `本次新锁定 ${Number(count) || 0} 人。`,
-          }),
+          lockedCount: (value) => {
+            const count = Number(value) || 0;
+            return {
+              tone: count > 0 ? 'success' : 'info',
+              title: '当日结算处理完成',
+              description: `${count > 0 ? `本次新锁定 ${count} 人。` : '本次没有新锁定的师傅。'}${
+                alreadyLockedCount > 0 ? `另有 ${alreadyLockedCount} 人当日工资已锁定，仍有待补发或待核定的生产，请从列表进入工单处理。` : ''
+              }`,
+            };
+          },
           paid: (name) => ({
             title: '已标记发放',
             description: `${name} 的计件工资已标记为已发放。`,
@@ -116,9 +124,10 @@ export default async function PieceworkSettlementPage({
         />
         <StatCard
           label="待结算师傅"
-          value={`${data.candidates.length} 人`}
+          value={`${lockableCount} 人`}
           icon={Calculator}
           tone={data.candidates.length > 0 ? 'warning' : 'neutral'}
+          hint={alreadyLockedCount > 0 ? `另有 ${alreadyLockedCount} 人已锁定，仍有待办` : undefined}
         />
       </div>
 
@@ -134,7 +143,7 @@ export default async function PieceworkSettlementPage({
             <LockPieceworkSettlementDayForm
               key={workDate}
               workDate={workDate}
-              candidateCount={data.candidates.length}
+              candidateCount={lockableCount}
               returnTo={returnTo}
             />
           </div>
@@ -180,7 +189,8 @@ export default async function PieceworkSettlementPage({
                         {row.obligations.map(item => <p key={item.id}><Link href={`/orders/${item.orderId}#production-job-${item.jobId}`} className="inline-flex min-h-11 items-center text-sm underline">{item.kind === 'SUPPLEMENT' ? '提成待补发' : item.status === 'WAGES_DUE' ? '工资待补发' : item.status === 'REQUESTED' ? '数量待核定' : '历史生产待核对'} · {item.orderName} · v{item.version}</Link></p>)}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {!row.obligations.length && row.pendingPricing === 0 && <LockPieceworkSettlementForm
+                        {row.settled && <p className="text-xs text-muted-foreground">当日工资已锁定</p>}
+                        {!row.settled && !row.obligations.length && row.pendingPricing === 0 && <LockPieceworkSettlementForm
                           reporterId={row.reporterId}
                           reporterName={row.reporterName}
                           workDate={workDate}

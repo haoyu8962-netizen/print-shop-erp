@@ -96,26 +96,23 @@ export async function lockPieceworkSettlementDayAction(
       actor,
     });
     revalidateLockedDay();
-    const locked = result.settled.filter((row) => !row.idempotentReplay);
     if (result.errors.length > 0) {
       const failures = result.errors.map(
         (entry) => `${entry.reporterName}：${entry.message}`,
       );
-      if (result.settled.length === 0) {
+      if (result.settled.length + result.alreadyLocked.length === 0) {
         return { status: 'error', message: failures.join('；') };
       }
       return {
         status: 'partial',
-        locked: locked.map((row) => row.reporterName),
-        alreadyLocked: result.settled
-          .filter((row) => row.idempotentReplay)
-          .map((row) => row.reporterName),
+        locked: result.settled.map((row) => row.reporterName),
+        alreadyLocked: result.alreadyLocked.map((row) => row.reporterName),
         failures,
       };
     }
     redirect(
       appendReceipt(safeOwnerReturnTo(formData.get('returnTo')), {
-        lockedCount: String(locked.length),
+        lockedCount: String(result.settled.length),
       }),
     );
   } catch (error) {

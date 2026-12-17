@@ -134,6 +134,7 @@ describe('piecework settlement owner actions', () => {
   it('returns every batch business error without claiming success', async () => {
     lockDayMock.mockResolvedValue({
       settled: [],
+      alreadyLocked: [],
       errors: [
         { reporterId: 'worker-1', reporterName: '张师傅', message: '报工损坏' },
       ],
@@ -153,10 +154,8 @@ describe('piecework settlement owner actions', () => {
 
   it('部分师傅锁定成功时分别返回本次锁定、此前已锁定和未锁定，并更新工资与考勤页面', async () => {
     lockDayMock.mockResolvedValue({
-      settled: [
-        { reporterName: '李师傅', idempotentReplay: false },
-        { reporterName: '王师傅', idempotentReplay: true },
-      ],
+      settled: [{ reporterName: '李师傅' }],
+      alreadyLocked: [{ reporterName: '王师傅' }],
       errors: [
         { reporterId: 'worker-1', reporterName: '张师傅', message: '存在待补录提成' },
       ],
@@ -179,10 +178,8 @@ describe('piecework settlement owner actions', () => {
 
   it('全部锁定成功时，回执人数不含此前已锁定的师傅', async () => {
     lockDayMock.mockResolvedValue({
-      settled: [
-        { reporterName: '李师傅', idempotentReplay: false },
-        { reporterName: '王师傅', idempotentReplay: true },
-      ],
+      settled: [{ reporterName: '李师傅' }],
+      alreadyLocked: [{ reporterName: '王师傅' }],
       errors: [],
     });
 

@@ -60,7 +60,10 @@ export type PieceworkSettlementReceipt = {
 };
 
 export type PieceworkSettlementBatchResult = {
+  /** 本次新生成的结算。 */
   settled: PieceworkSettlementReceipt[];
+  /** 当日此前已有结算、本次沿用的师傅，包括仍待补发或待核定的。 */
+  alreadyLocked: PieceworkSettlementReceipt[];
   errors: Array<{ reporterId: string; reporterName: string; message: string }>;
 };
 
@@ -179,9 +182,9 @@ export async function getPieceworkSettlementDay(input: {
     listNonPieceworkProduction(db, input.workDate, input.reporterId),
   ]);
 
-  // Status-filtered settlement rows cannot be used to discover unconsumed attendance or non-piecework production.
-  const minimumWorkerIds = [...attendance, ...production].map(row => row.workerId);
-  const frozenWorkers = minimumWorkerIds.length ? await db.pieceworkSettlement.findMany({ where: { workDate: dateCol, reporterId: { in: minimumWorkerIds } }, select: { reporterId: true } }) : [];
+  // Status-filtered settlement rows cannot tell which candidates are already locked for the day.
+  const candidateIds = [...reports.map(row => row.reporterId), ...[...productionWages, ...obligations, ...attendance, ...production].map(row => row.workerId)];
+  const frozenWorkers = candidateIds.length ? await db.pieceworkSettlement.findMany({ where: { workDate: dateCol, reporterId: { in: candidateIds } }, select: { reporterId: true } }) : [];
 
   const candidates = new Map<
     string,
@@ -259,7 +262,8 @@ export async function getPieceworkSettlementDay(input: {
       const evidence = { attendance: own(attendance), leave: own(leave), wages: own(productionWages), production: own(production),
         reports: reports.filter(item => item.reporterId === row.reporterId) };
       const decision = dailyMinimumEligibility({ ...evidence, workDate: input.workDate, hasWorkAttendance: evidence.attendance.length > 0, fullDayLeave: evidence.leave.length > 0 });
-      const eligible = !frozenWorkers.some(item => item.reporterId === row.reporterId) && decision.eligible;
+      const settled = frozenWorkers.some(item => item.reporterId === row.reporterId);
+      const eligible = !settled && decision.eligible;
       if (input.workDate >= DAILY_MINIMUM.effectiveFrom && !eligible && row.reportAmount.isZero() && !row.pendingPricing && !obligationsForWorker.length) return [];
       const pay = row.reportAmount.isNegative() ? { reportAmount: row.reportAmount.toFixed(2), payableAmount: row.reportAmount.toFixed(2), adjustmentAmount: '0.00', applies: false }
         : dailyMinimumPay(row.reportAmount, input.workDate, eligible);
@@ -267,6 +271,8 @@ export async function getPieceworkSettlementDay(input: {
         reporterId: row.reporterId,
         reporterName: row.reporterName,
         username: row.username,
+        /** 当日工资已锁定，只剩待补发或待核定的事项，不能再次锁定。 */
+        settled,
         ...pay,
         previewBasis: settlementPreviewBasis({ ...evidence, payableAmount: pay.payableAmount }),
         reportCount: row.reportCount,
@@ -729,18 +735,18 @@ export async function lockPieceworkSettlementsForDate(input: {
     return { now, reporters };
   });
   const settled: PieceworkSettlementReceipt[] = [];
+  const alreadyLocked: PieceworkSettlementReceipt[] = [];
   const errors: PieceworkSettlementBatchResult['errors'] = [];
   for (const reporter of discovery.reporters) {
     await assertExecutionFence(input.fence);
     try {
-      settled.push(
-        await lockPieceworkSettlement({
-          reporterId: reporter.reporterId,
-          workDate: input.workDate,
-          actor: input.actor,
-          now: discovery.now,
-        }),
-      );
+      const receipt = await lockPieceworkSettlement({
+        reporterId: reporter.reporterId,
+        workDate: input.workDate,
+        actor: input.actor,
+        now: discovery.now,
+      });
+      (receipt.idempotentReplay ? alreadyLocked : settled).push(receipt);
     } catch (error) {
       // Another concurrent locker may consume the final candidate report
       // between the distinct scan and the per-reporter lock. That is a clean
@@ -762,7 +768,7 @@ export async function lockPieceworkSettlementsForDate(input: {
       throw error;
     }
   }
-  return { settled, errors };
+  return { settled, alreadyLocked, errors };
 }
 
 /** Mark a locked settlement paid. PAID rows are database-protected forever. */
