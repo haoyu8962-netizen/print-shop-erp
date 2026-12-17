@@ -47,7 +47,7 @@ describe('read-only analytics sources', () => {
     const count = vi.fn().mockResolvedValue(0), findMany = vi.fn().mockResolvedValue([]);
     const tx = { craft: { findMany: vi.fn().mockResolvedValue([{ id: 'legacy-full', name: '专版烫金' }, { id: 'other', name: '压纹' }]) }, order: { count, findMany } } as unknown as AnalyticsTx;
     await readOrders(tx, { ...filters, view: 'structure', craft, paper: '纸' });
-    const expected = { paperType: '纸', OR: [{ craft: 'FULL' }, { crafts: { hasSome: ['FULL', 'legacy-full'] } }] };
+    const expected = { paperType: { in: ['纸'] }, OR: [{ craft: 'FULL' }, { crafts: { hasSome: ['FULL', 'legacy-full'] } }] };
     expect(count.mock.calls[0][0].where.items.some).toEqual(expected);
     expect(findMany.mock.calls[0][0].where.items.some).toEqual(expected);
   });

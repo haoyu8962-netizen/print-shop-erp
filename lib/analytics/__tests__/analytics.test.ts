@@ -22,7 +22,7 @@ describe('analytics filters and scope', () => {
     expect(parseAnalyticsFilters({ view: 'inventory', sales: 's', customer: 'c' }, date)).toMatchObject({ sales: '', customer: '' });
     const url = new URL(analyticsUrl({ ...filters, customer: '甲', page: 3 }, { view: 'costs' }), 'https://test');
     expect(url.searchParams.get('customer')).toBeNull(); expect(url.searchParams.get('page')).toBeNull();
-    expect(orderWhere({ ...filters, paper: '纸', craft: 'FULL' })).toMatchObject({ status: { not: 'CANCELLED' }, items: { some: { paperType: '纸' } } });
+    expect(orderWhere({ ...filters, paper: '纸', craft: 'FULL' })).toMatchObject({ status: { not: 'CANCELLED' }, items: { some: { paperType: { in: ['纸'] } } } });
     expect(orderWhere(filters, true).status).toBeUndefined();
   });
   it('blocks non-admin reads and never silently truncates totals', () => {
@@ -83,5 +83,26 @@ describe('analytics money and reporting', () => {
     const table = { title: 'x', columns: ['x'], rows: Array.from({ length: 26 }, (_, i) => [{ value: String(i) }]) };
     expect(paginateTable(table, 99)).toMatchObject({ page: 2, pages: 2, total: 26, details: { rows: [[{ value: '25' }]] } });
     expect(paginateTable(table, 2, true).details.rows).toHaveLength(26);
+  });
+  it('款式明细很多时仍可生成完整 CSV', () => {
+    const items = Array.from({ length: 20 }, (_, i) => ({ id: String(i), craft: 'FULL', crafts: [], paperType: '纸', specification: 'A', quantity: 1 })) as unknown as AnalyticsOrder['items'];
+    const orders = Array.from({ length: 7500 }, (_, i) => order({ id: `o${i}`, orderNo: `N${i}`, items }));
+    const structureFilters = { ...filters, view: 'structure' as const };
+    const report = structureReport(orders, structureFilters, new Map(), true);
+    expect(report.details.rows).toHaveLength(150000);
+    const csv = analyticsCsv(report, structureFilters);
+    expect(csv.split('\r\n').length).toBeGreaterThan(150000);
+  });
+  it('纸张筛选同时认现行名称和库里的旧名称', () => {
+    const items = [{ id: '1', craft: null, crafts: [], paperType: '160g冰白纸', specification: 'A', quantity: 5 }, { id: '2', craft: null, crafts: [], paperType: '铜版纸', specification: 'A', quantity: 7 }] as unknown as AnalyticsOrder['items'];
+    for (const paper of ['160g冰白珠光纸', '160g冰白纸']) {
+      const report = structureReport([order({ items })], { ...filters, view: 'structure', paper }, new Map());
+      expect(report.metrics[1].value).toBe('1');
+      expect(report.details.rows.map(row => row[2].value)).toEqual(['160g冰白纸']);
+    }
+    const where = orderWhere({ ...filters, paper: '160g冰白珠光纸' }) as { items: { some: { paperType: { in: string[] } } } };
+    expect(where.items.some.paperType.in).toEqual(expect.arrayContaining(['160g冰白珠光纸', '160g冰白纸']));
+    const stored = orderWhere({ ...filters, paper: '160g冰白纸' }) as { items: { some: { paperType: { in: string[] } } } };
+    expect(stored.items.some.paperType.in).toEqual(expect.arrayContaining(['160g冰白珠光纸', '160g冰白纸']));
   });
 });

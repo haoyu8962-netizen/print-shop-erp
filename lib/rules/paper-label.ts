@@ -38,6 +38,11 @@ export function paperSearchValues(query: string): string[] {
   return [...values];
 }
 
+/** 精确筛选纸张时可接受的全部写法：输入的名称、对应的库内旧名称和现行展示名。 */
+export function paperFilterValues(query: string): string[] {
+  return [...new Set([...paperSearchValues(query), ...paperSearchValues(paperDisplayLabel(query))])];
+}
+
 /**
  * 建单纸张按钮的顺序（按显示名）。尚未建档的纸张先占位，建好物料和价格后
  * 自动排到这里；清单外的纸张排在最后并保持原有相对顺序。

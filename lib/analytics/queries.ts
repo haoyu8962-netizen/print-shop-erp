@@ -5,6 +5,7 @@ import { Prisma } from '@/generated/prisma/client';
 import { Role, OrderCraft } from '@/generated/prisma/enums';
 import { db } from '@/lib/db';
 import { UnauthorizedError } from '@/lib/auth/errors';
+import { paperFilterValues } from '@/lib/rules/paper-label';
 import { canonicalAnalyticsCraft } from './crafts';
 import { analyticsSalesCondition, analyticsSalesWhere } from './sales-scope';
 import { todayShanghai } from '@/lib/dashboard/shanghai-clock';
@@ -26,7 +27,7 @@ export async function analyticsRead<T>(actor: AnalyticsActor, read: (tx: Analyti
 
 export function orderWhere(filters: AnalyticsFilters, includeCancelled = false, craftIds?: string[]): Prisma.OrderWhereInput {
   const items: Prisma.OrderItemWhereInput = {
-    ...(filters.paper ? { paperType: filters.paper } : {}),
+    ...(filters.paper ? { paperType: { in: paperFilterValues(filters.paper) } } : {}),
     ...(filters.craft ? { OR: [
       ...(Object.values(OrderCraft).includes(filters.craft as OrderCraft) ? [{ craft: filters.craft as OrderCraft }] : []),
       { crafts: craftIds ? { hasSome: craftIds } : { has: filters.craft } },

@@ -2,6 +2,7 @@ import Decimal from 'decimal.js';
 import { ANALYTICS_CRAFT_LABELS, canonicalAnalyticsCraft } from './crafts';
 import { productCategoryLabel } from '@/lib/auth/role-labels';
 import type { ProductCategory } from '@/generated/prisma/enums';
+import { paperFilterValues } from '@/lib/rules/paper-label';
 import { ORDER_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 import { readBillSettlementDetail } from '@/lib/agent-monthly-billing/settlement-detail';
 import { orderExternalSalesName } from '@/lib/order/external-sales-name';
@@ -103,7 +104,8 @@ export function structureReport(orders: AnalyticsOrder[], filters: AnalyticsFilt
   const craftLabel = (value: string) => craftNames.get(value) ?? (ANALYTICS_CRAFT_LABELS[value] ?? '历史工艺');
   const craftKeys = (item: AnalyticsOrder['items'][number]) => [...new Set([...(item.craft ? [item.craft] : []), ...item.crafts].map(key => canonicalAnalyticsCraft(key, craftNames)))];
   const selectedCraft = canonicalAnalyticsCraft(filters.craft, craftNames);
-  const items = orders.flatMap(order => order.items.filter(item => (!filters.paper || item.paperType === filters.paper) && (!selectedCraft || craftKeys(item).includes(selectedCraft))).map(item => ({ order, item })));
+  const paperValues = filters.paper ? new Set(paperFilterValues(filters.paper)) : null;
+  const items = orders.flatMap(order => order.items.filter(item => (!paperValues || paperValues.has(item.paperType ?? '')) && (!selectedCraft || craftKeys(item).includes(selectedCraft))).map(item => ({ order, item })));
   const rollup = (dimension: 'craft' | 'paper' | 'specification'): AnalyticsTable => {
     const groups = new Map<string, { ids: Set<string>; qty: Decimal }>();
     for (const { order, item } of items) {
