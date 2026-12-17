@@ -103,8 +103,10 @@ describe('AttendanceRecordDialog 保存回执', () => {
       },
     });
 
-    const alert = html.match(/<ul[^>]*role="alert"[^>]*>/)?.[0];
+    // alert 放在列表外层，列表保留原有语义。
+    const alert = html.match(/<div[^>]*role="alert"[^>]*><ul(?![^>]*role=)[^>]*>/)?.[0];
     expect(alert).toBeDefined();
+    expect(html.match(/role="alert"/g)).toHaveLength(1);
     expect(alert).toContain('aria-atomic="true"');
     expect(html).toContain('正常工时不能超过 24');
     expect(html).toContain('请填写请假类型');

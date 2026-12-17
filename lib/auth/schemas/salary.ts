@@ -41,7 +41,7 @@ const hoursField = (label: string) =>
       return Number.NaN;
     },
     z
-      .number()
+      .number(`${label}请填 0 到 24 之间的数字，最多两位小数`)
       .min(0, `${label}不能为负`)
       .max(24, `${label}超出 24 小时`),
   );

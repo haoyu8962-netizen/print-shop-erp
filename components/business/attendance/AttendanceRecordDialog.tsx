@@ -243,15 +243,13 @@ function AttendanceRecordEditor({
         <p role="alert" className="text-xs text-destructive">{state.message}</p>
       ) : null}
       {state?.status === 'invalid' ? (
-        <ul
-          role="alert"
-          aria-atomic="true"
-          className="space-y-1 text-xs text-destructive"
-        >
-          {Object.entries(state.fieldErrors).flatMap(([field, msgs]) =>
-            msgs.map((m) => <li key={`${field}-${m}`}>{m}</li>),
-          )}
-        </ul>
+        <div role="alert" aria-atomic="true">
+          <ul className="space-y-1 text-xs text-destructive">
+            {Object.entries(state.fieldErrors).flatMap(([field, msgs]) =>
+              msgs.map((m) => <li key={`${field}-${m}`}>{m}</li>),
+            )}
+          </ul>
+        </div>
       ) : null}
 
       <div className="flex flex-wrap items-center gap-3">
