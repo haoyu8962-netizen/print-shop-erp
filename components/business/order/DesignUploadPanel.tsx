@@ -7,6 +7,7 @@ import { deleteOrderItemDesignAction } from '@/actions/design-upload';
 import {
   prepareDesignFile,
   uploadOrderItemDesignFile,
+  type PreparedDesignFile,
 } from './design-upload-client';
 
 // 款式级设计图管理（A06 延伸）。上传三步：
@@ -43,6 +44,54 @@ function formatSize(size: string): string {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function CdrFileList({ orderItemId, designs, canEdit, disabled, onDelete }: {
+  orderItemId: string;
+  designs: DesignItem[];
+  canEdit: boolean;
+  disabled: boolean;
+  onDelete: (designId: string) => void;
+}) {
+  return (
+    <section aria-labelledby={`cdr-files-${orderItemId}`}>
+      <p
+        id={`cdr-files-${orderItemId}`}
+        className="mb-2 text-xs font-medium text-foreground"
+      >
+        CDR 源文件（{designs.length}）
+      </p>
+      <ul className="flex flex-wrap gap-3">
+        {designs.map((design) => (
+          <li
+            key={design.id}
+            className="flex min-w-0 items-center gap-2 rounded-md border px-2 py-1.5 text-xs"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-muted font-mono text-xs">
+              CDR
+            </span>
+            <span className="admin-wrap-anywhere min-w-0" title={design.fileName}>
+              {design.fileName}
+            </span>
+            <span className="shrink-0 text-muted-foreground">
+              {formatSize(design.fileSize)}
+            </span>
+            {canEdit ? (
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={disabled}
+                onClick={() => onDelete(design.id)}
+              >
+                删除
+              </Button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function DesignUploadPanel({
   orderId,
   orderItemId,
@@ -56,6 +105,8 @@ export function DesignUploadPanel({
   const inputRef = useRef<HTMLInputElement>(null);
   const mutationInFlight = useRef(false);
   const [busy, setBusy] = useState(false);
+  /** 上次没有上传成功的文件；重新上传沿用原编号，已经保存的不会多出一份。 */
+  const [unfinishedFiles, setUnfinishedFiles] = useState<PreparedDesignFile[]>([]);
   const [message, setMessage] = useState<{
     tone: 'success' | 'error';
     text: string;
@@ -69,29 +120,37 @@ export function DesignUploadPanel({
   const imageDesigns = designs.filter((design) => design.fileType === 'IMAGE');
   const cdrDesigns = designs.filter((design) => design.fileType === 'CDR');
 
-  async function handleFiles(files: Iterable<File>) {
+  function handleFiles(files: Iterable<File>) {
     if (!canEdit || mutationInFlight.current) return;
-    const candidates = Array.from(files);
-    if (candidates.length === 0) return;
+    const rejected: string[] = [];
+    const accepted: PreparedDesignFile[] = [];
+    for (const file of files) {
+      const prepared = prepareDesignFile(file);
+      if (prepared.ok) accepted.push(prepared.value);
+      else rejected.push(`${file.name || '剪贴板图片'}：${prepared.message}`);
+    }
+    if (accepted.length + rejected.length > 0) void upload(accepted, rejected);
+  }
+
+  async function upload(files: PreparedDesignFile[], rejected: string[] = []) {
+    if (!canEdit || mutationInFlight.current) return;
     mutationInFlight.current = true;
     setBusy(true);
     setMessage(null);
-    const failures: string[] = [];
+    const failures = [...rejected];
+    const unfinished = new Set(files);
     let uploaded = 0;
+    let unconfirmed = false;
     try {
-      for (const file of candidates) {
-        const prepared = prepareDesignFile(file);
-        if (!prepared.ok) {
-          failures.push(`${file.name || '剪贴板图片'}：${prepared.message}`);
-          continue;
+      for (const prepared of files) {
+        const result = await uploadOrderItemDesignFile({ orderId, orderItemId, prepared });
+        if (result.ok) {
+          uploaded += 1;
+          unfinished.delete(prepared);
+        } else {
+          failures.push(`${prepared.file.name}：${result.message}`);
+          if (result.unconfirmed) unconfirmed = true;
         }
-        const result = await uploadOrderItemDesignFile({
-          orderId,
-          orderItemId,
-          prepared: prepared.value,
-        });
-        if (result.ok) uploaded += 1;
-        else failures.push(`${prepared.value.file.name}：${result.message}`);
       }
       setMessage(
         failures.length > 0
@@ -102,15 +161,18 @@ export function DesignUploadPanel({
           : { tone: 'success', text: `已上传 ${uploaded} 个设计文件` },
       );
     } catch {
+      unconfirmed = true;
       setMessage({
         tone: 'error',
-        text: '上传结果未确认，请刷新核对文件后再操作。',
+        text: '上传结果未确认，请核对文件列表后重新上传。',
       });
     } finally {
       mutationInFlight.current = false;
       setBusy(false);
+      setUnfinishedFiles([...unfinished]);
       if (inputRef.current) inputRef.current.value = '';
-      if (uploaded > 0) refreshFiles();
+      // 没有收到结果的文件可能已经保存，重新读取列表供核对。
+      if (uploaded > 0 || unconfirmed) refreshFiles();
     }
   }
 
@@ -154,7 +216,7 @@ export function DesignUploadPanel({
               multiple
               className="hidden"
               onChange={(e) => {
-                void handleFiles(Array.from(e.target.files ?? []));
+                handleFiles(Array.from(e.target.files ?? []));
               }}
             />
             <Button
@@ -183,7 +245,7 @@ export function DesignUploadPanel({
             );
             if (files.length === 0) return;
             event.preventDefault();
-            void handleFiles(files);
+            handleFiles(files);
           }}
           onDragOver={(event) => {
             if (!operationPending) event.preventDefault();
@@ -191,7 +253,7 @@ export function DesignUploadPanel({
           onDrop={(event) => {
             if (operationPending) return;
             event.preventDefault();
-            void handleFiles(Array.from(event.dataTransfer.files));
+            handleFiles(Array.from(event.dataTransfer.files));
           }}
           onKeyDown={(event) => {
             if (
@@ -278,46 +340,13 @@ export function DesignUploadPanel({
             </section>
           ) : null}
           {cdrDesigns.length > 0 ? (
-            <section aria-labelledby={`cdr-files-${orderItemId}`}>
-              <p
-                id={`cdr-files-${orderItemId}`}
-                className="mb-2 text-xs font-medium text-foreground"
-              >
-                CDR 源文件（{cdrDesigns.length}）
-              </p>
-              <ul className="flex flex-wrap gap-3">
-                {cdrDesigns.map((design) => (
-                  <li
-                    key={design.id}
-                    className="flex min-w-0 items-center gap-2 rounded-md border px-2 py-1.5 text-xs"
-                  >
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-muted font-mono text-xs">
-                      CDR
-                    </span>
-                    <span
-                      className="admin-wrap-anywhere min-w-0"
-                      title={design.fileName}
-                    >
-                      {design.fileName}
-                    </span>
-                    <span className="shrink-0 text-muted-foreground">
-                      {formatSize(design.fileSize)}
-                    </span>
-                    {canEdit ? (
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        size="sm"
-                        disabled={operationPending}
-                        onClick={() => handleDelete(design.id)}
-                      >
-                        删除
-                      </Button>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </section>
+            <CdrFileList
+              orderItemId={orderItemId}
+              designs={cdrDesigns}
+              canEdit={canEdit}
+              disabled={operationPending}
+              onDelete={handleDelete}
+            />
           ) : null}
         </div>
       ) : (
@@ -336,6 +365,17 @@ export function DesignUploadPanel({
         >
           {message.text}
         </p>
+      ) : null}
+      {canEdit && unfinishedFiles.length > 0 ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-11"
+          disabled={operationPending}
+          onClick={() => void upload(unfinishedFiles)}
+        >
+          重新上传 {unfinishedFiles.length} 个文件
+        </Button>
       ) : null}
     </div>
   );

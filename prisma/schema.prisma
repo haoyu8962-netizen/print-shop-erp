@@ -887,18 +887,20 @@ enum DesignFileType {
 }
 
 model OrderItemDesign {
-  id           String         @id @default(cuid())
-  orderItemId  String
-  fileType     DesignFileType
-  fileUrl      String // OSS地址
-  fileName     String
-  fileSize     BigInt
-  thumbnailUrl String?
-  uploadedBy   String
-  uploadedAt   DateTime       @default(now())
+  id             String         @id @default(cuid())
+  orderItemId    String
+  fileType       DesignFileType
+  fileUrl        String // OSS地址
+  fileName       String
+  fileSize       BigInt
+  thumbnailUrl   String?
+  uploadedBy     String
+  uploadedAt     DateTime       @default(now())
+  clientUploadId String? // 每次选择文件时生成；重新上传沿用，防止同一文件登记两份
 
   orderItem OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
 
+  @@unique([orderItemId, clientUploadId])
   @@index([orderItemId])
   @@index([fileType])
   @@index([uploadedAt])

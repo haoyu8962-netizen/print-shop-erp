@@ -38,6 +38,15 @@ it('登记合法的 CDR 文件名', async () => {
   );
 });
 
+it('转交本次选择的上传编号；编号可以省略，格式不对时拒绝', async () => {
+  const clientUploadId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  await expect(recordDesignUploadAction({ ...input('封面.cdr'), clientUploadId })).resolves.toEqual({ ok: true });
+  expect(mocks.record).toHaveBeenLastCalledWith(expect.objectContaining({ clientUploadId }), expect.anything());
+  await expect(recordDesignUploadAction(input('封面.cdr'))).resolves.toEqual({ ok: true });
+  await expect(recordDesignUploadAction({ ...input('封面.cdr'), clientUploadId: 'another' })).resolves.toEqual({ ok: false, message: '参数校验失败' });
+  expect(mocks.record).toHaveBeenCalledTimes(2);
+});
+
 // 登记阶段的文件名会原样成为 CDR 下载包里的 ZIP 条目名，发给外协解压：
 // 路径段、控制字符、双向覆盖字符（伪装扩展名）和非 .cdr 扩展名都不能落库。
 it.each([

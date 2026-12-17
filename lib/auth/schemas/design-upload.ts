@@ -24,6 +24,8 @@ export const recordDesignUploadSchema = z
     objectKey: z.string().trim().min(1).max(512),
     fileType: z.nativeEnum(DesignFileType),
     fileName: z.string().trim().min(1).max(256),
+    // 每次选择文件生成一个编号，重新上传沿用；发布前打开的页面不带编号，仍可登记。
+    clientUploadId: z.string().uuid().optional(),
   })
   .superRefine((value, ctx) => {
     const issue = designFileNameIssue(value.fileName, value.fileType);

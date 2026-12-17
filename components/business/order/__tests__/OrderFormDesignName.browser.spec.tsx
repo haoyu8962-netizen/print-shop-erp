@@ -88,7 +88,7 @@ it('whole-design deletion keeps other shipping, packaging and files aligned', as
     ),
   };
   const file = (name: string): PendingDesignImage => ({
-    id: name, prepared: { file: new File(['test'], name), fileType: 'CDR', mimeType: 'application/octet-stream' },
+    id: name, prepared: { clientUploadId: name, file: new File(['test'], name), fileType: 'CDR', mimeType: 'application/octet-stream' },
   });
   snapshot.files = [[file('A.cdr')], [file('B.cdr')], [], [file('C.cdr')]];
   remount('admin', snapshot);
@@ -117,7 +117,7 @@ it('removing the first specification retains its shared design files on the rema
   const item = snapshot.values.items[0];
   snapshot.values.items = [1, 2].map((fig) => ({ ...item, name: '共享款', designGroupKey: 'a', fig }));
   snapshot.files = [[{ id: 'shared', prepared: {
-    file: new File(['test'], 'shared.cdr'), fileType: 'CDR', mimeType: 'application/octet-stream',
+    clientUploadId: 'shared', file: new File(['test'], 'shared.cdr'), fileType: 'CDR', mimeType: 'application/octet-stream',
   } }], []];
   remount('external-sales', snapshot);
   await expect.element(page.getByRole('button', { name: '删除设计款', exact: true })).not.toBeInTheDocument();

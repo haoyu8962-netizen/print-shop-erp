@@ -218,6 +218,7 @@ describe('OrderFormB', () => {
     ): PendingDesignImage => ({
       id,
       prepared: {
+        clientUploadId: id,
         file: { name: `${id}.test`, size: 1024 } as File,
         fileType,
         mimeType: 'application/octet-stream',
@@ -361,6 +362,7 @@ describe('OrderFormB', () => {
     ): PendingDesignImage => ({
       id,
       prepared: {
+        clientUploadId: id,
         file: { name: fileName, size: 1024 } as File,
         fileType,
         mimeType:

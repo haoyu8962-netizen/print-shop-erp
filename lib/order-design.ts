@@ -47,14 +47,8 @@ type DesignTxClient = {
     } | null>;
   };
   orderItemDesign: {
-    create: (args: unknown) => Promise<{
-      id: string;
-      orderItemId: string;
-      fileType: DesignFileType;
-      fileUrl: string;
-      fileName: string;
-      uploadedAt: Date;
-    }>;
+    create: (args: unknown) => Promise<RecordedDesign>;
+    findFirst: (args: unknown) => Promise<RecordedDesign | null>;
     findUnique: (args: unknown) => Promise<{
       id: string;
       fileName: string;
@@ -179,7 +173,44 @@ export type RecordOrderItemDesignInput = {
   objectKey: string;
   fileType: DesignFileType;
   fileName: string;
+  /** 每次选择文件生成的编号，重新上传沿用；同一款式同一编号只登记一次。 */
+  clientUploadId?: string;
 };
+
+const RECORDED_DESIGN_SELECT = {
+  id: true,
+  orderItemId: true,
+  fileType: true,
+  fileUrl: true,
+  fileName: true,
+  uploadedAt: true,
+} as const;
+
+type RecordedDesign = {
+  id: string;
+  orderItemId: string;
+  fileType: DesignFileType;
+  fileUrl: string;
+  fileName: string;
+  uploadedAt: Date;
+};
+
+/** 这次选择的文件已经登记过时返回原记录；同一编号对应另一个文件时拒绝。 */
+async function findRecordedDesign(
+  client: { orderItemDesign: { findFirst: (args: { where: { orderItemId: string; clientUploadId: string }; select: typeof RECORDED_DESIGN_SELECT }) => Promise<RecordedDesign | null> } },
+  input: RecordOrderItemDesignInput,
+  fileName: string,
+): Promise<RecordedDesign | null> {
+  if (!input.clientUploadId) return null;
+  const recorded = await client.orderItemDesign.findFirst({
+    where: { orderItemId: input.orderItemId, clientUploadId: input.clientUploadId },
+    select: RECORDED_DESIGN_SELECT,
+  });
+  if (recorded && (recorded.fileName !== fileName || recorded.fileType !== input.fileType)) {
+    throw new OrderDesignError('上传的文件与已登记的不一致，请重新选择文件后上传');
+  }
+  return recorded;
+}
 
 export async function recordOrderItemDesign(
   input: RecordOrderItemDesignInput,
@@ -206,6 +237,10 @@ export async function recordOrderItemDesign(
 
   // 便宜的预检（拦掉绝大多数非法请求），真正的守卫在 tx 锁内重校。
   await assertCanUploadDesign(input.orderId, input.orderItemId, actor);
+
+  // 上次登记已经成功、只是页面没有收到结果：直接返回原记录，不再复制文件。
+  const recorded = await findRecordedDesign(db, input, fileName);
+  if (recorded) return recorded;
 
   // HEAD 确认对象真的传上去了，并以 OSS 返回的 Content-Length 为
   // **权威文件大小**——客户端申报值可以撒谎（申报小文件拿凭证、实传
@@ -266,6 +301,10 @@ export async function recordOrderItemDesign(
     if (!fresh) throw new OrderDesignError('款式不存在或不属于该工单');
     assertDesignEditAllowed(fresh.order, actor);
 
+    // 两次登记同时到达时，后取得锁的一方返回先登记的记录，不重复写日志和版本。
+    const concurrent = await findRecordedDesign(txClient, input, fileName);
+    if (concurrent) return concurrent;
+
     const design = await txClient.orderItemDesign.create({
       data: {
         orderItemId: input.orderItemId,
@@ -274,15 +313,9 @@ export async function recordOrderItemDesign(
         fileName,
         fileSize: BigInt(actualSize),
         uploadedBy: actor.id,
+        clientUploadId: input.clientUploadId ?? null,
       },
-      select: {
-        id: true,
-        orderItemId: true,
-        fileType: true,
-        fileUrl: true,
-        fileName: true,
-        uploadedAt: true,
-      },
+      select: RECORDED_DESIGN_SELECT,
     });
     if (fresh.order.status === OrderStatus.REJECTED) {
       await txClient.order.update({ where: { id: input.orderId }, data: { revision: { increment: 1 }, editVersion: { increment: 1 } } });

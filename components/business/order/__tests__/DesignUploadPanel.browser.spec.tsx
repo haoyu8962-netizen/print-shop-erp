@@ -79,6 +79,29 @@ it('locks deletion and reports busy while uploading, then refreshes the saved fi
   await expect.poll(() => mocks.busy.mock.lastCall?.[0]).toBe(false);
 });
 
+it('没有收到上传结果时重新读取列表，重新上传沿用这次选择的文件，已成功的不再上传', async () => {
+  mocks.upload
+    .mockResolvedValueOnce({ ok: true })
+    .mockResolvedValueOnce({ ok: false, unconfirmed: true, message: '没有收到保存结果，请检查网络后重试；已保存的文件不会重复' })
+    .mockResolvedValueOnce({ ok: false, unconfirmed: true, message: '没有收到保存结果，请检查网络后重试；已保存的文件不会重复' })
+    .mockResolvedValue({ ok: true });
+  const input = page.getByLabelText('上传设计文件', { exact: true });
+  await input.upload(['正面.png', '背面.png'].map((name) => new File(['design'], name, { type: 'image/png' })));
+  await expect.element(page.getByRole('alert')).toHaveTextContent('已上传 1 个；背面.png：没有收到保存结果');
+  await expect.poll(() => mocks.refresh.mock.calls.length).toBe(1);
+
+  // 只剩没有结果的文件时也要重新读取列表。
+  const retry = page.getByRole('button', { name: '重新上传 1 个文件', exact: true });
+  await retry.click();
+  await expect.poll(() => mocks.refresh.mock.calls.length).toBe(2);
+  await retry.click();
+  await expect.element(page.getByText('已上传 1 个设计文件')).toBeVisible();
+  await expect.element(page.getByRole('button', { name: /^重新上传/ })).not.toBeInTheDocument();
+  const prepared = mocks.upload.mock.calls.map(([call]) => call.prepared);
+  expect(prepared.map((item) => item.file.name)).toEqual(['正面.png', '背面.png', '背面.png', '背面.png']);
+  expect(new Set(prepared.slice(1)).size).toBe(1);
+});
+
 it('locks upload during deletion and recovers controls after an unconfirmed network result', async () => {
   let reject!: (error: Error) => void;
   mocks.remove.mockImplementation(

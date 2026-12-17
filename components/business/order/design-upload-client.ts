@@ -30,6 +30,8 @@ const IMAGE_MIME_EXTENSION: Record<string, string> = {
 };
 
 export type PreparedDesignFile = {
+  /** 每次选择文件生成一次。重新上传沿用，同一款式不会登记两份；再次选择同一文件得到新编号。 */
+  clientUploadId: string;
   file: File;
   fileType: typeof DesignFileType.IMAGE | typeof DesignFileType.CDR;
   mimeType: string;
@@ -41,7 +43,8 @@ export type PrepareDesignFileResult =
 
 export type DesignUploadResult =
   | { ok: true }
-  | { ok: false; message: string };
+  /** unconfirmed：已请求保存但没有收到结果，文件可能已经保存。 */
+  | { ok: false; message: string; unconfirmed?: true };
 
 function extensionOf(fileName: string): string {
   const dot = fileName.lastIndexOf('.');
@@ -113,6 +116,7 @@ export function prepareDesignFile(
   return {
     ok: true,
     value: {
+      clientUploadId: crypto.randomUUID(),
       file,
       fileType: descriptor.fileType,
       // Do not trust a blank / platform-specific browser MIME. The server and
@@ -179,8 +183,9 @@ export async function uploadOrderItemDesignFile({
       objectKey: signed.objectKey,
       fileType: prepared.fileType,
       fileName: prepared.file.name,
-    });
-    return recorded.ok ? { ok: true } : recorded;
+      clientUploadId: prepared.clientUploadId,
+    }).catch(() => null);
+    return recorded ?? { ok: false, unconfirmed: true, message: '没有收到保存结果，请检查网络后重试；已保存的文件不会重复' };
   } catch {
     return { ok: false, message: '上传过程中断（网络错误），请重试' };
   }
