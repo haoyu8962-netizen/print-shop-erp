@@ -94,11 +94,11 @@ pnpm test:load read \
   --formal --preflight-report test-results/load/staging-preflight.json \
   --credentials-file /secure/path/load-test-users.json \
   --concurrency 28 --duration-seconds 1800 --think-ms 2000 \
-  --p95-ms 2000 \
+  --p95-ms 2000 --p99-ms 4000 \
   --output test-results/load/staging-read-28.json
 ```
 
-`load-test-users.json` 是 28 个 `{ "username": "...", "password": "..." }` 对象的 JSON 数组，文件必须 `chmod 600`。正式模式会根据登录后实际角色强制验证 SALES=20、ADMIN=3、WORKER=5（2026-09-24 删除客服角色后，20 个名额全部是外部销售），并默认把销售分配到 `/orders`、主管分配到 `/owner` 和 `/orders`、师傅分配到 `/worker/tasks`；需要读取其他页面时，在对应账号对象中加 `"paths": ["/..."]`。登录会话会顺序预热，避免把登录限流混入业务指标。计时开始前，脚本用每个会话打开一次它要读取的全部页面，任一页面返回 404、跳转登录或不是 HTML 都会列出角色与路径并停止，不生成压测报告。凭据文件不应放入仓库。
+`load-test-users.json` 是 28 个 `{ "username": "...", "password": "..." }` 对象的 JSON 数组，文件必须 `chmod 600`。正式模式会根据登录后实际角色强制验证 SALES=20、ADMIN=3、WORKER=5（2026-09-24 删除客服角色后，20 个名额全部是外部销售），并默认把销售分配到 `/orders`、主管分配到 `/owner` 和 `/orders`、师傅分配到 `/worker/tasks`；需要读取其他页面时，在对应账号对象中加 `"paths": ["/..."]`。登录会话会顺序预热，避免把登录限流混入业务指标。计时开始前，脚本用每个会话打开一次它要读取的全部页面，任一页面返回 404、跳转登录或不是 HTML 都会列出角色与路径并停止，不生成压测报告。出现失败请求，或 p95、p99 任一超过上限，报告都记为不通过，命令以失败状态退出。凭据文件不应放入仓库。
 
 `read --smoke` 仍可用单个账号共享会话做快速路径验证，但报告会明确标记为无容量效力。开单/报工将使用现有 Playwright 业务流程，并在隔离账号和数据就绪后执行。
 

@@ -1,7 +1,7 @@
 /**
  * 读取压测的角色页面与响应汇总。
  * @typedef {{ url: string, status: number, durationMs: number, bytes: number, error: string | null, role?: string, contentType?: string }} HttpSample
- * @typedef {{ durationSeconds: number | null, p95LimitMs: number } & Record<string, unknown>} HttpSummaryConfig
+ * @typedef {{ durationSeconds: number | null, p95LimitMs: number, p99LimitMs?: number } & Record<string, unknown>} HttpSummaryConfig
  */
 
 /** 凭据未指定 paths 时各角色读取的页面。 @type {Record<string, string[]>} */
@@ -55,6 +55,7 @@ export async function assertReadPages(targets, fetchPage) {
  * @param {HttpSummaryConfig} configured
  */
 export function summarizeHttpSamples(samples, configured) {
+  const { p95LimitMs, p99LimitMs } = configured;
   const latencyMs = distribution(samples.map((sample) => sample.durationMs));
   const statuses = countBy(samples, (sample) => String(sample.status));
   const unexpectedErrors = samples.filter(
@@ -78,8 +79,12 @@ export function summarizeHttpSamples(samples, configured) {
     ),
     configured,
     thresholds: {
-      p95LimitMs: configured.p95LimitMs,
-      passed: unexpectedErrors === 0 && latencyMs.p95 <= configured.p95LimitMs,
+      p95LimitMs,
+      ...(p99LimitMs === undefined ? {} : { p99LimitMs }),
+      passed:
+        unexpectedErrors === 0 &&
+        latencyMs.p95 <= p95LimitMs &&
+        (p99LimitMs === undefined || latencyMs.p99 <= p99LimitMs),
     },
   };
 }

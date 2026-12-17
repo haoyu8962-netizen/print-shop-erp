@@ -486,6 +486,7 @@ async function runReadScenario(url, headers, sessions) {
       ? countBy(sessions, (session) => session.role)
       : { SHARED: concurrency },
     p95LimitMs: positiveNumber('p95-ms', 2_000),
+    p99LimitMs: positiveNumber('p99-ms', 4_000),
   });
 }
 
@@ -1042,7 +1043,7 @@ Remote safety acknowledgements:
 
 Read options:
   --concurrency 28 --duration-seconds 60 --think-ms 1000
-  --paths /orders,/owner --p95-ms 2000
+  --paths /orders,/owner --p95-ms 2000 --p99-ms 4000
   Formal: --credentials-file /secure/load-test-users.json
           --login-burst 6 --login-spacing-ms 6000
 

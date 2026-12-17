@@ -1,5 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import { assertReadPages, rolePaths } from '../load-test-read.mjs';
+import { assertReadPages, rolePaths, summarizeHttpSamples } from '../load-test-read.mjs';
+
+const samples = (fast: number, slow: number, slowMs: number) =>
+  Array.from({ length: fast + slow }, (_, index) => ({
+    url: '/orders', role: 'SALES', status: 200, bytes: 10, error: null,
+    durationMs: index < fast ? 100 : slowMs,
+  }));
+
+describe('读取压测的响应时间上限', () => {
+  const limits = { durationSeconds: 60, p95LimitMs: 2_000, p99LimitMs: 4_000 };
+
+  it('少量请求超过 p99 上限时不通过', () => {
+    const result = summarizeHttpSamples(samples(96, 4, 9_000), limits);
+    expect(result.latencyMs).toMatchObject({ p95: 100, p99: 9_000 });
+    expect(result.thresholds).toEqual({ p95LimitMs: 2_000, p99LimitMs: 4_000, passed: false });
+  });
+
+  it('p99 恰好等于上限时通过', () => {
+    expect(summarizeHttpSamples(samples(96, 4, 4_000), limits).thresholds.passed).toBe(true);
+  });
+
+  it('p95 超过上限或出现失败请求时不通过', () => {
+    expect(summarizeHttpSamples(samples(90, 10, 3_000), limits).thresholds.passed).toBe(false);
+    const failed = samples(100, 0, 0);
+    failed[0]!.status = 404;
+    expect(summarizeHttpSamples(failed, limits).thresholds.passed).toBe(false);
+  });
+
+  it('只规定 p95 的场景不受 p99 影响', () => {
+    const result = summarizeHttpSamples(samples(96, 4, 9_000), { durationSeconds: null, p95LimitMs: 2_000 });
+    expect(result.thresholds).toEqual({ p95LimitMs: 2_000, passed: true });
+  });
+});
 
 describe('读取压测的计时前页面核对', () => {
   const target = (role: string, paths = rolePaths(role)) =>
