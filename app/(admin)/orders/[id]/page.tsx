@@ -17,7 +17,7 @@ import { getOrderProductionReadiness } from '@/lib/order/production-readiness-qu
 import { ProductionReadinessWarning } from '@/components/business/order/ProductionReadinessWarning';
 import { getLegacyProductionFactsRepair } from '@/lib/order/legacy-production-facts-presentation';
 import { LegacyProductionFactsRepairForm } from '@/components/business/order/LegacyProductionFactsRepairForm';
-import { PACKAGING_MODE_LABELS } from '@/lib/order/packaging-mode';
+import { PACKAGING_MODE_LABELS, packagingUnit } from '@/lib/order/packaging-mode';
 import { OrderActivity } from '@/components/business/order/OrderActivity';
 import { PrintPageLink } from '@/components/business/order/PrintPageLink';
 import { readOrderActivity } from '@/lib/order/activity';
@@ -1793,6 +1793,9 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
               (sum, line) => sum + line.unitsPerBag,
               0,
             );
+            const unpacked = group.mode === 'UNPACKED';
+            const unit = packagingUnit(group.mode);
+            const priceLabel = unpacked ? '包装' : unit === '盒' ? '装盒' : '入袋';
             return (
               <li
                 key={group.id}
@@ -1804,12 +1807,14 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
                       包装组 #{group.sequence}
                       {group.name ? ` · ${group.name}` : ''}
                     </h4>
-                    <p className="mt-1 font-sans tabular-nums text-muted-foreground">
-                      实际 {formatQuantity(group.actualBagCount)} 袋
-                      {unitsPerBag > 0
-                        ? ` · 每袋共 ${formatQuantity(unitsPerBag)} 个`
-                        : ''}
-                    </p>
+                    {unpacked ? null : (
+                      <p className="mt-1 font-sans tabular-nums text-muted-foreground">
+                        实际 {formatQuantity(group.actualBagCount)} {unit}
+                        {unitsPerBag > 0
+                          ? ` · 每${unit}共 ${formatQuantity(unitsPerBag)} 个`
+                          : ''}
+                      </p>
+                    )}
                   </div>
                   <Badge variant="outline">
                     {PACKAGING_MODE_LABELS[group.mode]}
@@ -1817,17 +1822,19 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
                 </div>
                 {canViewCommercialAmounts &&
                   'unitPrice' in group &&
-                  'subtotal' in group ? (
+                  'subtotal' in group &&
+                  // 不包装没有包装费；历史记录保存过费用时仍列出。
+                  !(unpacked && Number(group.subtotal) === 0) ? (
                   <>
                     <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 rounded-md border bg-muted/20 p-3 text-xs">
                       <div>
-                        <dt className="text-muted-foreground">入袋单价</dt>
+                        <dt className="text-muted-foreground">{priceLabel}单价</dt>
                         <dd className="font-sans font-medium tabular-nums">
-                          {formatUnitPrice(String(group.unitPrice))} / 袋
+                          {formatUnitPrice(String(group.unitPrice))}{unpacked ? '' : ` / ${unit}`}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-muted-foreground">入袋小计</dt>
+                        <dt className="text-muted-foreground">{priceLabel}小计</dt>
                         <dd className="font-sans font-medium tabular-nums">
                           {formatMoney(String(group.subtotal))}
                         </dd>
@@ -1848,7 +1855,7 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
                         group.priceOverrideReason ? (
                         <div className="col-span-2">
                           <dt className="text-muted-foreground">
-                            入袋费改价说明
+                            {priceLabel}费改价说明
                           </dt>
                           <dd className="admin-wrap-anywhere mt-0.5">
                             {String(group.priceOverrideReason)}
@@ -1859,7 +1866,7 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
                     {'pricingSnapshot' in group ? (
                       <PricingSnapshotBreakdown
                         pricingSnapshot={group.pricingSnapshot}
-                        title="入袋计价明细"
+                        title={`${priceLabel}计价明细`}
                         className="mt-3"
                       />
                     ) : null}
@@ -1867,12 +1874,19 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
                 ) : null}
                 {group.lines.length === 0 ? (
                   <p className="mt-3 text-xs text-muted-foreground">
-                    未记录每袋款式组成
+                    未记录包装款式组成
                   </p>
                 ) : (
                   <ul className="mt-3 space-y-2">
-                    {group.lines.map((line) => (
-                      <li
+                    {group.lines.map((line) => {
+                      const quantity = order.items.find((item) => item.id === line.orderItem.id)?.quantity ?? 0;
+                      // 历史工单的一款可能分在多个包装组，各组数量没有记录，只能显示本款总数。
+                      const shared = order.packagingGroups.some((other) => other.id !== group.id &&
+                        other.lines.some((row) => row.orderItem.id === line.orderItem.id));
+                      const allocations = order.shipments.flatMap((shipment) => shipment.lines
+                        .filter((row) => row.orderItem.id === line.orderItem.id && row.quantity > 0)
+                        .map((row) => `地址 ${shipment.sequence}：${formatQuantity(row.quantity)} 个`));
+                      return <li
                         key={line.id}
                         className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 rounded-md bg-muted/40 px-3 py-2"
                       >
@@ -1880,14 +1894,16 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
                           #{line.orderItem.sequence} {line.orderItem.name}
                         </span>
                         <span className="font-sans text-xs tabular-nums text-muted-foreground">
-                          每袋 {formatQuantity(line.unitsPerBag)} 个 · 全组{' '}
-                          {formatQuantity(
-                            line.unitsPerBag * group.actualBagCount,
-                          )}{' '}
-                          个
+                          {unpacked ? '' : `每${unit} ${formatQuantity(line.unitsPerBag)} 个 · `}
+                          {shared ? '本款' : '全组'} {formatQuantity(quantity)} 个
                         </span>
-                      </li>
-                    ))}
+                        {allocations.length > 1 ? (
+                          <span className="w-full font-sans text-xs tabular-nums text-muted-foreground">
+                            {allocations.join(' · ')}
+                          </span>
+                        ) : null}
+                      </li>;
+                    })}
                   </ul>
                 )}
               </li>

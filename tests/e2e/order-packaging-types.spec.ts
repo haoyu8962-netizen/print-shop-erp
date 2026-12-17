@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { Client } from 'pg';
 import sharp from 'sharp';
+import { expectReadableAcrossThemes } from './_viewport-themes';
 import { E2E_PASSWORD, E2E_USERS, login, openFirstOrderItemEditor, selectExternalSalesForAdminOrder, withDb } from './_helpers';
 
 for (const actor of ['owner', 'sales'] as const) {
@@ -298,6 +299,50 @@ for (const actor of ['owner', 'sales'] as const) test(`${actor}: 同时清空混
     { mode: 'SINGLE_STYLE', actualBagCount: 250, unitsPerBag: 4, sequence: 1 },
     { mode: 'SINGLE_STYLE', actualBagCount: 167, unitsPerBag: 6, sequence: 2 },
   ]);
+  expect(errors).toEqual([]);
+});
+
+for (const variant of [
+  { label: '不包装 1000 个', type: '不包装', quantity: 1000, split: 0, bags: 0,
+    shown: ['不包装', '全组 1,000 个'], hidden: ['每袋', '每盒', '入袋', '装盒', '实际'] },
+  { label: '每袋 10 个共 101 个', type: '入袋', quantity: 101, split: 0, bags: 11,
+    shown: ['实际 11 袋', '每袋共 10 个', '入袋单价', '每袋 10 个 · 全组 101 个'], hidden: ['110 个', '盒'] },
+  { label: '两个地址各 5 个每盒 10 个', type: '装盒', quantity: 10, split: 5, bags: 2,
+    shown: ['实际 2 盒', '每盒共 10 个', '装盒单价', '/ 盒', '每盒 10 个 · 全组 10 个', '地址 1：5 个', '地址 2：5 个'], hidden: ['袋', '20 个'] },
+] as const) test(`管理员详情按实际货品数和包装单位显示：${variant.label}`, async ({ page }) => {
+  test.setTimeout(150_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await login(page, { from: '/orders/new', username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+  await selectExternalSalesForAdminOrder(page);
+  await page.getByRole('textbox', { name: '工单名称', exact: true }).fill(`包装数量核对 ${Date.now()}`);
+  await page.getByRole('group', { name: '纸张材质' }).getByRole('button', { name: '艳红珠光纸', exact: true }).click();
+  await page.getByRole('spinbutton', { name: '数量', exact: true }).fill(String(variant.quantity));
+  await page.getByRole('group', { name: '包装类型', exact: true }).getByRole('button', { name: variant.type, exact: true }).click();
+  if (variant.type === '入袋') await page.getByRole('spinbutton', { name: '每包数量', exact: true }).fill('10');
+  await page.getByRole('textbox', { name: '收货地址', exact: true }).fill('张先生 13800138000 广东省佛山市南海区测试路1号');
+  if (variant.split) {
+    await page.getByRole('button', { name: '添加地址 2', exact: true }).click();
+    const extra = page.getByRole('group', { name: '多地址发货', exact: true });
+    await extra.getByLabel('详细地址').fill('李先生 13900139000 江西省南昌市测试路2号');
+    await extra.getByRole('spinbutton').fill(String(variant.split));
+    await expect(page.getByText('共 2 盒', { exact: true })).toBeVisible();
+  }
+  const save = page.getByRole('button', { name: '保存草稿', exact: true });
+  await expect(save).toBeEnabled({ timeout: 30_000 });
+  await save.click();
+  await page.waitForURL(/\/orders\/(?!new\b)[a-z0-9]+$/, { timeout: 60_000 });
+  const id = page.url().split('/').pop()!;
+  expect(await withDb(async (db) => (await db.query(
+    `SELECT g."actualBagCount" AS bags, i.quantity FROM "OrderPackagingGroup" g JOIN "OrderPackagingGroupLine" l ON l."packagingGroupId"=g.id
+     JOIN "OrderItem" i ON i.id=l."orderItemId" WHERE g."orderId"=$1`, [id])).rows)).toEqual([{ bags: variant.bags, quantity: variant.quantity }]);
+  const details = page.locator('#detail-packaging');
+  await details.locator(':scope > summary').click();
+  await expect(details.getByRole('heading', { name: '包装组（1）', exact: true })).toBeVisible();
+  const group = details.getByRole('listitem').first();
+  for (const text of variant.shown) await expect(group).toContainText(text);
+  for (const text of variant.hidden) await expect(group).not.toContainText(text);
+  if (variant.split) await expectReadableAcrossThemes(page, '#detail-packaging', 'packaging-groups');
   expect(errors).toEqual([]);
 });
 
