@@ -448,11 +448,8 @@ export async function listRecentOrderExports(
   });
 }
 
-export async function prepareOrderExportDownload(
-  exportId: string,
-  actor: AuditActor,
-  now = new Date(),
-) {
+/** 核对归属、有效期和状态后打开文件，不计下载。调用方负责关闭文件流。 */
+async function openOwnedOrderExport(exportId: string, actor: AuditActor, now: Date) {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(exportId) || actor.role !== Role.ADMIN) {
     throw new OrderExportNotFoundError();
   }
@@ -482,9 +479,8 @@ export async function prepareOrderExportDownload(
     throw new OrderExportFailedError();
   }
 
-  let artifact: Awaited<ReturnType<typeof openOrderExportArtifact>>;
   try {
-    artifact = await openOrderExportArtifact(row.artifactName);
+    return { row, artifact: await openOrderExportArtifact(row.artifactName) };
   } catch (error) {
     if (!isFileSystemError(error, 'ENOENT')) {
       console.error('[order-export] artifact unavailable', { exportId: row.id, code: fileSystemErrorCode(error) });
@@ -500,7 +496,25 @@ export async function prepareOrderExportDownload(
     });
     throw new OrderExportFailedError();
   }
+}
 
+/** 只读取文件名和大小，不计下载次数，也不写下载记录。 */
+export async function readOrderExportFileInfo(
+  exportId: string,
+  actor: AuditActor,
+  now = new Date(),
+) {
+  const { row, artifact } = await openOwnedOrderExport(exportId, actor, now);
+  artifact.stream.destroy();
+  return { byteLength: artifact.byteLength, fileName: row.fileName };
+}
+
+export async function prepareOrderExportDownload(
+  exportId: string,
+  actor: AuditActor,
+  now = new Date(),
+) {
+  const { row, artifact } = await openOwnedOrderExport(exportId, actor, now);
   try {
     await db.$transaction(async (tx) => {
       await tx.orderExport.update({

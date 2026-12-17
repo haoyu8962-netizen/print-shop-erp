@@ -16,6 +16,7 @@ const { exportMock, permissionsMock } = vi.hoisted(() => {
       AgentMonthlyBillExportNotReadyError: NotReadyError,
       AgentMonthlyBillExportUnavailableError: UnavailableError,
       prepareAgentMonthlyBillExportDownload: vi.fn(),
+      readAgentMonthlyBillExportFileInfo: vi.fn(),
     },
     permissionsMock: { requireSessionPermission: vi.fn() },
   };

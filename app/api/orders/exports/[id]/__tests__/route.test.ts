@@ -17,6 +17,7 @@ const { exportMock, permissionsMock } = vi.hoisted(() => {
       OrderExportNotReadyError,
       OrderExportUnavailableError,
       prepareOrderExportDownload: vi.fn(),
+      readOrderExportFileInfo: vi.fn(),
     },
     permissionsMock: {
       requireSessionPermission: vi.fn(),
