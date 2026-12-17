@@ -225,7 +225,7 @@ export function receiverAddressChange(
   };
 }
 
-export type PartyReceiverDefaults = {
+type PartyReceiverDefaults = {
   name: string;
   phone: string;
   province: string;
