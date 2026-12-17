@@ -1,6 +1,7 @@
 import { canEditAllOrderFees, isEditableOrderCharge } from './admin-fee-policy';
 import { settlementBillsLogistics } from './settlement';
 import { packagingUnit } from './packaging-mode';
+import { packagingGroupSubtotal } from './packaging-subtotal';
 import Decimal from "decimal.js";
 import type { Prisma } from "../../generated/prisma/client";
 import {
@@ -1239,9 +1240,7 @@ function buildFinalPricingPlan(input: FinalizeOrderPricingCommand, order: Pricin
       submitted.reason,
       `包装组 ${group.sequence} 需人工核价`,
     );
-    const subtotal = unitPrice
-      .times(group.actualBagCount)
-      .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+    const subtotal = packagingGroupSubtotal(unitPrice, group.actualBagCount);
     if (subtotal.gt(DECIMAL_12_2_MAX)) {
       throw new OrderPricingReviewError(
         `包装组 ${group.sequence} 的包装费小计超出系统允许范围`,
