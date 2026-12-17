@@ -194,7 +194,7 @@ Pigsty 中存在数据库认证、安全或 JWT 相关扩展，但它们不适�
 
 - 输入中文、全拼、首字母均能命中目标记录。
 - 搜索结果按精确命中优先，再按前缀、包含、拼音/简拼相关度排序。
-- 非 Pigsty 本地开发库不会阻断 migration，但 `/owner/pigsty` 必须把缺失 `pg_pinyin` 报告为 blocker；生产 Pigsty 需安装扩展后才算拼音搜索 ready。
+- 非 Pigsty 本地开发库不会阻断 migration，但 `/owner/pigsty` 必须把缺失 `pg_pinyin` 报告为 blocker；生产 Pigsty 需安装扩展，且搜索列由扩展自动生成后才算拼音搜索 ready。迁移后才补装扩展时，执行 `SELECT app_ops.ensure_pinyin_search_columns();` 转换。
 
 ### PR-7：库存看板（pg_ivm）
 

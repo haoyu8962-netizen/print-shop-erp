@@ -255,6 +255,12 @@ pnpm test:migrations:fresh
 生产任务的明细、工艺组合使用 `ProductionTask_orderItemId_craftId_idx` 普通索引，
 不得为消除预检提示恢复已退役的唯一索引。
 
+`Order`、`Product`、`Material`、`Party` 的 `searchPinyin`、`searchPinyinInitials` 在迁移时已有 `pg_pinyin` 的
+数据库中由扩展自动生成；迁移时没有扩展的数据库只有普通空列，索引存在也查不到拼音。预检按
+`search_surface_candidate.required_pinyin_columns` 核对前三张表，缺失项列在 `missing_pinyin_columns`。
+补装扩展后由表所有者执行 `SELECT app_ops.ensure_pinyin_search_columns();`，把四张表中仍为普通列的转换为
+自动生成列并重建索引；可重复执行，返回本次转换的表。
+
 ## 扩展与降级
 
 迁移使用或探测的扩展包括 PostgreSQL contrib 与 Pigsty 可选扩展。实际可用性必须在目标数据库检查：

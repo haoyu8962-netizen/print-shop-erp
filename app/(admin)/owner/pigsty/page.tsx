@@ -136,8 +136,8 @@ function PigstyReadinessSummary({ ops, searchIndexes, security, partitions }: {
           }
           hint={
             searchIndexes.data.some((row) => row.blockers.length > 0)
-              ? '存在必需扩展或索引缺口'
-              : '工单/商品搜索必需索引就绪'
+              ? '存在必需扩展、索引或拼音列缺口'
+              : '搜索必需的扩展、索引和拼音列就绪'
           }
         />
       ) : (
@@ -452,7 +452,7 @@ function SearchReadinessTable({ rows }: { rows: SearchIndexReadiness[] }) {
   return (
     <Section
       title="搜索索引预检"
-      description="工单/商品搜索上线前，确认必需扩展和索引齐全，并执行 EXPLAIN 检查真实生产计划。"
+      description="工单、商品和物料搜索上线前，确认必需扩展、索引和拼音列齐全，并执行 EXPLAIN 检查真实生产计划。列出缺失的拼音列时，先安装 pg_pinyin，再执行 SELECT app_ops.ensure_pinyin_search_columns(); 转换。"
     >
       <TableScrollArea label="搜索索引预检" className="rounded-lg border bg-card">
         <table className="w-full min-w-[980px] text-sm">
@@ -490,6 +490,9 @@ function SearchReadinessTable({ rows }: { rows: SearchIndexReadiness[] }) {
                     </div>
                     <div>
                       索引：{compactList(row.missingRequiredIndexes)}
+                    </div>
+                    <div>
+                      拼音列：{compactList(row.missingPinyinColumns)}
                     </div>
                   </div>
                 </td>
