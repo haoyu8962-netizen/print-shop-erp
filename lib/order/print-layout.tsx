@@ -64,6 +64,8 @@ const MAX_ITEMS_PER_ANNEX_PAGE = 12;
 const MAX_ARTWORKS_ON_MAIN_PAGE = 8;
 const MAX_ARTWORKS_PER_ANNEX_PAGE = 10;
 const MAIN_FLOW_HEIGHT_MM = 60;
+// 图稿全部在附页时，主页另留给工序说明换行的高度。
+const MAIN_FLOW_WRAP_HEIGHT_MM = 40;
 const ANNEX_FLOW_HEIGHT_MM = 195;
 const MAX_SHIPMENTS_ON_MAIN_PAGE = 2;
 const MAX_SHIPMENTS_PER_ANNEX_PAGE = 4;
@@ -222,7 +224,10 @@ function prepareOrderPrintLayout(order: PrintOrder, factoryName: string) {
     : chunk(artworks, MAX_ARTWORKS_PER_ANNEX_PAGE);
   const warnings = auditOrder(order, itemPackaging);
   const flowRows = buildFlowRows(order);
-  const { mainFlowRows, flowAnnexPages } = paginateFlowRows(flowRows);
+  const { mainFlowRows, flowAnnexPages } = paginateFlowRows(
+    flowRows,
+    artworkAnnexPages.length > 0 ? MAIN_FLOW_WRAP_HEIGHT_MM : 0,
+  );
   const shipments =
     order.shipments.length > 0 ? order.shipments : [fallbackShipment(order)];
   const hasShipmentAnnex =
@@ -837,6 +842,23 @@ function FlowTable({ rows }: { rows: FlowRow[] }) {
       <tbody>
         {rows.map((row) => {
           const itemLabel = formatFlowItemLabel(row);
+          if (itemLabel && isWideFlowLabel(itemLabel)) {
+            const [, worker, detail] = /^(生产师傅：.+?) · (.+)$/.exec(itemLabel) ?? [null, null, itemLabel];
+            return (
+              <tr key={row.key}>
+                <td className="step" colSpan={5}>
+                  <div className="flow-wide-row">
+                    <span>{worker ? <small className="flow-item">{worker}</small> : null}{row.name}</span>
+                    <span className="num">{row.planned}</span>
+                    <span className="num">{row.completed}</span>
+                    <span className="num">{row.defect}</span>
+                    <span>{row.completedAt}</span>
+                  </div>
+                  <small className="flow-item flow-item-wide">{keepFigureQuantities(detail)}</small>
+                </td>
+              </tr>
+            );
+          }
           return (
             <tr key={row.key}>
               <td className="step">
@@ -1335,10 +1357,17 @@ function estimateItemRowUnits(item: PrintOrderItem, showItemPaper: boolean): num
   return Math.max(1, Math.ceil(estimatedLines / 2));
 }
 
-function paginateFlowRows(rows: FlowRow[]): {
+function paginateFlowRows(rows: FlowRow[], wrapHeightMm: number): {
   mainFlowRows: FlowRow[];
   flowAnnexPages: FlowRow[][];
 } {
+  // 说明换行后全部工序仍放得下主页时不另起附页；放不下才按保守高度分页。
+  const labelLines = rows.map((row) => estimateFlowLabelLines(formatFlowItemLabel(row)));
+  const fullHeightMm = rows.reduce((sum, row, index) => sum + flowRowHeightMm(row, labelLines[index]!), 0);
+  const wrappedMm = labelLines.reduce((sum, lines) => sum + Math.max(0, lines - 1) * 2.8, 0);
+  if (fullHeightMm - Math.min(wrappedMm, wrapHeightMm) <= MAIN_FLOW_HEIGHT_MM) {
+    return { mainFlowRows: rows, flowAnnexPages: [] };
+  }
   const mainFlowRows: FlowRow[] = [];
   let usedHeightMm = 0;
   for (const row of rows) {
@@ -1358,9 +1387,38 @@ function paginateFlowRows(rows: FlowRow[]): {
 }
 
 function estimateCompactFlowRowHeightMm(row: FlowRow): number {
-  return 2.4 +
-    estimateTextLines(formatFlowItemLabel(row), 30) * 2.8 +
-    estimateTextLines(row.name, 20) * 3.5;
+  const label = formatFlowItemLabel(row);
+  // 普通行的估算比实际高约三成，为主页留出余量；占整行的说明按实际行数计算，需放大才有同样余量。
+  return label && isWideFlowLabel(label)
+    ? flowRowHeightMm(row, estimateFlowLabelLines(label)) * 1.5
+    : flowRowHeightMm(row, estimateTextLines(label, 30));
+}
+
+function flowRowHeightMm(row: FlowRow, labelLines: number): number {
+  return 2.4 + labelLines * 2.8 + estimateTextLines(row.name, 20) * 3.5;
+}
+
+// 工序说明的宽度，以汉字宽为单位；图号和数量里的数字、顿号、分号不足 0.6 个汉字宽，
+// 按实际宽度估算，款式多的工序行才不会被误判为放不下而另起一页。
+function flowLabelWidth(label: string): number {
+  return Array.from(label).reduce((sum, character) => sum + (/[\d ,、：；–]/.test(character) ? 0.6 : 1), 0);
+}
+
+// 工序栏一行约 35 个汉字宽；超过两行的说明改为占整行宽度，约 76 个汉字宽。
+function isWideFlowLabel(label: string): boolean {
+  return flowLabelWidth(label) > 68;
+}
+
+function estimateFlowLabelLines(label: string | null): number {
+  if (!label) return 0;
+  return Math.max(1, Math.ceil(flowLabelWidth(label) / (isWideFlowLabel(label) ? 72 : 34)));
+}
+
+// “图号：数量”不在中间换行。
+function keepFigureQuantities(label: string): ReactNode[] {
+  return label.split(/(\d+：[\d,]+；?)/).map((part, index) => index % 2
+    ? <span key={index} className="flow-pair">{part}</span>
+    : part);
 }
 
 function paginateByWeight<T>(
@@ -1614,6 +1672,8 @@ tfoot td{ border-top:.4mm solid var(--rule); border-bottom:none; font-size:11.5p
 .flow-compact .step{ font-size:9pt; overflow-wrap:anywhere; }
 .flow-compact .step small{ font-size:6.8pt; line-height:1.2; }
 .flow-compact .step .flow-item{ display:inline; margin-bottom:0; margin-right:2mm; }
+.flow-compact .step .flow-item-wide{ display:block; margin:0; }.flow-pair{ display:inline-block; }
+.flow-wide-row{ display:grid; grid-template-columns:minmax(0,1fr) 25mm 25mm 20mm 27mm; margin-right:-2mm; }.flow-wide-row > span{ padding-right:2mm; }.flow-wide-row > :last-child{ font-weight:600; }
 .flow-step-col{ width:30mm; }.flow-number-col{ width:24mm; }.flow-defect-col{ width:20mm; }.flow-date-col{ width:26mm; }
 .flow-annex{ flex:1; }
 .annex-title{ font-size:15pt; font-weight:800; margin-bottom:4mm; }

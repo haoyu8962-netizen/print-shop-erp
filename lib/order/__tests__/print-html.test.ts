@@ -9,6 +9,7 @@ import type {
 } from '../print-types';
 import { buildOrderPdfFilename, buildPrintHtml } from '../print-html';
 import { OrderPrintLayout } from '../print-layout';
+import { getAssignedLabel } from '../print-production-scope';
 
 const STUB_QR_SVG = '<svg data-stub-qr="1"></svg>';
 const TEST_FACTORY_NAME = '佛山测试印刷厂';
@@ -887,6 +888,34 @@ describe('buildPrintHtml', () => {
     expect(html.match(/<tfoot>/g)).toHaveLength(1);
     expect(html).toContain('<span>1 / 12</span>');
     expect(html).toContain('<span>12 / 12</span>');
+  });
+
+  it.each([[20, 2], [30, 2], [50, 1], [50, 2]])('%i 款、局部烫金分 %i 项的改版工单印出逐款新增数量后，页数与只印师傅时相同', async (styles, tasks) => {
+    const items = fixtureItems(styles);
+    const added = (index: number) => index % 3 === 2 ? 0 : 1_200 + index * 110;
+    const owners = [
+      ...Array.from({ length: tasks }, (_, task) => items.filter((_, index) => index % tasks === task)),
+      items,
+    ];
+    const render = (withScope: boolean) => renderPrintHtml(fixtureOrder({
+      items,
+      packagingGroups: [],
+      productionSteps: owners.map((owned, index) => fixtureStep({
+        id: `job-${index}`,
+        itemSequence: null,
+        plannedQty: 7_654_321,
+        scopeLabel: withScope ? getAssignedLabel({
+          workerName: '张师傅', status: 'PENDING',
+          snapshot: { items: owned, productionQuantities: Object.fromEntries(owned.map((item) => [item.id, String(added(items.indexOf(item)))])) },
+        }, items) : '生产师傅：张师傅',
+      })),
+    }));
+    const sheets = (html: string) => html.match(/<article class="sheet(?: dense)?"/g)?.length;
+    const html = await render(true);
+    expect(visibleText(html)).toContain('本次新增 图 1：1,200');
+    expect(sheets(html)).toBe(sheets(await render(false)));
+    expect(html.match(/<td class="step"/g)).toHaveLength(owners.length);
+    expect(html.match(/<(span|td) class="num">7,654,321<\/\1>/g)).toHaveLength(owners.length);
   });
 
   it('显式换行备注、长外部销售名和超长工单名在有界页眉预览，全文确定性续页', async () => {
