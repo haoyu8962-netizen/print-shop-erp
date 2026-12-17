@@ -9,7 +9,7 @@ const {
   getCraftSummaryMock,
   getProductCategoryNodeSummaryMock,
   requirePermissionMock,
-  listMaterialLocationStocksMock,
+  getMaterialStockDetailMock,
   listActiveWarehouseLocationOptionsMock,
   redirectMock,
 } = vi.hoisted(() => ({
@@ -18,7 +18,7 @@ const {
   getCraftSummaryMock: vi.fn(),
   getProductCategoryNodeSummaryMock: vi.fn(),
   requirePermissionMock: vi.fn(),
-  listMaterialLocationStocksMock: vi.fn(),
+  getMaterialStockDetailMock: vi.fn(),
   listActiveWarehouseLocationOptionsMock: vi.fn(),
   redirectMock: vi.fn((path: string) => {
     throw new Error(`NEXT_REDIRECT:${path}`);
@@ -33,7 +33,7 @@ vi.mock('@/lib/auth/permissions', () => ({
 }));
 vi.mock('@/lib/material', () => ({
   getMaterialSummary: getMaterialSummaryMock,
-  listMaterialLocationStocks: listMaterialLocationStocksMock,
+  getMaterialStockDetail: getMaterialStockDetailMock,
   listActiveBomsUsingMaterial: vi.fn().mockResolvedValue([]),
   listMaterialsPage: vi.fn(),
   MATERIAL_CATEGORY_LABELS: {},
@@ -92,7 +92,7 @@ beforeEach(() => {
   getCraftSummaryMock.mockReset();
   getProductCategoryNodeSummaryMock.mockReset();
   requirePermissionMock.mockReset().mockResolvedValue({ id: 'admin-1' });
-  listMaterialLocationStocksMock.mockReset();
+  getMaterialStockDetailMock.mockReset();
   listActiveWarehouseLocationOptionsMock.mockReset();
   redirectMock.mockReset().mockImplementation((path: string) => {
     throw new Error(`NEXT_REDIRECT:${path}`);
@@ -175,11 +175,11 @@ describe('rule catalog metadata authorization', () => {
 
     expect(requirePermissionMock).toHaveBeenCalledWith('material:manage');
     expect(listActiveWarehouseLocationOptionsMock).not.toHaveBeenCalled();
-    expect(listMaterialLocationStocksMock).not.toHaveBeenCalled();
+    expect(getMaterialStockDetailMock).not.toHaveBeenCalled();
   });
 
   it('编辑页把已有单位作为不可变初始值传给表单', async () => {
-    getMaterialSummaryMock.mockResolvedValue({
+    const material = {
       id: 'foil-1',
       code: 'FOIL-1',
       name: '金色烫金纸',
@@ -191,9 +191,10 @@ describe('rule catalog metadata authorization', () => {
       averageCost: null,
       isActive: true,
       updatedAt: new Date('2026-08-30T00:00:00.000Z'),
-    });
+    };
+    getMaterialSummaryMock.mockResolvedValue(material);
+    getMaterialStockDetailMock.mockResolvedValue({ material, locationStocks: [] });
     listActiveWarehouseLocationOptionsMock.mockResolvedValue([]);
-    listMaterialLocationStocksMock.mockResolvedValue([]);
 
     const tree = await EditMaterialCatalogItem({
       params: Promise.resolve({ id: 'foil-1' }),

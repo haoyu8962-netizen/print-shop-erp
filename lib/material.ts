@@ -136,7 +136,7 @@ export type MaterialTransactionSummary = Pick<
   | 'createdAt'
 >;
 
-export type MaterialLocationStockSummary = Pick<
+type MaterialLocationStockSummary = Pick<
   MaterialLocationStock,
   'id' | 'materialId' | 'warehouseId' | 'locationId' | 'currentStock'
 > & {
@@ -349,27 +349,36 @@ export async function getMaterialSummary(
   return db.material.findUnique({ where: { id }, select: MATERIAL_SELECT });
 }
 
-export async function listMaterialLocationStocks(
-  materialId: string,
-): Promise<MaterialLocationStockSummary[]> {
-  return db.materialLocationStock.findMany({
-    where: { materialId },
-    select: {
-      id: true,
-      materialId: true,
-      warehouseId: true,
-      locationId: true,
-      currentStock: true,
-      warehouse: { select: { code: true, name: true } },
-      location: { select: { code: true, name: true } },
-    },
-    orderBy: [
-      { warehouse: { isDefault: 'desc' } },
-      { warehouse: { code: 'asc' } },
-      { location: { isDefault: 'desc' } },
-      { location: { code: 'asc' } },
-    ],
-  });
+/**
+ * 物料详情页同时显示的总库存和库位明细。两次查询用同一个可重复读事务，
+ * 期间提交的出入库不会只反映在其中一处。
+ */
+export async function getMaterialStockDetail(
+  id: string,
+): Promise<{ material: MaterialSummary; locationStocks: MaterialLocationStockSummary[] } | null> {
+  return db.$transaction(async (tx) => {
+    const material = await tx.material.findUnique({ where: { id }, select: MATERIAL_SELECT });
+    if (!material) return null;
+    const locationStocks = await tx.materialLocationStock.findMany({
+      where: { materialId: id },
+      select: {
+        id: true,
+        materialId: true,
+        warehouseId: true,
+        locationId: true,
+        currentStock: true,
+        warehouse: { select: { code: true, name: true } },
+        location: { select: { code: true, name: true } },
+      },
+      orderBy: [
+        { warehouse: { isDefault: 'desc' } },
+        { warehouse: { code: 'asc' } },
+        { location: { isDefault: 'desc' } },
+        { location: { code: 'asc' } },
+      ],
+    });
+    return { material, locationStocks };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
 export type CreateMaterialData = {
