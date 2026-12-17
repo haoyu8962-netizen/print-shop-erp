@@ -73,7 +73,7 @@ DEPLOY_SMOKE_BASE_URL="$APP_PUBLIC_URL" \
 pnpm deploy:smoke --skip-build --require-base-url
 ```
 
-当前脚本在 `CI` 环境变量非空时向 Chromium 传递 `--no-sandbox` 与 `--disable-setuid-sandbox`；示例设为 `true`，但 `CI=false` 或 `CI=0` 同样会关闭 sandbox。该示例适配仓库既有的 root 运行方案，不代表本次重新确认了生产主机状态。脚本不会加载 PM2 ecosystem 环境，因此 Chromium 路径及相关变量需明确注入。运行前确认 `APP_PUBLIC_URL` 为本次验收环境；示例清空 `E2E_BASE_URL` 回退值，目标空值会由 `--require-base-url` 拒绝。通过记录必须关联已验证的构建 SHA，不能只留一行 completed。
+当前脚本在 `CI` 环境变量非空时向 Chromium 传递 `--no-sandbox` 与 `--disable-setuid-sandbox`；示例设为 `true`，但 `CI=false` 或 `CI=0` 同样会关闭 sandbox。该示例适配仓库既有的 root 运行方案，不代表本次重新确认了生产主机状态。生产检查按 Web 与 worker 的优先级读取环境文件，迁移状态和索引检查因此使用运行中的数据库；命令行传入的变量仍优先。脚本不会加载 PM2 ecosystem 环境，因此 Chromium 路径及相关变量需明确注入。运行前确认 `APP_PUBLIC_URL` 为本次验收环境；示例清空 `E2E_BASE_URL` 回退值，目标空值会由 `--require-base-url` 拒绝。通过记录必须关联已验证的构建 SHA，不能只留一行 completed。
 
 无效 cron token 在配置正确的生产环境必须返回 **401**。脚本现已按 `NODE_ENV=production` 拒绝表示缺少 `CRON_SECRET` 的 **503**；非生产保留 401/503 诊断。仍需对本次目标环境保存真实状态码与 release SHA，不能用本机回归替代生产证据。
 

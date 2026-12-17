@@ -8,7 +8,7 @@
 #   1. 记录当前 commit
 #   2. git pull，并把 APP_VERSION 钉成本次 commit
 #   3. pnpm install（完整依赖，构建 + seed 都需要）
-#   4. check:env 预检环境变量（抓 mock-mode 等陷阱）
+#   4. 核对数据库目标，check:env 预检环境变量（抓 mock-mode 等陷阱）
 #   5. prisma generate + build（旧进程仍在线）
 #   6. 停止 Web + 轻/重 worker，阻断新旧代码并发写库
 #   7. prisma migrate deploy（有新迁移才实际改库）
@@ -119,17 +119,21 @@ echo "==> [2/9] 安装依赖"
 CI=true pnpm install --frozen-lockfile
 
 echo "==> [3/9] 环境变量预检"
-NODE_ENV=production node scripts/check-env.mjs
-# Validate changed timing overrides/URL while the previous release is online.
-node scripts/deploy-jobs-gate.mjs --check-config "$JOBS_HEALTH_URL"
 if ! command -v pm2 >/dev/null 2>&1; then
   echo >&2 "未找到 pm2，停止发布（尚未进入停机窗口）"
   exit 1
 fi
+# Prisma 命令默认只读 .env，Web 与 worker 还会读取 .env.production 等文件。
+# 这里按运行进程的规则确定唯一地址并核对 PM2 记录，后续预检和迁移都显式使用它。
+RELEASE_DATABASE_URL="$(NODE_ENV=production node scripts/deploy-database-target.mjs \
+  "$WEB_APP_NAME" "$LIGHT_WORKER_NAME" "$HEAVY_WORKER_NAME")"
+DATABASE_URL="$RELEASE_DATABASE_URL" NODE_ENV=production node scripts/check-env.mjs
+# Validate changed timing overrides/URL while the previous release is online.
+node scripts/deploy-jobs-gate.mjs --check-config "$JOBS_HEALTH_URL"
 node --check deploy/ecosystem.config.cjs
 # Fail while the old release is still online if this one-time cutover was not
 # completed through its explicit target/preflight/locking entry point.
-pnpm exec tsx scripts/maintenance/deploy-blank-price-migrations.ts --check-applied
+DATABASE_URL="$RELEASE_DATABASE_URL" pnpm exec tsx scripts/maintenance/deploy-blank-price-migrations.ts --check-applied
 
 echo "==> [4/9] 生成 Prisma Client"
 pnpm exec prisma generate
@@ -147,10 +151,11 @@ assert_process_stopped "$LIGHT_WORKER_NAME"
 assert_process_stopped "$HEAVY_WORKER_NAME"
 
 echo "==> [7/9] 数据库迁移（migrate deploy，无新迁移则 no-op）"
-pnpm exec prisma migrate deploy
+DATABASE_URL="$RELEASE_DATABASE_URL" pnpm exec prisma migrate deploy
 
 echo "==> [8/9] 启动新版本 Web 与 worker"
-pm2 startOrReload deploy/ecosystem.config.cjs --update-env
+# 不把数据库地址写进 PM2 记录，运行进程始终以环境文件为准。
+env -u DATABASE_URL pm2 startOrReload deploy/ecosystem.config.cjs --update-env
 
 echo "==> [9/9] 等待应用就绪并探活…"
 ok=0
