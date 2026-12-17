@@ -813,7 +813,6 @@
     "[\"ts-prune\",\"lib/production/work-order-progress.ts\",\"WorkOrderProgressCapacity\"]",
     "[\"ts-prune\",\"lib/production/work-order-progress.ts\",\"WorkOrderProgressErrorCode\"]",
     "[\"ts-prune\",\"lib/production/work-order-scan.ts\",\"WorkerWorkOrderScanTarget\"]",
-    "[\"ts-prune\",\"lib/purchase.ts\",\"PurchaseOrderDetail\"]",
     "[\"ts-prune\",\"lib/purchase.ts\",\"listPurchaseOrders\"]",
     "[\"ts-prune\",\"lib/salary/daily.ts\",\"DailySalaryError\"]",
     "[\"ts-prune\",\"lib/salary/daily.ts\",\"shanghaiDayRange\"]",
