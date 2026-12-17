@@ -16,7 +16,6 @@ import {
 } from 'react';
 import type { SalesOrderListQuery, SalesOrderListRow } from '@/lib/order/sales-list-query';
 import { formatDateShanghai } from '@/lib/format/dates';
-import { formatMoney } from '@/lib/dashboard/format';
 import {
   formatSalesOrderUpdatedAt,
   salesOrderAmountPresentation,
@@ -44,6 +43,7 @@ import {
 } from '@/components/ui/sheet';
 import { EmptyState, StatusBadge, useCopyToClipboard } from '@/components/ui-business';
 import { promisedDateAlertDefinition, SALES_AGENT_MONTHLY_BILL_STATUS_REGISTRY } from '@/lib/ui/status-registry';
+import { SalesOrderFeeBreakdown } from './SalesOrderFeeBreakdown';
 import { SalesOrderStatusBadge } from './SalesOrderStatusBadge';
 import { SalesOrderProgress } from './SalesOrderProgress';
 import { UrgentBadge } from './UrgentBadge';
@@ -659,8 +659,6 @@ function SalesOrderDrawer({
   onCopy: (value: string, label: string) => void;
   onClose: () => void;
 }) {
-  const amount = salesOrderAmountPresentation(order);
-  const hasPendingAmount = order.feeLines.some((line) => line.amount === null);
   return (
     <SheetContent
       side="right"
@@ -788,43 +786,7 @@ function SalesOrderDrawer({
         </DrawerSection>
 
         <DrawerSection title="费用">
-          {order.feeLines.length > 0 ? (
-            <dl className="divide-y">
-              {order.feeLines.map((line) => (
-                <div key={line.id} className="flex justify-between gap-3 py-2 text-sm">
-                  <dt className="min-w-0 text-muted-foreground">{line.label}</dt>
-                  <dd className="shrink-0 font-sans font-medium tabular-nums">
-                    {line.amount === null ? '待定' : formatMoney(line.amount)}
-                    {line.estimated ? (
-                      <span className="ml-1 text-xs text-muted-foreground">
-                        估
-                      </span>
-                    ) : null}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          ) : (
-            <p className="text-sm text-muted-foreground">暂无费用分项</p>
-          )}
-          <div className="mt-2 flex items-baseline justify-between border-t-2 border-foreground pt-3">
-            <span className="text-xs font-medium text-muted-foreground">
-              {!amount.pending && hasPendingAmount
-                ? '已知合计（不含待定）'
-                : '合计'}
-            </span>
-            <span
-              className={cn(
-                'font-sans text-xl font-semibold tabular-nums',
-                amount.pending && 'text-sm text-primary',
-              )}
-            >
-              {amount.label}
-              {amount.estimated ? (
-                <span className="ml-1 text-xs text-muted-foreground">估</span>
-              ) : null}
-            </span>
-          </div>
+          <SalesOrderFeeBreakdown fees={order} total={salesOrderAmountPresentation(order)} />
         </DrawerSection>
 
         {initialSection !== 'shipments' ? <SalesOrderShipments order={order} onCopy={onCopy} /> : null}

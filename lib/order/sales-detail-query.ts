@@ -4,11 +4,9 @@ import 'server-only';
 
 import { canChangeOrderPackaging } from './editable-fields';
 
-import Decimal from 'decimal.js';
 import {
   DesignFileType,
   OrderChangeRequestStatus,
-  OrderCustomerChargeStatus,
   OrderItemPricingRoute,
   OrderPricingStatus,
   OrderPackagingMode,
@@ -21,7 +19,7 @@ import {
 import { getOrderScopeFilter } from '../auth/order-scope';
 import { db } from '../db';
 import { signDesignReadUrl } from '../oss/read-url';
-import { selectOrderCustomerFee } from './customer-fee';
+import { salesOrderFees, type SalesOrderFees } from './sales-order-fees';
 import { resolveOrderItemFoilSides } from './pricing-route';
 import { externalPriceBusinessText } from '../price/external-price-display';
 
@@ -52,12 +50,8 @@ export type SalesOrderDetail = {
     address: string | null;
   };
   workflowDecision?: { reason: string; note: string | null; affectedFigs: number[]; createdAt: string } | null;
-  feeLines: Array<{
-    id: string;
-    label: string;
-    amount: string | null;
-    estimated: boolean;
-  }>;
+  feeLines: SalesOrderFees['feeLines'];
+  originalFee: SalesOrderFees['originalFee'];
   items: Array<{
     id: string;
     sequence: number;
@@ -305,40 +299,6 @@ function mapSalesOrderDetail(
   row: SalesOrderDetailRecord,
   viewerId: string,
 ): SalesOrderDetail {
-  const pendingPrice =
-    row.pricingStatus === OrderPricingStatus.PENDING_ADMIN_CONFIRMATION;
-  const feeLines: SalesOrderDetail['feeLines'] = [];
-  const processing = new Decimal(row.processingAmount.toString()).minus(
-    row.packagingAmount.toString(),
-  );
-  if (!processing.isZero()) {
-    feeLines.push({
-      id: 'processing',
-      label: '款式加工费',
-      amount: processing.toFixed(2),
-      estimated: pendingPrice,
-    });
-  }
-  const packaging = new Decimal(row.packagingAmount.toString());
-  if (!packaging.isZero()) {
-    feeLines.push({
-      id: 'packaging',
-      label: '入袋加工费',
-      amount: packaging.toFixed(2),
-      estimated: pendingPrice,
-    });
-  }
-  for (const charge of row.customerCharges) {
-    feeLines.push({
-      id: charge.id,
-      label: row.shipments.length > 1 && charge.shipment
-        ? `地址 ${charge.shipment.sequence} · ${charge.description}`
-        : charge.description,
-      amount: charge.amount === null ? null : money(charge.amount),
-      estimated: charge.status === OrderCustomerChargeStatus.ESTIMATED,
-    });
-  }
-
   return {
     id: row.id,
     purpose: row.purpose,
@@ -353,7 +313,15 @@ function mapSalesOrderDetail(
     workOrderVersion: row.workOrderVersion,
     priceRevision: row.priceRevision,
     pricingStatus: row.pricingStatus,
-    totalAmount: selectOrderCustomerFee(row).amount,
+    ...salesOrderFees({
+      ...row,
+      customerCharges: row.customerCharges.map((charge) => ({
+        ...charge,
+        label: row.shipments.length > 1 && charge.shipment
+          ? `地址 ${charge.shipment.sequence} · ${charge.description}`
+          : charge.description,
+      })),
+    }),
     promisedDate: row.promisedDate?.toISOString().slice(0, 10) ?? null,
     expressCode: row.expressCode,
     packageRequirement: row.packageRequirement,
@@ -371,7 +339,6 @@ function mapSalesOrderDetail(
         affectedFigs: Array.isArray(decision.affectedFigs) ? decision.affectedFigs.filter((value): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0) : [],
         createdAt: decision.createdAt.toISOString() };
     })(),
-    feeLines,
     items: row.items.map((item) => ({
       id: item.id,
       sequence: item.sequence,
@@ -490,8 +457,4 @@ function salesItemDetails(item: SalesOrderDetailRecord['items'][number], legacyP
   }
   if (legacyPackaging && item.pack != null) add('每袋数量', `${item.pack} 个`);
   return details;
-}
-
-function money(value: { toString(): string }): string {
-  return new Decimal(value.toString()).toFixed(2);
 }
