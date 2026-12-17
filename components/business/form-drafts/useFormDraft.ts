@@ -49,6 +49,8 @@ export function useFormDraft<T extends FormDraftPayload>(initialContext: FormDra
   const [candidate, setCandidate] = useState<StoredDraft | null>(null);
   const [status, setStatus] = useState<CreationStatus | null>(null);
   const [checking, setChecking] = useState(false);
+  // 从找到上次录入到自动回填结束；期间不能续填、另建或重填，否则迟到的回填会覆盖新内容。
+  const [restoring, setRestoring] = useState(false);
   const [message, setMessage] = useState('');
   const [fallbackHref, setFallbackHref] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
@@ -158,6 +160,7 @@ export function useFormDraft<T extends FormDraftPayload>(initialContext: FormDra
       // Install the old identity before checking. Never mint a replacement key
       // while a previous submit may still be in flight.
       setCandidate(draft);
+      setRestoring(true);
       current.current.identity = { ...initialContext, draftId: draft.draftId, clientRequestId: draft.clientRequestId };
       setIdentity(current.current.identity);
       owner.current = claimDraft(draft.actorId, draft.draftId, markConflict);
@@ -179,6 +182,8 @@ export function useFormDraft<T extends FormDraftPayload>(initialContext: FormDra
           } else { setMessage(validated.message); focusTarget = returning!.target; }
         } catch { setMessage('暂时无法核对新资料，请手动选择；其余录入已保留。'); focusTarget = returning!.target; }
       }
+      // 等待期间已换成另一份录入时，原录入不再写入当前页面。
+      if (current.current.identity.clientRequestId !== draft.clientRequestId) return;
       install(restored, current.current.identity);
       setCandidate(null);
       write(restored);
@@ -189,7 +194,7 @@ export function useFormDraft<T extends FormDraftPayload>(initialContext: FormDra
         requestAnimationFrame(() => document.getElementById(fieldId)?.focus());
       }
     }
-    void restore();
+    void restore().finally(() => { if (!disposed) setRestoring(false); });
     return () => { disposed = true; mounted.current = false; owner.current?.close(); };
     // Each page instance initializes exactly once; server option refreshes must
     // not replace controlled inputs or allocate a new request identity.
@@ -206,7 +211,7 @@ export function useFormDraft<T extends FormDraftPayload>(initialContext: FormDra
   }
 
   function resume() {
-    if (!candidate || checking || completed) return;
+    if (!candidate || checking || restoring || completed) return;
     const context = { ...identity, sessionScope: initialContext.sessionScope };
     install(candidate.payload as T, context);
     setCandidate(null);
@@ -217,7 +222,7 @@ export function useFormDraft<T extends FormDraftPayload>(initialContext: FormDra
   }
 
   function startAnother(keepContent: boolean) {
-    if (checking || (candidate && !status)) return;
+    if (checking || restoring || (candidate && !status)) return;
     const context = { ...initialContext, draftId: crypto.randomUUID(), clientRequestId: crypto.randomUUID() };
     const next = keepContent ? (candidate?.payload as T | undefined) ?? current.current.payload : initialPayload;
     finished.current = false;
@@ -244,8 +249,8 @@ export function useFormDraft<T extends FormDraftPayload>(initialContext: FormDra
   }
 
   return {
-    payload, update, identity, candidate, status, checking, completed, message, conflict, fallbackHref,
-    blocked: checking || completed || Boolean(candidate) || status?.status === 'created',
+    payload, update, identity, candidate, status, checking, restoring, completed, message, conflict, fallbackHref,
+    blocked: checking || restoring || completed || Boolean(candidate) || status?.status === 'created',
     editingBlocked: completed || Boolean(candidate) || status?.status === 'created',
     resume, startAnother, supplement,
     retry: async () => {

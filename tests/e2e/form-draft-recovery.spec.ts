@@ -94,6 +94,108 @@ test('BOM 删除首行后补物料与分类，稳定回填第二行并真实保�
   });
 });
 
+/** 扣住“核对补充资料”的回复，直到用例决定放行或中断；服务器已处理请求。 */
+async function holdSupplementReply(page: Page, path: string) {
+  let release!: (action: 'deliver' | 'abort') => void;
+  const decision = new Promise<'deliver' | 'abort'>((resolve) => { release = resolve; });
+  let markArrived!: () => void;
+  const arrived = new Promise<void>((resolve) => { markArrived = resolve; });
+  await page.route(`**${path}**`, async (route) => {
+    const request = route.request();
+    if (request.method() !== 'POST' || !request.postData()?.includes('"entityId"')) { await route.continue(); return; }
+    const response = await route.fetch();
+    markArrived();
+    if (await decision === 'deliver') await route.fulfill({ response });
+    else await route.abort('connectionfailed');
+  });
+  return { arrived, release };
+}
+
+/** 回填结束前，所有会改变当前录入的操作都不可用。 */
+async function expectRecoveryLocked(page: Page, quantity: string, submitName: string) {
+  const notice = page.getByRole('region', { name: '录入恢复', exact: true });
+  await expect(notice).toContainText('正在恢复录入，请稍候…');
+  for (const name of ['继续上次录入', '另建一单', '重新填写']) await expect(notice.getByRole('button', { name, exact: true })).toBeDisabled();
+  await expect(page.locator(`[name="${quantity}"]`)).toBeDisabled();
+  await expect(page.getByRole('button', { name: submitName, exact: true })).toBeDisabled();
+}
+
+test('采购补物料的核对回复迟到：回填结束前不能重填，结束后重新填写的内容不被旧录入覆盖', async ({ page }) => {
+  test.setTimeout(90_000);
+  const fixture = await seedPurchasePrerequisites();
+  const materialName = `迟到回填物料 ${randomUUID()}`;
+  const quantity = page.getByLabel('采购数量', { exact: true });
+  const unitCost = page.getByLabel('单位成本（选填）', { exact: true });
+  const remark = page.getByLabel('备注（选填）', { exact: true });
+  const requestKey = page.locator('input[name="clientRequestId"]');
+  await login(page, { ...owner, from: '/owner/purchases/new' });
+  await fillPurchase(page, fixture.supplierId, fixture.materialId);
+  const originalKey = await requestKey.inputValue();
+  await page.getByRole('link', { name: '新建物料', exact: true }).click();
+  const reply = await holdSupplementReply(page, '/owner/purchases/new');
+  await createSupplementMaterial(page, materialName);
+  await reply.arrived;
+  await expectRecoveryLocked(page, 'quantity', '创建采购单');
+  reply.release('deliver');
+  await assertPurchase(page);
+  await expect(page.getByRole('combobox', { name: '物料', exact: true }).locator('option:checked')).toContainText(materialName);
+  await expect(requestKey).toHaveValue(originalKey);
+
+  await page.reload();
+  await page.getByRole('button', { name: '重新填写', exact: true }).click();
+  await expect(requestKey).not.toHaveValue(originalKey);
+  const newKey = await requestKey.inputValue();
+  await fillPurchase(page, fixture.supplierId, fixture.materialId);
+  await quantity.fill('86');
+  await unitCost.fill('7.34');
+  await remark.fill('重新填写的备注');
+  await page.reload();
+  await page.getByRole('button', { name: '继续上次录入', exact: true }).click();
+  await expect(quantity).toHaveValue('86');
+  await expect(unitCost).toHaveValue('7.34');
+  await expect(remark).toHaveValue('重新填写的备注');
+  await expect(requestKey).toHaveValue(newKey);
+  await page.getByRole('button', { name: '创建采购单', exact: true }).click();
+  await expect(page).toHaveURL(/\/owner\/purchases\/(?!new)[a-z0-9_-]+$/i);
+  await withSupplyChainDb(async (db) => {
+    const rows = await db.query('SELECT p.remark,i.quantity::text,i."unitCost"::text,i."materialId",r."clientRequestId"::text FROM "PurchaseOrder" p JOIN "PurchaseOrderItem" i ON i."purchaseOrderId"=p.id JOIN "FormCreationRequest" r ON r."purchaseOrderId"=p.id WHERE r."clientRequestId"=ANY($1::uuid[])', [[originalKey, newKey]]);
+    expect(rows.rows).toEqual([{ remark: '重新填写的备注', quantity: '86.00', unitCost: '7.3400', materialId: fixture.materialId, clientRequestId: newKey }]);
+  });
+});
+
+test('用料清单补物料的核对回复中断：等待时不能重填，中断后原内容保留并可另建', async ({ page }) => {
+  test.setTimeout(90_000);
+  const fixture = await seedPurchasePrerequisites();
+  const quantity = page.locator('[name="items.0.quantity"]');
+  const name = page.getByLabel('用料清单名称', { exact: true });
+  const requestKey = page.locator('input[name="clientRequestId"]');
+  await login(page, { ...owner, from: '/owner/boms/new' });
+  await name.fill('迟到回填的用料清单');
+  await page.locator('[name="items.0.materialId"]').selectOption(fixture.materialId);
+  await quantity.fill('123');
+  const originalKey = await requestKey.inputValue();
+  await page.getByRole('link', { name: '新建物料', exact: true }).click();
+  const reply = await holdSupplementReply(page, '/owner/boms/new');
+  await createSupplementMaterial(page, `迟到回填物料 ${randomUUID()}`);
+  await reply.arrived;
+  await expectRecoveryLocked(page, 'items.0.quantity', '创建用料清单');
+  reply.release('abort');
+  await expect(page.getByText('暂时无法核对新资料，请手动选择；其余录入已保留。', { exact: true })).toBeVisible();
+  await expect(name).toHaveValue('迟到回填的用料清单');
+  await expect(quantity).toHaveValue('123');
+  await expect(page.locator('[name="items.0.materialId"]')).toHaveValue(fixture.materialId);
+  await expect(requestKey).toHaveValue(originalKey);
+
+  await page.getByRole('button', { name: '另建一单', exact: true }).click();
+  await expect(requestKey).not.toHaveValue(originalKey);
+  const newKey = await requestKey.inputValue();
+  await quantity.fill('86');
+  await page.reload();
+  await page.getByRole('button', { name: '继续上次录入', exact: true }).click();
+  await expect(quantity).toHaveValue('86');
+  await expect(requestKey).toHaveValue(newKey);
+});
+
 test('校验失败、取消和刷新均保留输入；普通重访要明确续填', async ({ page }) => {
   const fixture = await seedPurchasePrerequisites();
   await login(page, { ...owner, from: '/owner/purchases/new' });
