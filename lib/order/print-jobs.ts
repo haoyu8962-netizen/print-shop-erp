@@ -13,6 +13,7 @@ import { orderCascadeLockKey } from './locks';
 import { resolveOrderChangeStageInTx } from './change-stage';
 import { OrderChangeRequestError } from './change-request-error';
 import { canConfirmOrderPrinted, ORDER_PRINTABLE_STATUSES } from './print-eligibility';
+import { ORDER_STATUS_REGISTRY } from '../ui/status-registry';
 
 export type OrderPrintActor = { id: string; role: Role };
 
@@ -368,6 +369,33 @@ export async function supersedeOlderOrderPrintRequestsInTx(
  * 结果写入 OrderPrintAttempt 账本，同一尝试的重试只返回原结果。
  */
 type PrintAttempt = { orderId: string; workOrderVersion: number; attemptKey: string };
+
+/**
+ * 批量打印入队前逐单核对：这张工单打印后能否记为已打印。规则与 resolveRenderedPrintInTx 相同——
+ * 不在生产中的工单不能记录；已暂停的工单只有当前版本有待打印任务（暂停期间批准改单的补打）或
+ * 已打印过才放行。能记录时返回 null，否则返回给管理员看的原因。记录时仍在工单锁内再核对一次。
+ */
+export async function renderedPrintBlocker(
+  order: { id: string; status: OrderStatus; workOrderVersion: number },
+  client: Pick<Prisma.TransactionClient, 'orderPrintJob'> = db,
+): Promise<string | null> {
+  if (!canConfirmOrderPrinted(order.status)) {
+    return `工单状态为“${ORDER_STATUS_REGISTRY[order.status].label}”，不在生产中，打印后无法记为已打印，请取消选择后重试`;
+  }
+  if (PRINTABLE_STATUSES.has(order.status)) return null;
+  const job = await client.orderPrintJob.findFirst({
+    where: {
+      orderId: order.id,
+      workOrderVersion: order.workOrderVersion,
+      OR: [
+        { state: OrderPrintJobState.PENDING, resolution: { is: null } },
+        { state: OrderPrintJobState.PRINTED },
+      ],
+    },
+    select: { id: true },
+  });
+  return job ? null : '工单已暂停，当前没有待补打的打印任务，请恢复生产后再打印';
+}
 export type RenderedPrintOutcome = OrderPrintAttemptOutcome;
 
 /**

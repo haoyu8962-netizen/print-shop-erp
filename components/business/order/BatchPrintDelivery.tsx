@@ -84,7 +84,10 @@ export function BatchPrintDeliveryProvider({ children }: { children: ReactNode }
           handOver(blob);
           return fail('打印记录结果未知（网络异常）', blob);
         }
-        if (result.status !== 'success') return fail(result.message, null);
+        if (result.status !== 'success') {
+          const details = (result.issues ?? []).map((issue) => `${task.labels[issue.position - 1] ?? `第 ${issue.position} 单`}：${issue.message}`);
+          return fail(details.length ? `${result.message}。${details.join('；')}` : result.message, null);
+        }
         const downloadedInstead = handOver(blob);
         show({ status: 'saved', marked: result.marked, downloadedInstead });
         announcePrintRecorded(task.orderIds);

@@ -16,7 +16,7 @@ import { WORKER_HEARTBEAT_ACTIVE_WINDOW_MS } from '@/lib/background-jobs/heartbe
 import { enqueueBackgroundJob, BackgroundJobLeaseLostError } from '@/lib/background-jobs/repository';
 import { BACKGROUND_JOB_TYPES, type ClaimedBackgroundJob } from '@/lib/background-jobs/types';
 import { BATCH_PRINT_MAX, batchPrintRequestSchema, type BatchPrintIssue, type BatchPrintStatus } from './batch-print-contract';
-import { recordRenderedPrintInTx } from './print-jobs';
+import { recordRenderedPrintInTx, renderedPrintBlocker } from './print-jobs';
 
 const BATCH_PRINT_MAX_BYTES = 100 * 1024 * 1024;
 
@@ -79,7 +79,13 @@ export async function requestBatchPrint(actorId: string, input: unknown, baseUrl
   const factoryName = (await getSetting('factory_name')).name;
   for (const [index, id] of request.orderIds.entries()) {
     const order = await getOrderForPrint(id, { id: actorId, role: Role.ADMIN }, baseUrl);
-    if (!order) issues.push({ position: index + 1, message: '工单不存在或已无权打印，请取消选择后重试' });
+    if (!order) {
+      issues.push({ position: index + 1, message: '工单不存在或已无权打印，请取消选择后重试' });
+      continue;
+    }
+    // 打开或下载文件时整批记为已打印；不能记录的工单不进入文件，入队前逐单说明原因。
+    const blocker = await renderedPrintBlocker(order);
+    if (blocker) issues.push({ position: index + 1, message: blocker });
     else orders.push({ id, key: orderPdfSnapshotKey(order, factoryName) });
   }
   if (issues.length) throw new BatchPrintSelectionError(issues);
