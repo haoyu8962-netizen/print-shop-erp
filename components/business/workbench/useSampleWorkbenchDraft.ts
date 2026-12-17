@@ -37,6 +37,7 @@ export function useSampleWorkbenchDraft(
   const [purpose, setPurpose] = useState<OrderPurposeValue>(initial?.editorSnapshot?.purpose ?? initial?.purpose ?? 'STANDARD');
   const [context, setContext] = useState(initial?.editorSnapshot?.context ?? initial?.context);
   const [specialBusy, setSpecialBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [sampleForm, setSampleForm] =
     useState<SampleOrderFormState>(initial?.editorSnapshot?.form ?? initial?.form ?? EMPTY_SAMPLE_FORM);
   const [sampleDraft, setSampleDraft] = useState<SavedSampleDraft | null>(initial?.editorSnapshot?.draft ?? null);
@@ -118,7 +119,7 @@ export function useSampleWorkbenchDraft(
   }, [draftReady, persist]);
   useOrderLeaveReport(`${initial?.lifecycle?.submissionId ?? fallbackId}:sample`, {
     active: purpose !== 'STANDARD', dirty: draftReady && purpose !== 'STANDARD' && content !== persistedContent,
-    pendingFileCount: 0, submitted: Boolean(sampleDraft), busy: specialBusy,
+    pendingFileCount: 0, submitted: Boolean(sampleDraft), busy: specialBusy || uploading,
   }, persist);
   const onEditorSnapshot = initial?.onEditorSnapshot;
   useEffect(() => {
@@ -170,6 +171,7 @@ export function useSampleWorkbenchDraft(
     onSaveAsNew: entryLifecycle ? entryLifecycle.onSaveAsNew : () => setDraftSubmissionId(null),
     onComplete: clearSampleDraft,
     onBusyChange: setSpecialBusy,
+    onUploadingChange: setUploading,
   };
   return { purpose, setPurpose, specialLocked, sampleFormProps };
 }

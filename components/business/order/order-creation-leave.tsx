@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { useRouter } from 'next/navigation';
 import { ActionNotice, ConfirmActionController, ConfirmActionDialog, type PageHeaderBack } from '@/components/ui-business';
 import { Button } from '@/components/ui/button';
-import { useOrderFormLeaveGuard } from './use-order-form-leave-guard';
+import { useAdminOrderLeaveGuard, type PendingOrderEditorNavigation } from './use-admin-order-leave-guard';
 
 export type LocalDraftSaveFailure = 'unserializable' | 'storage' | 'conflict' | 'unavailable';
 export type OrderLeaveState = {
@@ -60,7 +60,13 @@ function planOrderCreationLeave(
   return { guarded: fileLines.length > 0 || draftKeys.length > 0, busy, losesFiles: fileLines.length > 0, fileLines, draftKeys, draftLines };
 }
 
-type Failure = { href: string | null; failed: Record<string, LocalDraftSaveFailure> };
+function leaveConsequences({ busy, guarded, fileLines, draftLines }: ReturnType<typeof planOrderCreationLeave>) {
+  if (busy) return ['工单正在保存、上传或提交，完成后才能离开本页。'];
+  return guarded ? [...fileLines, ...draftLines] : ['当前没有未保存的内容。'];
+}
+
+/** proceed 为继续原来的跳转；切换本批工单时保存失败没有要去的页面，为空。 */
+type Failure = { proceed: (() => void) | null; failed: Record<string, LocalDraftSaveFailure> };
 
 /** One coordinator for batch navigation, persistence failures and browser unload. */
 export function useOrderCreationLeave({ labelFor, removedFileCount = 0, enabled = true }: {
@@ -72,11 +78,18 @@ export function useOrderCreationLeave({ labelFor, removedFileCount = 0, enabled 
   const [reports, setReports] = useState<Record<string, OrderLeaveState>>({});
   const reportsRef = useRef(reports);
   const persists = useRef(new Map<string, () => LocalDraftSaveFailure | null>());
-  const [target, setTarget] = useState<string | null>(null);
+  const [target, setTarget] = useState<{ proceed: () => void } | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const sourceRef = useRef<HTMLElement | null>(null);
   const plan = planOrderCreationLeave(reports, labelFor, removedFileCount);
-  useOrderFormLeaveGuard(enabled && (plan.guarded || plan.busy));
+  // 侧栏、面包屑和浏览器后退都在本页之外，由整页监听统一拦下，与页内返回走同一确认。
+  const blockNavigation = useCallback(({ href, source, resume }: PendingOrderEditorNavigation) => {
+    sourceRef.current = source;
+    setFailure(null);
+    const { pathname, search, hash } = new URL(href);
+    setTarget({ proceed: source ? () => router.push(`${pathname}${search}${hash}`) : resume });
+  }, [router]);
+  useAdminOrderLeaveGuard({ protectedLeave: enabled && (plan.guarded || plan.busy), onBlocked: blockNavigation });
 
   const report = useCallback((key: string, state: OrderLeaveState | null) => {
     const current = reportsRef.current;
@@ -117,7 +130,7 @@ export function useOrderCreationLeave({ labelFor, removedFileCount = 0, enabled 
     event.preventDefault();
     rememberSource();
     setFailure(null);
-    setTarget(href);
+    setTarget({ proceed: () => router.push(href) });
   };
   const navigate = (href: string) => {
     let prevented = false;
@@ -126,7 +139,7 @@ export function useOrderCreationLeave({ labelFor, removedFileCount = 0, enabled 
   };
 
   /** Failure blocks both leaving the page and changing/removing the active slot. */
-  function saveDrafts(orderId?: string, href: string | null = null) {
+  function saveDrafts(orderId?: string, proceed: (() => void) | null = null) {
     const latest = currentPlan();
     if (latest.busy) return false;
     const failed: Failure['failed'] = {};
@@ -139,8 +152,8 @@ export function useOrderCreationLeave({ labelFor, removedFileCount = 0, enabled 
       else report(key, { ...reportsRef.current[key], dirty: false });
     }
     if (Object.keys(failed).length) {
-      if (!href) rememberSource();
-      setFailure({ href, failed });
+      if (!proceed) rememberSource();
+      setFailure({ proceed, failed });
       return false;
     }
     setFailure(null);
@@ -157,23 +170,23 @@ export function useOrderCreationLeave({ labelFor, removedFileCount = 0, enabled 
   const context: LeaveContextValue = { report, setPersist, guard, navigate, finishOrder, pending: plan.busy };
   // Autosave may finish while this dialog is open. Keep its facts current and
   // actionable instead of handing an empty confirmation to the shared guard.
-  const leaveAction = plan.losesFiles ? '放弃修改并离开' : plan.guarded ? '保存草稿并离开' : '离开页面';
+  const leaveAction = plan.busy || !plan.guarded ? '离开页面' : plan.losesFiles ? '放弃修改并离开' : '保存草稿并离开';
   const dialog: ReactNode = <>
     {visibleFailure ? <ActionNotice tone="error" title="本机草稿未保存，仍在本页"
       description={<>
         {failedKeys.map((key) => <p key={key}>{labelFor(key)}：{FAILURE_TEXT[visibleFailure.failed[key]]}。</p>)}
-        {visibleFailure.href ? <p>可以留在本页继续填写并保存工单；仍然离开将丢失：{losses.join('、')}。</p> : null}
+        {visibleFailure.proceed ? <p>可以留在本页继续填写并保存工单；仍然离开将丢失：{losses.join('、')}。</p> : null}
       </>}
       action={<div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" className="min-h-11" onClick={dismissFailure}>留在本页</Button>
-        {visibleFailure.href ? <span className="inline-flex rounded-md bg-background"><Button type="button" variant="destructive" className="min-h-11" disabled={plan.busy}
-          onClick={() => { const href = visibleFailure.href; if (!href || currentPlan().busy) return; setFailure(null); router.push(href); }}>仍然离开</Button></span> : null}
+        {visibleFailure.proceed ? <span className="inline-flex rounded-md bg-background"><Button type="button" variant="destructive" className="min-h-11" disabled={plan.busy}
+          onClick={() => { if (currentPlan().busy) return; setFailure(null); visibleFailure.proceed?.(); }}>仍然离开</Button></span> : null}
       </div>} /> : null}
     <ConfirmActionController level="L2" open={target !== null} onOpenChange={(open) => { if (!open) setTarget(null); }}
-      focusReturnRef={sourceRef} disabled={plan.busy} cancelLabel="继续编辑" onConfirm={() => { if (target && saveDrafts(undefined, target)) router.push(target); }}>
+      focusReturnRef={sourceRef} disabled={plan.busy} cancelLabel="继续编辑" onConfirm={() => { if (target && saveDrafts(undefined, target.proceed)) target.proceed(); }}>
       <ConfirmActionDialog action={leaveAction} changes={[]}
-        consequences={plan.guarded ? [...plan.fileLines, ...plan.draftLines] : ['当前没有未保存的内容。']}
-        confirmText={leaveAction} danger={plan.losesFiles} />
+        consequences={leaveConsequences(plan)}
+        confirmText={leaveAction} danger={plan.losesFiles && !plan.busy} />
     </ConfirmActionController>
   </>;
   return {

@@ -69,7 +69,10 @@ type SampleOrderFormProps = {
   /** 保留当前内容，换成新的建单编号。 */
   onSaveAsNew?: () => void;
   onComplete: () => void;
+  /** 保存或提交工单期间为 true。 */
   onBusyChange?: (busy: boolean) => void;
+  /** 打样设计文件上传或删除期间为 true。 */
+  onUploadingChange?: (uploading: boolean) => void;
 };
 
 /** 寄样品只有名称和数量，没有材料与工艺。 */
@@ -112,6 +115,7 @@ export function SampleOrderForm({
   onSaveAsNew,
   onComplete,
   onBusyChange,
+  onUploadingChange,
   context,
   canEditFees = false,
   externalSalesAccounts,
@@ -138,12 +142,18 @@ export function SampleOrderForm({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
-  // 上传状态同时上报建单工作台，页头返回在上传中锁定（离开会卸载上传进度）。
-  const onUploadingChange = lifecycle?.onUploadingChange;
+  // 上传状态同时上报离开保护，上传中不能离开（离开会卸载上传进度）。
+  const onEntryUploadingChange = lifecycle?.onUploadingChange;
   const reportUploading = useCallback((value: boolean) => {
     setUploading(value);
     onUploadingChange?.(value);
-  }, [onUploadingChange]);
+    onEntryUploadingChange?.(value);
+  }, [onUploadingChange, onEntryUploadingChange]);
+  function reportSaving(value: boolean) {
+    setBusy(value);
+    onBusyChange?.(value);
+    lifecycle?.onBusyChange?.(value);
+  }
   const [salesError, setSalesError] = useState<string | null>(null);
   const salesField = useRef<HTMLSelectElement>(null);
   const facts = {
@@ -210,7 +220,6 @@ export function SampleOrderForm({
       setError('报价暂时不可用，请重试');
     } finally {
       setBusy(false);
-      lifecycle?.onBusyChange?.(false);
     }
   }
   async function create() {
@@ -222,9 +231,7 @@ export function SampleOrderForm({
     }
     const data = input();
     if (!data || !currentQuote) return;
-    setBusy(true);
-    onBusyChange?.(true);
-    lifecycle?.onBusyChange?.(true);
+    reportSaving(true);
     setError(null);
     try {
       const clientSubmissionId = beginSubmission();
@@ -253,15 +260,12 @@ export function SampleOrderForm({
     } catch {
       setError('没有收到保存结果，工单可能已经保存。请再次点「保存工单」核对，不会多建工单。');
     } finally {
-      setBusy(false);
-      onBusyChange?.(false);
-      lifecycle?.onBusyChange?.(false);
+      reportSaving(false);
     }
   }
   async function submit(editFees = false) {
     if (!draft || busy || uploading) return;
-    setBusy(true);
-    lifecycle?.onBusyChange?.(true);
+    reportSaving(true);
     setError(null);
     try {
       const result = await submitOrderAction(
@@ -296,8 +300,7 @@ export function SampleOrderForm({
     } catch {
       setError('提交失败，请重试');
     } finally {
-      setBusy(false);
-      lifecycle?.onBusyChange?.(false);
+      reportSaving(false);
     }
   }
   useOrderCompletion(completion, busy || uploading, (completed) => {
