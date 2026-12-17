@@ -46,6 +46,23 @@ describe('analytics money and reporting', () => {
     expect(report.tables[3].rows.map(row => row[0].value)).toContain('运费（预估）');
     expect(report.tables[3].rows.map(row => row[0].value)).toContain('运费');
   });
+  it('款式待人工核价时加工费不当作零元，分项记为待核对', () => {
+    const pending = order({
+      pricingStatus: 'PENDING_ADMIN_CONFIRMATION', processingAmount: new Decimal('0'), confirmedFee: null, quotedFeeCompleteness: 'EXCLUDES_MANUAL_ITEMS',
+      items: [{ id: 'i', quoteDisposition: 'MANUAL_PRICING_REQUIRED', quantity: 1 }],
+      customerCharges: [{ amount: new Decimal('55.30'), status: 'FINAL', category: { name: '运费' } }, { amount: new Decimal('5'), status: 'FINAL', category: { name: '纸箱费' } }],
+    } as unknown as Partial<AnalyticsOrder>);
+    const report = orderReport([pending], filters, true);
+    expect(report.details.rows[0][4]).toEqual({ value: null, format: 'money' });
+    expect(report.tables[3].note).toContain('1 单的分项待核对');
+    expect(report.metrics[1].hint).toContain('1 单待核价');
+    expect(analyticsCsv(report, filters)).not.toMatch(/0\.00,待/);
+    expect(analyticsCsv(report, filters)).toContain('待核对');
+  });
+  it('已确认终价的工单照常显示加工费', () => {
+    const confirmed = order({ processingAmount: new Decimal('0'), confirmedFee: new Decimal('0'), quotedFeeCompleteness: 'EXCLUDES_MANUAL_ITEMS', items: [{ id: 'i', quoteDisposition: 'MANUAL_PRICING_REQUIRED', quantity: 1 }] } as unknown as Partial<AnalyticsOrder>);
+    expect(orderReport([confirmed], filters, true).details.rows[0][4]).toEqual({ value: '0.00', format: 'money' });
+  });
   it('de-duplicates orders within categories and keeps cross-category counts explicit', () => {
     const items = [{ id: '1', craft: 'FULL', crafts: ['FULL', 'legacy-print', 'legacy-full'], paperType: '纸', specification: 'A', quantity: 10, subtotal: new Decimal(1), product: { category: 'CUSTOM_FLAT_FOIL' } }, { id: '2', craft: 'FULL', crafts: [], paperType: '纸', specification: 'B', quantity: 20, subtotal: new Decimal(1), product: { category: 'CUSTOM_FLAT_FOIL' } }] as AnalyticsOrder['items'];
     expect(categoryGroups([order({ items })])[0].count).toBe(1);
