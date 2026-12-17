@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
+import { printShipmentCarrier } from '../order/print-carrier';
 import { printItemSize } from '../order/print-item-size';
 import type { PrintOrder } from '../order/print-types';
 
 /** Signing timestamps rotate without changing the underlying design object. */
 export function orderPdfSnapshotKey(order: PrintOrder, factoryName: string): string {
   const snapshot = {
-    templateVersion: 13, // 工序行按实际高度合并分页；旧模板生成的 PDF 失效。
+    templateVersion: 14, // 收货信息印出登记的物流公司名称；旧模板生成的 PDF 失效。
     order: {
       ...order,
       items: order.items.map((item) => ({
@@ -64,7 +65,7 @@ export function orderPrintInstructionKey(order: PrintOrder, factoryName: string)
     shipments: order.shipments.map((shipment) => ({
       id: shipment.id, sequence: shipment.sequence, receiverName: shipment.receiverName ?? null,
       receiverPhone: shipment.receiverPhone ?? null, receiverAddress: shipment.receiverAddress ?? null,
-      expressCode: shipment.expressCode ?? null, carrierCode: shipment.carrierCode ?? null,
+      expressCode: shipment.expressCode ?? null, carrier: printShipmentCarrier(shipment, order.isSfCollect),
       lines: shipment.lines.map((line) => ({
         orderItemSequence: line.orderItemSequence, orderItemFig: line.orderItemFig ?? null, quantity: line.quantity,
       })),

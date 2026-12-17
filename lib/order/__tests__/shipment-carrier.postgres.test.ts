@@ -114,6 +114,7 @@ postgres.sequential('费用更正与切换配送方式不改动已登记的物�
     await register(orderId, 1, { trackingNo: 'DB2002', carrierCode: 'OTHER', carrierName: '德邦快递' });
     await confirmSecondWeight(orderId, '5');
     expect(await logisticsOf(orderId)).toEqual([{ carrierCode: 'OTHER', carrierName: '德邦快递', trackingNo: 'DB2002', registrationVersion: 1, status: 'PLANNED' }, planned('ZTO')]);
+    expect(await displayedCarriers(orderId)).toEqual({ detail: ['德邦快递', '中通'], list: ['德邦快递 DB2002'], print: ['德邦快递', '中通'] });
   });
 
   it('只更正费用时，尚未填写单号的地址也保留管理员选择的物流公司', async () => {

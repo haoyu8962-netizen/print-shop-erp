@@ -94,6 +94,40 @@ async function seedExternalSalesPackingOrder(db: Client, id: string) {
   return { receivable, salesId };
 }
 
+test('登记其他物流公司后，打印件印出登记的公司名称', async ({ page }) => {
+  test.skip(process.env.E2E_APPEND_ONLY_DATABASE_ISOLATED !== '1', 'Requires an isolated database');
+  test.setTimeout(150_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const db = new Client({ connectionString: process.env.DATABASE_URL });
+  await db.connect();
+  const id = `ship-e2e-${randomUUID()}`;
+  try {
+    await seedExternalSalesPackingOrder(db, id);
+    await login(page, { username: 'e2e-owner', password: 'e2e-test-password-1234', from: `/orders/${id}` });
+    const first = page.locator('#detail-delivery-records').locator('li').filter({ has: page.getByRole('textbox', { name: '运单号', exact: true }) }).nth(0);
+    await first.getByRole('textbox', { name: '运单号', exact: true }).fill('DB-PRINT-1');
+    await first.getByRole('combobox', { name: '物流公司', exact: true }).selectOption('OTHER');
+    await first.getByRole('textbox', { name: '物流公司名称', exact: true }).fill('德邦快递');
+    await first.getByRole('button', { name: '保存物流资料', exact: true }).click();
+    await expect(first.getByRole('status')).toContainText('物流资料已保存', { timeout: 30_000 });
+    await expect(first.getByRole('button', { name: '保存物流资料', exact: true })).toBeEnabled();
+    expect((await db.query('SELECT "carrierCode","carrierName","trackingNo" FROM "OrderShipment" WHERE id=$1', [`${id}-1`])).rows[0]).toEqual({ carrierCode: 'OTHER', carrierName: '德邦快递', trackingNo: 'DB-PRINT-1' });
+
+    await page.goto(`/print/orders/${id}`);
+    await expect(page.locator('html')).toHaveAttribute('data-print-pagination', 'ready');
+    const receivers = page.locator('.ship .who');
+    await expect(receivers).toHaveCount(SHIPMENTS.length);
+    await expect(receivers.first()).toContainText('德邦快递');
+    await expect(page.locator('body')).not.toContainText('OTHER');
+    // PDF 由同一打印页生成。
+    const pdf = await page.request.get(`/api/orders/${id}/pdf`);
+    expect(pdf.status()).toBe(200);
+    expect((await pdf.body()).subarray(0, 5).toString()).toBe('%PDF-');
+    expect(errors).toEqual([]);
+  } finally { await db.end(); }
+});
+
 test('逐地址登记、面单历史与最后一票应收确认', async ({ page }) => {
   test.skip(process.env.E2E_APPEND_ONLY_DATABASE_ISOLATED !== '1', 'Requires an isolated database');
   test.setTimeout(120_000);

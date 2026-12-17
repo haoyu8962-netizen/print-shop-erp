@@ -8,6 +8,7 @@ import { formatDateInputShanghai } from '@/lib/format/dates';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { ORDER_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 
+import { printShipmentCarrier } from './print-carrier';
 import { printItemSize, type PrintItemSize } from './print-item-size';
 import type {
   PrintFoilTechnique,
@@ -97,17 +98,6 @@ const LAMINATION_LABEL: Record<PrintLamination, string> = {
   SOFT_TOUCH: '触感膜',
   NEW_GLOSS: '新光膜',
   LASER: '雷射膜',
-};
-
-const CARRIER_LABEL: Record<string, string> = {
-  ZTO: '中通',
-  SF: '顺丰',
-  YTO: '圆通',
-  STO: '申通',
-  YUNDA: '韵达',
-  JD: '京东物流',
-  EMS: '邮政 EMS',
-  DEPPON: '德邦',
 };
 
 function prepareOrderPrintLayout(order: PrintOrder, factoryName: string) {
@@ -895,7 +885,7 @@ function ShippingBlock({
         const receiver = clean(shipment.receiverName);
         const rest = [
           clean(shipment.receiverPhone),
-          formatCarrier(shipment, isSfCollect),
+          printShipmentCarrier(shipment, isSfCollect),
           clean(shipment.expressCode),
         ]
           .filter(Boolean)
@@ -1223,13 +1213,6 @@ function formatFlowItemLabel(row: FlowRow): string | null {
   if (row.itemFigure === null) return null;
   const itemName = clean(row.itemName) ?? `款式 ${row.itemFigure}`;
   return `图 ${row.itemFigure} · ${itemName}`;
-}
-
-function formatCarrier(shipment: PrintShipment, isSfCollect: boolean): string | null {
-  const carrier = clean(shipment.carrierCode);
-  // 到付工单中已按其他物流公司登记的地址，按实际登记打印。
-  if (isSfCollect && (!carrier || carrier === 'SF' || !shipment.carrierRegistered)) return '顺丰到付';
-  return carrier ? CARRIER_LABEL[carrier] ?? carrier : null;
 }
 
 function artLayout(count: number, onAnnex: boolean): {
