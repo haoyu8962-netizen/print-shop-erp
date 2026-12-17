@@ -26,7 +26,7 @@ import {
   lockAgentSurcharges,
 } from './locks';
 import { billAdjustmentKind } from './presentation';
-import { AGENT_BILL_REVIEW_SELECT, agentBillReviewToken } from './review-token';
+import { readAgentBillReviewToken } from './review-token';
 import type { AgentMonthlyBillActor } from './types';
 import { findUnfinishedAdjustments } from './unfinished-adjustments';
 
@@ -93,13 +93,6 @@ export type ConfirmAgentMonthlyBillResult = {
   paidAt: Date | null;
 };
 
-async function currentReviewToken(tx: Tx, billId: string): Promise<string> {
-  return agentBillReviewToken(await tx.agentMonthlyBill.findUniqueOrThrow({
-    where: { id: billId },
-    select: AGENT_BILL_REVIEW_SELECT,
-  }));
-}
-
 /**
  * Refreshes and freezes one bill under the global exclusive settlement gate.
  * A zero total is atomically confirmed, receipted for 0, and moved to PAID.
@@ -142,7 +135,7 @@ export async function confirmAgentMonthlyBill(
         throw new AgentMonthlyBillingError('账单确认或结清时间缺失，请联系管理员核对账单');
       }
       // 重复提交同一内容照常返回；内容不同说明管理员看到的不是已确认的账单。
-      if ((await currentReviewToken(tx, billId)) !== reviewToken) {
+      if ((await readAgentBillReviewToken(tx, billId)) !== reviewToken) {
         throw new InvalidAgentMonthlyBillTransitionError(
           '账单已确认，内容与当前页面不同，请刷新页面核对',
         );
@@ -161,7 +154,7 @@ export async function confirmAgentMonthlyBill(
       agentUserId: current.agentUserId,
       period: current.period,
     });
-    if ((await currentReviewToken(tx, billId)) !== reviewToken) {
+    if ((await readAgentBillReviewToken(tx, billId)) !== reviewToken) {
       // 正常返回以保存更新后的草稿，管理员刷新后才能看到并核对新内容。
       return { reviewRequired: synchronized.totalAmount };
     }

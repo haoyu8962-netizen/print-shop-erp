@@ -3,7 +3,7 @@ import type Decimal from 'decimal.js';
 import type { Prisma } from '../../generated/prisma/client';
 
 /** 账单详情页供管理员核对的内容；确认时按同一范围重新读取。 */
-export const AGENT_BILL_REVIEW_SELECT = {
+const REVIEW_SELECT = {
   memberSubtotal: true,
   adjustmentAmount: true,
   totalAmount: true,
@@ -62,4 +62,15 @@ export function agentBillReviewToken(bill: ReviewedBill): string {
       rows,
     ]))
     .digest('hex');
+}
+
+/** 按账单当前保存的内容计算标识；确认时须在账单锁内调用。 */
+export async function readAgentBillReviewToken(
+  client: Pick<Prisma.TransactionClient, 'agentMonthlyBill'>,
+  billId: string,
+): Promise<string> {
+  return agentBillReviewToken(await client.agentMonthlyBill.findUniqueOrThrow({
+    where: { id: billId },
+    select: REVIEW_SELECT,
+  }));
 }
