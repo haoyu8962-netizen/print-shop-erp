@@ -162,7 +162,9 @@ postgres.sequential('warehouse maintenance · real isolated PostgreSQL', () => {
     const received = await createPurchaseReceipt(order.id, { idempotencyKey: randomUUID(), purchaseOrderItemId: order.items[0]!.id, locationId: f.target.id, quantity: '2', unitCost: null, remark: null }, { id: actorId });
     await movement(f, f.target.id, 'OUT');
     const off = await maintainWarehouse(disable(f.target), actorId);
-    await expect(cancelPurchaseReceipt(received.receipts[0]!.id, { id: actorId }, '历史退货')).rejects.toThrow('已停用');
+    await expect(cancelPurchaseReceipt(received.receipts[0]!.id, { id: actorId }, '历史退货')).rejects.toThrow(
+      `原收货库位 ${f.warehouse.code} · ${f.warehouse.name} / DST · 目标 或所属仓库已停用`,
+    );
     expect((await db.purchaseReceipt.findUniqueOrThrow({ where: { id: received.receipts[0]!.id } })).status).toBe('POSTED');
     expect(await db.materialTransaction.count({ where: { materialId: f.material.id } })).toBe(2);
     await maintainWarehouse({ ...disable(off), operation: 'restore' }, actorId);

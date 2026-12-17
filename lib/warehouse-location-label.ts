@@ -10,6 +10,20 @@ export function warehouseLocationLabel(location: LabelledLocation): string {
   return `${location.warehouseCode} · ${location.warehouseName} / ${location.code} · ${location.name}${location.isDefault ? '（默认）' : ''}`;
 }
 
+/** 单据上已记录的库位，写法与选择库位时相同。 */
+export function recordedLocationLabel(location: {
+  code: string;
+  name: string;
+  warehouse: { code: string; name: string };
+}): string {
+  return warehouseLocationLabel({
+    warehouseCode: location.warehouse.code,
+    warehouseName: location.warehouse.name,
+    code: location.code,
+    name: location.name,
+  });
+}
+
 /** 核对弹窗中的库位；留空表示使用默认库位。 */
 export function selectedLocationLabel(
   locationId: string,

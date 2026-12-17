@@ -39,6 +39,19 @@ export class MaterialInvariantError extends Error {
   }
 }
 
+export class LocationStockShortageError extends MaterialInvariantError {
+  /** 所选库位的现有数量，两位小数。 */
+  constructor(readonly available: string) {
+    super('库存不足，不能出库到负数');
+  }
+}
+
+export class StockLocationInactiveError extends MaterialInvariantError {
+  constructor() {
+    super('库位或所属仓库已停用');
+  }
+}
+
 export class MaterialUnitChangeError extends MaterialInvariantError {
   constructor(message: string) {
     super(message);
@@ -626,7 +639,7 @@ async function resolveStockLocation(
     );
   }
   if (!location.isActive || !location.warehouse.isActive) {
-    throw new MaterialInvariantError('库位或所属仓库已停用');
+    throw new StockLocationInactiveError();
   }
   return { warehouseId: location.warehouseId, locationId: location.id };
 }
@@ -690,7 +703,7 @@ export async function applyMaterialStockMovement(
       : locationCurrent.minus(quantity);
 
   if (next.lt(0) || nextLocation.lt(0)) {
-    throw new MaterialInvariantError('库存不足，不能出库到负数');
+    throw new LocationStockShortageError(locationCurrent.toFixed(2));
   }
 
   // Location stock is authoritative. Its database trigger synchronizes the
