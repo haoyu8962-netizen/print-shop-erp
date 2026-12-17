@@ -71,31 +71,41 @@ export async function reconcileExpiredBackgroundJobLeases(input: {
     const terminalJobsCte = terminalJobValuesCte(terminalJobs);
     // Only a SENDING reservation can be ambiguous. FAILED stays monotonic and
     // definitively retryable evidence is owned by its existing ledger state.
+    // 进程也可能在写入 UNKNOWN 之后、更新任务之前中断，这些任务同样等待人工核对。
     const fencedNotifications = await tx.$queryRaw<FencedNotificationRow[]>(
       Prisma.sql`
-        WITH ${terminalJobsCte}
-        UPDATE "NotificationLog" AS log
-           SET "status" = 'UNKNOWN'::"NotificationStatus",
-               "errorMessage" = 'worker lease expired after webhook may have been sent; owner confirmation required',
-               "deliveryAttemptId" = NULL,
-               "deliveryJobAttempt" = NULL,
-               "deliveryStateVersion" = log."deliveryStateVersion" + 1,
-               "lastAttemptAt" = now(),
-               "updatedAt" = now()
-          FROM "terminal_jobs" AS job
+        WITH ${terminalJobsCte},
+        "fenced" AS (
+          UPDATE "NotificationLog" AS log
+             SET "status" = 'UNKNOWN'::"NotificationStatus",
+                 "errorMessage" = 'worker lease expired after webhook may have been sent; owner confirmation required',
+                 "deliveryAttemptId" = NULL,
+                 "deliveryJobAttempt" = NULL,
+                 "deliveryStateVersion" = log."deliveryStateVersion" + 1,
+                 "lastAttemptAt" = now(),
+                 "updatedAt" = now()
+            FROM "terminal_jobs" AS job
+           WHERE job."type" = 'NOTIFICATION'
+             AND log."deliveryKey" = job."dedupeKey"
+             AND log."status" = 'SENDING'::"NotificationStatus"
+             AND (
+               log."deliveryJobAttempt" IS NULL
+               OR log."deliveryJobAttempt" <= job."attempts"
+             )
+          RETURNING log."deliveryKey" AS "dedupeKey"
+        )
+        SELECT "dedupeKey" FROM "fenced"
+        UNION
+        SELECT log."deliveryKey"
+          FROM "NotificationLog" AS log
+          JOIN "terminal_jobs" AS job ON job."dedupeKey" = log."deliveryKey"
          WHERE job."type" = 'NOTIFICATION'
-           AND log."deliveryKey" = job."dedupeKey"
-           AND log."status" = 'SENDING'::"NotificationStatus"
-           AND (
-             log."deliveryJobAttempt" IS NULL
-             OR log."deliveryJobAttempt" <= job."attempts"
-           )
-        RETURNING log."deliveryKey" AS "dedupeKey"
+           AND log."status" = 'UNKNOWN'::"NotificationStatus"
       `,
     );
 
-    // UPDATE RETURNING is the proof that this reaper actually fenced an
-    // ambiguous send. Never diagnose a job by matching human-facing text.
+    // The returned ledger rows are the proof that a send is still ambiguous.
+    // Never diagnose a job by matching human-facing text.
     const fencedKeys = new Set(
       fencedNotifications.map((notification) => notification.dedupeKey),
     );

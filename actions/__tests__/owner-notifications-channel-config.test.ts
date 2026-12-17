@@ -62,6 +62,23 @@ describe('notification configuration actions', () => {
     expect(mocks.revalidate).toHaveBeenCalledExactlyOnceWith('/owner/notifications');
   });
 
+  it('标识重复时返回标识字段的提示，其他唯一约束错误继续上抛', async () => {
+    const uniqueViolation = (fields: string[]) => Object.assign(new Error('duplicate'), {
+      code: 'P2002',
+      meta: { driverAdapterError: { cause: { constraint: { fields } } } },
+    });
+    mocks.create.mockRejectedValueOnce(uniqueViolation(['"channelKey"']));
+    expect(await createChannelAction(null, form())).toEqual({
+      status: 'invalid',
+      fieldErrors: { channelKey: ['这个标识已被其他通知目标使用，请换一个'] },
+    });
+    const other = uniqueViolation(['"smartBotBotDigest"', '"smartBotTargetId"']);
+    mocks.create.mockRejectedValueOnce(other);
+    await expect(createChannelAction(null, form())).rejects.toBe(other);
+    expect(mocks.revalidate).not.toHaveBeenCalled();
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  });
+
   it('reports the domain guard when a stored legacy target is disguised as smart', async () => {
     mocks.update.mockRejectedValue(new ChannelTransportMismatchError());
     expect(await updateChannelAction('legacy', null, form())).toMatchObject({ status: 'error', message: expect.stringContaining('旧版目标') });

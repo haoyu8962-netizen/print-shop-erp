@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { isClosedAgentBillPeriod } from '@/lib/agent-monthly-billing/period';
 import { BACKGROUND_JOB_TYPES } from '@/lib/background-jobs/types';
 import { enqueueCronJob } from '@/lib/background-jobs/cron';
 import { backgroundJobsMode } from '@/lib/background-jobs/mode';
@@ -24,6 +25,10 @@ export async function POST(req: Request) {
   const period = requestedPeriod ?? previousShanghaiMonth();
   if (!isStrictYearMonth(period)) {
     return NextResponse.json({ error: `invalid period: ${period}` }, { status: 400 });
+  }
+  // 与账单生成使用同一检查：没有结束的月份一定生成失败，入队只会耗尽重试并触发队列告警。
+  if (!isClosedAgentBillPeriod(period)) {
+    return NextResponse.json({ error: `period is not closed: ${period}` }, { status: 400 });
   }
 
   if (backgroundJobsMode() === 'durable') {

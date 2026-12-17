@@ -6,7 +6,9 @@ import {
   NotificationStatus,
   type NotificationStatus as NotificationStatusType,
 } from '../../generated/prisma/enums';
+import { databaseNow } from '../background-jobs/clock';
 import { db } from '../db';
+import { DELIVERY_NOT_STARTED_ERROR } from './events';
 
 type NonRetryingNotificationStatus = Exclude<
   NotificationStatusType,
@@ -49,6 +51,7 @@ type ClaimInput = {
  * Before a new job generation makes any business-rule early return, expose
  * reservations left by an older generation. Returning channel IDs lets the
  * caller count them exactly once even if it later inspects the same rows.
+ * 返回值包含此前已写成 UNKNOWN 的群：上一次执行可能在写入日志后、更新任务前中断。
  */
 export async function reconcileAbandonedDurableDeliveries(input: {
   deliveryKey: string;
@@ -58,23 +61,106 @@ export async function reconcileAbandonedDurableDeliveries(input: {
     throw new NotificationDeliveryLedgerError('invalid background job attempt');
   }
   const rows = await db.$queryRaw<Array<{ channelId: string }>>(Prisma.sql`
-    UPDATE "NotificationLog"
-       SET "status" = 'UNKNOWN'::"NotificationStatus",
-           "errorMessage" = 'worker lease ended before delivery was finalized',
-           "deliveryAttemptId" = NULL,
-           "deliveryJobAttempt" = NULL,
-           "deliveryStateVersion" = "deliveryStateVersion" + 1,
-           "lastAttemptAt" = clock_timestamp(),
-           "updatedAt" = clock_timestamp()
+    WITH "abandoned" AS (
+      UPDATE "NotificationLog"
+         SET "status" = 'UNKNOWN'::"NotificationStatus",
+             "errorMessage" = 'worker lease ended before delivery was finalized',
+             "deliveryAttemptId" = NULL,
+             "deliveryJobAttempt" = NULL,
+             "deliveryStateVersion" = "deliveryStateVersion" + 1,
+             "lastAttemptAt" = clock_timestamp(),
+             "updatedAt" = clock_timestamp()
+       WHERE "deliveryKey" = ${input.deliveryKey}
+         AND "status" = 'SENDING'::"NotificationStatus"
+         AND (
+           "deliveryJobAttempt" IS NULL
+           OR "deliveryJobAttempt" < ${input.jobAttempt}
+         )
+      RETURNING "channelId"
+    )
+    SELECT "channelId" FROM "abandoned"
+    UNION
+    SELECT "channelId"
+      FROM "NotificationLog"
      WHERE "deliveryKey" = ${input.deliveryKey}
-       AND "status" = 'SENDING'::"NotificationStatus"
-       AND (
-         "deliveryJobAttempt" IS NULL
-         OR "deliveryJobAttempt" < ${input.jobAttempt}
-       )
-    RETURNING "channelId"
+       AND "status" = 'UNKNOWN'::"NotificationStatus"
   `);
   return rows.map((row) => row.channelId);
+}
+
+/**
+ * 首次发送前为全部目标群建记录，保存目标指纹与正文。中途出错时，尚未发送的群
+ * 仍有可重新领取的 RETRYING 记录；已有记录一律保持原状。
+ */
+export async function reserveDurableDeliveries(input: {
+  deliveryKey: string;
+  eventType: string;
+  messageContent: string;
+  relatedOrderId: string | null;
+  targets: ReadonlyArray<{ channelId: string; destinationFingerprint: string }>;
+}): Promise<void> {
+  if (input.targets.length === 0) return;
+  const at = await databaseNow();
+  await db.notificationLog.createMany({
+    data: input.targets.map((target) => ({
+      eventType: input.eventType,
+      channelId: target.channelId,
+      deliveryKey: input.deliveryKey,
+      destinationFingerprint: target.destinationFingerprint,
+      messageContent: input.messageContent,
+      status: NotificationStatus.RETRYING,
+      errorMessage: DELIVERY_NOT_STARTED_ERROR,
+      relatedOrderId: input.relatedOrderId,
+      lastAttemptAt: at,
+      createdAt: at,
+      updatedAt: at,
+    })),
+    skipDuplicates: true,
+  });
+}
+
+/**
+ * 把确定没有送达、也不会再发送的 RETRYING 记录结束为 FAILED，返回关闭的条数。
+ * 由更新的执行次数持有的记录不受影响。
+ */
+export async function closeUndeliveredDurableDeliveries(
+  input: {
+    deliveryKey: string;
+    jobAttempt: number;
+    errorMessage: string;
+  } & (
+    | { channelIds: { in: string[] } | { notIn: string[] } }
+    /** 人工重发的目标；版本不早于核对时，避免误改核对之前的记录。 */
+    | { replayTarget: { logId: string; stateVersion: number } }
+  ),
+): Promise<number> {
+  const at = await databaseNow();
+  const closed = await db.notificationLog.updateMany({
+    where: {
+      deliveryKey: input.deliveryKey,
+      ...('channelIds' in input
+        ? { channelId: input.channelIds }
+        : {
+            id: input.replayTarget.logId,
+            deliveryStateVersion: { gte: input.replayTarget.stateVersion },
+          }),
+      status: NotificationStatus.RETRYING,
+      OR: [
+        { deliveryJobAttempt: null },
+        { deliveryJobAttempt: { lte: input.jobAttempt } },
+      ],
+    },
+    data: {
+      status: NotificationStatus.FAILED,
+      errorMessage: input.errorMessage,
+      deliveryAttemptId: null,
+      deliveryJobAttempt: null,
+      deliveryStateVersion: { increment: 1 },
+      lastAttemptAt: at,
+      updatedAt: at,
+    },
+  });
+  return closed.count;
 }
 
 /**

@@ -84,6 +84,10 @@ export const updateNotificationRuleSchema = z.object({
   // 拒绝（schema 不能跨字段拒，留给 action 层）。
   channelIds: z.array(z.string().min(1)).default([]),
   isActive: formBoolean,
+  /** 打开编辑页时规则的更新时间，用于发现其他人的保存。 */
+  expectedUpdatedAt: z.iso
+    .datetime({ error: '页面信息不完整，请刷新后重试' })
+    .transform((value) => new Date(value)),
 });
 
 export type UpdateNotificationRuleInput = z.infer<

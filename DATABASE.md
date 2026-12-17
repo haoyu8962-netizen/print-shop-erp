@@ -273,6 +273,7 @@ pnpm test:migrations:fresh
 
 - 生产只运行 `pnpm exec prisma migrate deploy`，不运行 `migrate dev`、`db push` 或 `migrate reset`。
 - 发布前完成备份就绪检查、批次前置检查和 fresh DB 验证。
+- 未执行 `20260829013000_external_processing_five_tier` 的旧库先按[加工费价目时间线](./docs/部署指南.md#旧库升级加工费价目时间线2026-12-17)核对和准备，再运行 `migrate deploy`；带预约的旧库直接升级会中止。
 - 进入迁移停机窗口后发生失败，保持 Web 与 worker 停止，按 migration 类型诊断并做前向修复。
 - 不允许只 checkout 旧代码后连接已迁移数据库继续写。
 - 只有经过批准、与旧代码版本匹配的整库备份恢复，才构成真正的数据库回退。

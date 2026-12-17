@@ -173,7 +173,7 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 | 路径 | 可选 JSON 输入 | 默认业务范围 |
 |---|---|---|
 | `/api/cron/daily-salary` | `{ "date": "YYYY-MM-DD" }` | 上海日历昨天；格式错误为 `400`，当天为 `400 open date`，未来日期为 `400 future date` |
-| `/api/cron/generate-bills` | `{ "period": "YYYY-MM" }` | 上海日历上月；显式空值或格式错误为 `400` |
+| `/api/cron/generate-bills` | `{ "period": "YYYY-MM" }` | 上海日历上月；显式空值或格式错误为 `400`，当月和未来月份为 `400 period is not closed`，不创建任务 |
 | `/api/cron/outsource-overdue` | 无 | 入队时确定上海业务日，按该日期扫描及去重 |
 | `/api/cron/order-overdue` | 无 | 入队时确定上海业务日，按该日期扫描及去重 |
 | `/api/cron/order-export-cleanup` | 无 | 当前上海业务日清理范围 |
@@ -186,7 +186,7 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 
 工资和账单的定时入口在无请求正文或正文为 `{}` 时采用默认日期。手工补跑只接受相应的 `date` 或 `period` 字符串。正文损坏、显式空值、错误类型或多余字段返回 400，不创建任务。
 
-`daily-salary` 锁定的日结在 `BusinessAuditLog` 中以定时任务为来源：`actorId`、`actorRole`、`actorUsername` 为空，`actorDisplayName` 为“系统日结”，`requestMetadata.trigger` 为 `CRON_DAILY_SALARY`。管理员手工锁定记录真实操作者。队列重试遇到已锁定的日结直接沿用，不新增结算或审计。
+`daily-salary` 锁定的日结在 `BusinessAuditLog` 中以定时任务为来源：`actorId`、`actorRole`、`actorUsername` 为空，`actorDisplayName` 为“系统日结”，`requestMetadata.trigger` 为 `CRON_DAILY_SALARY`。管理员手工锁定记录真实操作者。队列重试遇到已锁定的日结直接沿用，不新增结算或审计。逐人锁定前和汇总通知入队前都复核任务执行权；失效后立即停止，已锁定的日结保留，由重新领取的执行补齐其余师傅并发送汇总。
 
 `generate-bills` 的执行结果保留 `errorCount`，
 并增加同值 `failed` 与去重字符串数组 `errorCodes`，供后台任务错误摘要展示。
@@ -251,6 +251,7 @@ Server Actions 位于 [`actions/`](./actions/)，不是稳定的外部 HTTP API�
 - Bot ID/Secret 仅从服务端配置读取，通知配置读模型不查询或返回 Webhook；客户端只接收脱敏绑定信息。
 - 旧目标的 `testChannelAction` 返回明确错误，不发送消息、不入队。智能机器人真发测试仍由 LIGHT worker 完成，Web 进程不建立长连接。
 - 规则和固定角色路由拒绝新选旧目标；存量启用路由可保留或解除，关闭后携旧目标重新启用会被拒绝。历史日志与存量兼容投递不受 UI 退役影响。
+- `updateRuleAction` 必须携带打开编辑页时的 `expectedUpdatedAt`。领域层锁定规则后再读取启用状态与旧绑定，期间有其他人保存过则拒绝并提示刷新；内容完全相同的重复提交视为已保存，不改动记录。
 - 托管事件规则中保留的旧 `channelIds` 不参与实际投递，启用事件时不重验这些隐藏历史字段；实际接收群只能从角色设置取得，其新增/重新启用校验不变。
 
 ### 工单修改与价格确认
@@ -618,6 +619,15 @@ pending/unavailable 另有 `phase`（queued/rendering/merging）。
 - `retryDeadBackgroundJob` 以 `isRegisteredBackgroundJobType`（`BACKGROUND_JOB_TYPES`，与处理器表一一对应）判定；已删除类型 `CRON_HOURLY_PAYROLL`、`CRON_CS_SETTLE`、`CRON_CS_PERIOD_ENDING`，以及事件已不在 `NOTIFICATION_EVENTS` 的通知死信，抛 `RetiredBackgroundJobTypeError`，action 返回 `{ status: 'error', message: '该任务类型对应的功能已停用，无法重试；记录保留为运行历史' }`，历史行不改。运维页对这些行不渲染“重试”，列表只提取事件名，不把 payload 交给页面。
 - `resolveUnknownNotification` 对已删除事件（`CS_PERIOD_ENDING` / `CS_PERIOD_SETTLED`）的 `NOT_DELIVERED_RETRY` 在写入前拒绝（`RETIRED_EVENT`），action 返回“该通知事件已停用，无法重发；请核对后确认已送达或忽略”；`DELIVERED` / `IGNORED` 照常可用。同组仍有 `RETRYING` 日志（升级前已确认未送达）时，已删除事件在最后一条 UNKNOWN 收尾后**不**重新入队（2026-09-26 修复：此前会把任务改回 PENDING，处理器拒绝后这些日志永远停在 RETRYING）：同一事务内以 CAS（`id` + `deliveryKey` + `RETRYING` + `deliveryStateVersion`）把它们关闭为 `FAILED`（`IGNORED` 沿用“人工忽略：理由”，`DELIVERED` 记“人工核对：未送达；事件已停用，不再重发”），任务保持 `DEAD`、`lastErrorCode` 改为 `NotificationReplayTerminalError`（运维页不再给“去通知页处置”），审计行 `after.retiredEventClosedLogs` 逐条记录；返回值 `retiredClosedCount` 供 action 提示。通知页由服务端纯函数 `lib/notification/unknown-retry-availability.ts` 给出不可重发原因，组件据此禁用按钮。
 - 升级前已处于 `RETRYING` 的同组日志：对最后一条 `UNKNOWN` 选择“确认已送达”或“忽略”时，事件已删除则不再重新入队，这些日志在同一事务内按 CAS 关闭为 `FAILED`（确认已送达时记“人工核对：未送达；事件已停用，不再重发”，忽略时沿用忽略理由），任务保持 `DEAD`（`ec43cf66`）。
+
+### 通知投递的恢复与人工核对（2026-12-17）
+
+- 任务是否等待人工核对，以同一投递键下的 `UNKNOWN` 日志为准，包含此前执行已写入的记录。重新领取、重发、失败收尾与最后一次租期过期都按全部 `UNKNOWN` 日志判断；只要存在，任务就停在 `DEAD` / `NotificationDeliveryUnknownError`，规则停用也不例外。
+- `resolveUnknownNotification` 接受已经结束的任务（`DEAD` 或 `SUCCEEDED`），升级前误记为普通超时或成功的任务也能核对；任务仍在等待或执行时返回 `JOB_NOT_READY`。
+- 没有 `destinationFingerprint` 的历史日志无法核对原群，`NOT_DELIVERED_RETRY` 在写入前返回 `DESTINATION_UNVERIFIABLE`，通知页同时禁用按钮并说明原因；`DELIVERED` / `IGNORED` 照常可用。同组重新入队时，缺少该字段的 `RETRYING` 日志先关闭为 `FAILED`，其余群照常补发，返回值 `unverifiableClosedCount` 与审计 `after.unverifiableClosedLogs` 记录这些日志。
+- `closeUndeliveredNotificationAction`（`notification:config`）结束自动重试已经停止的消息：仅接受 `RETRYING` 且任务为 `DEAD` 的日志，按 `deliveryStateVersion` 校验并要求 1–500 字理由。日志改为 `FAILED`（“人工关闭：理由”），审计动作为 `CLOSE_UNDELIVERED_NOTIFICATION`，任务保持原状，不发送消息。
+- 完工通知人工重发前重新核对工单：已取消或已改版时不发送，重发目标的 `RETRYING` 日志关闭为 `FAILED` / `notification superseded before webhook send`，任务正常结束。
+- 带有 `manualReplay` 的通知任务耗尽次数后，同一 `dedupeKey` 的业务触发不会重新入队，也不覆盖原收件群和原内容（`enqueueBackgroundJob` 返回 `requeued: false`）。管理员可在后台任务页重试原任务，或在通知页选择“不再补发”。
 
 ### PDF 单张下载、状态查询与恢复（2026-09-30）
 

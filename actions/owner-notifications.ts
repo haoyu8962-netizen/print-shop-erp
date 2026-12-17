@@ -16,6 +16,7 @@ import {
   EmptyChannelIdsError,
   InactiveChannelBindError,
   IneligibleChannelBindError,
+  RuleChangedError,
   RuleNotFoundError,
   SmartBotBindingError,
   SmartBotIdentityMismatchError,
@@ -30,6 +31,7 @@ import {
 } from '@/lib/notification/admin';
 import {
   UnknownNotificationResolutionError,
+  closeUndeliveredNotification,
   resolveUnknownNotification,
 } from '@/lib/notification/resolve';
 import {
@@ -43,41 +45,20 @@ import type {
   NotificationResolutionResult,
   SmartBotBindingCodeResult,
 } from './owner-notifications.types';
-import { collectFieldErrors } from '@/lib/admin/action-helpers';
+import { collectFieldErrors, mapPrismaUniqueViolation } from '@/lib/admin/action-helpers';
 import { notificationEventLabel } from '@/lib/notification/event-labels';
 
 // NB: 同 actions/owner-accounts.ts 的注释——`'use server'` module 只能
 // 导出 async function；类型 re-export 会被 RSC 编译时静默吃掉。客户端
 // 类型必须从 './owner-notifications.types' 直接 import。
 
-const CHANNEL_KEY_UNIQUE_SYNONYMS = [
-  'channelKey',
-  'NotificationChannel_channelKey_key',
+const CHANNEL_UNIQUE_VIOLATIONS = [
+  {
+    field: 'channelKey',
+    targets: ['channelKey', 'NotificationChannel_channelKey_key'],
+    message: '这个标识已被其他通知目标使用，请换一个',
+  },
 ] as const;
-
-function matchesUnique(targets: string[], synonyms: readonly string[]): boolean {
-  return targets.some((t) => synonyms.includes(t));
-}
-
-function mapPrismaError(err: unknown): NotificationMutationResult | null {
-  if (err instanceof Prisma.PrismaClientKnownRequestError) {
-    if (err.code === 'P2002') {
-      const raw = err.meta?.target;
-      const targets: string[] = Array.isArray(raw)
-        ? (raw as string[])
-        : typeof raw === 'string'
-          ? [raw]
-          : [];
-      if (matchesUnique(targets, CHANNEL_KEY_UNIQUE_SYNONYMS)) {
-        return {
-          status: 'invalid',
-          fieldErrors: { channelKey: ['该群标识已被占用'] },
-        };
-      }
-    }
-  }
-  return null;
-}
 
 // ─────────────────────────────────────────────────────────────────────
 // Channel CRUD
@@ -106,8 +87,8 @@ export async function createChannelAction(
   try {
     await createChannel(parsed.data);
   } catch (err) {
-    const mapped = mapPrismaError(err);
-    if (mapped) return mapped;
+    const duplicate = mapPrismaUniqueViolation(err, CHANNEL_UNIQUE_VIOLATIONS);
+    if (duplicate) return duplicate;
     // Unknown error — rethrow to onRequestError → Sentry rather than
     // swallowing it into a toast (hides real faults from monitoring).
     throw err;
@@ -159,8 +140,6 @@ export async function updateChannelAction(
           '机器人账号已变更，请恢复原账号或新建通知目标。',
       };
     }
-    const mapped = mapPrismaError(err);
-    if (mapped) return mapped;
     // Unknown error — rethrow to onRequestError → Sentry.
     throw err;
   }
@@ -266,17 +245,26 @@ export async function updateRuleAction(
       (v): v is string => typeof v === 'string',
     ),
     isActive: formData.get('isActive'),
+    expectedUpdatedAt: formData.get('expectedUpdatedAt'),
   });
   if (!parsed.success) {
-    return {
-      status: 'invalid',
-      fieldErrors: collectFieldErrors(parsed.error.issues),
-    };
+    const fieldErrors = collectFieldErrors(parsed.error.issues);
+    if (fieldErrors.expectedUpdatedAt?.[0]) {
+      return { status: 'error', message: fieldErrors.expectedUpdatedAt[0] };
+    }
+    return { status: 'invalid', fieldErrors };
   }
 
+  const { expectedUpdatedAt, ...input } = parsed.data;
   try {
-    await updateRuleWithGuard(eventType, parsed.data);
+    await updateRuleWithGuard(eventType, input, expectedUpdatedAt);
   } catch (err) {
+    if (err instanceof RuleChangedError) {
+      return {
+        status: 'error',
+        message: '这条规则刚被其他人修改过，本次没有保存。请刷新页面核对最新设置，再重新修改。',
+      };
+    }
     if (err instanceof EmptyChannelIdsError) {
       return {
         status: 'invalid',
@@ -359,13 +347,14 @@ export async function confirmUnknownNotificationDeliveredAction(
   return {
     status: 'success',
     message:
-      result.pendingUnknownCount > 0
+      (result.pendingUnknownCount > 0
         ? `已记录该群已送达；同一任务仍有 ${result.pendingUnknownCount} 条待核对`
         : result.retiredClosedCount > 0
           ? `已记录该群已送达；${retiredClosedNotice(result.retiredClosedCount)}`
           : result.rearmed
             ? '已记录该群已送达，其他已确认未送达的消息已重新入队'
-            : '已记录人工核对：消息已送达',
+            : '已记录人工核对：消息已送达') +
+      unverifiableClosedNotice(result.unverifiableClosedCount),
   };
 }
 
@@ -396,9 +385,10 @@ export async function retryUnknownNotificationAction(
   return {
     status: 'success',
     message:
-      result.pendingUnknownCount > 0
+      (result.pendingUnknownCount > 0
         ? `已记录该群未送达；同一任务仍有 ${result.pendingUnknownCount} 条待核对，全部核对后再安全重发`
-        : '已按原任务内容与原投递目标重新入队',
+        : '已按原任务内容与原投递目标重新入队') +
+      unverifiableClosedNotice(result.unverifiableClosedCount),
   };
 }
 
@@ -434,18 +424,53 @@ export async function ignoreUnknownNotificationAction(
   return {
     status: 'success',
     message:
-      result.pendingUnknownCount > 0
+      (result.pendingUnknownCount > 0
         ? `已记录忽略理由；同一任务仍有 ${result.pendingUnknownCount} 条待核对`
         : result.retiredClosedCount > 0
           ? `已忽略该条；${retiredClosedNotice(result.retiredClosedCount)}`
           : result.rearmed
             ? '已忽略该条，其他已确认未送达的消息已重新入队'
-            : '已记录忽略理由并关闭该条待办',
+            : '已记录忽略理由并关闭该条待办') +
+      unverifiableClosedNotice(result.unverifiableClosedCount),
   };
+}
+
+export async function closeUndeliveredNotificationAction(
+  _prev: NotificationResolutionResult | null,
+  formData: FormData,
+): Promise<NotificationResolutionResult> {
+  const actor = await requirePermission('notification:config');
+  const input = notificationResolutionInput(formData);
+  const reason = notificationResolutionReason(formData);
+  if (!input) return { status: 'error', message: '推送日志状态参数无效' };
+  if (!reason) {
+    return { status: 'error', message: '请填写 1–500 字的理由' };
+  }
+  try {
+    await closeUndeliveredNotification(
+      input.logId,
+      actor,
+      input.stateVersion,
+      reason,
+    );
+  } catch (error) {
+    const mapped = mapUnknownResolutionError(error);
+    if (mapped) return mapped;
+    throw error;
+  }
+
+  revalidatePath('/owner/notifications');
+  revalidatePath('/owner/background-jobs');
+  return { status: 'success', message: '已记录理由，该消息不再补发' };
 }
 
 function retiredClosedNotice(count: number): string {
   return `其余 ${count} 条已确认未送达的消息因事件已停用不再重发，已关闭`;
+}
+
+/** 追加在处置结果后：同组中没有保存原群信息、只能结束的消息数。 */
+function unverifiableClosedNotice(count: number): string {
+  return count > 0 ? `；另有 ${count} 条未送达的消息没有保存原群信息，不再重发` : '';
 }
 
 function notificationResolutionInput(
@@ -501,7 +526,7 @@ function mapUnknownResolutionError(
     case 'JOB_NOT_READY':
       return {
         status: 'error',
-        message: '原后台任务尚未进入可人工重发的死信状态，请稍后刷新',
+        message: '该通知的后台任务还没有结束，请稍后刷新再处理',
       };
     case 'INVALID_REASON':
       return { status: 'error', message: '请填写 1–500 字的忽略理由' };
@@ -509,6 +534,11 @@ function mapUnknownResolutionError(
       return {
         status: 'error',
         message: '该通知事件已停用，无法重发；请核对后确认已送达或忽略',
+      };
+    case 'DESTINATION_UNVERIFIABLE':
+      return {
+        status: 'error',
+        message: '该历史消息没有保存原群信息，无法重发；请核对后确认已送达或忽略',
       };
   }
 }

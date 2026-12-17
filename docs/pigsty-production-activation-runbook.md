@@ -137,15 +137,61 @@ $$;
 ```
 
 Do **not** store scheduler credentials as PostgreSQL settings. If an earlier
-runbook was applied, remove its jobs and settings as DBA before (or while)
-applying `20260822102000_retire_database_http_scheduler`:
+runbook was applied, remove its jobs and settings as DBA before applying
+`20260822102000_retire_database_http_scheduler`. That migration matches jobs by
+the generic `/api/cron/` path, so it also cancels another application's job when
+its session can see that job. Work through the following steps in the database
+where `pg_cron` is installed.
+
+1. List every job the migration would cancel and confirm the owner of each row:
 
 ```sql
-SELECT cron.unschedule(jobid)
-FROM cron.job
-WHERE jobname LIKE 'erp-%'
-   OR command LIKE '%app.cron_secret%'
-   OR command LIKE '%/api/cron/%';
+SELECT job.jobid, job.jobname, job.database, job.username,
+       COALESCE(job.database = current_database()
+         AND job.jobname = ANY (ARRAY[
+           'erp-daily-salary', 'erp-hourly-payroll', 'erp-cs-settle',
+           'erp-generate-bills', 'erp-outsource-overdue', 'erp-cs-period-ending',
+           'erp-order-overdue', 'erp-order-export-cleanup'
+         ])
+         AND job.command LIKE '%/api/cron/' || substr(job.jobname, 5) || '%',
+         FALSE) AS owned_by_erp
+FROM cron.job AS job
+WHERE job.jobname = ANY (ARRAY[
+        'erp-daily-salary', 'erp-hourly-payroll', 'erp-cs-settle',
+        'erp-generate-bills', 'erp-outsource-overdue', 'erp-cs-period-ending',
+        'erp-order-overdue', 'erp-order-export-cleanup'
+      ])
+   OR job.command LIKE '%app.cron_secret%'
+   OR job.command LIKE '%/api/cron/%'
+ORDER BY job.jobid;
+```
+
+2. After the rows with `owned_by_erp = true` are confirmed, cancel only those:
+
+```sql
+SELECT cron.unschedule(job.jobid)
+FROM cron.job AS job
+WHERE job.database = current_database()
+  AND job.jobname = ANY (ARRAY[
+    'erp-daily-salary', 'erp-hourly-payroll', 'erp-cs-settle',
+    'erp-generate-bills', 'erp-outsource-overdue', 'erp-cs-period-ending',
+    'erp-order-overdue', 'erp-order-export-cleanup'
+  ])
+  AND job.command LIKE '%/api/cron/' || substr(job.jobname, 5) || '%';
+```
+
+3. Every remaining row from step 1 needs a decision by its owner. A confirmed
+   ERP job with a changed name or command is cancelled by its `jobid`. Jobs of
+   other applications stay in place: run the migration with an ordinary role
+   that owns the ERP objects. `pg_cron` row security hides jobs of other users
+   from that role, but not from a superuser.
+4. With the same connection that will run the migration, execute
+   `pnpm exec tsx scripts/maintenance/prepare-legacy-upgrade.ts --check`.
+   Continue only when `scheduler.otherJobs` is empty.
+
+Then clear the settings:
+
+```sql
 ALTER DATABASE print_shop_erp RESET app.erp_base_url;
 ALTER DATABASE print_shop_erp RESET app.cron_secret;
 ```
@@ -368,14 +414,19 @@ in the root-owned `0600` `CRON_SECRET_FILE` for the host scheduler; then install
 legacy ERP HTTP jobs:
 
 ```sql
-SELECT jobid, jobname
-FROM cron.job
-WHERE jobname LIKE 'erp-%'
-   OR command LIKE '%app.cron_secret%'
-   OR command LIKE '%/api/cron/%';
+SELECT count(*)::int AS remaining_erp_jobs
+FROM cron.job AS job
+WHERE job.database = current_database()
+  AND job.jobname = ANY (ARRAY[
+    'erp-daily-salary', 'erp-hourly-payroll', 'erp-cs-settle',
+    'erp-generate-bills', 'erp-outsource-overdue', 'erp-cs-period-ending',
+    'erp-order-overdue', 'erp-order-export-cleanup'
+  ]);
 ```
 
-The query must return zero rows. `deploy/run-cron.sh` rejects symlinks,
+The count must be zero. Repeat the Phase 3 step 1 listing as DBA and confirm that
+every remaining row belongs to another application; do not cancel those rows.
+`deploy/run-cron.sh` rejects symlinks,
 non-regular files, non-root owners, and any mode other than `0600`; neither the
 secret nor an expanded Authorization header may appear in crontab, process
 arguments, PostgreSQL settings, or shell history.

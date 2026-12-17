@@ -15,13 +15,15 @@ import {
   notificationDeliveryMessage,
   notificationEventLabel,
 } from '@/lib/notification/event-labels';
+import { notificationMessageSummary } from '@/lib/notification/message-summary';
+import { CloseUndeliveredNotificationAction } from '@/components/business/notification/CloseUndeliveredNotificationAction';
 import { DeleteChannelButton } from '@/components/business/notification/DeleteChannelButton';
 import { TestChannelButton } from '@/components/business/notification/TestChannelButton';
 import { LegacyNotificationChannels } from '@/components/business/notification/LegacyNotificationChannels';
 import { UnknownNotificationActions } from '@/components/business/notification/UnknownNotificationActions';
 import { EnvNotice, ErrorState, PageHeader, StatusBadge as UiStatusBadge, TableEmptyState, TableScrollArea, ReceiptNotice } from '@/components/ui-business';
 import { readReceipt } from '@/lib/admin/receipt';
-import { firstSearchParam } from '@/lib/admin/table';
+import { paginationWindow, parsePositiveInt } from '@/lib/admin/table';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
 import type {
   BackgroundJobStatus,
@@ -56,26 +58,28 @@ export default async function OwnerNotificationsPage({
   await requirePermission('notification:config');
   const query = (await searchParams) ?? {};
   const receipt = readReceipt(query);
-  const parsedPage = Number(firstSearchParam(query.unknownPage));
-  const unknownPage =
-    Number.isSafeInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+  // 处理完一页的最后一条后网址仍是旧页码，先按总数校正再取这一页。
+  const unresolvedCount = await countUnresolvedNotifications();
+  const unresolvedPage = paginationWindow(
+    unresolvedCount,
+    parsePositiveInt(query.unknownPage, { defaultValue: 1 }),
+    UNKNOWN_PAGE_SIZE,
+  );
 
   const [
     notificationConfiguration,
     logs,
     recentFailures,
     unresolvedLogs,
-    unresolvedCount,
     backgroundHealth,
   ] = await Promise.all([
     listNotificationConfiguration(),
     listLogs({ limit: 20 }),
     countRecentFailures(24),
     listUnresolvedNotificationLogs({
-      limit: UNKNOWN_PAGE_SIZE,
-      skip: (unknownPage - 1) * UNKNOWN_PAGE_SIZE,
+      limit: unresolvedPage.take,
+      skip: unresolvedPage.skip,
     }),
-    countUnresolvedNotifications(),
     getBackgroundJobHealth().catch(() => null),
   ]);
   const { channels, rules } = notificationConfiguration;
@@ -85,10 +89,6 @@ export default async function OwnerNotificationsPage({
         expectedVersion: process.env.APP_VERSION ?? 'dev',
       })
     : { status: null, lastSeenAt: null };
-  const unknownPageCount = Math.max(
-    1,
-    Math.ceil(unresolvedCount / UNKNOWN_PAGE_SIZE),
-  );
 
   return (
     <div className="space-y-8">
@@ -151,7 +151,7 @@ export default async function OwnerNotificationsPage({
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="text-base font-semibold">待人工处理</h2>
           <span className="text-xs text-muted-foreground">
-            共 {unresolvedCount} 条 · 第 {unknownPage}/{unknownPageCount} 页
+            共 {unresolvedCount} 条 · 第 {unresolvedPage.page}/{unresolvedPage.pageCount} 页
           </span>
         </div>
         {unresolvedLogs.length === 0 ? (
@@ -166,6 +166,7 @@ export default async function OwnerNotificationsPage({
                 <tr>
                   <th className="px-3 py-2 text-left">最后尝试</th>
                   <th className="px-3 py-2 text-left">事件</th>
+                  <th className="px-3 py-2 text-left">消息</th>
                   <th className="px-3 py-2 text-left">群</th>
                   <th className="px-3 py-2 text-center">投递状态</th>
                   <th className="px-3 py-2 text-center">重发状态</th>
@@ -182,6 +183,7 @@ export default async function OwnerNotificationsPage({
                     <td className="px-3 py-2 text-xs">
                       {notificationEventLabel(log.eventType)}
                     </td>
+                    <MessageSummaryCell log={log} />
                     <td className="px-3 py-2 text-xs">
                       {log.channelName ?? '已删除'}
                     </td>
@@ -205,18 +207,28 @@ export default async function OwnerNotificationsPage({
                         <UnknownNotificationActions
                           logId={log.id}
                           stateVersion={log.deliveryStateVersion}
+                          message={notificationMessageSummary(log)}
+                          groupName={log.channelName}
                           retryUnavailableReason={unknownNotificationRetryUnavailableReason(log)}
                         />
                       ) : (
-                        <Link
-                          href="/owner/background-jobs"
-                          className={buttonVariants({
-                            variant: 'outline',
-                            size: 'sm',
-                          })}
-                        >
-                          查看失败记录
-                        </Link>
+                        <div className="flex flex-wrap items-start justify-end gap-1.5">
+                          <Link
+                            href="/owner/background-jobs"
+                            className={buttonVariants({
+                              variant: 'outline',
+                              size: 'sm',
+                            })}
+                          >
+                            查看失败记录
+                          </Link>
+                          <CloseUndeliveredNotificationAction
+                            logId={log.id}
+                            stateVersion={log.deliveryStateVersion}
+                            message={notificationMessageSummary(log)}
+                            groupName={log.channelName}
+                          />
+                        </div>
                       )}
                     </td>
                   </tr>
@@ -229,8 +241,8 @@ export default async function OwnerNotificationsPage({
           <AdminPagination
             basePath="/owner/notifications"
             pageParam="unknownPage"
-            page={unknownPage}
-            pageCount={unknownPageCount}
+            page={unresolvedPage.page}
+            pageCount={unresolvedPage.pageCount}
             total={unresolvedCount}
             pageSize={UNKNOWN_PAGE_SIZE}
             queryParams={{}}
@@ -253,6 +265,7 @@ export default async function OwnerNotificationsPage({
                 <tr>
                   <th className="px-3 py-2 text-left">时间</th>
                   <th className="px-3 py-2 text-left">事件</th>
+                  <th className="px-3 py-2 text-left">消息</th>
                   <th className="px-3 py-2 text-left">群</th>
                   <th className="px-3 py-2 text-center">投递状态</th>
                   <th className="px-3 py-2 text-center">重发状态</th>
@@ -268,6 +281,7 @@ export default async function OwnerNotificationsPage({
                     <td className="px-3 py-2 text-xs">
                       {notificationEventLabel(l.eventType)}
                     </td>
+                    <MessageSummaryCell log={l} />
                     <td className="px-3 py-2 text-xs">
                       {l.channelName ?? <span className="text-muted-foreground">已删除</span>}
                     </td>
@@ -569,6 +583,15 @@ function smartBotConnectionPresentation(
         danger: true,
       };
   }
+}
+
+/** 群里实际看到的内容，用来逐条对照同一时间、同一事件的消息。 */
+function MessageSummaryCell({ log }: { log: { messageContent: string; orderNo: string | null } }) {
+  return (
+    <td className="min-w-48 max-w-xs px-3 py-2 text-xs admin-wrap-anywhere">
+      {notificationMessageSummary(log)}
+    </td>
+  );
 }
 
 function NotificationStatusBadge({

@@ -16,6 +16,7 @@ vi.mock('next/link', () => ({
 
 import { ChannelForm } from '../ChannelForm';
 import { LegacyNotificationChannels } from '../LegacyNotificationChannels';
+import { RuleForm } from '../RuleForm';
 
 let host: HTMLDivElement;
 let root: Root;
@@ -66,6 +67,32 @@ for (const theme of ['light', 'dark']) {
         expect(rect.height).toBeGreaterThanOrEqual(44);
         expect(rect.width).toBeGreaterThanOrEqual(44);
       }
+      expect(await commands.checkShellAccessibility('[data-testid="notification-config-fixture"]')).toEqual([]);
+    });
+  }
+}
+
+for (const theme of ['light', 'dark']) {
+  for (const [width, height] of [[320, 568], [375, 667], [1280, 800]]) {
+    it(`${theme} ${width}×${height}：最长的群名和群标识在规则选项内换行，不撑宽页面`, async () => {
+      await page.viewport(width!, height!);
+      document.documentElement.classList.toggle('dark', theme === 'dark');
+      const keys = ['a', 'b'].map((letter) => letter.repeat(64));
+      flushSync(() => root.render(
+        <main className="admin-viewport mx-auto max-w-3xl space-y-6 p-4">
+          <h1>编辑事件规则</h1>
+          <RuleForm eventType="STOCK_ALERT" action={action} payloadFields={['materialName']}
+            initial={{ messageTemplate: '库存预警', channelIds: [], isActive: false, updatedAt: '2026-12-17T00:00:00.000Z' }}
+            channels={keys.map((channelKey, index) => ({
+              id: channelKey, channelKey, channelName: 'x'.repeat(64), isActive: index === 0, selectionIssue: index === 0 ? null : 'INACTIVE',
+            }))} />
+        </main>,
+      ));
+      for (const key of keys) {
+        const option = [...host.querySelectorAll('label')].find((label) => label.textContent?.includes(key))!;
+        expect(option.scrollWidth).toBeLessThanOrEqual(option.clientWidth);
+      }
+      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width!);
       expect(await commands.checkShellAccessibility('[data-testid="notification-config-fixture"]')).toEqual([]);
     });
   }

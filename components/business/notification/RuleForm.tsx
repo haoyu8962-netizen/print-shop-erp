@@ -2,7 +2,7 @@
 
 import { AMOUNT_PAYLOAD_FIELD, payloadFieldLabel } from './payload-field-labels';
 import Link from 'next/link';
-import { useActionState } from 'react';
+import { useActionState, useState } from 'react';
 import { buttonVariants } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -23,6 +23,8 @@ import { Textarea } from '@/components/ui/textarea';
 
 type ChannelOption = {
   id: string;
+  /** 唯一的群标识；群名可以重复，选项靠它区分。 */
+  channelKey: string;
   channelName: string;
   isActive: boolean;
   selectionIssue: NotificationChannelSelectionIssue | null;
@@ -34,6 +36,8 @@ type Props = {
     messageTemplate: string;
     channelIds: string[];
     isActive: boolean;
+    /** 规则的更新时间（ISO），随表单提交以发现其他人的保存。 */
+    updatedAt: string;
   };
   channels: readonly ChannelOption[];
   // payloadFields: 提示 owner 这个事件支持哪些 placeholder（来自
@@ -56,6 +60,8 @@ export function RuleForm({
     NotificationMutationResult | null,
     FormData
   >(action, null);
+  // 与表单里的初始内容同一时刻：页面数据在后台更新时，表单内容不会跟着变，更新时间也不能变。
+  const [openedUpdatedAt] = useState(initial.updatedAt);
   const fieldErrors =
     state?.status === 'invalid' ? state.fieldErrors : undefined;
   const selected = new Set(initial.channelIds);
@@ -65,7 +71,15 @@ export function RuleForm({
   const managementRole = managementNotificationRoleForEvent(eventType);
 
   return (
-    <form action={formAction} aria-busy={pending} className="space-y-5">
+    <form
+      action={formAction}
+      // 保存没有通过时保留已填内容。浏览器默认的重置只恢复复选框的提交值，
+      // 页面仍显示未勾选，再次保存会把已取消的启用和群重新写回。
+      onReset={(event) => event.preventDefault()}
+      aria-busy={pending}
+      className="space-y-5"
+    >
+      <input type="hidden" name="expectedUpdatedAt" value={openedUpdatedAt} />
       <div className="space-y-2">
         <Label>事件</Label>
         <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm">
@@ -180,16 +194,19 @@ export function RuleForm({
                     value={c.id}
                     defaultChecked={isSelected}
                     disabled={pending || disabled}
-                    aria-label={c.channelName}
+                    aria-label={`${c.channelName} ${c.channelKey}`}
                   />
                   <span
                     className={
                       issueMessage
-                        ? 'min-w-0 py-3 text-muted-foreground'
-                        : 'min-w-0 py-3'
+                        ? 'admin-wrap-anywhere min-w-0 py-3 text-muted-foreground'
+                        : 'admin-wrap-anywhere min-w-0 py-3'
                     }
                   >
-                    {c.channelName}
+                    {c.channelName}{' '}
+                    <span className="font-mono text-xs text-muted-foreground">
+                      {c.channelKey}
+                    </span>
                     {issueMessage ? (
                       <span className="ml-1 text-destructive">
                         （{issueMessage}

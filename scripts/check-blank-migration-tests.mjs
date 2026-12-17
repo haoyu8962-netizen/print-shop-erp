@@ -6,6 +6,7 @@ export function assertBlankMigrationTestsRan(report) {
   for (const file of [
     'lib/price/__tests__/blank-price-rules-migration.postgres.test.ts',
     'lib/bom/__tests__/blank-target-migration.postgres.test.ts',
+    'scripts/maintenance/__tests__/prepare-legacy-upgrade.postgres.test.ts',
   ]) {
     const suite = report.testResults?.find((result) => result.name?.replaceAll('\\', '/').endsWith(`/${file}`));
     if (!suite?.assertionResults?.length || suite.assertionResults.some((test) => test.status !== 'passed')) {
@@ -16,5 +17,5 @@ export function assertBlankMigrationTestsRan(report) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   assertBlankMigrationTestsRan(JSON.parse(readFileSync('.review/unit-tests.json', 'utf8')));
-  console.log('Blank price and BOM migration suites executed without skips.');
+  console.log('Blank price, BOM migration and legacy upgrade suites executed without skips.');
 }

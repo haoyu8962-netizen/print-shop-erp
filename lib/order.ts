@@ -74,6 +74,7 @@ import {
   editableFieldsetForStatus,
 } from './order/editable-fields';
 import { dispatchNotification } from './notification/dispatch';
+import { orderSubmittedSummary } from './notification/order-submitted-summary';
 import { enqueueNotificationInTransaction } from './notification/transactional-outbox';
 import type { EnqueueClient } from './background-jobs/repository';
 import { backgroundJobsMode } from './background-jobs/mode';
@@ -1657,7 +1658,7 @@ export async function submitOrder(
               submitterName: payload.submitter.displayName,
               customerRef: payload.customerRef,
               urgentMark: payload.isUrgent ? '🚨 急单' : '',
-              summary: prepared.status === OrderStatus.PACKING ? '新工单已提交，待发货' : prepared.status === OrderStatus.RELEASED ? '新工单已提交，已进入履约' : prepared.ready ? '新工单已提交，待安排生产' : '新工单已提交，待处理资料或费用',
+              summary: orderSubmittedSummary('order', prepared.status),
               deepLink: `/orders#wo=${encodeURIComponent(payload.orderNo)}`,
             },
             { dedupeKey: `notification:ORDER_SUBMITTED:${submissionNotificationKey}` },
@@ -1712,7 +1713,7 @@ export async function submitOrder(
           submitterName: payload.submitter.displayName,
           customerRef: payload.customerRef,
           urgentMark,
-          summary: result.status === OrderStatus.PACKING ? '新工单已提交，待发货' : result.status === OrderStatus.RELEASED ? '新工单已提交，已进入履约' : result.status === OrderStatus.CONFIRMED ? '新工单已提交，待安排生产' : '新工单已提交，待处理资料或费用',
+          summary: orderSubmittedSummary('order', result.status),
           deepLink: `/orders#wo=${encodeURIComponent(payload.orderNo)}`,
         },
         { dedupeKey: `notification:ORDER_SUBMITTED:${submissionNotificationKey}` },
