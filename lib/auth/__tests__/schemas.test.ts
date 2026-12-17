@@ -2203,6 +2203,36 @@ describe('createOrderCostEntrySchema', () => {
     }
   });
 
+  it('数量、单价、金额含千位分隔符时返回字段错误而不是抛异常', () => {
+    const result = createOrderCostEntrySchema.safeParse({
+      ...base,
+      quantity: '1,000',
+      unitPrice: '1',
+      amount: '1000',
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues.map((issue) => issue.path[0])).toContain(
+        'quantity',
+      );
+    }
+
+    for (const [quantity, unitPrice, amount] of [
+      ['2', '1,5', '3'],
+      ['2', '3', '1,000'],
+      ['2条', '3', '6'],
+    ]) {
+      expect(() =>
+        createOrderCostEntrySchema.safeParse({
+          ...base,
+          quantity,
+          unitPrice,
+          amount,
+        }),
+      ).not.toThrow();
+    }
+  });
+
   it('allows negative amounts only for explicit adjustments', () => {
     expect(
       createOrderCostEntrySchema.safeParse({ ...base, amount: '-1.00' })

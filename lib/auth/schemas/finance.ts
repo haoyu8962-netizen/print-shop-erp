@@ -109,7 +109,15 @@ export const createOrderCostEntrySchema = z
       });
     }
 
-    if (input.quantity !== null && input.unitPrice !== null) {
+    // 任一数值格式不合法时已有字段错误，不再做乘积比较，避免整数转换抛异常
+    const plainDecimal = /^-?\d+(?:\.\d+)?$/;
+    if (
+      input.quantity !== null &&
+      input.unitPrice !== null &&
+      plainDecimal.test(input.quantity) &&
+      plainDecimal.test(input.unitPrice) &&
+      plainDecimal.test(input.amount)
+    ) {
       const quantityThousandths = decimalStringToScaledInteger(
         input.quantity,
         3,
