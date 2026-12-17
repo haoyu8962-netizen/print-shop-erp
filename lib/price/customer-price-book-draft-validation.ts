@@ -1,5 +1,6 @@
 import { blankPriceIdentityFromCondition } from './blank-price-identity';
 import { BOX_PRICE_RULES, boxPriceRuleDefinition } from './box-packaging-rules';
+import { CARTON_SEGMENT_QUANTITY, COLOR_MANUAL_QUOTE_TIER } from './fixed-price-tiers';
 import Decimal from 'decimal.js';
 import { MAX_ORDER_ITEM_FOIL_COLORS } from '../order/foil-colors';
 import {
@@ -744,9 +745,9 @@ function colorBaseClosureIssues(
     }
 
     const productCode = rules[0]?.product?.code;
-    if (productCode === 'EXT-COLOR-ICE-WHITE-160-MID') {
+    if (productCode === COLOR_MANUAL_QUOTE_TIER.productCode) {
       const documentedBlank = ordered.find(
-        ({ tierQuantity }) => tierQuantity === 2_000,
+        ({ tierQuantity }) => tierQuantity === COLOR_MANUAL_QUOTE_TIER.quantity,
       );
       if (!documentedBlank || documentedBlank.rule.amount !== null) {
         issues.push({
@@ -1407,11 +1408,11 @@ function logisticsIssues(
     }
   }
   const finalPackaging = sortedPackaging.at(-1);
-  if (finalPackaging && finalPackaging.maxQty !== 5_000) {
+  if (finalPackaging && finalPackaging.maxQty !== CARTON_SEGMENT_QUANTITY) {
     issues.push({
       path: `rules.${finalPackaging.id}.maxQty`,
       ruleId: finalPackaging.id,
-      message: '纸箱费末档上限必须为 5000 个',
+      message: `纸箱费末档上限必须为 ${CARTON_SEGMENT_QUANTITY} 个`,
     });
   }
   return issues;

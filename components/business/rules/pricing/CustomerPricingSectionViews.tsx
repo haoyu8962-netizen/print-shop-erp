@@ -781,13 +781,15 @@ export function CustomerPrintPricingSectionView({
                       column.key,
                       `print-${row.key}-${column.key}`,
                     );
+                    const emptyLabel = row.cells.find((cell) => cell.columnKey === column.key)?.emptyLabel;
                     return (
                       <TableCell key={column.key} className="p-1">
                         <PricingNumericInput
                           {...field}
                           ariaLabel={`${row.label}${column.label}档整单总价`}
+                          placeholder={emptyLabel}
                           step={AMOUNT_STEP}
-                          className={amountClassName}
+                          className={cn(amountClassName, emptyLabel && 'px-0 whitespace-nowrap')}
                         />
                       </TableCell>
                     );

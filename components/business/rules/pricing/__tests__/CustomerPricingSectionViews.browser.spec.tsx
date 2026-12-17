@@ -204,6 +204,39 @@ it.each([375, 1280, 1920])('彩印调价输入框完整显示带小数的总价 
   }
 });
 
+it.each([
+  ['调价时', true],
+  ['只查看时', false],
+])('彩印人工核价档%s显示说明，不提供输入框，文字完整', async (_label, editable) => {
+  await page.viewport(1280, 800);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const columns = Array.from({ length: 13 }, (_, index) => ({ key: `q${index}`, label: `${index}` }));
+  const cells = columns.map(({ key }, index) => ({ id: `print-${index}`, columnKey: key, value: '320', editable }));
+  try {
+    flushSync(() => root.render(<CustomerPrintPricingSectionView columns={columns}
+      rows={[{ key: 'ice', label: '冰白160g 中号', cells: [
+        ...cells.slice(0, 12),
+        { id: 'manual', columnKey: 'q12', value: null, editable: false, emptyLabel: '人工核价' },
+      ] }]}
+      foilCells={[]} />));
+    await settleEffects();
+    expect(host.querySelectorAll('input')).toHaveLength(editable ? 12 : 0);
+    const manual = host.querySelector<HTMLElement>('#manual')!;
+    expect(manual.textContent).toBe('人工核价');
+    expect(manual.dataset.priceLabel).toBe('冰白160g 中号12档整单总价');
+    expect(manual.scrollWidth).toBeLessThanOrEqual(manual.clientWidth);
+    expect(manual.getBoundingClientRect().height).toBe(32);
+    const text = document.createRange();
+    text.selectNodeContents(manual);
+    expect(text.getClientRects()).toHaveLength(1);
+  } finally {
+    flushSync(() => root.unmount());
+    host.remove();
+  }
+});
+
 it('专版单价允许服务端支持的四位小数且拒绝额外精度', async () => {
   const host = document.createElement('form');
   document.body.append(host);

@@ -1,6 +1,7 @@
 import { paperDisplayLabel } from '@/lib/rules/paper-label';
 import { isRetiredPaper } from '@/lib/rules/paper-availability';
 import { BOX_PRICE_RULES, boxPriceRuleDefinition } from '@/lib/price/box-packaging-rules';
+import { CARTON_SEGMENT_QUANTITY, COLOR_MANUAL_QUOTE_TIER } from '@/lib/price/fixed-price-tiers';
 import 'server-only';
 import { updateBlankPriceMatrixFormAction } from '@/actions/blank-paper';
 
@@ -1072,6 +1073,10 @@ function renderPrint(
       const matched = productRules.find(
         (rule) => printTierKey(upper(effectiveRule(rule)?.code)) === column.key,
       );
+      const manualQuote = Boolean(matched) &&
+        product.code === COLOR_MANUAL_QUOTE_TIER.productCode &&
+        column.key === `Q${COLOR_MANUAL_QUOTE_TIER.quantity}` &&
+        selectedFieldValue(matched!, 'amount') === null;
       return {
         ...(matched
           ? ruleField(
@@ -1079,9 +1084,11 @@ function renderPrint(
               `print.${product.code}.${column.key}`,
               [matched],
               'amount',
+              { allowEdit: !manualQuote },
             )
           : missingField(`print.${product.code}.${column.key}`)),
         columnKey: column.key,
+        ...(manualQuote ? { emptyLabel: '人工核价' } : {}),
       };
     });
     return { key: product.code, label: product.label, cells };
@@ -1165,6 +1172,9 @@ function renderShip(
         (effectiveRule(left)?.minQty ?? Number.MAX_SAFE_INTEGER) -
         (effectiveRule(right)?.minQty ?? Number.MAX_SAFE_INTEGER),
     );
+  const lastCarton = cartonRules.at(-1);
+  const lastLimitFixed = lastCarton !== undefined &&
+    selectedFieldValue(lastCarton, 'maxQty') === CARTON_SEGMENT_QUANTITY;
   const cartonTiers: CustomerCartonPricingTierRow[] = cartonRules.map(
     (rule, index) => {
       const next = cartonRules[index + 1];
@@ -1172,6 +1182,7 @@ function renderShip(
       if (next) {
         targets.push({ rule: next, field: 'minQty', integerOffset: 1 });
       }
+      const fixedLimit = rule === lastCarton && lastLimitFixed;
       return {
         key: effectiveRule(rule)?.code ?? `carton-${index}`,
         name: `第${index + 1}档`,
@@ -1180,6 +1191,7 @@ function renderShip(
           `ship.carton.${index}.maxQuantity`,
           selectedFieldValue(rule, 'maxQty'),
           targets,
+          fixedLimit ? { allowEdit: false, changed: false } : {},
         ),
         fee: ruleField(
           assembly,
@@ -1190,7 +1202,6 @@ function renderShip(
       };
     },
   );
-  const lastCarton = cartonRules.at(-1);
 
   const zoneRules = workspace.rules
     .filter(
@@ -1291,7 +1302,7 @@ function renderShip(
         segmentLength: readonlyField(
           'ship.carton.segmentLength',
           lastCarton ? selectedFieldValue(lastCarton, 'maxQty') : null,
-          lastCarton?.changed ?? false,
+          !lastLimitFixed && (lastCarton?.changed ?? false),
         ),
         segmentFee: readonlyField(
           'ship.carton.segmentFee',

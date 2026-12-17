@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { E2E_PASSWORD, E2E_USERS, login, withDb } from './_helpers';
 import { resetPriceDrafts } from './_price-drafts';
+import { expectA11yGate, expectViewportGate } from '../visual/ui-gates';
 
 const EDIT_ROUTE = '/owner/rules/customer-pricing?section=ship&purpose=logistics';
 const HIGH_RISK = '我已逐条核对高风险变更，确认按当前新规则发布';
@@ -241,6 +242,81 @@ test.describe('价目草稿发布前的确认', () => {
     })));
     await page.goto(`/owner/rules/price-versions?draft=${drafts.PROCESSING}`);
     await expect(publishForm(page).getByRole('checkbox', { name: HIGH_RISK })).toBeVisible();
+  });
+
+  test('固定的人工核价档和纸箱末档上限只读，相邻档位可以调整并保存', async ({ page }, testInfo) => {
+    const checkLayout = async (name: string) => {
+      for (const [width, height] of [[375, 667], [1280, 800]] as const) {
+        await page.setViewportSize({ width, height });
+        for (const theme of ['light', 'dark'] as const) {
+          await page.evaluate((value) => {
+            document.documentElement.dataset.theme = value;
+            document.documentElement.classList.toggle('dark', value === 'dark');
+          }, theme);
+          await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+          await expectViewportGate(page, {
+            ...testInfo, project: { ...testInfo.project, use: { ...testInfo.project.use, viewport: { width, height } } },
+          });
+          await expectA11yGate(page);
+          await page.screenshot({ path: testInfo.outputPath(`${name}-${width}-${theme}.png`), fullPage: true });
+        }
+      }
+    };
+    const drafts = await resetPriceDrafts(true);
+    const printRoute = '/owner/rules/customer-pricing?section=print';
+    const shipRoute = '/owner/rules/customer-pricing?section=ship';
+    const save = page.getByRole('button', { name: '保存调价草稿', exact: true });
+    const input = (name: RegExp) => page.getByRole('spinbutton', { name });
+    const fillWhenReady = async (name: RegExp, value: string) => {
+      await expect(async () => {
+        await input(name).fill('');
+        await input(name).fill(value);
+        await expect(save).toBeEnabled({ timeout: 1_000 });
+      }).toPass();
+    };
+    await login(page, { from: printRoute, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+
+    await page.goto(printRoute);
+    await expect(input(/^冰白160g 中号1千档整单总价/)).toBeVisible();
+    await expect(input(/^冰白160g 中号2千档整单总价/)).toHaveCount(0);
+    await expect(page.getByText('人工核价', { exact: true })).toBeVisible();
+    await fillWhenReady(/^冰白160g 中号1千档整单总价/, '325.5');
+    await input(/^冰白160g 大号2千档整单总价/).fill('511');
+    await save.click();
+    await expect(page.getByText('调价草稿已保存。', { exact: true })).toBeVisible();
+    expect(await withDb(async (client) => (await client.query<{ code: string; amount: string | null }>(
+      `SELECT code, trim_scale(amount)::text AS amount FROM "CustomerPriceRule" WHERE "priceBookId" = $1 AND code IN (
+        'BASE_COLOR-ICE-WHITE-160-MID_Q1000', 'BASE_COLOR-ICE-WHITE-160-MID_Q2000', 'BASE_COLOR-ICE-WHITE-160-LARGE_Q2000'
+      ) ORDER BY code`, [drafts.PROCESSING],
+    )).rows)).toEqual([
+      { code: 'BASE_COLOR-ICE-WHITE-160-LARGE_Q2000', amount: '511' },
+      { code: 'BASE_COLOR-ICE-WHITE-160-MID_Q1000', amount: '325.5' },
+      { code: 'BASE_COLOR-ICE-WHITE-160-MID_Q2000', amount: null },
+    ]);
+    await checkLayout('print');
+
+    await page.goto(shipRoute);
+    await expect(input(/^第4档上界/)).toBeVisible();
+    await expect(input(/^第5档上界/)).toHaveCount(0);
+    await expect(input(/^第5档纸箱费用/)).toBeVisible();
+    await fillWhenReady(/^第4档上界/, '3500');
+    await input(/^第5档纸箱费用/).fill('8.5');
+    await save.click();
+    await expect(page.getByText('调价草稿已保存。', { exact: true })).toBeVisible();
+    expect(await withDb(async (client) => (await client.query<{ minQty: number; maxQty: number; amount: string }>(
+      `SELECT "minQty", "maxQty", trim_scale(amount)::text AS amount FROM "CustomerPriceRule"
+        WHERE "priceBookId" = $1 AND "exclusiveGroup" = 'CARTON_ORDER_QUANTITY_TIER'
+        ORDER BY "minQty" DESC LIMIT 2`, [drafts.LOGISTICS],
+    )).rows)).toEqual([
+      { minQty: 3501, maxQty: 5000, amount: '8.5' },
+      { minQty: 2001, maxQty: 3500, amount: '7' },
+    ]);
+    // 上限没有变，只标出改过的费用。
+    const lastTier = page.getByRole('row').filter({ hasText: '3,501 ~ 5,000' });
+    await expect(lastTier.getByText('5000', { exact: true })).toBeVisible();
+    await expect(lastTier.getByText('第5档上界，当前值：', { exact: true })).toHaveCount(1);
+    await expect(input(/^第5档纸箱费用（有未发布改动）/)).toHaveValue('8.5');
+    await checkLayout('ship');
   });
 
   const PRECISE_AMOUNTS: {
