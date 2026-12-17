@@ -48,6 +48,8 @@ type Props = {
   shipments?: readonly EditableShipment[];
   isExternalSales?: boolean;
   isSfCollect?: boolean;
+  /** 工单按收件省份另计运费（打样与免费单不另计），改地址时要核对省份。 */
+  billsFreight?: boolean;
   blocked?: boolean;
   busy?: boolean;
   packagingDetails?: ReactNode;
@@ -75,6 +77,7 @@ export function EditOrderForm({
   shipments,
   isExternalSales = false,
   isSfCollect = false,
+  billsFreight = true,
   blocked = false,
   busy = false,
   packagingDetails,
@@ -204,7 +207,7 @@ export function EditOrderForm({
         <OrderDeliveryFieldsSection {...{
           delivery, shipments, pendingLocked,
           setDelivery, isExternalSales, changeDelivery, state,
-          isSfCollect,
+          isSfCollect, billsFreight,
         }} />
       ) : null}
 
@@ -275,6 +278,7 @@ type RenderOrderDeliveryFieldsOptions = {
   ) => void;
   state: OrderMutationResult | null;
   isSfCollect: boolean;
+  billsFreight: boolean;
 };
 
 function OrderDeliveryFieldsSection({
@@ -286,6 +290,7 @@ function OrderDeliveryFieldsSection({
   changeDelivery,
   state,
   isSfCollect,
+  billsFreight,
 }: RenderOrderDeliveryFieldsOptions): ReactNode {
   return (
     <Card aria-label="配送信息">
@@ -355,10 +360,10 @@ function OrderDeliveryFieldsSection({
                 </div>
                 <div className="self-center text-sm">
                   <span className="text-muted-foreground">计费省份：</span>
-                  {isSfCollect ? '顺丰到付' : (row.destinationProvince ?? '未核定')}
+                  {isSfCollect ? '顺丰到付' : billsFreight ? (row.destinationProvince ?? '未核定') : '不另计运费'}
                 </div>
               </div>
-              {addressChanged && !isSfCollect ? (
+              {addressChanged && !isSfCollect && billsFreight ? (
                 <div className="rounded-md border border-warning/40 p-3">
                   <label className="flex min-h-11 items-center gap-1 text-sm">
                     <Checkbox

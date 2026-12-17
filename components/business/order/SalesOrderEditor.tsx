@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { OrderSettlementType, Role } from '@/generated/prisma/enums';
 import { getSalesOrderDetailById } from '@/lib/order/sales-detail-query';
 import { editableFieldsetForStatus } from '@/lib/order/editable-fields';
+import { orderBillsLogistics } from '@/lib/order/settlement';
 import { listActiveOrderChangeCatalogProducts } from '@/lib/order/change-request-catalog-query';
 import { listExternalCreateOrderFoilOptions } from '@/lib/material';
 import { buttonVariants } from '@/components/ui/button';
@@ -24,7 +25,9 @@ export async function SalesOrderEditor({ id, user }: { id: string; user: { id: s
       <EditOrderForm key={`${id}:${order.editVersion}`} orderId={id}
         expectedEditVersion={order.editVersion} fieldset={fieldset}
         shipments={order.shipments} isExternalSales={order.settlementType === OrderSettlementType.EXTERNAL_SALES}
-        isSfCollect={order.isSfCollect} blocked={order.changeRequests.some((request) => request.status === 'PENDING')}
+        isSfCollect={order.isSfCollect}
+        billsFreight={orderBillsLogistics({ settlementType: order.settlementType, purpose: order.purpose, hasLogisticsRows: false })}
+        blocked={order.changeRequests.some((request) => request.status === 'PENDING')}
         initial={{ customName: order.customName, receiverName: order.receiver.name,
           receiverPhone: order.receiver.phone, receiverAddress: order.receiver.address,
           expressCode: order.expressCode, packageRequirement: order.packageRequirement,

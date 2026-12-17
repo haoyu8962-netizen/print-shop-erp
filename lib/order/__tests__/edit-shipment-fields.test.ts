@@ -30,22 +30,22 @@ describe('full order editor delivery invariants', () => {
       planOrderShipmentEdits(
         [shipment],
         [input({ receiverPhone: '' })],
-        false,
+        true,
         true,
       ),
     ).toThrow('收件人和收货电话');
     expect(
-      planOrderShipmentEdits([shipment], [input({ receiverPhone: '' })], false),
+      planOrderShipmentEdits([shipment], [input({ receiverPhone: '' })], true),
     ).toHaveLength(1);
   });
   it('no-op saves do not rewrite shipments or require address acknowledgement', () =>
-    expect(planOrderShipmentEdits([shipment], [input()], false)).toEqual([]));
+    expect(planOrderShipmentEdits([shipment], [input()], true)).toEqual([]));
   it('updates each shipment by its own identity, preserving primary and allocations', () => {
     const secondary = { ...shipment, id: 's2', sequence: 2 };
     const result = planOrderShipmentEdits(
       [shipment, secondary],
       [input(), input({ id: 's2', receiverPhone: '13900139000' })],
-      false,
+      true,
     );
     expect(result).toEqual([
       {
@@ -68,7 +68,7 @@ describe('full order editor delivery invariants', () => {
   ])(
     'rejects foreign, missing, and duplicated shipment identities',
     ({ rows }) =>
-      expect(() => planOrderShipmentEdits([shipment], rows, false)).toThrow(
+      expect(() => planOrderShipmentEdits([shipment], rows, true)).toThrow(
         /配送记录/,
       ),
   );
@@ -77,7 +77,7 @@ describe('full order editor delivery invariants', () => {
       planOrderShipmentEdits(
         [shipment],
         [input({ receiverAddress: '浙江省杭州市新地址' })],
-        false,
+        true,
       ),
     ).toThrow(/配送省份/);
     expect(
@@ -89,7 +89,7 @@ describe('full order editor delivery invariants', () => {
             sameDestination: true,
           }),
         ],
-        false,
+        true,
       ),
     ).toHaveLength(1);
   });
@@ -104,7 +104,7 @@ describe('full order editor delivery invariants', () => {
             sameDestination: true,
           }),
         ],
-        false,
+        true,
       ),
     ).toThrow(/计费省份已变化/);
     expect(() =>
@@ -117,7 +117,7 @@ describe('full order editor delivery invariants', () => {
             sameDestination: true,
           }),
         ],
-        false,
+        true,
       ),
     ).toThrow(/核对配送/);
   });
@@ -126,9 +126,26 @@ describe('full order editor delivery invariants', () => {
       planOrderShipmentEdits(
         [shipment],
         [input({ receiverAddress: '新地址' })],
-        true,
+        false,
       ),
     ).toHaveLength(1));
+  it('不另计运费的打样在未选省份时也能更正地址，仍核对计费省份未被他人改动', () => {
+    const proof = { ...shipment, destinationProvince: null, receiverAddress: '测试路八号' };
+    expect(
+      planOrderShipmentEdits(
+        [proof],
+        [input({ receiverAddress: '测试路九号', expectedDestinationProvince: null })],
+        false,
+      ),
+    ).toHaveLength(1);
+    expect(() =>
+      planOrderShipmentEdits(
+        [proof],
+        [input({ receiverAddress: '测试路九号', expectedDestinationProvince: '广东' })],
+        false,
+      ),
+    ).toThrow(/计费省份已变化/);
+  });
   it('refuses edits to shipped addresses', () =>
     expect(() =>
       planOrderShipmentEdits(

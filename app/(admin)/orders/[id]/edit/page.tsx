@@ -335,6 +335,7 @@ function AdministratorOrderEdit({order, external, pending, pricingPending, canPr
             packagingDetails: <OrderSavedPackaging key="packaging" order={order} />,
             isExternalSales: external,
             isSfCollect: order.isSfCollect,
+            billsFreight: billsLogistics,
             blocked: Boolean(pending),
             initial: {
               customName: order.customName,
