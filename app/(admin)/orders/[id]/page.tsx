@@ -15,7 +15,7 @@ import { canEditAllOrderFees } from '@/lib/order/admin-fee-policy';
 import { AdminOrderFeeEditor } from '@/components/business/order/AdminOrderFeeEditor';
 import { getOrderProductionReadiness } from '@/lib/order/production-readiness-query';
 import { ProductionReadinessWarning } from '@/components/business/order/ProductionReadinessWarning';
-import { getLegacyProductionFactsRepair } from '@/lib/order/legacy-production-facts-presentation';
+import { getLegacyProductionFactsRepair, purposeNeedsProductionFacts } from '@/lib/order/legacy-production-facts-presentation';
 import { LegacyProductionFactsRepairForm } from '@/components/business/order/LegacyProductionFactsRepairForm';
 import { PACKAGING_MODE_LABELS, packagingUnit } from '@/lib/order/packaging-mode';
 import { OrderActivity } from '@/components/business/order/OrderActivity';
@@ -202,8 +202,8 @@ async function readAdminDetailContext(
   // 发货与结算权限：order:ship = ADMIN（见 permissions.ts）。
   // action 层仍会重新校验，这里只控制界面入口。
   const canShipOrSettle = true;
-  const canRepairProductionFacts = order.purpose !== 'SAMPLE_SHIPMENT';
-  const repairFacts = canRepairProductionFacts ? getLegacyProductionFactsRepair(order) : null;
+  const canRepairProductionFacts = purposeNeedsProductionFacts(order.purpose);
+  const repairFacts = getLegacyProductionFactsRepair(order);
   const isChargeableOrder =
     'settlementType' in order &&
     order.settlementType !== OrderSettlementType.NO_CHARGE;

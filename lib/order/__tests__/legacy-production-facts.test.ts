@@ -20,7 +20,7 @@ import { getLegacyProductionFactsRepair, legacyPackagingMode } from '../legacy-p
 
 function fixture() {
   return {
-    id: 'order-1', revision: 2, priceRevision: 3, status: OrderStatus.SUBMITTED as OrderStatus,
+    id: 'order-1', purpose: 'STANDARD', revision: 2, priceRevision: 3, status: OrderStatus.SUBMITTED as OrderStatus,
     packageRequirement: '单款装', packagingAmount: new Decimal('0'), processingAmount: new Decimal('10'), totalAmount: new Decimal('10'),
     pricingStatus: 'ADMIN_CONFIRMED', settlementType: 'EXTERNAL_SALES', confirmedFee: new Decimal('10'),
     settledAt: null, settledFee: null, receiverAddress: '广东省测试地址', receiverPhone: '13800000000',
@@ -161,5 +161,12 @@ describe('repairLegacyProductionFacts', () => {
     order.changeRequests.push({ status: 'PENDING' });
     expect(getLegacyProductionFactsRepair(order)?.hasPendingRequest).toBe(true);
     order.status = OrderStatus.RELEASED; expect(getLegacyProductionFactsRepair(order)).toBeNull();
+  });
+  it('寄样品不展示补录，保存时同样拒绝；打样缺少资料仍可补录', async () => {
+    order.purpose = 'PROOF';
+    expect(getLegacyProductionFactsRepair(order)).toMatchObject({ needsPackaging: true });
+    order.purpose = 'SAMPLE_SHIPMENT';
+    expect(getLegacyProductionFactsRepair(order)).toBeNull();
+    await expect(repairLegacyProductionFacts(input(), actor)).rejects.toThrow('寄样品无需补录生产资料'); expectNoWrites();
   });
 });

@@ -6,19 +6,24 @@ export function isLegacyProductionFactsRepairAllowedStatus(status: OrderStatus) 
   return allowedStatuses.includes(status);
 }
 
-/** Legacy packaging is free text. Only exact known labels/enums are evidence. */
+/** 寄样直接发货，没有生产工序，缺少工艺和包装组是正常情况。 */
+export function purposeNeedsProductionFacts(purpose: string | null | undefined) {
+  return purpose !== 'SAMPLE_SHIPMENT';
+}
+
+/** Legacy packaging is free text.Only exact known labels/enums are evidence. */
 export function legacyPackagingMode(requirement: string | null): OrderPackagingMode | undefined {
   const text = requirement?.trim();
   return Object.values(OrderPackagingMode).find((mode) => mode === text || PACKAGING_MODE_LABELS[mode] === text || packagingModeLabel(mode) === text);
 }
 
 export function getLegacyProductionFactsRepair(order: {
-  id: string; revision: number; status: OrderStatus; packageRequirement: string | null;
+  id: string; purpose: string; revision: number; status: OrderStatus; packageRequirement: string | null;
   items: Array<{ id: string; sequence: number; name: string; craft: import('@/generated/prisma/enums').OrderCraft | null; pack: number | null; quantity: number }>;
   packagingGroups: Array<{ id: string }>;
   changeRequests: Array<{ status: OrderChangeRequestStatus }>;
 }) {
-  if (!order || !isLegacyProductionFactsRepairAllowedStatus(order.status)) return null;
+  if (!order || !purposeNeedsProductionFacts(order.purpose) || !isLegacyProductionFactsRepairAllowedStatus(order.status)) return null;
   const needsPackaging = order.packagingGroups.length === 0;
   if (!needsPackaging && order.items.every((item) => item.craft !== null)) return null;
   return { orderId: order.id, expectedOrderRevision: order.revision, needsPackaging,
