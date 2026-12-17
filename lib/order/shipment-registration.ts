@@ -6,6 +6,7 @@ import { OrderStatus, Role, ShipmentStatus } from '@/generated/prisma/enums';
 import { OrderInvariantError, assertShipOrderReadinessInTx, shipOrder } from '@/lib/order';
 import { settleFactoryOrder } from './admin-workflow';
 import { orderCascadeLockKey } from './locks';
+import { orderShippedNotification } from './shipped-notification';
 import { lockSettlementCutoffShared } from '@/lib/finance/settlement-cutoff-lock';
 import { shipmentRegistrationSchema, type ShipmentRegistrationInput } from './shipment-registration-schema';
 import { backgroundJobsMode } from '@/lib/background-jobs/mode';
@@ -108,13 +109,14 @@ export async function registerShipment(raw: ShipmentRegistrationInput, actor: { 
     } });
     if (photo) await tx.orderShipmentLabel.create({ data: { shipmentId: shipment.id, image: new Uint8Array(photo), createdById: actor.id } });
     const all = order.shipments.map((row) => row.id === shipment.id ? updated : row);
+    const primaryTrackingNo = all[0]?.trackingNo ?? null;
     const completed = input.confirm && all.every((row) => row.status === ShipmentStatus.SHIPPED);
     if (completed) {
       const confirmedCharges = await chargeAmountsInTx(tx, order.id);
       await shipOrder(order.id, actor, {
         expectedRevision: order.revision, expectedEditVersion: order.editVersion,
         expectedWorkOrderVersion: order.workOrderVersion, expectedPriceRevision: order.priceRevision,
-        idempotencyKey: input.idempotencyKey, trackingNo: all[0]?.trackingNo ?? null,
+        idempotencyKey: input.idempotencyKey, trackingNo: primaryTrackingNo,
         shipments: all.map((row) => ({ shipmentId: row.id, trackingNo: row.trackingNo, weightKg: row.weightKg?.toString() ?? null })),
       }, now, tx);
       const current = await tx.order.findUniqueOrThrow({ where: { id: order.id }, select: { revision: true, workOrderVersion: true, confirmedFee: true } });
@@ -134,11 +136,11 @@ export async function registerShipment(raw: ShipmentRegistrationInput, actor: { 
         shipmentStatus: { before: shipment.status, after: updated.status },
         labelAdded: Boolean(photo) },
     } });
-    return { completed, replay: false, orderNo: order.orderNo, productionNotification };
+    return { completed, replay: false, orderNo: order.orderNo, productionNotification, shippedNotification: completed ? orderShippedNotification(order, primaryTrackingNo) : undefined };
   }, { timeout: 30_000 });
   if ('productionNotification' in result && result.productionNotification) await dispatchProductionCompletionNotification(result.productionNotification);
-  if (result.completed && backgroundJobsMode() !== 'durable') {
-    await dispatchNotification('ORDER_SHIPPED', { orderId: input.orderId, orderNo: result.orderNo, trackingNo: input.trackingNo }, { dedupeKey: `notification:ORDER_SHIPPED:${input.orderId}` });
+  if ('shippedNotification' in result && result.shippedNotification && backgroundJobsMode() !== 'durable') {
+    await dispatchNotification('ORDER_SHIPPED', result.shippedNotification, { dedupeKey: `notification:ORDER_SHIPPED:${input.orderId}` });
   }
   return result;
 }

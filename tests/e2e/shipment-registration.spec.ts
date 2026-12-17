@@ -5,7 +5,7 @@ import { Client } from 'pg';
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '../../generated/prisma/client';
 import { resolveExternalOrderChargesForFinalization } from '../../lib/price/order-charge-service';
-import { login, E2E_USERS } from './_helpers';
+import { login, readNotificationLogs, seedNotificationWireFixture, E2E_USERS } from './_helpers';
 
 const PROCESSING_AMOUNT = '25.00';
 const SHIPMENTS = [
@@ -102,6 +102,7 @@ test('逐地址登记、面单历史与最后一票应收确认', async ({ page 
   const id = `ship-e2e-${randomUUID()}`;
   try {
     const { receivable } = await seedExternalSalesPackingOrder(db, id);
+    const { channelId } = await seedNotificationWireFixture();
     await login(page, { username: 'e2e-owner', password: 'e2e-test-password-1234' });
     await page.goto(`/orders/${id}`);
     const delivery = page.locator('#detail-delivery-records');
@@ -128,6 +129,12 @@ test('逐地址登记、面单历史与最后一票应收确认', async ({ page 
     await second.getByRole('button', { name: '确认该地址已发货', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: '确认发货', exact: true }).click();
     await expect.poll(async () => (await db.query('SELECT status FROM "Order" WHERE id=$1', [id])).rows[0].status).toBe('SETTLED');
+    // 最后登记的是地址二，发货通知仍写首个地址的运单号，与工单主运单号一致。
+    const shippedMessages = async () => (await readNotificationLogs({ eventType: 'ORDER_SHIPPED', channelId }))
+      .filter((log) => log.relatedOrderId === id).map((log) => log.messageContent);
+    await expect.poll(async () => (await shippedMessages()).length, { timeout: 15_000 }).toBe(1);
+    expect((await shippedMessages())[0]).toContain('ZTO-TEST-1');
+    expect((await db.query('SELECT "trackingNo" FROM "Order" WHERE id=$1', [id])).rows[0].trackingNo).toBe('ZTO-TEST-1');
     // 应收 = 加工费 + 价目簿按每个地址省份、计费重量与件数算出的快递费和包装材料费。
     const order = (await db.query('SELECT "settledFee","settledAt" FROM "Order" WHERE id=$1', [id])).rows[0];
     expect(order.settledFee).toBe(receivable); expect(order.settledAt).not.toBeNull();
