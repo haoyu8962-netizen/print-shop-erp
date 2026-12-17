@@ -2,14 +2,14 @@
 /**
  * 确定本次发布唯一的数据库地址，供预检与迁移使用。
  *
- *   NODE_ENV=production node scripts/deploy-database-target.mjs <PM2 进程名>...
+ *   pm2 jlist | NODE_ENV=production node scripts/deploy-database-target.mjs <PM2 进程名>...
  *
  * Web 与 worker 按 @next/env 的生产优先级读取环境文件，PM2 已记录的进程变量优先于文件。
  * 三个进程、环境文件和执行命令时传入的地址必须一致，否则退出码为 1。
  * 标准输出只有连接串，由调用脚本捕获；提示不含账号和密码。
  */
 import nextEnv from '@next/env';
-import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -33,10 +33,7 @@ function describeTarget(value) {
 /** pm2 jlist 可能先打印守护进程提示，最后一行才是 JSON 数组。 */
 function readPm2Processes() {
   try {
-    const output = execFileSync('pm2', ['jlist'], {
-      encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
-    });
-    const rows = JSON.parse(output.trim().split('\n').at(-1) ?? '');
+    const rows = JSON.parse(readFileSync(0, 'utf8').trim().split('\n').at(-1) ?? '');
     if (!Array.isArray(rows)) throw new TypeError('unexpected pm2 jlist output');
     return rows;
   } catch {

@@ -251,7 +251,7 @@ if ! command -v pm2 >/dev/null 2>&1; then
 fi
 # Prisma 命令默认只读 .env，Web 与 worker 还会读取 .env.production 等文件。
 # 这里按运行进程的规则确定唯一地址并核对 PM2 记录，后续预检和迁移都显式使用它。
-RELEASE_DATABASE_URL="$(NODE_ENV=production node scripts/deploy-database-target.mjs \
+RELEASE_DATABASE_URL="$(pm2 jlist | NODE_ENV=production node scripts/deploy-database-target.mjs \
   "$WEB_APP_NAME" "$LIGHT_WORKER_NAME" "$HEAVY_WORKER_NAME")"
 DATABASE_URL="$RELEASE_DATABASE_URL" NODE_ENV=production node scripts/check-env.mjs
 # Validate changed timing overrides/URL while the previous release is online.
