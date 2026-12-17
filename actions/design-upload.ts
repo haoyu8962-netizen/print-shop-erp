@@ -12,8 +12,10 @@ import type { SignUploadResult } from '@/lib/oss/types';
 import {
   OrderDesignError,
   assertCanUploadDesign,
+  listOrderItemDesigns,
   recordOrderItemDesign,
   removeOrderItemDesign,
+  type SavedOrderItemDesign,
 } from '@/lib/order-design';
 import { invalidFromIssues } from '@/lib/admin/action-helpers';
 
@@ -83,6 +85,21 @@ export async function recordDesignUploadAction(
   }
   revalidatePath(`/orders/${parsed.data.orderId}`);
   return { ok: true };
+}
+
+/** 读取一个款式已保存的设计文件；管理员不限工单，其他账号只能读取自己创建的工单。 */
+export async function listOrderItemDesignsAction(
+  orderItemId: unknown,
+): Promise<{ ok: true; designs: SavedOrderItemDesign[] } | { ok: false; message: string }> {
+  const user = await requirePermission('design:upload');
+  const parsed = z.string().trim().min(1).max(64).safeParse(orderItemId);
+  if (!parsed.success) return { ok: false, message: '参数校验失败' };
+  try {
+    return { ok: true, designs: await listOrderItemDesigns(parsed.data, { id: user.id, role: user.role }) };
+  } catch (err) {
+    if (err instanceof OrderDesignError) return { ok: false, message: err.message };
+    throw err;
+  }
 }
 
 const deleteOrderItemDesignSchema = z.object({

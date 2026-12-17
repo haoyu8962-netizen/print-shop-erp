@@ -4,6 +4,7 @@ import { db } from './db';
 import { readOssConfig } from './oss/config';
 import { createOssClient } from './oss/client';
 import { designFileNameIssue } from './oss/design-file-name';
+import { signDesignReadUrl } from './oss/read-url';
 import { ALLOWED_EXTENSIONS, FILE_SIZE_LIMITS } from './oss/types';
 import { orderCascadeLockKey } from './order/locks';
 
@@ -136,6 +137,40 @@ export async function assertCanUploadDesign(
   });
   if (!item) throw new OrderDesignError('款式不存在或不属于该工单');
   assertDesignEditAllowed(item.order, actor);
+}
+
+export type SavedOrderItemDesign = {
+  id: string;
+  fileName: string;
+  fileType: DesignFileType;
+  /** 图片为短期预签地址；CDR 不提供下载地址，固定为空。 */
+  fileUrl: string;
+  fileSize: string;
+};
+
+/** 读取一个款式已保存的设计文件。管理员不限工单，其他账号只能读取自己创建的工单。 */
+export async function listOrderItemDesigns(
+  orderItemId: string,
+  actor: { id: string; role: Role },
+): Promise<SavedOrderItemDesign[]> {
+  const item = await db.orderItem.findFirst({
+    where: {
+      id: orderItemId,
+      ...(actor.role === Role.ADMIN ? {} : { order: { submitterId: actor.id } }),
+    },
+    select: {
+      designs: {
+        orderBy: [{ uploadedAt: 'asc' }, { id: 'asc' }],
+        select: { id: true, fileName: true, fileType: true, fileUrl: true, fileSize: true },
+      },
+    },
+  });
+  if (!item) throw new OrderDesignError('款式不存在，或不属于你创建的工单');
+  return item.designs.map((design) => ({
+    ...design,
+    fileUrl: design.fileType === DesignFileType.IMAGE ? signDesignReadUrl(design.fileUrl) : '',
+    fileSize: String(design.fileSize),
+  }));
 }
 
 export type RecordOrderItemDesignInput = {

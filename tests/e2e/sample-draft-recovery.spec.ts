@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import sharp from 'sharp';
+import { serveDesignUploads } from './_design-upload';
 import { E2E_PASSWORD, E2E_USERS } from './global-setup';
 import { login, selectExternalSalesForAdminOrder, withDb } from './_helpers';
 
@@ -11,10 +13,14 @@ const CREATE_CALL = /^\[null,\{/;
 const orders = (receiverName: string) => withDb(async (db) => (await db.query<{ id: string; orderNo: string; receiverAddress: string }>(
   'SELECT id,"orderNo","receiverAddress" FROM "Order" WHERE "receiverName"=$1 ORDER BY "createdAt"', [receiverName])).rows);
 
-async function openWorkbench(page: Page, actor: Actor) {
+const designNames = (orderId: string) => withDb(async (db) => (await db.query<{ fileName: string }>(
+  'SELECT d."fileName" FROM "OrderItemDesign" d JOIN "OrderItem" i ON i.id=d."orderItemId" WHERE i."orderId"=$1 ORDER BY d."uploadedAt"', [orderId]))
+  .rows.map((row) => row.fileName));
+
+async function openEntry(page: Page, actor: Actor, entry: '/workbench' | '/orders/new' = '/workbench') {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await login(page, { username: E2E_USERS[actor].username, password: E2E_PASSWORD, from: '/workbench' });
+  await login(page, { username: E2E_USERS[actor].username, password: E2E_PASSWORD, from: entry });
   await expect(page.getByRole('button', { name: '寄样品', exact: true })).toBeEnabled();
   return errors;
 }
@@ -56,7 +62,7 @@ async function loseCreateResponse(page: Page) {
 for (const [actor, purpose] of [['sales', '寄样品'], ['owner', '打样']] as const) {
   test(`${actor}: 工作台保存${purpose}后没有收到结果，刷新后再保存仍是原工单`, async ({ page }) => {
     test.setTimeout(120_000);
-    const errors = await openWorkbench(page, actor);
+    const errors = await openEntry(page, actor);
     const receiverName = `回执${randomUUID().slice(0, 8)}`;
     await fillSample(page, actor, purpose, receiverName);
     await loseCreateResponse(page);
@@ -83,7 +89,7 @@ for (const [actor, purpose] of [['sales', '寄样品'], ['owner', '打样']] as 
 
   test(`${actor}: 工作台保存${purpose}后没有收到结果，修改地址再保存时先提示核对原工单`, async ({ page }) => {
     test.setTimeout(120_000);
-    const errors = await openWorkbench(page, actor);
+    const errors = await openEntry(page, actor);
     const receiverName = `改址${randomUUID().slice(0, 8)}`;
     await fillSample(page, actor, purpose, receiverName);
     await loseCreateResponse(page);
@@ -106,6 +112,38 @@ for (const [actor, purpose] of [['sales', '寄样品'], ['owner', '打样']] as 
     await page.getByRole('button', { name: '保存工单', exact: true }).click();
     await expect(page.getByRole('button', { name: '查看已保存工单', exact: true })).toBeVisible();
     expect((await orders(receiverName)).map((row) => row.receiverAddress)).toEqual(['浙江省杭州市测试路三号', '浙江省杭州市测试路五号']);
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const [actor, entry] of [['sales', '/workbench'], ['owner', '/orders/new']] as const) {
+  test(`${actor}: ${entry} 打样上传的设计图在原页面可以核对和删除`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const errors = await openEntry(page, actor, entry);
+    const receiverName = `图稿${randomUUID().slice(0, 8)}`;
+    await fillSample(page, actor, '打样', receiverName);
+    await serveDesignUploads(page);
+    await quoteAndSave(page);
+    const files = page.getByLabel('上传设计文件', { exact: true });
+    await expect(files).toBeEnabled();
+    await expect(page.getByText('暂无设计图', { exact: false })).toBeVisible();
+    for (const [index, name] of ['正面.png', '背面.png'].entries()) {
+      await files.setInputFiles({ name, mimeType: 'image/png',
+        buffer: await sharp({ create: { width: 64, height: 64, channels: 3, background: 'white' } }).png().toBuffer() });
+      await expect(page.getByText(`设计文件（${index + 1}）`, { exact: true })).toBeVisible();
+      await expect(page.getByRole('link', { name: `查看原图：${name}`, exact: true })).toBeVisible();
+    }
+    await expect(page.getByText('暂无设计图', { exact: false })).toHaveCount(0);
+
+    if (entry === '/workbench') {
+      await page.reload();
+      await expect(page.getByText('设计文件（2）', { exact: true })).toBeVisible();
+    }
+    const [order] = await orders(receiverName);
+    await page.getByRole('listitem').filter({ hasText: '正面.png' }).getByRole('button', { name: '删除', exact: true }).click();
+    await expect(page.getByText('设计文件（1）', { exact: true })).toBeVisible();
+    await expect(page.getByText('正面.png')).toHaveCount(0);
+    expect(await designNames(order.id)).toEqual(['背面.png']);
     expect(errors).toEqual([]);
   });
 }

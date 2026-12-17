@@ -45,6 +45,7 @@ vi.mock('@/actions/create-order-quote', () => ({
 vi.mock('@/actions/workbench', () => ({ quoteWorkbenchItemAction: vi.fn() }));
 vi.mock('@/actions/design-upload', () => ({
   deleteOrderItemDesignAction: vi.fn(), recordDesignUploadAction: vi.fn(), signDesignUploadAction: vi.fn(),
+  listOrderItemDesignsAction: vi.fn(async () => ({ ok: true, designs: [] })),
 }));
 vi.mock('@/components/business/order/design-upload-client', async (importOriginal) => ({
   ...await importOriginal<typeof import('../design-upload-client')>(),

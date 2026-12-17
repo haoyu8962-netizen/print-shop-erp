@@ -28,7 +28,7 @@ import { checkBillingProvince } from '@/lib/order/receiver-address-paste';
 import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ActionNotice } from '@/components/ui-business';
-import { DesignUploadPanel } from './DesignUploadPanel';
+import { SavedItemDesigns } from './SavedItemDesigns';
 import type { ExternalSalesAccountOption } from '@/lib/order/external-sales-association';
 import { ADMIN_EXTERNAL_SALES_REQUIRED_MESSAGE } from '@/lib/order/settlement';
 import { NoExternalSalesEmptyState } from './NoExternalSalesEmptyState';
@@ -363,11 +363,9 @@ export function SampleOrderForm({
       ) : (
         <>
           {purpose === 'PROOF' ? (
-            <DesignUploadPanel
+            <SavedItemDesigns
               orderId={draft.orderId}
               orderItemId={draft.itemIds[0]!}
-              designs={[]}
-              canEdit
               onBusyChange={reportUploading}
             />
           ) : null}

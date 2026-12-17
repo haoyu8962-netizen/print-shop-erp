@@ -15,7 +15,8 @@ const mocks = vi.hoisted(() => ({ quote: vi.fn(), create: vi.fn(), push: vi.fn()
 vi.mock('@/actions/workbench', () => ({ quoteWorkbenchItemAction: vi.fn() }));
 vi.mock('@/actions/create-order-quote', () => ({ quoteSampleOrderAction: mocks.quote }));
 vi.mock('@/actions/order', () => ({ createOrderAction: mocks.create, submitOrderAction: vi.fn(), readOrderSubmissionResultAction: vi.fn(), findCreatedOrdersAction: vi.fn() }));
-vi.mock('@/actions/design-upload', () => ({ signDesignUploadAction: vi.fn(), recordDesignUploadAction: vi.fn(), deleteOrderItemDesignAction: vi.fn() }));
+vi.mock('@/actions/design-upload', () => ({ signDesignUploadAction: vi.fn(), recordDesignUploadAction: vi.fn(), deleteOrderItemDesignAction: vi.fn(),
+  listOrderItemDesignsAction: vi.fn(async () => ({ ok: true, designs: [] })) }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push, replace: mocks.push, refresh: vi.fn() }) }));
 vi.mock('next/image', () => ({ default: ({ alt }: { alt: string }) => <span>{alt}</span> }));
 vi.mock('next/link', () => ({

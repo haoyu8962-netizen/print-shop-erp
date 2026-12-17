@@ -32,6 +32,8 @@ type Props = {
   designs: DesignItem[];
   canEdit: boolean;
   onBusyChange?: (busy: boolean) => void;
+  /** 列表由调用方读取时传入：上传或删除后由调用方重新读取，不刷新整页。 */
+  onFilesChanged?: () => void;
 };
 
 function formatSize(size: string): string {
@@ -47,8 +49,10 @@ export function DesignUploadPanel({
   designs,
   canEdit,
   onBusyChange,
+  onFilesChanged,
 }: Props) {
   const router = useRouter();
+  const refreshFiles = onFilesChanged ?? (() => router.refresh());
   const inputRef = useRef<HTMLInputElement>(null);
   const mutationInFlight = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -106,7 +110,7 @@ export function DesignUploadPanel({
       mutationInFlight.current = false;
       setBusy(false);
       if (inputRef.current) inputRef.current.value = '';
-      if (uploaded > 0) router.refresh();
+      if (uploaded > 0) refreshFiles();
     }
   }
 
@@ -121,7 +125,7 @@ export function DesignUploadPanel({
           setMessage({ tone: 'error', text: result.message });
           return;
         }
-        router.refresh();
+        refreshFiles();
       } catch {
         setMessage({
           tone: 'error',

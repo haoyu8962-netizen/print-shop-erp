@@ -23,7 +23,7 @@ export function fulfillAction(route: Route, result: unknown) {
 }
 
 /**
- * 隔离环境没有对象存储。建单页的签名、传输和登记由这里代答，登记时把设计图写入数据库，
+ * 隔离环境没有对象存储。建单页和工作台的签名、传输和登记由这里代答，登记时把设计图写入数据库，
  * 建单、提交和报价仍由真实服务处理。available 设为 false 时上传按未配置对象存储的真实结果失败。
  */
 export async function serveDesignUploads(page: Page) {
@@ -32,7 +32,7 @@ export async function serveDesignUploads(page: Page) {
     status: 200,
     headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'PUT' },
   }));
-  await page.route((url) => url.pathname === '/orders/new', async (route) => {
+  await page.route((url) => ['/orders/new', '/workbench'].includes(url.pathname), async (route) => {
     const request = route.request();
     const call = request.method() === 'POST' && uploads.available ? readUploadCall(request.postData()) : null;
     if (!call) return route.fallback();

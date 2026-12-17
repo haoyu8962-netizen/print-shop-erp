@@ -23,6 +23,7 @@ vi.mock('@/actions/design-upload', () => ({
   deleteOrderItemDesignAction: vi.fn(),
   recordDesignUploadAction: vi.fn(),
   signDesignUploadAction: vi.fn(),
+  listOrderItemDesignsAction: vi.fn(async () => ({ ok: true, designs: [] })),
 }));
 
 import { OrderForm } from '../OrderForm';
