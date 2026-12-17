@@ -21,10 +21,12 @@ import {
   buildTrustedAdminItemPricingSnapshot,
   buildTrustedAdminPackagingPricingSnapshot,
   hasAdminPricingConfirmationMarker,
+  isIncompleteQuoteSnapshot,
   isTrustedAdminChargePricingSnapshot,
   isTrustedAdminItemPricingSnapshot,
   isTrustedAdminPackagingPricingSnapshot,
   isTrustedAdminPricingSnapshot,
+  itemPricingSnapshotBase,
 } from "./admin-pricing-snapshot";
 import { hasExclusiveTrustedStructuredPlateCoverage } from "./plate-charge-integrity";
 import { orderCascadeLockKey } from "./locks";
@@ -487,7 +489,7 @@ function snapshotRequiresManual(snapshot: unknown): boolean {
     status === "MANUAL_PRICING_REQUIRED" ||
     status === "PENDING_AMOUNT" ||
     status === "EXCLUDED_MANUAL" ||
-    data.complete === false ||
+    isIncompleteQuoteSnapshot(snapshot) ||
     actual.provisional === true ||
     actual.requiresAdminConfirmation === true ||
     source.includes("MANUAL_REQUIRED")
@@ -1397,7 +1399,7 @@ async function persistManualPricingInTx(
         subtotal: manual.subtotal,
         priceOverrideReason: manual.reason,
         pricingSnapshot: buildTrustedAdminItemPricingSnapshot({
-          previous: manual.item.pricingSnapshot,
+          previous: itemPricingSnapshotBase(manual.item),
           now,
           actorId: actor.id,
           previousPriceRevision: order.priceRevision,

@@ -1,7 +1,7 @@
 import type { Prisma } from '../../generated/prisma/client';
 import { OrderChangeRequestStatus, OrderCustomerChargeStatus, OrderItemQuoteDisposition } from '../../generated/prisma/enums';
 import {
-  hasAdminPricingConfirmationMarker, isTrustedAdminChargePricingSnapshot,
+  hasAdminPricingConfirmationMarker, isIncompleteQuoteSnapshot, isTrustedAdminChargePricingSnapshot,
   isTrustedAdminItemPricingSnapshot, isTrustedAdminPackagingPricingSnapshot,
   isTrustedAdminPricingSnapshot,
 } from './admin-pricing-snapshot';
@@ -126,7 +126,7 @@ function pricingSnapshotStillRequiresManual(
     status === 'MANUAL_PRICING_REQUIRED' ||
     status === 'PENDING_AMOUNT' ||
     status === 'EXCLUDED_MANUAL' ||
-    snapshot.complete === false ||
+    isIncompleteQuoteSnapshot(snapshot) ||
     actual.provisional === true ||
     actual.requiresAdminConfirmation === true ||
     source.includes('MANUAL_REQUIRED')

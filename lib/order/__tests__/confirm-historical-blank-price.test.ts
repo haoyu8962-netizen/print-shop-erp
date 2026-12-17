@@ -15,7 +15,7 @@ const command = { orderId: 'order', itemId: 'item', expectedOrderRevision: 3, ex
 const admin = { id: 'admin', role: Role.ADMIN };
 const item = { id: 'item', orderId: 'order', pricingRoute: 'STOCK_BLANK', paperType: '红卡',
   paperWeightGsm: 180, specification: '中号封80×115', quantity: 1000,
-  unitPrice: '0.5', fixedFee: '20', subtotal: '520', pricingSnapshot: null };
+  unitPrice: '0.5', fixedFee: '20', subtotal: '520', suggestedSubtotal: null, pricingSnapshot: null };
 function order(overrides: Record<string, unknown> = {}) {
   return { id: 'order', status: 'FOILING', revision: 3, priceRevision: 2,
     pricingStatus: 'AUTO_CONFIRMED', items: [item], ...overrides };
