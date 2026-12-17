@@ -1,6 +1,6 @@
 import 'server-only';
 import { blankPaperFact } from './blank-paper';
-import { blankPriceIdentityFromCondition, type BlankPriceIdentity } from './blank-price-identity';
+import { blankPaperPricingIssues, blankPriceIdentityFromCondition, type BlankPriceIdentity } from './blank-price-identity';
 
 import Decimal from 'decimal.js';
 import {
@@ -395,6 +395,17 @@ async function readShippingWeightPolicies(
   };
 }
 
+async function readBlankPapers(): Promise<NonNullable<CustomerPriceSectionWorkspaceDto['blankPapers']>> {
+  const papers = await db.material.findMany({ where: { category: 'PAPER' } });
+  const issues = blankPaperPricingIssues(papers);
+  return papers.map((paper) => {
+    const fact = blankPaperFact(paper);
+    const issue = !paper.isActive && fact ? '纸张已停用' : issues.get(paper.id) ?? (paper.outOfStock ? '纸张缺货' : null);
+    return { id: paper.id, label: fact ? `${fact.paperWeightGsm}g${fact.paperType}` : paper.name,
+      isActive: paper.isActive, available: paper.isActive && issue === null, issue };
+  });
+}
+
 /**
  * Reads the existing version-aware workspaces and only projects their selected
  * current/draft rules. Version and draft-baseline selection remain owned by
@@ -417,13 +428,7 @@ export async function getCustomerPriceSectionWorkspace(
       ]),
       shippingWeightPolicy: null,
       ...(section === 'blank' ? {
-        blankPapers: (await db.material.findMany({ where: { category: 'PAPER' } })).map((paper) => {
-          const fact = blankPaperFact(paper);
-          return { id: paper.id, label: fact ? `${fact.paperWeightGsm}g${fact.paperType}` : paper.name,
-            isActive: paper.isActive,
-            available: paper.isActive && !paper.outOfStock && fact !== null,
-            issue: !fact ? '纸张名称或克重不完整' : !paper.isActive ? '纸张已停用' : paper.outOfStock ? '纸张缺货' : null };
-        }),
+        blankPapers: await readBlankPapers(),
       } : {}),
     };
   }

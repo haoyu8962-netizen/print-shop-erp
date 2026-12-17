@@ -317,6 +317,34 @@ describe('CustomerPricingDedicatedSection', () => {
     expect(html).toContain('name="print.foil.Q1000"');
   });
 
+  it('价目里的纸张加价全部列出，原有顺序不变，新增纸张排在后面', () => {
+    const paperRule = (code: string, name: string): CustomerPriceSectionRuleDto => ({
+      ...editableBagRule(), id: code, code,
+      draft: { id: code, code, name, amount: '0.03', exclusiveGroup: 'CUSTOM_PAPER_SURCHARGE', product: null } as
+        NonNullable<CustomerPriceSectionRuleDto['draft']>,
+    });
+    const html = renderToStaticMarkup(
+      <CustomerPricingDedicatedSection
+        workspace={workspace('adds', [source(CustomerPriceBookPurpose.PROCESSING, 'draft')], [
+          paperRule('CUSTOM_PAPER_PINK_PEARL_160', '粉色珠光 160g'),
+          paperRule('CUSTOM_PAPER_DARK_RED_PEARL_160', '暗红珠光 160g'),
+          paperRule('CUSTOM_PAPER_LINEN_150', '莱尼纹 150g'),
+          paperRule('CUSTOM_PAPER_VARIEGATED_PEARL_160', '杂色珠光 160g'),
+        ])}
+        createDraftPurpose={null}
+        focusRuleId="CUSTOM_PAPER_DARK_RED_PEARL_160"
+      />,
+    );
+    expect([...html.matchAll(/name="(adds\.CUSTOM_PAPER_[^"]+)"/gu)].map((match) => match[1])).toEqual([
+      'adds.CUSTOM_PAPER_VARIEGATED_PEARL_160.amount',
+      'adds.CUSTOM_PAPER_LINEN_150.amount',
+      'adds.CUSTOM_PAPER_DARK_RED_PEARL_160.amount',
+      'adds.CUSTOM_PAPER_PINK_PEARL_160.amount',
+    ]);
+    expect(html).toContain('暗红珠光 160g');
+    expect(html).toContain('data-price-rule-focus="customer-section-adds-CUSTOM_PAPER_DARK_RED_PEARL_160-amount"');
+  });
+
   it('只将受信草稿规则 id 解析到所属价格输入框', () => {
     const html = renderToStaticMarkup(
       <CustomerPricingDedicatedSection

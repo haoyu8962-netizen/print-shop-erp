@@ -20,7 +20,7 @@ async function fixture(run: (client: Client, options: { databaseUrl: string; con
     await client.query(`
       CREATE TABLE "_prisma_migrations" (migration_name TEXT, finished_at TIMESTAMPTZ, rolled_back_at TIMESTAMPTZ);
       CREATE TABLE "Material" (id TEXT, name TEXT, specification TEXT, category TEXT, "isActive" BOOLEAN, "outOfStock" BOOLEAN);
-      CREATE TABLE "CustomerPriceBook" (id TEXT, version INT, "isActive" BOOLEAN, "effectiveFrom" TIMESTAMPTZ, "effectiveTo" TIMESTAMPTZ, notes JSONB, purpose TEXT, "settlementType" TEXT);
+      CREATE TABLE "CustomerPriceBook" (id TEXT, version INT, "isActive" BOOLEAN, "effectiveFrom" TIMESTAMP(3), "effectiveTo" TIMESTAMP(3), notes JSONB, purpose TEXT, "settlementType" TEXT);
       CREATE TABLE "Product" (id TEXT, code TEXT, "paperMaterialId" TEXT, "paperType" TEXT, weight INT, specification TEXT, "categoryNodeId" TEXT, category TEXT);
       CREATE TABLE "CustomerPriceRule" (id TEXT, "priceBookId" TEXT, "productId" TEXT, amount NUMERIC, "isActive" BOOLEAN, kind TEXT, "calculationType" TEXT, "triggerCondition" JSONB, "exclusiveGroup" TEXT);
       CREATE TABLE "Order" (id TEXT, status TEXT);
@@ -31,7 +31,7 @@ async function fixture(run: (client: Client, options: { databaseUrl: string; con
       CREATE TABLE "Setting" (key TEXT, value JSONB);
       CREATE TABLE "PriceTier" ("productId" TEXT);
       INSERT INTO "Material" VALUES ('paper','180g红卡','180g','PAPER',true,false);
-      INSERT INTO "CustomerPriceBook" VALUES ('book',1,true,NOW()-INTERVAL '1 day',NULL,'{}','PROCESSING','EXTERNAL_SALES');
+      INSERT INTO "CustomerPriceBook" VALUES ('book',1,true,(NOW() AT TIME ZONE 'UTC')-INTERVAL '1 day',NULL,'{}','PROCESSING','EXTERNAL_SALES');
       INSERT INTO "CustomerPriceRule" VALUES ('rule','book',NULL,0.135,true,'BASE','PER_PIECE','{"schemaVersion":1,"target":"ITEM","pricingRoutes":["STOCK_BLANK"],"paperTypes":["180g红卡"],"specifications":["中号封"]}','STOCK_BASE');
     `);
     for (const entry of readdirSync('prisma/migrations', { withFileTypes: true })) {
@@ -71,6 +71,43 @@ databaseDescribe('blank migration deployment gate', () => {
     expect(await deployBlankPriceMigrations(options, migrate)).toMatchObject({ applied: false, report: { prices: { duplicateRuleGroups: [['duplicate', 'rule']] } } });
     expect(migrate).not.toHaveBeenCalled();
     expect((await client.query('SELECT * FROM "_prisma_migrations" WHERE finished_at IS NULL')).rows).toEqual([]);
+  }));
+
+  it.each([
+    ['UTC', 'UTC'], ['UTC', 'Asia/Shanghai'], ['Asia/Shanghai', 'UTC'], ['Asia/Shanghai', 'Asia/Shanghai'],
+  ])('运行时区 %s、数据库时区 %s：换版前拦下仍生效的旧零价，换版后放行', async (runtimeZone, databaseZone) => fixture(async (client, options) => {
+    vi.stubEnv('TZ', runtimeZone);
+    try {
+      expect(new Date(2026, 9, 20, 12).getTimezoneOffset()).toBe(runtimeZone === 'UTC' ? 0 : -480);
+      const target = new URL(options.databaseUrl);
+      target.searchParams.set('options', `${target.searchParams.get('options')} -c timezone=${databaseZone}`);
+      const deploy = (migrate: () => Promise<void>) => deployBlankPriceMigrations({ ...options, databaseUrl: target.href }, migrate);
+      await client.query(`
+        UPDATE "CustomerPriceBook" SET "effectiveTo" = (NOW() AT TIME ZONE 'UTC') + INTERVAL '2 hours';
+        INSERT INTO "CustomerPriceBook" SELECT 'next',2,true,"effectiveTo",NULL,'{}',purpose,"settlementType" FROM "CustomerPriceBook";
+        INSERT INTO "Product" VALUES ('product','OLD',NULL,'180g红卡',180,'中号封',NULL,'BLANK_STOCK');
+        INSERT INTO "CustomerPriceRule" SELECT 'next-rule','next',NULL,amount,"isActive",kind,"calculationType","triggerCondition","exclusiveGroup" FROM "CustomerPriceRule";
+        UPDATE "CustomerPriceRule" SET amount = 0, "productId" = 'product' WHERE id = 'rule';
+      `);
+      const migrate = vi.fn(async () => {});
+      expect(await deploy(migrate)).toMatchObject({ applied: false, report: {
+        versionSelection: { currentIds: ['book'], scheduledIds: ['next'] },
+        prices: { positive: 0, zero: 1, legacyZeroRuleIds: ['rule'] },
+      } });
+      expect(migrate).not.toHaveBeenCalled();
+
+      await client.query(`
+        UPDATE "CustomerPriceBook" SET "effectiveTo" = (NOW() AT TIME ZONE 'UTC') - INTERVAL '2 hours' WHERE id = 'book';
+        UPDATE "CustomerPriceBook" SET "effectiveFrom" = (NOW() AT TIME ZONE 'UTC') - INTERVAL '2 hours' WHERE id = 'next';
+      `);
+      expect(await deploy(migrate)).toMatchObject({ applied: true, report: {
+        versionSelection: { currentIds: ['next'], scheduledIds: [] },
+        prices: { positive: 1, zero: 0, legacyZeroRuleIds: [] },
+      } });
+      expect(migrate).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   }));
 
   it('holds the shared price authority lock through migration and releases it on failure', async () => fixture(async (client, options) => {

@@ -8,6 +8,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import {
   addBlankPaperSchema,
+  blankPaperFact,
   blankPriceMatrixSchema,
   type BlankPriceMatrixInput,
   blankSpecificationKey,
@@ -162,8 +163,11 @@ export type CustomerPriceBookDraftImpactChangeDto = {
   draft: CustomerPriceBookDraftImpactPriceDto | null;
   changedFields: string[];
   direction: 'UP' | 'DOWN' | 'MIXED' | 'OTHER' | 'ADDED' | 'REMOVED';
+  /** 只有一个价格变化时给出差额。 */
   deltaAmount: string | null;
-  deltaPercent: string | null;
+  /** 首重、续重等每个变化价格各算涨跌幅后的最低值和最高值；原价为零时不计。 */
+  deltaPercentMin: string | null;
+  deltaPercentMax: string | null;
 };
 
 export type CustomerPriceBookDraftPublishPreviewDto = {
@@ -792,45 +796,36 @@ function impactDelta(
   draft: ImpactRuleRow | null,
 ): Pick<
   CustomerPriceBookDraftImpactChangeDto,
-  'direction' | 'deltaAmount' | 'deltaPercent'
+  'direction' | 'deltaAmount' | 'deltaPercentMin' | 'deltaPercentMax'
 > {
-  if (!current) {
-    return { direction: 'ADDED', deltaAmount: null, deltaPercent: null };
-  }
-  if (!draft) {
-    return { direction: 'REMOVED', deltaAmount: null, deltaPercent: null };
-  }
+  const noDelta = { deltaAmount: null, deltaPercentMin: null, deltaPercentMax: null };
+  if (!current) return { direction: 'ADDED', ...noDelta };
+  if (!draft) return { direction: 'REMOVED', ...noDelta };
 
   const pairs: Array<[unknown, unknown]> = [
     [current.amount, draft.amount],
     [current.incrementAmount, draft.incrementAmount],
   ];
-  const directions: number[] = [];
-  let primaryDelta: Prisma.Decimal | null = null;
-  let primaryPercent: Prisma.Decimal | null = null;
+  const deltas: Prisma.Decimal[] = [];
+  const percents: Prisma.Decimal[] = [];
 
   for (const [beforeRaw, afterRaw] of pairs) {
     if (beforeRaw === null || beforeRaw === undefined) continue;
     if (afterRaw === null || afterRaw === undefined) continue;
     const before = new Prisma.Decimal(String(beforeRaw));
-    const after = new Prisma.Decimal(String(afterRaw));
-    const compared = after.comparedTo(before);
-    if (compared === 0) continue;
-    directions.push(compared);
-    if (!primaryDelta) {
-      primaryDelta = after.minus(before);
-      primaryPercent = before.isZero()
-        ? null
-        : primaryDelta.dividedBy(before).times(100);
-    }
+    const delta = new Prisma.Decimal(String(afterRaw)).minus(before);
+    if (delta.isZero()) continue;
+    deltas.push(delta);
+    if (!before.isZero()) percents.push(delta.dividedBy(before).times(100).toDecimalPlaces(1));
   }
 
-  const hasUp = directions.some((direction) => direction > 0);
-  const hasDown = directions.some((direction) => direction < 0);
+  const hasUp = deltas.some((delta) => delta.gt(0));
+  const hasDown = deltas.some((delta) => delta.lt(0));
   return {
     direction: hasUp && hasDown ? 'MIXED' : hasUp ? 'UP' : hasDown ? 'DOWN' : 'OTHER',
-    deltaAmount: primaryDelta?.toDecimalPlaces(4).toString() ?? null,
-    deltaPercent: primaryPercent?.toDecimalPlaces(1).toString() ?? null,
+    deltaAmount: deltas.length === 1 ? deltas[0]!.toDecimalPlaces(4).toString() : null,
+    deltaPercentMin: percents.length > 0 ? Prisma.Decimal.min(...percents).toString() : null,
+    deltaPercentMax: percents.length > 0 ? Prisma.Decimal.max(...percents).toString() : null,
   };
 }
 
@@ -1322,12 +1317,12 @@ export async function getCustomerPriceBookDraftPublishPreview(
     const allCodes = new Set([...currentByCode.keys(), ...draftByCode.keys()]);
     const changes = buildImpactChanges(currentRules, draftRules)
       .sort((left, right) => {
-        if (left.deltaPercent !== null && right.deltaPercent !== null) {
-          return new Prisma.Decimal(right.deltaPercent)
-            .comparedTo(new Prisma.Decimal(left.deltaPercent));
+        if (left.deltaPercentMax !== null && right.deltaPercentMax !== null) {
+          return new Prisma.Decimal(right.deltaPercentMax)
+            .comparedTo(new Prisma.Decimal(left.deltaPercentMax));
         }
-        if (left.deltaPercent !== null) return -1;
-        if (right.deltaPercent !== null) return 1;
+        if (left.deltaPercentMax !== null) return -1;
+        if (right.deltaPercentMax !== null) return 1;
         return left.name.localeCompare(right.name, 'zh-CN');
       });
 
@@ -1340,7 +1335,7 @@ export async function getCustomerPriceBookDraftPublishPreview(
     }
 
     const percentValues = changes
-      .map((change) => change.deltaPercent)
+      .flatMap((change) => [change.deltaPercentMin, change.deltaPercentMax])
       .filter((value): value is string => value !== null)
       .map((value) => new Prisma.Decimal(value));
     const normalizedRules = await validationRules(tx, draft.id);
@@ -3143,7 +3138,7 @@ export async function discardCustomerPriceBookDraft(
 export async function cancelScheduledCustomerPriceBook(
   input: CancelScheduledCustomerPriceBookInput,
   actor: AuditActor,
-  now: Date = new Date(),
+  suppliedNow?: Date,
 ): Promise<{ id: string; version: number; purpose: CustomerPriceBookPurpose }> {
   const reason = input.reason.trim();
   if (reason.length < 2 || reason.length > 500) {
@@ -3153,6 +3148,8 @@ export async function cancelScheduledCustomerPriceBook(
   try {
     return await db.$transaction(async (tx) => {
       await acquirePriceRuleSnapshotWriteLock(tx);
+      // 等锁期间计划可能已经生效并用于报价，取得锁后才能判断是否仍可取消。
+      const now = suppliedNow ?? new Date();
       const scheduled = await tx.customerPriceBook.findUnique({
         where: { id: input.priceBookId },
         select: {
@@ -3177,7 +3174,9 @@ export async function cancelScheduledCustomerPriceBook(
         !scheduled.isActive ||
         scheduled.effectiveFrom <= now
       ) {
-        throw new CustomerPriceBookAdminError('只能取消尚未生效的计划版本');
+        throw new CustomerPriceBookAdminError(
+          '只能取消尚未生效的计划版本，请刷新查看当前价格；已经生效的价格需要重新调价',
+        );
       }
       if (
         !Number.isFinite(input.expectedUpdatedAt.getTime()) ||
@@ -3297,13 +3296,10 @@ export async function cancelScheduledCustomerPriceBook(
 export async function rescheduleCustomerPriceBook(
   input: RescheduleCustomerPriceBookInput,
   actor: AuditActor,
-  now: Date = new Date(),
+  suppliedNow?: Date,
 ): Promise<{ id: string; version: number; purpose: CustomerPriceBookPurpose }> {
   if (!Number.isFinite(input.effectiveFrom.getTime())) {
     throw new CustomerPriceBookAdminError('生效时间非法');
-  }
-  if (input.effectiveFrom <= now) {
-    throw new CustomerPriceBookAdminError('改期后的生效时间必须晚于当前时间');
   }
   const reason = input.reason.trim();
   if (reason.length < 2 || reason.length > 500) {
@@ -3313,6 +3309,11 @@ export async function rescheduleCustomerPriceBook(
   try {
     return await db.$transaction(async (tx) => {
       await acquirePriceRuleSnapshotWriteLock(tx);
+      // 等锁期间原计划可能已经生效，新时间也可能已经过去，取得锁后再判断。
+      const now = suppliedNow ?? new Date();
+      if (input.effectiveFrom <= now) {
+        throw new CustomerPriceBookAdminError('改期后的生效时间必须晚于当前时间');
+      }
       const scheduled = await tx.customerPriceBook.findUnique({
         where: { id: input.priceBookId },
         select: {
@@ -3337,7 +3338,9 @@ export async function rescheduleCustomerPriceBook(
         !scheduled.isActive ||
         scheduled.effectiveFrom <= now
       ) {
-        throw new CustomerPriceBookAdminError('只能调整尚未生效的计划版本');
+        throw new CustomerPriceBookAdminError(
+          '只能调整尚未生效的计划版本，请刷新查看当前价格；已经生效的价格需要重新调价',
+        );
       }
       if (
         !Number.isFinite(input.expectedUpdatedAt.getTime()) ||
@@ -3901,15 +3904,21 @@ export async function updateBlankPriceMatrixDraft(
     const ruleIds: string[] = [];
     const editedAt = new Date(Math.max(now.getTime(), book.updatedAt.getTime() + 1));
     for (const cell of input.cells) {
-      const resolved = await resolveBlankPaperInTx(tx, { mode: 'existing', id: cell.paperId }, catalog, actor);
+      const paper = catalog.papers.find((row) => row.id === cell.paperId);
+      const fact = paper ? blankPaperFact(paper) : null;
       const spec = BLANK_SPECIFICATIONS.find((entry) => entry.key === cell.specificationKey)!;
-      const identity = blankPriceIdentity({ ...resolved.fact, specification: spec.label })!;
-      if (seen.has(identity.key)) throw new CustomerPriceBookAdminError('同一纸张规格不能重复提交');
-      seen.add(identity.key);
-      const existing = byKey.get(identity.key);
+      const identity = fact ? blankPriceIdentity({ ...fact, specification: spec.label }) : null;
+      if (identity) {
+        if (seen.has(identity.key)) throw new CustomerPriceBookAdminError('同一纸张规格不能重复提交');
+        seen.add(identity.key);
+      }
+      // 没有改价的格子不写入，其纸张资料有问题时不影响其他纸张保存。
+      const existing = identity ? byKey.get(identity.key) : undefined;
       if (!existing && cell.amount === null) continue;
       const amount = new Prisma.Decimal(cell.amount ?? '0');
       if (existing && existing.isActive && existing.amount?.eq(amount) && existing.productId === null) continue;
+      const resolved = await resolveBlankPaperInTx(tx, { mode: 'existing', id: cell.paperId, label: cell.paperLabel }, catalog, actor);
+      if (!identity) throw new CustomerPriceBookAdminError(`${resolved.label}不能录入单价，请先在纸张管理中处理`);
       const data = { productId: null, amount, isActive: true, triggerCondition: blankPriceTriggerCondition(identity), updatedAt: editedAt };
       const rule = existing
         ? await tx.customerPriceRule.update({ where: { id: existing.id }, data })

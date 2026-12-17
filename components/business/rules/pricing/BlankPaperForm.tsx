@@ -27,12 +27,13 @@ export function BlankPaperForm({
   );
   const [result, action, pending] = useActionState(
     async (_previous: AddBlankPaperResult | null, form: FormData) => {
+      const paperId = String(form.get('paperId') ?? '');
       return addBlankPaperAction({
         priceBookId,
         expectedUpdatedAt,
         paper:
           mode === 'existing'
-            ? { mode, id: String(form.get('paperId') ?? '') }
+            ? { mode, id: paperId, label: papers.find((paper) => paper.id === paperId)?.name ?? '' }
             : {
                 mode,
                 name: String(form.get('paperName') ?? ''),
@@ -55,6 +56,7 @@ export function BlankPaperForm({
   return (
     <form
       action={action}
+      onReset={(event) => event.preventDefault()}
       aria-label="新建纸张与规格价格"
       aria-busy={pending}
       className="space-y-6 rounded-xl border bg-card p-5"

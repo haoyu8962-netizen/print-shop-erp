@@ -21,6 +21,7 @@ import {
 } from '@/components/ui-business';
 import type { MaterialMutationResult } from '@/actions/owner-materials.types';
 import type { WarehouseLocationOption } from '@/lib/warehouse';
+import { selectedLocationLabel, warehouseLocationLabel } from '@/lib/warehouse-location-label';
 import { TX_REASON_OPTIONS } from '@/lib/material-labels';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
@@ -144,7 +145,7 @@ export function StockTransactionForm({ action, unit, locationOptions, initialIde
     const nextReason = String(formData.get('reasonType') ?? '');
     setPreview({
       direction: nextDirection,
-      locationLabel: stockLocationLabel(
+      locationLabel: selectedLocationLabel(
         String(formData.get('locationId') ?? ''),
         locationOptions,
       ),
@@ -243,8 +244,7 @@ export function StockTransactionForm({ action, unit, locationOptions, initialIde
           {locationId && !locationOptions.some((option) => option.id === locationId) ? <option value={locationId}>原库位已停用，请重新选择</option> : null}
           {locationOptions.map((option) => (
             <option key={option.id} value={option.id}>
-              {option.warehouseName} / {option.name}
-              {option.isDefault ? '（默认）' : ''}
+              {warehouseLocationLabel(option)}
             </option>
           ))}
         </NativeSelect>
@@ -405,17 +405,6 @@ function setPositiveQuantityValidity(input: HTMLInputElement) {
   input.setCustomValidity('');
   if (!/^\d{1,10}(\.\d{1,2})?$/.test(input.value.trim())) return;
   if (Number(input.value) <= 0) input.setCustomValidity('数量必须大于 0');
-}
-
-function stockLocationLabel(
-  locationId: string,
-  options: readonly WarehouseLocationOption[],
-): string {
-  const location = locationId
-    ? options.find((option) => option.id === locationId)
-    : options.find((option) => option.isDefault);
-  if (!location) return locationId ? `库位 ${locationId}` : '系统默认库位';
-  return `${location.warehouseName} / ${location.name}${location.isDefault ? '（默认）' : ''}`;
 }
 
 function toStockTransactionErrorSummary(

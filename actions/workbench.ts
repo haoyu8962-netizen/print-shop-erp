@@ -99,13 +99,12 @@ export async function quoteWorkbenchAction(
         status: 'error',
         message: '所选纸张缺少克重，请联系管理员补充产品资料后再计算',
       };
-    // Keep the catalog-validated identity and weight separate. The display
-    // prefix must not consume the persisted/order paper name's 32 characters.
+    // Keep the catalog-validated identity and weight separate.
     const paperFact = canonicalizeCreateOrderPaperFact(
       input.paperType,
       paperWeightGsm,
     );
-    if (!paperFact || paperFact.paperType.length > 32)
+    if (!paperFact)
       return {
         status: 'error',
         message: '所选纸张名称暂不支持自动报价，请联系管理员核价',

@@ -4,6 +4,9 @@ import type { InventoryCountMaterialRow } from './inventory-count';
 // 那个文件 import 了 db，客户端组件一旦按值 import 就会把 Prisma client 拖进
 // 浏览器包。这里只有 import type，node 环境可以直接测。
 
+/** 一次盘点最多提交的库位数，页面提示与提交校验共用。 */
+export const INVENTORY_COUNT_SUBMIT_LIMIT = 100;
+
 /** 表格行的 key，和服务端 `${materialId}:${locationId}` 同构。 */
 export function countKey(materialId: string, locationId: string): string {
   return `${materialId}:${locationId}`;
@@ -20,6 +23,8 @@ export type CountEntry = {
    * 等于没装。这是整套守卫的支点，改这里之前先看 DECISIONS。
    */
   book: string;
+  /** 物料名称和编码，换到其他搜索结果后用来提示还有哪些没有提交。 */
+  material: string;
 };
 
 export type BookQuantitySnapshots = Readonly<Record<string, string>>;
@@ -75,18 +80,43 @@ export function sameBookQuantity(a: string, b: string): boolean {
   return left === right;
 }
 
+/** 只去掉指定的行，其余录入和账面数保持原样。 */
+export function omitCountKeys<T>(
+  current: Readonly<Record<string, T>>,
+  keys: ReadonlySet<string>,
+): Record<string, T> {
+  return Object.fromEntries(
+    Object.entries(current).filter(([key]) => !keys.has(key)),
+  );
+}
+
+/** 已填写、但不在当前表格中的录入。提交只包含当前表格，这些会留到以后提交。 */
+export function listEntriesOutsideRows(
+  rows: readonly InventoryCountMaterialRow[],
+  counts: Readonly<Record<string, CountEntry>>,
+): CountEntry[] {
+  const shown = new Set(
+    rows.flatMap((row) =>
+      row.locations.map((location) => countKey(row.id, location.locationId)),
+    ),
+  );
+  return Object.values(omitCountKeys(counts, shown));
+}
+
 /**
  * 从当前表格数据 + 录入状态派生提交明细。
  *
  * bookQuantity 取 **entry.book**（这一行首次展示时钉住的账面数），**不是**
  * location.currentStock（最近一次 fetch 的显示值）。这两者在「录入后又刷新/
  * 搜索过」时会分叉，用后者等于把守卫关掉。
+ *
+ * 停用物料不能盘点，填写期间被停用的行不进入提交，录入保留到重新启用。
  */
 export function buildSubmittedItems(
   rows: readonly InventoryCountMaterialRow[],
   counts: Readonly<Record<string, CountEntry>>,
 ): SubmittedCountItem[] {
-  return rows.flatMap((row) =>
+  return rows.filter((row) => row.isActive).flatMap((row) =>
     row.locations.flatMap((location) => {
       const entry = counts[countKey(row.id, location.locationId)];
       const counted = parseCountValue(entry?.value ?? '');

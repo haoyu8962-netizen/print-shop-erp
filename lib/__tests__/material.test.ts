@@ -64,6 +64,7 @@ import {
   setMaterialActive,
   updateMaterial,
 } from '../material';
+import { RETIRED_PAPER_MESSAGE } from '../rules/paper-availability';
 
 beforeEach(() => {
   txMock.product.count.mockReset().mockResolvedValue(0);
@@ -76,7 +77,7 @@ beforeEach(() => {
   for (const fn of Object.values(dbMock.material)) fn.mockReset();
   dbMock.materialTransaction.create.mockReset();
   dbMock.$transaction.mockReset().mockImplementation((cb) => cb(txMock));
-  txMock.$queryRaw.mockReset();
+  txMock.$queryRaw.mockReset().mockResolvedValue([]);
   txMock.$executeRaw.mockReset().mockResolvedValue(undefined);
   txMock.warehouseLocation.findUnique.mockReset();
   txMock.warehouseLocation.findFirst.mockReset().mockResolvedValue({
@@ -345,6 +346,21 @@ describe('updateMaterial', () => {
       specification: material.specification, unit: '张', safetyStock: null, averageCost: null,
     })).rejects.toThrow('纸张已用于历史产品');
     expect(txMock.material.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['改成含斜线的名称', makeMaterial({ name: '160g甲纸' }), MaterialCategory.PAPER, false],
+    ['把含斜线的其他物料改为纸张', makeMaterial({ name: '160g甲/乙纸', category: MaterialCategory.OTHER }), MaterialCategory.PAPER, false],
+    ['原有含斜线名称不变', makeMaterial({ name: '160g甲/乙纸' }), MaterialCategory.PAPER, true],
+    ['非纸张物料', makeMaterial({ name: '油墨', category: MaterialCategory.OTHER }), MaterialCategory.OTHER, true],
+  ])('%s：按纸张名称规则处理', async (_label, material, category, allowed) => {
+    txMock.material.findUnique.mockResolvedValue(material);
+    txMock.material.update.mockResolvedValue(material);
+    const result = updateMaterial('mat1', { code: material.code, name: '160g甲/乙纸', category,
+      specification: material.specification, unit: '张', safetyStock: null, averageCost: null });
+    if (allowed) await expect(result).resolves.toBeDefined();
+    else await expect(result).rejects.toThrow('纸张名称不能包含斜线或竖线');
+    expect(txMock.material.update).toHaveBeenCalledTimes(allowed ? 1 : 0);
   });
 
   it('throws when target missing', async () => {
@@ -731,6 +747,30 @@ describe('paper identity guard entry points', () => {
     await updateMaterial('mat1', { ...data, averageCost: '0.1200' });
     expect(txMock.material.findMany).not.toHaveBeenCalled();
     expect(txMock.material.update).toHaveBeenCalledOnce();
+  });
+  it.each([
+    { name: '120g红卡', specification: null },
+    { name: '红卡', specification: '120g A4' },
+  ])('停用克重的纸张不能新建，也不能由其他克重改成：%j', async (retired) => {
+    await expect(createMaterial({ ...data, ...retired })).rejects.toThrow(RETIRED_PAPER_MESSAGE);
+    txMock.material.findUnique.mockResolvedValue(makeMaterial(data));
+    await expect(updateMaterial('mat1', { ...data, ...retired })).rejects.toThrow(RETIRED_PAPER_MESSAGE);
+    txMock.material.findUnique.mockResolvedValue(makeMaterial({ ...data, ...retired, category: MaterialCategory.OTHER }));
+    await expect(updateMaterial('mat1', { ...data, ...retired })).rejects.toThrow(RETIRED_PAPER_MESSAGE);
+    expect(txMock.material.create).not.toHaveBeenCalled();
+    expect(txMock.material.update).not.toHaveBeenCalled();
+  });
+  it('已有的停用克重纸张可以维护其他资料，不能改成另一种停用克重纸张', async () => {
+    const historical = { ...data, name: '120g红卡', specification: '120g' };
+    txMock.material.findUnique.mockResolvedValue(makeMaterial(historical));
+    await updateMaterial('mat1', { ...historical, specification: '120g A4', safetyStock: '20' });
+    expect(txMock.material.update).toHaveBeenCalledOnce();
+    await expect(updateMaterial('mat1', { ...historical, name: '120g蓝卡' })).rejects.toThrow(RETIRED_PAPER_MESSAGE);
+    expect(txMock.material.update).toHaveBeenCalledOnce();
+  });
+  it('其他分类的物料不受纸张克重限制', async () => {
+    await createMaterial({ ...data, name: '120g胶水', category: MaterialCategory.OTHER });
+    expect(txMock.material.create).toHaveBeenCalledOnce();
   });
   it('unweighted acceptance paper creation retains existing behavior', async () => {
     await createMaterial({ ...data, name: '验收纸张20260920' });

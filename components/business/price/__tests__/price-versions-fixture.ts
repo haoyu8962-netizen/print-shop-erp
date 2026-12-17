@@ -28,7 +28,7 @@ export function versionPreview(state: 'ready' | 'empty' | 'invalid' | 'risk' = '
       quantityLabel: '1,000–1,999 个', calculationType: CustomerPriceCalculationType.PER_PIECE,
       current: { amount: '0.325', includedUnits: null, incrementUnits: null, incrementAmount: null, isActive: true },
       draft: { amount: '0.3251', includedUnits: null, incrementUnits: null, incrementAmount: null, isActive: true },
-      changedFields: ['单价'], direction: 'UP', deltaAmount: '0.0001', deltaPercent: '0.03' }],
+      changedFields: ['单价'], direction: 'UP', deltaAmount: '0.0001', deltaPercentMin: '0.03', deltaPercentMax: '0.03' }],
     validation: state === 'invalid' ? { status: 'FAIL', issues: [{ path: 'rules', message: '数量范围重叠，请调整后重试' }] }
       : empty ? { status: 'FAIL', issues: [{ path: 'rules', message: '草稿与当前版本没有价格或规则变化，无需发布' }] }
       : { status: 'PASS', issues: [] },

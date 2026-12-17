@@ -1,5 +1,6 @@
 import { acquireWarehouseStockLock } from '@/lib/warehouse-coordination';
-import { isRetiredPaper } from '@/lib/rules/paper-availability';
+import { isRetiredPaper, RETIRED_PAPER_MESSAGE } from '@/lib/rules/paper-availability';
+import { catalogPaperIdentityKeys } from '@/lib/order/catalog-paper-identity';
 import { orderFoilColorOptions } from '@/lib/order/foil-color-identity';
 import { createHash } from 'node:crypto';
 import Decimal from 'decimal.js';
@@ -24,9 +25,10 @@ import { enqueueNotificationInTransaction } from './notification/transactional-o
 import type { EnqueueClient } from './background-jobs/repository';
 import { sortBySearchRelevance } from './search-ranking';
 import { parseCatalogPaperWeight } from './order/catalog-pricing-facts';
+import { hasPaperNameSeparator } from './price/blank-paper';
 import { acquirePriceRuleSnapshotWriteLock } from './price/rule-snapshot-lock';
 import { materialStockAlertForCrossing } from './material-stock-alert';
-import { paperIdentityMutationError } from './material-paper-identity';
+import { activePaperNameConflict, paperIdentityMutationError } from './material-paper-identity';
 
 export { MATERIAL_CATEGORY_LABELS } from './material-labels';
 
@@ -41,6 +43,13 @@ export class MaterialUnitChangeError extends MaterialInvariantError {
   constructor(message: string) {
     super(message);
     this.name = 'MaterialUnitChangeError';
+  }
+}
+
+export class MaterialNameConflictError extends MaterialInvariantError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MaterialNameConflictError';
   }
 }
 
@@ -366,14 +375,48 @@ export type UpdateMaterialData = Omit<CreateMaterialData, 'code'> & {
 export const MATERIAL_UNIT_IMMUTABLE_MESSAGE =
   '计量单位决定库存与业务数量的含义，物料创建后不能修改；如需使用新单位，请新建物料。';
 
+/** 已有的含斜线名称可以原样保留，新填写的纸张名称只能表示一种纸张。 */
+function assertSinglePaperName(
+  next: { category: MaterialCategory; name: string },
+  previous: { category: MaterialCategory; name: string } | null,
+): void {
+  if (next.category !== MaterialCategory.PAPER || !hasPaperNameSeparator(next.name)) return;
+  if (previous?.category === next.category && previous.name === next.name) return;
+  throw new MaterialInvariantError('纸张名称不能包含斜线或竖线，请为每种纸张分别建立资料');
+}
+
+type PaperIdentity = Pick<MaterialSummary, 'category' | 'name' | 'specification'>;
+
+/** 停用克重不能新建，也不能由其他纸张改成；已有的这类纸张仍可维护库存、成本等资料。 */
+function assertPaperWeightAvailable(next: PaperIdentity, previous: PaperIdentity | null): void {
+  if (next.category !== MaterialCategory.PAPER || !isRetiredPaper(next)) return;
+  if (previous?.category === next.category && isRetiredPaper(previous)) {
+    const previousKeys = catalogPaperIdentityKeys(previous);
+    if ([...catalogPaperIdentityKeys(next)].every((key) => previousKeys.has(key))) return;
+  }
+  throw new MaterialInvariantError(RETIRED_PAPER_MESSAGE);
+}
+
+async function assertActivePaperNameAvailable(
+  tx: Prisma.TransactionClient,
+  name: string,
+  exceptId: string | null = null,
+): Promise<void> {
+  const conflict = await activePaperNameConflict(tx, name, exceptId);
+  if (conflict) throw new MaterialNameConflictError(conflict);
+}
+
 export async function createMaterial(
   data: CreateMaterialData,
 ): Promise<MaterialSummary> {
+  assertSinglePaperName(data, null);
+  assertPaperWeightAvailable(data, null);
   const code = await resolveBusinessCode('MATERIAL', data.code);
   return db.$transaction(async (tx) => {
     await acquirePriceRuleSnapshotWriteLock(tx);
     const identityError = await paperIdentityMutationError(tx, data);
     if (identityError) throw new MaterialInvariantError(identityError);
+    if (data.category === MaterialCategory.PAPER) await assertActivePaperNameAvailable(tx, data.name);
     return tx.material.create({
       data: {
         code,
@@ -404,6 +447,8 @@ export async function updateMaterial(
     if (target.unit !== data.unit) {
       throw new MaterialUnitChangeError(MATERIAL_UNIT_IMMUTABLE_MESSAGE);
     }
+    assertSinglePaperName(data, target);
+    assertPaperWeightAvailable(data, target);
 
     if (
       target.category === MaterialCategory.PAPER &&
@@ -419,6 +464,12 @@ export async function updateMaterial(
 
     const identityError = await paperIdentityMutationError(tx, data, target);
     if (identityError) throw new MaterialInvariantError(identityError);
+    if (
+      target.isActive && data.category === MaterialCategory.PAPER &&
+      (target.category !== data.category || target.name !== data.name)
+    ) {
+      await assertActivePaperNameAvailable(tx, data.name, id);
+    }
 
     return tx.material.update({
       where: { id },
@@ -458,9 +509,12 @@ export async function setMaterialActive(
     });
     if (!target) throw new MaterialInvariantError('目标物料不存在');
     if (isActive && target.category === MaterialCategory.PAPER && isRetiredPaper(target)) {
-      throw new MaterialInvariantError('120g 纸张已停用，请选择其他克重');
+      throw new MaterialInvariantError(RETIRED_PAPER_MESSAGE);
     }
     if (target.isActive === isActive) return target;
+    if (isActive && target.category === MaterialCategory.PAPER) {
+      await assertActivePaperNameAvailable(tx, target.name, id);
+    }
 
     return tx.material.update({
       where: { id },

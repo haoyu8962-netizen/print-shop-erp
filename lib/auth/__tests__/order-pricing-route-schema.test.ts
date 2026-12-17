@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  createMaterialSchema,
   createOrderQuoteItemsSchema,
   createOrderSchema,
+  quoteExternalOrderChargesSchema,
 } from '../schemas';
 
 function item(overrides: Record<string, unknown> = {}) {
@@ -69,6 +71,26 @@ function order(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+it('纸张资料允许的最长名称加上最大克重后，建单和报价都能接受', () => {
+  const name = '纸'.repeat(64);
+  const material = { code: 'PAPER-LONG', category: 'PAPER', specification: '2000g', unit: '张', safetyStock: null, averageCost: null };
+  expect(createMaterialSchema.safeParse({ ...material, name }).success).toBe(true);
+  expect(createMaterialSchema.safeParse({ ...material, name: `${name}纸` }).success).toBe(false);
+
+  const accepts = (paperType: string) => {
+    const facts = item({ paperType, paperWeightGsm: 2_000 });
+    const shipment = { shipmentKey: 'a', province: '广东', billableWeightKg: null, itemQuantity: 1_000, itemQuantities: [1_000] };
+    return {
+      order: createOrderSchema.safeParse(order({ items: [facts] })).success,
+      quote: createOrderQuoteItemsSchema.safeParse({ items: [facts] }).success,
+      charges: quoteExternalOrderChargesSchema.safeParse({ isSfCollect: false, shipments: [shipment],
+        items: [{ quantity: 1_000, paperWeightGsm: 2_000, paperType, productStructure: 'STANDARD_ENVELOPE' }] }).success,
+    };
+  };
+  expect(accepts(`2000g${name}`)).toEqual({ order: true, quote: true, charges: true });
+  expect(accepts(`2000g${name}纸`)).toEqual({ order: false, quote: false, charges: false });
+});
 
 describe('new-order pricing route schema', () => {
   it('allows three front-side custom colors and leaves their price to admin final pricing', () => {

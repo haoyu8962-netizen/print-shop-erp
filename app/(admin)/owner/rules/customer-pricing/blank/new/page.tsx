@@ -2,7 +2,6 @@ import Link from 'next/link';
 import { requirePermission } from '@/lib/auth/permissions';
 import { getCustomerPriceSectionWorkspace } from '@/lib/price/customer-price-section-workspace';
 import { listExternalCreateOrderPaperOptions } from '@/lib/material';
-import { blankPaperFact } from '@/lib/price/blank-paper';
 import { BlankPaperForm } from '@/components/business/rules/pricing/BlankPaperForm';
 import { RuleCenterPageHeader } from '@/components/business/rules/RuleCenterPageHeader';
 import { FormPage } from '@/app/_components/FormPage';
@@ -19,6 +18,11 @@ export default async function NewBlankPaperPage() {
   const draft = workspace.sources.find(
     (source) => source.purpose === 'PROCESSING',
   )?.draft;
+  const priceable = new Map(
+    (workspace.blankPapers ?? [])
+      .filter((paper) => paper.available)
+      .map((paper) => [paper.id, paper.label]),
+  );
   return (
     <FormPage>
       <RuleCenterPageHeader
@@ -30,15 +34,8 @@ export default async function NewBlankPaperPage() {
           priceBookId={draft.id}
           expectedUpdatedAt={draft.updatedAt}
           papers={papers.flatMap((paper) => {
-            const fact = blankPaperFact(paper);
-            return !paper.outOfStock && fact
-              ? [
-                  {
-                    id: paper.id,
-                    name: `${fact.paperWeightGsm}g${fact.paperType}`,
-                  },
-                ]
-              : [];
+            const name = priceable.get(paper.id);
+            return name ? [{ id: paper.id, name }] : [];
           })}
         />
       ) : (

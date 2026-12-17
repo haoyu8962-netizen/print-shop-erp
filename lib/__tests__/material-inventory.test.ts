@@ -89,6 +89,7 @@ describe('getMaterialInventoryDashboard', () => {
       activeMaterialCount: 1,
       lowStockCount: 1,
       stockValue: '12.50',
+      missingCostCount: 0,
       todayIn: '8.00',
       todayOut: '1.50',
     });
@@ -134,10 +135,27 @@ describe('getMaterialInventoryDashboard', () => {
       materialCount: 1,
       activeMaterialCount: 0,
       lowStockCount: 0,
-      stockValue: '0.00',
+      stockValue: null,
+      missingCostCount: 1,
       todayIn: '0.00',
       todayOut: '0.00',
     });
+  });
+
+  it.each([
+    { title: '部分物料缺参考成本时合计已知金额并统计缺少的种数', stocks: [['5.00', '2.5000'], ['3.00', null], ['4.00', null]], stockValue: '12.50', missingCostCount: 2 },
+    { title: '有库存的物料都缺参考成本时，没有库存的物料不会让合计变成 0', stocks: [['3.00', null], ['0.00', '2.5000']], stockValue: null, missingCostCount: 1 },
+    { title: '参考成本录为 0 属于已知金额', stocks: [['3.00', '0.0000']], stockValue: '0.00', missingCostCount: 0 },
+    { title: '没有库存时金额就是 0，不要求补参考成本', stocks: [['0.00', null]], stockValue: '0.00', missingCostCount: 0 },
+  ] as const)('$title', async ({ stocks, stockValue, missingCostCount }) => {
+    dbMock.material.findMany.mockResolvedValue(stocks.map(([currentStock, averageCost], index) => ({
+      id: `m${index}`, code: `M-${index}`, name: `物料${index}`, category: MaterialCategory.OTHER, specification: null, unit: '个',
+      currentStock: new Decimal(currentStock), safetyStock: null, averageCost: averageCost === null ? null : new Decimal(averageCost), isActive: true,
+    })));
+    dbMock.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+
+    const { totals } = await getMaterialInventoryDashboard(new Date('2026-06-28T06:00:00Z'));
+    expect(totals).toMatchObject({ stockValue, missingCostCount });
   });
 
   it('filters material facts by q across code, name, specification, unit, and pinyin', async () => {

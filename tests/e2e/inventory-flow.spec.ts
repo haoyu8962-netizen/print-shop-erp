@@ -98,7 +98,7 @@ test('库存领退料、调拨重试、盘点冲突与重新盘点保持数量�
   await page.goto('/owner/materials/count');
   await page.getByRole('textbox', { name: '搜索盘点物料' }).fill(fixture.materialCode);
   await page.locator('#inventory-count-search-form').getByRole('button', { name: '搜索', exact: true }).click();
-  const countInput = page.getByRole('textbox', { name: `${fixture.materialName} ${fixture.warehouseName}/来源 实盘数`, exact: true });
+  const countInput = page.getByRole('textbox', { name: `${fixture.materialName} ${fixture.warehouseCode} · ${fixture.warehouseName} / SOURCE · 来源 实盘数`, exact: true });
   await countInput.fill('80');
   const concurrentPage = await context.newPage();
   try { await stockMovement(concurrentPage, fixture, 'IN', '3'); } finally { await concurrentPage.close(); }

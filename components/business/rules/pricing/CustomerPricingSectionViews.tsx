@@ -191,6 +191,9 @@ const EMPTY_FIELD: PricingNumericFieldState = {
   changed: false,
 };
 
+/** 金额输入的步长，与保存时“最多 4 位小数”的校验一致。数量和克重不使用。 */
+const AMOUNT_STEP = '0.0001';
+
 function PricingSectionHeading({
   headingId,
   title,
@@ -392,7 +395,7 @@ export function CustomerBlankPricingSectionView({
                           {...field}
                           ariaLabel={`${row.paperName}${displayWeight(row.weight)}${column.label}单价`}
                           placeholder={row.cells.find(cell => cell.columnKey === column.key)?.emptyLabel ?? '— 转人工'}
-                          step="0.0001"
+                          step={AMOUNT_STEP}
                           changedDot
                           className={cn(
                             'h-9 border-transparent bg-transparent px-2 text-right shadow-none',
@@ -485,13 +488,14 @@ export function CustomerMachinePricingSectionView({
             description="数量 ≥ 跳变点时，每次印刷"
             field={rate}
             unit="元/次"
-            step="0.005"
+            step={AMOUNT_STEP}
           />
           <ParameterRow
             label="固定费"
             description="数量低于跳变点时，每次过版"
             field={flatFee}
             unit="元/次"
+            step={AMOUNT_STEP}
           />
           <ParameterRow
             label="跳变点"
@@ -618,7 +622,7 @@ export function CustomerTiersPricingSectionView({
                         <PricingNumericInput
                           {...row.middlePrice}
                           ariaLabel={`${row.name}中号组单价`}
-                          step="0.0001"
+                          step={AMOUNT_STEP}
                           className="w-full min-w-0 px-1.5 text-xs"
                         />
                       </div>
@@ -626,7 +630,7 @@ export function CustomerTiersPricingSectionView({
                         <PricingNumericInput
                           {...row.largePrice}
                           ariaLabel={`${row.name}大号组单价`}
-                          step="0.0001"
+                          step={AMOUNT_STEP}
                           className="w-full min-w-0 px-1.5 text-xs"
                         />
                       </div>
@@ -669,7 +673,7 @@ function AdjustmentRows({
           <PricingNumericInput
             {...row.value}
             ariaLabel={`${row.label}${row.unit}`}
-            step={row.unit === '元/个' ? '0.005' : undefined}
+            step={AMOUNT_STEP}
             className="w-[110px] shrink-0"
           />
           <span className="w-12 shrink-0 text-xs font-semibold text-muted-foreground">
@@ -728,7 +732,10 @@ export function CustomerPrintPricingSectionView({
   className,
   headingId = 'customer-print-pricing-heading',
 }: CustomerPrintPricingSectionViewProps) {
-  const minimumWidth = Math.max(960, 168 + columns.length * 64);
+  // 输入框要为调节按钮留出位置，宽度不足时 1520.05 会显示成 152。
+  const editing = [...rows.flatMap((row) => row.cells), ...foilCells].some((cell) => cell.editable);
+  const minimumWidth = Math.max(960, 168 + columns.length * (editing ? 104 : 64));
+  const amountClassName = cn('h-8 text-xs md:text-xs', editing ? 'w-24 px-1' : 'w-14 px-1.5');
 
   return (
     <section
@@ -779,7 +786,8 @@ export function CustomerPrintPricingSectionView({
                         <PricingNumericInput
                           {...field}
                           ariaLabel={`${row.label}${column.label}档整单总价`}
-                          className="h-8 w-14 px-1.5 text-xs"
+                          step={AMOUNT_STEP}
+                          className={amountClassName}
                         />
                       </TableCell>
                     );
@@ -804,7 +812,8 @@ export function CustomerPrintPricingSectionView({
                       <PricingNumericInput
                         {...field}
                         ariaLabel={`单色烫金${column.label}档含版费套餐价`}
-                        className="h-8 w-14 px-1.5 text-xs"
+                        step={AMOUNT_STEP}
+                        className={amountClassName}
                       />
                     </TableCell>
                   );
@@ -867,14 +876,14 @@ export function CustomerShipPricingSectionView({
               label="单款入袋"
               field={bag.normalFee}
               unit="元/袋"
-              step="0.05"
+              step={AMOUNT_STEP}
             />
             <ParameterRow
               label="混装"
               description="款数 ≥ 2 才可选"
               field={bag.mixedFee}
               unit="元/袋"
-              step="0.05"
+              step={AMOUNT_STEP}
             />
           </div>
         </CardContent>
@@ -883,7 +892,7 @@ export function CustomerShipPricingSectionView({
       {box ? <Card className="min-w-0 gap-0 rounded-xl py-0 shadow-none">
         <CardContent className="px-4 py-4 sm:px-5">
           <CardSectionLabel>装盒 · 元/盒</CardSectionLabel>
-          <div className="divide-y">{box.map((row) => <ParameterRow key={row.label} label={row.label} field={row.field} unit="元/盒" step="0.01" />)}</div>
+          <div className="divide-y">{box.map((row) => <ParameterRow key={row.label} label={row.label} field={row.field} unit="元/盒" step={AMOUNT_STEP} />)}</div>
         </CardContent>
       </Card> : null}
 
@@ -942,6 +951,7 @@ export function CustomerShipPricingSectionView({
                       <PricingNumericInput
                         {...tier.fee}
                         ariaLabel={`${tier.name ?? `第${index + 1}档`}纸箱费用`}
+                        step={AMOUNT_STEP}
                       />
                     </div>
                     <span role="cell" />
@@ -960,6 +970,7 @@ export function CustomerShipPricingSectionView({
               label="每段费用"
               field={carton.segmentFee}
               unit="元"
+              step={AMOUNT_STEP}
             />
           </div>
         </CardContent>
@@ -1030,14 +1041,14 @@ export function CustomerShipPricingSectionView({
                       <PricingNumericInput
                         {...zone.firstWeightFee}
                         ariaLabel={`${zone.name}档首重费用`}
-                        step="0.1"
+                        step={AMOUNT_STEP}
                       />
                     </div>
                     <div role="cell">
                       <PricingNumericInput
                         {...zone.incrementFee}
                         ariaLabel={`${zone.name}档续重费用`}
-                        step="0.1"
+                        step={AMOUNT_STEP}
                       />
                     </div>
                     <span

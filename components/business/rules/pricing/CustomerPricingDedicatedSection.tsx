@@ -169,14 +169,15 @@ const PRINT_PRODUCTS = [
   { code: 'EXT-COLOR-ICE-WHITE-160-MID', label: '冰白160g 中号' },
 ] as const;
 
-const ADD_PAPER_CODES = [
+/** 纸张加价的展示顺序；价目里其他纸张加价排在后面。 */
+const ADD_PAPER_ORDER: readonly string[] = [
   'CUSTOM_PAPER_VARIEGATED_PEARL_160',
   'CUSTOM_PAPER_LINEN_150',
   'CUSTOM_PAPER_RED_CARD_180',
   'CUSTOM_PAPER_RED_CARD_230',
   'CUSTOM_PAPER_GOLD_GLITTER_230',
   'CUSTOM_PAPER_SOFT_TOUCH_200',
-] as const;
+];
 
 const ADD_CRAFTS = [
   {
@@ -846,7 +847,7 @@ function renderBlank(
         if (matches.length > 1) assembly.warnings.add(`${paper}${column.label}有重复价格，请先修复价格规则。`);
         const id = `blank.${material?.id ?? paper}.${column.key}`;
         const editable = Boolean(draft && material?.available && !issue && matches.length <= 1);
-        if (editable && material) assembly.blankCells.push({ inputName: id, paperId: material.id, specificationKey: column.key });
+        if (editable && material) assembly.blankCells.push({ inputName: id, paperId: material.id, paperLabel: material.label, specificationKey: column.key });
         const amount = selected?.isActive ? selected.amount : null;
         return { id, columnKey: column.key, value: amount !== null && amount !== undefined && Number(amount) > 0 ? amount : null,
           editable, disabled: Boolean(issue || matches.length > 1), changed: matched?.changed ?? false,
@@ -1013,11 +1014,18 @@ function renderAdds(
   workspace: CustomerPriceSectionWorkspaceDto,
   assembly: FormAssembly,
 ) {
-  const paperAdjustments = ADD_PAPER_CODES.map((code) =>
-    ruleByCode(workspace.rules, code),
-  )
-    .filter((rule): rule is CustomerPriceSectionRuleDto => Boolean(rule))
-    .map((rule) =>
+  const paperOrder = (code: string) => {
+    const index = ADD_PAPER_ORDER.indexOf(code);
+    return index < 0 ? ADD_PAPER_ORDER.length : index;
+  };
+  const paperAdjustments = workspace.rules
+    .flatMap((rule) => {
+      const code = upper(effectiveRule(rule)?.code);
+      return code.startsWith('CUSTOM_PAPER_') ? [{ code, rule }] : [];
+    })
+    .sort((left, right) =>
+      paperOrder(left.code) - paperOrder(right.code) || left.code.localeCompare(right.code))
+    .map(({ rule }) =>
       adjustmentRow(
         assembly,
         rule,
@@ -1361,7 +1369,12 @@ export function CustomerPricingDedicatedSection({
         {focusTargetId ? (
           <CustomerPricingRuleFocus targetId={focusTargetId} />
         ) : null}
-        <CustomerPricingSectionDraftForm saveAction={saveAction}>
+        <CustomerPricingSectionDraftForm
+          draftVersion={workspace.sources
+            .map(({ draft }) => draft ? `${draft.id}:${draft.updatedAt}` : '')
+            .join('|')}
+          saveAction={saveAction}
+        >
           {sectionViewWithStatus}
         </CustomerPricingSectionDraftForm>
         <SelectedCreateDraftDialog

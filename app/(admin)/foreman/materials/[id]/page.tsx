@@ -125,8 +125,8 @@ export default async function EditForemanMaterialPage({ params, searchParams }: 
               ) : (
                 locationStocks.map((stock) => (
                   <tr key={stock.id} className="border-b last:border-0">
-                    <td className="py-3 pr-3">{stock.warehouse.name}</td>
-                    <td className="py-3 pr-3">{stock.location.name}</td>
+                    <td className="py-3 pr-3"><div>{stock.warehouse.name}</div><div className="font-sans tabular-nums text-xs text-muted-foreground">{stock.warehouse.code}</div></td>
+                    <td className="py-3 pr-3"><div>{stock.location.name}</div><div className="font-sans tabular-nums text-xs text-muted-foreground">{stock.location.code}</div></td>
                     <td className="py-3 pr-3 text-right font-sans tabular-nums text-xs">
                       {decimal(stock.currentStock)} {material.unit}
                     </td>

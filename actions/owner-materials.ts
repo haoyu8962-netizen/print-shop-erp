@@ -27,10 +27,12 @@ import {
   createMaterialTransaction,
   getMaterialSummary,
   MaterialInvariantError,
+  MaterialNameConflictError,
   MaterialUnitChangeError,
   setMaterialActive,
   updateMaterial,
 } from '@/lib/material';
+import { ACTIVE_PAPER_NAME_UNIQUE_TARGETS } from '@/lib/material-paper-identity';
 import type { MaterialMutationResult } from './owner-materials.types';
 import { RULE_CENTER_HREFS } from '@/lib/navigation/rule-center';
 
@@ -46,12 +48,15 @@ const MATERIAL_UNIQUE_VIOLATIONS: readonly UniqueViolationMapping[] = [
   },
   {
     field: 'name',
-    targets: ['Material_active_paper_name_unique'],
+    targets: ACTIVE_PAPER_NAME_UNIQUE_TARGETS,
     message: '已存在同名的启用纸张，请使用唯一名称或先停用旧记录',
   },
 ];
 
-function mapUniqueViolation(err: unknown): MaterialMutationResult | null {
+function mapUniqueViolation(err: unknown): ReturnType<typeof mapPrismaUniqueViolation> {
+  if (err instanceof MaterialNameConflictError) {
+    return { status: 'invalid', fieldErrors: { name: [err.message] } };
+  }
   return mapPrismaUniqueViolation(err, MATERIAL_UNIQUE_VIOLATIONS);
 }
 
@@ -224,14 +229,18 @@ export async function setMaterialActiveAction(
   isActive: boolean,
 ): Promise<MaterialMutationResult> {
   await requirePermission('material:manage');
+  return applyMaterialActive(id, isActive);
+}
 
+/** 启用和停用按钮没有输入框，重名也按整体错误返回。 */
+async function applyMaterialActive(id: string, isActive: boolean): Promise<MaterialMutationResult> {
   try {
     await setMaterialActive(id, isActive);
   } catch (err) {
-    const unique = mapUniqueViolation(err);
-    if (unique) return unique;
     const invariant = mapInvariantError(err, MaterialInvariantError);
     if (invariant) return invariant;
+    const unique = mapUniqueViolation(err);
+    if (unique) return { status: 'error', message: Object.values(unique.fieldErrors).flat().join('；') };
     throw err;
   }
 
@@ -248,19 +257,7 @@ export async function setPaperActiveAction(
   if (!existing || existing.category !== MaterialCategory.PAPER) {
     return { status: 'error', message: '目标纸张不存在或不属于纸张分类' };
   }
-
-  try {
-    await setMaterialActive(id, isActive);
-  } catch (err) {
-    const unique = mapUniqueViolation(err);
-    if (unique) return unique;
-    const invariant = mapInvariantError(err, MaterialInvariantError);
-    if (invariant) return invariant;
-    throw err;
-  }
-
-  revalidateMaterialPaths(id);
-  return { status: 'success' };
+  return applyMaterialActive(id, isActive);
 }
 
 // 签名适配层：权限闸口在 createMaterialTransactionWithScope 的 requirePermission。

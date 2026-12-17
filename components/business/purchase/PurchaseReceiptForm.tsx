@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ConfirmActionController, ConfirmActionDialog } from '@/components/ui-business';
 import type { WarehouseLocationOption } from '@/lib/warehouse';
+import { selectedLocationLabel, warehouseLocationLabel } from '@/lib/warehouse-location-label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 
@@ -117,7 +118,7 @@ export function PurchaseReceiptForm({
     const formData = new FormData(form);
     setPreview({
       materialName,
-      locationLabel: purchaseReceiptLocationLabel(
+      locationLabel: selectedLocationLabel(
         String(formData.get('locationId') ?? ''),
         locationOptions,
       ),
@@ -168,8 +169,7 @@ export function PurchaseReceiptForm({
           {locationId && !locationOptions.some((option) => option.id === locationId) ? <option value={locationId}>原库位已停用，请重新选择</option> : null}
           {locationOptions.map((option) => (
             <option key={option.id} value={option.id}>
-              {option.warehouseName} / {option.name}
-              {option.isDefault ? '（默认）' : ''}
+              {warehouseLocationLabel(option)}
             </option>
           ))}
         </NativeSelect>
@@ -312,15 +312,4 @@ function setReceiptQuantityValidity(
   } else if (Number.isFinite(remaining) && quantity > remaining) {
     input.setCustomValidity(`本次最多可收货 ${remainingQuantity}`);
   }
-}
-
-function purchaseReceiptLocationLabel(
-  locationId: string,
-  options: readonly WarehouseLocationOption[],
-): string {
-  const location = locationId
-    ? options.find((option) => option.id === locationId)
-    : options.find((option) => option.isDefault);
-  if (!location) return locationId ? `库位 ${locationId}` : '系统默认库位';
-  return `${location.warehouseName} / ${location.name}${location.isDefault ? '（默认）' : ''}`;
 }

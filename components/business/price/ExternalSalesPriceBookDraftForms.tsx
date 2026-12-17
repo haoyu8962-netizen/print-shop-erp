@@ -35,6 +35,7 @@ import {
 import type {
   CustomerPriceRuleDraftEditorDto,
 } from '@/lib/price/customer-price-book-admin';
+import { percentRangeLabel } from '@/lib/price/percent-range';
 import {
   RULE_CENTER_HREFS,
   customerPricingHref,
@@ -528,6 +529,7 @@ export function CreateCustomerPriceBookDraftForm({
     <form
       ref={formRef}
       action={formAction}
+      onReset={(event) => event.preventDefault()}
       aria-busy={pending}
       aria-label={`创建${
         purposeLabel ??
@@ -635,11 +637,7 @@ export function PublishCustomerPriceBookDraftForm({
 
   const deltaRange =
     impact && impact.deltaPercentMin !== null && impact.deltaPercentMax !== null
-      ? impact.deltaPercentMin === impact.deltaPercentMax
-        ? `${Number(impact.deltaPercentMin) > 0 ? '+' : ''}${impact.deltaPercentMin}%`
-        : `${Number(impact.deltaPercentMin) > 0 ? '+' : ''}${impact.deltaPercentMin}% 〜 ${
-            Number(impact.deltaPercentMax) > 0 ? '+' : ''
-          }${impact.deltaPercentMax}%`
+      ? percentRangeLabel(impact.deltaPercentMin, impact.deltaPercentMax)
       : '含启停或非金额修改';
 
   useEffect(() => {
@@ -678,6 +676,8 @@ export function PublishCustomerPriceBookDraftForm({
     <form
       ref={formRef}
       action={formAction}
+      // 被拒后保留已填内容；草稿编号或更新时间变化时由发布页重建本表单。
+      onReset={(event) => event.preventDefault()}
       aria-busy={pending}
       aria-label="发布价目草稿"
       className="min-w-0 space-y-4 rounded-xl border bg-card p-5"

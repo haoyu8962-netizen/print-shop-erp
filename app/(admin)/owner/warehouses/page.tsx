@@ -36,6 +36,7 @@ import { txReasonLabel } from '@/lib/material-labels';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { listRecentStockTransfers } from '@/lib/stock-transfer';
 import { getWarehouseDashboard } from '@/lib/warehouse';
+import { warehouseLocationLabel } from '@/lib/warehouse-location-label';
 
 export const metadata = {
   title: '仓库/库位',
@@ -227,6 +228,17 @@ async function WarehouseDashboardContent({
   );
 }
 
+function transferLocationLabel(
+  location: Awaited<RecentStockTransfersPromise>[number]['sourceLocation'],
+): string {
+  return warehouseLocationLabel({
+    warehouseCode: location.warehouse.code,
+    warehouseName: location.warehouse.name,
+    code: location.code,
+    name: location.name,
+  });
+}
+
 async function RecentStockTransfersContent({
   recentTransfersPromise,
 }: {
@@ -241,7 +253,7 @@ async function RecentStockTransfersContent({
       rows={recentTransfers.map((transfer) => ({
         id: transfer.id,
         number: transfer.transferNo,
-        description: `${externalPriceBusinessText(transfer.material.name)} · ${transfer.sourceLocation.warehouse.name}/${transfer.sourceLocation.name} → ${transfer.destinationLocation.warehouse.name}/${transfer.destinationLocation.name}`,
+        description: `${externalPriceBusinessText(transfer.material.name)} · ${transferLocationLabel(transfer.sourceLocation)} → ${transferLocationLabel(transfer.destinationLocation)}`,
         quantity: `${transfer.quantity} ${transfer.material.unit}`,
         time: formatDateTimeShanghai(transfer.occurredAt),
       }))}
