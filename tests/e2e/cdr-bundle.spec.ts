@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 import {
   E2E_PASSWORD,
@@ -89,6 +90,45 @@ test.describe('CDR 汇总下载 — golden path', () => {
     // session 未认证也能访问下载路由（Proxy 已排除 api/cdr）
     // —— 这是 SPEC §3.5 设计意图：外协方拿链接直下，无登录态。
     void orderId;
+  });
+});
+
+test.describe('CDR 汇总下载 — 下载次数', () => {
+  const token = 'e2eCdrCount'.padEnd(43, 'x');
+  const id = 'e2e-cdr-count';
+  const href = `/api/cdr/bundles/${token}`;
+  const removeBundle = () => withDb((db) => db.query('DELETE FROM "DesignBundle" WHERE id = $1', [id]));
+
+  test.beforeEach(async () => {
+    const ownerId = await getUserIdByUsername(E2E_USERS.owner!.username);
+    await removeBundle();
+    // 下载包已上传，但测试环境没有配置文件存储。
+    await withDb((db) => db.query(
+      `INSERT INTO "DesignBundle" (id, "createdById", "dateRangeFrom", "dateRangeTo", "orderIds", "designIds", "zipFileUrl", "zipObjectKey", "downloadUrl", "accessTokenHash", status, "expiresAt", "createdAt")
+       VALUES ($1, $2, now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC', '{}', '{}', 'https://files.example.test/cdr.zip', $3, '', $4, 'READY', (now() AT TIME ZONE 'UTC') + interval '1 hour', now() AT TIME ZONE 'UTC')`,
+      [id, ownerId, `bundles/${id}.zip`, createHash('sha256').update(token).digest('hex')],
+    ));
+  });
+  test.afterEach(removeBundle);
+
+  const downloads = () => withDb(async (db) => (await db.query<{ downloadCount: number }>(
+    'SELECT "downloadCount" FROM "DesignBundle" WHERE id = $1', [id])).rows[0]!.downloadCount);
+
+  test('没有给出下载地址时不计下载次数，管理页同样显示 0 次', async ({ page, request }) => {
+    const unavailable = await request.get(href, { maxRedirects: 0 });
+    expect(unavailable.status()).toBe(503);
+    expect(unavailable.headers().location).toBeUndefined();
+    expect(await downloads()).toBe(0);
+
+    await withDb((db) => db.query(`UPDATE "DesignBundle" SET "zipFileUrl" = 'mock://bundle/count.zip' WHERE id = $1`, [id]));
+    expect((await request.get(href, { maxRedirects: 0 })).status()).toBe(503);
+    expect(await downloads()).toBe(0);
+
+    await login(page, { from: '/foreman/cdr', username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+    const table = page.getByRole('region', { name: 'CDR 下载包历史' }).getByRole('table');
+    const column = (await table.getByRole('columnheader').allTextContents()).findIndex((text) => text.includes('下载次数'));
+    expect(column).toBeGreaterThanOrEqual(0);
+    await expect(table.locator('tbody tr').first().getByRole('cell').nth(column)).toHaveText('0');
   });
 });
 

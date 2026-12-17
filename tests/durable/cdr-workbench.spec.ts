@@ -124,7 +124,11 @@ test('按日期生成的下载包失败、完成和撤销后，创建区提示�
     const link = form.locator('a[href*="/api/cdr/bundles/"]').first();
     const href = (await link.getAttribute('href'))!;
     await expect(row.locator(`a[href="${href}"]`)).toBeVisible();
+    const downloads = () => withDb(async (db) => (await db.query<{ downloadCount: number }>(
+      `SELECT "downloadCount" FROM "DesignBundle" WHERE "orderIds" @> ARRAY[$1] ORDER BY "createdAt" DESC LIMIT 1`, [orderId])).rows[0]!.downloadCount);
+    expect(await downloads()).toBe(0);
     expect((await request.get(href)).status()).toBe(200);
+    expect(await downloads()).toBe(1);
 
     await row.getByRole('button', { name: '撤销下载链接' }).click();
     await page.getByRole('button', { name: '确认撤销链接' }).click();
