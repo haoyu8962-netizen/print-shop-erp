@@ -202,7 +202,7 @@ export type CustomerPriceRuleGroupWorkspaceDetailDto = {
   products: Array<{ id: string; name: string }>;
 };
 
-export class CustomerPriceBookWorkspaceError extends Error {
+class CustomerPriceBookWorkspaceError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'CustomerPriceBookWorkspaceError';
