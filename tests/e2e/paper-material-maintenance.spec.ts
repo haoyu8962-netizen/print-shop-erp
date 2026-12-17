@@ -212,3 +212,31 @@ test('空白封用料纸张补填尺寸后，工单用料估算保持不变，�
   await expectEstimate();
   expect(errors).toEqual([]);
 });
+
+test('改了名称和规格后因安全库存填错被退回，只修正库存再保存，名称和规格仍按页面所见保存', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const id = suffix();
+  const paperId = await seedPaper(`退回前原名${id}`, '160g');
+  await loginAsAdmin(page, `/foreman/materials/${paperId}`);
+  const name = page.getByLabel('物料名称', { exact: true });
+  const specification = page.getByLabel('规格（选填）', { exact: true });
+  const safetyStock = page.getByLabel('安全库存（选填）', { exact: true });
+  const save = page.getByRole('button', { name: '保存修改', exact: true });
+  const readPaper = () => withDb(async (db) => (await db.query<{ name: string; specification: string; safetyStock: string | null }>(
+    'SELECT name,specification,"safetyStock"::text FROM "Material" WHERE id=$1', [paperId])).rows[0]);
+
+  await name.fill(`退回后新名${id}`);
+  await specification.fill('200g');
+  await safetyStock.fill('abc');
+  await save.click();
+  await expect(page.getByRole('link', { name: /安全库存：数量格式错误/ })).toBeVisible();
+  await expect(name).toHaveValue(`退回后新名${id}`);
+  await expect(specification).toHaveValue('200g');
+
+  await safetyStock.fill('9');
+  await save.click();
+  await expect(page.getByText('物料已保存', { exact: true })).toBeVisible();
+  expect(await readPaper()).toEqual({ name: `退回后新名${id}`, specification: '200g', safetyStock: '9.00' });
+  expect(errors).toEqual([]);
+});
