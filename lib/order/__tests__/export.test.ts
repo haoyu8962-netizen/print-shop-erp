@@ -390,6 +390,30 @@ describe('requestOrderExport', () => {
     });
   });
 
+  it('工作台能带出的每个筛选条件都能入队，并原样保存', async () => {
+    const { adminOrderExportParamsFromQuery, parseAdminOrderWorkspaceQuery, serializeAdminOrderWorkspaceQuery } = await import('../admin-workspace-query');
+    const { query, issues } = parseAdminOrderWorkspaceQuery({
+      queue: 'production', signal: 'overdue', starred: 'yes', unbilled: 'yes', pendingWages: 'yes',
+      q: 'a', orderNo: 'b', customName: 'c', receiverName: 'd', receiverPhone: 'e', receiverAddress: 'f', submitterId: 'g', workerId: 'h',
+      status: 'CONFIRMED', kind: 'NORMAL', isUrgent: 'yes', isSfCollect: 'no', addressMode: 'single', amountMin: '1', amountMax: '2',
+      createdFrom: '2026-08-01', createdTo: '2026-08-02', promisedFrom: '2026-08-03', promisedTo: '2026-08-04', trackingNo: 'i',
+      expressCode: 'SF', shipmentStatus: 'PLANNED', itemName: 'j', productName: 'k', specification: 'l', paperType: 'm', quantityMin: '1',
+      quantityMax: '2', craftId: 'n', foilColor: '红金', taskStatus: 'PENDING', machineType: 'HAND_PRESS', requiresOutsource: 'yes',
+      outsourceStatus: 'SENT', supplierName: 'o',
+    });
+    expect(issues).toEqual([]);
+    const params = adminOrderExportParamsFromQuery(query);
+    const linkKeys = Object.keys(serializeAdminOrderWorkspaceQuery(query)).filter((key) => key !== 'page' && key !== 'pageSize');
+    expect(Object.keys(params).sort()).toEqual([...linkKeys, 'adminWorkspace'].sort());
+    expect(params.pendingWages).toBe('yes');
+
+    await requestOrderExport({ actor, requestKey: REQUEST_KEY, scope: 'filtered', params, durable: true, now: NOW });
+
+    expect(txMock.orderExport.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ filters: { scope: 'filtered', params, filterHash: expect.any(String) } }),
+    });
+  });
+
   it('rejects a direct domain request whose normalized params exceed 10,000 characters', async () => {
     await expect(
       requestOrderExport({

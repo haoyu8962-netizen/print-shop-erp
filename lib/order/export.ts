@@ -47,6 +47,7 @@ import {
   type OrderListQuery,
 } from './list-query';
 import {
+  ADMIN_ORDER_EXPORT_PARAM_KEYS,
   adminOrderExportParamsFromQuery,
   isAdminOrderWorkspaceExportParams,
   parseAdminOrderWorkspaceQuery,
@@ -2117,16 +2118,9 @@ function retiredCustomerFilterHash(
     : null;
 }
 
-const EXPORT_PARAM_KEYS = new Set([
-  'adminWorkspace', 'queue', 'signal', 'starred', 'unbilled',
-  'q', 'orderNo', 'customName', 'customerRef', 'customerPartyId',
-  'customerRefExact', 'receiverName', 'receiverPhone',
-  'receiverAddress', 'submitterId', 'workerId', 'status', 'kind', 'isUrgent',
-  'isSfCollect', 'addressMode', 'amountMin', 'amountMax', 'createdFrom',
-  'createdTo', 'promisedFrom', 'promisedTo', 'trackingNo', 'expressCode',
-  'shipmentStatus', 'itemName', 'productName', 'specification', 'paperType',
-  'quantityMin', 'quantityMax', 'craftId', 'foilColor', 'taskStatus',
-  'machineType', 'requiresOutsource', 'outsourceStatus', 'supplierName',
+const EXPORT_PARAM_KEYS: ReadonlySet<string> = new Set([
+  ...ADMIN_ORDER_EXPORT_PARAM_KEYS,
+  ...RETIRED_CUSTOMER_EXPORT_PARAM_KEYS,
 ]);
 
 // Operation-log exports are a business audit view, not a dump of the JSON
