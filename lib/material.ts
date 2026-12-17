@@ -136,7 +136,7 @@ export type MaterialTransactionSummary = Pick<
   | 'createdAt'
 >;
 
-type MaterialLocationStockSummary = Pick<
+export type MaterialLocationStockSummary = Pick<
   MaterialLocationStock,
   'id' | 'materialId' | 'warehouseId' | 'locationId' | 'currentStock'
 > & {
