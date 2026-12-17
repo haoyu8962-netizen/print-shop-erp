@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentProps } from 'react';
 import { listOrderItemDesignsAction } from '@/actions/design-upload';
 import { ActionNotice } from '@/components/ui-business';
 import { Button } from '@/components/ui/button';
-import { DesignUploadPanel, type DesignItem } from './DesignUploadPanel';
+import { DesignUploadPanel } from './DesignUploadPanel';
 
 /** 建单页没有工单详情数据，按已保存的款式读取文件，并在上传、删除后更新同一列表。 */
 export function SavedItemDesigns({ orderId, orderItemId, onBusyChange }: {
@@ -12,7 +12,7 @@ export function SavedItemDesigns({ orderId, orderItemId, onBusyChange }: {
   orderItemId: string;
   onBusyChange?: (busy: boolean) => void;
 }) {
-  const [designs, setDesigns] = useState<DesignItem[] | null>(null);
+  const [designs, setDesigns] = useState<ComponentProps<typeof DesignUploadPanel>['designs'] | null>(null);
   const [failed, setFailed] = useState(false);
   const [readCount, setReadCount] = useState(0);
   const readAgain = () => setReadCount((count) => count + 1);
