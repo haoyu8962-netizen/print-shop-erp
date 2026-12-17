@@ -99,6 +99,8 @@ applies_to: repository source at last_verified
 三个配置写入口在独占锁之前执行 `SET LOCAL lock_timeout = '3s'`，不修改库存共享锁策略；锁等待超时及交互事务繁忙转为可重试业务错误，全部回滚。兼容 Prisma 7 adapter 包装的 `55P03` 原因，其他异常继续抛出。
 
 
+采购单与往来单位：创建采购单先对供应商 `Party` 行取得 `FOR SHARE`，再读取类型、启用状态和名称；修改往来单位先取得同一行的 `FOR UPDATE`，再统计关联单据并保存。两者任一先提交，后到的事务都按最新资料重新判断，已有采购单的单位不能成为纯客户。
+
 ## 2026-09-27 表单创建记录
 
 前向迁移 `20260927170000_form_creation_requests` 新增 `FormCreationKind` 与 `FormCreationRequest`。记录包含操作者、采购/BOM 类型、UUID 请求键与 draftId、SHA-256 业务事实摘要和规范化 JSON、唯一目标实体引用及创建时间。CHECK 要求目标恰好一个并与类型对应，外键 Restrict 保留实体关系，`(actorId, kind, clientRequestId)` 唯一。禁止更新、删除记录，首版不做自动清理，避免丢失重试去重依据。

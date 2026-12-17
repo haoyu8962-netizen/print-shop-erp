@@ -399,6 +399,8 @@ export async function createPurchaseOrder(
 
   const result = await db.$transaction(async (tx) => {
     const create = async () => {
+      // 与修改往来单位互斥：先锁供应商，再读类型和启用状态。
+      await tx.$queryRaw`SELECT id FROM "Party" WHERE id = ${input.supplierPartyId} FOR SHARE`;
       const [supplier, material] = await Promise.all([
         tx.party.findUnique({
           where: { id: input.supplierPartyId },
