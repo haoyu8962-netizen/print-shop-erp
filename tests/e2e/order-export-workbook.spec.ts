@@ -73,7 +73,7 @@ test('单人派工并已登记完成的工单导出时列出负责师傅、完�
 test('已入销售月账的工单导出时列出月账期间、状态和入账金额', async ({ page }) => {
   test.setTimeout(150_000);
   const order = prepareAssignedProduction<{ orderId: string; orderNo: string; settledFee: string }>(`
-    const { confirmAgentMonthlyBill } = require('./lib/agent-monthly-billing/commands.ts');
+    const { confirmCurrentBill } = require('./lib/agent-monthly-billing/__tests__/confirm-current-bill.ts');
     const settledAt = new Date('2003-06-12T04:00:00.000Z');
     const order = await db.order.create({ data: {
       orderNo: facts.sales.id + '-bill', customName: '月账关联', submitterId: facts.sales.id, createdById: facts.admin.id, submitterRole: 'SALES',
@@ -82,7 +82,7 @@ test('已入销售月账的工单导出时列出月账期间、状态和入账�
       settledFee: '361.00', settledAt, settlementContractVersion: 2, shippedAt: settledAt,
     } });
     const bill = await db.agentMonthlyBill.create({ data: { agentUserId: facts.sales.id, period: '2003-06', agentUsernameSnapshot: facts.sales.id, agentDisplayNameSnapshot: '月账页面销售' } });
-    await confirmAgentMonthlyBill(bill.id, facts.admin, require('node:crypto').randomUUID());
+    await confirmCurrentBill(bill.id, facts.admin);
     return { orderId: order.id, orderNo: order.orderNo, settledFee: '361.00' };
   `);
   await login(page, { from: `/orders?queue=all&orderNo=${order.orderNo}`, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });

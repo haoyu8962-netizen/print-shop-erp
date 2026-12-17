@@ -508,8 +508,8 @@ test('产品、产品结构分类和工艺编辑页填写未保存内容后启�
       VALUES ($1,$2,$3,'CUSTOM_FLAT_FOIL',900,false,NOW())`, [ids.category, `product.e2ekeep${s}`, `原分类${s}`]);
     await db.query(`INSERT INTO "Product" (id,category,"categoryNodeId",code,name,specification,"paperType","isActive","updatedAt")
       VALUES ($1,'CUSTOM_FLAT_FOIL',$2,$3,$4,'中号','触感纸',false,NOW())`, [ids.product, ids.category, `KEEP-${s}`, `原产品${s}`]);
-    await db.query(`INSERT INTO "Craft" (id,code,name,"isOutsource","sortOrder","isActive","updatedAt")
-      VALUES ($1,$2,$3,false,900,false,NOW())`, [ids.craft, `KEEP-${s}`, `原工艺${s}`]);
+    await db.query(`INSERT INTO "Craft" (id,code,name,"isOutsource","sortOrder","isActive","defaultWorkerType","defaultMachineType","inHouseMachineTypes","updatedAt")
+      VALUES ($1,$2,$3,false,900,false,'MACHINE','HAND_PRESS','{HAND_PRESS}',NOW())`, [ids.craft, `KEEP-${s}`, `原工艺${s}`]);
   });
   await login(page, { username: actor.username, password: E2E_PASSWORD, from: `${categories}/${ids.category}` });
   const save = page.getByRole('button', { name: '保存修改', exact: true });
