@@ -44,13 +44,14 @@ export default async function SalaryIndexPage() {
             value={`${s.pieceworkToday.count} 条`}
             icon={Calculator}
             tone="neutral"
-            hint={`合计 ${formatMoney(s.pieceworkToday.payableTotal)}`}
+            hint={`合计 ${formatMoney(s.pieceworkToday.payableTotal)} · 按锁定时间，含以前工作日`}
           />
           <StatCard
             label="今日未发"
             value={formatMoney(s.pieceworkToday.unpaidTotal)}
             icon={Calculator}
             tone="warning"
+            hint="今天锁定、尚未发放的工资"
           />
           <StatCard
             label="累计未发（所有日期）"

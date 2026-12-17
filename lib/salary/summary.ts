@@ -13,6 +13,7 @@ export type SalaryIndexSummary = {
   today: string;
   currentMonth: string;
   // 新工序报工账本：与旧 DailyWorkerSalary 物理分查、分展示。
+  // 今天（上海日历）锁定的结算，工作日早于今天；unpaidTotal 是其中尚未发放的金额。
   pieceworkToday: {
     count: number;
     payableTotal: string;
@@ -39,7 +40,7 @@ export async function getSalaryIndexSummary(
   now: Date = new Date(),
 ): Promise<SalaryIndexSummary> {
   const today = todayShanghai(now);
-  const { start: todayStart } = shanghaiDayRange(today);
+  const { start: todayStart, end: todayEnd } = shanghaiDayRange(today);
   // `@db.Date` column: stored as UTC midnight, same convention as
   // shanghaiDayRange entry side.
   const todayDateCol = new Date(
@@ -49,7 +50,6 @@ export async function getSalaryIndexSummary(
       Number(today.slice(8, 10)),
     ),
   );
-  void todayStart; // kept for future if we want completed-at windowing
 
   const month = currentShanghaiMonth(now);
   // Every total below is computed by PostgreSQL. The old shape pulled
@@ -61,9 +61,10 @@ export async function getSalaryIndexSummary(
     dailyTodayGroups,
     dailyUnpaidAgg,
   ] = await Promise.all([
+    // 只有已结束的工作日才能锁定，今日卡片按锁定时间而不是工作日统计。
     db.pieceworkSettlement.groupBy({
       by: ['status'],
-      where: { workDate: todayDateCol },
+      where: { lockedAt: { gte: todayStart, lt: todayEnd } },
       _count: { _all: true },
       _sum: { payableAmount: true },
     }),

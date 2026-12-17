@@ -152,3 +152,41 @@ test('批量锁定中途系统出错时留在当前页面，列出已锁定的�
   expect((await settlementsOf(ids)).map((row) => row.payable)).toEqual(['100.00', '100.00', '100.00']);
   expect(errors).toEqual([]);
 });
+
+test('薪资总览的今日卡片计入今天锁定的以前工作日工资，发放后只减少未发金额', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const day = '2026-11-08';
+  const { workerId } = prepareAssignedProduction<{ workerId: string }>(`
+    const worker = await facts.newWorker('总览核对师傅');
+    await facts.attendance(worker.id, '${day}');
+    return { workerId: worker.id };`);
+  const card = (label: string) => page.locator('[data-slot="dashboard-kpi"]').filter({ has: page.getByText(label, { exact: true }) });
+  const overview = async () => {
+    await page.goto('/owner/salary');
+    const amount = async (label: string) => Math.round(Number(/¥\s*([\d,]+\.\d{2})/.exec(await card(label).innerText())![1]!.replaceAll(',', '')) * 100);
+    return { count: Number(/(\d+) 条/.exec(await card('今日已锁定').innerText())![1]), locked: await amount('今日已锁定'),
+      unpaid: await amount('今日未发'), allUnpaid: await amount('累计未发（所有日期）') };
+  };
+  await login(page, { from: '/owner/salary' });
+  await expect(card('今日已锁定')).toBeVisible();
+  const before = await overview();
+
+  await page.goto(`/owner/salary/piecework?date=${day}`);
+  await page.locator('tr').filter({ hasText: workerId }).getByRole('button', { name: '锁定结算', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '锁定结算', exact: true }).click();
+  await expect(page.getByText('计件结算已锁定')).toBeVisible();
+  expect(await settlementsOf([workerId])).toEqual([{ worker: workerId, payable: '100.00' }]);
+  expect(await overview()).toEqual({ count: before.count + 1, locked: before.locked + 10_000, unpaid: before.unpaid + 10_000, allUnpaid: before.allUnpaid + 10_000 });
+  await expect(card('今日已锁定')).toContainText('按锁定时间，含以前工作日');
+  await expectReadableAcrossThemes(page, 'main', 'salary-overview');
+
+  const settlementId = await withDb(async (db) => (await db.query<{ id: string }>('SELECT id FROM "PieceworkSettlement" WHERE "reporterId" = $1', [workerId])).rows[0]!.id);
+  await page.goto(`/owner/salary/piecework/${settlementId}`);
+  await page.getByRole('button', { name: '标记已发', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '标记已发', exact: true }).click();
+  await expect(page.getByText('已发放', { exact: true }).first()).toBeVisible();
+  expect(await overview()).toEqual({ ...before, count: before.count + 1, locked: before.locked + 10_000 });
+  expect(errors).toEqual([]);
+});
