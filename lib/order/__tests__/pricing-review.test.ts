@@ -765,7 +765,7 @@ describe("snapshot-only order pricing review", () => {
 
     await expect(
       finalizeOrderPricing(command(), admin, now),
-    ).rejects.toThrow(/工单总额不能为负数/);
+    ).rejects.toThrow('减免会使工单合计低于加工费，减免合计最多 8.00 元，请调整减免金额后重试');
 
     expect(dbMock.orderItem.update).not.toHaveBeenCalled();
     expect(dbMock.orderPackagingGroup.update).not.toHaveBeenCalled();

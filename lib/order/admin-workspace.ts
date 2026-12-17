@@ -29,9 +29,11 @@ import {
   type WorkOrderProgressProjection,
 } from '../production/work-order-progress-query';
 import { selectOrderCustomerFee } from './customer-fee';
+import { isFulfillmentPricingPending } from './fulfillment-pricing-policy';
 import { buildOrderWhere } from './list-query';
 import { applyOutsourceScope, collectOutsourceCraftIds, outsourceCoverageApplies, findUndercoveredOutsourceItems } from '../outsource/coverage';
 import { promisedDaysLeft } from './promised-date';
+import { packagingCountSummaries, proposedPackText } from './change-request-display';
 import { shippedShipmentViolation } from './change-request-shipment-guard';
 import { canConfirmOrderPrinted } from './print-eligibility';
 import {
@@ -258,7 +260,7 @@ async function loadAdminWorkspaceCounts(
   // Interactive transactions share one database connection. Promise.all does
   // not parallelize its SQL: group by the bounded status enum instead of
   // scanning the same filtered orders once for every queue and signal.
-  const [allGroups, changeGroups, print, pendingPricing, overdue, dueToday, pendingQuantity] =
+  const [allGroups, changeGroups, pricingGroups, print, overdue, dueToday, pendingQuantity] =
     await Promise.all([
       tx.order.groupBy({ by: ['status'], where: baseWhere, _count: { _all: true } }),
       tx.order.groupBy({
@@ -266,8 +268,12 @@ async function loadAdminWorkspaceCounts(
         where: andWhere(baseWhere, PENDING_CHANGE_WHERE),
         _count: { _all: true },
       }),
+      tx.order.groupBy({
+        by: ['status'],
+        where: andWhere(baseWhere, adminManualPricingWhere()),
+        _count: { _all: true },
+      }),
       tx.order.count({ where: andWhere(baseWhere, currentPrintWhere) }),
-      tx.order.count({ where: andWhere(baseWhere, adminManualPricingWhere()) }),
       tx.order.count({ where: andWhere(baseWhere, adminSignalWhere('overdue', now)) }),
       tx.order.count({ where: andWhere(baseWhere, adminSignalWhere('due-today', now)) }),
       tx.order.count({ where: andWhere(baseWhere, adminSignalWhere('pending-quantity', now)) }),
@@ -277,17 +283,18 @@ async function loadAdminWorkspaceCounts(
   const countStatuses = (statuses: readonly OrderStatus[], counts = allByStatus) =>
     statuses.reduce((sum, status) => sum + (counts.get(status) ?? 0), 0);
   const pendingChange = changeGroups.reduce((sum, group) => sum + group._count._all, 0);
-  // Manual-pricing work is already a subset of factory-pending statuses. A
-  // pending change adds other states to todo, and excludes them from production
-  // and pending-release, exactly as adminQueueWhere/adminSignalWhere specify.
+  const pendingPricing = pricingGroups.reduce((sum, group) => sum + group._count._all, 0);
+  // 待办由三部分组成，互不重复：这些状态的全部工单、其他状态的待审核申请，以及其他状态
+  // 没有待审核申请的待核价工单；须与 adminQueueWhere('todo') 一致。
   const todoStatuses: readonly OrderStatus[] = [
     ...FACTORY_CONFIRMATION_PENDING_STATUSES,
     OrderStatus.CONFIRMED,
     OrderStatus.ON_HOLD,
   ];
+  const pricingOutsideTodoStatuses = pricingGroups.reduce((sum, group) => todoStatuses.includes(group.status) ? sum : sum + group._count._all, 0);
   return {
     queues: {
-      todo: countStatuses(todoStatuses) + pendingChange - countStatuses(todoStatuses, changeByStatus),
+      todo: countStatuses(todoStatuses) + pendingChange - countStatuses(todoStatuses, changeByStatus) + pricingOutsideTodoStatuses,
       print,
       production: countStatuses(PRODUCTION_STATUSES) - countStatuses(PRODUCTION_STATUSES, changeByStatus),
       shipped: allByStatus.get(OrderStatus.SHIPPED) ?? 0,
@@ -309,6 +316,7 @@ async function loadAdminWorkspaceCounts(
 
 const adminOrderSelect = {
   purpose: true,
+  settlementType: true,
   id: true,
   orderNo: true,
   revision: true,
@@ -790,6 +798,7 @@ function mapAdminOrderRow(
 ): AdminOrderWorkspaceRow {
   const incompleteCustomerFee = isIncompleteCustomerFeeRecord(row);
   const manualPricing = isManualPricingRecord(row, incompleteCustomerFee);
+  const fulfillmentPricingPending = isFulfillmentPricingPending(row);
   const items = row.items.map((item) => {
     const design = item.designs[0];
     return {
@@ -819,7 +828,7 @@ function mapAdminOrderRow(
   });
   const { printPending, pendingPrintJobId } = printFacts;
   const unquotedDraft = row.status === OrderStatus.DRAFT && row.quotedFee === null && row.confirmedFee === null && row.settledFee === null;
-  const fee = manualPricing || unquotedDraft
+  const fee = manualPricing || fulfillmentPricingPending || unquotedDraft
     ? {
         amount: null,
         source: 'PENDING' as const,
@@ -1067,6 +1076,8 @@ export function summarizeAdminOrderChange(
     if (change.quantity !== undefined && change.quantity !== current.quantity) {
       facts.push(`${label}数量 ${current.quantity.toLocaleString('zh-CN')} → ${change.quantity.toLocaleString('zh-CN')}`);
     }
+    const pack = proposedPackText(proposedChanges, change, undefined);
+    if (pack) facts.push(`${label}${pack.label} ${pack.before} → ${pack.after}`);
     if ((change.specification !== undefined && change.specification !== current.specification) || change.targetProductId !== undefined || change.targetBlankIdentity !== undefined) {
       facts.push(`${label}调整规格`);
     }
@@ -1075,6 +1086,7 @@ export function summarizeAdminOrderChange(
       facts.push(`${label}调整烫金颜色`);
     }
   }
+  facts.push(...packagingCountSummaries(proposedChanges));
   if (facts.length === 0) return null;
   return `${facts.slice(0, 2).join('；')}${facts.length > 2 ? `；另 ${facts.length - 2} 项变更` : ''}`;
 }
@@ -1133,6 +1145,8 @@ function statusSummary(
     return `${change.type === 'CANCEL' ? '取消申请' : '变更申请'}：${change.reason}`;
   }
   if (manualPricing) return '系统无法完整定价，待人工核价';
+  // 暂停中的工单先说明暂停原因。
+  if (row.status !== OrderStatus.ON_HOLD && isFulfillmentPricingPending(row)) return '费用有变化，待管理员核价';
   if (printPending) return '当前版本工单待打印';
   if (row.status === OrderStatus.ON_HOLD) {
     return row.workflowDecisions[0]?.reasonNote ?? '工单已暂停';

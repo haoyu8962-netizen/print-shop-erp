@@ -37,6 +37,13 @@ describe('cancellation review before confirmation', () => {
     expect(cancellationReviewIssue({ ...ready, preview: partial, finalFee: '88.00' })).toContain('核定依据');
     expect(cancellationReviewIssue({ ...ready, preview: partial, finalFee: '44.00', adjustmentReason: '完成一半' })).toBeNull();
   });
+  it('混装不能换算包装数量时不预填金额，金额与参考价相同也要填写依据', () => {
+    const mixed: CancellationSettlementReference = { ...preview, calculation: 'MIXED_PACKAGING_MANUAL_V1' };
+    expect(initialSettlementFee(mixed)).toBe('');
+    expect(cancellationReviewIssue({ ...ready, preview: mixed, finalFee: '' })).toContain('混装各款已产数量不能换算包装数量，请核定');
+    expect(cancellationReviewIssue({ ...ready, preview: mixed })).toContain('核定依据');
+    expect(cancellationReviewIssue({ ...ready, preview: mixed, adjustmentReason: '现场清点' })).toBeNull();
+  });
   it('rejects quantity outside the order before approving', () => {
     for (const producedQuantity of [null, -1, 1.5, 1001, Number.NaN]) {
       expect(cancellationReviewIssue({ ...ready, producedQuantity })).toContain('已产数量');

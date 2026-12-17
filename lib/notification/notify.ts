@@ -173,7 +173,18 @@ async function completionDeliveryIsCurrent(
     Number.isSafeInteger(payloadVersion) &&
     payloadVersion > 0
   ) {
-    return order.workOrderVersion === payloadVersion;
+    if (order.workOrderVersion === payloadVersion) return true;
+    // 只改资料的新版本沿用原完工时间，原版本的通知说明的仍是这一次完工。
+    const completion = await db.orderLog.findFirst({
+      where: { orderId, action: 'PRODUCTION_COMPLETED' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { changedFields: true },
+    });
+    const facts = completion?.changedFields as {
+      completedAt?: { after?: unknown }; workOrderVersion?: { after?: unknown };
+    } | null | undefined;
+    return facts?.completedAt?.after === order.completedAt.toISOString()
+      && facts.workOrderVersion?.after === payloadVersion;
   }
 
   // Compatibility for an already-enqueued pre-version payload. Only the

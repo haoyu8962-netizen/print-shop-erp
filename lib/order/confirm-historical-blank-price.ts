@@ -25,7 +25,7 @@ export async function confirmHistoricalBlankPrice(
     const order = await tx.order.findUnique({
       where: { id: input.orderId },
       select: { id: true, status: true, revision: true, priceRevision: true,
-        pricingStatus: true, pricingConfirmedAt: true, pricingConfirmedById: true, items: { where: { id: input.itemId } } },
+        pricingStatus: true, items: { where: { id: input.itemId } } },
     });
     if (!order) throw new HistoricalBlankPriceError('工单不存在，请刷新后重试');
     if (!canConfirmHistoricalBlankPrice(order.status)) {
@@ -58,13 +58,10 @@ export async function confirmHistoricalBlankPrice(
     // this new version under the same order lock; no price token survives this write.
     const revision = await appendOrderPricingRevisionInTx(tx, {
       orderId: order.id, status: order.pricingStatus as OrderPricingStatusValue,
-      source: 'ADMIN_BLANK_MATERIAL_CONFIRMATION', actorId: actor.id, now,
+      source: 'ADMIN_BLANK_MATERIAL_CONFIRMATION', actorId: actor.id, now, confirmation: 'UNCHANGED',
       expectedPriceRevision: order.priceRevision, incrementOrderRevision: false,
       remark: input.reason, metadata: { itemId: item.id, confirmation },
     });
-    await tx.order.update({ where: { id: order.id }, data: {
-      pricingConfirmedAt: order.pricingConfirmedAt, pricingConfirmedById: order.pricingConfirmedById,
-    } });
     await tx.orderLog.create({ data: { orderId: order.id, operatorId: actor.id,
       action: 'BLANK_MATERIAL_PRICE_CONFIRMED', remark: input.reason,
       changedFields: { itemId: item.id,

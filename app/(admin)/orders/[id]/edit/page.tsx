@@ -24,7 +24,9 @@ import {
 import { listExternalCreateOrderFoilOptions } from '@/lib/material';
 import { getOrderExternalSalesAssociation } from '@/lib/order/external-sales-association';
 import { listActiveOrderChangeCatalogProducts } from '@/lib/order/change-request-catalog-query';
-import { isFulfillmentPricingStatus } from '@/lib/order/fulfillment-pricing-policy';
+import { AdminOrderFeeEditor } from '@/components/business/order/AdminOrderFeeEditor';
+import { canEditAllOrderFees } from '@/lib/order/admin-fee-policy';
+import { isFreightOnlyPricingPending, isFulfillmentPricingStatus } from '@/lib/order/fulfillment-pricing-policy';
 import { isOrderPricingReviewAllowedStatus } from '@/lib/order/pricing-status';
 import { hasShippedShipment } from '@/lib/order/change-request-shipment-guard';
 import {
@@ -209,7 +211,12 @@ function EditorFeesSection({
           </div>
         </Disclosure>
       ) : null}
-      {canCorrectFreight ? (
+      {canCorrectFreight && pricingPending && 'settlementType' in order && canEditAllOrderFees(order) && !isFreightOnlyPricingPending(order.pricingRevisions) ? (
+        <>
+          <ActionNotice tone="info" title="新增地址或修改内容后费用待核对，核对前不能发货或结算。" />
+          <AdminOrderFeeEditor key={`${order.revision}:${order.editVersion}`} orderId={order.id} />
+        </>
+      ) : canCorrectFreight ? (
         <Card>
           <CardContent className="pt-4">
             <FulfillmentPricingReviewForm

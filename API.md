@@ -258,6 +258,7 @@ Server Actions 位于 [`actions/`](./actions/)，不是稳定的外部 HTTP API�
 - 升级前待审申请使用独立的持久化读取校验；回显的原始颜色（含顺序和提供的聚合数组）与锁内原单完全一致且不改变计价时，预览、批准保留原值并省略颜色写入。申请 JSON、`beforeSnapshot` 不重写，权限、归属、版本和价格确认要求不变。实际改数量、包装、规格、颜色或新增款式仍进入现行报价流程；混合申请触发整单重算时，全部报价事实须通过现行严格校验，不能默默合并旧别名或沿用旧价。
 - MODIFY 提案可携带 `promisedDate: YYYY-MM-DD | null`；省略代表不改、`null` 代表清除。允许 `items: []` 的纯交期申请，但拒绝无实际变化。预览返回 `promisedDateChange: { before, after }`，批准后才写入交期。纯交期等不影响计价的变更保留原加工费、总价和费用快照，不从历史明细重建金额。
 - 普通独立制版费默认 `QUOTED / 0.00`，不再生成版费待定原因。管理员逐款制版明细入口继续保留；人工金额加入应收和新费用快照。彩印烫金含版费套餐、其他未知价格和待补运费的规则不变。旧待定快照可读，重算只将尚未核价的版费转为零，不覆盖已确认人工版费。
+- 价格修订分别记录操作人（`createdById`、快照 `actorId`）与核价确认人（快照 `confirmation.actorId/confirmedAt`，同步到工单 `pricingConfirmedById/pricingConfirmedAt`）。提交草稿时沿用管理员议价的，确认人和时间取最后一次有效议价，不取提交人；安排生产、到付清零补录快递费和补录材料单价沿用工单现有确认信息。系统自动确认的确认人为空，仅有管理员整单附加费时也如此，附加费的录入人见收费明细。2026-12-17 之前的修订没有 `confirmation`，不补写。
 - 待审申请不自动暂停生产。工厂可在待审期间暂停/恢复；这两个仅切换执行状态的操作不使现有申请版本失效。批准暂停中的申请保持暂停，恢复仍须提供恢复证据。`resumeFactoryOrderAction` 必须带 `holdDecisionId`，即填写说明时看到的暂停记录；工单锁内先处理重复请求，再核对它仍是最新一次暂停，不一致返回 `HOLD_CHANGED`，不恢复也不写记录，页面刷新为当前暂停原因后重新填写。已经下发生产的暂停工单可为批准的新版本创建重打任务，仍禁止首次下发绕过暂停。
 - 生产改版只承接能唯一对应同一工序、款式或包装组的已完成量；过版工资不重复计入。低于已产量、已产来源无法对应或多款汇总后无法确认各款剩余量的变更整体拒绝。新版完工条件重新检查，旧版报工继续拒绝。旧版仍待开工/进行中的工序与无计件进度步骤在同一批准事务内置为已取消（报工事实不改）；其中带分档烫金报工的旧工序标记需人工核定，管理员在工单提成明细确认后，这些报工日才能锁定计件结算。
 
@@ -281,7 +282,7 @@ Server Actions 位于 [`actions/`](./actions/)，不是稳定的外部 HTTP API�
 - 任一收货地址已发货（SHIPPED）后，修改申请只能改交期；取消申请、改款式数量的预览与取消结算预览都拒绝（`lib/order/change-request-shipment-guard.ts`）。
 - `previewOrderChangeRequestPricingAction` 接受 `requestId`、可选的 `expectedPriceRevision` 与 `pendingChargeResolutions`。人工物流决议只适用于本次预览实际待核的收费，需携带收费业务键、发货记录、预览数量、省份、金额和依据。
 - 批准修改须提交 `expectedPriceRevision`；涉及重新计价时，还须将预览返回的 `quoteToken` 作为 `expectedQuoteToken` 提交（`order-change-approval-v1:` 前缀）。服务端持有订单锁后重新核对报价、版本及人工收费内容，变化时拒绝写入并要求刷新预览。无需重新计价的修改不提交报价令牌；拒绝申请不依赖价格版本。
-- 取消参考结算预览返回原参考金额、明细及价目依据，并附 `priceRevision`、`quoteToken`。批准取消必须提交对应的 `expectedPriceRevision` 与 `expectedQuoteToken`；服务端持订单锁重算，核对材料补核、产量、发布价目与参考金额是否变化。过期预览拒绝批准；人工调整结算额仍保留原有依据要求。打样工单按已确认的整单价给出参考价，不重算加工、装袋、纸箱：全部完工时 `calculation=PROOF_ORDER_TOTAL_V1`；部分完工时 `calculation=PROOF_PARTIAL_MANUAL_V1`，批准必须同时提交 `settleFee` 与 `settleFeeAdjustmentReason`，缺一即拒绝。
+- 取消参考结算预览返回原参考金额、明细及价目依据，并附 `priceRevision`、`quoteToken`。批准取消必须提交对应的 `expectedPriceRevision` 与 `expectedQuoteToken`；服务端持订单锁重算，核对材料补核、产量、发布价目与参考金额是否变化。过期预览拒绝批准；人工调整结算额仍保留原有依据要求。打样工单按已确认的整单价给出参考价，不重算加工、装袋、纸箱：全部完工时 `calculation=PROOF_ORDER_TOTAL_V1`；部分完工时 `calculation=PROOF_PARTIAL_MANUAL_V1`，批准必须同时提交 `settleFee` 与 `settleFeeAdjustmentReason`，缺一即拒绝。普通工单的混装组若只有一款已产，或各款已产数量对应的袋数、盒数不同，返回 `calculation=MIXED_PACKAGING_MANUAL_V1`：加工、纸箱和其他包装组照常计算，该组包装费不计入参考价，批准同样必须提交金额与依据。
 - `confirmFactoryOrderAction` 的 `expectedQuoteToken` 仅保留旧请求解析兼容；自动准备使用已保存费用，不要求最新目录报价令牌。工单修订号、生产版本及其他守卫保留，详见下文「工单准备与生产安排」。
 - 以上令牌是预览一致性证据，不授予权限，也不替代资源范围、状态机及服务端金额校验。
 - `finalizeOrderPricingAction` 成功结果包含 `productionReadiness`：终价可以先保存，资料不齐时返回 `ready: false` 与具体问题，并记录 `PRICING_CONFIRMED_NOT_READY`；不能把核价成功等同于已经可生产。若实际工序物化抛出预期异常，则事务整体回滚并返回 `{ status: 'error', message }`，不暴露内部 `detail`。未知异常仍交给错误边界处理。
@@ -345,7 +346,7 @@ pnpm test --run
 
 ### 逐地址发货登记
 
-`registerShipmentAction(FormData)` 仅允许具有 `order:ship` 权限的管理员，领域层再次检查管理员身份及地址所属工单。参数：`orderId`、`shipmentId`、`expectedVersion`（地址登记版本）、工单的 `expectedRevision/expectedEditVersion/expectedWorkOrderVersion/expectedPriceRevision`、UUID `idempotencyKey`、`trackingNo`、`carrierCode`（空/ZTO/SF/OTHER）、`carrierName`、`confirm`（true/false），可选 `photo` 文件。返回 `{ok,message}`，不返回内部错误。
+`registerShipmentAction(FormData)` 仅允许具有 `order:ship` 权限的管理员，领域层再次检查管理员身份及地址所属工单。参数：`orderId`、`shipmentId`、`expectedVersion`（地址登记版本）、工单的 `expectedRevision/expectedEditVersion/expectedWorkOrderVersion/expectedPriceRevision`、UUID `idempotencyKey`、`trackingNo`、`carrierCode`（空/ZTO/SF/OTHER）、`carrierName`、`confirm`（true/false），可选 `photo` 文件。返回 `{ok,message}`，不返回内部错误。仅保存资料（`confirm=false`）且没有附照片、运单号与物流公司均与已保存内容一致时，返回 `unchanged: true`，不增加地址登记版本和工单版本，也不写日志；未登记过的地址因此仍可分货。
 
 更改已发货地址的承运商也须符合已确定的到付方式；改为到付前已用其他承运商发出的地址，可以保留原承运商更正单号。保存资料不改变发货状态；确认要求完整运单及承运商、完工、已确认费用、无待审变更和未完成外协。最后一票复用整单发货及 v2 结算服务，二者和地址、图片、审计记录在同一事务提交；若发货核算改变已确认金额，整个确认回滚，须先完成物流费用复核。重复 UUID 同内容直接返回已保存，不重复结算；不同内容拒绝。
 
@@ -384,7 +385,10 @@ ADMIN（任意工单）或工单本人 SALES（`submitterId` 为本人），其�
 纸箱费只由地址编号最小的一票承担。分货只更新来源地址与新地址的费用，其他地址
 的金额不变。快递费与纸箱费分别判断是否已填写：无法自动计算且未填写的一项返回
 并保存为空金额，状态为 `PENDING_AMOUNT`，界面显示“待核价”，`overrideReason`
-只记录在已填写的费用上；填写 0 才按零元保存。外部销售草稿按原流程在提交时物化费用（2026-09-24 起不再有内部结算工单）。
+只记录在已填写的费用上；填写 0 才按零元保存。顺丰到付工单的新地址快递费按免收（`WAIVED / 0.00`）保存，
+来源地址已免收的快递费保留原确认记录。到付寄样品提交时快递费即保存为 `WAIVED / 0.00`，并记录提交人和时间；此前以 `ESTIMATED / 0.00`
+保存的到付寄样品，分货时改为免收，改寄付时不把零元当作已审核运费，按工单原物流价目和计费重量计算；
+管理员核定过的寄付快递费（包括零元）在改为到付再改回、且省份和重量不变时恢复原金额和依据。外部销售草稿按原流程在提交时物化费用（2026-09-24 起不再有内部结算工单）。
 
 
 ### 外部销售建单备注与额外地址（2026-09-12）
@@ -400,8 +404,10 @@ ADMIN（任意工单）或工单本人 SALES（`submitterId` 为本人），其�
 业务校验失败返回 `{ status: 'error', message }`；非预期持久化异常返回
 `配送方式更新失败，请刷新后重试`，由当前表单展示，不能导致整页错误边界。
 日志只记录操作、工单 ID 和异常类型，不返回数据库细节。失败不失效页面缓存。
-核价完成前取消到付时按原价目重算快递费；无法自动计算的地址恢复为 `PENDING_AMOUNT`
-和空金额，由管理员在核价时填写。切换配送方式不改纸箱费的金额和说明。
+外部销售草稿提交前没有快递费和纸箱费明细，切换配送方式只保存选择和默认物流公司，不改金额、不生成报价；
+提交时按所选配送方式计算并写入收费明细。已提交的工单缺少物流收费明细时仍拒绝切换。
+已有收费明细的工单在核价完成前取消到付时按原价目重算快递费；无法自动计算的地址恢复为 `PENDING_AMOUNT`
+和空金额，由管理员在核价时填写。分到装盒款式且没有实际重量的地址也属于这种情况，不用纸张重量估算。切换配送方式不改纸箱费的金额和说明。
 
 已进入履约的工单由管理员用 `previewFulfillmentPricingAction` / `finalizeFulfillmentPricingAction` 更正物流费用。
 留空的快递费按工单原价目簿计算，能否自动计费以整单全部地址的总件数判断；超过上限或缺少计费依据时，
@@ -460,7 +466,7 @@ F48：同一入口增加 `packagingName`，仅更新该工单所属包装组名�
 
 - `editItemRemarkAction(orderId, itemId, previous, formData)`：要求 `order:create`；领域层仅允许管理员。接收 `expectedEditVersion` 与最长 1000 字的 `remark`，统一换行符为 LF，空白清空为 null；待审批和不可编辑状态拒绝。校验款式归属，事务内保存备注、推进编辑/业务版本并记审计；不改变金额、价格版本、纸质工单版本或生产数据。返回 `success`、带 `fieldErrors` 的 `invalid` 或业务 `error`。
 - `addOrderShipmentAction` 沿用既有预览凭证与四版本校验，销售可对本人工单调用；销售不可传人工物流费用。其他分货、物流登记、已结算和收费历史限制保持不变。
-- 共享修改申请表单支持既有款式 `pack`（每袋数量），只在领域允许的未生产阶段、且款式有唯一包装明细时提供输入。它仍经过修改申请、计价预检与管理员审批，不通过基础资料保存直接改包装或金额。
+- 共享修改申请表单支持既有款式 `pack`（每袋数量），只在领域允许的未生产阶段、且款式有唯一包装明细时提供输入。它仍经过修改申请、计价预检与管理员审批，不通过基础资料保存直接改包装或金额。变更前的每袋（盒）数量取自包装明细；`proposedChanges.packaging` 记录每款每袋（盒）数量和各组袋（盒）数的前后值，供审批与历史展示，批准时仍按最新工单重新计算。
 
 ### 发布整改后的认证与表单契约（2026-09-11）
 
@@ -534,6 +540,8 @@ pending/unavailable 另有 `phase`（queued/rendering/merging）。
 - 全项模式用于已提交至发货后的未结算收费工单；草稿／驳回待修改／作废／结算／归档不可用。管理员新建入口“创建并编辑收费”先执行原提交与上传校验，再进入收费编辑，避免提交重新报价覆盖人工价。
 - 顺丰到付快递费必须为零。2026-09-24 起不再有工厂直单与内部销售工单，全项收费编辑只对外部销售收费工单开放。
 - 寄样仅快递＋包装耗材；打样仅一条整单总价。逐款制版通过现有制版明细维护，不能同时重复恢复已免收的汇总版费；附加收费、优惠继续使用现有商业明细接口。已有经审批调整允许有符号金额，普通费用不能为负数。
+- 工单合计不得低于加工费，即减免合计不能超过其他收费之和。附加费用与制版明细维护、全项收费编辑、更正物流费用（预览与确认）、切换顺丰到付、新增发货地址、修改审批和发货定稿在写入前统一核对；管理员收到减免上限，销售收到联系管理员调整的提示，工单保持原样。
+- 发货沿用管理员核定的快递费和纸箱费，金额与依据不按价目重新计算，只把状态改为 `FINAL`。`shipOrderAction` 同时提交了不同的计费重量或省份时返回 `error`，提示先在“更正物流费用”中重新核价；同时填写实际快递费和依据的，按填写金额保存。`registerShipmentAction` 逐项比较发货前后的收费，任何一项金额变化都拒绝确认。
 
 ## 计件工价管理（2026-09-16）
 

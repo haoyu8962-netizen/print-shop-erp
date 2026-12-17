@@ -1,13 +1,16 @@
 import Decimal from 'decimal.js';
 import type { CancellationSettlementReference } from '@/lib/order/change-request';
 
-export function isPartialProofSettlement(preview: CancellationSettlementReference): boolean {
-  return preview.calculation === 'PROOF_PARTIAL_MANUAL_V1';
+/** 参考价不能直接采用、必须由管理员核定金额并填写依据的原因；能直接采用时为 null。 */
+export function manualSettlementCause(preview: CancellationSettlementReference): string | null {
+  if (preview.calculation === 'PROOF_PARTIAL_MANUAL_V1') return '打样只完成部分数量';
+  if (preview.calculation === 'MIXED_PACKAGING_MANUAL_V1') return '混装各款已产数量不能换算包装数量';
+  return null;
 }
 
-/** 打样部分完工没有可直接采用的参考价，金额留空由管理员核定。 */
+/** 需要人工核定时金额留空，避免直接采用不完整的参考价。 */
 export function initialSettlementFee(preview: CancellationSettlementReference): string {
-  return isPartialProofSettlement(preview) ? '' : preview.referenceSettleFee;
+  return manualSettlementCause(preview) ? '' : preview.referenceSettleFee;
 }
 
 export function cancellationReviewIssue({
@@ -32,14 +35,14 @@ export function cancellationReviewIssue({
     return '请先按当前已产数量计算参考价，再核对最终结算金额。';
   }
   const amount = finalFee.trim();
-  const partialProof = isPartialProofSettlement(preview);
+  const manualCause = manualSettlementCause(preview);
   if (!/^\d{1,10}(?:\.\d{1,2})?$/u.test(amount)) {
-    return partialProof
-      ? '打样只完成部分数量，请核定最终结算金额，最多两位小数。'
+    return manualCause
+      ? `${manualCause}，请核定最终结算金额，最多两位小数。`
       : '请填写最终结算金额，最多两位小数。';
   }
-  if (partialProof && !adjustmentReason.trim()) {
-    return '打样只完成部分数量，请填写最终结算金额的核定依据。';
+  if (manualCause && !adjustmentReason.trim()) {
+    return `${manualCause}，请填写最终结算金额的核定依据。`;
   }
   if (!new Decimal(amount).eq(preview.referenceSettleFee) && !adjustmentReason.trim()) {
     return '最终金额与参考价不同，请填写结算调整原因。';

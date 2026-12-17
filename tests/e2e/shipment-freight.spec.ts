@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { addDesignToOrder, createStandardDraftFromPage, saveSampleDraftFromPage } from './_order-draft';
 import { E2E_PASSWORD, E2E_USERS, login, openFirstOrderItemEditor, submitDraftOrderAndWait, withDb } from './_helpers';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aMioAAAAASUVORK5CYII=';
 
-/** 销售从建单页创建并提交寄付广东的局部烫金工单，返回工单编号。 */
-async function submitOrder(page: Page, quantity: number): Promise<string> {
+/** 销售从建单页创建并提交寄付广东的局部烫金工单，每包或每盒 10 个，返回工单编号。 */
+async function submitOrder(page: Page, quantity: number, boxed = false): Promise<string> {
   const name = `分货计费 ${randomUUID().slice(0, 8)}`;
   await login(page, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: '/orders/new' });
   await page.route(url => url.hostname.endsWith('.aliyuncs.com'), route =>
@@ -14,7 +15,8 @@ async function submitOrder(page: Page, quantity: number): Promise<string> {
   const form = page.locator('[data-slot="order-form-b"]');
   await page.getByRole('textbox', { name: '工单名称', exact: true }).fill(name);
   await form.getByRole('spinbutton', { name: '数量', exact: true }).fill(String(quantity));
-  await form.getByRole('spinbutton', { name: '每包数量', exact: true }).fill('10');
+  if (boxed) await form.getByRole('group', { name: '包装类型', exact: true }).getByRole('button', { name: '装盒', exact: true }).click();
+  await form.getByRole('spinbutton', { name: boxed ? '每盒数量' : '每包数量', exact: true }).fill('10');
   await page.getByRole('textbox', { name: '收货地址', exact: true }).fill('测试收货人 13800138000 广东省佛山市南海区测试路1号');
   await form.locator('input[type="file"]').first().setInputFiles({ name: 'fixture.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
   await page.getByRole('button', { name: /^(创建并提交|提交并申请管理员终价)$/ }).click();
@@ -118,14 +120,66 @@ test('新地址只填纸箱费时快递费待核价，管理员填写后才能�
   } finally { await context.close(); }
 });
 
-test('2,200 件标记到付再取消后快递费待核价，管理员填写后才能确认', async ({ page, browser }) => {
+test('顺丰到付工单分出 500 件到新地址，预览与保存的快递费均为零元，免收记录带操作人', async ({ page, browser }) => {
   test.setTimeout(180_000);
   const errors: string[] = [];
   const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
   try {
     const sales = await context.newPage();
     for (const current of [page, sales]) current.on('pageerror', error => errors.push(error.message));
-    const id = await submitOrder(sales, 2200);
+    await login(sales, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: '/orders/new' });
+    const id = await createStandardDraftFromPage(sales, `到付分货 ${randomUUID().slice(0, 8)}`, 1000);
+    await addDesignToOrder(id);
+    await sales.goto(`/orders/${id}`);
+    await sales.getByRole('button', { name: '标记顺丰到付', exact: true }).click();
+    await expect(sales.getByRole('button', { name: '取消顺丰到付', exact: true })).toBeVisible();
+    await submitDraftOrderAndWait(sales);
+    const before = await freight(id);
+    expect(before.shipments).toEqual([{ quantity: 1000, shipping: '0.00', carton: '3.00' }]);
+
+    await login(page, { username: E2E_USERS.owner.username, password: E2E_PASSWORD, from: '/orders' });
+    const form = await previewSplit(page, id, 1, 2, 500);
+    await expect(form.getByRole('status')).toContainText('地址 2 · 快递费 ¥ 0.00');
+    await saveSplit(form, id, 2);
+    expect(await freight(id)).toEqual({ ...before, shipments: [{ quantity: 500, shipping: '0.00', carton: '3.00' }, { quantity: 500, shipping: '0.00', carton: '0.00' }] });
+    expect(await withDb(async db => (await db.query(`SELECT c.status::text, u.username, c."finalizedAt" IS NOT NULL AS timed
+      FROM "OrderCustomerCharge" c JOIN "User" u ON u.id=c."finalizedById" WHERE c."orderId"=$1 AND c."businessKey"='SHIPMENT:2:SHIPPING_FEE'`, [id])).rows))
+      .toEqual([{ status: 'WAIVED', username: E2E_USERS.owner.username, timed: true }]);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('顺丰到付寄样单提交后，销售把 1 件样品分到新地址，两个地址的快递费都免收', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await login(page, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: '/orders/new' });
+  const id = await saveSampleDraftFromPage(page, '寄样品', `到付寄样分货 ${randomUUID().slice(0, 8)}`);
+  await page.getByRole('button', { name: '标记顺丰到付', exact: true }).click();
+  await expect(page.getByRole('button', { name: '取消顺丰到付', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '提交工单', exact: true }).click();
+  await page.getByRole('button', { name: '确认最新报价并提交', exact: true }).click();
+  await expect.poll(async () => (await freight(id)).shipments[0]!.shipping, { timeout: 30_000 }).toBe('0.00');
+  const before = await freight(id);
+
+  const form = await previewSplit(page, id, 1, 2, 1);
+  await expect(form.getByRole('status')).toContainText('地址 2 · 快递费 ¥ 0.00');
+  await saveSplit(form, id, 2);
+  expect(await freight(id)).toEqual({ ...before, shipments: [{ ...before.shipments[0]!, quantity: 1 }, { quantity: 1, shipping: '0.00', carton: '0.00' }] });
+  expect(await withDb(async db => (await db.query(`SELECT c.status::text, u.username, c."finalizedAt" IS NOT NULL AS timed
+    FROM "OrderCustomerCharge" c JOIN "CustomerChargeCategory" k ON k.id=c."categoryId" JOIN "User" u ON u.id=c."finalizedById" WHERE c."orderId"=$1 AND k.code='SHIPPING_FEE'`, [id])).rows))
+    .toEqual(Array(2).fill({ status: 'WAIVED', username: E2E_USERS.sales.username, timed: true }));
+  expect(errors).toEqual([]);
+});
+
+for (const [label, quantity, boxed] of[['2,200 件', 2200, false], ['未称重的 100 个红卡盒', 1000, true]] as const) test(`${label}标记到付再取消后快递费待核价，管理员填写后才能确认`, async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const sales = await context.newPage();
+    for (const current of [page, sales]) current.on('pageerror', error => errors.push(error.message));
+    const id = await submitOrder(sales, quantity, boxed);
     expect((await freight(id)).shipments[0]!.shipping).toBe('PENDING_AMOUNT');
     await sales.goto(`/orders/${id}`);
     await sales.getByRole('button', { name: '标记顺丰到付', exact: true }).click();
@@ -196,6 +250,12 @@ async function shipFirstAddress(admin: Page, sales: Page, carrier: 'SF' | 'ZTO',
   await admin.getByRole('button', { name: '发布排单', exact: true }).click();
   await expect(admin.getByRole('region', { name: '排单结果' })).toBeVisible({ timeout: 30_000 });
 
+  await confirmFirstShipment(admin, id, carrier, trackingNo);
+  return id;
+}
+
+/** 从详情页登记第一票的物流资料并确认发货。 */
+async function confirmFirstShipment(admin: Page, id: string, carrier: 'SF' | 'ZTO', trackingNo: string): Promise<void> {
   await admin.goto(`/orders/${id}`);
   const first = admin.locator('#detail-delivery-records li').filter({ has: admin.getByRole('textbox', { name: '运单号', exact: true }) }).first();
   const ship = first.getByRole('button', { name: '确认该地址已发货', exact: true });
@@ -209,7 +269,6 @@ async function shipFirstAddress(admin: Page, sales: Page, carrier: 'SF' | 'ZTO',
   await admin.getByRole('alertdialog').getByRole('button', { name: '确认发货', exact: true }).click();
   await expect.poll(async () => (await logistics(id))[0]).toEqual({ carrier, tracking: trackingNo, version: 1, status: 'SHIPPED' });
   await expect(ship).toHaveCount(0);
-  return id;
 }
 
 const logistics = (id: string) => withDb(async db => (await db.query<{ carrier: string; tracking: string | null; version: number; status: string }>(
@@ -277,6 +336,189 @@ test('首票用中通发货后销售改为到付，首票仍为中通，管理�
     await first.getByRole('button', { name: '保存物流资料', exact: true }).click();
     await expect.poll(async () => (await logistics(id))[0]).toEqual({ carrier: 'ZTO', tracking: 'ZT-FIRST-2', version: 2, status: 'SHIPPED' });
     await expect(first.getByRole('status')).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('到付寄样单提交后快递费为免收，管理员填写重量改为寄付，按价目计算快递费', async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const sales = await context.newPage();
+    for (const current of [page, sales]) current.on('pageerror', error => errors.push(error.message));
+    await login(sales, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: '/orders/new' });
+    const id = await saveSampleDraftFromPage(sales, '寄样品', `到付改寄付 ${randomUUID().slice(0, 8)}`);
+    await sales.getByRole('button', { name: '标记顺丰到付', exact: true }).click();
+    await expect(sales.getByRole('button', { name: '取消顺丰到付', exact: true })).toBeVisible();
+    await sales.getByRole('button', { name: '提交工单', exact: true }).click();
+    await sales.getByRole('button', { name: '确认最新报价并提交', exact: true }).click();
+    const shipping = () => withDb(async db => (await db.query<{ status: string; amount: string; confirmer: string | null }>(`SELECT c.status::text, c.amount::text, u.username AS confirmer
+      FROM "OrderCustomerCharge" c JOIN "CustomerChargeCategory" k ON k.id=c."categoryId" LEFT JOIN "User" u ON u.id=c."finalizedById" WHERE c."orderId"=$1 AND k.code='SHIPPING_FEE'`, [id])).rows);
+    await expect.poll(shipping, { timeout: 30_000 }).toEqual([{ status: 'WAIVED', amount: '0.00', confirmer: E2E_USERS.sales.username }]);
+    const before = await freight(id);
+
+    await login(page, { from: '/orders' });
+    await page.goto(`/orders/${id}`);
+    await page.getByRole('link', { name: '更正物流费用', exact: true }).click();
+    const panel = page.locator('#fulfillment-pricing');
+    await panel.getByRole('combobox').first().selectOption('false');
+    await panel.getByRole('group', { name: '地址 1', exact: true }).getByLabel('计费重量（kg）').fill('1');
+    await panel.getByRole('button', { name: '预览费用差额', exact: true }).click();
+    const confirm = panel.getByRole('button', { name: '确认物流费用', exact: true });
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect.poll(async () => Number((await freight(id)).shipments[0]!.shipping)).toBeGreaterThan(0);
+    const after = await freight(id);
+    expect(after.shipments[0]!.carton).toBe(before.shipments[0]!.carton);
+    expect(Number(after.total) - Number(before.total)).toBeCloseTo(Number(after.shipments[0]!.shipping), 2);
+    expect(after.total).toBe(after.details);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('打包中的寄样单改为到付后出现在待核价和待办中，确认物流费用后离开', async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const sales = await context.newPage();
+    for (const current of [page, sales]) current.on('pageerror', error => errors.push(error.message));
+    await login(sales, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: '/orders/new' });
+    const id = await saveSampleDraftFromPage(sales, '寄样品', `打包改到付 ${randomUUID().slice(0, 8)}`);
+    await sales.getByRole('button', { name: '提交工单', exact: true }).click();
+    await sales.getByRole('button', { name: '确认最新报价并提交', exact: true }).click();
+    const order = () => withDb(async db => (await db.query<{ orderNo: string; status: string; pricing: string }>('SELECT "orderNo", status::text, "pricingStatus"::text AS pricing FROM "Order" WHERE id=$1', [id])).rows[0]!);
+    await expect.poll(async () => (await order()).status, { timeout: 30_000 }).toBe('PACKING');
+    const { orderNo } = await order();
+
+    await login(page, { from: '/orders' });
+    const row = page.locator(`[data-order-id="${id}"]`);
+    const search = encodeURIComponent(orderNo);
+    await page.goto(`/orders?queue=production&q=${search}`);
+    await expect(row).toContainText('确认金额');
+    await page.goto(`/orders?queue=todo&signal=pending-pricing&q=${search}`);
+    await expect(row).toHaveCount(0);
+
+    await sales.goto(`/orders/${id}`);
+    await sales.getByRole('button', { name: '标记顺丰到付', exact: true }).click();
+    await expect.poll(async () => (await order()).pricing).toBe('PENDING_ADMIN_CONFIRMATION');
+    for (const signal of ['', '&signal=pending-pricing']) {
+      await page.goto(`/orders?queue=todo${signal}&q=${search}`);
+      await expect(row).toContainText('待工厂核价');
+      await expect(row).toContainText('费用有变化，待管理员核价');
+      await expect(row).not.toContainText('提交报价');
+    }
+
+    await page.goto(`/orders/${id}`);
+    await page.getByRole('button', { name: '核对物流费用', exact: true }).click();
+    const panel = page.locator('#fulfillment-pricing');
+    await panel.getByRole('button', { name: '预览费用差额', exact: true }).click();
+    await panel.getByRole('button', { name: '确认物流费用', exact: true }).click();
+    await expect.poll(async () => (await order()).pricing).toBe('ADMIN_CONFIRMED');
+    await page.goto(`/orders?queue=todo&q=${search}`);
+    await expect(row).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('已确认的工单添加地址后，详情页和编辑页都引导到编辑全部收费并能完成核价', async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const sales = await context.newPage();
+    for (const current of [page, sales]) current.on('pageerror', error => errors.push(error.message));
+    const id = await submitOrder(sales, 1000);
+    const pricing = () => withDb(async db => (await db.query<{ status: string; pricing: string }>('SELECT status::text, "pricingStatus"::text AS pricing FROM "Order" WHERE id=$1', [id])).rows[0]!);
+    expect(await pricing()).toEqual({ status: 'CONFIRMED', pricing: 'AUTO_CONFIRMED' });
+
+    await login(page, { from: '/orders' });
+    await saveSplit(await previewSplit(page, id, 1, 2, 500), id, 2);
+    expect(await pricing()).toEqual({ status: 'CONFIRMED', pricing: 'PENDING_ADMIN_CONFIRMATION' });
+
+    await page.goto(`/orders/${id}/edit`);
+    await expect(page.getByRole('button', { name: '编辑全部收费', exact: true })).toBeVisible();
+    await expect(page.locator('#fulfillment-pricing')).toHaveCount(0);
+
+    await page.goto(`/orders/${id}`);
+    await expect(page.getByText('新增地址或修改内容后费用待核对', { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: '核对物流费用', exact: true })).toHaveCount(0);
+    await expect(page.locator('#fulfillment-pricing')).toHaveCount(0);
+    await page.getByRole('link', { name: '编辑全部收费', exact: true }).click();
+    const editor = page.locator('#admin-fee-editor');
+    await editor.getByRole('button', { name: '编辑全部收费', exact: true }).click();
+    await editor.getByLabel('定价依据').fill('核对新增地址费用');
+    await editor.getByRole('button', { name: '保存收费', exact: true }).click();
+    await expect.poll(pricing).toEqual({ status: 'CONFIRMED', pricing: 'ADMIN_CONFIRMED' });
+    await expect(page.getByRole('link', { name: '编辑全部收费', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: '更正物流费用', exact: true })).toBeVisible();
+    const result = await freight(id);
+    expect(result.total).toBe(result.details);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('原样保存物流资料提示没有变化，唯一地址仍可分货', async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const sales = await context.newPage();
+    for (const current of [page, sales]) current.on('pageerror', error => errors.push(error.message));
+    const id = await submitOrder(sales, 1000);
+    const before = await logistics(id);
+    expect(before).toEqual([{ carrier: 'ZTO', tracking: null, version: 0, status: 'PLANNED' }]);
+
+    await login(page, { from: '/orders' });
+    await page.goto(`/orders/${id}`);
+    const address = page.locator('#detail-delivery-records li').filter({ has: page.locator('summary', { hasText: '登记物流资料' }) });
+    const save = address.getByRole('button', { name: '保存物流资料', exact: true });
+    await expect(async () => {
+      if (!await save.isVisible()) await address.locator('summary').filter({ hasText: '登记物流资料' }).click();
+      await expect(save).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 30_000 });
+    await save.click();
+    await expect(address.getByText('物流资料没有变化，无需保存', { exact: true })).toBeVisible();
+    await expect(save).toBeEnabled();
+    expect(await logistics(id)).toEqual(before);
+
+    await saveSplit(await previewSplit(page, id, 1, 2, 500), id, 2);
+    expect((await freight(id)).shipments.map(row => row.quantity)).toEqual([500, 500]);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('寄样单的快递费和纸箱费等额反向调整后，确认发货不恢复原金额', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const sales = await context.newPage();
+    for (const current of [page, sales]) current.on('pageerror', error => errors.push(error.message));
+    await login(sales, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: '/orders/new' });
+    const id = await saveSampleDraftFromPage(sales, '寄样品', `寄样分项调整 ${randomUUID().slice(0, 8)}`);
+    await sales.getByRole('button', { name: '提交工单', exact: true }).click();
+    await sales.getByRole('button', { name: '确认最新报价并提交', exact: true }).click();
+    await expect.poll(async () => (await freight(id)).shipments[0]!.shipping, { timeout: 30_000 }).toMatch(/^\d/);
+    const quoted = await freight(id);
+    const adjusted = { shipping: (Number(quoted.shipments[0]!.shipping) - 0.5).toFixed(2), carton: (Number(quoted.shipments[0]!.carton) + 0.5).toFixed(2) };
+
+    await login(page, { from: '/orders' });
+    await page.goto(`/orders/${id}#admin-fee-editor`);
+    await page.getByRole('button', { name: '编辑全部收费', exact: true }).click();
+    const editor = page.locator('#admin-fee-editor');
+    for (const [label, amount] of [['快递费', adjusted.shipping], ['包装耗材费', adjusted.carton]]) {
+      await editor.locator('div.rounded-lg').filter({ has: page.getByRole('heading', { name: `地址 1 · ${label}`, exact: true }) }).getByLabel('收费金额（元）').fill(amount!);
+    }
+    await editor.getByLabel('定价依据').fill('客户协商运费分项');
+    await editor.getByRole('button', { name: '保存收费', exact: true }).click();
+    const confirmed = { ...quoted, shipments: [{ ...quoted.shipments[0]!, ...adjusted }] };
+    await expect.poll(() => freight(id)).toEqual(confirmed);
+
+    await confirmFirstShipment(page, id, 'ZTO', 'ZT-SAMPLE-1');
+    expect(await freight(id)).toEqual(confirmed);
+    expect(await withDb(async db => (await db.query(`SELECT status::text, "totalAmount"="settledFee" AS settled FROM "Order" WHERE id=$1`, [id])).rows)).toEqual([{ status: 'SETTLED', settled: true }]);
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });

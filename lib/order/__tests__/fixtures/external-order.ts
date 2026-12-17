@@ -4,10 +4,11 @@ import { createOrderSchema, type CreateOrderInput } from '@/lib/auth/schemas';
 import { listActiveCraftOrderOptions } from '@/lib/craft';
 import { db } from '@/lib/db';
 import { createOrder, OrderQuoteChangedError, submitOrder } from '@/lib/order';
+import { adminCreatePriceFactsKey, adminPackagingPriceFactsKey } from '@/lib/order/admin-create-price';
 import { loadExternalCreateOrderBootstrap } from '@/lib/order/create-order-bootstrap';
 import { parseExternalCreateOrderCommand } from '@/lib/order/external-create-order-command';
 import { buildExternalCreateOrderPayload } from '@/lib/order/external-create-order-payload';
-import { createExternalOrderItem } from '@/lib/order/order-item-configuration';
+import { createBlankItem, createExternalOrderItem } from '@/lib/order/order-item-configuration';
 import { finalizeOrderPricing, previewOrderPricingReview } from '@/lib/order/pricing-review';
 
 export type FixtureActor = { id: string; role: Role };
@@ -22,30 +23,65 @@ export async function createFixtureUser(id: string, role: Role, displayName: str
   return { id, role };
 }
 
-/** 大号封局部烫哑金，160g 珠光艳闪；经外部销售建单入口保存草稿并补设计图。 */
-export async function createExternalDraft(sales: FixtureActor, input: {
+type ExternalDraftInput = {
   purpose?: CreateOrderInput['purpose']; quantity: number; unitsPerBag: number; isSfCollect?: boolean;
   packagingMode?: CreateOrderInput['packagingGroups'][number]['mode'];
   /** 建单时分到第二个广东地址的件数。 */
   secondShipmentQuantity?: number;
-}) {
+  /** 再加一款规格和数量相同的款式，两款按相同的每袋数量混装。 */
+  mixedSecondStyle?: boolean;
+};
+
+/** 大号封局部烫哑金，160g 珠光艳闪。 */
+async function externalOrderInput(input: ExternalDraftInput): Promise<CreateOrderInput> {
   const { options } = await loadExternalCreateOrderBootstrap();
   const item = { ...createExternalOrderItem(await listActiveCraftOrderOptions(), options.products, options.papers, '亚金'), quantity: input.quantity };
-  const parsed = createOrderSchema.parse({
+  return createOrderSchema.parse({
     purpose: input.purpose ?? 'STANDARD', customName: item.name, clientSubmissionId: randomUUID(), customerRef: null,
     receiverName: '测试收件人', receiverPhone: '13800000000', receiverAddress: '广东省佛山市测试路1号', destinationProvince: '广东',
     expressCode: null, packageRequirement: null, remark: null, isUrgent: false, isSfCollect: input.isSfCollect ?? false,
-    items: [item], additionalShipments: input.secondShipmentQuantity ? [{
+    items: input.mixedSecondStyle ? [item, { ...item, fig: 2, name: `${item.name} B 款` }] : [item], additionalShipments: input.secondShipmentQuantity ? [{
       receiverName: '第二收件人', receiverPhone: '13900000000', receiverAddress: '广东省广州市测试路2号', destinationProvince: '广东',
       expressCode: null, itemQuantities: [input.secondShipmentQuantity],
     }] : [],
-    packagingGroups: [{ name: null, mode: input.packagingMode ?? 'SINGLE_STYLE', actualBagCount: Math.ceil(input.quantity / input.unitsPerBag), itemUnitsPerBag: [input.unitsPerBag] }],
+    packagingGroups: [{ name: null, mode: input.packagingMode ?? (input.mixedSecondStyle ? 'MIXED_STYLE' : 'SINGLE_STYLE'), actualBagCount: Math.ceil(input.quantity / input.unitsPerBag),
+      itemUnitsPerBag: input.mixedSecondStyle ? [input.unitsPerBag, input.unitsPerBag] : [input.unitsPerBag] }],
   });
-  const command = parseExternalCreateOrderCommand(buildExternalCreateOrderPayload(parsed));
+}
+
+/** 经外部销售建单入口保存草稿并补设计图。 */
+export async function createExternalDraft(sales: FixtureActor, input: ExternalDraftInput) {
+  const command = parseExternalCreateOrderCommand(buildExternalCreateOrderPayload(await externalOrderInput(input)));
   if (!command.success) throw new Error(JSON.stringify(command));
   const created = await createOrder(command.data, sales);
-  await addFixtureDesign(created.itemIds[0]!, sales.id);
+  for (const itemId of created.itemIds) await addFixtureDesign(itemId, sales.id);
   return created.id;
+}
+
+/** 管理员代外部销售保存 1,000 个的到付草稿，并议定款式加工费或包装单价；除议价外的费用都能自动计算。 */
+export async function createAdminPricedDraft(admin: FixtureActor, sales: FixtureActor, agreed: { itemAmount?: string; packagingAmount?: string }) {
+  const input = await externalOrderInput({ quantity: 1000, unitsPerBag: 10, isSfCollect: true });
+  const [item, group] = [input.items[0]!, input.packagingGroups[0]!];
+  const reason = '客户协议价';
+  const created = await createOrder({ ...input, externalSalesUserId: sales.id,
+    items: [{ ...item, ...(agreed.itemAmount ? { adminPrice: { factsKey: adminCreatePriceFactsKey(item), amount: agreed.itemAmount, reason } } : {}) }],
+    packagingGroups: [{ ...group, ...(agreed.packagingAmount ? { adminPrice: { factsKey: adminPackagingPriceFactsKey(group, [item.quantity], []), amount: agreed.packagingAmount, reason } } : {}) }],
+  }, admin);
+  await addFixtureDesign(created.itemIds[0]!, admin.id);
+  return created.id;
+}
+
+/** 两件样品，默认寄往广东；经外部销售建单入口保存草稿。 */
+export async function createSampleShipmentDraft(sales: FixtureActor, isSfCollect = false, destinationProvince = '广东') {
+  const parsed = createOrderSchema.parse({
+    purpose: 'SAMPLE_SHIPMENT', customName: '样品', clientSubmissionId: randomUUID(), customerRef: null,
+    receiverName: '测试收件人', receiverPhone: '13800000000', receiverAddress: destinationProvince === '广东' ? '广东省佛山市测试路1号' : `${destinationProvince}测试路1号`, destinationProvince,
+    expressCode: null, packageRequirement: null, remark: null, isUrgent: false, isSfCollect,
+    items: [{ ...createBlankItem([]), name: '样品', pricingRoute: 'MANUAL_QUOTE', quantity: 2, pack: null, crafts: [],
+      frontFoilColors: [], backFoilColors: [], foilColors: [], foilTechnique: 'NONE', hasLocalFoil: null }],
+    additionalShipments: [], packagingGroups: [],
+  });
+  return (await createOrder(parsed, sales)).id;
 }
 
 export async function addFixtureDesign(orderItemId: string, uploadedBy: string) {

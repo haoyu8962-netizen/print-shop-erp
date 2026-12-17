@@ -70,6 +70,7 @@ import {
   parseAdminOrderWorkspaceQuery,
 } from '../admin-workspace-query';
 import { OrderChangeRequestError } from '../change-request';
+import { FULFILLMENT_PRICING_STATUSES } from '../fulfillment-pricing-policy';
 
 const actor = { id: 'admin-1', role: Role.ADMIN };
 
@@ -176,6 +177,11 @@ beforeEach(() => {
 
 describe('admin order workspace predicates', () => {
   it('separates actionable manual pricing from all-status incomplete-fee facts', () => {
+    const fulfillmentPending = {
+      status: { in: [...FULFILLMENT_PRICING_STATUSES] },
+      settlementType: { not: 'NO_CHARGE' },
+      pricingStatus: OrderPricingStatus.PENDING_ADMIN_CONFIRMATION,
+    };
     const incomplete = {
       confirmedFee: null,
       settledFee: null,
@@ -197,14 +203,15 @@ describe('admin order workspace predicates', () => {
             some: { status: OrderCustomerChargeStatus.PENDING_AMOUNT },
           },
         },
+        fulfillmentPending,
       ],
     };
 
     expect(adminIncompleteCustomerFeeWhere()).toEqual(incomplete);
-    expect(adminManualPricingWhere()).toEqual({
-      status: { in: [OrderStatus.PENDING_FACTORY, OrderStatus.SUBMITTED] },
-      ...incomplete,
-    });
+    expect(adminManualPricingWhere()).toEqual({ OR: [
+      { status: { in: [OrderStatus.PENDING_FACTORY, OrderStatus.SUBMITTED] }, ...incomplete },
+      { ...fulfillmentPending, confirmedFee: null, settledFee: null, NOT: { changeRequests: { some: { status: OrderChangeRequestStatus.PENDING } } } },
+    ] });
   });
 
   it('uses the same canonical + legacy awaiting-confirmation set for dashboard queues', () => {
@@ -720,14 +727,16 @@ describe('admin order workspace predicates', () => {
       Object.entries(counts).map(([status, count]) => ({ status, _count: { _all: count } }));
     dbMock.order.groupBy
       .mockResolvedValueOnce(groups({ PENDING_FACTORY: 2, SUBMITTED: 1, CONFIRMED: 4, ON_HOLD: 2, RELEASED: 3, FOILING: 2, PACKING: 1, SHIPPED: 2, SETTLED: 2, CANCELLED: 1, FINISHED: 1, REJECTED: 1, DRAFT: 1 }))
-      .mockResolvedValueOnce(groups({ PENDING_FACTORY: 1, CONFIRMED: 1, RELEASED: 1, SHIPPED: 1, SETTLED: 1, REJECTED: 1 }));
-    const queueCounts = { todo: 13, print: 1, production: 8, shipped: 2, done: 4, all: 23 };
+      .mockResolvedValueOnce(groups({ PENDING_FACTORY: 1, CONFIRMED: 1, RELEASED: 1, SHIPPED: 1, SETTLED: 1, REJECTED: 1 }))
+      .mockResolvedValueOnce(groups({ PENDING_FACTORY: 1, ON_HOLD: 1, PACKING: 1, SHIPPED: 1 }));
+    // 待下发检查、已确认和暂停共 9 张，其他状态待审核申请 4 张，其他状态待核价 2 张。
+    const queueCounts = { todo: 15, print: 1, production: 8, shipped: 2, done: 4, all: 23 };
     const signalCounts = {
-      'pending-quantity': 0, 'pending-confirmation': 3, 'pending-pricing': 1, 'pending-release': 3,
+      'pending-quantity': 0, 'pending-confirmation': 3, 'pending-pricing': 4, 'pending-release': 3,
       'pending-change': 6, 'on-hold': 2, overdue: 6, 'due-today': 7,
     };
     dbMock.order.count
-      .mockResolvedValueOnce(1).mockResolvedValueOnce(1)
+      .mockResolvedValueOnce(1)
       .mockResolvedValueOnce(6).mockResolvedValueOnce(7).mockResolvedValueOnce(0)
       .mockResolvedValueOnce(2).mockResolvedValueOnce(3).mockResolvedValueOnce(4);
     dbMock.orderItem.aggregate.mockResolvedValue({
@@ -746,12 +755,15 @@ describe('admin order workspace predicates', () => {
     expect(dbMock.order.groupBy).toHaveBeenNthCalledWith(2, {
       by: ['status'], where: { AND: [buildAdminWorkspaceBaseWhere(actor, query), adminSignalWhere('pending-change', now)] }, _count: { _all: true },
     });
-    for (const [index, signal] of (['pending-pricing', 'overdue', 'due-today', 'pending-quantity'] as const).entries()) {
+    expect(dbMock.order.groupBy).toHaveBeenNthCalledWith(3, {
+      by: ['status'], where: { AND: [buildAdminWorkspaceBaseWhere(actor, query), adminSignalWhere('pending-pricing', now)] }, _count: { _all: true },
+    });
+    for (const [index, signal] of (['overdue', 'due-today', 'pending-quantity'] as const).entries()) {
       expect(dbMock.order.count.mock.calls[index + 1]?.[0]).toEqual({
         where: { AND: [buildAdminWorkspaceBaseWhere(actor, query), adminSignalWhere(signal, now)] },
       });
     }
-    expect(dbMock.order.count).toHaveBeenCalledTimes(8);
+    expect(dbMock.order.count).toHaveBeenCalledTimes(7);
     expect(dbMock.$transaction).toHaveBeenCalledWith(expect.any(Function), {
       isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 15_000,
     });
@@ -768,7 +780,7 @@ describe('admin order workspace predicates', () => {
       _sum: { quantity: true },
     });
     expect(dbMock.order.aggregate).toHaveBeenCalledTimes(3);
-    const summaryCountStart = 5;
+    const summaryCountStart = 4;
     expect(dbMock.order.count.mock.calls[summaryCountStart]?.[0]).toEqual({
       where: {
         AND: [expect.any(Object), adminManualPricingWhere()],
@@ -835,7 +847,8 @@ describe('admin order workspace predicates', () => {
     for (const hasPendingChange of [false, true]) {
       dbMock.order.groupBy.mockReset()
         .mockResolvedValueOnce([{ status, _count: { _all: 1 } }])
-        .mockResolvedValueOnce(hasPendingChange ? [{ status, _count: { _all: 1 } }] : []);
+        .mockResolvedValueOnce(hasPendingChange ? [{ status, _count: { _all: 1 } }] : [])
+        .mockResolvedValueOnce([]);
       const page = await loadAdminOrderWorkspace(actor, parseAdminOrderWorkspaceQuery({ queue: 'all' }).query);
       expect(page.total).toBe(1);
       expect(page.counts).toEqual({
@@ -854,14 +867,14 @@ describe('admin order workspace predicates', () => {
     const now = new Date('2026-09-10T00:00:00Z');
     const query = parseAdminOrderWorkspaceQuery({ queue: 'production', signal: 'overdue', q: '客户搜索', starred: 'yes', page: '3' }).query;
     dbMock.order.groupBy.mockResolvedValueOnce([{ status: OrderStatus.RELEASED, _count: { _all: 3 } }]).mockResolvedValueOnce([]);
-    dbMock.order.count.mockResolvedValueOnce(0).mockResolvedValueOnce(0).mockResolvedValueOnce(2).mockResolvedValueOnce(0).mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+    dbMock.order.count.mockResolvedValueOnce(0).mockResolvedValueOnce(2).mockResolvedValueOnce(0).mockResolvedValueOnce(0).mockResolvedValueOnce(1);
     const page = await loadAdminOrderWorkspace(actor, query, now);
     expect(page.counts.queues.production).toBe(3);
     expect(page.counts.signals.overdue).toBe(2);
     expect(page.total).toBe(1);
     expect(page.page).toBe(1);
     expect(dbMock.order.groupBy).toHaveBeenNthCalledWith(1, { by: ['status'], where: buildAdminWorkspaceBaseWhere(actor, query), _count: { _all: true } });
-    expect(dbMock.order.count).toHaveBeenNthCalledWith(6, { where: buildAdminWorkspaceResultWhere(actor, query, now) });
+    expect(dbMock.order.count).toHaveBeenNthCalledWith(5, { where: buildAdminWorkspaceResultWhere(actor, query, now) });
     expect(dbMock.order.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: buildAdminWorkspaceResultWhere(actor, query, now), skip: 0 }));
   });
 

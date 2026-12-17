@@ -20,6 +20,7 @@ export function AdminOrderInlineOperations({ order, disabled = false, onComplete
   const [openedModes, setOpenedModes] = useState({ pricing: false, shipping: false });
   const [receipt, setReceipt] = useState('');
   const data = order.inlineOperations;
+  const inlinePricing = data?.pricing === 'fees' ? null : data?.pricing;
   const finish = useCallback((message: string) => {
     if (onCompleted) onCompleted(message);
     else setReceipt(message);
@@ -31,10 +32,10 @@ export function AdminOrderInlineOperations({ order, disabled = false, onComplete
     const reveal = (event: Event) => {
       const request = (event as CustomEvent<OrderDetailRevealRequest>).detail;
       if (request.orderId !== order.id || disabled || order.pendingChangeRequest) return;
-      const genericPricing = request.targetId === 'pricing-review' && Boolean(data?.pricing);
-      const matches = genericPricing || (data?.pricing === 'fulfillment'
+      const genericPricing = request.targetId === 'pricing-review' && Boolean(inlinePricing);
+      const matches = genericPricing || (inlinePricing === 'fulfillment'
         ? request.targetId === 'fulfillment-pricing'
-        : data?.pricing === 'factory' && /^pricing-review-(item|packaging|charge|shipment)-/.test(request.targetId));
+        : inlinePricing === 'factory' && /^pricing-review-(item|packaging|charge|shipment)-/.test(request.targetId));
       if (!matches) return;
       request.handled = true;
       if (genericPricing) request.resolvedTargetId = `${panelId}-pricing`;
@@ -43,7 +44,7 @@ export function AdminOrderInlineOperations({ order, disabled = false, onComplete
     };
     window.addEventListener(ORDER_DETAIL_REVEAL, reveal);
     return () => window.removeEventListener(ORDER_DETAIL_REVEAL, reveal);
-  }, [data?.pricing, disabled, order.id, order.pendingChangeRequest, panelId]);
+  }, [inlinePricing, disabled, order.id, order.pendingChangeRequest, panelId]);
   if (order.pendingChangeRequest) return null;
   const pricingFallback = !data?.pricing && (order.fee.source === 'PENDING' || Boolean(order.priceComparisonError));
   if (!data?.pricing && !data?.shipping && !pricingFallback && !receipt) return null;
@@ -57,9 +58,9 @@ export function AdminOrderInlineOperations({ order, disabled = false, onComplete
     <div data-slot="admin-order-inline-operations" className="mt-3 min-w-0">
       {receipt ? <ActionNotice tone="success" title={receipt} /> : null}
       <div className="flex flex-wrap gap-2">
-        {data?.pricing ? <Button type="button" disabled={disabled} aria-expanded={mode === 'pricing'} aria-controls={`${panelId}-pricing`} onClick={() => toggleMode('pricing')}>
-          {data.pricing === 'fulfillment' ? '核对物流费用' : '录入人工核价'}
-        </Button> : pricingFallback ? <Link href={`/orders/${order.id}#pricing-review`} prefetch={false} className={buttonVariants({ variant: 'outline' })}>处理核价</Link> : null}
+        {inlinePricing ? <Button type="button" disabled={disabled} aria-expanded={mode === 'pricing'} aria-controls={`${panelId}-pricing`} onClick={() => toggleMode('pricing')}>
+          {inlinePricing === 'fulfillment' ? '核对物流费用' : '录入人工核价'}
+        </Button> : data?.pricing === 'fees' ? <Link href={`/orders/${order.id}#admin-fee-editor`} prefetch={false} className={buttonVariants({ variant: 'outline' })}>编辑全部收费</Link> : pricingFallback ? <Link href={`/orders/${order.id}#pricing-review`} prefetch={false} className={buttonVariants({ variant: 'outline' })}>处理核价</Link> : null}
         {data?.shipping ? <Button type="button" disabled={disabled} aria-expanded={mode === 'shipping'} aria-controls={`${panelId}-shipping`} onClick={() => toggleMode('shipping')}>录运单发货</Button> : null}
       </div>
       {openedModes.pricing ? <div id={`${panelId}-pricing`} hidden={mode !== 'pricing'} className={styles.form}>

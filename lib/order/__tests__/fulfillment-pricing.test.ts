@@ -162,7 +162,7 @@ describe('fulfilment charge confirmation', () => {
     const value = { ...order(), pricingStatus: 'PENDING_ADMIN_CONFIRMATION', confirmedFee: null };
     mocks.tx.order.findUnique.mockResolvedValue(value);
     mocks.tx.orderPricingRevision.findMany.mockResolvedValue([revision(order(), 5, 'PENDING_ADMIN_CONFIRMATION', 'OTHER_PENDING')]);
-    await expect(confirm()).rejects.toThrow(/来源|审计/);
+    await expect(confirm()).rejects.toThrow('新增地址或修改内容后费用待核对，请在“编辑全部收费”中核对并保存');
     expect(mocks.tx.order.update).not.toHaveBeenCalled();
   });
 
@@ -357,6 +357,56 @@ describe('fulfilment charge confirmation', () => {
     const preview = await previewFulfillmentPricing({ orderId: current.id, isSfCollect: false }, admin);
     expect(preview).toMatchObject({ canConfirm: false, newTotal: null, delta: null });
     expect(preview.issues.join()).toMatch(/依据不足/);
+    expect(mocks.resolveCharges).not.toHaveBeenCalled();
+  });
+
+  it('到付寄样单的免收零元曾被当作原快递费保留时，取消到付后按原价目计算', async () => {
+    const waivedQuote = { source: 'SAMPLE_ORDER_QUOTE', line: { waived: true, amount: '0.00' } };
+    const collect = order(); collect.isSfCollect = true;
+    collect.customerCharges[0]!.amount = new Decimal('0');
+    collect.customerCharges[0]!.status = 'ESTIMATED';
+    collect.customerCharges[0]!.pricingSnapshot = waivedQuote;
+    collect.totalAmount = new Decimal('147'); collect.confirmedFee = new Decimal('147');
+    const current = { ...order(), pricingStatus: 'PENDING_ADMIN_CONFIRMATION', confirmedFee: null };
+    Object.assign(current.customerCharges[0]!, { amount: new Decimal('0'), status: 'ESTIMATED', pricingSnapshot: {
+      source: 'FULFILLMENT_SHIPPING_PENDING', previousSnapshot: waivedQuote, preservedPrepaidShipping: {
+        id: 'shipping-1', orderId: 'order-1', shipmentId: 'shipment-1', businessKey: 'SHIPMENT:1:SHIPPING_FEE',
+        priceBookId: 'original-logistics', sourceRuleId: 'old-rule', amount: '0.00', suggestedAmount: '0.00', status: 'ESTIMATED',
+        overrideReason: null, pricingSnapshot: waivedQuote, destinationProvince: null, billableWeightKg: null,
+      },
+    } });
+    current.totalAmount = new Decimal('147');
+    mocks.tx.order.findUnique.mockResolvedValue(current);
+    mocks.tx.orderPricingRevision.findMany.mockResolvedValue([
+      revision(current, 5, 'PENDING_ADMIN_CONFIRMATION', 'SF_COLLECT_CHANGED_PENDING'), revision(collect, 4),
+    ]);
+    mocks.tx.orderLog.findMany.mockResolvedValue([{ changedFields: { isSfCollect: { before: true, after: false }, priceRevision: { before: 4, after: 5 } } }]);
+    mocks.resolveCharges.mockResolvedValue({ priceBook: { id: 'original-logistics' }, charges: [{
+      categoryCode: 'SHIPPING_FEE', categoryId: 'category-SHIPPING_FEE', businessKey: 'SHIPMENT:1:SHIPPING_FEE', sourceRuleId: 'original-rule',
+      suggestedAmount: '8.00', amount: '8.00', pricingSnapshot: { actual: { provisional: false, requiresAdminConfirmation: false } },
+    }] });
+    expect(await previewFulfillmentPricing({ orderId: current.id, isSfCollect: false }, admin)).toMatchObject({ canConfirm: true, issues: [], newTotal: '155.00' });
+  });
+
+  it.each([['20', '167.00'], ['0', '147.00']])('核价记录中由管理员核定的 %s 元，不因报价行保留免收标记而按原价目重算', async (amount, newTotal) => {
+    const approved = order();
+    Object.assign(approved.customerCharges[0]!, { amount: new Decimal(amount), status: 'ESTIMATED', overrideReason: '协议价', pricingSnapshot: {
+      source: 'ADMIN_SNAPSHOT_CONFIRMATION', status: 'ADMIN_CONFIRMED', previousPriceRevision: 3, line: { waived: true, amount: '0.00' },
+      actual: { amount, overrideReason: '协议价', provisional: false, requiresAdminConfirmation: false, automatic: false },
+      confirmation: { actorId: admin.id, confirmedAt: now.toISOString(), reason: '协议价' },
+      fulfillmentPricingConfirmation: { orderId: 'order-1', priceRevision: 4, destinationProvince: '广东', billableWeightKg: '2' },
+    } });
+    approved.totalAmount = new Decimal(newTotal); approved.confirmedFee = new Decimal(newTotal);
+    const current = { ...order(), pricingStatus: 'PENDING_ADMIN_CONFIRMATION', confirmedFee: null, isSfCollect: true };
+    Object.assign(current.customerCharges[0]!, { amount: new Decimal('0'), status: 'WAIVED' });
+    current.totalAmount = new Decimal('147');
+    mocks.tx.order.findUnique.mockResolvedValue(current);
+    mocks.tx.orderPricingRevision.findMany.mockResolvedValue([
+      revision(current, 5, 'PENDING_ADMIN_CONFIRMATION', 'SF_COLLECT_CHANGED_PENDING'), revision(approved, 4),
+    ]);
+    mocks.tx.orderLog.findMany.mockResolvedValue([{ changedFields: { isSfCollect: { before: false, after: true }, priceRevision: { before: 4, after: 5 } } }]);
+    const preview = await previewFulfillmentPricing({ orderId: current.id, isSfCollect: false }, admin);
+    expect(preview).toMatchObject({ canConfirm: true, issues: [], newTotal, shipments: [{ reason: '协议价' }] });
     expect(mocks.resolveCharges).not.toHaveBeenCalled();
   });
 

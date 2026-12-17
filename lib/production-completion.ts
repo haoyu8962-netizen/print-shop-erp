@@ -4,6 +4,7 @@ import {
   type OrderExternalSalesFacts,
 } from './order/external-sales-name';
 import {
+  type OrderPurpose,
   OrderStatus,
   OutsourceStatus,
   ProductionOperationStatus,
@@ -42,6 +43,7 @@ export type ProductionCompletionTx = {
     }) => Promise<{
       id: string;
       status: OrderStatus;
+      purpose?: OrderPurpose;
       requiresOutsource?: boolean;
       outsourceCraftIds?: string[];
       outsourceScopeVersion?: number | null;
@@ -252,6 +254,7 @@ export async function maybeCompleteProductionOrder(
     select: {
       id: true,
       status: true,
+      purpose: true,
       requiresOutsource: true,
       outsourceCraftIds: true,
       outsourceScopeVersion: true,
@@ -263,7 +266,8 @@ export async function maybeCompleteProductionOrder(
       completedAt: true,
     },
   });
-  if (!order) return notApplicable();
+  // 寄样直接待发货，没有生产完成这一事实。
+  if (!order || order.purpose === 'SAMPLE_SHIPMENT') return notApplicable();
   if (order.simpleProduction) {
     if (await tx.orderChangeRequest.count({ where: { orderId, status: 'PENDING' } })) return blocked('INTERNAL_TASKS');
     if (await tx.productionFactReview.count({ where: { job: { orderId }, status: { in: ['OPEN', 'CONFLICT'] } } })) return blocked('INTERNAL_TASKS');

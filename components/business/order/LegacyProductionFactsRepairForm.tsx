@@ -6,7 +6,7 @@ import { repairLegacyProductionFactsAction } from '@/actions/order-production-fa
 import { adminOrderCraftTags } from '@/lib/order/admin-list-presentation';
 import { PACKAGING_MODE_LABELS } from '@/lib/order/packaging-mode';
 import { isValidPackagingUnitsPerBag } from '@/lib/order/packaging-units';
-import { PendingButton } from '@/components/ui-business';
+import { ActionNotice, PendingButton } from '@/components/ui-business';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import type { getLegacyProductionFactsRepair } from '@/lib/order/legacy-production-facts-presentation';
@@ -16,6 +16,8 @@ type Props = { canRepair: boolean; facts: NonNullable<Awaited<ReturnType<typeof 
 export function LegacyProductionFactsRepairForm({ facts, canRepair }: Props) {
   const [state, action, pending] = useActionState(repairLegacyProductionFactsAction, null);
   if (!canRepair) return null;
+  if (facts.hasPendingRequest) return <ActionNotice tone="warning" title="暂不能补录生产资料"
+    description="工单有待审核申请，补录后原申请不能再批准。请先批准或拒绝申请，再补录。" />;
   const errors = state?.status === 'invalid' ? state.fieldErrors : {};
   const fieldError = (path: string) => errors[path]?.length ? <p id={`${facts.orderId}-${path}-error`} className="text-sm text-destructive">{errors[path].join('；')}</p> : null;
   return <form action={action} className="space-y-4 rounded-xl border p-4">

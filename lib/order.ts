@@ -78,6 +78,7 @@ import { enqueueNotificationInTransaction } from './notification/transactional-o
 import type { EnqueueClient } from './background-jobs/repository';
 import { backgroundJobsMode } from './background-jobs/mode';
 import { isDirectCancelStatus } from './order/direct-cancel';
+import { boxedOrderItemIds } from './order/packaging-mode';
 import { ADMIN_EXTERNAL_SALES_REQUIRED_MESSAGE, hasLogisticsChargeRows, LOGISTICS_CHARGE_CATEGORY_CODES, orderBillsLogistics, settlementBillsLogistics } from './order/settlement';
 import {
   OrderCustomerChargeError,
@@ -90,6 +91,7 @@ import {
   type OrderPricingStatusValue,
 } from './order/pricing-status';
 import { appendOrderPricingRevisionInTx } from './order/pricing-revision';
+import { REDUCTION_NEEDS_ADMIN_MESSAGE, reductionLimitMessageInTx } from './order/receivable-total';
 import {
   FulfillmentPricingError,
   finalizeConfirmedFulfillmentChargesForShipmentInTx,
@@ -121,6 +123,7 @@ import { dispatchProductionCompletionNotification, findRequiredOutsourceBlocker,
 import { completePlannedProductionBeforeShipInTx, PlannedCompletionError } from './production/planned-completion';
 import { reconcileSampleWeightBasis } from './order/sample-weight-basis';
 import { applyDefaultCarrierInTx, defaultCarrierCode } from './order/shipment-carrier';
+import { confirmedChargeToKeep, finalizedChargeSnapshot, sameBillingFacts, type StoredShipmentCharge } from './order/confirmed-shipment-charges';
 
 export class OrderInvariantError extends Error {
   constructor(message: string) {
@@ -171,6 +174,16 @@ function assertStorableOrderTotal(value: string): void {
   ) {
     throw new OrderInvariantError(ORDER_TOTAL_LIMIT_MESSAGE);
   }
+}
+
+/** 收费明细写入后核对减免；销售不能修改减免，提示联系管理员。 */
+async function assertReductionsCoveredInTx(
+  tx: Prisma.TransactionClient,
+  input: Parameters<typeof reductionLimitMessageInTx>[1],
+  role: Role,
+): Promise<void> {
+  const limit = await reductionLimitMessageInTx(tx, input);
+  if (limit) throw new OrderInvariantError(role === Role.ADMIN ? limit : REDUCTION_NEEDS_ADMIN_MESSAGE);
 }
 
 function sumTotals(subtotals: string[]): string {
@@ -2135,16 +2148,47 @@ export async function assertShipOrderReadinessInTx(
   return storedShipments;
 }
 
+const CONFIRMED_CHARGE_REASON = '沿用管理员已确认收费';
+
+type ShipmentChargeFinalization = {
+  orderId: string;
+  actorId: string;
+  now: Date;
+  storedShipments: readonly StoredShipOrderShipment[];
+  requestByShipmentId: ReadonlyMap<string, RequestedShipOrderShipment>;
+  trustedWeightByShipmentId: ReadonlyMap<string, string | null>;
+};
+
+/** 发货时沿用的核定收费，按收费业务键索引；快递费的计费重量或省份变化后须重新核价。 */
+function confirmedShipmentCharges<T extends StoredShipmentCharge>(
+  isSfCollect: boolean,
+  chargeByBusinessKey: ReadonlyMap<string, T>,
+  input: ShipmentChargeFinalization,
+) {
+  const kept = new Map<string, NonNullable<ReturnType<typeof confirmedChargeToKeep>>>();
+  for (const shipment of input.storedShipments) {
+    const requested = input.requestByShipmentId.get(shipment.id);
+    const [shippingKey, packingKey] = [`SHIPMENT:${shipment.sequence}:SHIPPING_FEE`, `SHIPMENT:${shipment.sequence}:PACKING_MATERIAL`];
+    const shipping = isSfCollect ? null : confirmedChargeToKeep(chargeByBusinessKey.get(shippingKey), requested?.shippingFee);
+    const packing = confirmedChargeToKeep(chargeByBusinessKey.get(packingKey), requested?.packingMaterialFee);
+    if (packing) kept.set(packingKey, packing);
+    if (!shipping) continue;
+    const confirmedFacts = { destinationProvince: shipment.destinationProvince, weightKg: shipment.weightKg };
+    const shippedFacts = {
+      destinationProvince: requested?.destinationProvince ?? shipment.destinationProvince,
+      weightKg: input.trustedWeightByShipmentId.get(shipment.id) ?? null,
+    };
+    if (!sameBillingFacts(confirmedFacts, shippedFacts)) {
+      throw new OrderInvariantError(`地址 ${shipment.sequence} 的计费重量或省份与核定快递费时不同，请先在“更正物流费用”中重新核价，再登记发货`);
+    }
+    kept.set(shippingKey, shipping);
+  }
+  return kept;
+}
+
 async function finalizeExternalShipmentChargesInTx(
   tx: Prisma.TransactionClient,
-  input: {
-    orderId: string;
-    actorId: string;
-    now: Date;
-    storedShipments: readonly StoredShipOrderShipment[];
-    requestByShipmentId: ReadonlyMap<string, RequestedShipOrderShipment>;
-    trustedWeightByShipmentId: ReadonlyMap<string, string | null>;
-  },
+  input: ShipmentChargeFinalization,
 ): Promise<void> {
   const chargeOrder = await tx.order.findUnique({
     where: { id: input.orderId },
@@ -2154,16 +2198,8 @@ async function finalizeExternalShipmentChargesInTx(
       samplePackagingRuleCode: true,
       isSfCollect: true,
       processingAmount: true,
-      customerCharges: {
-        select: {
-          id: true,
-          businessKey: true,
-          amount: true,
-          priceBookId: true,
-          pricingSnapshot: true,
-          category: { select: { code: true } },
-        },
-      },
+      priceRevision: true,
+      customerCharges: { include: { category: { select: { code: true } } } },
     },
   });
   if (!chargeOrder) throw new OrderInvariantError('工单不存在');
@@ -2229,6 +2265,10 @@ async function finalizeExternalShipmentChargesInTx(
     );
   }
 
+  const existingByBusinessKey = new Map(
+    standardCustomerCharges.map((charge) => [String(charge.businessKey), charge]),
+  );
+  const keptCharges = confirmedShipmentCharges(chargeOrder.isSfCollect, existingByBusinessKey, input);
   let finalizedCharges: Awaited<
     ReturnType<typeof resolveExternalOrderChargesForFinalization>
   >;
@@ -2245,6 +2285,8 @@ async function finalizeExternalShipmentChargesInTx(
               `找不到地址 ${shipment.sequence} 的发货收费信息`,
             );
           }
+          const keptShipping = keptCharges.get(`SHIPMENT:${shipment.sequence}:SHIPPING_FEE`);
+          const keptPacking = keptCharges.get(`SHIPMENT:${shipment.sequence}:PACKING_MATERIAL`);
           return {
             shipmentKey: String(shipment.sequence),
             province:
@@ -2256,9 +2298,10 @@ async function finalizeExternalShipmentChargesInTx(
               (sum, line) => sum + line.quantity,
               0,
             ),
-            shippingFee: requested.shippingFee ?? null,
-            packingMaterialFee: requested.packingMaterialFee ?? null,
-            overrideReason: requested.customerChargeOverrideReason ?? null,
+            shippingFee: keptShipping?.amount.toFixed(2) ?? requested.shippingFee ?? null,
+            packingMaterialFee: keptPacking?.amount.toFixed(2) ?? requested.packingMaterialFee ?? null,
+            overrideReason: keptShipping ? keptShipping.overrideReason ?? CONFIRMED_CHARGE_REASON : requested.customerChargeOverrideReason ?? null,
+            packingMaterialOverrideReason: keptPacking ? keptPacking.overrideReason ?? CONFIRMED_CHARGE_REASON : requested.customerChargeOverrideReason ?? null,
           };
         }),
       },
@@ -2272,9 +2315,6 @@ async function finalizeExternalShipmentChargesInTx(
     throw error;
   }
 
-  const existingByBusinessKey = new Map(
-    standardCustomerCharges.map((charge) => [String(charge.businessKey), charge]),
-  );
   // 寄样首重默认（DECISIONS 2026-09-30）：最终计费重量仍等于提交时写入的首重，
   // 定稿快照保留 SAMPLE_FIRST_WEIGHT_DEFAULT；重量已按实际更正则去掉。发货登记会把
   // 已存重量原样回填，所以按重量值判断，不按请求里有没有重量判断。到付只暂存默认首重，
@@ -2291,6 +2331,23 @@ async function finalizeExternalShipmentChargesInTx(
       throw new OrderInvariantError(
         `找不到收费明细 ${charge.businessKey}，暂不能发货`,
       );
+    }
+    const kept = keptCharges.get(charge.businessKey);
+    if (kept) {
+      const snapshot = finalizedChargeSnapshot(kept, {
+        status: OrderCustomerChargeStatus.FINAL, actorId: input.actorId, now: input.now, priceRevision: chargeOrder.priceRevision,
+        sampleShipping: chargeOrder.purpose === 'SAMPLE_SHIPMENT' && finalWeightByShippingKey.has(charge.businessKey)
+          ? { weightKg: finalWeightByShippingKey.get(charge.businessKey) ?? null, sfCollect: chargeOrder.isSfCollect }
+          : null,
+      });
+      await tx.orderCustomerCharge.update({
+        where: { id: existing.id },
+        data: {
+          status: OrderCustomerChargeStatus.FINAL, finalizedById: input.actorId, finalizedAt: input.now,
+          ...(snapshot !== null ? { pricingSnapshot: snapshot as Prisma.InputJsonObject } : {}),
+        },
+      });
+      continue;
     }
     await tx.orderCustomerCharge.update({
       where: { id: existing.id },
@@ -2335,6 +2392,7 @@ async function finalizeExternalShipmentChargesInTx(
         ),
     )
     .toFixed(2);
+  await assertReductionsCoveredInTx(tx, { orderId: input.orderId, processingAmount: chargeOrder.processingAmount, totalAmount: receivableTotal }, Role.ADMIN);
   assertStorableOrderTotal(receivableTotal);
   await tx.order.update({
     where: { id: input.orderId },
@@ -3197,6 +3255,9 @@ async function readSfCollectChargeContextInTx(
           productStructure: true,
         },
       },
+      packagingGroups: {
+        select: { mode: true, lines: { select: { orderItemId: true } } },
+      },
       shipments: {
         orderBy: { sequence: 'asc' },
         select: {
@@ -3346,6 +3407,8 @@ async function repriceSfCollectChargesInTx(
       prismaTx, orderId, order.status, isSfCollect, trustedCorrections,
     );
 
+  const boxedItemIds = boxedOrderItemIds(chargeContext.packagingGroups);
+
   let repriced: ResolvedExternalOrderCharges;
   try {
     const shipmentChargeFacts = deriveExternalOrderChargeShipments({
@@ -3408,6 +3471,9 @@ async function repriceSfCollectChargesInTx(
           const correction = correctionByShipmentId.get(shipment.id);
           return {
             ...fact,
+            requiresActualWeight: shipment.lines.some(
+              (line) => line.quantity > 0 && boxedItemIds.has(line.orderItemId),
+            ),
             shippingFee: isSfCollect
               ? '0.00'
               : correction?.shippingFee ?? null,
@@ -3536,11 +3602,40 @@ async function repriceSfCollectChargesInTx(
       .plus(otherCustomerCharges)
       .toFixed(2);
   }
+  await assertReductionsCoveredInTx(prismaTx, { orderId, processingAmount: order.processingAmount, totalAmount: nextTotalAmount }, actor.role);
   assertStorableOrderTotal(nextTotalAmount);
-  nextQuotedFeeCompleteness = repriced.requiresAdminConfirmation
+  nextQuotedFeeCompleteness =repriced.requiresAdminConfirmation
     ? OrderQuotedFeeCompleteness.EXCLUDES_MANUAL_ITEMS
     : OrderQuotedFeeCompleteness.COMPLETE;
   return { nextTotalAmount, nextQuotedFeeCompleteness };
+}
+
+/**
+ * 草稿的快递费和纸箱费在提交时按当时生效的价目生成（SPEC §3.6）。此前切换配送方式
+ * 只保存选择和默认物流公司，金额与报价保持不变。
+ */
+async function saveUnquotedSfCollectInTx(
+  tx: Prisma.TransactionClient,
+  order: NonNullable<Awaited<ReturnType<EditTxClient['order']['findFirst']>>>,
+  isSfCollect: boolean,
+  actor: { id: string },
+): Promise<UpdateOrderResult> {
+  const updated = await tx.order.update({
+    where: { id: order.id },
+    data: { isSfCollect },
+    select: { id: true, status: true },
+  });
+  await applyDefaultCarrierInTx(tx, order.id, isSfCollect);
+  await recordSfCollectOrderLog(tx as unknown as EditTxClient, {
+    orderId: order.id,
+    actorId: actor.id,
+    isSfCollect,
+    previous: order,
+    nextTotalAmount: new Decimal(order.totalAmount).toFixed(2),
+    corrections: [],
+    pricingRevision: null,
+  });
+  return { ...updated, changed: true, changedFields: ['isSfCollect'] };
 }
 
 export async function setOrderSfCollect(
@@ -3589,14 +3684,13 @@ export async function setOrderSfCollect(
     // Internal orders submitted since 2026-09-18 carry logistics rows and
     // switch 顺丰到付 exactly like external sales (waive shipping, keep packing).
     const logisticsRows = await (tx as unknown as Prisma.TransactionClient).orderCustomerCharge.findMany({
-      where: { orderId, category: { code: { in: [...LOGISTICS_CHARGE_CATEGORY_CODES] } }, priceBookId: { not: null } },
-      select: { id: true },
-      take: 1,
-    });
+      where: { orderId, category: { code: { in: [...LOGISTICS_CHARGE_CATEGORY_CODES] } } },
+      select: { priceBookId: true, category: { select: { code: true } } },
+    }) ?? [];
     const billsLogistics = orderBillsLogistics({
       settlementType: order.settlementType,
       purpose: order.purpose,
-      hasLogisticsRows: (logisticsRows?.length ?? 0) > 0,
+      hasLogisticsRows: hasLogisticsChargeRows(logisticsRows),
     });
     if (order.changeRequests?.length) {
       throw new OrderInvariantError('工单有待审批申请，请先处理申请再修改配送方式');
@@ -3655,6 +3749,9 @@ export async function setOrderSfCollect(
 
     if (isSfCollect) {
       await assertNoShippingCostBeforeSfCollect(txClient, orderId);
+    }
+    if (billsLogistics && order.status === OrderStatus.DRAFT && logisticsRows.length === 0) {
+      return saveUnquotedSfCollectInTx(tx, order, isSfCollect, actor);
     }
 
     let nextTotalAmount = new Decimal(order.totalAmount).toFixed(2);
@@ -3721,6 +3818,7 @@ export async function setOrderSfCollect(
               {
                 orderId,
                 status: order.pricingStatus as OrderPricingStatusValue,
+                confirmation: 'UNCHANGED',
                 source: 'SF_COLLECT_MANUAL_FREIGHT_WAIVED',
                 actorId: actor.id,
                 now: changedAt,

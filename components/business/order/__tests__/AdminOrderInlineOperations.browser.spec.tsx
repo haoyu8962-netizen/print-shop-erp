@@ -169,6 +169,18 @@ it('does not reveal an editor for another order or a pending change', async () =
   expect(previewAction).not.toHaveBeenCalled();
 });
 
+it('新增地址后待核价时给出编辑全部收费的链接，不展开物流费用表单', async () => {
+  const { revealOrderDetailTarget } = await import('../order-detail-navigation');
+  const fixture = order('pricing');
+  fixture.fee = { ...fixture.fee, amount: null, source: 'PENDING' };
+  fixture.inlineOperations = { pricing: 'fees', shipping: null, fulfillment: null };
+  flushSync(() => root.render(<AdminOrderInlineOperations order={fixture} />));
+  await expect.element(page.getByRole('link', { name: '编辑全部收费', exact: true })).toHaveAttribute('href', '/orders/inline-order#admin-fee-editor');
+  expect(host.querySelectorAll('a, button')).toHaveLength(1);
+  expect(await revealOrderDetailTarget('inline-order', 'pricing-review', new AbortController().signal)).toBeNull();
+  expect(previewAction).not.toHaveBeenCalled();
+});
+
 it('opens the authorized fulfillment editor by deep link without duplicate forms', async () => {
   const { revealOrderDetailTarget } = await import('../order-detail-navigation');
   const fixture = order('pricing');

@@ -992,6 +992,7 @@ describe('markOutsourceReceived', () => {
       select: {
         id: true,
         status: true,
+        purpose: true,
         requiresOutsource: true,
         outsourceCraftIds: true,
         outsourceScopeVersion: true,

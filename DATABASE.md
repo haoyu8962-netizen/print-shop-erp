@@ -472,6 +472,12 @@ LATERAL 查询每个候选工单最新真实 READY 包，仅返回最多100条�
 
 `20261002100000_agent_bill_cancellation_detail` 前向扩展 `AgentMonthlyBillItem_detail_object_check`，允许版本 2 的取消结算凭据保存结算金额与当时工单名称。版本 1 的加工费及对客收费分项继续可读，已确认账单不改写。取消结算按已确认的 `settledFee` 核对，不使用取消前尚未定价的收费；正常结算分项排除 `WAIVED`，非免收的缺失金额仍阻止入账。先应用迁移，再部署新写入代码。
 
+### 未提交草稿的取消（2026-12-17）
+
+`20261217032600_allow_unsubmitted_draft_cancellation` 重建 `Order_priceRevision_check`：`priceRevision = 0` 的工单除 `DRAFT` 外，还可以是从未提交（`submittedAt` 为空）的 `CANCELLED`，两种状态都不得引用报价修订。提交之后的其他状态仍要求 `priceRevision >= 1`。
+
+约束只放宽，已有数据全部满足，不回填、不改写工单。先应用迁移再切换 Web；旧代码可在新约束下运行，回退代码时保留新约束。
+
 ### 生产版本的外协范围（2026-12-17）
 
 `20261217002200_order_outsource_scope` 为 `Order` 增加 `outsourceCraftIds`（非空 `TEXT[]`，默认空）与 `outsourceScopeVersion`（可空整数）。生成生产版本时与 `requiresOutsource` 一起写入；`outsourceScopeVersion` 等于 `workOrderVersion` 时以这份范围为准，否则按工艺字典当前的外协标记判断。已投产的工单批准修改并升版时，新版本沿用上一版本的范围，不重新读取字典标记；上一版本没有范围时才按字典确定。

@@ -24,6 +24,7 @@ const repairSelect = {
   id: true, purpose: true, revision: true, priceRevision: true, pricingStatus: true, status: true, packageRequirement: true, packagingAmount: true,
   items: { orderBy: { sequence: 'asc' }, select: { ...workflowOrderSelect.items.select, sequence: true, name: true } },
   packagingGroups: { select: { id: true } },
+  _count: { select: { changeRequests: { where: { status: 'PENDING' } } } },
   shipments: { select: { lines: { select: { orderItemId: true, quantity: true } } } },
 } satisfies Prisma.OrderSelect;
 
@@ -35,6 +36,8 @@ export async function repairLegacyProductionFacts(input: RepairLegacyProductionF
     if (!order) throw new LegacyProductionFactsError('工单不存在');
     if (order.purpose === 'SAMPLE_SHIPMENT') throw new LegacyProductionFactsError('寄样品无需补录生产资料');
     if (!isLegacyProductionFactsRepairAllowedStatus(order.status)) throw new LegacyProductionFactsError('工单已下发或当前状态不允许补录，请刷新工单');
+    // 补录会更新工单版本，按原版本提交的申请随后只能作废。
+    if (order._count.changeRequests) throw new LegacyProductionFactsError('工单有待审核申请，请先处理申请，再补录生产资料');
     if (order.revision !== input.expectedOrderRevision) throw new LegacyProductionFactsError('工单已变化，请刷新后重新补录');
     const requested = new Map(input.items.map((item) => [item.itemId, item]));
     if (requested.size !== input.items.length) throw new LegacyProductionFactsError('款式不能重复');

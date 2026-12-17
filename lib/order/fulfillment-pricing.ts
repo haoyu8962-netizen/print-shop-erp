@@ -1,4 +1,4 @@
-import { packagingBoxType } from './packaging-mode';
+import { boxedOrderItemIds } from './packaging-mode';
 import { hasLogisticsChargeRows, orderBillsLogistics } from './settlement';
 import { createHash } from 'node:crypto';
 import Decimal from 'decimal.js';
@@ -20,12 +20,15 @@ import {
 import {
   buildTrustedAdminChargePricingSnapshot,
   isTrustedAdminChargePricingSnapshot,
+  isTrustedAdminPricingSnapshot,
 } from './admin-pricing-snapshot';
-import { isFulfillmentPricingStatus } from './fulfillment-pricing-policy';
+import { finalizedChargeSnapshot } from './confirmed-shipment-charges';
+import { isFulfillmentPricingStatus, SF_COLLECT_PENDING_SOURCE } from './fulfillment-pricing-policy';
 import { orderCascadeLockKey } from './locks';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
 import { reconcileSampleWeightBasis } from './sample-weight-basis';
 import { applyDefaultCarrierInTx } from './shipment-carrier';
+import { REDUCTION_NEEDS_ADMIN_MESSAGE, reductionLimitMessage, sumReductions } from './receivable-total';
 
 export { isFulfillmentPricingStatus } from './fulfillment-pricing-policy';
 
@@ -100,7 +103,6 @@ export type FulfillmentPricingResult = {
   idempotentReplay: boolean;
 };
 
-const PENDING_SOURCE = 'SF_COLLECT_CHANGED_PENDING';
 const CONFIRMED_SOURCE = 'FULFILLMENT_SHIPPING_CONFIRMED';
 const CONFIRMED_ACTION = 'FULFILLMENT_PRICING_CONFIRMED';
 const PENDING_ACTION = 'SF_COLLECT_FULFILLMENT_CHANGED';
@@ -277,7 +279,7 @@ async function verifiedBaseline(tx: Prisma.TransactionClient, order: Fulfillment
       throw new FulfillmentPricingError('已审核加工或非物流金额与审计来源不一致，不能自动恢复');
     }
     if (row.status === OrderPricingStatus.PENDING_ADMIN_CONFIRMATION) {
-      if (row.source !== PENDING_SOURCE) throw new FulfillmentPricingError('待核价来源并非单纯顺丰到付更正，需人工核查');
+      if (row.source !== SF_COLLECT_PENDING_SOURCE) throw new FulfillmentPricingError('新增地址或修改内容后费用待核对，请在“编辑全部收费”中核对并保存');
       pending.push(row);
       continue;
     }
@@ -339,6 +341,17 @@ type PlannedShipping = {
   issue: string | null;
 };
 
+/**
+ * 到付寄样单的快递费曾以预估零元保存，报价行仍标明免收。
+ * 这种零元不是已审核的寄付运费，改寄付时须按原价目计算。
+ * 管理员核定后报价行的免收标记仍会保留，核定过的金额（包括零元）应当恢复。
+ */
+function isUnreviewedWaivedZero(charge: JsonRecord): boolean {
+  return record(record(charge.pricingSnapshot).line).waived === true &&
+    !isTrustedAdminPricingSnapshot(charge.pricingSnapshot) &&
+    new Decimal(money(charge.amount, '原已审核快递费')).isZero();
+}
+
 /** 更正后的计费省份和重量；未更正的沿用发货地址现值。 */
 function billingFacts(shipment: FulfillmentOrder['shipments'][number], correction: ShipmentCorrection | undefined) {
   return {
@@ -353,7 +366,7 @@ function billingFacts(shipment: FulfillmentOrder['shipments'][number], correctio
  */
 function shippingQuoter(tx: Prisma.TransactionClient, order: FulfillmentOrder, corrections: ReadonlyMap<string, ShipmentCorrection>, now: Date) {
   const itemById = new Map(order.items.map((item) => [item.id, item]));
-  const boxedItemIds = new Set(order.packagingGroups.filter((group) => packagingBoxType(group.mode)).flatMap((group) => group.lines.map((line) => line.orderItemId)));
+  const boxedItemIds = boxedOrderItemIds(order.packagingGroups);
   const shipments = order.shipments.map((shipment) => {
     const facts = billingFacts(shipment, corrections.get(shipment.id));
     return {
@@ -407,13 +420,13 @@ async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, 
         overrideReason: previous.overrideReason, pricingSnapshot: previous.pricingSnapshot,
         destinationProvince: shipment.destinationProvince, billableWeightKg: shipment.weightKg?.toString() ?? null,
       };
-    } else if (Object.keys(carried).length > 0) {
+    } else if (Object.keys(carried).length > 0 && !isUnreviewedWaivedZero(carried)) {
       if (carried.id !== previous.id || carried.orderId !== order.id || carried.shipmentId !== previous.shipmentId ||
         String(carried.businessKey).toUpperCase() !== previous.businessKey.toUpperCase() || carried.priceBookId !== previous.priceBookId) {
         throw new FulfillmentPricingError('原非到付运费的审计身份不一致，请人工核查');
       }
       plan.prepaidEvidence = carried;
-    } else if (baselineRow && baselineRow.status !== OrderCustomerChargeStatus.WAIVED && baselineRow.amount !== null) {
+    } else if (baselineRow && baselineRow.status !== OrderCustomerChargeStatus.WAIVED && baselineRow.amount !== null && !isUnreviewedWaivedZero(baselineRow)) {
       const baselineSnapshot = record(baselineRow.pricingSnapshot);
       const facts = Object.keys(record(baselineSnapshot.fulfillmentPricingConfirmation)).length > 0
         ? record(baselineSnapshot.fulfillmentPricingConfirmation) : record(record(baselineSnapshot.quote).basis);
@@ -480,7 +493,11 @@ async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, 
   const preservedChargesAmount = order.customerCharges.filter((charge) => charge.category.code !== 'SHIPPING_FEE').reduce((sum, charge) => sum.plus(money(charge.amount, '已审核独立收费', true)), new Decimal(0)).toFixed(2);
   const complete = plans.every((plan) => plan.issue === null && plan.amount !== null);
   const total = new Decimal(order.processingAmount.toString()).plus(preservedChargesAmount).plus(plans.reduce((sum, plan) => sum.plus(plan.amount ?? 0), new Decimal(0)));
-  money(total, '工单总额');
+  money(total, '工单总额', true);
+  const reductionLimit = reductionLimitMessage({
+    processingAmount: order.processingAmount, totalAmount: total,
+    reductionAmount: sumReductions(order.customerCharges.filter((charge) => charge.category.code !== 'SHIPPING_FEE').map((charge) => charge.amount)),
+  });
   const preview: FulfillmentPricingPreview = {
     orderId: order.id, orderNo: order.orderNo, status: order.status, isSfCollect: input.isSfCollect,
     expectedOrderRevision: order.revision, expectedEditVersion: order.editVersion,
@@ -495,10 +512,15 @@ async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, 
       shippingFee: plan.amount, reason: plan.reason, requiresManual: plan.issue !== null })),
   };
   preview.previewToken = `fulfillment-pricing-v1:${fingerprint({ input, baseline, preview, evidence: plans.map((plan) => ({ priceBookId: plan.previous.priceBookId, sourceRuleId: plan.sourceRuleId, suggestedAmount: plan.suggestedAmount })) })}`;
-  return { preview, plans, baseline, provisionalTotal: total.toFixed(2) };
+  return { preview, plans, baseline, provisionalTotal: total.toFixed(2), reductionLimit };
 }
 
 type Plan = Awaited<ReturnType<typeof buildPlan>>;
+
+/** 还有快递费待填写时先提示补齐金额，填完后再核对减免。 */
+function assertReductionCovered(plan: Plan): void {
+  if (plan.preview.canConfirm && plan.reductionLimit) throw new FulfillmentPricingError(plan.reductionLimit);
+}
 
 function requestFingerprint(input: Required<PreviewFulfillmentPricingCommand>, guard: FulfillmentPricingMutationGuard, token: string | null, actor: Actor): string {
   return fingerprint({ input, guard: {
@@ -567,7 +589,7 @@ async function persistPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder
   }, select: { id: true } });
   const pricing = await appendOrderPricingRevisionInTx(tx, {
     orderId: order.id, status: confirmed ? OrderPricingStatus.ADMIN_CONFIRMED : OrderPricingStatus.PENDING_ADMIN_CONFIRMATION,
-    source: confirmed ? CONFIRMED_SOURCE : PENDING_SOURCE,
+    source: confirmed ? CONFIRMED_SOURCE : SF_COLLECT_PENDING_SOURCE,
     actorId: actor.id, now, expectedPriceRevision: order.priceRevision, incrementOrderRevision: true,
     orderFeeSnapshot: { quotedFee: confirmed ? order.quotedFee : amount, confirmedFee: confirmed ? amount : null, settledFee: null },
     remark: confirmed ? '管理员明确确认履约快递费；沿用已审核加工和非物流收费' : '顺丰到付更正，等待管理员复核物流费用',
@@ -605,7 +627,9 @@ export async function previewFulfillmentPricing(input: PreviewFulfillmentPricing
   return db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orderCascadeLockKey(normalized.orderId)}))`;
     const order = await readOrder(tx, normalized.orderId);
-    return (await buildPlan(tx, order, normalized, await databaseClockNow(tx))).preview;
+    const plan = await buildPlan(tx, order, normalized, await databaseClockNow(tx));
+    assertReductionCovered(plan);
+    return plan.preview;
   });
 }
 
@@ -625,6 +649,7 @@ export async function finalizeFulfillmentPricing(input: FinalizeFulfillmentPrici
     const plan = await buildPlan(tx, order, normalized, now);
     if (plan.preview.previewToken !== input.previewToken) throw new FulfillmentPricingError('履约费用或计价依据已变化，请重新预览并确认');
     if (!plan.preview.canConfirm) throw new FulfillmentPricingError(plan.preview.issues.join('；') || '物流费用尚未补齐');
+    assertReductionCovered(plan);
     const result = await persistPlan(tx, order, normalized, actor, now, plan, true, input, hash);
     return { ...result, confirmedFee: result.confirmedFee!, idempotentReplay: false };
   });
@@ -646,6 +671,7 @@ export async function recordFulfillmentSfCollectChangeInTx(tx: Prisma.Transactio
   if (order.isSfCollect === normalized.isSfCollect) return { id: order.id, status: order.status, changed: false, changedFields: [] as string[] };
   const now = await databaseClockNow(tx);
   const plan = await buildPlan(tx, order, normalized, now);
+  if (plan.reductionLimit) throw new FulfillmentPricingError(actor.role === Role.ADMIN ? plan.reductionLimit : REDUCTION_NEEDS_ADMIN_MESSAGE);
   await persistPlan(tx, order, normalized, actor, now, plan, false, input, hash);
   return { id: order.id, status: order.status, changed: true, changedFields: ['isSfCollect', 'totalAmount'] };
 }
@@ -695,14 +721,10 @@ export async function finalizeConfirmedFulfillmentChargesForShipmentInTx(
       if (row.status === OrderCustomerChargeStatus.PENDING_AMOUNT || row.amount === null) throw new FulfillmentPricingError('发货费用仍有待定项目');
       if (submitted != null && money(submitted, '发货费用') !== money(row.amount, '已审核费用')) throw new FulfillmentPricingError('发货金额与已审核履约费用不同，请先通过履约费用入口预览并确认');
       const status = row.status === OrderCustomerChargeStatus.WAIVED ? row.status : OrderCustomerChargeStatus.FINAL;
-      const rebuilt = isTrustedAdminChargePricingSnapshot(row.pricingSnapshot, row)
-        ? buildTrustedAdminChargePricingSnapshot({ previous: row.pricingSnapshot, actorId: input.actorId, now: input.now, previousPriceRevision: order.priceRevision,
-            charge: { ...row, categoryCode: row.category.code, status, amount: row.amount } })
-        : row.pricingSnapshot;
-      // 定稿也按统一规则维护寄样首重默认标记（DECISIONS 2026-09-30）。
-      const snapshot = order.purpose === 'SAMPLE_SHIPMENT' && row === charge && rebuilt !== null && typeof rebuilt === 'object' && !Array.isArray(rebuilt)
-        ? reconcileSampleWeightBasis(row.pricingSnapshot, rebuilt as Record<string, unknown>, { weightKg: shipmentRequest.weightKg, sfCollect: order.isSfCollect })
-        : rebuilt;
+      const snapshot = finalizedChargeSnapshot({ ...row, amount: row.amount }, {
+        status, actorId: input.actorId, now: input.now, priceRevision: order.priceRevision,
+        sampleShipping: order.purpose === 'SAMPLE_SHIPMENT' && row === charge ? { weightKg: shipmentRequest.weightKg, sfCollect: order.isSfCollect } : null,
+      });
       updates.push({ id: row.id, status, snapshot });
     }
   }

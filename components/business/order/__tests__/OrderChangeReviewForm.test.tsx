@@ -225,6 +225,28 @@ describe('OrderChangePricingPreviewPanel', () => {
     expect(impact).not.toContain('-¥ 960.30');
   });
 
+  it('只改每袋数量时，摘要、明细和确认框都列出前后数量与袋数', () => {
+    const packOnly = preview({
+      items: [{ ...preview().items[0]!, quantity: 1000 }],
+      packaging: {
+        items: [{ itemId: 'item-1', mode: 'SINGLE_STYLE', before: 10, after: 5 }],
+        groups: [{ groupId: 'group-1', sequence: 1, mode: 'SINGLE_STYLE', before: 100, after: 200 }],
+      },
+    });
+    const text = (element: React.ReactElement) => renderToStaticMarkup(element).replaceAll('<!-- -->', '');
+    const compact = text(<OrderChangeCompactPreview preview={packOnly} currentItems={[]} />);
+    expect(compact).toContain('<li>每袋数量 10 个 → 5 个</li>');
+    expect(compact).toContain('<dt>袋数</dt><dd>100 袋 → 200 袋</dd>');
+    expect(compact).not.toContain('数量 1,000 → 1,000');
+    const panel = text(<OrderChangePricingPreviewPanel preview={packOnly} />);
+    expect(panel).toContain('<li>每袋数量 10 个 → 5 个</li>');
+    expect(panel).toContain('袋数：100 袋 → 200 袋');
+    expect(orderChangeApprovalConfirmation(packOnly).changes).toEqual(expect.arrayContaining([
+      { label: '红包 A · 每袋数量', old: '10 个', new: '5 个' },
+      { label: '袋数', old: '100 袋', new: '200 袋' },
+    ]));
+  });
+
   it('maps each validated shipping draft to the server resolution guard fields', () => {
     const charges = [shippingCharge()];
     const drafts: OrderChangePendingChargeDrafts = {

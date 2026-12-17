@@ -82,7 +82,7 @@ import { CancelOrderForm } from '@/components/business/order/CancelOrderForm';
 import { UrgentToggleForm } from '@/components/business/order/UrgentToggleForm';
 import { SfCollectToggleForm } from '@/components/business/order/SfCollectToggleForm';
 import { FulfillmentPricingReviewForm } from '@/components/business/order/FulfillmentPricingReviewForm';
-import { isFulfillmentPricingStatus } from '@/lib/order/fulfillment-pricing-policy';
+import { isFreightOnlyPricingPending, isFulfillmentPricingStatus } from '@/lib/order/fulfillment-pricing-policy';
 import { DesignUploadPanel } from '@/components/business/order/DesignUploadPanel';
 import { signDesignReadUrl } from '@/lib/oss/read-url';
 import { OrderMaterialUsageEstimate } from '@/components/business/bom/OrderMaterialUsageEstimate';
@@ -263,6 +263,9 @@ async function readAdminDetailContext(
   const canReviewFulfillmentPricing =
     billsLogistics &&
     isFulfillmentPricingStatus(order.status);
+  // 添加过地址或修改过内容的待核价需核对整单收费，不能只确认物流费用。
+  const needsFullFeeReview = canReviewFulfillmentPricing && isPricingPending &&
+    canEditAllOrderFees(order) && !isFreightOnlyPricingPending(order.pricingRevisions);
   // 业主 2026-10-01：发货即结算后，月账单确认前仍可更正结算金额。
   const settledCorrection = order.status === OrderStatus.SETTLED
     ? await readSettledOrderCorrectionAvailability(order.id)
@@ -424,6 +427,7 @@ async function readAdminDetailContext(
     canAdminManageCommercialDetails,
     canShowPricingReviewForm,
     canReviewFulfillmentPricing,
+    needsFullFeeReview,
     settledCorrection,
     manualFreightToWaive,
     canToggleSfCollect,
@@ -467,6 +471,7 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
     canAdminManageCommercialDetails,
     canShowPricingReviewForm,
     canReviewFulfillmentPricing,
+    needsFullFeeReview,
     settledCorrection,
     manualCustomerCharges,
     inlineOperations,
@@ -487,7 +492,9 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
               <h3 className="text-base font-semibold">工单价格状态</h3>
               <p className="mt-1 text-sm text-muted-foreground">
                 {isPricingPending
-                  ? canReviewFulfillmentPricing
+                  ? needsFullFeeReview
+                    ? '新增地址或修改内容后费用待核对，请在“编辑全部收费”中核对并保存；核对前不能发货或结算。'
+                    : canReviewFulfillmentPricing
                     ? '物流费用待核对，核对前不能发货或结算。'
                     : '价格待管理员确认，确认前不可排产。'
                   : '价格已确认。'}
@@ -532,7 +539,7 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
               />
             </div>
           ) : null}
-          {canReviewFulfillmentPricing && inlineOperations?.pricing !== 'fulfillment' ? (
+          {canReviewFulfillmentPricing && !needsFullFeeReview && inlineOperations?.pricing !== 'fulfillment' ? (
             <FulfillmentPricingReviewForm
               key={`fulfillment-${order.id}-${order.revision}-${priceRevision}`}
               collapsible
@@ -719,6 +726,7 @@ function renderAdminDetailActions(context: AdminDetailContext) {
     canEdit,
     canToggleUrgent,
     canReviewFulfillmentPricing,
+    needsFullFeeReview,
     manualFreightToWaive,
     canToggleSfCollect,
     canManageOutsource,
@@ -756,8 +764,10 @@ function renderAdminDetailActions(context: AdminDetailContext) {
               <UrgentToggleForm orderId={order.id} currentValue={order.isUrgent} />
             ) : null}
             {canReviewFulfillmentPricing ? (
-              // 物流核对已在「当前待办」时不再重复入口；与当前待办同用「核对物流费用」。
-              inlineOperations?.pricing === 'fulfillment' ? null : (
+              // 核价已在「当前待办」时不再重复入口；与当前待办同用「核对物流费用」或「编辑全部收费」。
+              inlineOperations?.pricing === 'fulfillment' || inlineOperations?.pricing === 'fees' ? null : needsFullFeeReview ? (
+                <Link href="#admin-fee-editor" className={buttonVariants({ variant: 'outline', size: 'sm' })}>编辑全部收费</Link>
+              ) : (
                 <Link href="#fulfillment-pricing" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
                   {isPricingPending ? '核对物流费用' : '更正物流费用'}
                 </Link>
