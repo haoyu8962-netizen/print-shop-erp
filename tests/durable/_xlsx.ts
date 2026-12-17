@@ -22,14 +22,14 @@ export function readWorkbookSheets(file: Buffer): Record<string, WorkbookRow[]> 
   return Object.fromEntries(names.map((name, index) => {
     const xml = entries.get(`xl/worksheets/sheet${index + 1}.xml`);
     if (!xml) throw new Error(`Download has no worksheet ${name}`);
-    const [header = [], ...rows] = [...xml.matchAll(/<row [^>]*>(.*?)<\/row>/gs)].map((row) => readCells(row[1]!));
+    const [header = [], ...rows] = [...xml.matchAll(/<row [^>]*>([\s\S]*?)<\/row>/g)].map((row) => readCells(row[1]!));
     return [name, rows.map((cells) => Object.fromEntries(header.map((title, column) => [title ?? '', cells[column] ?? null])))];
   }));
 }
 
 function readCells(row: string): Array<string | null> {
-  return [...row.matchAll(/<c [^>]*?(?:\/>|>(.*?)<\/c>)/gs)].map((cell) => {
-    const value = cell[1]?.match(/<(?:v|t)(?: [^>]*)?>(.*?)<\/(?:v|t)>/s);
+  return [...row.matchAll(/<c [^>]*?(?:\/>|>([\s\S]*?)<\/c>)/g)].map((cell) => {
+    const value = cell[1]?.match(/<(?:v|t)(?: [^>]*)?>([\s\S]*?)<\/(?:v|t)>/);
     return value ? unescapeXml(value[1]!) : null;
   });
 }
