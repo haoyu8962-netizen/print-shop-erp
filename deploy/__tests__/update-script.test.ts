@@ -34,9 +34,6 @@ describe('production deploy acceptance', () => {
     const preflight = script.indexOf('node scripts/deploy-jobs-gate.mjs --check-config "$JOBS_HEALTH_URL"');
     expect(preflight).toBeGreaterThan(-1);
     expect(preflight).toBeLessThan(script.indexOf('\nDEPLOYMENT_QUIESCED=1'));
-    expect(script).toContain('pm2 stop "$WEB_APP_NAME"');
-    expect(script).toContain('pm2 stop "$LIGHT_WORKER_NAME"');
-    expect(script).toContain('pm2 stop "$HEAVY_WORKER_NAME"');
     expect(script).not.toContain('该状态会自动重连，发布继续');
     expect(script).toMatch(
       /if \[ "\$ok" = "1" \]; then\s+assert_web_loopback_binding\s+assert_deploy_jobs_gate\s+DEPLOYMENT_QUIESCED=0/,
@@ -187,6 +184,82 @@ describe('在独立候选目录构建（F176）', () => {
     expect(result.stderr).toContain(candidate());
     expect(await readFile(resolve(candidate(), 'keep.txt'), 'utf8')).toBe('keep\n');
     expect(await readRelease()).toEqual(OLD);
+  });
+});
+
+describe('停机窗口内失败后的停止结果（F177）', () => {
+  const ALL_STOPPED = 'Web 与两个 worker 已确认停止';
+  /** 三个进程启动后 PM2 返回失败码 9；pm2Hook 用 started 区分此后的停止与查询。 */
+  async function failAfterStart(pm2Hook: string) {
+    await fixture.hook('pm2', [
+      'if [ "$1" = startOrReload ]; then',
+      ...[WEB, LIGHT, HEAVY].map((name) => `  echo 4321 > '${fixture.pm2File(name)}'`),
+      '  exit 9',
+      'fi',
+      `started() { grep -q '^pm2|startOrReload' '${fixture.root}/calls.log'; }`,
+      pm2Hook,
+    ].join('\n'));
+    return fixture.run();
+  }
+
+  it('三个进程都确认停止时如实提示并保留失败码', async () => {
+    const result = await failAfterStart(':');
+
+    expect(result.code).toBe(9);
+    expect(result.stderr).toContain(ALL_STOPPED);
+    const pm2Calls = await callsOf('pm2');
+    const afterStart = pm2Calls.slice(pm2Calls.findIndex((call) => call.startsWith('startOrReload')));
+    for (const name of [WEB, LIGHT, HEAVY]) {
+      expect(afterStart).toContain(`stop ${name}`);
+      expect((await readFile(fixture.pm2File(name), 'utf8')).trim()).toBe('0');
+    }
+  });
+
+  it('停止命令全部失败且进程仍在运行时，逐个列出进程和 PID，不再声称已停止', async () => {
+    const result = await failAfterStart('if [ "$1" = stop ] && started; then exit 1; fi');
+
+    expect(result.code).toBe(9);
+    expect(result.stderr).not.toContain(ALL_STOPPED);
+    expect(result.stderr).not.toMatch(/已保持停止/);
+    for (const name of [WEB, LIGHT, HEAVY]) {
+      expect(result.stderr).toMatch(new RegExp(`${name}：仍在运行（PID 4321）`));
+    }
+    expect(result.stderr).toContain('pm2 stop');
+  });
+
+  it('只有一个进程停止失败时，仍停止其余进程并只列出该进程', async () => {
+    const result = await failAfterStart(`if [ "$1 $2" = "stop ${WEB}" ] && started; then exit 1; fi`);
+
+    expect(result.code).toBe(9);
+    expect(result.stderr).not.toContain(ALL_STOPPED);
+    expect(result.stderr).toMatch(new RegExp(`${WEB}：仍在运行`));
+    expect(result.stderr).not.toContain(`${LIGHT}：仍在运行`);
+    expect(result.stderr).toContain(`已确认停止：${LIGHT} ${HEAVY}`);
+    expect((await readFile(fixture.pm2File(LIGHT), 'utf8')).trim()).toBe('0');
+    expect((await readFile(fixture.pm2File(HEAVY), 'utf8')).trim()).toBe('0');
+  });
+
+  it('停止命令成功但进程仍有 PID，或无法查询状态，都不算停止', async () => {
+    const result = await failAfterStart([
+      `if [ "$1 $2" = "pid ${HEAVY}" ] && started; then exit 1; fi`,
+      `if [ "$1 $2" = "pid ${LIGHT}" ] && started; then echo 8765 > '${fixture.pm2File(LIGHT)}'; fi`,
+    ].join('\n'));
+
+    expect(result.code).toBe(9);
+    expect(result.stderr).toMatch(new RegExp(`${LIGHT}：仍在运行（PID 8765）`));
+    expect(result.stderr).toMatch(new RegExp(`${HEAVY}：无法查询状态`));
+    expect(result.stderr).toContain(`已确认停止：${WEB}`);
+    expect(result.stderr).not.toContain(ALL_STOPPED);
+  });
+
+  it('停止命令失败、当时没有 PID 但仍在 PM2 注册的进程可能被重新启动，不算停止', async () => {
+    const result = await failAfterStart(
+      `if [ "$1 $2" = "stop ${WEB}" ] && started; then echo 0 > '${fixture.pm2File(WEB)}'; exit 1; fi`,
+    );
+
+    expect(result.code).toBe(9);
+    expect(result.stderr).toMatch(new RegExp(`${WEB}：停止命令失败`));
+    expect(result.stderr).not.toContain(ALL_STOPPED);
   });
 });
 

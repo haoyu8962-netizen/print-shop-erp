@@ -27,18 +27,53 @@ LIGHT_WORKER_NAME="print-shop-erp-worker-light"
 HEAVY_WORKER_NAME="print-shop-erp-worker-heavy"
 DEPLOYMENT_QUIESCED=0
 
+# 停止一个进程并复查；不能确认已停止时返回 1，原因写入 STOP_PROBLEM。
+stop_and_confirm() {
+  local process_name="$1"
+  local stop_failed=0
+  local process_pids
+  pm2 stop "$process_name" >/dev/null 2>&1 || stop_failed=1
+  if ! process_pids="$(pm2 pid "$process_name" 2>/dev/null)"; then
+    STOP_PROBLEM="   - ${process_name}：无法查询状态"
+    return 1
+  fi
+  if [[ "$process_pids" =~ [1-9][0-9]* ]]; then
+    STOP_PROBLEM="   - ${process_name}：仍在运行（PID ${process_pids//$'\n'/ }）"
+    return 1
+  fi
+  # 未注册的进程停止命令也会失败；仍有注册的进程可能正等待 PM2 重新启动。
+  if [ "$stop_failed" = "1" ] && pm2 describe "$process_name" >/dev/null 2>&1; then
+    STOP_PROBLEM="   - ${process_name}：停止命令失败，可能被 PM2 重新启动"
+    return 1
+  fi
+}
+
 on_exit() {
   local exit_code=$?
   trap - EXIT HUP INT TERM
 
   if [ "$exit_code" -ne 0 ] && [ "$DEPLOYMENT_QUIESCED" = "1" ]; then
     set +e
-    pm2 stop "$WEB_APP_NAME" >/dev/null 2>&1
-    pm2 stop "$LIGHT_WORKER_NAME" >/dev/null 2>&1
-    pm2 stop "$HEAVY_WORKER_NAME" >/dev/null 2>&1
-    set -e
+    local process_name
+    local stopped=""
+    local unconfirmed=""
+    for process_name in "$WEB_APP_NAME" "$LIGHT_WORKER_NAME" "$HEAVY_WORKER_NAME"; do
+      if stop_and_confirm "$process_name"; then
+        stopped="${stopped:+$stopped }$process_name"
+      else
+        unconfirmed="$unconfirmed$STOP_PROBLEM"$'\n'
+      fi
+    done
 
-    echo >&2 "❌ 发布在停机窗口内失败；Web 与两个 worker 已保持停止。"
+    if [ -z "$unconfirmed" ]; then
+      echo >&2 "❌ 发布在停机窗口内失败；Web 与两个 worker 已确认停止。"
+    else
+      echo >&2 "❌ 发布在停机窗口内失败；以下进程未能确认停止，可能仍在处理业务："
+      printf >&2 '%s' "$unconfirmed"
+      echo >&2 "   已确认停止：${stopped:-无}"
+      echo >&2 "   请立即逐个执行 pm2 stop <进程名>，并用 pm2 pid <进程名> 确认没有 PID。"
+    fi
+    set -e
     echo >&2 "   数据库迁移可能已经提交，禁止 checkout/启动旧 commit。"
     echo >&2 "   请前向修复当前版本后重新运行 ./deploy/update.sh。"
   fi
