@@ -590,16 +590,13 @@ test('无脚本时新建用料清单可按产品或分类提交，所选对象�
 
 async function createBomsWithoutScript(browser: Browser, baseURL: string | undefined) {
   const fixture = await seedPurchasePrerequisites();
-  const free = await withSupplyChainDb(async (db) => {
-    const product = await db.query(
-      `SELECT id FROM "Product" p WHERE p."isActive" AND NOT EXISTS (SELECT 1 FROM "BillOfMaterial" b WHERE b."productId"=p.id AND b."isActive")`,
-    );
-    const category = await db.query(
-      `SELECT id FROM "ProductCategoryNode" c WHERE c."isActive" AND NOT EXISTS (SELECT 1 FROM "BillOfMaterial" b WHERE b."categoryNodeId"=c.id AND b."isActive")`,
-    );
-    return { products: new Set<string>(product.rows.map((r) => r.id)), categories: new Set<string>(category.rows.map((r) => r.id)) };
+  // 一个产品或分类只能有一份启用的用料清单，每次自建对象才能在同一个库里重复运行。
+  const targetId = `noscript_${randomUUID().replaceAll('-', '')}`;
+  const targets = { productId: `${targetId}_product`, categoryNodeId: targetId };
+  await withSupplyChainDb(async (db) => {
+    await db.query(`INSERT INTO "ProductCategoryNode" (id,path,name,"legacyCategory","updatedAt") VALUES ($1::text,$1::text,$1::text,'CUSTOM_FLAT_FOIL',now())`, [targets.categoryNodeId]);
+    await db.query(`INSERT INTO "Product" (id,category,"categoryNodeId",name,"updatedAt") VALUES ($1::text,'CUSTOM_FLAT_FOIL',$2,$1::text,now())`, [targets.productId, targets.categoryNodeId]);
   });
-  const targets = { productId: '', categoryNodeId: '' };
   for (const kind of ['PRODUCT', 'CATEGORY'] as const) {
     const context = await browser.newContext({ javaScriptEnabled: false, baseURL });
     const page = await context.newPage();
@@ -611,13 +608,7 @@ async function createBomsWithoutScript(browser: Browser, baseURL: string | undef
       await page.getByLabel('用料清单名称', { exact: true }).fill(name);
       await page.getByLabel('适用对象', { exact: true }).selectOption(kind);
       const selectId = kind === 'PRODUCT' ? 'productId' : 'categoryNodeId';
-      const optionValues = await page.locator(`select[name="${selectId}"] option`).evaluateAll((nodes) => nodes.map((node) => (node as HTMLOptionElement).value));
-      const pool = kind === 'PRODUCT' ? free.products : free.categories;
-      const chosen = optionValues.find((value) => value && pool.has(value));
-      expect(chosen).toBeTruthy();
-      if (kind === 'PRODUCT') targets.productId = chosen!;
-      else targets.categoryNodeId = chosen!;
-      await page.locator(`select[name="${selectId}"]`).selectOption(chosen!);
+      await page.locator(`select[name="${selectId}"]`).selectOption(targets[selectId]);
       await page.getByLabel('版本号', { exact: true }).fill(String(100 + Math.floor(Math.random() * 800)));
       await page.getByLabel('基准产量', { exact: true }).fill('1');
       await page.locator('[name="items.0.materialId"]').selectOption(fixture.materialId);
