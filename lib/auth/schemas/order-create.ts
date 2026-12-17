@@ -364,6 +364,17 @@ const orderItemSchema = orderItemBaseSchema.superRefine((item, ctx) => {
 
 export type OrderItemInput = z.infer<typeof orderItemSchema>;
 
+/** 未提供编号的款式按顺序编号；同一工单内编号不能重复。返回最大的编号。 */
+function checkOrderItemFigs(items: readonly { fig?: number }[], ctx: z.RefinementCtx): number {
+  const seen = new Set<number>();
+  items.forEach((item, index) => {
+    const fig = item.fig ?? index + 1;
+    if (seen.has(fig)) ctx.addIssue({ code: 'custom', path: ['items', index, 'fig'], message: `款式编号 ${fig} 重复` });
+    seen.add(fig);
+  });
+  return Math.max(0, ...seen);
+}
+
 // 建议价由服务端根据当前生效规则计算。客户端只传业务事实，
 // 不传价格或规则快照，避免直接 POST 伪造报价结果。
 export const createOrderQuoteItemsSchema = z.object({
@@ -371,6 +382,7 @@ export const createOrderQuoteItemsSchema = z.object({
     .array(
       orderItemBaseSchema
         .pick({
+          fig: true,
           productId: true,
           specification: true,
           paperType: true,
@@ -410,7 +422,7 @@ export const createOrderQuoteItemsSchema = z.object({
     .min(1)
     .max(MAX_ORDER_ITEMS_PER_ORDER)
     .optional(),
-});
+}).superRefine((input, ctx) => { checkOrderItemFigs(input.items, ctx); });
 
 export type CreateOrderQuoteItemsInput = z.infer<
   typeof createOrderQuoteItemsSchema
@@ -801,8 +813,6 @@ export const createOrderSchema = z
     });
     if (input.purpose && input.purpose !== 'STANDARD' && input.packagingGroups.some((group) => group.adminPrice)) ctx.addIssue({ code: 'custom', path: ['packagingGroups'], message: '样品工单不单独收取包装加工费' });
     if (sample && input.packagingGroups.length) ctx.addIssue({ code: 'custom', path: ['packagingGroups'], message: '寄样品不收取入袋加工费' });
-    const seenFigs = new Set<number>();
-    let maximumFig = 0;
     input.items.forEach((item, itemIndex) => {
       if (item.pack != null && item.pack > MAX_CREATE_ORDER_UNITS_PER_BAG) {
         ctx.addIssue({
@@ -811,17 +821,8 @@ export const createOrderSchema = z
           message: CREATE_ORDER_PACKAGING_LIMIT_MESSAGE,
         });
       }
-      const fig = item.fig ?? itemIndex + 1;
-      maximumFig = Math.max(maximumFig, fig);
-      if (seenFigs.has(fig)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['items', itemIndex, 'fig'],
-          message: `款式编号 ${fig} 重复`,
-        });
-      }
-      seenFigs.add(fig);
     });
+    const maximumFig = checkOrderItemFigs(input.items, ctx);
     if (
       input.nextItemFig !== undefined &&
       input.nextItemFig <= maximumFig

@@ -471,6 +471,7 @@ function getServerHydratedSnapshot() {
 export function quoteFactsKey(
   item:
     | {
+        fig?: number;
         productId?: string | null;
         specification?: string | null;
         paperType?: string | null;
@@ -502,6 +503,7 @@ export function quoteFactsKey(
 ): string {
   return JSON.stringify({
     orderItemCount,
+    fig: item?.fig ?? null,
     productId: item?.productId ?? null,
     specification: item?.specification ?? null,
     paperType: item?.paperType ?? null,
@@ -556,6 +558,7 @@ function orderItemQuoteFacts(
   item: CreateOrderInput['items'][number],
 ): NonNullable<QuoteFacts> {
   return {
+    fig: item.fig,
     productId: item.productId,
     pricingRoute: item.pricingRoute,
     productStructure: item.productStructure,

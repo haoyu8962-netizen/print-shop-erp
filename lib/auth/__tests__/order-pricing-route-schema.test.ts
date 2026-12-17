@@ -105,6 +105,23 @@ it.each([[20, true], [21, true], [50, true], [51, false]])('%s 款在建单与�
   }
 });
 
+it.each([
+  { title: '编号重复', figs: [2, 2], path: ['items', 1, 'fig'], message: '款式编号 2 重复' },
+  { title: '编号与按顺序补齐的编号重复', figs: [2, undefined], path: ['items', 1, 'fig'], message: '款式编号 2 重复' },
+  { title: '编号不是正整数', figs: [0, 1], path: ['items', 0, 'fig'], message: '款式编号必须大于 0' },
+])('整单报价与建单同样拒绝无效款式编号：$title', ({ figs, path, message }) => {
+  const items = figs.map((fig, index) => item({ fig, name: `款式 ${index + 1}` }));
+  for (const result of [
+    createOrderQuoteItemsSchema.safeParse({ items, orderItemCount: 2 }),
+    createOrderSchema.safeParse(order({ items })),
+  ]) expect(result.error?.issues.map((issue) => ({ path: issue.path, message: issue.message }))).toEqual([{ path, message }]);
+});
+
+it('整单报价保留删除款式后不连续的编号', () => {
+  const items = [2, 5].map((fig) => item({ fig, name: `款式 ${fig}` }));
+  expect(createOrderQuoteItemsSchema.parse({ items, orderItemCount: 2 }).items.map((entry) => entry.fig)).toEqual([2, 5]);
+});
+
 describe('new-order pricing route schema', () => {
   it('allows three front-side custom colors and leaves their price to admin final pricing', () => {
     const result = createOrderSchema.safeParse(
