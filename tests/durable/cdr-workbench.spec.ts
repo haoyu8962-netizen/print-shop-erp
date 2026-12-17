@@ -4,9 +4,7 @@ import { E2E_PASSWORD, E2E_USERS, getUserIdByUsername, login, seedCdrOrder, with
 import { assertDurableEnvironment, startHeavyWorker } from './_helpers';
 
 // Real ZIP bytes and HTTP storage IO; no real bucket credentials or network.
-test('工作台真实 worker 打包下载、旧版本拒绝、更新标记、分享撤销与过期', async ({ page, request }, info) => {
-  test.setTimeout(150000);
-  assertDurableEnvironment();
+async function startObjectStore() {
   const objects = new Map<string, Buffer>();
   const server = createServer(async (req, res) => {
     const key = new URL(req.url!, 'http://localhost').pathname.replace(/^\/cdr-test\//, '/');
@@ -22,6 +20,14 @@ test('工作台真实 worker 打包下载、旧版本拒绝、更新标记、分
     } else { res.writeHead(404); res.end(); }
   });
   await new Promise<void>((resolve) => server.listen(3313, '127.0.0.1', resolve));
+  const stop = () => new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  return { objects, stop };
+}
+
+test('工作台真实 worker 打包下载、旧版本拒绝、更新标记、分享撤销与过期', async ({ page, request }, info) => {
+  test.setTimeout(150000);
+  assertDurableEnvironment();
+  const { objects, stop: stopObjectStore } = await startObjectStore();
   let worker: Awaited<ReturnType<typeof startHeavyWorker>> | undefined;
   try {
     await seedCdrOrder({ submitterId: await getUserIdByUsername(E2E_USERS.sales.username), cdrCount: 1 });
@@ -73,6 +79,63 @@ test('工作台真实 worker 打包下载、旧版本拒绝、更新标记、分
     expect((await request.get(newHref!)).status()).toBe(404);
   } finally {
     await worker?.stop();
-    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    await stopObjectStore();
+  }
+});
+
+test('按日期生成的下载包失败、完成和撤销后，创建区提示与下方记录一致', async ({ page, request }, info) => {
+  test.setTimeout(150000);
+  assertDurableEnvironment();
+  const { stop: stopObjectStore } = await startObjectStore();
+  let worker: Awaited<ReturnType<typeof startHeavyWorker>> | undefined;
+  try {
+    const { orderId, orderNo } = await seedCdrOrder({ submitterId: await getUserIdByUsername(E2E_USERS.sales.username), cdrCount: 1, key: 'date' });
+    await withDb((db) => db.query(`UPDATE "OrderItemDesign" SET "fileUrl"='http://127.0.0.1:3313/design/test.cdr' WHERE "orderItemId"='e2e-cdr-date-item'`));
+    const latest = () => withDb(async (db) => (await db.query<{ status: string; revoked: boolean }>(
+      `SELECT status::text, "revokedAt" IS NOT NULL AS revoked FROM "DesignBundle" WHERE "orderIds" @> ARRAY[$1] ORDER BY "createdAt" DESC LIMIT 1`, [orderId])).rows[0]);
+    await login(page, { from: '/foreman/cdr', username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+    const form = page.locator('#cdr-bundle-form');
+    const all = form.getByRole('checkbox', { name: '全选 / 全不选' });
+    await expect(all).toBeChecked();
+    await all.click();
+    await form.getByRole('checkbox', { name: `选择工单 ${orderNo}`, exact: true }).click();
+    const submit = form.getByRole('button', { name: '生成下载包', exact: true });
+    const accepted = form.getByText('已受理：正在生成 1 个 CDR 文件', { exact: true });
+    const row = page.getByRole('region', { name: 'CDR 下载包历史' }).locator('tbody tr').first();
+
+    await submit.click();
+    await expect(accepted).toBeVisible();
+    // 受理后文件被替换，后台任务会拒绝生成；只执行一次，不等待自动重试。
+    await withDb(async (db) => {
+      await db.query(`UPDATE "OrderItemDesign" SET id=id || '-replacement' WHERE "orderItemId"='e2e-cdr-date-item'`);
+      await db.query(`UPDATE "BackgroundJob" SET "maxAttempts"=1 WHERE id=(SELECT "backgroundJobId" FROM "DesignBundle" WHERE "orderIds" @> ARRAY[$1])`, [orderId]);
+    });
+    worker = await startHeavyWorker(info, { requirePdfReady: false });
+    await expect.poll(async () => (await latest())?.status, { timeout: 30000 }).toBe('FAILED');
+    await expect(row).toContainText('文件或存储处理失败');
+    await expect(form.getByRole('alert')).toContainText('下载包生成失败');
+    await expect(form.getByRole('alert')).toContainText('请先确认源 CDR 文件和对象存储可用，再按同条件重新生成。');
+    await expect(accepted).toHaveCount(0);
+
+    await submit.click();
+    await expect(form.getByText('已生成 1 个 CDR 文件的下载包', { exact: true })).toBeVisible({ timeout: 30000 });
+    expect(await latest()).toEqual({ status: 'READY', revoked: false });
+    await expect(accepted).toHaveCount(0);
+    const link = form.locator('a[href*="/api/cdr/bundles/"]').first();
+    const href = (await link.getAttribute('href'))!;
+    await expect(row.locator(`a[href="${href}"]`)).toBeVisible();
+    expect((await request.get(href)).status()).toBe(200);
+
+    await row.getByRole('button', { name: '撤销下载链接' }).click();
+    await page.getByRole('button', { name: '确认撤销链接' }).click();
+    await expect(row).toContainText('已撤销');
+    await expect(form.getByText('下载包已撤销', { exact: true })).toBeVisible();
+    await expect(link).toHaveCount(0);
+    expect(await latest()).toEqual({ status: 'READY', revoked: true });
+    expect((await request.get(href)).status()).toBe(404);
+  } finally {
+    await worker?.stop();
+    await stopObjectStore();
+    await withDb((db) => db.query(`DELETE FROM "Order" WHERE id = 'e2e-cdr-date'`));
   }
 });

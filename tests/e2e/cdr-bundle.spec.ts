@@ -161,7 +161,37 @@ test.describe('CDR 汇总下载 — 同一页面连续生成', () => {
     expect({ ...last, orderIds: last.orderIds.toSorted() }).toEqual({ orderIds: [excluded.orderId, kept.orderId], files: 3 });
   });
 
-  test('生成失败后原页重试，仍只包含勾选的工单', async ({ page }) => {
+  test('直接生成的下载包撤销或过期后，创建区不再提供原下载链接', async ({ page }) => {
+    const { form } = await openWithOneOfTwoSelected(page);
+    const submit = form.getByRole('button', { name: '生成下载包', exact: true });
+    const link = form.locator('a[href*="/api/cdr/bundles/"]').first();
+    const reloadRecords = () => page.getByRole('button', { name: '刷新候选工单', exact: true }).click();
+    // 测试环境没有文件存储，改成已上传的状态后才能撤销。
+    const update = (assignment: string) => withDb((db) => db.query(
+      `UPDATE "DesignBundle" SET ${assignment} WHERE id = (SELECT id FROM "DesignBundle" WHERE "orderIds" = ARRAY['e2e-cdr-kept'] ORDER BY "createdAt" DESC LIMIT 1) RETURNING id`));
+    const row = page.getByRole('region', { name: 'CDR 下载包历史' }).locator('tbody tr').first();
+
+    await submit.click();
+    await expect(form.getByText('已生成 2 个 CDR 文件的下载包')).toBeVisible();
+    await update(`"zipFileUrl" = 'https://files.example.test/cdr.zip'`);
+    await reloadRecords();
+    await row.getByRole('button', { name: '撤销下载链接' }).click();
+    await page.getByRole('button', { name: '确认撤销链接' }).click();
+    await expect(row).toContainText('已撤销');
+    await expect(form.getByText('下载包已撤销', { exact: true })).toBeVisible();
+    await expect(form.getByText('已生成 2 个 CDR 文件的下载包')).toHaveCount(0);
+    await expect(link).toHaveCount(0);
+
+    await submit.click();
+    await expect(form.getByText('已生成 2 个 CDR 文件的下载包')).toBeVisible();
+    await expect(link).toBeVisible();
+    await update(`"expiresAt" = (now() AT TIME ZONE 'UTC') - interval '1 minute'`);
+    await reloadRecords();
+    await expect(form.getByText('下载包已过期', { exact: true })).toBeVisible();
+    await expect(link).toHaveCount(0);
+  });
+
+  test('生成失败后原页重试，仍只包含勾选的工单',async ({ page }) => {
     const { excluded, kept, form, row, expectOnlyKeptSelected } = await openWithOneOfTwoSelected(page);
     const submit = form.getByRole('button', { name: '生成下载包', exact: true });
     const setDesignType = (type: 'CDR' | 'IMAGE') => withDb((db) => db.query(
