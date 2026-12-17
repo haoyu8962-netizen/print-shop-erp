@@ -245,8 +245,11 @@ async function readAdminDetailContext(
     isOrderEditable(order.status);
   // 急单 toggle lives in the FULL fieldset only (DRAFT/SUBMITTED).
   const canToggleUrgent = editableFieldsetForStatus(order.status) === 'FULL' && canEdit;
-  const canAdminManageCommercialDetails = feeEntries.commercialDetails;
-  const canShowPricingReviewForm = feeEntries.pricingReview;
+  // 待审申请期间不开放收费修改：保存会推进业务版本，使申请无法批准（与编辑页、全部收费编辑一致）。
+  const canAdminManageCommercialDetails = feeEntries.commercialDetails && !pendingChangeRequest;
+  const canShowPricingReviewForm = feeEntries.pricingReview && !pendingChangeRequest;
+  const feeChangesPausedByRequest = Boolean(pendingChangeRequest) &&
+    (feeEntries.commercialDetails || feeEntries.pricingReview);
   const canReviewFulfillmentPricing = feeEntries.fulfillmentReview;
   // 添加过地址或修改过内容的待核价需核对整单收费，不能只确认物流费用。
   const needsFullFeeReview = canReviewFulfillmentPricing && isPricingPending &&
@@ -411,6 +414,7 @@ async function readAdminDetailContext(
     canToggleUrgent,
     canAdminManageCommercialDetails,
     canShowPricingReviewForm,
+    feeChangesPausedByRequest,
     canReviewFulfillmentPricing,
     needsFullFeeReview,
     settledCorrection,
@@ -455,6 +459,7 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
     pendingChangeRequest,
     canAdminManageCommercialDetails,
     canShowPricingReviewForm,
+    feeChangesPausedByRequest,
     canReviewFulfillmentPricing,
     needsFullFeeReview,
     settledCorrection,
@@ -515,6 +520,11 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
           {historicalBlankPrices ? <HistoricalBlankPriceEditor
             key={`material-${historicalBlankPrices.orderRevision}-${historicalBlankPrices.priceRevision}`}
             {...historicalBlankPrices} /> : null}
+          {feeChangesPausedByRequest ? (
+            <p role="status" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+              工单有待审核修改申请，处理申请后才能修改费用。
+            </p>
+          ) : null}
           {!pendingChangeRequest && 'settlementType' in order && canEditAllOrderFees(order) ? <AdminOrderFeeEditor canEditCommercial={canAdminManageCommercialDetails} key={`all-fees-${order.revision}-${priceRevision}`} orderId={order.id} /> : null}
           {canShowPricingReviewForm && inlineOperations?.pricing !== 'factory' ? (
             <div className="border-t pt-4">
