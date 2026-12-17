@@ -585,6 +585,15 @@ export async function updateProductCategoryNode(
     throw new ProductInvariantError('不能将现行产品分类改为已退役分类');
   }
 
+  if (data.legacyCategory !== target.legacyCategory) {
+    const linkedProducts = await db.product.count({ where: { categoryNodeId: id } });
+    if (linkedProducts > 0) {
+      throw new ProductInvariantError(
+        `该分类已关联 ${linkedProducts} 个产品，不能改变适用类别；请先新建分类并迁移产品`,
+      );
+    }
+  }
+
   if (data.legacyCategory !== ProductCategory.BLANK_STOCK) {
     await assertNotBlankBomDefault(id);
   }

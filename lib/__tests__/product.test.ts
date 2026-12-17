@@ -462,6 +462,49 @@ describe('product category node management', () => {
     });
   });
 
+  it('分类下已有产品时，拒绝改变其适用计价类别', async () => {
+    dbMock.productCategoryNode.findUnique.mockResolvedValue(
+      makeCategoryNode({ legacyCategory: ProductCategory.COLOR_PRINT }),
+    );
+    dbMock.product.count.mockResolvedValue(2);
+
+    await expect(
+      updateProductCategoryNode('cat_custom_flat_foil', {
+        name: '彩印',
+        legacyCategory: ProductCategory.BLANK_STOCK,
+        sortOrder: 35,
+      }),
+    ).rejects.toThrow(/已关联 2 个产品.*不能改变适用类别/u);
+    expect(dbMock.productCategoryNode.update).not.toHaveBeenCalled();
+  });
+
+  it('分类下没有产品时允许改变适用计价类别，类别不变时不核对产品', async () => {
+    dbMock.productCategoryNode.findUnique.mockResolvedValue(
+      makeCategoryNode({ legacyCategory: ProductCategory.COLOR_PRINT }),
+    );
+    dbMock.product.count.mockReset();
+    dbMock.product.count.mockResolvedValue(0);
+    dbMock.productCategoryNode.update.mockResolvedValue(makeCategoryNode());
+
+    await updateProductCategoryNode('cat_custom_flat_foil', {
+      name: '彩印',
+      legacyCategory: ProductCategory.CUSTOM_FLAT_FOIL,
+      sortOrder: 35,
+    });
+    expect(dbMock.product.count).toHaveBeenCalledOnce();
+
+    dbMock.product.count.mockClear();
+    dbMock.productCategoryNode.findUnique.mockResolvedValue(
+      makeCategoryNode({ legacyCategory: ProductCategory.COLOR_PRINT }),
+    );
+    await updateProductCategoryNode('cat_custom_flat_foil', {
+      name: '彩印改名',
+      legacyCategory: ProductCategory.COLOR_PRINT,
+      sortOrder: 35,
+    });
+    expect(dbMock.product.count).not.toHaveBeenCalled();
+  });
+
   it('允许退役分类保持兼容标识时修改历史展示信息', async () => {
     dbMock.productCategoryNode.findUnique.mockResolvedValue(
       makeCategoryNode({

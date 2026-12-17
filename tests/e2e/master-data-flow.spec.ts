@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { E2E_PASSWORD, login } from './_helpers';
 import { assertActivatedE2eDatabase } from '../../scripts/lib/e2e-environment';
+import { withLedgerDb } from './release-ledger-fixtures';
 import {
   readBomVersions,
   readMasterRow,
@@ -351,4 +352,55 @@ test('类别、纸张、非空白封产品与 BOM 按不可变边界维护，停
   await page.getByLabel('适用对象', { exact: true }).selectOption('CATEGORY');
   await expect(page.locator(`#categoryNodeId option[value="${categoryId}"]`)).toHaveCount(0);
   expect(await readBomVersions(productId)).toEqual(versions);
+});
+
+test('上级分类停用后，新建用料清单的同名子分类仍能按上级区分', async ({ page }) => {
+  const actor = await seedMasterDataAdmin();
+  const ids = { a: `e2e-bom-cat-a-${actor.suffix}`, b: `e2e-bom-cat-b-${actor.suffix}` };
+  const parents = { a: `甲上级${actor.suffix}`, b: `乙上级${actor.suffix}` };
+  await withLedgerDb(async (db) => {
+    for (const key of ['a', 'b'] as const) {
+      const parentPath = `product.e2ebp${key}${actor.suffix}`;
+      await db.query(
+        `INSERT INTO "ProductCategoryNode" (id,path,name,"legacyCategory","sortOrder","isActive","updatedAt")
+         VALUES ($1,$2,$3,'CUSTOM_FLAT_FOIL',900,false,NOW()),($4,$5,$6,'CUSTOM_FLAT_FOIL',901,true,NOW())`,
+        [`${ids[key]}-p`, parentPath, parents[key], ids[key], `${parentPath}.e2ebc${key}`, `经典${actor.suffix}`],
+      );
+    }
+  });
+  await login(page, { username: actor.username, password: E2E_PASSWORD, from: '/owner/boms/new' });
+  await openNewBom(page);
+  await page.getByLabel('适用对象', { exact: true }).selectOption('CATEGORY');
+  const labels = await page.locator('#categoryNodeId option').allTextContents();
+  const matched = labels.filter((label) => label.includes(`经典${actor.suffix}`));
+  expect(matched).toHaveLength(2);
+  expect(new Set(matched).size).toBe(2);
+  expect(matched.some((label) => label.includes(parents.a))).toBe(true);
+  expect(matched.some((label) => label.includes(parents.b))).toBe(true);
+});
+
+test('分类适用类别被调整后，已有彩印产品仍能保存名称修改', async ({ page }) => {
+  const actor = await seedMasterDataAdmin();
+  const nodeId = `e2e-cp-node-${actor.suffix}`;
+  const productId = `e2e-cp-product-${actor.suffix}`;
+  await withLedgerDb(async (db) => {
+    await db.query(
+      `INSERT INTO "ProductCategoryNode" (id,path,name,"legacyCategory","sortOrder","updatedAt")
+       VALUES ($1,$2,$3,'BLANK_STOCK',900,NOW())`,
+      [nodeId, `product.e2ecp${actor.suffix}`, `彩印分类${actor.suffix}`],
+    );
+    await db.query(
+      `INSERT INTO "Product" (id,category,"categoryNodeId",name,"updatedAt")
+       VALUES ($1,'COLOR_PRINT',$2,$3,NOW())`,
+      [productId, nodeId, `原彩印${actor.suffix}`],
+    );
+  });
+  await login(page, { username: actor.username, password: E2E_PASSWORD, from: `${products}/${productId}` });
+  await page.getByLabel('产品名称', { exact: true }).fill(`新彩印${actor.suffix}`);
+  await page.getByRole('button', { name: '保存修改', exact: true }).click();
+  await expect.poll(() => readMasterRow('product', productId)).toMatchObject({
+    name: `新彩印${actor.suffix}`,
+    category: 'COLOR_PRINT',
+    categoryNodeId: nodeId,
+  });
 });

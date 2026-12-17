@@ -105,10 +105,13 @@ export async function updateQuoteProductAction(
   if (!parsed.success) {
     return { status: 'invalid', fieldErrors: collectFieldErrors(parsed.error.issues) };
   }
-  const scopeError = await validateQuoteProductCategory(
-    parsed.data.categoryNodeId,
-  );
-  if (scopeError) return scopeError;
+  // 分类未改动时沿用产品已有分类，其适用类别后来被调整也不阻止改名等维护。
+  if (target?.categoryNodeId !== parsed.data.categoryNodeId) {
+    const scopeError = await validateQuoteProductCategory(
+      parsed.data.categoryNodeId,
+    );
+    if (scopeError) return scopeError;
+  }
 
   const updateData: UpdateProductData = {
     code: preserveCode ? target.code : parsed.data.code,
