@@ -61,6 +61,7 @@ const {
       orderItemDesign: { findMany: vi.fn() },
       billItem: { findMany: vi.fn() },
       agentMonthlyBillItem: { findMany: vi.fn() },
+      productionJob: { findMany: vi.fn() },
       orderExport: {
         findUnique: vi.fn(),
         findMany: vi.fn(),
@@ -183,6 +184,7 @@ beforeEach(() => {
   dbMock.orderItemDesign.findMany.mockReset().mockResolvedValue([]);
   dbMock.billItem.findMany.mockReset().mockResolvedValue([]);
   dbMock.agentMonthlyBillItem.findMany.mockReset().mockResolvedValue([]);
+  dbMock.productionJob.findMany.mockReset().mockResolvedValue([]);
   dbMock.orderExport.findUnique.mockReset().mockResolvedValue(null);
   dbMock.orderExport.findMany.mockReset().mockResolvedValue([]);
   dbMock.orderExport.updateMany.mockReset().mockResolvedValue({ count: 1 });
@@ -1083,7 +1085,7 @@ describe('processQueuedOrderExport', () => {
     expect(consumed.get('生产任务')?.[1]).toEqual([
       'GD-260807-001', 1, '款式 A', '铜版纸彩印+烫金', '师傅甲', '开机师傅', '开机仔',
       '已完工', 1000, 4, 2000, 980, 15, 5, xlsxDecimal('40.00'),
-      '2026/08/07 16:00', '2026/08/07 16:00', '首件已确认',
+      '2026/08/07 16:00', '2026/08/07 16:00', '首件已确认', '历史工序任务', null,
     ]);
     expect(consumed.get('修改申请')?.[1]).toEqual([
       'GD-260807-001', 1, '已同意', '客户改数量', '销售甲', '2026/08/07 16:00',
@@ -1111,6 +1113,7 @@ describe('processQueuedOrderExport', () => {
       dbMock.orderItemDesign.findMany,
       dbMock.billItem.findMany,
       dbMock.agentMonthlyBillItem.findMany,
+      dbMock.productionJob.findMany,
     ] as unknown as { mock: { calls: [Record<string, unknown>][] } }[];
     const sheetQueryArgs = sheetQueries.flatMap((query) =>
       query.mock.calls.map(([args]) => args),

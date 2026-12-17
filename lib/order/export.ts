@@ -53,6 +53,7 @@ import {
   isAdminOrderWorkspaceExportParams,
   parseAdminOrderWorkspaceQuery,
 } from './admin-workspace-query';
+import { loadProductionJobCells } from './export-production-jobs';
 import {
   loadUnknownItemAmountIds,
   loadUnknownPackagingAmountIds,
@@ -1233,9 +1234,10 @@ async function* taskRows(membershipPath: string, tx: Prisma.TransactionClient): 
   yield [
     '工单号', '款式序号', '款式名称', '工艺', '师傅', '师傅工种', '机型', '任务状态',
     '计划数量', '板数', '下数', '完成数量', '不良数', '重做数', '计件金额', '开始时间',
-    '完成时间', '任务备注',
+    '完成时间', '任务备注', '任务来源', '工单版本',
   ];
   for await (const keys of membershipBatches(membershipPath)) {
+    const jobCells = await loadProductionJobCells(tx, keys.map((key) => key.id));
     // salaryRuleSnapshot 是完工时锁定的计件规则大 JSON，导出不用。
     // worker 只需要 displayName —— 工种列读的是 row.workerType 快照，不是账号当前 role。
     const rows = await tx.productionTask.findMany({
@@ -1282,8 +1284,11 @@ async function* taskRows(membershipPath: string, tx: Prisma.TransactionClient): 
           dateTime(row.startedAt),
           dateTime(row.completedAt),
           row.remark,
+          '历史工序任务',
+          null,
         ];
       }
+      for (const cells of jobCells.get(key.id) ?? []) yield [key.orderNo, ...cells];
     }
   }
 }

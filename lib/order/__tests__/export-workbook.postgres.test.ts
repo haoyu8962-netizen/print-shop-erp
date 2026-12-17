@@ -141,6 +141,33 @@ pg.sequential('工单导出文件内容 · 真实数据库', { timeout: 120_000 
     });
   });
 
+  describe('生产任务', () => {
+    it('单人派工的任务每个一行，列出负责师傅、完成数量和完成时间', async () => {
+      const worker = await facts.newWorker();
+      const { orderId, jobs } = await facts.releasedStyles([{ worker, foilColors: ['亚金'] }, { worker, foilColors: ['红金'] }], workDay);
+      const shared = jobs.find((job) => (job.snapshot as { items: unknown[] }).items.length === 2)!;
+      await facts.register(shared.id, 'BACKFILL', workDay, { quantity: '2000' });
+      const done = await db.productionJob.findUniqueOrThrow({ where: { id: shared.id } });
+
+      const sheets = await exportOrders([orderId]);
+      const rows = sheets['生产任务']!;
+      expect(rows).toHaveLength(jobs.length);
+      expect(rows.find((row) => row['工艺'] === shared.label)).toMatchObject({
+        款式序号: '1、2', 款式名称: '验收款1、验收款2', 师傅: shared.workerName, 任务状态: '已完工', 计划数量: '2000', 完成数量: '2000',
+        完成时间: formatDateTimeShanghai(done.completedAt!), 任务来源: '单人派工', 工单版本: '1',
+      });
+
+      // 改单生成新版本后，旧版本只保留已完工的任务；新版本沿用已完成的数量，不重复计入完成数量。
+      const current = await facts.changePromisedDate(orderId, '2027-01-20');
+      expect(current.map((job) => [job.sourceKey, job.status, job.plannedQty.toString()])).toEqual([[shared.sourceKey, 'CARRIED', '0']]);
+      const after = (await exportOrders([orderId]))['生产任务']!;
+      expect(after.map((row) => [row['工艺'], row['工单版本'], row['任务状态'], row['计划数量'], row['完成数量']])).toEqual([
+        [shared.label, '1', '已完工', '2000', '2000'],
+        [shared.label, '2', '沿用已产，无新增生产', '0', null],
+      ]);
+    });
+  });
+
   describe('账单关联', () => {
     it('列出现行销售月账的期间、销售、状态和入账金额', async () => {
       const settledAt = new Date('2003-05-12T04:00:00.000Z');

@@ -45,6 +45,31 @@ test('待补录提成的筛选结果可以导出，文件内工单与列表一�
   expect(saved.rows[0]).toMatchObject({ status: 'READY', matchedOrderCount: 1, filters: { scope: 'filtered' } });
 });
 
+test('单人派工并已登记完成的工单导出时列出负责师傅、完成数量和完成时间', async ({ page }) => {
+  test.setTimeout(150_000);
+  const order = prepareAssignedProduction<{ orderId: string; orderNo: string; label: string; workerName: string }>(`
+    const released = await facts.releasedOrder([await facts.newWorker()], '${WORK_DAY}');
+    await facts.register(released.jobs[0].id, 'BACKFILL', '${WORK_DAY}');
+    const job = released.jobs[0];
+    return { orderId: released.orderId, orderNo: (await db.order.findUniqueOrThrow({ where: { id: released.orderId } })).orderNo, label: job.label, workerName: job.workerName };
+  `);
+  await login(page, { from: `/orders?queue=all&orderNo=${order.orderNo}`, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+  const row = page.getByRole('list', { name: '管理端工单列表', exact: true }).locator(':scope > li');
+  await expect(row).toHaveCount(1);
+  await expect(row).toHaveAttribute('data-order-id', order.orderId);
+
+  const sheets = await exportFiltered(page, 1);
+  const saved = await withDb((db) => db.query<{ completedQty: string; completedAt: Date }>(
+    'SELECT "completedQty"::text, "completedAt" FROM "ProductionJob" WHERE "orderId" = $1 AND status = \'COMPLETED\'', [order.orderId]));
+  expect(saved.rows).toHaveLength(1);
+  expect(sheets['生产任务']).toHaveLength(1);
+  expect(sheets['生产任务']![0]).toMatchObject({
+    工单号: order.orderNo, 款式序号: '1', 工艺: order.label, 师傅: order.workerName, 任务状态: '已完工',
+    完成数量: String(Number(saved.rows[0]!.completedQty)), 任务来源: '单人派工',
+  });
+  expect(sheets['生产任务']![0]!['完成时间']).toMatch(/^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}$/);
+});
+
 test('已入销售月账的工单导出时列出月账期间、状态和入账金额', async ({ page }) => {
   test.setTimeout(150_000);
   const order = prepareAssignedProduction<{ orderId: string; orderNo: string; settledFee: string }>(`
