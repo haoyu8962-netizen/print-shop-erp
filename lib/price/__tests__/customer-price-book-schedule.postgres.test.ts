@@ -162,13 +162,14 @@ postgresDescribe.sequential('计划价目生效边界 · PostgreSQL', () => {
       priceBookId: bookId, expectedUpdatedAt: await expectedUpdatedAt(),
       effectiveFrom: new Date('2090-04-10T01:00:00Z'), reason: '等待快递公司确认',
     }, actor);
-    await moveBoundary(-1_000);
+    // 用生效之后的时刻操作，不改动其他用例正在使用的当前价格。
+    const now = new Date('2090-04-10T02:00:00Z');
     const schedule = async (id: string) => {
-      const book = (await listCustomerPriceBookVersionsAndDrafts()).find((version) => version.id === id);
+      const book = (await listCustomerPriceBookVersionsAndDrafts(now)).find((version) => version.id === id);
       return [book?.status, book?.scheduleChangeReason, book?.scheduleChangedAt];
     };
     const source = await db.customerPriceBook.findUniqueOrThrow({ where: { id: bookId } });
-    const next = await createCustomerPriceBookDraft({ purpose: 'LOGISTICS', changeReason: '下一次调价' }, actor);
+    const next = await createCustomerPriceBookDraft({ purpose: 'LOGISTICS', changeReason: '下一次调价' }, actor, now);
     try {
       expect(await schedule(next.id)).toEqual(['DRAFT', null, null]);
       const rule = await db.customerPriceRule.findFirstOrThrow({ where: { priceBookId: next.id, code: 'ZTO_GUANGDONG' } });
@@ -181,7 +182,7 @@ postgresDescribe.sequential('计划价目生效边界 · PostgreSQL', () => {
       await publishCustomerPriceBookDraft({
         priceBookId: next.id, expectedDraftUpdatedAt: draft.updatedAt,
         effectiveFrom: new Date('2090-05-10T01:00:00Z'), confirmedHighRisk: true,
-      }, actor);
+      }, actor, now);
       expect(await schedule(next.id)).toEqual(['SCHEDULED', null, null]);
 
       const published = await db.customerPriceBook.findUniqueOrThrow({ where: { id: next.id } });
@@ -209,7 +210,7 @@ postgresDescribe.sequential('计划价目生效边界 · PostgreSQL', () => {
       await rescheduleCustomerPriceBook({
         priceBookId: next.id, expectedUpdatedAt: inherited.updatedAt,
         effectiveFrom: new Date('2090-06-10T01:00:00Z'), reason: '本版自己的改期',
-      }, actor);
+      }, actor, now);
       expect((await schedule(next.id)).slice(0, 2)).toEqual(['SCHEDULED', '本版自己的改期']);
     } finally {
       await db.$transaction([
