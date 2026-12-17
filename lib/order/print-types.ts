@@ -58,6 +58,7 @@ export type PrintShipment = {
   trackingNo?: string | null;
   lines: Array<{
     orderItemSequence: number;
+    orderItemFig?: number | null;
     orderItemName: string;
     quantity: number;
   }>;

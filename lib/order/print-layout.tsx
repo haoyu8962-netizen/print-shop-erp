@@ -396,6 +396,7 @@ export function OrderPrintLayout({ order, factoryName, fontCss = printFontCss() 
               <ShippingBlock
                 shipments={mainShipments}
                 isSfCollect={order.isSfCollect}
+                showAllocation={order.shipments.length > 1}
               />
             )}
           </section>
@@ -552,7 +553,7 @@ function ShipmentAnnexSection({ pageShipments, order }: { pageShipments: PrintSh
   return (
     <section className="sec shipment-annex">
       <div className="annex-title">收货与快递（续）</div>
-      <ShippingBlock shipments={pageShipments} isSfCollect={order.isSfCollect} />
+      <ShippingBlock shipments={pageShipments} isSfCollect={order.isSfCollect} showAllocation={order.shipments.length > 1} />
     </section>
   );
 }
@@ -859,9 +860,12 @@ function FlowTable({ rows }: { rows: FlowRow[] }) {
 function ShippingBlock({
   shipments,
   isSfCollect,
+  showAllocation,
 }: {
   shipments: PrintShipment[];
   isSfCollect: boolean;
+  // 多个收货地址时逐票印每款分货数量，包装按票装货。
+  showAllocation: boolean;
 }) {
   return (
     <div className="ship-list">
@@ -874,12 +878,19 @@ function ShippingBlock({
         ]
           .filter(Boolean)
           .join(' · ');
+        const allocation = showAllocation ? formatShipmentAllocation(shipment) : null;
         return (
           <div className="ship" key={shipment.id}>
             <div className="who">
               <b className={!receiver ? 'miss' : undefined}>{receiver ?? '收件人未填'}</b>
               {rest ? ` · ${rest}` : ''}
             </div>
+            {/* 地址须是最后一行：超长地址跨页时，分页只把最后一行分成两段。 */}
+            {showAllocation ? (
+              <div className={classNames('ship-lines', !allocation && 'miss')}>
+                {allocation ? `分货：${allocation}` : '分货未填'}
+              </div>
+            ) : null}
             <div className={!clean(shipment.receiverAddress) ? 'miss' : undefined}>
               {clean(shipment.receiverAddress) ?? '收货地址未填'}
             </div>
@@ -897,6 +908,16 @@ function fallbackShipment(order: PrintOrder): PrintShipment {
     receiverAddress: order.receiverAddress, expressCode: order.expressCode,
     carrierCode: null, trackingNo: null, lines: [],
   };
+}
+
+function formatShipmentAllocation(shipment: PrintShipment): string | null {
+  const lines = [...shipment.lines]
+    .filter((line) => line.quantity > 0)
+    .sort((left, right) => left.orderItemSequence - right.orderItemSequence);
+  if (lines.length === 0) return null;
+  return lines
+    .map((line) => `图 ${line.orderItemFig ?? line.orderItemSequence} · ${formatNumber(line.quantity)} 个`)
+    .join('、');
 }
 
 function isLongShipment(shipment: PrintShipment): boolean {
@@ -1617,6 +1638,8 @@ tfoot td{ border-top:.4mm solid var(--rule); border-bottom:none; font-size:11.5p
 .ship{ overflow-wrap:anywhere; white-space:pre-wrap; }
 .ship + .ship{ padding-top:3mm; border-top:.15mm solid var(--hair); }
 .ship .who{ color:var(--mute); font-weight:600; font-size:9.5pt; }
+.ship .ship-lines{ font-size:8.5pt; font-weight:600; line-height:1.35; }
+.ship .ship-lines.miss{ color:var(--flag); }
 .ship .who b{ color:var(--ink); font-weight:700; }.ship .who b.miss{ color:var(--flag); }
 .ft{ margin-top:auto; padding-top:3mm; border-top:.25mm solid var(--hair); display:flex; justify-content:space-between; font-size:6pt; color:var(--mute); letter-spacing:.06em; }
 tr,.sec,.thumb{ break-inside:avoid; page-break-inside:avoid; }

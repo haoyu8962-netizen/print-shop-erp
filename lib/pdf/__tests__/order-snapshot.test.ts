@@ -61,6 +61,11 @@ describe('print instruction identity', () => {
     expect(key(printed({ shipments: [{ id: 'ship-1', sequence: 1, receiverName: '王女士', receiverPhone: '13800000000', receiverAddress: '广州', trackingNo: null, lines: [] }] }))).not.toBe(base);
     expect(key(printed({ remark: '加急：先做第一款' }))).not.toBe(base);
     expect(orderPrintInstructionKey(printed(), '新工厂')).not.toBe(base);
+    const split = (first: number, second: number) => key(printed({ shipments: [1, 2].map((sequence) => ({
+      id: `ship-${sequence}`, sequence, receiverName: '王女士', receiverPhone: '13800000000', receiverAddress: '广州', trackingNo: null,
+      lines: [{ orderItemSequence: 1, orderItemFig: 1, orderItemName: '款', quantity: sequence === 1 ? first : second }],
+    })) }));
+    expect(split(300, 700)).not.toBe(split(700, 300));
     const renumbered = printed();
     expect(key({ ...renumbered, items: renumbered.items.map((item) => ({ ...item, fig: 3 })) })).not.toBe(base);
   });

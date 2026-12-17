@@ -221,7 +221,7 @@ export async function getOrderForPrint(
           lines: {
             orderBy: { orderItem: { sequence: 'asc' } },
             include: {
-              orderItem: { select: { sequence: true, name: true } },
+              orderItem: { select: { sequence: true, fig: true, name: true } },
             },
           },
         },
@@ -406,6 +406,7 @@ export async function getOrderForPrint(
     trackingNo: shipment.trackingNo,
     lines: shipment.lines.map((line) => ({
       orderItemSequence: line.orderItem.sequence,
+      orderItemFig: line.orderItem.fig,
       orderItemName: line.orderItem.name,
       quantity: line.quantity,
     })),

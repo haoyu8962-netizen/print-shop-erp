@@ -143,4 +143,26 @@ test.describe('工单打印件的图号、负责款式与分货', () => {
     await expect(page.locator('figure.thumb[data-fig="2"]')).toHaveCount(0);
     await expect(page.locator('table.flow tbody tr').filter({ hasText: '乙师傅' })).toContainText('图 3');
   });
+
+  test('多地址工单在各收货地址下印出每款分货数量', async ({ page }) => {
+    const orderId = await seedScopedOrder();
+    const lines = await withDb(async (db) => (await db.query<{ receiver: string; fig: number; quantity: number }>(
+      `SELECT s."receiverName" AS receiver, i.fig, l.quantity FROM "OrderShipmentLine" l
+         JOIN "OrderShipment" s ON s.id = l."shipmentId" JOIN "OrderItem" i ON i.id = l."orderItemId"
+        WHERE s."orderId" = $1 ORDER BY s.sequence, i.sequence`, [orderId],
+    )).rows);
+    expect(lines).toEqual([
+      { receiver: '甲收货人', fig: 1, quantity: 300 },
+      { receiver: '甲收货人', fig: 3, quantity: 1000 },
+      { receiver: '乙收货人', fig: 1, quantity: 700 },
+    ]);
+    await openPrint(page, orderId);
+    const first = page.locator('.ship').filter({ hasText: '甲收货人' });
+    const second = page.locator('.ship').filter({ hasText: '乙收货人' });
+    await expect(first.locator('.ship-lines')).toHaveText('分货：图 1 · 300 个、图 3 · 1,000 个');
+    await expect(second.locator('.ship-lines')).toHaveText('分货：图 1 · 700 个');
+    await expect(page.locator('.work-order-document > .sheet')).toHaveCount(1);
+    const pdf = await page.request.get(`/api/orders/${orderId}/pdf`);
+    expect(pdf.status()).toBe(200);
+  });
 });

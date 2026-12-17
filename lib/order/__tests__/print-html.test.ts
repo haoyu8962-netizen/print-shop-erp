@@ -519,6 +519,32 @@ describe('buildPrintHtml', () => {
     expect(legacy).toContain('<td><span class="badge">2</span></td>');
   });
 
+  it('多地址工单逐票印每款分货数量，附页中的地址同样带自己的分货；单地址不重复印', async () => {
+    const items = [
+      fixtureItem({ id: 'item-1', sequence: 1, fig: 1, name: '甲款', quantity: 1_000 }),
+      fixtureItem({ id: 'item-3', sequence: 2, fig: 3, name: '丙款', quantity: 1_000 }),
+    ];
+    const shipment = (sequence: number, lines: Array<[number, number, number]>) => ({
+      id: `shipment-${sequence}`, sequence, receiverName: `收货人${sequence}`, receiverPhone: '13800000000',
+      receiverAddress: `佛山市南海区测试路 ${sequence} 号`, expressCode: null, carrierCode: 'ZTO', trackingNo: null,
+      lines: lines.map(([orderItemSequence, orderItemFig, quantity]) => ({ orderItemSequence, orderItemFig, orderItemName: '款', quantity })),
+    });
+    const html = await renderPrintHtml(fixtureOrder({ items, packagingGroups: [], shipments: [
+      shipment(1, [[2, 3, 1_000], [1, 1, 300]]),
+      shipment(2, [[1, 1, 700]]),
+    ] }));
+    expect(html).toContain('<div class="ship-lines">分货：图 1 · 300 个、图 3 · 1,000 个</div>');
+    expect(html).toContain('<div class="ship-lines">分货：图 1 · 700 个</div>');
+
+    const annex = await renderPrintHtml(fixtureOrder({ items, packagingGroups: [], shipments: [1, 2, 3, 4, 5]
+      .map((sequence) => shipment(sequence, [[1, 1, 200]])) }));
+    expect(annex).toContain('5 个收货地址见附页');
+    expect(annex.match(/<div class="ship-lines">分货：图 1 · 200 个<\/div>/g)).toHaveLength(5);
+
+    const single = await renderPrintHtml(fixtureOrder());
+    expect(single).not.toContain('class="ship-lines');
+  });
+
   it('使用真实图片 URL，不显示内部文件名，图稿标题始终来自款式名', async () => {
     const html = await renderPrintHtml(
       fixtureOrder({
