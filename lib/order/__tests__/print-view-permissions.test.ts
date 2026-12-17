@@ -67,6 +67,29 @@ describe('getOrderForPrint permissions', () => {
     expect(query.include).not.toHaveProperty('customerParty');
   });
 
+  it('图号不连续时，聚合工序与包装组范围用已保存的图号', async () => {
+    const items = [
+      { id: 'a', sequence: 1, fig: 1, name: '甲款', quantity: 1, crafts: [], designs: [], frontFoilColors: ['金色'], backFoilColors: [] },
+      { id: 'c', sequence: 2, fig: 3, name: '丙款', quantity: 1, crafts: [], designs: [], frontFoilColors: ['金色'], backFoilColors: [] },
+    ];
+    dbMock.order.findFirst.mockResolvedValue({
+      id: 'gap', orderNo: 'GD-GAP', workOrderVersion: 1, status: OrderStatus.RELEASED, changeRequests: [],
+      createdAt: new Date('2026-09-08T00:00:00Z'), items, packagingGroups: [], shipments: [], productionProgressSteps: [],
+      productionOperations: [
+        { id: 'full', workOrderVersion: 1, operationType: PieceworkOperationType.FULL, status: ProductionOperationStatus.PENDING,
+          plannedQty: '3', sources: [...items].reverse().map((orderItem) => ({ orderItem })), reports: [] },
+        { id: 'pack', workOrderVersion: 1, operationType: PieceworkOperationType.PACKING, status: ProductionOperationStatus.PENDING,
+          plannedQty: '1', reports: [], sources: [{ orderItem: null, packagingGroup: { sequence: 1, name: null,
+            lines: [{ orderItem: { sequence: 1, fig: 1 } }, { orderItem: { sequence: 2, fig: 3 } }] } }] },
+      ],
+    });
+
+    const result = await getOrderForPrint('gap', { id: 'admin-1', role: Role.ADMIN }, 'https://erp.example.com');
+
+    expect(result?.productionSteps.map((step) => step.scopeLabel)).toEqual(['图 1、3', '包装组 1 · 图 1、3']);
+    expect(result?.items.map((item) => item.fig)).toEqual([1, 3]);
+  });
+
   it('50款聚合工序只引用完整图号列表，DTO款式仍保留全部64字名称', async () => {
     const items = Array.from({ length: 50 }, (_, index) => ({
       id: `item-${index + 1}`,

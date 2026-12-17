@@ -6,12 +6,17 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { CraftMutationResult } from '@/actions/owner-crafts.types';
+import type { MachineType } from '@/generated/prisma/enums';
+import { MACHINE_TYPE_LABELS } from '@/lib/auth/role-labels';
+import { CRAFT_MACHINE_TYPES } from '@/lib/craft-machine-types';
 import { RULE_CENTER_HREFS } from '@/lib/navigation/rule-center';
 import { useReportFormPending } from '@/components/business/form/FormPendingScope';
 
 type EditInitial = {
   name: string;
   isOutsource: boolean;
+  /** null 表示该工艺按固定岗位分配，不设置机型。 */
+  machineTypes: MachineType[] | null;
   sortOrder: number;
   isActive: boolean;
 };
@@ -53,11 +58,17 @@ export function CraftForm(props: Props) {
   const success = state?.status === 'success';
   const hasUnassignedFieldError = Object.entries(errs).some(
     ([field, messages]) =>
-      !['name', 'sortOrder'].includes(field) && Boolean(messages?.length),
+      !['name', 'machineTypes', 'sortOrder'].includes(field) && Boolean(messages?.length),
   );
 
   return (
-    <form action={formAction} aria-busy={pending} className="space-y-5" noValidate>
+    <form
+      action={formAction}
+      onReset={(event) => event.preventDefault()}
+      aria-busy={pending}
+      className="space-y-5"
+      noValidate
+    >
       <TextField
         id="name"
         label="工艺名"
@@ -79,6 +90,14 @@ export function CraftForm(props: Props) {
           <span className="block">外协工艺</span>
         </span>
       </label>
+
+      {initial?.machineTypes === null ? null : (
+        <MachineTypeFields
+          selected={initial?.machineTypes ?? []}
+          disabled={pending}
+          error={errs.machineTypes?.[0]}
+        />
+      )}
 
       <TextField
         id="sortOrder"
@@ -115,6 +134,50 @@ export function CraftForm(props: Props) {
         </Button>
       </div>
     </form>
+  );
+}
+
+function MachineTypeFields({
+  selected,
+  disabled,
+  error,
+}: {
+  selected: MachineType[];
+  disabled: boolean;
+  error?: string | undefined;
+}) {
+  const messageId = error ? 'machineTypes-error' : 'machineTypes-hint';
+  return (
+    <fieldset className="min-w-0 space-y-2" aria-describedby={messageId}>
+      <legend className="text-sm font-medium">生产机型</legend>
+      <div className="grid gap-2 sm:grid-cols-3">
+        {CRAFT_MACHINE_TYPES.map((type) => (
+          <label
+            key={type}
+            className="flex min-h-11 cursor-pointer items-center gap-1 rounded-lg border bg-background pr-3 text-sm has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:text-muted-foreground"
+          >
+            <Checkbox
+              name="machineTypes"
+              value={type}
+              defaultChecked={selected.includes(type)}
+              disabled={disabled}
+              aria-labelledby={`machineTypes-${type}`}
+              aria-invalid={error ? true : undefined}
+            />
+            <span id={`machineTypes-${type}`}>{MACHINE_TYPE_LABELS[type]}</span>
+          </label>
+        ))}
+      </div>
+      {error ? (
+        <p id={messageId} role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : (
+        <p id={messageId} className="text-xs text-muted-foreground">
+          厂内生产时必选，排单只能安排这些主机型的师傅；外协工艺可以不选。
+        </p>
+      )}
+    </fieldset>
   );
 }
 

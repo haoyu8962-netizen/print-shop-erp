@@ -42,6 +42,7 @@ import { ORDER_EXTERNAL_SALES_SELECT, orderExternalSalesName } from './external-
 import { ORDER_SETTLEMENT_LABELS } from './settlement';
 import {
   buildOrderWhere,
+  loadWorkerJobVersions,
   parseOrderListQuery,
   serializeOrderListQuery,
   type OrderListQuery,
@@ -310,12 +311,10 @@ export async function processQueuedOrderExport(
     } else {
       const { query, issues } = parseOrderListQuery(stored.params);
       if (issues.length > 0) throw new InvalidOrderExportStoredFilterError();
-      resultWhere = buildOrderWhere(
-        actor,
-        stored.scope === 'all'
-          ? parseOrderListQuery({}).query.filters
-          : query.filters,
-      );
+      const filters = stored.scope === 'all'
+        ? parseOrderListQuery({}).query.filters
+        : query.filters;
+      resultWhere = buildOrderWhere(actor, filters, await loadWorkerJobVersions(db, filters));
     }
     snapshotWhere = {
       AND: [resultWhere, { createdAt: { lte: orderExport.snapshotAt } }],

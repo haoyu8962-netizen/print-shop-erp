@@ -17,7 +17,7 @@ export async function currentDispatchTargets(tx: Pick<Prisma.TransactionClient, 
   const order = await tx.order.findUnique({ where: { id }, include: dispatchOrderInclude });
   if (!order) throw new ProductionInputError('工单不存在，请返回工单列表');
   const crafts = await tx.craft.findMany({ where: { id: { in: [...new Set(order.items.flatMap(item => item.crafts))] } } });
-  return { order, targets: dispatchTargets(order, applyOutsourceScope(order, crafts)) };
+  return { order, crafts, targets: dispatchTargets(order, applyOutsourceScope(order, crafts)) };
 }
 export async function targetLinks(tx: Prisma.TransactionClient, orderId: string, version: number) {
   const operations = await tx.productionOperation.findMany({ where: { orderId, workOrderVersion: version, operationType: { not: 'PACKING' } }, include: { sources: true, reports: { select: { id: true } } } });

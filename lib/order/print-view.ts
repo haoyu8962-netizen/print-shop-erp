@@ -10,6 +10,7 @@ import {
 } from '../../generated/prisma/enums';
 import { ORDER_EXTERNAL_SALES_SELECT, orderExternalSalesName } from './external-sales-name';
 import { getOrderPrintScope } from './print-access';
+import { getAssignedLabel } from './print-production-scope';
 import { productionOperationPassCount } from '../production/operation-quantity';
 import { signDesignReadUrl } from '../oss/read-url';
 import type {
@@ -38,6 +39,7 @@ type PrintOperationRow = {
   sources: Array<{
     orderItem: null | {
       sequence: number;
+      fig?: number | null;
       name: string;
       frontFoilColors: string[];
       backFoilColors: string[];
@@ -45,7 +47,7 @@ type PrintOperationRow = {
     packagingGroup?: null | {
       sequence: number;
       name: string | null;
-      lines: Array<{ orderItem: { sequence: number } }>;
+      lines: Array<{ orderItem: { sequence: number; fig?: number | null } }>;
     };
   }>;
   reports: Array<{
@@ -105,7 +107,7 @@ function buildCurrentProductionSteps(input: {
       const scopes = operation.sources.flatMap((source) => {
         if (source.packagingGroup) {
           const group = source.packagingGroup;
-          const items = [...new Set(group.lines.map((line) => line.orderItem.sequence))];
+          const items = [...new Set(group.lines.map((line) => line.orderItem.fig ?? line.orderItem.sequence))];
           return [
             `包装组 ${group.sequence}${group.name ? ` · ${group.name}` : ''}${items.length ? ` · 图 ${items.join('、')}` : ''}`,
           ];
@@ -116,12 +118,11 @@ function buildCurrentProductionSteps(input: {
         // One operation can cover all 50 styles. Repeating every full name in
         // a single table row can exceed A4; figure references keep the scope
         // complete while names remain on the item sheet and scan detail.
-        const itemSequences = [...new Set(operation.sources.flatMap((source) =>
-          !source.packagingGroup && source.orderItem
-            ? [source.orderItem.sequence]
-            : [],
-        ))].sort((left, right) => left - right);
-        if (itemSequences.length > 0) scopes.push(`图 ${itemSequences.join('、')}`);
+        const figures = [...new Set(operation.sources.flatMap((source) =>
+          !source.packagingGroup && source.orderItem ? [source.orderItem] : [],
+        ).sort((left, right) => left.sequence - right.sequence)
+          .map((item) => item.fig ?? item.sequence))];
+        if (figures.length > 0) scopes.push(`图 ${figures.join('、')}`);
       }
       return {
         id: operation.id,
@@ -220,12 +221,12 @@ export async function getOrderForPrint(
           lines: {
             orderBy: { orderItem: { sequence: 'asc' } },
             include: {
-              orderItem: { select: { sequence: true, name: true } },
+              orderItem: { select: { sequence: true, fig: true, name: true } },
             },
           },
         },
       },
-      productionJobs: { orderBy: { createdAt: 'asc' }, select: { id: true, workOrderVersion: true, operationId: true, progressStepId: true, label: true, workerName: true, plannedQty: true, completedQty: true, completedAt: true, status: true } },
+      productionJobs: { orderBy: { createdAt: 'asc' }, select: { id: true, workOrderVersion: true, operationId: true, progressStepId: true, label: true, workerName: true, plannedQty: true, completedQty: true, completedAt: true, status: true, snapshot: true } },
       productionOperations: {
         where: { status: { not: ProductionOperationStatus.CANCELLED } },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -246,13 +247,14 @@ export async function getOrderForPrint(
                   name: true,
                   lines: {
                     orderBy: { orderItem: { sequence: 'asc' } },
-                    select: { orderItem: { select: { sequence: true } } },
+                    select: { orderItem: { select: { sequence: true, fig: true } } },
                   },
                 },
               },
               orderItem: {
                 select: {
                   sequence: true,
+                  fig: true,
                   name: true,
                   frontFoilColors: true,
                   backFoilColors: true,
@@ -326,7 +328,7 @@ export async function getOrderForPrint(
     { errorCorrectionLevel: 'Q' },
   );
 
-  const productionSteps: PrintProductionStep[] = order.simpleProduction ? order.productionJobs.filter(job => job.workOrderVersion === order.workOrderVersion && job.status !== 'CANCELLED').map(job => ({ id: job.id, source: job.operationId ? 'OPERATION' : 'PROGRESS', craftName: job.label, scopeLabel: `生产师傅：${job.workerName}${job.status === 'CARRIED' ? ' · 沿用已产，无新增生产' : ''}`, plannedQty: Number(job.plannedQty), completedQty: Number(job.completedQty ?? 0), defectQty: 0, completedAt: job.completedAt, quantityUnit: '个' })) : buildCurrentProductionSteps({
+  const productionSteps: PrintProductionStep[] = order.simpleProduction ? order.productionJobs.filter(job => job.workOrderVersion === order.workOrderVersion && job.status !== 'CANCELLED').map(job => ({ id: job.id, source: job.operationId ? 'OPERATION' : 'PROGRESS', craftName: job.label, scopeLabel: getAssignedLabel(job, order.items), plannedQty: Number(job.plannedQty), completedQty: Number(job.completedQty ?? 0), defectQty: 0, completedAt: job.completedAt, quantityUnit: '个' })) : buildCurrentProductionSteps({
     workOrderVersion: order.workOrderVersion,
     operations: order.productionOperations,
     progressSteps: order.productionProgressSteps,
@@ -335,6 +337,7 @@ export async function getOrderForPrint(
   const printItems: PrintOrderItem[] = order.items.map((item) => ({
     id: item.id,
     sequence: item.sequence,
+    fig: item.fig,
     name: item.name,
     pricingRoute: item.pricingRoute,
     artworkVersion: item.artworkVersion,
@@ -403,6 +406,7 @@ export async function getOrderForPrint(
     trackingNo: shipment.trackingNo,
     lines: shipment.lines.map((line) => ({
       orderItemSequence: line.orderItem.sequence,
+      orderItemFig: line.orderItem.fig,
       orderItemName: line.orderItem.name,
       quantity: line.quantity,
     })),

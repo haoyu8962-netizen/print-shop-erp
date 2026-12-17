@@ -50,6 +50,7 @@ describe('CraftForm business language', () => {
         initial={{
           name: '局部烫金',
           isOutsource: false,
+          machineTypes: null,
           sortOrder: 10,
           isActive: true,
         }}
@@ -60,6 +61,22 @@ describe('CraftForm business language', () => {
     expect(text).not.toContain('工艺代码');
     expect(text).not.toContain(internalCode);
     expect(html).not.toContain('name="code"');
+    expect(text).not.toContain('生产机型');
+  });
+
+  it('生产机型按已有设置勾选，缺少时在该组说明原因', () => {
+    const initial = { name: '铜版纸纯彩印', isOutsource: false, machineTypes: ['WINDMILL' as const], sortOrder: 60, isActive: true };
+    const html = renderToStaticMarkup(<CraftForm mode="edit" action={action} initial={initial} />);
+    const inputs = html.match(/<input[^>]*name="machineTypes"[^>]*>/g) ?? [];
+    expect(inputs.map((input) => [input.match(/value="([^"]*)"/)?.[1], input.includes('checked=""')])).toEqual([
+      ['HAND_PRESS', false], ['WINDMILL', true], ['GLUE', false],
+    ]);
+
+    actionState.current = { status: 'invalid', fieldErrors: { machineTypes: ['请选择生产机型'] } };
+    const refused = renderToStaticMarkup(<CraftForm mode="edit" action={action} initial={initial} />);
+    expect(refused).toMatch(/<fieldset[^>]*aria-describedby="machineTypes-error"/);
+    expect(refused).toMatch(/<p id="machineTypes-error" role="alert"[^>]*>请选择生产机型/);
+    expect(visibleText(refused)).not.toContain('部分设置无法保存');
   });
 
   it('does not expose retired assignment or capacity controls', () => {
@@ -81,6 +98,7 @@ describe('CraftForm business language', () => {
         initial={{
           name: '镭射压纹',
           isOutsource: true,
+          machineTypes: [],
           sortOrder: 20,
           isActive: true,
         }}

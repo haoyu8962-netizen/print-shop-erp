@@ -100,13 +100,21 @@ describe('recordBatchPrintAction', () => {
   it.each([
     [null, '打印文件尚未就绪'],
     [new BatchPrintAccessError(), '打印任务不存在或无权访问'],
-    [new BatchPrintSelectionError([]), '工单内容已变化，请重新选择并生成'],
     [new BatchPrintArtifactUnavailableError(), '打印文件已过期，请重新生成'],
     [new OrderPrintJobError('ORDER_NOT_FOUND', '工单不存在'), '工单不存在'],
   ])('maps %s to a visible error', async (failure, message) => {
     if (failure === null) mocks.recordBatchPrint.mockResolvedValue(null);
     else mocks.recordBatchPrint.mockRejectedValue(failure);
     await expect(recordBatchPrintAction(batch)).resolves.toEqual({ status: 'error', message });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it('逐单返回记录失败的位置和原因，不统一说成内容已变化', async () => {
+    const issues = [{ position: 2, message: '工单已不在生产中，请取消选择后重新生成' }];
+    mocks.recordBatchPrint.mockRejectedValue(Object.assign(new BatchPrintSelectionError(issues), { issues }));
+    await expect(recordBatchPrintAction(batch)).resolves.toEqual({
+      status: 'error', message: '未能记为已打印，请按下列工单的原因处理后重新生成', issues,
+    });
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 

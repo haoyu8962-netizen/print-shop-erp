@@ -30,7 +30,7 @@ import {
 } from '../production/work-order-progress-query';
 import { selectOrderCustomerFee } from './customer-fee';
 import { isFulfillmentPricingPending } from './fulfillment-pricing-policy';
-import { buildOrderWhere } from './list-query';
+import { buildOrderWhere, loadWorkerJobVersions } from './list-query';
 import { applyOutsourceScope, collectOutsourceCraftIds, outsourceCoverageApplies, findUndercoveredOutsourceItems } from '../outsource/coverage';
 import { promisedDaysLeft } from './promised-date';
 import { packagingCountSummaries, proposedPackText } from './change-request-display';
@@ -545,10 +545,10 @@ export async function loadAdminOrderWorkspace(
   stagnationDays = 2,
 ): Promise<AdminOrderWorkspacePage> {
   assertAdmin(actor);
-  const baseWhere = buildAdminWorkspaceBaseWhere(actor, query);
 
   const snapshot = await db.$transaction(
     async (tx) => {
+      const baseWhere = buildAdminWorkspaceBaseWhere(actor, query, await loadWorkerJobVersions(tx, query.list.filters));
       // Prisma relation filters cannot compare the child version column with
       // the parent workOrderVersion. Resolve that correlated fact once inside
       // the same repeatable-read snapshot so superseded unresolved jobs never

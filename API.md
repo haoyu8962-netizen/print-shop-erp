@@ -499,12 +499,14 @@ PDF 生成接口仍执行认证、角色和资源所有权校验；页面下载�
 `requestBatchPrintAction` 要求 `order:view:all`，领域层复核账号启用且为 ADMIN。
 输入为 UUID `requestId` 和按列表顺序排列的 1–50 个不重复 `orderIds`。
 成功返回 `{status: 'queued', jobId}`；选择无效返回按所选顺序编号的问题项，不创建部分任务。
+入队前逐单核对打印后能否记为已打印（`renderedPrintBlocker`，与记录时同一规则）：不在生产中的工单返回当前状态与原因；已暂停的工单只有当前版本有待补打或已打印的打印任务才放行。
 使用 HEAVY 队列 `ORDER_BATCH_PDF`，不改变工单状态或创建生产下发记录。
 
 `GET /api/orders/batch-print/:jobId` 返回私有、不缓存的进度 JSON：
 `status`（pending/ready/failed/unavailable）、`completed`、`total`、`issues`；
 pending/unavailable 另有 `phase`（queued/rendering/merging）。
-同账号同有序内容的进行中任务复用；同一十五分钟时间窗内完整有效结果复用，不依赖客户端 requestId 相同。
+同账号同有序内容的进行中任务复用；同一十五分钟时间窗内任一完整有效且文件仍可读的结果复用（含首次失败后的重试结果），不依赖客户端 requestId 相同。
+该范围的在途检查与入队在同一事务内先取 `pg_advisory_xact_lock`，并发申请只排一个任务；申请处理期间刚完成的任务，锁内会再查一次，文件可读就直接复用。
 仅创建者可读；账号权限每次复核。`view=download` 下载合并 PDF，`view=inline` 内联打开。
 下载返回 200；未登录 401；无权限或任务不存在 404；未就绪或工单内容变化 409；
 文件过期或读取失败 503；非法 view/id 400。所有响应 `Cache-Control: private, no-store`。
@@ -513,7 +515,7 @@ pending/unavailable 另有 `phase`（queued/rendering/merging）。
 打印记录（业主 2026-10-02「点打印即记已打印」，`actions/order-print-record.ts`，均要求 `order:change:review`，领域层复核 ADMIN）：
 
 - `recordOrderPrintedAction({orderId, workOrderVersion, contentKey, attemptKey})`：打印页渲染时由服务端绑定（`contentKey` 为生产指令摘要，`attemptKey` 为 `print-page:<UUID>`；`.bind` 参数不是防伪凭据，管理员自行构造只影响其本就能做的记录），关闭打印对话框后调用。返回 `{status:'success', outcome}`，`outcome` 为 `MARKED`（已记录，失效 `/orders` 与详情）、`ALREADY_PRINTED`（本版本已打印）、`STALE`（版本或纸面生产指令已变，不记录）、`NOT_PRINTABLE`（已不在生产中）；已知业务错误返回 `{status:'error', message}`，未知异常继续抛出。每个尝试的结果写入 `OrderPrintAttempt`，同一 `attemptKey` 重放只返回原结果。
-- `recordBatchPrintAction({jobId, attemptId})`：浏览器取得批量打印文件后调用（`attemptId` 为 UUID，每次打开 / 下载一个，同一次的重试沿用）。任务不属于本人或文件未就绪返回错误；同一尝试已整批记过则直接返回原结果（不再核对文件与内容）；首次记录时文件已过期、任一工单内容已变或不在生产中返回 `{status:'error', message}` 且整批不写。同一尝试的并发请求按尝试串行，后到的拿到锁后先重查账本再判断；文件探测在事务外（OSS 限时 10 秒）。浏览器在记录成功或结果未知（网络中断）时交付已取得的文件，明确失败时不交付。成功返回 `{status:'success', marked}`（本尝试记录的张数）。每张工单的尝试键为 `batch-print:<sha256(jobId:attemptId) 前 32 位>:<工单>`（绑定打印任务），重放返回原结果；同一文件之后再打开是新尝试，会记录期间新建的补打任务。
+- `recordBatchPrintAction({jobId, attemptId})`：浏览器取得批量打印文件后调用（`attemptId` 为 UUID，每次打开 / 下载一个，同一次的重试沿用）。任务不属于本人或文件未就绪返回错误；同一尝试已整批记过则直接返回原结果（不再核对文件与内容）；首次记录时文件已过期返回 `{status:'error', message}`；任一工单内容已变或不在生产中返回 `{status:'error', message, issues}`（`issues` 为文件中的位置与各自原因，页面按工单号列出），整批不写。同一尝试的并发请求按尝试串行，后到的拿到锁后先重查账本再判断；文件探测在事务外（OSS 限时 10 秒）。浏览器在记录成功或结果未知（网络中断）时交付已取得的文件，明确失败时不交付。成功返回 `{status:'success', marked}`（本尝试记录的张数）。每张工单的尝试键为 `batch-print:<sha256(jobId:attemptId) 前 32 位>:<工单>`（绑定打印任务），重放返回原结果；同一文件之后再打开是新尝试，会记录期间新建的补打任务。
 
 ### 空白封单价与材料补核（2026-09-20）
 

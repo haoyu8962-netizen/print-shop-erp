@@ -126,6 +126,63 @@ test('记录未生产依据没有保存成功时，填写的依据和勾选都�
   await expect(form.getByRole('checkbox', { name: '已核实该次任务没有实际生产' })).toBeChecked();
 });
 
+test('数据库连接全部占用时提示师傅稍后重试，填写内容保留，恢复后可再次提交', async ({ page, browser }) => {
+  test.setTimeout(150_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const { jobId, workerId } = prepareAssignedProduction<{ jobId: string; workerId: string }>(`
+    const worker = await facts.newWorker('繁忙重试师傅');
+    const released = await facts.releasedStyles([{ worker, foilColors: ['亚金'] }], '2026-11-12');
+    return { jobId: released.jobs[0].id, workerId: worker.id };
+  `);
+  const username = await withDb(async db => (await db.query<{ username: string }>(
+    'UPDATE "User" SET password=(SELECT password FROM "User" WHERE username=$2) WHERE id=$1 RETURNING username', [workerId, E2E_USERS.workerHandPress.username])).rows[0].username);
+  const job = () => withDb(async db => (await db.query<{ status: string; requested: string | null; revision: number }>(
+    'SELECT status::text, "requestedQty"::int::text AS requested, revision FROM "ProductionJob" WHERE id=$1', [jobId])).rows[0]);
+
+  const catalog = '/owner/rules/crafts';
+  const admin = await browser.newContext();
+  try {
+    const adminPage = await admin.newPage();
+    await login(adminPage, { from: catalog });
+    await expect(adminPage.getByRole('heading', { name: '建单工艺目录', exact: true })).toBeVisible();
+    await login(page, { from: `/worker/tasks/${jobId}`, username, password: E2E_PASSWORD });
+    await page.getByText('实际数量与计划不一致？上报数量').click();
+    await page.getByLabel('实际完成数量').fill('990');
+    await page.getByLabel('数量修改原因').fill('核实后少十个');
+    const before = await job();
+
+    // 锁住工艺表后同时打开工艺目录，查询会停在等待锁上，直到占满应用的连接池。
+    const poolSize = Number(process.env.DATABASE_POOL_MAX ?? 25);
+    let waiting: Promise<unknown> = Promise.resolve();
+    await withDb(async locker => {
+      await locker.query('BEGIN');
+      await locker.query('LOCK TABLE "Craft" IN ACCESS EXCLUSIVE MODE');
+      try {
+        waiting = Promise.allSettled(Array.from({ length: poolSize * 2 }, () => admin.request.get(catalog)));
+        await expect.poll(() => withDb(async db => (await db.query<{ count: number }>(
+          `SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'`)).rows[0].count),
+        { timeout: 30_000 }).toBe(poolSize);
+
+        await page.getByRole('button', { name: '提交数量审批', exact: true }).click();
+        await expect(page.getByText('系统繁忙，请稍后重试', { exact: true })).toBeVisible({ timeout: 30_000 });
+      } finally {
+        await locker.query('ROLLBACK');
+      }
+    });
+    await waiting;
+    expect(await job()).toEqual(before);
+    await expect(page.getByLabel('实际完成数量')).toHaveValue('990');
+    await expect(page.getByLabel('数量修改原因')).toHaveValue('核实后少十个');
+
+    await page.getByRole('button', { name: '提交数量审批', exact: true }).click();
+    await expect.poll(job).toMatchObject({ status: 'REQUESTED', requested: '990' });
+    expect(errors).toEqual([]);
+  } finally {
+    await admin.close();
+  }
+});
+
 test('师傅上报数量没有提交成功时，填写的数量和原因都保留', async ({ page }) => {
   test.setTimeout(120_000);
   const { jobId, workerId } = prepareAssignedProduction<{ jobId: string; workerId: string }>(`

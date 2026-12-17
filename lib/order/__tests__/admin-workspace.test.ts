@@ -25,6 +25,7 @@ const { dbMock, previewMock, progressMock } = vi.hoisted(() => {
     },
     orderItem: { aggregate: vi.fn() },
     craft: { findMany: vi.fn() },
+    productionJob: { groupBy: vi.fn().mockResolvedValue([]) },
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
   };

@@ -9,6 +9,7 @@ import type {
 } from '../print-types';
 import { buildOrderPdfFilename, buildPrintHtml } from '../print-html';
 import { OrderPrintLayout } from '../print-layout';
+import { getAssignedLabel } from '../print-production-scope';
 
 const STUB_QR_SVG = '<svg data-stub-qr="1"></svg>';
 const TEST_FACTORY_NAME = '佛山测试印刷厂';
@@ -500,6 +501,51 @@ describe('buildPrintHtml', () => {
     expect(visibleText(html)).not.toContain('彩印颜色待确认');
   });
 
+  it('图号不连续时，款式表、图稿、工序和缺项提示都用已保存的图号', async () => {
+    const items = [
+      fixtureItem({ id: 'item-1', sequence: 1, fig: 1, name: '甲款' }),
+      fixtureItem({ id: 'item-3', sequence: 2, fig: 3, name: '丙款', paperType: null, designs: [] }),
+    ];
+    const html = await renderPrintHtml(fixtureOrder({ items, packagingGroups: [], productionSteps: [
+      fixtureStep({ id: 'operation-3', itemSequence: 2, itemName: '丙款' }),
+    ] }));
+    expect(html).toContain('<td><span class="badge">3</span></td>');
+    expect(html).not.toContain('<td><span class="badge">2</span></td>');
+    expect(html).toContain('data-fig="3"');
+    expect(html).not.toContain('data-fig="2"');
+    expect(html).toContain('图 3 · 丙款');
+    const single = await renderPrintHtml(fixtureOrder({ items: [items[1]!], packagingGroups: [] }));
+    expect(visibleText(single)).toContain('图 3 缺设计图');
+    const legacy = await renderPrintHtml(fixtureOrder({ items: [fixtureItem({ sequence: 2, fig: null })] }));
+    expect(legacy).toContain('<td><span class="badge">2</span></td>');
+  });
+
+  it('多地址工单逐票印每款分货数量，附页中的地址同样带自己的分货；单地址不重复印', async () => {
+    const items = [
+      fixtureItem({ id: 'item-1', sequence: 1, fig: 1, name: '甲款', quantity: 1_000 }),
+      fixtureItem({ id: 'item-3', sequence: 2, fig: 3, name: '丙款', quantity: 1_000 }),
+    ];
+    const shipment = (sequence: number, lines: Array<[number, number, number]>) => ({
+      id: `shipment-${sequence}`, sequence, receiverName: `收货人${sequence}`, receiverPhone: '13800000000',
+      receiverAddress: `佛山市南海区测试路 ${sequence} 号`, expressCode: null, carrierCode: 'ZTO', trackingNo: null,
+      lines: lines.map(([orderItemSequence, orderItemFig, quantity]) => ({ orderItemSequence, orderItemFig, orderItemName: '款', quantity })),
+    });
+    const html = await renderPrintHtml(fixtureOrder({ items, packagingGroups: [], shipments: [
+      shipment(1, [[2, 3, 1_000], [1, 1, 300]]),
+      shipment(2, [[1, 1, 700]]),
+    ] }));
+    expect(html).toContain('<div class="ship-lines">分货：图 1 · 300 个、图 3 · 1,000 个</div>');
+    expect(html).toContain('<div class="ship-lines">分货：图 1 · 700 个</div>');
+
+    const annex = await renderPrintHtml(fixtureOrder({ items, packagingGroups: [], shipments: [1, 2, 3, 4, 5]
+      .map((sequence) => shipment(sequence, [[1, 1, 200]])) }));
+    expect(annex).toContain('5 个收货地址见附页');
+    expect(annex.match(/<div class="ship-lines">分货：图 1 · 200 个<\/div>/g)).toHaveLength(5);
+
+    const single = await renderPrintHtml(fixtureOrder());
+    expect(single).not.toContain('class="ship-lines');
+  });
+
   it('使用真实图片 URL，不显示内部文件名，图稿标题始终来自款式名', async () => {
     const html = await renderPrintHtml(
       fixtureOrder({
@@ -842,6 +888,34 @@ describe('buildPrintHtml', () => {
     expect(html.match(/<tfoot>/g)).toHaveLength(1);
     expect(html).toContain('<span>1 / 12</span>');
     expect(html).toContain('<span>12 / 12</span>');
+  });
+
+  it.each([[20, 2], [30, 2], [50, 1], [50, 2]])('%i 款、局部烫金分 %i 项的改版工单印出逐款新增数量后，页数与只印师傅时相同', async (styles, tasks) => {
+    const items = fixtureItems(styles);
+    const added = (index: number) => index % 3 === 2 ? 0 : 1_200 + index * 110;
+    const owners = [
+      ...Array.from({ length: tasks }, (_, task) => items.filter((_, index) => index % tasks === task)),
+      items,
+    ];
+    const render = (withScope: boolean) => renderPrintHtml(fixtureOrder({
+      items,
+      packagingGroups: [],
+      productionSteps: owners.map((owned, index) => fixtureStep({
+        id: `job-${index}`,
+        itemSequence: null,
+        plannedQty: 7_654_321,
+        scopeLabel: withScope ? getAssignedLabel({
+          workerName: '张师傅', status: 'PENDING',
+          snapshot: { items: owned, productionQuantities: Object.fromEntries(owned.map((item) => [item.id, String(added(items.indexOf(item)))])) },
+        }, items) : '生产师傅：张师傅',
+      })),
+    }));
+    const sheets = (html: string) => html.match(/<article class="sheet(?: dense)?"/g)?.length;
+    const html = await render(true);
+    expect(visibleText(html)).toContain('本次新增 图 1：1,200');
+    expect(sheets(html)).toBe(sheets(await render(false)));
+    expect(html.match(/<td class="step"/g)).toHaveLength(owners.length);
+    expect(html.match(/<(span|td) class="num">7,654,321<\/\1>/g)).toHaveLength(owners.length);
   });
 
   it('显式换行备注、长外部销售名和超长工单名在有界页眉预览，全文确定性续页', async () => {

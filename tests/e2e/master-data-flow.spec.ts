@@ -3,7 +3,9 @@ import { E2E_PASSWORD, login } from './_helpers';
 import { assertActivatedE2eDatabase } from '../../scripts/lib/e2e-environment';
 import {
   readBomVersions,
+  readEmploymentStart,
   readMasterRow,
+  seedWorkerWithoutEmploymentStart,
   readPartyState,
   readProductStatusAudits,
   readPurchaseSupplierSnapshot,
@@ -131,6 +133,18 @@ test('账号创建、修改、重置密码与停用生效，既有会话不能�
     await userContext.clearCookies();
     await login(userPage, { username, password: newPassword, from: '/orders' });
   } finally { await userContext.close(); }
+});
+
+test('入职日期为空的师傅只改电话，保存后入职日期仍为空', async ({ page }) => {
+  test.setTimeout(90_000);
+  const actor = await seedMasterDataAdmin();
+  const worker = await seedWorkerWithoutEmploymentStart();
+  await login(page, { username: actor.username, password: E2E_PASSWORD, from: `/owner/accounts/${worker.id}` });
+  await expect(page.getByLabel('入职日期', { exact: true })).toHaveValue('');
+  await page.getByLabel('电话（选填）', { exact: true }).fill('13900005678');
+  await page.getByRole('button', { name: '保存修改', exact: true }).click();
+  await expect.poll(() => readEmploymentStart(worker.id)).toMatchObject({ phone: '13900005678' });
+  expect((await readEmploymentStart(worker.id))?.start).toBeNull();
 });
 
 test('客户及供应商维护、停用过滤和已创建采购快照保持一致', async ({ page, context }) => {

@@ -50,12 +50,26 @@ function AttendanceRecordEditor({
   existing,
   quickFill,
 }: Props) {
-  const [normal, setNormal] = useState(existing?.normalHours ?? '');
-  const [ot, setOt] = useState(existing?.otHours ?? '');
-  const [remark, setRemark] = useState(existing?.remark ?? '');
-  const [workUnits, setWorkUnits] = useState(existing?.workUnits ?? '1');
-  const [leaveUnits, setLeaveUnits] = useState(existing?.leaveUnits ?? '0');
-  const [leaveType, setLeaveType] = useState(existing?.leaveType ?? '');
+  const [normal, setNormalRaw] = useState(existing?.normalHours ?? '');
+  const [ot, setOtRaw] = useState(existing?.otHours ?? '');
+  const [remark, setRemarkRaw] = useState(existing?.remark ?? '');
+  const [workUnits, setWorkUnitsRaw] = useState(existing?.workUnits ?? '1');
+  const [leaveUnits, setLeaveUnitsRaw] = useState(existing?.leaveUnits ?? '0');
+  const [leaveType, setLeaveTypeRaw] = useState(existing?.leaveType ?? '');
+  // 上次保存之后又改过录入内容：此时「已保存」回执不再代表面板上的值。
+  const [editedSinceSave, setEditedSinceSave] = useState(false);
+  const touched =
+    <T,>(setter: (value: T) => void) =>
+    (value: T) => {
+      setEditedSinceSave(true);
+      setter(value);
+    };
+  const setNormal = touched(setNormalRaw);
+  const setOt = touched(setOtRaw);
+  const setRemark = touched(setRemarkRaw);
+  const setWorkUnits = touched(setWorkUnitsRaw);
+  const setLeaveUnits = touched(setLeaveUnitsRaw);
+  const setLeaveType = touched(setLeaveTypeRaw);
 
   const [recordState, recordAction, actionPending] = useActionState<
     AttendanceMutationResult | null,
@@ -81,6 +95,7 @@ function AttendanceRecordEditor({
   }
 
   function onSave() {
+    setEditedSinceSave(false);
     startTransition(() =>
       recordAction({
         workerId,
@@ -123,6 +138,7 @@ function AttendanceRecordEditor({
             variant="outline"
             size="sm"
             onClick={onApplyFullDay}
+            disabled={pending}
           >
             快速填&ldquo;全勤&rdquo;
           </Button>
@@ -136,6 +152,7 @@ function AttendanceRecordEditor({
             aria-label="实际上班"
             value={workUnits}
             onChange={(event) => setWorkUnits(event.target.value)}
+            disabled={pending}
             className="w-full"
           >
             <option value="1">1 天</option>
@@ -149,6 +166,7 @@ function AttendanceRecordEditor({
             aria-label="请假"
             value={leaveUnits}
             onChange={(event) => setLeaveUnits(event.target.value)}
+            disabled={pending}
             className="w-full"
           >
             <option value="0">0 天</option>
@@ -164,12 +182,14 @@ function AttendanceRecordEditor({
             label="正常工时"
             value={normal}
             onChange={setNormal}
+            disabled={pending}
             errors={fieldErr(state, 'normalHours')}
           />
           <NumberField
             label="加班工时"
             value={ot}
             onChange={setOt}
+            disabled={pending}
             errors={fieldErr(state, 'otHours')}
           />
         </div>
@@ -182,6 +202,7 @@ function AttendanceRecordEditor({
             value={leaveType}
             onChange={(event) => setLeaveType(event.target.value)}
             maxLength={50}
+            disabled={pending}
             placeholder="事假 / 病假 / 年假"
             className="mt-1"
           />
@@ -194,6 +215,7 @@ function AttendanceRecordEditor({
           type="text"
           value={remark}
           onChange={(e) => setRemark(e.target.value)}
+          disabled={pending}
           placeholder="（可选）"
           className="mt-1"
         />
@@ -212,7 +234,7 @@ function AttendanceRecordEditor({
           真正缺的是「回执」：那次刷新对读屏器不产生任何播报，视觉上变化
           也离按钮很远，容易被当成没存上而重复录入。补一条 role="status"
           （polite），和下面 error 的 role="alert" 是同一套机制的两半。 */}
-      {state?.status === 'success' ? (
+      {state?.status === 'success' && !editedSinceSave ? (
         <p role="status" className="text-xs text-success-foreground">
           已保存 {date} 的考勤
         </p>
@@ -270,11 +292,13 @@ function NumberField({
   label,
   value,
   onChange,
+  disabled,
   errors,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
+  disabled: boolean;
   errors: string[];
 }) {
   // useId 而不是按 label 派生 id：label 是中文，拿来做 id 既不稳定也不
@@ -292,6 +316,7 @@ function NumberField({
         step={0.5}
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        disabled={disabled}
         placeholder="0"
         aria-invalid={hasError}
         aria-describedby={hasError ? errorId : undefined}

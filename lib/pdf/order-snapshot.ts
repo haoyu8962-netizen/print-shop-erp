@@ -5,7 +5,7 @@ import type { PrintOrder } from '../order/print-types';
 /** Signing timestamps rotate without changing the underlying design object. */
 export function orderPdfSnapshotKey(order: PrintOrder, factoryName: string): string {
   const snapshot = {
-    templateVersion: 9, // 规格列印实际生产尺寸；旧模板生成的 PDF 失效。
+    templateVersion: 13, // 工序行按实际高度合并分页；旧模板生成的 PDF 失效。
     order: {
       ...order,
       items: order.items.map((item) => ({
@@ -21,7 +21,7 @@ export function orderPdfSnapshotKey(order: PrintOrder, factoryName: string): str
 /**
  * 纸面工单的生产指令摘要（业主 2026-10-02「点打印即记已打印」）。只取打印模板
  * （lib/order/print-layout.tsx）实际印在纸上、且不随生产推进变化的字段：工单抬头、交期与收货、
- * 款式规格、生产尺寸与工艺、设计图、分袋、各收货地址、生产工序与负责师傅及计划数量。不含工单状态、
+ * 款式规格、生产尺寸与工艺、设计图、分袋、各收货地址及其分货数量、生产工序与负责师傅及计划数量。不含工单状态、
  * 待审批标记、完成 / 不良数量与日期（进度），也不含纸上不印的运单号、CDR 文件、款式备注、
  * 二维码图形（二维码内容由工单号与版本决定，已在摘要内）。打印页渲染时与记录时的摘要一致，
  * 纸上的生产指令才是当前内容。改模板显示的字段时须同步这里。
@@ -47,7 +47,7 @@ export function orderPrintInstructionKey(order: PrintOrder, factoryName: string)
     submittedAt: order.submittedAt ?? null,
     createdAt: order.createdAt,
     items: order.items.map((item) => ({
-      id: item.id, sequence: item.sequence, name: item.name, artworkVersion: item.artworkVersion ?? null,
+      id: item.id, sequence: item.sequence, fig: item.fig ?? null, name: item.name, artworkVersion: item.artworkVersion ?? null,
       specification: item.specification ?? null, size: printItemSize(item),
       paperType: item.paperType ?? null, paperWeightGsm: item.paperWeightGsm ?? null,
       quantity: item.quantity, frontFoilColors: item.frontFoilColors, backFoilColors: item.backFoilColors,
@@ -65,6 +65,9 @@ export function orderPrintInstructionKey(order: PrintOrder, factoryName: string)
       id: shipment.id, sequence: shipment.sequence, receiverName: shipment.receiverName ?? null,
       receiverPhone: shipment.receiverPhone ?? null, receiverAddress: shipment.receiverAddress ?? null,
       expressCode: shipment.expressCode ?? null, carrierCode: shipment.carrierCode ?? null,
+      lines: shipment.lines.map((line) => ({
+        orderItemSequence: line.orderItemSequence, orderItemFig: line.orderItemFig ?? null, quantity: line.quantity,
+      })),
     })),
     productionSteps: order.productionSteps.map((step) => ({
       id: step.id, source: step.source, itemSequence: step.itemSequence ?? null, itemName: step.itemName ?? null,
@@ -72,7 +75,7 @@ export function orderPrintInstructionKey(order: PrintOrder, factoryName: string)
       plannedQty: step.plannedQty,
     })),
   };
-  return createHash('sha256').update(JSON.stringify({ templateVersion: 8, instructions, factoryName })).digest('hex');
+  return createHash('sha256').update(JSON.stringify({ templateVersion: 12, instructions, factoryName })).digest('hex');
 }
 
 function stableDesignUrl(value: string): string {

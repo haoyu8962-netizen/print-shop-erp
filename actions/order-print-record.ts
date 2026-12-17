@@ -59,7 +59,9 @@ export async function recordBatchPrintAction(input: unknown): Promise<BatchPrint
     return { status: 'success', marked: result.marked };
   } catch (error) {
     if (error instanceof BatchPrintAccessError) return { status: 'error', message: '打印任务不存在或无权访问' };
-    if (error instanceof BatchPrintSelectionError) return { status: 'error', message: '工单内容已变化，请重新选择并生成' };
+    if (error instanceof BatchPrintSelectionError) {
+      return { status: 'error', message: '未能记为已打印，请按下列工单的原因处理后重新生成', issues: error.issues };
+    }
     if (error instanceof BatchPrintArtifactUnavailableError) return { status: 'error', message: '打印文件已过期，请重新生成' };
     if (error instanceof OrderPrintJobError) return { status: 'error', message: error.message };
     throw error;

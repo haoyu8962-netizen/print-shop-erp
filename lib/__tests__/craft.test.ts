@@ -35,6 +35,9 @@ const makeCraft = (over: Partial<{
   name: string;
   code: string;
   isOutsource: boolean;
+  defaultWorkerType: 'MACHINE' | 'PACKER' | null;
+  defaultMachineType: 'HAND_PRESS' | 'WINDMILL' | 'GLUE' | null;
+  inHouseMachineTypes: Array<'HAND_PRESS' | 'WINDMILL' | 'GLUE'>;
   sortOrder: number;
   isActive: boolean;
 }> = {}) => ({
@@ -42,6 +45,9 @@ const makeCraft = (over: Partial<{
   name: '局部烫金',
   code: 'FLAT_FOIL_PARTIAL',
   isOutsource: false,
+  defaultWorkerType: null,
+  defaultMachineType: null,
+  inHouseMachineTypes: [],
   sortOrder: 10,
   isActive: true,
   createdAt: new Date('2026-04-23T00:00:00Z'),
@@ -157,10 +163,24 @@ describe('createCraft', () => {
       name: '新工艺',
       code: null,
       isOutsource: false,
+      machineTypes: ['WINDMILL', 'HAND_PRESS'],
       sortOrder: 80,
     });
 
-    expect(dbMock.craft.create.mock.calls[0][0].data.code).toBe('CRF_000007');
+    expect(dbMock.craft.create.mock.calls[0][0].data).toMatchObject({
+      code: 'CRF_000007',
+      defaultWorkerType: 'MACHINE',
+      defaultMachineType: 'HAND_PRESS',
+      inHouseMachineTypes: ['HAND_PRESS', 'WINDMILL'],
+    });
+  });
+
+  it('新建厂内工艺没有选择生产机型时拒绝保存', async () => {
+    dbMock.businessCodeSequence.upsert.mockResolvedValueOnce({ value: 8 });
+    await expect(
+      createCraft({ name: '新工艺', code: null, isOutsource: false, machineTypes: [], sortOrder: 80 }),
+    ).rejects.toMatchObject({ field: 'machineTypes', message: expect.stringContaining('请选择生产机型') });
+    expect(dbMock.craft.create).not.toHaveBeenCalled();
   });
 
   it('inserts with isActive=true regardless of input', async () => {
@@ -238,6 +258,50 @@ describe('updateCraft', () => {
     const data = dbMock.craft.update.mock.calls[0][0].data as Record<string, unknown>;
     expect('isActive' in data).toBe(false);
   });
+
+  const colorPrint = { name: '铜版纸纯彩印', code: 'COATED_COLOR_PRINT', isOutsource: true };
+  const update = (data: Partial<Parameters<typeof updateCraft>[1]>) =>
+    updateCraft('craft-1', { name: '铜版纸纯彩印', isOutsource: false, sortOrder: 60, ...data });
+
+  it('外协工艺转为厂内生产时没有机型则拒绝，选择后写入岗位和机型', async () => {
+    dbMock.craft.findUnique.mockResolvedValue(makeCraft(colorPrint));
+    for (const machineTypes of [undefined, []]) {
+      await expect(update({ machineTypes })).rejects.toMatchObject({ field: 'machineTypes' });
+    }
+    expect(dbMock.craft.update).not.toHaveBeenCalled();
+
+    await update({ machineTypes: ['WINDMILL'] });
+    expect(dbMock.craft.update.mock.calls[0][0].data).toMatchObject({
+      isOutsource: false, defaultWorkerType: 'MACHINE', defaultMachineType: 'WINDMILL', inHouseMachineTypes: ['WINDMILL'],
+    });
+  });
+
+  it('纯外协工艺可以不设置机型', async () => {
+    dbMock.craft.findUnique.mockResolvedValue(makeCraft(colorPrint));
+    await update({ isOutsource: true, machineTypes: [] });
+    expect(dbMock.craft.update.mock.calls[0][0].data).not.toHaveProperty('inHouseMachineTypes');
+  });
+
+  it('已有机型不能清空，机型不变时保留原来的设置，增加机型时保留默认机型', async () => {
+    dbMock.craft.findUnique.mockResolvedValue(
+      makeCraft({ code: 'GLUING', defaultWorkerType: 'MACHINE', defaultMachineType: 'GLUE' }),
+    );
+    for (const isOutsource of [true, false]) {
+      await expect(update({ isOutsource, machineTypes: [] })).rejects.toThrow('请至少保留一个生产机型');
+    }
+    await update({ machineTypes: ['GLUE'] });
+    expect(dbMock.craft.update.mock.calls[0][0].data).not.toHaveProperty('inHouseMachineTypes');
+    await update({ machineTypes: ['GLUE', 'HAND_PRESS'] });
+    expect(dbMock.craft.update.mock.calls[1][0].data).toMatchObject({
+      defaultMachineType: 'GLUE', inHouseMachineTypes: ['HAND_PRESS', 'GLUE'],
+    });
+  });
+
+  it('按固定岗位分配的工艺不受机型约束，提交的机型不写入', async () => {
+    dbMock.craft.findUnique.mockResolvedValue(makeCraft({ code: 'PACKING', defaultWorkerType: 'PACKER' }));
+    await update({ machineTypes: ['GLUE'] });
+    expect(dbMock.craft.update.mock.calls[0][0].data).not.toHaveProperty('defaultWorkerType');
+  });
 });
 
 describe('setCraftActive', () => {
@@ -270,6 +334,16 @@ describe('setCraftActive', () => {
     expect(dbMock.craft.update.mock.calls[0][0].data).toEqual({
       isActive: true,
     });
+  });
+
+  it('厂内工艺没有生产机型时不能启用，外协工艺可以', async () => {
+    dbMock.craft.findUnique.mockResolvedValue(makeCraft({ code: 'CRF_000009', isActive: false }));
+    await expect(setCraftActive('craft-1', true)).rejects.toThrow('还没有生产机型');
+    expect(dbMock.craft.update).not.toHaveBeenCalled();
+
+    dbMock.craft.findUnique.mockResolvedValue(makeCraft({ code: 'CRF_000009', isOutsource: true, isActive: false }));
+    await setCraftActive('craft-1', true);
+    expect(dbMock.craft.update).toHaveBeenCalledOnce();
   });
 
   it('拒绝从任何激活请求重新启用 STOCK_FOIL', async () => {

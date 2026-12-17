@@ -130,7 +130,8 @@ test('投产后在工艺字典取消外协标记，未回货的款式仍阻止�
   expect(await readOutsourceScope(fixture.orderId)).toEqual({ outsourceCraftIds: fixture.crafts.map((craft) => craft.id), outsourceScopeVersion: 1 });
 
   await page.goto(`/owner/rules/crafts/${second!.id}`);
-  await page.getByRole('checkbox', { name: '外协工艺', exact: true }).uncheck();
+  await page.getByRole('checkbox', { name: /^外协工艺/ }).uncheck();
+  await page.getByRole('checkbox', { name: '风车机', exact: true }).check();
   await page.getByRole('button', { name: '保存修改', exact: true }).click();
   await expect.poll(() => readCraftOutsourceFlag(second!.id)).toBe(false);
 

@@ -41,7 +41,7 @@ type ItemPackaging = {
 
 type FlowRow = {
   key: string;
-  itemSequence: number | null;
+  itemFigure: number | null;
   itemName: string | null;
   scopeLabel?: string | null;
   name: string;
@@ -64,6 +64,8 @@ const MAX_ITEMS_PER_ANNEX_PAGE = 12;
 const MAX_ARTWORKS_ON_MAIN_PAGE = 8;
 const MAX_ARTWORKS_PER_ANNEX_PAGE = 10;
 const MAIN_FLOW_HEIGHT_MM = 60;
+// 图稿全部在附页时，主页另留给工序说明换行的高度。
+const MAIN_FLOW_WRAP_HEIGHT_MM = 40;
 const ANNEX_FLOW_HEIGHT_MM = 195;
 const MAX_SHIPMENTS_ON_MAIN_PAGE = 2;
 const MAX_SHIPMENTS_PER_ANNEX_PAGE = 4;
@@ -222,7 +224,10 @@ function prepareOrderPrintLayout(order: PrintOrder, factoryName: string) {
     : chunk(artworks, MAX_ARTWORKS_PER_ANNEX_PAGE);
   const warnings = auditOrder(order, itemPackaging);
   const flowRows = buildFlowRows(order);
-  const { mainFlowRows, flowAnnexPages } = paginateFlowRows(flowRows);
+  const { mainFlowRows, flowAnnexPages } = paginateFlowRows(
+    flowRows,
+    artworkAnnexPages.length > 0 ? MAIN_FLOW_WRAP_HEIGHT_MM : 0,
+  );
   const shipments =
     order.shipments.length > 0 ? order.shipments : [fallbackShipment(order)];
   const hasShipmentAnnex =
@@ -316,7 +321,7 @@ export function OrderPrintLayout({ order, factoryName, fontCss = printFontCss() 
   return (
     <>
       <style>{fontCss + PRINT_CSS}</style>
-      <main className="work-order-document order-document" data-print-fonts="required" data-print-mode="order">
+      <main className="work-order-document order-document" data-print-fonts="required" data-print-mode="order" data-merge-flow={order.simpleProduction || flowRows.some((row) => isWideFlowLabel(formatFlowItemLabel(row) ?? '')) || undefined}>
         <WorkOrderSheet
           order={order}
           page={1}
@@ -396,6 +401,7 @@ export function OrderPrintLayout({ order, factoryName, fontCss = printFontCss() 
               <ShippingBlock
                 shipments={mainShipments}
                 isSfCollect={order.isSfCollect}
+                showAllocation={order.shipments.length > 1}
               />
             )}
           </section>
@@ -552,7 +558,7 @@ function ShipmentAnnexSection({ pageShipments, order }: { pageShipments: PrintSh
   return (
     <section className="sec shipment-annex">
       <div className="annex-title">收货与快递（续）</div>
-      <ShippingBlock shipments={pageShipments} isSfCollect={order.isSfCollect} />
+      <ShippingBlock shipments={pageShipments} isSfCollect={order.isSfCollect} showAllocation={order.shipments.length > 1} />
     </section>
   );
 }
@@ -717,10 +723,10 @@ function ItemTable({
             const processFacts = formatItemProcess(item);
             return (
               <tr key={item.id}>
-                <td><span className="badge">{item.sequence}</span></td>
+                <td><span className="badge">{itemFigure(item)}</span></td>
                 <ItemSpecificationCell item={item} />
                 <td>
-                  <div>{clean(item.name) ?? `款式 ${item.sequence}`}</div>
+                  <div>{clean(item.name) ?? `款式 ${itemFigure(item)}`}</div>
                   {itemPaper ? <div className="item-material">{itemPaper}</div> : null}
                   {processFacts ? <div className="item-process">{processFacts}</div> : null}
                   {itemPack?.mode && packagingType(itemPack.mode) === 'BOX' ? <div className="item-process">{packagingModeLabel(itemPack.mode)}</div> : null}
@@ -836,6 +842,23 @@ function FlowTable({ rows }: { rows: FlowRow[] }) {
       <tbody>
         {rows.map((row) => {
           const itemLabel = formatFlowItemLabel(row);
+          if (itemLabel && isWideFlowLabel(itemLabel)) {
+            const [, worker, detail] = /^(生产师傅：.+?) · (.+)$/.exec(itemLabel) ?? [null, null, itemLabel];
+            return (
+              <tr key={row.key}>
+                <td className="step" colSpan={5}>
+                  <div className="flow-wide-row">
+                    <span>{worker ? <small className="flow-item">{worker}</small> : null}{row.name}</span>
+                    <span className="num">{row.planned}</span>
+                    <span className="num">{row.completed}</span>
+                    <span className="num">{row.defect}</span>
+                    <span>{row.completedAt}</span>
+                  </div>
+                  <small className="flow-item flow-item-wide">{keepFigureQuantities(detail)}</small>
+                </td>
+              </tr>
+            );
+          }
           return (
             <tr key={row.key}>
               <td className="step">
@@ -859,9 +882,12 @@ function FlowTable({ rows }: { rows: FlowRow[] }) {
 function ShippingBlock({
   shipments,
   isSfCollect,
+  showAllocation,
 }: {
   shipments: PrintShipment[];
   isSfCollect: boolean;
+  // 多个收货地址时逐票印每款分货数量，包装按票装货。
+  showAllocation: boolean;
 }) {
   return (
     <div className="ship-list">
@@ -874,12 +900,19 @@ function ShippingBlock({
         ]
           .filter(Boolean)
           .join(' · ');
+        const allocation = showAllocation ? formatShipmentAllocation(shipment) : null;
         return (
           <div className="ship" key={shipment.id}>
             <div className="who">
               <b className={!receiver ? 'miss' : undefined}>{receiver ?? '收件人未填'}</b>
               {rest ? ` · ${rest}` : ''}
             </div>
+            {/* 地址须是最后一行：超长地址跨页时，分页只把最后一行分成两段。 */}
+            {showAllocation ? (
+              <div className={classNames('ship-lines', !allocation && 'miss')}>
+                {allocation ? `分货：${allocation}` : '分货未填'}
+              </div>
+            ) : null}
             <div className={!clean(shipment.receiverAddress) ? 'miss' : undefined}>
               {clean(shipment.receiverAddress) ?? '收货地址未填'}
             </div>
@@ -897,6 +930,16 @@ function fallbackShipment(order: PrintOrder): PrintShipment {
     receiverAddress: order.receiverAddress, expressCode: order.expressCode,
     carrierCode: null, trackingNo: null, lines: [],
   };
+}
+
+function formatShipmentAllocation(shipment: PrintShipment): string | null {
+  const lines = [...shipment.lines]
+    .filter((line) => line.quantity > 0)
+    .sort((left, right) => left.orderItemSequence - right.orderItemSequence);
+  if (lines.length === 0) return null;
+  return lines
+    .map((line) => `图 ${line.orderItemFig ?? line.orderItemSequence} · ${formatNumber(line.quantity)} 个`)
+    .join('、');
 }
 
 function isLongShipment(shipment: PrintShipment): boolean {
@@ -926,17 +969,18 @@ function estimateShipmentLines(shipment: PrintShipment): number {
 function buildArtworks(order: PrintOrder): Artwork[] {
   return order.items.flatMap<Artwork>((item) => {
     const images = item.designs.filter((design) => design.fileType === 'IMAGE');
+    const fig = itemFigure(item);
     if (images.length === 0) {
-      return [{ id: `missing-${item.id}`, fig: item.sequence,
-        title: clean(item.name) ?? `款式 ${item.sequence}`,
+      return [{ id: `missing-${item.id}`, fig,
+        title: clean(item.name) ?? `款式 ${fig}`,
         sub: clean(item.artworkVersion), url: null }];
     }
     return images.map((design, index) => ({
       id: design.id,
-      fig: item.sequence,
+      fig,
       title: images.length > 1
-        ? `${clean(item.name) ?? `款式 ${item.sequence}`}（${index + 1}）`
-        : clean(item.name) ?? `款式 ${item.sequence}`,
+        ? `${clean(item.name) ?? `款式 ${fig}`}（${index + 1}）`
+        : clean(item.name) ?? `款式 ${fig}`,
       sub: clean(item.artworkVersion),
       url: design.fileUrl,
     }));
@@ -977,9 +1021,10 @@ function calculateTotalBags(order: PrintOrder, packaging: Map<string, ItemPackag
 }
 
 function buildFlowRows(order: PrintOrder): FlowRow[] {
+  const figureBySequence = new Map(order.items.map((item) => [item.sequence, itemFigure(item)]));
   return order.productionSteps.map((step) => ({
     key: `production-${step.source.toLowerCase()}-${step.id}`,
-    itemSequence: step.itemSequence ?? null,
+    itemFigure: step.itemSequence == null ? null : figureBySequence.get(step.itemSequence) ?? step.itemSequence,
     itemName: step.itemName ?? null,
     scopeLabel: step.scopeLabel,
     name: clean(step.craftName) ?? '工序未填',
@@ -1010,7 +1055,7 @@ function auditOrder(order: PrintOrder, packaging: Map<string, ItemPackaging>): s
   }
   if (order.items.length === 0) warnings.push('无生产明细');
   for (const item of order.items) {
-    const prefix = `图 ${item.sequence}`;
+    const prefix = `图 ${itemFigure(item)}`;
     if (!clean(item.specification)) warnings.push(`${prefix} 规格未填`);
     const size = printItemSize(item);
     if (size && !size.dimensions) warnings.push(`${prefix} 改尺寸待核定`);
@@ -1168,11 +1213,16 @@ function declaredCraftNames(item: PrintOrderItem): string[] {
   return unique(explicitSteps);
 }
 
+// 与详情一致的图号；历史款式没有保存图号时用序号。
+function itemFigure(item: Pick<PrintOrderItem, 'fig' | 'sequence'>): number {
+  return item.fig ?? item.sequence;
+}
+
 function formatFlowItemLabel(row: FlowRow): string | null {
   if (clean(row.scopeLabel)) return clean(row.scopeLabel);
-  if (row.itemSequence === null) return null;
-  const itemName = clean(row.itemName) ?? `款式 ${row.itemSequence}`;
-  return `图 ${row.itemSequence} · ${itemName}`;
+  if (row.itemFigure === null) return null;
+  const itemName = clean(row.itemName) ?? `款式 ${row.itemFigure}`;
+  return `图 ${row.itemFigure} · ${itemName}`;
 }
 
 function formatCarrier(shipment: PrintShipment, isSfCollect: boolean): string | null {
@@ -1307,10 +1357,17 @@ function estimateItemRowUnits(item: PrintOrderItem, showItemPaper: boolean): num
   return Math.max(1, Math.ceil(estimatedLines / 2));
 }
 
-function paginateFlowRows(rows: FlowRow[]): {
+function paginateFlowRows(rows: FlowRow[], wrapHeightMm: number): {
   mainFlowRows: FlowRow[];
   flowAnnexPages: FlowRow[][];
 } {
+  // 说明换行后全部工序仍放得下主页时不另起附页；放不下才按保守高度分页。
+  const labelLines = rows.map((row) => estimateFlowLabelLines(formatFlowItemLabel(row)));
+  const fullHeightMm = rows.reduce((sum, row, index) => sum + flowRowHeightMm(row, labelLines[index]!), 0);
+  const wrappedMm = labelLines.reduce((sum, lines) => sum + Math.max(0, lines - 1) * 2.8, 0);
+  if (fullHeightMm - Math.min(wrappedMm, wrapHeightMm) <= MAIN_FLOW_HEIGHT_MM) {
+    return { mainFlowRows: rows, flowAnnexPages: [] };
+  }
   const mainFlowRows: FlowRow[] = [];
   let usedHeightMm = 0;
   for (const row of rows) {
@@ -1330,9 +1387,38 @@ function paginateFlowRows(rows: FlowRow[]): {
 }
 
 function estimateCompactFlowRowHeightMm(row: FlowRow): number {
-  return 2.4 +
-    estimateTextLines(formatFlowItemLabel(row), 30) * 2.8 +
-    estimateTextLines(row.name, 20) * 3.5;
+  const label = formatFlowItemLabel(row);
+  // 普通行的估算比实际高约三成，为主页留出余量；占整行的说明按实际行数计算，需放大才有同样余量。
+  return label && isWideFlowLabel(label)
+    ? flowRowHeightMm(row, estimateFlowLabelLines(label)) * 1.5
+    : flowRowHeightMm(row, estimateTextLines(label, 30));
+}
+
+function flowRowHeightMm(row: FlowRow, labelLines: number): number {
+  return 2.4 + labelLines * 2.8 + estimateTextLines(row.name, 20) * 3.5;
+}
+
+// 工序说明的宽度，以汉字宽为单位；图号和数量里的数字、顿号、分号不足 0.6 个汉字宽，
+// 按实际宽度估算，款式多的工序行才不会被误判为放不下而另起一页。
+function flowLabelWidth(label: string): number {
+  return Array.from(label).reduce((sum, character) => sum + (/[\d ,、：；–]/.test(character) ? 0.6 : 1), 0);
+}
+
+// 工序栏一行约 35 个汉字宽；超过两行的说明改为占整行宽度，约 76 个汉字宽。
+function isWideFlowLabel(label: string): boolean {
+  return flowLabelWidth(label) > 68;
+}
+
+function estimateFlowLabelLines(label: string | null): number {
+  if (!label) return 0;
+  return Math.max(1, Math.ceil(flowLabelWidth(label) / (isWideFlowLabel(label) ? 72 : 34)));
+}
+
+// “图号：数量”不在中间换行。
+function keepFigureQuantities(label: string): ReactNode[] {
+  return label.split(/(\d+：[\d,]+；?)/).map((part, index) => index % 2
+    ? <span key={index} className="flow-pair">{part}</span>
+    : part);
 }
 
 function paginateByWeight<T>(
@@ -1551,6 +1637,9 @@ body{
 .order-document .sheet.dense .item-size-note,
 .order-document .sheet.dense .item-material{ font-size:6.8pt; margin-top:.4mm; }
 .order-document .sheet.dense .thumb .box{ max-height:42mm; }
+.order-document .sheet.tight > .sec{ padding-top:1.4mm; padding-bottom:1.4mm; }
+.order-document .sheet.tight .flow tbody td{ padding-top:.7mm; padding-bottom:.7mm; }
+.order-document .sheet.tight-art .thumb .box{ max-height:36mm; }
 .sec:first-of-type{ border-top:none; }
 .grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:5mm 6mm; align-items:start; }
 .fact{ min-width:0; }
@@ -1586,6 +1675,8 @@ tfoot td{ border-top:.4mm solid var(--rule); border-bottom:none; font-size:11.5p
 .flow-compact .step{ font-size:9pt; overflow-wrap:anywhere; }
 .flow-compact .step small{ font-size:6.8pt; line-height:1.2; }
 .flow-compact .step .flow-item{ display:inline; margin-bottom:0; margin-right:2mm; }
+.flow-compact .step .flow-item-wide{ display:block; margin:0; }.flow-pair{ display:inline-block; }
+.flow-wide-row{ display:grid; grid-template-columns:minmax(0,1fr) 25mm 25mm 20mm 27mm; margin-right:-2mm; }.flow-wide-row > span{ padding-right:2mm; }.flow-wide-row > :last-child{ font-weight:600; }
 .flow-step-col{ width:30mm; }.flow-number-col{ width:24mm; }.flow-defect-col{ width:20mm; }.flow-date-col{ width:26mm; }
 .flow-annex{ flex:1; }
 .annex-title{ font-size:15pt; font-weight:800; margin-bottom:4mm; }
@@ -1610,6 +1701,8 @@ tfoot td{ border-top:.4mm solid var(--rule); border-bottom:none; font-size:11.5p
 .ship{ overflow-wrap:anywhere; white-space:pre-wrap; }
 .ship + .ship{ padding-top:3mm; border-top:.15mm solid var(--hair); }
 .ship .who{ color:var(--mute); font-weight:600; font-size:9.5pt; }
+.ship .ship-lines{ font-size:8.5pt; font-weight:600; line-height:1.35; }
+.ship .ship-lines.miss{ color:var(--flag); }
 .ship .who b{ color:var(--ink); font-weight:700; }.ship .who b.miss{ color:var(--flag); }
 .ft{ margin-top:auto; padding-top:3mm; border-top:.25mm solid var(--hair); display:flex; justify-content:space-between; font-size:6pt; color:var(--mute); letter-spacing:.06em; }
 tr,.sec,.thumb{ break-inside:avoid; page-break-inside:avoid; }
