@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useState, type FormEvent } from 'react';
+import { useActionState, useCallback, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -23,6 +23,8 @@ export function CompletionRegistrationForm({ job, admin, today }: { job: Registr
   const [reportedQuantity, setReportedQuantity] = useState('');
   const sameAsPlan = reportedQuantity !== '' && Number(reportedQuantity) === Number(job.quantity);
   const [day, setDay] = useState(job.workDate ?? today);
+  // 页面脚本就绪前填写的日期不会触发 onChange，接管输入框时读取一次，已结算提示才与所填日期一致。
+  const adoptFilledDay = useCallback((input: HTMLInputElement | null) => { if (input?.value) setDay(input.value); }, []);
   const [notProduced, setNotProduced] = useState(false);
   const [additional, setAdditional] = useState(false);
   const approval = job.status === 'REQUESTED' || !!(job.historical && job.requestedQty);
@@ -54,7 +56,7 @@ export function CompletionRegistrationForm({ job, admin, today }: { job: Registr
     <p className="text-sm">生产师傅：{job.workerName} · 计划 {job.quantity} 个</p>
     {approval && <p className="text-sm">申请 {job.requestedQty} 个 · {job.requestReason}</p>}
     <div className="space-y-1"><label htmlFor={`${job.id}-quantity`}>{approval ? '核定数量' : '完成数量'}</label><Input id={`${job.id}-quantity`} className="min-h-11" name="quantity" type="number" min="1" step="1" max="9999999999" required defaultValue={job.requestedQty ?? job.quantity} /></div>
-    <div className="space-y-1"><label htmlFor={`${job.id}-date`}>实际生产日期</label><Input id={`${job.id}-date`} className="min-h-11" name="workDate" type="date" max={today} required readOnly={!!job.workDate} value={day} onChange={event => setDay(event.target.value)} /></div>
+    <div className="space-y-1"><label htmlFor={`${job.id}-date`}>实际生产日期</label><Input id={`${job.id}-date`} className="min-h-11" name="workDate" type="date" max={today} required readOnly={!!job.workDate} value={day} ref={adoptFilledDay} onChange={event => setDay(event.target.value)} /></div>
     {job.items && job.items.length > 1 && <fieldset className="space-y-2"><legend>逐款实际数量</legend>{job.items.map(item => <label key={item.id} className="block space-y-1" htmlFor={`${job.id}-item-${item.id}`}><span>{item.name}</span><Input id={`${job.id}-item-${item.id}`} name={`itemQuantity:${item.id}`} type="number" min="0" step="1" required defaultValue={item.quantity} className="min-h-11" /></label>)}</fieldset>}
     <div className="space-y-1"><label htmlFor={`${job.id}-reason`}>核定或补登记说明</label><Input id={`${job.id}-reason`} className="min-h-11" name="reason" maxLength={500} required /></div>
     {job.settledWorkDates?.includes(day) && <label className="flex min-h-11 items-start gap-1 text-sm"><Checkbox className="-ml-3" name="confirmedSettledDay" value="on" /><span className="py-3">原日工资已结算，仅登记实际生产及待补工资；登记后不能撤销生产事实。</span></label>}

@@ -197,6 +197,34 @@ test('只改交期后，按原下发日补登记的待补工资可以关闭', as
     .toEqual([{ status: 'DISMISSED', start: day, end: day }]);
 });
 
+test('脚本就绪前填写的生产日期已结算时，仍提示只登记待补工资', async ({ page }) => {
+  const day = '2026-11-12';
+  const { orderId, jobId } = prepareAssignedProduction<{ orderId: string; jobId: string }>(`
+    const worker = await facts.newWorker('核对师傅');
+    const { orderId } = await facts.releasedOrder([worker], '${day}');
+    const [job] = await facts.changePromisedDate(orderId, '2026-12-28');
+    await facts.attendance(worker.id, '${day}');
+    await lockDay(worker.id, '${day}');
+    return { orderId, jobId: job.id };`);
+  let release = () => {};
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/_next/static/**/*.js*', async (route) => { await released; await route.continue(); });
+  await page.goto(`/orders/${orderId}#production-job-${jobId}`, { waitUntil: 'commit' });
+  const job = panel(page, jobId);
+  const date = job.getByLabel('实际生产日期');
+  await expect(date).toBeAttached();
+  // 面板在脚本就绪前可能仍收起，直接按浏览器原生方式填写。
+  await date.evaluate((input: HTMLInputElement, value) => {
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }, day);
+  release();
+  await expect(job).toHaveAttribute('open');
+  await expect(job.getByRole('checkbox', { name: /原日工资已结算，仅登记实际生产及待补工资/ })).toBeVisible();
+  await expect(date).toHaveValue(day);
+});
+
 test('新版有待审数量申请时先核定申请，再核对旧产量', async ({ page, browser }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
