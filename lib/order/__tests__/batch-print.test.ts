@@ -5,8 +5,11 @@ const m = vi.hoisted(() => ({
   active: vi.fn(), user: vi.fn(), find: vi.fn(), update: vi.fn(), worker: vi.fn(), order: vi.fn(),
   enqueue: vi.fn(), blocker: vi.fn(), html: vi.fn(), render: vi.fn(), write: vi.fn(), read: vi.fn(), available: vi.fn(), recordInTx: vi.fn(), transaction: vi.fn(), booked: vi.fn(), lock: vi.fn(), versions: vi.fn(), succeeded: vi.fn(),
 }));
-const tx = { $executeRaw: m.lock, orderPrintAttempt: { findMany: m.booked }, user: { findUnique: m.user }, order: { findMany: m.versions }, backgroundJob: { findFirst: m.active, findUnique: m.find } };
-vi.mock('@/lib/db', () => ({ db: { $transaction: m.transaction, orderPrintAttempt: { findMany: m.booked }, user: { findUnique: m.user }, backgroundJob: { findFirst: m.active, findMany: m.succeeded, findUnique: m.find, updateMany: m.update }, backgroundWorkerHeartbeat: { findFirst: m.worker } } }));
+// 与数据库一致：已核对过的任务不再返回。
+const finished = async (args: { where: { id: { notIn: string[] } } }) =>
+  ((await m.succeeded(args)) as Array<{ id: string }>).filter((row) => !args.where.id.notIn.includes(row.id));
+const tx = { $executeRaw: m.lock, orderPrintAttempt: { findMany: m.booked }, user: { findUnique: m.user }, order: { findMany: m.versions }, backgroundJob: { findFirst: m.active, findMany: finished, findUnique: m.find } };
+vi.mock('@/lib/db', () => ({ db: { $transaction: m.transaction, orderPrintAttempt: { findMany: m.booked }, user: { findUnique: m.user }, backgroundJob: { findFirst: m.active, findMany: (args: Parameters<typeof finished>[0]) => finished(args),findUnique: m.find, updateMany: m.update }, backgroundWorkerHeartbeat: { findFirst: m.worker } } }));
 vi.mock('@/lib/background-jobs/repository', () => ({ enqueueBackgroundJob: m.enqueue, BackgroundJobLeaseLostError: class extends Error {} }));
 vi.mock('@/lib/background-jobs/clock', () => ({ databaseNow: async () => new Date('2026-09-13') }));
 vi.mock('@/lib/order/print-view', () => ({ getOrderForPrint: m.order }));

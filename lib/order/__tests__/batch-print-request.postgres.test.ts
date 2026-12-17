@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { db } from '@/lib/db';
 import { writePdfArtifact } from '@/lib/pdf/artifacts';
@@ -61,6 +61,73 @@ pg('批量打印入队：复用与串行', () => {
     expect(new Set(ids).size).toBe(1);
     const pending = (await jobsOf(actor)).filter((job) => job.status === 'PENDING');
     expect(pending.map((job) => job.id)).toEqual([ids[0]]);
+  });
+
+  // 占住同内容的入队锁，让申请停在“已查过成功结果、尚未查在途任务”的位置，再改动任务状态。
+  async function requestWhileLocked(actor: string, orders: string[], change: () => Promise<void>) {
+    const payload = { actorId: actor, baseUrl: 'https://erp.example.test', orders: orders.map((id) => ({ id, key: `key-${id}` })) };
+    const key = `batch-print-request:${createHash('sha256').update(JSON.stringify(payload)).digest('hex')}`;
+    let pending: Promise<string> | undefined;
+    await db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+      pending = request(actor, orders);
+      await vi.waitFor(async () => {
+        const [row] = await tx.$queryRaw<Array<{ waiting: bigint }>>`
+          SELECT count(*) AS waiting FROM pg_locks
+          WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+            AND objid = (hashtext(${key})::bigint & 4294967295)::oid`;
+        expect(Number(row!.waiting)).toBe(1);
+      }, { timeout: 15_000, interval: 50 });
+      await change();
+    }, { timeout: 20_000 });
+    return pending!;
+  }
+
+  it('等待入队锁期间首个任务恰好生成完成时，复用它的文件而不重新生成', async () => {
+    const actor = await admin();
+    const orders = [`o-${randomUUID()}`];
+    const first = await request(actor, orders);
+    await db.backgroundJob.update({ where: { id: first }, data: { status: 'RUNNING' } });
+    const artifactName = `${first}-1.pdf`;
+
+    const second = await requestWhileLocked(actor, orders, async () => {
+      await writePdfArtifact(artifactName, Buffer.from('%PDF-1.7\n'));
+      await finish(first, { completed: 1, issues: [], artifactName });
+    });
+
+    expect(second).toBe(first);
+    expect((await jobsOf(actor)).map((job) => job.id)).toEqual([first]);
+  });
+
+  it('上一时间窗开始的任务在等锁期间完成时同样复用', async () => {
+    const actor = await admin();
+    const orders = [`o-${randomUUID()}`];
+    const first = await request(actor, orders);
+    const { dedupeKey } = await db.backgroundJob.findUniqueOrThrow({ where: { id: first } });
+    await db.backgroundJob.update({ where: { id: first }, data: {
+      status: 'RUNNING', createdAt: new Date(Date.now() - 30 * 60_000), dedupeKey: dedupeKey.replace(/\d+$/, '1'),
+    } });
+    const artifactName = `${first}-1.pdf`;
+
+    const second = await requestWhileLocked(actor, orders, async () => {
+      await writePdfArtifact(artifactName, Buffer.from('%PDF-1.7\n'));
+      await finish(first, { completed: 1, issues: [], artifactName });
+    });
+
+    expect(second).toBe(first);
+  });
+
+  it('等待入队锁期间首个任务带问题结束时，重新排一个任务', async () => {
+    const actor = await admin();
+    const orders = [`o-${randomUUID()}`];
+    const first = await request(actor, orders);
+    await db.backgroundJob.update({ where: { id: first }, data: { status: 'RUNNING' } });
+
+    const second = await requestWhileLocked(actor, orders, () =>
+      finish(first, { completed: 0, issues: [{ position: 1, message: '工单生成失败，请检查打印内容后重试' }] }));
+
+    expect(second).not.toBe(first);
+    expect((await jobsOf(actor)).filter((job) => job.status === 'PENDING').map((job) => job.id)).toEqual([second]);
   });
 
   it('不同顺序或不同账号是不同内容，各自排队', async () => {

@@ -93,39 +93,49 @@ export async function requestBatchPrint(actorId: string, input: unknown, baseUrl
   const digest = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
   const scope = `batch-pdf:v2:${digest}:`;
   const windowMs = 15 * 60_000;
-  const window = Math.floor((await databaseNow()).getTime() / windowMs);
-  // 同一时间窗内任何一次完整成功（含首次失败后的重试）都可复用；文件探测放在锁外，
-  // 不让存储慢请求占住事务与连接。
-  const reusable = await db.backgroundJob.findMany({
+  const requestedAt = await databaseNow();
+  const window = Math.floor(requestedAt.getTime() / windowMs);
+  // 同一时间窗内任何一次完整成功（含首次失败后的重试）都可复用；
+  // 申请时仍在生成、随后才完成的任务不论何时开始也可复用。
+  const checked: string[] = [];
+  const findFinished = (client: Pick<Prisma.TransactionClient, 'backgroundJob'>) => client.backgroundJob.findMany({
     where: { type: BACKGROUND_JOB_TYPES.ORDER_BATCH_PDF, dedupeKey: { startsWith: scope },
-      status: BackgroundJobStatus.SUCCEEDED, createdAt: { gte: new Date(window * windowMs) } },
+      status: BackgroundJobStatus.SUCCEEDED, id: { notIn: checked },
+      OR: [{ createdAt: { gte: new Date(window * windowMs) } }, { finishedAt: { gte: requestedAt } }] },
     orderBy: { createdAt: 'desc' }, select: { id: true, result: true },
   });
-  for (const candidate of reusable) {
-    const result = resultSchema.safeParse(candidate.result);
-    if (!result.success || result.data.issues.length || !result.data.artifactName) continue;
-    try { await assertPdfArtifactAvailable(result.data.artifactName); return candidate.id; }
-    catch { /* Expired/missing files must be regenerated. */ }
-  }
-  // 同账号同有序内容的检查与入队串行：并发申请不会各自判断没有在途任务、分别入队。
-  return db.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`batch-print-request:${digest}`}))`;
-    const active = await tx.backgroundJob.findFirst({
-      where: { type: BACKGROUND_JOB_TYPES.ORDER_BATCH_PDF, dedupeKey: { startsWith: scope },
-        status: { in: [BackgroundJobStatus.PENDING, BackgroundJobStatus.RUNNING] } },
-      orderBy: { createdAt: 'desc' }, select: { id: true },
+  for (;;) {
+    // 文件探测放在锁外，不让存储慢请求占住事务与连接。
+    for (const candidate of await findFinished(db)) {
+      checked.push(candidate.id);
+      const result = resultSchema.safeParse(candidate.result);
+      if (!result.success || result.data.issues.length || !result.data.artifactName) continue;
+      try { await assertPdfArtifactAvailable(result.data.artifactName); return candidate.id; }
+      catch { /* Expired/missing files must be regenerated. */ }
+    }
+    // 同账号同有序内容的检查与入队串行：并发申请不会各自判断没有在途任务、分别入队。
+    const jobId = await db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`batch-print-request:${digest}`}))`;
+      const active = await tx.backgroundJob.findFirst({
+        where: { type: BACKGROUND_JOB_TYPES.ORDER_BATCH_PDF, dedupeKey: { startsWith: scope },
+          status: { in: [BackgroundJobStatus.PENDING, BackgroundJobStatus.RUNNING] } },
+        orderBy: { createdAt: 'desc' }, select: { id: true },
+      });
+      if (active) return active.id;
+      // 探测文件或等锁期间有任务刚完成：先放开锁核对它的文件，每个任务只核对一次。
+      if ((await findFinished(tx)).length) return null;
+      const dedupeKey = `${scope}${window}`;
+      const previous = await tx.backgroundJob.findUnique({ where: { dedupeKey }, select: { status: true } });
+      const terminal = previous && ['SUCCEEDED', 'CANCELLED'].includes(previous.status);
+      const { job } = await enqueueBackgroundJob({
+        type: BACKGROUND_JOB_TYPES.ORDER_BATCH_PDF, queue: BackgroundJobQueue.HEAVY,
+        dedupeKey: terminal ? `${scope}${request.requestId}` : dedupeKey,
+        payload, maxAttempts: 2,
+      }, tx);
+      return job.id;
     });
-    if (active) return active.id;
-    const dedupeKey = `${scope}${window}`;
-    const previous = await tx.backgroundJob.findUnique({ where: { dedupeKey }, select: { status: true } });
-    const terminal = previous && ['SUCCEEDED', 'CANCELLED'].includes(previous.status);
-    const { job } = await enqueueBackgroundJob({
-      type: BACKGROUND_JOB_TYPES.ORDER_BATCH_PDF, queue: BackgroundJobQueue.HEAVY,
-      dedupeKey: terminal ? `${scope}${request.requestId}` : dedupeKey,
-      payload, maxAttempts: 2,
-    }, tx);
-    return job.id;
-  });
+    if (jobId) return jobId;
+  }
 }
 
 async function progress(job: ClaimedBackgroundJob, completed: number) {
