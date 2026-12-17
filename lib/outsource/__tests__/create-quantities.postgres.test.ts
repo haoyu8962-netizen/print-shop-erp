@@ -105,6 +105,23 @@ pg.sequential('外协创建逐款数量核对 · PostgreSQL', { timeout: 30_000 
     expect(saved.amount?.toFixed(2)).toBe(confirmed.at(-1));
   });
 
+  it('多个请求同时修改应付金额，每条变更记录的原金额都接着上一次的新金额', async () => {
+    const order = await twoStyleOrder();
+    const { id } = await createOutsourceOrder({ ...inputFor(order, [500, 1000]), amount: '300.00' }, admin);
+    const amounts = ['410.00', '420.00', '430.00', '440.00'];
+    await Promise.all(amounts.map((amount) => confirmOutsourceAmount(id, { idempotencyKey: randomUUID(), amount, reason: '同时修改' }, admin)));
+    const changes = await db.outsourceAmountChange.findMany({ where: { outsourceOrderId: id, reason: '同时修改' } });
+    const next = new Map(changes.map((change) => [change.previousAmount?.toFixed(2), change.newAmount.toFixed(2)]));
+    const chain = ['300.00'];
+    while (next.has(chain.at(-1))) {
+      chain.push(next.get(chain.at(-1))!);
+      next.delete(chain.at(-2));
+    }
+    expect(chain.slice(1).toSorted()).toEqual(amounts);
+    const saved = await db.outsourceOrder.findUniqueOrThrow({ where: { id }, select: { amount: true } });
+    expect(saved.amount?.toFixed(2)).toBe(chain.at(-1));
+  });
+
   it('数量修改先取得工单锁时，等待中的创建按修改后的数量核对', async () => {
     const order = await twoStyleOrder();
     let release!: () => void;
