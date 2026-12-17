@@ -437,6 +437,7 @@ ADMIN（任意工单）或工单本人 SALES（`submitterId` 为本人），其�
 - `submitOrderAction` 返回 `quote_changed` 时，`latestFees` 给出与新 `quoteToken` 对应的完整报价 `quote`（款式、包装、物流、制版费和待核原因，顺序与工单一致）及管理员整单费用的净额 `otherCharges`，各项相加等于 `quotedFee`；寄样、打样没有逐项费用，`latestFees` 为 `null`。
 - `submitOrderAction` 支持 REJECTED 补正重提：禁止待审申请、缺图或失效报价；重新计算并确认报价，回到 PENDING_FACTORY 由工厂复核。管理员已添加的整单费用、减免和制版明细继续有效，计入待确认金额、确认凭证、`quotedFee`、`totalAmount` 与核价记录；这些收费在确认前改动时须重新确认。减免使合计低于加工费时拒绝提交，提示联系管理员调整。补正通知使用独立去重键。
 - `listOrderItemDesignsAction(orderItemId)` 供建单页和工作台的打样表单核对已上传的设计文件，需要 `design:upload`，管理员不限工单，销售只能读取自己创建的工单。图片返回短期预签地址，CDR 的 `fileUrl` 固定为空。
+- `refreshDesignFilesAction()` 在上传、删除设计文件或没有收到登记结果后更新当前工单页，需要 `design:upload`，没有参数和返回值。断网或服务异常时调用失败、页面保持原样，由设计文件区提示重新读取；这里不使用客户端的 `router.refresh()`，它取数失败会改为整页跳转，丢失提示和待重新上传的文件。
 - 图稿登记与删除只开放 DRAFT / REJECTED；驳回补正在工单锁内增加业务/编辑版本，操作记录保存文件前后标识、类型、URL 和大小，旧 OSS 对象不删除。确认/生产/暂停期间不能直接换稿。
 - `/sales/bills`、详情与标题均读取 `AgentMonthlyBill`，以当前销售 ID 限定归属；金额和明细来自月账单自身保存值，草稿不计入待支付。销售入口不再读取旧 `Bill`；管理端历史归档不变。
 - 销售详情返回当前驳回/暂停原因、说明、受影响款号和时间；不暴露执行人及恢复内部证据。有包装组时不提供新增款式入口，服务端原拒绝校验保留。

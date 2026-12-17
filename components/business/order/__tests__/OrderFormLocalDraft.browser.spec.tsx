@@ -21,6 +21,7 @@ vi.mock('@/actions/design-upload', () => ({
   deleteOrderItemDesignAction: vi.fn(),
   recordDesignUploadAction: vi.fn(),
   signDesignUploadAction: vi.fn(),
+  refreshDesignFilesAction: vi.fn(),
   listOrderItemDesignsAction: vi.fn(async () => ({ ok: true, designs: [] })),
 }));
 

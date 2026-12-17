@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
+import { ActionNotice } from '@/components/ui-business';
 import { Button } from '@/components/ui/button';
-import { deleteOrderItemDesignAction } from '@/actions/design-upload';
+import { deleteOrderItemDesignAction, refreshDesignFilesAction } from '@/actions/design-upload';
 import {
   prepareDesignFile,
   uploadOrderItemDesignFile,
@@ -33,9 +33,20 @@ type Props = {
   designs: DesignItem[];
   canEdit: boolean;
   onBusyChange?: (busy: boolean) => void;
-  /** 列表由调用方读取时传入：上传或删除后由调用方重新读取，不刷新整页。 */
+  /** 列表由调用方读取时传入：上传或删除后由调用方重新读取。不传时更新当前工单页。 */
   onFilesChanged?: () => void;
 };
+
+export function DesignListUnreadNotice({ onReadAgain }: { onReadAgain: () => void }) {
+  return (
+    <ActionNotice
+      tone="error"
+      title="设计文件列表没有读取成功"
+      description="已上传的文件不受影响。请重新读取，核对后再上传或提交。"
+      action={<Button type="button" variant="outline" className="min-h-11" onClick={onReadAgain}>重新读取</Button>}
+    />
+  );
+}
 
 function formatSize(size: string): string {
   const n = Number(size);
@@ -100,8 +111,12 @@ export function DesignUploadPanel({
   onBusyChange,
   onFilesChanged,
 }: Props) {
-  const router = useRouter();
-  const refreshFiles = onFilesChanged ?? (() => router.refresh());
+  const [listUnread, setListUnread] = useState(false);
+  async function readPageFiles() {
+    const read = await refreshDesignFilesAction().then(() => true, () => false);
+    setListUnread(!read);
+  }
+  const refreshFiles = onFilesChanged ?? (() => void readPageFiles());
   const inputRef = useRef<HTMLInputElement>(null);
   const mutationInFlight = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -377,6 +392,7 @@ export function DesignUploadPanel({
           重新上传 {unfinishedFiles.length} 个文件
         </Button>
       ) : null}
+      {listUnread ? <DesignListUnreadNotice onReadAgain={refreshFiles} /> : null}
     </div>
   );
 }

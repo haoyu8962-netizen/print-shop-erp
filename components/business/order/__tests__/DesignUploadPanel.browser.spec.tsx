@@ -8,13 +8,15 @@ const mocks = vi.hoisted(() => ({
   upload: vi.fn(),
   remove: vi.fn(),
   refresh: vi.fn(),
+  routerRefresh: vi.fn(),
   busy: vi.fn(),
 }));
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: mocks.refresh }),
+  useRouter: () => ({ refresh: mocks.routerRefresh }),
 }));
 vi.mock('@/actions/design-upload', () => ({
   deleteOrderItemDesignAction: mocks.remove,
+  refreshDesignFilesAction: mocks.refresh,
 }));
 vi.mock('@/components/business/order/design-upload-client', () => ({
   prepareDesignFile: (file: File) => ({ ok: true, value: { file } }),
@@ -26,6 +28,7 @@ let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.refresh.mockResolvedValue(undefined);
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -100,6 +103,37 @@ it('没有收到上传结果时重新读取列表，重新上传沿用这次选�
   const prepared = mocks.upload.mock.calls.map(([call]) => call.prepared);
   expect(prepared.map((item) => item.file.name)).toEqual(['正面.png', '背面.png', '背面.png', '背面.png']);
   expect(new Set(prepared.slice(1)).size).toBe(1);
+});
+
+it('上传或删除后列表没有读取成功时说明原因，保留待重新上传的文件，并可重新读取', async () => {
+  const unread = page.getByRole('alert', { name: '设计文件列表没有读取成功', exact: true });
+  const readAgain = page.getByRole('button', { name: '重新读取', exact: true });
+  const retry = page.getByRole('button', { name: '重新上传 1 个文件', exact: true });
+  mocks.refresh.mockRejectedValue(new Error('network unavailable'));
+  mocks.upload
+    .mockResolvedValueOnce({ ok: true })
+    .mockResolvedValueOnce({ ok: false, message: '上传过程中断（网络错误），请重试' });
+  await page.getByLabelText('上传设计文件', { exact: true })
+    .upload(['正面.png', '背面.png'].map((name) => new File(['design'], name, { type: 'image/png' })));
+  await expect.element(unread).toBeVisible();
+  await expect.element(page.getByText('已上传 1 个；背面.png：上传过程中断（网络错误），请重试', { exact: true })).toBeVisible();
+  await expect.element(retry).toBeEnabled();
+
+  await readAgain.click();
+  await expect.poll(() => mocks.refresh.mock.calls.length).toBe(2);
+  await expect.element(unread).toBeVisible();
+  mocks.refresh.mockResolvedValue(undefined);
+  await readAgain.click();
+  await expect.element(unread).not.toBeInTheDocument();
+  await expect.element(retry).toBeEnabled();
+
+  mocks.refresh.mockRejectedValue(new Error('network unavailable'));
+  mocks.remove.mockResolvedValue({ ok: true });
+  await page.getByRole('button', { name: '删除', exact: true }).click();
+  await expect.element(unread).toBeVisible();
+  await expect.element(retry).toBeEnabled();
+  // 客户端路由刷新取数失败会离开当前页面，不能用在这里。
+  expect(mocks.routerRefresh).not.toHaveBeenCalled();
 });
 
 it('locks upload during deletion and recovers controls after an unconfirmed network result', async () => {

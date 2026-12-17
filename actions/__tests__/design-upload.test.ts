@@ -4,16 +4,17 @@ const mocks = vi.hoisted(() => ({
   permission: vi.fn(),
   record: vi.fn(),
   revalidate: vi.fn(),
+  refresh: vi.fn(),
 }));
 vi.mock('@/lib/auth/permissions', () => ({ requirePermission: mocks.permission }));
-vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidate }));
+vi.mock('next/cache', () => ({ refresh: mocks.refresh, revalidatePath: mocks.revalidate }));
 vi.mock('@/lib/oss/sign', () => ({ signDesignUpload: vi.fn() }));
 vi.mock('@/lib/order-design', async (original) => ({
   ...await original<typeof import('@/lib/order-design')>(),
   recordOrderItemDesign: mocks.record,
 }));
 vi.mock('@/lib/db', () => ({ db: {} }));
-import { recordDesignUploadAction } from '../design-upload';
+import { recordDesignUploadAction, refreshDesignFilesAction } from '../design-upload';
 
 const input = (fileName: string) => ({
   orderId: 'o1',
@@ -45,6 +46,16 @@ it('转交本次选择的上传编号；编号可以省略，格式不对时拒�
   await expect(recordDesignUploadAction(input('封面.cdr'))).resolves.toEqual({ ok: true });
   await expect(recordDesignUploadAction({ ...input('封面.cdr'), clientUploadId: 'another' })).resolves.toEqual({ ok: false, message: '参数校验失败' });
   expect(mocks.record).toHaveBeenCalledTimes(2);
+});
+
+it('更新工单页需要设计文件上传权限，没有权限时拒绝', async () => {
+  await refreshDesignFilesAction();
+  expect(mocks.permission).toHaveBeenCalledWith('design:upload');
+  expect(mocks.refresh).toHaveBeenCalledTimes(1);
+
+  mocks.permission.mockRejectedValue(new Error('当前角色 WORKER 无 design:upload 权限'));
+  await expect(refreshDesignFilesAction()).rejects.toThrow('design:upload');
+  expect(mocks.refresh).toHaveBeenCalledTimes(1);
 });
 
 // 登记阶段的文件名会原样成为 CDR 下载包里的 ZIP 条目名，发给外协解压：

@@ -1,6 +1,6 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { refresh, revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { requirePermission } from '@/lib/auth/permissions';
 import {
@@ -100,6 +100,15 @@ export async function listOrderItemDesignsAction(
     if (err instanceof OrderDesignError) return { ok: false, message: err.message };
     throw err;
   }
+}
+
+/**
+ * 上传或删除后更新当前工单页。断网或服务异常时调用会失败，页面保留原样；
+ * 客户端的 router.refresh() 取数失败会改为整页跳转，丢失提示和待重新上传的文件。
+ */
+export async function refreshDesignFilesAction(): Promise<void> {
+  await requirePermission('design:upload');
+  refresh();
 }
 
 const deleteOrderItemDesignSchema = z.object({

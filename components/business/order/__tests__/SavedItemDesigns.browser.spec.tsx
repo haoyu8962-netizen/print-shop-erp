@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({ list: vi.fn(), refresh: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock('@/actions/design-upload', () => ({
   listOrderItemDesignsAction: mocks.list, deleteOrderItemDesignAction: vi.fn(),
-  signDesignUploadAction: vi.fn(), recordDesignUploadAction: vi.fn(),
+  signDesignUploadAction: vi.fn(), recordDesignUploadAction: vi.fn(), refreshDesignFilesAction: mocks.refresh,
 }));
 import { SavedItemDesigns } from '../SavedItemDesigns';
 
