@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Browser, type Page, type Route } from '@playwright/test';
 import { E2E_PASSWORD, E2E_USERS, login } from './_helpers';
 import { assertSupplyChainIsolation, seedPurchasePrerequisites, withSupplyChainDb } from './_supply-chain-fixtures';
 import { detachedActionHeaders } from './_action-replay';
@@ -570,7 +570,25 @@ for (const kind of ['purchase-new', 'bom-new'] as const) test(`${kind} 已创建
   await expect(page).toHaveURL(isPurchase ? /\/owner\/purchases\/(?!new)[a-z0-9_-]+$/i : /\/owner\/boms\/(?!new)[a-z0-9_-]+$/i);
 });
 
+test('没有启用的纸张时，无脚本仍可按产品或分类新建用料清单', async ({ browser, baseURL }) => {
+  test.setTimeout(90_000);
+  const papers = await withSupplyChainDb((db) => db.query<{ id: string }>(
+    `UPDATE "Material" SET "isActive"=FALSE WHERE category='PAPER' AND "isActive" RETURNING id`,
+  ));
+  try {
+    await createBomsWithoutScript(browser, baseURL);
+  } finally {
+    await withSupplyChainDb((db) => db.query(
+      'UPDATE "Material" SET "isActive"=TRUE WHERE id=ANY($1::text[])', [papers.rows.map(({ id }) => id)],
+    ));
+  }
+});
+
 test('无脚本时新建用料清单可按产品或分类提交，所选对象写入数据库', async ({ browser, baseURL }) => {
+  await createBomsWithoutScript(browser, baseURL);
+});
+
+async function createBomsWithoutScript(browser: Browser, baseURL: string | undefined) {
   const fixture = await seedPurchasePrerequisites();
   const free = await withSupplyChainDb(async (db) => {
     const product = await db.query(
@@ -587,6 +605,8 @@ test('无脚本时新建用料清单可按产品或分类提交，所选对象�
     const page = await context.newPage();
     try {
       await login(page, { ...owner, from: '/owner/boms/new' });
+      await expect(page.getByRole('button', { name: '创建用料清单', exact: true })).toBeEnabled();
+      await expect(page.getByText('暂无可用纸张', { exact: false })).toHaveCount(0);
       const name = `无脚本用料清单 ${randomUUID()}`;
       await page.getByLabel('用料清单名称', { exact: true }).fill(name);
       await page.getByLabel('适用对象', { exact: true }).selectOption(kind);
@@ -614,4 +634,4 @@ test('无脚本时新建用料清单可按产品或分类提交，所选对象�
       });
     } finally { await context.close(); }
   }
-});
+}

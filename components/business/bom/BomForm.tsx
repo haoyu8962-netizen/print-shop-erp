@@ -75,8 +75,11 @@ export function BomForm({ action, products, categories, materials, papers, draft
   const missingProducts = products.length === 0;
   const missingCategories = categories.length === 0;
   const missingMaterials = materials.length === 0;
-  const missingTarget =
-    targetType === 'BLANK' ? papers.length === 0 : targetType === 'PRODUCT' ? missingProducts : missingCategories;
+  const missingPapers = papers.length === 0;
+  // 脚本未加载时不知道用户改选了哪个对象，三类都没有可选项时才不能提交。
+  const missingTarget = !scriptReady
+    ? missingPapers && missingProducts && missingCategories
+    : targetType === 'BLANK' ? missingPapers : targetType === 'PRODUCT' ? missingProducts : missingCategories;
 
   return (
     <form ref={formRef} action={formAction} aria-busy={pending} className="space-y-5" noValidate>
