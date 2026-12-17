@@ -9,6 +9,7 @@ import { login, selectExternalSalesForAdminOrder, withDb } from './_helpers';
 type Actor = 'owner' | 'sales';
 type Purpose = '寄样品' | '打样';
 const CREATE_CALL = /^\[null,\{/;
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
 const orders = (receiverName: string) => withDb(async (db) => (await db.query<{ id: string; orderNo: string; receiverAddress: string }>(
   'SELECT id,"orderNo","receiverAddress" FROM "Order" WHERE "receiverName"=$1 ORDER BY "createdAt"', [receiverName])).rows);
@@ -147,6 +148,78 @@ for (const [actor, entry] of [['sales', '/workbench'], ['owner', '/orders/new']]
     expect(errors).toEqual([]);
   });
 }
+
+const purposeButton = (page: Page, name: string) => page.getByRole('group', { name: '工单类型', exact: true }).getByRole('button', { name, exact: true });
+
+for (const [actor, entry] of [['sales', '/workbench'], ['owner', '/workbench'], ['sales', '/orders/new']] as const) {
+  test(`${actor}: ${entry} 没填完的打样，刷新后保留款式、数量和已填的尺寸`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const errors = await openEntry(page, actor, entry);
+    const receiverName = `半填${randomUUID().slice(0, 8)}`;
+    await purposeButton(page, '专版烫金').click();
+    await fillSample(page, actor, '打样', receiverName);
+    const custom = page.getByRole('checkbox', { name: '改尺寸（转管理员终价）' });
+    const width = page.getByRole('spinbutton', { name: '宽度', exact: true });
+    const height = page.getByRole('spinbutton', { name: '高度', exact: true });
+    const quantity = page.getByRole('spinbutton', { name: '数量', exact: true });
+    await custom.check();
+    await width.fill('88');
+    await height.fill('');
+
+    await page.reload();
+    await expect(page.getByLabel('收货人', { exact: true })).toHaveValue(receiverName);
+    await expect(purposeButton(page, '打样')).toHaveAttribute('aria-pressed', 'true');
+    await expect(custom).toBeChecked();
+    await expect(width).toHaveValue('88');
+    await expect(height).toHaveValue('');
+    await expect(quantity).toHaveValue('3');
+    await button(page, '核对费用').click();
+    await expect(page.getByRole('alert').filter({ hasText: '实际宽度和高度必须同时填写' })).toBeVisible();
+
+    // 数量清空后同样只是没填完，不会变回默认的 1000 个。
+    await height.fill('162');
+    await quantity.fill('');
+    await page.reload();
+    await expect(height).toHaveValue('162');
+    await expect(quantity).toHaveValue('');
+    await quantity.fill('5');
+    await button(page, '核对费用').click();
+    await expect(button(page, '保存工单')).toBeEnabled({ timeout: 30_000 });
+    await button(page, '保存工单').click();
+    await expect(button(page, '提交工单')).toBeEnabled();
+    expect(await withDb(async (db) => (await db.query(
+      `SELECT i.quantity, i."pricingRoute", i."actualWidthMm"::float8 AS width, i."actualHeightMm"::float8 AS height
+       FROM "OrderItem" i JOIN "Order" o ON o.id=i."orderId" WHERE o."receiverName"=$1`, [receiverName])).rows))
+      .toEqual([{ quantity: 5, pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL', width: 88, height: 162 }]);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('sales: 工作台缓存的打样款式无法恢复时说明原因，原内容另外保留', async ({ page }) => {
+  const errors = await openEntry(page, 'sales');
+  const receiverName = `缺损${randomUUID().slice(0, 8)}`;
+  await fillSample(page, 'sales', '打样', receiverName);
+  await expect.poll(() => page.evaluate(() => JSON.stringify(sessionStorage))).toContain(receiverName);
+  const stored = await page.evaluate(() => {
+    const key = Object.keys(sessionStorage).find((name) => name.startsWith('workbench-sample:'))!;
+    const saved = JSON.parse(sessionStorage.getItem(key)!);
+    const broken = JSON.stringify({ ...saved, item: { ...saved.item, crafts: null } });
+    sessionStorage.setItem(key, broken);
+    return { key, broken };
+  });
+  await page.reload();
+  const notice = page.getByRole('status').filter({ hasText: '款式无法恢复' });
+  await expect(notice).toBeVisible();
+  await expect(page.getByLabel('收货人', { exact: true })).toHaveValue(receiverName);
+  expect(await page.evaluate((value) => Object.values(sessionStorage).includes(value), stored.broken)).toBe(true);
+  await checkNotice(page);
+
+  await page.evaluate((key) => sessionStorage.setItem(key, '{'), stored.key);
+  await page.reload();
+  await expect(page.getByRole('status').filter({ hasText: '样品内容无法恢复' })).toBeVisible();
+  expect(await page.evaluate(() => Object.values(sessionStorage).includes('{'))).toBe(true);
+  expect(errors).toEqual([]);
+});
 
 async function checkNotice(page: Page) {
   const viewport = page.viewportSize()!;

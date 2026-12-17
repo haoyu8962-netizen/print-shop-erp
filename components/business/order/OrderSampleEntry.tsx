@@ -9,7 +9,7 @@ import type { PricingCraftIdentity } from '@/lib/order/pricing-route';
 import type { ExternalSalesAccountOption } from '@/lib/order/external-sales-association';
 import { WorkbenchCalculator } from '@/components/business/workbench/WorkbenchCalculator';
 import { PageHeader } from '@/components/ui-business';
-import { EMPTY_SAMPLE_FORM, type SampleOrderFormState } from './SampleOrderForm';
+import { EMPTY_SAMPLE_FORM, type SampleOrderFormState } from './sample-order-types';
 import { useOrderLeaveReport } from './order-creation-leave';
 
 type SamplePurpose = 'SAMPLE_SHIPMENT' | 'PROOF';

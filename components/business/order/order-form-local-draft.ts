@@ -161,6 +161,64 @@ function pickValues(
   return picked;
 }
 
+/**
+ * 恢复一个款式的草稿。没填完的尺寸、数量等原样保留，完整性在报价和建单时检查；
+ * 工单类型已停用或列表字段缺损、编辑器无法显示时返回 null。
+ */
+export function sanitizeOrderItemDraft(
+  item: unknown,
+  includeInternalFacts: boolean,
+): JsonObject | null {
+  const picked = pickValues(item, [
+    ...ITEM_FACT_KEYS,
+    ...(includeInternalFacts ? ITEM_INTERNAL_FACT_KEYS : []),
+  ]);
+  if (
+    !picked ||
+    typeof picked.pricingRoute !== 'string' ||
+    !isNewOrderPricingRoute(picked.pricingRoute as OrderItemPricingRoute)
+  )
+    return null;
+  // Incomplete scalar inputs can be restored for editing. These lists are
+  // always present in a form draft and are consumed as arrays by the editor.
+  if (
+    [
+      'crafts',
+      'frontFoilColors',
+      'backFoilColors',
+      'foilColors',
+      'printColors',
+    ].some(
+      (key) =>
+        !Array.isArray(picked[key]) ||
+        !(picked[key] as JsonValue[]).every(
+          (entry) => typeof entry === 'string',
+        ),
+    )
+  )
+    return null;
+  if (picked.customSizeRequested === undefined && picked.pricingRoute === OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL &&
+      picked.actualWidthMm === null && picked.actualHeightMm === null && typeof picked.specification === 'string' &&
+      parseCatalogDimensions(picked.specification)) {
+    picked.customSizeRequested = true;
+  }
+  if (
+    !Object.values(OrderLamination).some(
+      (value) => value === picked.lamination,
+    )
+  ) {
+    // Old drafts omitted this fact. Preserve the other entered fields, but
+    // never turn an unknown coated-paper finishing into a default price.
+    picked.lamination =
+      picked.pricingRoute === OrderItemPricingRoute.COLOR_PRINT &&
+      typeof picked.paperType === 'string' &&
+      isCoatedOrderPaper(picked.paperType)
+        ? null
+        : OrderLamination.NONE;
+  }
+  return picked;
+}
+
 export function sanitizeOrderFormDraftValues(
   value: unknown,
   pricingScope: LocalOrderFormDraftPricingScope,
@@ -178,55 +236,10 @@ export function sanitizeOrderFormDraftValues(
     root.externalSalesUserId = value.externalSalesUserId;
   }
   const items = value.items.map((item, itemIndex) => {
-    const picked = pickValues(item, [
-      ...ITEM_FACT_KEYS,
-      ...(includeInternalFacts ? ITEM_INTERNAL_FACT_KEYS : []),
-    ]);
-    if (
-      !picked ||
-      typeof picked.pricingRoute !== 'string' ||
-      !isNewOrderPricingRoute(picked.pricingRoute as OrderItemPricingRoute)
-    )
-      return null;
-    // Incomplete scalar inputs can be restored for editing. These lists are
-    // always present in a form draft and are consumed as arrays by the editor.
-    if (
-      [
-        'crafts',
-        'frontFoilColors',
-        'backFoilColors',
-        'foilColors',
-        'printColors',
-      ].some(
-        (key) =>
-          !Array.isArray(picked[key]) ||
-          !(picked[key] as JsonValue[]).every(
-            (entry) => typeof entry === 'string',
-          ),
-      )
-    )
-      return null;
+    const picked = sanitizeOrderItemDraft(item, includeInternalFacts);
+    if (!picked) return null;
     if (!Number.isSafeInteger(picked.fig) || Number(picked.fig) < 1) {
       picked.fig = itemIndex + 1;
-    }
-    if (picked.customSizeRequested === undefined && picked.pricingRoute === OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL &&
-        picked.actualWidthMm === null && picked.actualHeightMm === null && typeof picked.specification === 'string' &&
-        parseCatalogDimensions(picked.specification)) {
-      picked.customSizeRequested = true;
-    }
-    if (
-      !Object.values(OrderLamination).some(
-        (value) => value === picked.lamination,
-      )
-    ) {
-      // Old drafts omitted this fact. Preserve the other entered fields, but
-      // never turn an unknown coated-paper finishing into a default price.
-      picked.lamination =
-        picked.pricingRoute === OrderItemPricingRoute.COLOR_PRINT &&
-        typeof picked.paperType === 'string' &&
-        isCoatedOrderPaper(picked.paperType)
-          ? null
-          : OrderLamination.NONE;
     }
     if (!Number.isSafeInteger(picked.pack) || Number(picked.pack) < 1) {
       const legacyPack = packagingGroupValues

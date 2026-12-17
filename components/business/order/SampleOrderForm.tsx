@@ -34,17 +34,6 @@ import { ADMIN_EXTERNAL_SALES_REQUIRED_MESSAGE } from '@/lib/order/settlement';
 import { NoExternalSalesEmptyState } from './NoExternalSalesEmptyState';
 import { SampleExternalSalesField } from './SampleExternalSalesField';
 
-export const EMPTY_SAMPLE_FORM: SampleOrderFormState = {
-  name: '',
-  quantity: '1',
-  receiverName: '',
-  receiverPhone: '',
-  receiverAddress: '',
-  province: '',
-  packing: '',
-  collect: false,
-  remark: '',
-};
 const emptySampleContext: SampleOrderContext = {
   externalSalesUserId: null, promisedDate: null, isUrgent: false,
   expressCode: null, customName: undefined, packageRequirement: null,

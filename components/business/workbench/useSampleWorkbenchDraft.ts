@@ -2,27 +2,16 @@
 import type { SampleOrderEditorSnapshot } from '@/components/business/order/order-creation-editor';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { useOrderLeaveReport, type LocalDraftSaveFailure } from '@/components/business/order/order-creation-leave';
-import { isOrderSubmissionId } from '@/components/business/order/order-form-local-draft';
 import type { OrderCreationLifecycle } from '@/components/business/order/order-creation-editor';
-import { z } from 'zod';
-import { createOrderSchema, type CreateOrderInput } from '@/lib/auth/schemas';
+import type { CreateOrderInput } from '@/lib/auth/schemas';
 import type { OrderPurposeValue } from '@/lib/order/purpose';
-import { workbenchItemQuoteSchema } from '@/lib/workbench/item-quote';
+import { parseSampleDraft, type SampleDraftLoss } from './sample-draft';
 import {
   EMPTY_SAMPLE_FORM,
   type SampleOrderFormState,
   type SampleOrderContext,
   type SavedSampleDraft,
-} from '@/components/business/order/SampleOrderForm';
-
-const sampleContextSchema = z.object({
-  customName: createOrderSchema.shape.customName,
-  packageRequirement: createOrderSchema.shape.packageRequirement,
-  externalSalesUserId: createOrderSchema.shape.externalSalesUserId,
-  promisedDate: createOrderSchema.shape.promisedDate,
-  isUrgent: createOrderSchema.shape.isUrgent,
-  expressCode: createOrderSchema.shape.expressCode,
-});
+} from '@/components/business/order/sample-order-types';
 
 export function useSampleWorkbenchDraft(
   item: CreateOrderInput['items'][number],
@@ -44,7 +33,9 @@ export function useSampleWorkbenchDraft(
   /** 样品有自己的建单编号，随样品草稿保存；新建工单页里普通单的编号留给普通单。 */
   const [draftSubmissionId, setDraftSubmissionId] = useState<string | null>(initial?.editorSnapshot?.submissionId ?? null);
   const [draftReady, setDraftReady] = useState(Boolean(initial?.editorSnapshot));
+  const [draftLoss, setDraftLoss] = useState<SampleDraftLoss | null>(null);
   const sampleStorageKey = `workbench-sample:v1:${draftScope}`;
+  const unreadableKey = `${sampleStorageKey}:unreadable`;
   const specialLocked = specialBusy || sampleDraft !== null;
   useEffect(() => {
     if (entryInitial?.editorSnapshot) return;
@@ -53,49 +44,27 @@ export function useSampleWorkbenchDraft(
     Promise.resolve().then(() => {
       try {
         const raw = window.sessionStorage.getItem(sampleStorageKey);
-        if (raw) {
-          const saved = JSON.parse(raw);
-          if (
-            saved.purpose === 'PROOF' ||
-            saved.purpose === 'SAMPLE_SHIPMENT'
-          ) {
-            const fields = saved.form;
-            if (
-              fields &&
-              Object.keys(EMPTY_SAMPLE_FORM).every(
-                (key) =>
-                  typeof fields[key] ===
-                  typeof EMPTY_SAMPLE_FORM[key as keyof SampleOrderFormState],
-              )
-            ) {
-              if (!entryInitial) setPurpose(saved.purpose);
-              setSampleForm(fields);
-              const restoredContext = sampleContextSchema.safeParse(saved.context);
-              if (restoredContext.success) setContext(restoredContext.data);
-              if (
-                saved.purpose === 'PROOF' &&
-                workbenchItemQuoteSchema.safeParse({ item: saved.item }).success
-              )
-                setItem(saved.item);
-              if (
-                saved.draft &&
-                typeof saved.draft.orderId === 'string' &&
-                Array.isArray(saved.draft.itemIds) &&
-                saved.draft.itemIds.every(
-                  (id: unknown) => typeof id === 'string',
-                )
-              )
-                setSampleDraft(saved.draft);
-              if (isOrderSubmissionId(saved.submissionId)) setDraftSubmissionId(saved.submissionId);
-            }
-          }
+        const saved = raw ? parseSampleDraft(raw) : null;
+        if (saved) {
+          if (!entryInitial) setPurpose(saved.purpose);
+          setSampleForm(saved.form);
+          if (saved.context) setContext(saved.context);
+          if (saved.item) setItem(saved.item);
+          if (saved.draft) setSampleDraft(saved.draft);
+          if (saved.submissionId) setDraftSubmissionId(saved.submissionId);
+        }
+        const loss = saved ? saved.loss : raw ? 'all' : null;
+        if (raw && loss) {
+          setDraftLoss(loss);
+          // 接下来的自动保存会写入新内容，无法恢复的原内容另存一份。
+          window.sessionStorage.setItem(unreadableKey, raw);
         }
       } catch {
         /* Storage may be unavailable; server drafts remain accessible. */
       }
       setDraftReady(true);
     });
-  }, [sampleStorageKey, setItem, entryInitial]);
+  }, [sampleStorageKey, unreadableKey, setItem, entryInitial]);
   const draftContent = { purpose, item, form: sampleForm, draft: sampleDraft, context, submissionId: draftSubmissionId };
   const content = JSON.stringify(draftContent);
   const purposeStorageKey = initial?.purposeStorageKey;
@@ -146,8 +115,10 @@ export function useSampleWorkbenchDraft(
     setDraftSubmissionId(null);
     setSampleForm(EMPTY_SAMPLE_FORM);
     setContext(undefined);
+    setDraftLoss(null);
     try {
       window.sessionStorage.removeItem(sampleStorageKey);
+      window.sessionStorage.removeItem(unreadableKey);
     } catch {
       /* Optional local cache. */
     }
@@ -171,5 +142,5 @@ export function useSampleWorkbenchDraft(
     onBusyChange: setSpecialBusy,
     onUploadingChange: setUploading,
   };
-  return { purpose, setPurpose, specialLocked, sampleFormProps };
+  return { purpose, setPurpose, specialLocked, sampleFormProps, draftLoss: sampleDraft ? null : draftLoss };
 }

@@ -3,6 +3,7 @@
 import type { OrderCreationLifecycle, SampleOrderEditorSnapshot } from '@/components/business/order/order-creation-editor';
 import { type SampleOrderFormState, type SampleOrderContext, SampleOrderForm } from '@/components/business/order/SampleOrderForm';
 import { OrderPurposePicker } from '@/components/business/order/OrderPurposePicker';
+import type { SampleDraftLoss } from './sample-draft';
 import { useSampleWorkbenchDraft } from './useSampleWorkbenchDraft';
 import { useId, useRef, useState } from 'react';
 import { OrderCreationLeaveBoundary } from '@/components/business/order/order-creation-leave';
@@ -76,6 +77,13 @@ function UnavailableSelectionNotice({ issues, purpose, onReselect }: {
   />;
 }
 
+function SampleDraftLossNotice({ loss }: { loss: SampleDraftLoss | null }) {
+  if (!loss) return null;
+  return loss === 'item'
+    ? <ActionNotice className="my-4" tone="warning" title="上次选择的打样款式无法恢复" description="收件信息已保留，请重新选择款式，再核对费用。" />
+    : <ActionNotice className="my-4" tone="warning" title="上次没填完的样品内容无法恢复" description="请重新选择工单类型并填写。" />;
+}
+
 type WorkbenchCalculatorProps = {
   createEntry?: {
     purposeStorageKey?: string;
@@ -120,7 +128,7 @@ function WorkbenchCalculatorEditor({
       options.foilColors[0]?.name,
     ),
   );
-  const { purpose, setPurpose, specialLocked, sampleFormProps } = useSampleWorkbenchDraft(item, setItem, draftScope, createEntry);
+  const { purpose, setPurpose, specialLocked, sampleFormProps, draftLoss } = useSampleWorkbenchDraft(item, setItem, draftScope, createEntry);
   const selectedPurpose = purpose === 'STANDARD' ? item.pricingRoute : purpose;
   const [markup, setMarkup] = useState('35');
   const [transferError, setTransferError] = useState<string | null>(null);
@@ -189,6 +197,7 @@ function WorkbenchCalculatorEditor({
               if (value === 'SAMPLE_SHIPMENT' || value === 'PROOF') { setPurpose(value); createEntry?.onPurposeChange(value); }
               else if (value === 'STOCK_BLANK' || value === 'CUSTOM_SINGLE_FLAT_FOIL' || value === 'COLOR_PRINT') { if (createEntry) createEntry.onStandard(value, sampleFormProps.value); else { setPurpose('STANDARD'); select({ type: 'route', value }); } }
             }} />
+          <SampleDraftLossNotice loss={draftLoss} />
           {purpose === 'SAMPLE_SHIPMENT' ? <div className="mt-4"><SampleOrderForm lifecycle={createEntry?.lifecycle} canEditFees={createEntry?.canEditFees} externalSalesAccounts={externalSalesAccounts} purpose="SAMPLE_SHIPMENT" {...sampleFormProps} onComplete={() => { sampleFormProps.onComplete(); createEntry?.onComplete(); }} /></div> : !options.products.length ? <EmptyState title="暂无可报价产品" description="请联系管理员配置产品后重试" /> : <fieldset ref={itemFields} disabled={specialLocked} className="min-w-0">
           <UnavailableSelectionNotice issues={unavailable} purpose={purpose} onReselect={focusUnavailable} />
           <OrderItemCraftFields
