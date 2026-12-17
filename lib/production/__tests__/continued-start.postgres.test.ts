@@ -68,5 +68,9 @@ pg.sequential('只改交期后沿用原下发日 · isolated PostgreSQL', { time
     expect(ymd((await reviewOf(job.id)).periodStart)).toBe(day);
     expect((await getPieceworkSettlementDay({ workDate: day, reporterId: worker.id })).candidates).toMatchObject([{ obligations: [{ jobId: job.id, status: 'REVIEW' }] }]);
     await expect(lockPieceworkSettlement({ reporterId: worker.id, workDate: day, actor: facts.admin })).rejects.toThrow('存在待核对历史生产');
+    // 未完成的核对会延续到今天，同库其他套件批量日结时会遇到它，因此在这里完成核对。
+    await review(job.id, 'UNPRODUCED');
+    expect((await reviewOf(job.id)).status).toBe('UNPRODUCED');
+    expect(await db.productionFactReview.count({ where: { job: { workerId: worker.id }, status: { in: ['OPEN', 'CONFLICT'] } } })).toBe(0);
   });
 });
