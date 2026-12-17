@@ -12,6 +12,7 @@ import { recordOutsourcePaymentAction } from '@/actions/outsource';
 import type { OutsourcePaymentMutationResult } from '@/actions/outsource.types';
 import { formatMoney } from '@/lib/dashboard/format';
 import { formatDateTimeLocalShanghai } from '@/lib/format/dates';
+import { recordOutsourcePaymentSchema } from '@/lib/auth/schemas';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -70,6 +71,7 @@ export function OutsourcePaymentForm({
   const formRef = useRef<HTMLFormElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const confirmedRef = useRef(false);
+  const allowResetRef = useRef(false);
   const [idempotencyKey, setIdempotencyKey] = useState(
     initialIdempotencyKey,
   );
@@ -88,6 +90,8 @@ export function OutsourcePaymentForm({
           () => window.crypto.randomUUID(),
         ),
       );
+      // 只有记入成功才清空表单；被拒绝时保留已填内容，改正后可直接再提交。
+      allowResetRef.current = result.status === 'success';
       if (result.status === 'success') {
         formRef.current?.reset();
       }
@@ -135,8 +139,10 @@ export function OutsourcePaymentForm({
     amountInput.setCustomValidity('');
     const amount = Number(amountInput.value);
     const remaining = Number(remainingAmount);
-    if (!Number.isFinite(amount) || amount <= 0) {
-      amountInput.setCustomValidity('付款金额必须大于 0');
+    // 与提交时的校验同一规则，三位小数等格式问题在确认前就提示。
+    const format = recordOutsourcePaymentSchema.shape.amount.safeParse(amountInput.value);
+    if (!format.success) {
+      amountInput.setCustomValidity(format.error.issues[0]?.message ?? '付款金额格式不合法');
     } else if (!Number.isFinite(remaining) || amount - remaining > 0.0001) {
       amountInput.setCustomValidity(`本次最多可录入 ${remainingAmount}`);
     }
@@ -168,6 +174,9 @@ export function OutsourcePaymentForm({
       id={formId}
       action={action}
       onSubmit={handleSubmit}
+      onReset={(event) => {
+        if (!allowResetRef.current) event.preventDefault();
+      }}
       aria-busy={pending}
       className="space-y-3"
       data-risk-level="L2"
