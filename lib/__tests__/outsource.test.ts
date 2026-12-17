@@ -336,6 +336,7 @@ describe('createOutsourceOrder', () => {
       remark: baseInput.remark,
       createdById: foremanActor.id,
       itemSnapshots: [],
+      amountChanges: [],
     });
 
     await expect(
@@ -364,6 +365,7 @@ describe('createOutsourceOrder', () => {
       remark: baseInput.remark,
       createdById: foremanActor.id,
       itemSnapshots: [{ orderItemId: 'item-1', quantity: 5000 }],
+      amountChanges: [],
     });
 
     await expect(
@@ -395,6 +397,7 @@ describe('createOutsourceOrder', () => {
         { orderItemId: 'item-2', quantity: 1250 },
         { orderItemId: 'item-1', quantity: 5000 },
       ],
+      amountChanges: [],
     });
 
     await expect(
@@ -427,6 +430,7 @@ describe('createOutsourceOrder', () => {
       remark: baseInput.remark,
       createdById: foremanActor.id,
       itemSnapshots: [],
+      amountChanges: [],
     });
 
     await expect(
@@ -451,6 +455,7 @@ describe('createOutsourceOrder', () => {
       remark: baseInput.remark,
       createdById: 'other-actor',
       itemSnapshots: [{ orderItemId: 'item-1', quantity: 5000 }],
+      amountChanges: [],
     });
 
     await expect(

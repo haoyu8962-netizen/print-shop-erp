@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { db } from '@/lib/db';
 import { orderCascadeLockKey } from '@/lib/order/locks';
-import { createOutsourceOrder, markOutsourceReceived } from '@/lib/outsource';
+import { confirmOutsourceAmount, createOutsourceOrder, markOutsourceReceived } from '@/lib/outsource';
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/notification/dispatch', () => ({ dispatchNotification: vi.fn() }));
@@ -82,6 +82,27 @@ pg.sequential('外协创建逐款数量核对 · PostgreSQL', { timeout: 30_000 
     await expect(createOutsourceOrder({ ...inputFor(order, [1000, 500]), idempotencyKey: input.idempotencyKey }, admin)).rejects.toThrow(/请求标识已被其他内容使用/);
     expect(await frozenQuantities(created.id)).toEqual({ 1: 500, 2: 1000 });
     expect(await db.outsourceOrder.count({ where: { orderId: order.id } })).toBe(1);
+  });
+
+  it.each([
+    { created: null, confirmed: ['500.00'] },
+    { created: '300.00', confirmed: ['500.00', '450.00'] },
+  ])('创建时金额为 $created，之后改过应付金额，原请求重试仍返回原外协单', async ({ created, confirmed }) => {
+    const order = await twoStyleOrder();
+    const input = { ...inputFor(order, [500, 1000]), amount: created };
+    const row = await createOutsourceOrder(input, admin);
+    for (const amount of confirmed) {
+      await confirmOutsourceAmount(row.id, { idempotencyKey: randomUUID(), amount, reason: '补录应付' }, admin);
+    }
+    await expect(createOutsourceOrder(input, admin)).resolves.toEqual(row);
+    for (const amount of confirmed) {
+      await expect(createOutsourceOrder({ ...input, amount }, admin)).rejects.toThrow(/请求标识已被其他内容使用/);
+    }
+    const other = created === null ? '300.00' : null;
+    await expect(createOutsourceOrder({ ...input, amount: other }, admin)).rejects.toThrow(/请求标识已被其他内容使用/);
+    expect(await db.outsourceOrder.count({ where: { orderId: order.id } })).toBe(1);
+    const saved = await db.outsourceOrder.findUniqueOrThrow({ where: { id: row.id }, select: { amount: true } });
+    expect(saved.amount?.toFixed(2)).toBe(confirmed.at(-1));
   });
 
   it('数量修改先取得工单锁时，等待中的创建按修改后的数量核对', async () => {
