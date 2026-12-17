@@ -179,6 +179,8 @@ beforeEach(() => {
       priceRevision: 2,
       complete: true,
       changesRevision: true,
+      workOrderVersionAfter: 1,
+      reprintsPaper: false,
       blockers: [],
     },
   });
@@ -256,19 +258,32 @@ describe('administrator edit design', () => {
         ).toEqual([]);
       });
   }
-  it.each(['DRAFT', 'SUBMITTED', 'PENDING_FACTORY', 'CONFIRMED', 'RELEASED', 'FOILING', 'PACKING'] as const)(
-    '%s displays a paper version increase only when saving creates one', async (status) => {
+  // 版本与重印按预览返回的结果显示；暂停单由服务端按暂停前的阶段计算。
+  it.each([
+    ['DRAFT', 1, false], ['SUBMITTED', 1, false], ['PENDING_FACTORY', 1, false], ['CONFIRMED', 2, false],
+    ['RELEASED', 2, true], ['FOILING', 2, true], ['PACKING', 2, true], ['ON_HOLD', 2, true], ['ON_HOLD', 1, false],
+  ] as const)(
+    '%s with preview version v%i displays the paper version change the save creates', async (status, after, reprints) => {
+      mocks.preview.mockResolvedValue({
+        status: 'preview',
+        preview: { oldTotal: '180.00', newTotal: '340.00', quoteToken: 'quote-1', priceRevision: 2, complete: true,
+          changesRevision: true, workOrderVersionAfter: after, reprintsPaper: reprints, blockers: [] },
+      });
       mount({ status });
       await page.getByRole('spinbutton', { name: '数量（个）', exact: true }).fill('2000');
       await page.getByRole('button', { name: '保存修改…', exact: true }).click();
       const review = page.getByRole('alertdialog', { name: '保存工单修改', exact: true });
       await expect.element(review).toBeVisible();
-      if (['CONFIRMED', 'RELEASED', 'FOILING', 'PACKING'].includes(status)) {
+      if (after > 1) {
         await expect.element(review).toHaveTextContent('工单版本 v1 → v2');
+        await expect.element(review).not.toHaveTextContent('保留当前纸质工单版本');
       } else {
         await expect.element(review).toHaveTextContent('保留当前纸质工单版本');
         await expect.element(review).not.toHaveTextContent('v1 → v2');
       }
+      if (reprints) await expect.element(review).toHaveTextContent('原纸质工单作废，保存后需打印新版工单。');
+      else await expect.element(review).not.toHaveTextContent('原纸质工单作废');
+      if (status === 'ON_HOLD' && after > 1) await expect.element(review).toHaveTextContent('工单仍保持暂停，恢复生产后按新版执行。');
     },
   );
 

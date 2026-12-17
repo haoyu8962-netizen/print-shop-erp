@@ -63,7 +63,7 @@ import {
 import { calculateExternalOrderCharges } from '../price/external-order-charges';
 import { maybeCompleteProductionOrder, dispatchProductionCompletionNotification, type ProductionCompletionNotification, type ProductionCompletionTx } from '../production-completion';
 import { MAX_ORDER_ITEMS_PER_ORDER } from './limits';
-import { resolveOrderChangeStageInTx } from './change-stage';
+import { REPRINT_CHANGE_STATUSES, VERSIONED_CHANGE_STATUSES, resolveOrderChangeStageInTx } from './change-stage';
 import { proposedDueDateText, readProposedDueDate, dueDateChangePreview } from './change-due-date';
 import { collectPackagingChanges, type OrderPackagingChanges } from './change-request-display';
 import { orderCascadeLockKey } from './locks';
@@ -123,22 +123,11 @@ const CANCELLABLE_BY_REQUEST_STATUSES: OrderStatus[] = [
   OrderStatus.FOILING,
   OrderStatus.PACKING,
 ];
-const VERSIONED_CHANGE_STATUSES = new Set<OrderStatus>([
-  OrderStatus.CONFIRMED,
-  OrderStatus.RELEASED,
-  OrderStatus.FOILING,
-  OrderStatus.PACKING,
-]);
 const PLATE_PRESERVING_PRODUCTION_STATUSES = new Set<OrderStatus>([
   ...VERSIONED_CHANGE_STATUSES,
   // Legacy workflow state: production may already have consumed a physical
   // plate even though the row predates work-order generations.
   OrderStatus.IN_PRODUCTION,
-]);
-const REPRINT_CHANGE_STATUSES = new Set<OrderStatus>([
-  OrderStatus.RELEASED,
-  OrderStatus.FOILING,
-  OrderStatus.PACKING,
 ]);
 type ReprintChangeStatus =
   | typeof OrderStatus.RELEASED

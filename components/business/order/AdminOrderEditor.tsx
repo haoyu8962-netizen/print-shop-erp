@@ -585,9 +585,14 @@ function EditorConfirmationSection({
           ...(differences.some((diff) => diff.field === 'externalSalesUserId')
             ? ['工单及后续对账归属新账号，原账号将无法查看此工单。']
             : []),
+          // 版本与重印以预览结果为准：暂停单按暂停前的阶段处理。
           ...(review?.changesRevision
-            ? ['CONFIRMED', 'RELEASED', 'FOILING', 'PACKING'].includes(props.status)
-              ? [`工单版本 v${props.workOrderVersion} → v${props.workOrderVersion + 1}。`]
+            ? review.workOrderVersionAfter > props.workOrderVersion
+              ? [
+                  `工单版本 v${props.workOrderVersion} → v${review.workOrderVersionAfter}。`,
+                  ...(review.reprintsPaper ? ['原纸质工单作废，保存后需打印新版工单。'] : []),
+                  ...(props.status === 'ON_HOLD' ? ['工单仍保持暂停，恢复生产后按新版执行。'] : []),
+                ]
               : ['保留当前纸质工单版本。']
             : ['仅修改资料，保留当前工单版本与费用。']),
         ]}

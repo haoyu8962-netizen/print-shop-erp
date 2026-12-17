@@ -12,6 +12,7 @@ import {
   reviewOrderChangeRequest,
 } from './change-request';
 import { OrderChangeRequestError } from './change-request-error';
+import { previewOrderChangeWorkOrderImpactInTx } from './change-stage';
 import {
   dispatchProductionCompletionNotification,
   type ProductionCompletionNotification,
@@ -78,6 +79,8 @@ export async function editAdminOrder(
           priceRevision: before.priceRevision,
           complete: true,
           changesRevision: false,
+          workOrderVersionAfter: before.workOrderVersion,
+          reprintsPaper: false,
           blockers: [],
         };
         if (input.items.length || dateChanged) {
@@ -121,6 +124,7 @@ export async function editAdminOrder(
             priceRevision: quoted.priceRevision,
             complete: quoted.complete,
             changesRevision: true,
+            ...(await previewOrderChangeWorkOrderImpactInTx(tx, before)),
             pendingCharges: quoted.pendingCharges,
             blockers: quoted.pendingCharges
               .filter((charge) => charge.amount === null)
