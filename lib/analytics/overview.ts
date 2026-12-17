@@ -3,7 +3,9 @@ import { cache } from 'react';
 import { Prisma } from '@/generated/prisma/client';
 import type { ProductCategory } from '@/generated/prisma/enums';
 import { productCategoryLabel } from '@/lib/auth/role-labels';
-import { analyticsRead, type AnalyticsActor } from './queries';
+import { loadUnknownProcessingOrderIds } from '@/lib/order/export-amounts';
+import { analyticsRead, orderWhere, type AnalyticsActor } from './queries';
+import { processingAmountHint } from './reports';
 import { analyticsRange, analyticsUrl, type AnalyticsFilters } from './filters';
 import type { AnalyticsGroup, AnalyticsMetric } from './types';
 import { analyticsSalesCondition } from './sales-scope';
@@ -29,9 +31,11 @@ export const getAnalyticsOverview = cache(async (actor: AnalyticsActor, filters:
       WHERE ${where} GROUP BY p.category ORDER BY count(DISTINCT o.id) DESC, category`,
   ]);
   const total = totals[0];
+  // 只为待核价工单读取报价记录，范围与上面的汇总相同。
+  const unpricedProcessing = total?.pending ? (await loadUnknownProcessingOrderIds(tx, orderWhere(filters))).size : 0;
   const metrics: AnalyticsMetric[] = [
     { label: '提交工单', value: String(total?.count ?? 0), format: 'quantity', hint: '按提交日期，不含取消工单' },
-    { label: '加工费', value: total?.processing ?? '0', format: 'money', hint: '含入袋加工费及待核价金额' },
+    { label: '加工费', value: total?.processing ?? '0', format: 'money', hint: processingAmountHint(unpricedProcessing) },
     { label: '待核价', value: String(total?.pending ?? 0), format: 'quantity' },
     { label: '免费工单', value: String(total?.free ?? 0), format: 'quantity' },
   ];

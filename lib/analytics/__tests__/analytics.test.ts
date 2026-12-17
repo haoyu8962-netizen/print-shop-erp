@@ -32,36 +32,35 @@ describe('analytics filters and scope', () => {
 });
 describe('analytics money and reporting', () => {
   it('adds exact decimal amounts, avoids packaging double count and ignores waived charges', () => {
-    const report = orderReport([order(), order({ id: 'b', processingAmount: new Decimal('0.20'), customerCharges: [{ amount: new Decimal('50'), status: 'WAIVED', category: { name: '作废' } }] })], filters, true);
+    const report = orderReport([order(), order({ id: 'b', processingAmount: new Decimal('0.20'), customerCharges: [{ amount: new Decimal('50'), status: 'WAIVED', category: { name: '作废' } }] })], filters, new Set(), true);
     expect(report.metrics[1].value).toBe('0.30');
     expect(report.tables[3].rows).toEqual([[{ value: '加工费（含入袋）' }, { value: '0.30', format: 'money' }]]);
     expect(analyticsCsv(report, filters)).toContain("'=HYPERLINK");
   });
   it.each([null, { schemaVersion: 1, processingAmount: '999.00', charges: [] }])('preserves the known frozen total without substituting invalid/missing details: %j', snapshot => {
-    const report = orderReport([order({ agentMonthlyBillItem: { bill: { id: 'b', status: 'CONFIRMED' }, settledFeeSnapshot: new Decimal('10'), settlementDetailSnapshot: snapshot, credits: [] } })], filters);
+    const report = orderReport([order({ agentMonthlyBillItem: { bill: { id: 'b', status: 'CONFIRMED' }, settledFeeSnapshot: new Decimal('10'), settlementDetailSnapshot: snapshot, credits: [] } })], filters, new Set());
     expect(report.tables[3].rows).toEqual([[{ value: '已出账未分解' }, { value: '10.00', format: 'money' }]]); expect(report.tables[3].note).toContain('1 单');
   });
   it('labels estimates separately from confirmed customer fees', () => {
-    const report = orderReport([order({ customerCharges: [{ amount: new Decimal('10'), status: 'ESTIMATED', category: { name: '运费' } }, { amount: new Decimal('20'), status: 'FINAL', category: { name: '运费' } }] })], filters);
+    const report = orderReport([order({ customerCharges: [{ amount: new Decimal('10'), status: 'ESTIMATED', category: { name: '运费' } }, { amount: new Decimal('20'), status: 'FINAL', category: { name: '运费' } }] })], filters, new Set());
     expect(report.tables[3].rows.map(row => row[0].value)).toContain('运费（预估）');
     expect(report.tables[3].rows.map(row => row[0].value)).toContain('运费');
   });
   it('款式待人工核价时加工费不当作零元，分项记为待核对', () => {
     const pending = order({
-      pricingStatus: 'PENDING_ADMIN_CONFIRMATION', processingAmount: new Decimal('0'), confirmedFee: null, quotedFeeCompleteness: 'EXCLUDES_MANUAL_ITEMS',
-      items: [{ id: 'i', quoteDisposition: 'MANUAL_PRICING_REQUIRED', quantity: 1 }],
+      pricingStatus: 'PENDING_ADMIN_CONFIRMATION', processingAmount: new Decimal('0'),
       customerCharges: [{ amount: new Decimal('55.30'), status: 'FINAL', category: { name: '运费' } }, { amount: new Decimal('5'), status: 'FINAL', category: { name: '纸箱费' } }],
     } as unknown as Partial<AnalyticsOrder>);
-    const report = orderReport([pending], filters, true);
+    const report = orderReport([pending], filters, new Set([pending.id]), true);
     expect(report.details.rows[0][4]).toEqual({ value: null, format: 'money' });
     expect(report.tables[3].note).toContain('1 单的分项待核对');
     expect(report.metrics[1].hint).toContain('1 单待核价');
-    expect(analyticsCsv(report, filters)).not.toMatch(/0\.00,待/);
-    expect(analyticsCsv(report, filters)).toContain('待核对');
+    expect(analyticsCsv(report, filters)).toContain('"2026-10-03","待核对",');
   });
-  it('已确认终价的工单照常显示加工费', () => {
-    const confirmed = order({ processingAmount: new Decimal('0'), confirmedFee: new Decimal('0'), quotedFeeCompleteness: 'EXCLUDES_MANUAL_ITEMS', items: [{ id: 'i', quoteDisposition: 'MANUAL_PRICING_REQUIRED', quantity: 1 }] } as unknown as Partial<AnalyticsOrder>);
-    expect(orderReport([confirmed], filters, true).details.rows[0][4]).toEqual({ value: '0.00', format: 'money' });
+  it('加工费已核定为零元的工单照常显示零元', () => {
+    const report = orderReport([order({ processingAmount: new Decimal('0') })], filters, new Set(), true);
+    expect(report.details.rows[0][4]).toEqual({ value: '0.00', format: 'money' });
+    expect(report.metrics[1].hint).toBe('含入袋加工费');
   });
   it('de-duplicates orders within categories and keeps cross-category counts explicit', () => {
     const items = [{ id: '1', craft: 'FULL', crafts: ['FULL', 'legacy-print', 'legacy-full'], paperType: '纸', specification: 'A', quantity: 10, subtotal: new Decimal(1), product: { category: 'CUSTOM_FLAT_FOIL' } }, { id: '2', craft: 'FULL', crafts: [], paperType: '纸', specification: 'B', quantity: 20, subtotal: new Decimal(1), product: { category: 'CUSTOM_FLAT_FOIL' } }] as AnalyticsOrder['items'];

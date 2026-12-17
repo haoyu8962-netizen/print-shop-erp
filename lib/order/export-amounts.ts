@@ -1,6 +1,6 @@
 import Decimal from 'decimal.js';
 import type { Prisma } from '../../generated/prisma/client';
-import { OrderItemQuoteDisposition, OrderStatus } from '../../generated/prisma/enums';
+import { OrderItemQuoteDisposition, OrderPricingStatus, OrderStatus } from '../../generated/prisma/enums';
 import { xlsxDecimal, type XlsxCellValue } from '../export/xlsx';
 import { currentCustomerFee, hasIncompleteCustomerFee, isUnquotedDraft } from './current-customer-fee';
 import { CUSTOMER_FEE_SOURCE_LABELS } from './customer-fee';
@@ -75,26 +75,44 @@ const ITEM_PRICING_FACTS_SELECT = {
   unitPrice: true, fixedFee: true, subtotal: true, priceOverrideReason: true, pricingSnapshot: true,
 } as const satisfies Prisma.OrderItemSelect;
 
-/** 本批须由管理员核价、尚未核定的款式。只读这些款式的报价记录。 */
-export async function loadUnknownItemAmountIds(tx: Prisma.TransactionClient, orderIds: readonly string[]): Promise<Set<string>> {
+async function findUnknownAmountItems(tx: Prisma.TransactionClient, where: Prisma.OrderItemWhereInput) {
   const items = await tx.orderItem.findMany({
-    where: { orderId: { in: [...orderIds] }, quoteDisposition: OrderItemQuoteDisposition.MANUAL_PRICING_REQUIRED },
+    where: { ...where, quoteDisposition: OrderItemQuoteDisposition.MANUAL_PRICING_REQUIRED },
     select: ITEM_PRICING_FACTS_SELECT,
   });
-  return new Set(items.filter(isItemAmountUnknown).map((item) => item.id));
+  return items.filter(isItemAmountUnknown);
 }
 
-/** 本批金额尚未核定的包装组。 */
-export async function loadUnknownPackagingAmountIds(tx: Prisma.TransactionClient, orderIds: readonly string[]): Promise<Set<string>> {
+async function findUnknownAmountPackagingGroups(tx: Prisma.TransactionClient, where: Prisma.OrderPackagingGroupWhereInput) {
   const groups = await tx.orderPackagingGroup.findMany({
-    where: { orderId: { in: [...orderIds] } },
+    where,
     select: {
       id: true, orderId: true, mode: true, actualBagCount: true, unitPrice: true, subtotal: true,
       priceOverrideReason: true, pricingSnapshot: true,
       lines: { select: { unitsPerBag: true, orderItem: { select: { id: true } } } },
     },
   });
-  return new Set(groups.filter((group) => packagingHasUnknownAmount(group.orderId, group)).map((group) => group.id));
+  return groups.filter((group) => packagingHasUnknownAmount(group.orderId, group));
+}
+
+/** 本批须由管理员核价、尚未核定的款式。只读这些款式的报价记录。 */
+export async function loadUnknownItemAmountIds(tx: Prisma.TransactionClient, orderIds: readonly string[]): Promise<Set<string>> {
+  return new Set((await findUnknownAmountItems(tx, { orderId: { in: [...orderIds] } })).map((item) => item.id));
+}
+
+/** 本批金额尚未核定的包装组。 */
+export async function loadUnknownPackagingAmountIds(tx: Prisma.TransactionClient, orderIds: readonly string[]): Promise<Set<string>> {
+  return new Set((await findUnknownAmountPackagingGroups(tx, { orderId: { in: [...orderIds] } })).map((group) => group.id));
+}
+
+/** 加工费（含入袋）尚未全部核定的待核价工单；只有运费、制版费等其他收费待核的不在其中。 */
+export async function loadUnknownProcessingOrderIds(tx: Prisma.TransactionClient, where: Prisma.OrderWhereInput): Promise<Set<string>> {
+  const order: Prisma.OrderWhereInput = {
+    AND: [where, { pricingStatus: OrderPricingStatus.PENDING_ADMIN_CONFIRMATION, confirmedFee: null, settledFee: null }],
+  };
+  const items = await findUnknownAmountItems(tx, { order });
+  const groups = await findUnknownAmountPackagingGroups(tx, { order });
+  return new Set([...items, ...groups].map((row) => row.orderId));
 }
 
 export function pricedCellState(unquotedDraft: boolean, unknown: boolean): PricedCellState {

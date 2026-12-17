@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { prepareAssignedProduction } from './_assigned-production';
 import { E2E_USERS, E2E_PASSWORD, getUserIdByUsername, login, seedDashboardSnapshot, expectNoNextErrorOverlay } from './_helpers';
 
 test('analytics filters, detail links, five read-only views and CSV exports work together', async ({ page }) => {
@@ -37,6 +38,45 @@ test('analytics filters, detail links, five read-only views and CSV exports work
   const orderLink = details.locator('a[href^="/orders/"]').first();
   const href = await orderLink.getAttribute('href');
   await orderLink.click(); await expect(page).toHaveURL(new RegExp(`${href}$`));
+});
+
+test('待核加工费在总览、订单与收费和导出中说明一致，只有快递费待核的工单照常显示加工费', async ({ page }) => {
+  test.setTimeout(150_000);
+  const data = prepareAssignedProduction<{ salesId: string; freight: { orderNo: string; amount: string }; item: { orderNo: string } }>(`
+    const { createExternalDraft, submitWithLatestQuote } = require('./lib/order/__tests__/fixtures/external-order.ts');
+    const submitted = async (input) => {
+      const orderId = await createExternalDraft(facts.sales, input);
+      await submitWithLatestQuote(orderId, facts.sales);
+      const order = await db.order.update({ where: { id: orderId }, data: { customName: null, submittedAt: new Date('2026-05-21T04:00:00Z') } });
+      return { orderNo: order.orderNo, amount: order.processingAmount.toFixed(2) };
+    };
+    return { salesId: facts.sales.id,
+      freight: await submitted({ quantity: 2200, unitsPerBag: 10 }),
+      item: await submitted({ quantity: 1000, unitsPerBag: 1, mixedSecondStyle: true, customSizeSecondStyle: true, isSfCollect: true }) };
+  `);
+  const query = `from=2026-05-21&to=2026-05-21&sales=${data.salesId}`;
+  const hint = '含入袋加工费；1 单待核价，仅含已报价部分';
+  await login(page, { from: `/owner/analytics?${query}`, username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+  await expect(page.locator('[data-slot="dashboard-charts-deferred"]').getByText(hint, { exact: true })).toBeVisible();
+
+  await page.goto(`/owner/analytics?view=orders&${query}`);
+  const report = page.locator('[data-slot="analytics-report"]:visible');
+  await expect(report.getByText(hint, { exact: true })).toBeVisible();
+  const details = page.getByRole('region', { name: '工单明细', exact: true });
+  const amount = (orderNo: string) => details.getByRole('row').filter({ hasText: orderNo }).getByRole('cell').nth(4);
+  await expect(amount(data.freight.orderNo)).toContainText(data.freight.amount);
+  await expect(amount(data.item.orderNo)).toHaveText('待核对');
+
+  for (const view of ['overview', 'orders']) {
+    const response = await page.request.get(`/api/owner/analytics/export?view=${view}&${query}`);
+    expect(response.status()).toBe(200);
+    const rows = (await response.text()).split('\r\n').map(line => line.slice(1, -1).split('","'));
+    const row = (label: string) => rows.find(cells => cells[0] === label) ?? [];
+    expect(row('加工费')[2]).toBe(hint);
+    expect(row(data.freight.orderNo)[4]).toBe(data.freight.amount);
+    expect(row(data.item.orderNo)[4]).toBe('待核对');
+  }
+  await expectNoNextErrorOverlay(page);
 });
 
 test('analytics rejects invalid ranges and unauthorized CSV sessions', async ({ page }) => {

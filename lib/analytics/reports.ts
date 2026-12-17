@@ -46,15 +46,14 @@ export function adjustmentTotals(order: AnalyticsOrder) {
   return { count: credits.length, requested, applied, remaining: new Decimal(requested).minus(applied).toFixed(2) };
 }
 
-/** 款式须人工核价且尚无终价：保存的加工费只是已知部分，不能当作零元展示。 */
-export function processingAmountPending(order: AnalyticsOrder) {
-  if (order.confirmedFee !== null || order.settledFee !== null) return false;
-  return order.quotedFeeCompleteness === 'EXCLUDES_MANUAL_ITEMS' || order.items.some(item => item.quoteDisposition === 'MANUAL_PRICING_REQUIRED');
+/** 加工费合计的说明；总览页面、订单与收费页面和导出共用。 */
+export function processingAmountHint(unpricedCount: number) {
+  return unpricedCount ? `含入袋加工费；${unpricedCount} 单待核价，仅含已报价部分` : '含入袋加工费';
 }
 
-export function orderReport(orders: AnalyticsOrder[], filters: AnalyticsFilters, all = false): AnalyticsReport {
+/** unpricedProcessing 为款式或入袋费待核的工单；其保存的加工费只是已知部分，不能当作全额展示。 */
+export function orderReport(orders: AnalyticsOrder[], filters: AnalyticsFilters, unpricedProcessing: ReadonlySet<string>, all = false): AnalyticsReport {
   const pending = orders.filter(order => order.pricingStatus === 'PENDING_ADMIN_CONFIRMATION').length;
-  const unpricedProcessing = orders.filter(processingAmountPending).length;
   const feeGroups = new Map<string, Decimal>();
   let uncovered = 0;
   const add = (name: string, amount: Decimal.Value) => feeGroups.set(name, (feeGroups.get(name) ?? new Decimal(0)).plus(amount));
@@ -67,7 +66,7 @@ export function orderReport(orders: AnalyticsOrder[], filters: AnalyticsFilters,
       for (const charge of evidence.charges) add('其他收费（已出账）', charge.amount);
     } else {
       add('加工费（含入袋）', order.processingAmount.toString());
-      let missing = processingAmountPending(order);
+      let missing = unpricedProcessing.has(order.id);
       for (const charge of order.customerCharges) {
         if (charge.status === 'WAIVED') continue;
         if (charge.amount === null) { missing = true; continue; }
@@ -85,7 +84,7 @@ export function orderReport(orders: AnalyticsOrder[], filters: AnalyticsFilters,
   return {
     metrics: [
       { label: '提交工单', value: String(orders.length), format: 'quantity', hint: '按提交日期，取消工单另在成本中核对' },
-      { label: '加工费', value: sumMoney(orders.map(o => o.processingAmount.toString())), format: 'money', hint: unpricedProcessing ? `含入袋加工费；${unpricedProcessing} 单待核价，仅含已报价部分` : '含入袋加工费' },
+      { label: '加工费', value: sumMoney(orders.map(o => o.processingAmount.toString())), format: 'money', hint: processingAmountHint(unpricedProcessing.size) },
       { label: '待核价', value: String(pending), format: 'quantity' },
       { label: '免费工单', value: String(orders.filter(o => o.billingMode === 'NO_CHARGE').length), format: 'quantity' },
     ],
@@ -95,7 +94,7 @@ export function orderReport(orders: AnalyticsOrder[], filters: AnalyticsFilters,
       { title: '抵扣与补收', columns: ['工单', '抵扣/补收', '已入账', '待入账'], rows: orders.flatMap(order => { const adjustment = adjustmentTotals(order); return adjustment.count ? [[textCell(order.customName || order.orderNo, `/orders/${order.id}`), moneyCell(adjustment.requested), moneyCell(adjustment.applied), moneyCell(adjustment.remaining)]] : []; }), note: '按所选原工单归集全部后续调整；负数为抵扣，正数为补收，不重复加入加工费。' },
       { title: '收费构成', columns: ['收费项目', '已知金额'], rows: [...feeGroups].map(([name, amount]) => [textCell(name), moneyCell(amount.toFixed(2))]), note: `已出账工单使用账单金额；${uncovered} 单的分项待核对。加工费已含入袋费。` },
     ],
-    ...paginateTable({ title: '工单明细', columns: ['工单', '销售', '客户', '提交日期', '加工费', '状态'], rows: orders.map(o => [textCell(o.customName || o.orderNo, `/orders/${o.id}`), textCell(orderExternalSalesName(o)), textCell(o.customerRef), textCell(o.submittedAt ? todayShanghai(o.submittedAt) : null), moneyCell(processingAmountPending(o) ? null : new Decimal(o.processingAmount.toString()).toFixed(2)), textCell(ORDER_STATUS_REGISTRY[o.status].label)]) }, filters.page, all),
+    ...paginateTable({ title: '工单明细', columns: ['工单', '销售', '客户', '提交日期', '加工费', '状态'], rows: orders.map(o => [textCell(o.customName || o.orderNo, `/orders/${o.id}`), textCell(orderExternalSalesName(o)), textCell(o.customerRef), textCell(o.submittedAt ? todayShanghai(o.submittedAt) : null), moneyCell(unpricedProcessing.has(o.id) ? null : new Decimal(o.processingAmount.toString()).toFixed(2)), textCell(ORDER_STATUS_REGISTRY[o.status].label)]) }, filters.page, all),
     notes: [],
   };
 }
