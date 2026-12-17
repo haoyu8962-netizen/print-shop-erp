@@ -1324,6 +1324,28 @@ describe('processQueuedOrderExport', () => {
     expect(deleteArtifactMock).not.toHaveBeenCalled();
   });
 
+  it('发布结果丢失且复查也失败时保留本次文件，交给未登记文件清理', async () => {
+    const responseLost = new Error('commit response lost');
+    const recheckFailed = new Error('connection reset');
+    dbMock.orderExport.findUnique
+      .mockResolvedValueOnce(queuedExportRow())
+      .mockRejectedValueOnce(recheckFailed);
+    dbMock.order.findMany.mockResolvedValue([]);
+    writeXlsxFileMock.mockResolvedValue({ byteLength: 128, sheetCount: 15 });
+    txMock.orderExport.findUniqueOrThrow.mockResolvedValue(queuedExportRow({ status: OrderExportStatus.READY }));
+    dbMock.$transaction.mockImplementationOnce(async (callback) => callback(txMock));
+    dbMock.$transaction.mockImplementationOnce(async (callback: unknown) => {
+      await (callback as (tx: typeof txMock) => Promise<unknown>)(txMock);
+      throw responseLost;
+    });
+
+    const outcome = await processQueuedOrderExport('export-1').catch((error: unknown) => error);
+    expect(dbMock.orderExport.findUnique).toHaveBeenCalledTimes(2);
+    expect(deleteArtifactMock).not.toHaveBeenCalled();
+    // 无法确认是否已发布时报告原错误，由后台重试复查。
+    expect(outcome).toBe(responseLost);
+  });
+
   it('expires and deletes an attempt that crosses its deadline before READY publish', async () => {
     vi.useFakeTimers();
     try {

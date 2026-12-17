@@ -456,6 +456,7 @@ export async function processQueuedAgentMonthlyBillExport(
 
   await executionCheckpoint(context);
   await ensureAgentMonthlyBillExportArtifactDir();
+  const publish = { unconfirmed: false };
   try {
     // One REPEATABLE READ snapshot covers membership and every sheet. A DRAFT
     // synchronization or CONFIRMED -> PAID transition racing this worker can
@@ -507,11 +508,12 @@ export async function processQueuedAgentMonthlyBillExport(
       byteLength: result.byteLength,
       completedAt,
       actor,
+      outcome: publish,
     });
     await cleanupExpiredAgentMonthlyBillExports().catch(() => undefined);
     return exportResult(updated);
   } catch (error) {
-    await deleteAgentMonthlyBillExportArtifact(artifactName);
+    if (!publish.unconfirmed) await deleteAgentMonthlyBillExportArtifact(artifactName);
     throw error;
   } finally {
     await unlink(membershipPath).catch(() => undefined);
@@ -942,6 +944,8 @@ async function publishReadyExport(input: {
   byteLength: number;
   completedAt: Date;
   actor: AuditActor;
+  /** 提交结果和复查都失败时置为 true，调用方据此保留文件。 */
+  outcome: { unconfirmed: boolean };
 }) {
   try {
     return await db.$transaction(async (tx) => {
@@ -985,6 +989,10 @@ async function publishReadyExport(input: {
   } catch (error) {
     const published = await db.agentMonthlyBillExport.findUnique({
       where: { id: input.exportId },
+    }).catch(() => {
+      // 无法确认是否已发布：保留本次文件。未被就绪记录引用的文件由定期清理删除。
+      input.outcome.unconfirmed = true;
+      throw error;
     });
     if (
       published?.status === AgentMonthlyBillExportStatus.READY &&

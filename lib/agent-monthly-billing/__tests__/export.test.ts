@@ -377,6 +377,27 @@ describe('processQueuedAgentMonthlyBillExport', () => {
     );
   });
 
+  it('发布结果丢失且复查也失败时保留本次文件，交给未登记文件清理', async () => {
+    const responseLost = new Error('commit response lost');
+    dbMock.agentMonthlyBillExport.findUnique
+      .mockResolvedValueOnce(exportRow({ createdBy: { ...actor, isActive: true } }))
+      .mockRejectedValueOnce(new Error('connection reset'));
+    dbMock.agentMonthlyBillExportSnapshot.findMany.mockResolvedValue([]);
+    dbMock.agentMonthlyBillExport.findUniqueOrThrow.mockResolvedValue(exportRow({ status: AgentMonthlyBillExportStatus.READY }));
+    dbMock.$transaction
+      .mockImplementationOnce(async (callback) => callback(dbMock))
+      .mockImplementationOnce(async (callback) => {
+        await callback(dbMock);
+        throw responseLost;
+      });
+
+    const outcome = await processQueuedAgentMonthlyBillExport('export-1').catch((error: unknown) => error);
+    expect(dbMock.agentMonthlyBillExport.findUnique).toHaveBeenCalledTimes(2);
+    expect(artifactMock.deleteAgentMonthlyBillExportArtifact).not.toHaveBeenCalled();
+    // 无法确认是否已发布时报告原错误，由后台重试复查。
+    expect(outcome).toBe(responseLost);
+  });
+
   it('keeps the request-time DRAFT row when the live bill becomes CONFIRMED before execution', async () => {
     dbMock.agentMonthlyBillExport.findUnique.mockResolvedValueOnce(null);
     dbMock.agentMonthlyBill.findMany.mockResolvedValueOnce([snapshotSource()]);

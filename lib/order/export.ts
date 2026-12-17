@@ -347,6 +347,7 @@ export async function processQueuedOrderExport(
   context.signal?.throwIfAborted();
   await ensureOrderExportArtifactDir();
   let matchedOrderCount = 0;
+  let publishUnconfirmed = false;
   try {
     const result = await db.$transaction(async (tx) => {
       if (stored.scope === 'selected') {
@@ -426,6 +427,10 @@ export async function processQueuedOrderExport(
         // ambiguous commit would leave a READY ledger pointing at a removed XLSX.
         const published = await db.orderExport.findUnique({
           where: { id: orderExport.id },
+        }).catch(() => {
+          // 无法确认是否已发布：保留本次文件。未被就绪记录引用的文件由定期清理删除。
+          publishUnconfirmed = true;
+          throw publishError;
         });
         if (
           published?.status === OrderExportStatus.READY &&
@@ -441,7 +446,7 @@ export async function processQueuedOrderExport(
     await cleanupExpiredOrderExports().catch(() => undefined);
     return exportResult(updated);
   } catch (error) {
-    await deleteOrderExportArtifact(artifactName);
+    if (!publishUnconfirmed) await deleteOrderExportArtifact(artifactName);
     throw error;
   } finally {
     await unlink(membershipPath).catch(() => undefined);
