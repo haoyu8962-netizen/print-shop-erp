@@ -8,7 +8,7 @@ import {
 import { UnauthorizedError } from '../auth/errors';
 import { db } from '../db';
 import { shanghaiDayBoundary, todayShanghai } from '../dashboard/shanghai-clock';
-import { buildOrderWhere } from './list-query';
+import { buildOrderWhere, loadWorkerJobVersions } from './list-query';
 import { overdueCutoff } from './promised-date';
 import { FACTORY_CONFIRMATION_PENDING_STATUSES } from './factory-confirmation-preflight';
 import { FULFILLMENT_PRICING_STATUSES } from './fulfillment-pricing-policy';
@@ -256,13 +256,15 @@ export function andWhere(...parts: Prisma.OrderWhereInput[]): Prisma.OrderWhereI
   return { AND: parts };
 }
 
+/** 按师傅查询时须传入 loadWorkerJobVersions 的结果，见 buildOrderWhere。 */
 export function buildAdminWorkspaceBaseWhere(
   actor: AdminOrdersActor,
   query: AdminOrderWorkspaceQuery,
+  workerJobVersions: readonly number[] = [],
 ): Prisma.OrderWhereInput {
   assertAdmin(actor);
   return andWhere(
-    buildOrderWhere(actor, query.list.filters),
+    buildOrderWhere(actor, query.list.filters, workerJobVersions),
     ...(query.pendingWages ? [{ productionJobs: { some: { OR: [{ wages: { some: { amount: null } } }, { factReview: { is: { status: 'WAGES_DUE' } } }, { wageSupplements: { some: { status: 'DUE' } } }] } } }] : []),
     query.starred ? { stars: { some: { userId: actor.id } } } : {},
     query.unbilled
@@ -303,7 +305,7 @@ export async function resolveAdminWorkspaceResultWhere(
       ? { id: { in: await loadCurrentPrintOrderIds(db) } }
       : adminQueueWhere(query.queue);
   return andWhere(
-    buildAdminWorkspaceBaseWhere(actor, query),
+    buildAdminWorkspaceBaseWhere(actor, query, await loadWorkerJobVersions(db, query.list.filters)),
     queueWhere,
     query.signal ? adminSignalWhere(query.signal, now) : {},
   );

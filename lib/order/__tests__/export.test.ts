@@ -52,6 +52,7 @@ const {
       orderCustomerCharge: { findMany: vi.fn() },
       orderPricingRevision: { findMany: vi.fn() },
       productionTask: { findMany: vi.fn() },
+      productionJob: { groupBy: vi.fn().mockResolvedValue([]) },
       orderShipment: { findMany: vi.fn() },
       orderShipmentLine: { findMany: vi.fn() },
       outsourceOrder: { findMany: vi.fn() },

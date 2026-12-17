@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { prepareAssignedProduction } from './_assigned-production';
 import { E2E_PASSWORD, E2E_USERS, login } from './_helpers';
 
 const cases = [
@@ -142,6 +143,35 @@ test('列表队列、信号与搜索连续切换保持真实数据库统计一�
   await expect(page).toHaveURL((url) => url.pathname === '/orders' && url.searchParams.get('q') === `${prefix}-released`);
   await expect(page.getByRole('list', { name: '管理端工单列表', exact: true }).locator(':scope > li')).toHaveCount(1);
   await expect(page.getByRole('region', { name: '当前筛选合计' })).toContainText('60.00');
+});
+
+test('按生产师傅姓名搜索，工单列表和当前筛选导出都包含已派给他的工单', async ({ page }) => {
+  test.setTimeout(120_000);
+  const name = `搜索师傅${randomBytes(4).toString('hex')}`;
+  const { orderId, workerId } = prepareAssignedProduction<{ orderId: string; workerId: string }>(`
+    const worker = await facts.newWorker('${name}');
+    const { orderId } = await facts.releasedOrder([worker], '2026-11-24');
+    return { orderId, workerId: worker.id };
+  `);
+  await login(page, { from: '/orders?queue=all', username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+  await page.getByLabel('搜索工单', { exact: true }).fill(name);
+  await page.getByRole('button', { name: '应用筛选', exact: true }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get('q') === name);
+  const rows = page.getByRole('list', { name: '管理端工单列表', exact: true }).locator(':scope > li');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveAttribute('data-order-id', orderId);
+  await expect(rows).toContainText(`生产师傅：${name}`);
+
+  await page.getByRole('button', { name: '导出工单', exact: true }).click();
+  await page.getByRole('button', { name: '导出筛选结果（1 条）', exact: true }).click();
+  await expect(page.getByText('导出已生成。', { exact: true })).toBeVisible({ timeout: 30_000 });
+  const exported = await withDb(async (db) => (await db.query<{ matched: number }>(
+    `SELECT "matchedOrderCount" AS matched FROM "OrderExport" WHERE status = 'READY' ORDER BY "createdAt" DESC, id DESC LIMIT 1`)).rows[0]);
+  expect(exported).toEqual({ matched: 1 });
+
+  await page.goto(`/orders?queue=all&workerId=${workerId}`);
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveAttribute('data-order-id', orderId);
 });
 
 test('待核价详情不把部分报价当应收，完整报价在当前金额标为估价', async ({ page }) => {
