@@ -552,6 +552,10 @@ function SampleOrderFields({
               onChange={(e) => change('packing', e.target.value)}
             >
               <option value="">最小包装</option>
+              {/* 恢复草稿后还没有包装列表；缺少对应选项时浏览器会显示成第一项。 */}
+              {packing && !packagingOptions.some((option) => option.code === packing) ? (
+                <option value={packing}>原来选的包装，核对费用后显示规格</option>
+              ) : null}
               {packagingOptions.map((option) => (
                 <option key={option.code} value={option.code}>
                   {option.label} · {formatMoney(option.amount)}
