@@ -29,12 +29,22 @@ it('queues server-validated selection and revalidates both entries without leaki
   expect(mocks.revalidate.mock.calls).toEqual([['/owner'], ['/foreman/cdr']]);
 });
 
+it.each([['all', 'all'], ['pending', 'pending'], ['other', 'pending'], [null, 'pending']])('提交的工单范围 %s 按 %s 复核', async (submitted, expected) => {
+  mocks.enqueue.mockResolvedValue({ bundleId: 'b1', jobId: 'j1', fileCount: 1 });
+  const form = new FormData(); form.set('selection', JSON.stringify([{ id: 'o1', version: 'a'.repeat(64) }]));
+  if (submitted) form.set('scope', submitted);
+  await createWorkbenchBundleAction(null, form);
+  expect(mocks.enqueue.mock.calls[0][0]).toMatchObject({ workbenchScope: expected });
+});
+
 it('regenerates original orders with current versions, then uses inline mode safely', async () => {
   mocks.mode.mockReturnValue('inline');
-  mocks.regenerate.mockResolvedValue([{ id: 'o1', version: 'a'.repeat(64) }]);
+  mocks.regenerate.mockResolvedValue({ selection: [{ id: 'o1', version: 'a'.repeat(64) }], scope: 'pending' });
   mocks.create.mockResolvedValue({ bundleId: 'b2', fileCount: 1, downloadUrl: 'https://erp.example.com/api/cdr/bundles/token', relativePath: '/api/cdr/bundles/token', expiresAt: new Date(), isMock: false });
-  const form = new FormData(); form.set('bundleId', 'b1');
+  const form = new FormData(); form.set('bundleId', 'b1'); form.set('scope', 'all');
   expect((await createWorkbenchBundleAction(null, form)).status).toBe('success');
+  // 以原包记录的范围为准，不用页面当前筛选。
+  expect(mocks.create.mock.calls[0][0]).toMatchObject({ workbenchScope: 'pending' });
   expect(mocks.regenerate).toHaveBeenCalledWith('b1');
   expect(mocks.enqueue).not.toHaveBeenCalled();
 });

@@ -2,8 +2,10 @@ import { z } from 'zod';
 import { parseStrictYmd } from './shared';
 
 const date = z.string().refine((v) => v === '' || !!parseStrictYmd(v), '日期无效');
+export const cdrWorkbenchScopeSchema = z.enum(['pending', 'all']);
+export type CdrWorkbenchScope = z.infer<typeof cdrWorkbenchScopeSchema>;
 export const cdrWorkbenchFilterSchema = z.object({
-  scope: z.enum(['pending', 'all']).default('pending'),
+  scope: cdrWorkbenchScopeSchema.default('pending'),
   from: date.default(''), to: date.default(''),
   q: z.string().trim().max(100).default(''),
   page: z.coerce.number().int().min(1).max(100000).default(1),

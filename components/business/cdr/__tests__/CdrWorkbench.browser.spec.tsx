@@ -23,7 +23,7 @@ beforeEach(() => {
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
   download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
   m.create.mockResolvedValue({ status: 'queued', bundleId: 'new' });
-  flushSync(() => root.render(<CdrWorkbench orders={[]} bundles={[old]} mock={false} now={NOW} />));
+  flushSync(() => root.render(<CdrWorkbench scope="pending" orders={[]} bundles={[old]} mock={false} now={NOW} />));
 });
 afterEach(() => { flushSync(() => root.unmount()); host.remove(); download.mockRestore(); vi.useRealTimers(); });
 async function regenerate() {
@@ -64,7 +64,7 @@ it('replaces a prior progress warning when a new history submission is accepted'
 it('expires an open history row without a route refresh and offers regeneration', async () => {
   const now = new Date().toISOString();
   const ready = { ...old, status: 'READY', failureMessage: null, downloadUrl: '/api/cdr/bundles/history-token', expiresAt: new Date(Date.now() + 60_000).toISOString() };
-  flushSync(() => root.render(<CdrWorkbench orders={[]} bundles={[ready]} mock={false} now={now} />));
+  flushSync(() => root.render(<CdrWorkbench scope="pending" orders={[]} bundles={[ready]} mock={false} now={now} />));
   await page.getByText(/^下载记录（最近 1 条）/).click();
   await expect.element(page.getByRole('button', { name: '下载 ZIP', exact: true })).toBeVisible();
   await expect.element(page.getByRole('button', { name: '复制分享链接', exact: true })).toBeVisible();
@@ -91,7 +91,7 @@ it('schedules the next expiry once instead of polling the entire list every seco
   const schedule = vi.spyOn(globalThis, 'setTimeout');
   const interval = vi.spyOn(globalThis, 'setInterval');
   const ready = { ...old, status: 'READY', downloadUrl: '/api/cdr/bundles/expiry', expiresAt: '2026-10-02T00:01:00Z' };
-  flushSync(() => root.render(<CdrWorkbench orders={[]} bundles={[ready]} mock={false} now={new Date().toISOString()} />));
+  flushSync(() => root.render(<CdrWorkbench scope="pending" orders={[]} bundles={[ready]} mock={false} now={new Date().toISOString()} />));
   expect(schedule.mock.calls.some(([, delay]) => delay === 60_000)).toBe(true);
   expect(interval.mock.calls.some(([, delay]) => delay === 1_000)).toBe(false);
   const callback = schedule.mock.calls.find(([, delay]) => delay === 60_000)![0] as () => void;

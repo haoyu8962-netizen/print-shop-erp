@@ -623,7 +623,7 @@ it('已排队的日期包含有没有文件的工单时不再打包', async () =
 
 describe('workbench bundle snapshot', () => {
   function currentOrder() {
-    return { id: 'o1', orderNo: 'O1', customName: null, status: 'CONFIRMED', submitterRole: 'SALES', submittedAt: new Date('2026-10-01T00:00:00Z'), settlementType: 'EXTERNAL_SALES',
+    return { id: 'o1', orderNo: 'O1', customName: null, status: 'CONFIRMED', purpose: 'STANDARD', submitterRole: 'SALES', submittedAt: new Date('2026-10-01T00:00:00Z'), settlementType: 'EXTERNAL_SALES',
       submitter: { id: 's1', role: 'SALES', displayName: '销售', username: 'sales' }, sourceOrder: null,
       items: [{ id: 'i1', sequence: 1, name: '信封', designs: [{ id: 'd1', fileName: 'a.cdr', fileUrl: 'https://example.com/design/a.cdr', fileSize: BigInt(10), uploadedAt: new Date('2026-10-01T00:00:00Z') }] }] };
   }

@@ -1255,13 +1255,13 @@ describe('terminal CDR state', () => {
     });
   });
 
-  it('terminates a stale CDR snapshot on its first attempt', async () => {
+  it.each(['CdrBundleStaleError', 'CdrBundleOutOfScopeError'])('terminates a stale CDR selection on its first attempt (%s)', async (name) => {
     dbMock.backgroundJob.updateMany.mockResolvedValue({ count: 1 });
     dbMock.backgroundJobAttempt.update.mockResolvedValue({});
-    await failBackgroundJob({ ...claimed, attempts: 1 }, Object.assign(new Error('changed'), { name: 'CdrBundleStaleError' }), new Date('2026-07-17T08:01:00Z'));
+    await failBackgroundJob({ ...claimed, attempts: 1 }, Object.assign(new Error('changed'), { name }), new Date('2026-07-17T08:01:00Z'));
     expect(dbMock.designBundle.updateMany).toHaveBeenCalledWith({
       where: { backgroundJobId: 'job-cdr', status: 'PENDING' },
-      data: { status: 'FAILED', lastErrorCode: 'CdrBundleStaleError' },
+      data: { status: 'FAILED', lastErrorCode: name },
     });
   });
 

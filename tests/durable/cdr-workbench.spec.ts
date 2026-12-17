@@ -24,13 +24,20 @@ test('工作台真实 worker 打包下载、旧版本拒绝、更新标记、分
   await new Promise<void>((resolve) => server.listen(3313, '127.0.0.1', resolve));
   let worker: Awaited<ReturnType<typeof startHeavyWorker>> | undefined;
   try {
-    await seedCdrOrder({ submitterId: await getUserIdByUsername(E2E_USERS.sales.username), cdrCount: 1 });
+    const submitterId = await getUserIdByUsername(E2E_USERS.sales.username);
+    await seedCdrOrder({ submitterId, cdrCount: 1 });
+    await seedCdrOrder({ submitterId, cdrCount: 1, key: 'held' });
     await withDb(async (db) => {
-      await db.query(`UPDATE "Order" SET status='CONFIRMED', "submittedAt"=NOW()-INTERVAL '2 days' WHERE id='e2e-cdr-1'`);
-      await db.query(`UPDATE "OrderItemDesign" SET "fileUrl"='http://127.0.0.1:3313/design/test.cdr' WHERE "orderItemId"='e2e-cdr-1-item'`);
+      await db.query(`UPDATE "Order" SET status='CONFIRMED', "submittedAt"=NOW()-INTERVAL '2 days' WHERE id IN ('e2e-cdr-1', 'e2e-cdr-held')`);
+      await db.query(`UPDATE "OrderItemDesign" SET "fileUrl"='http://127.0.0.1:3313/design/test.cdr' WHERE "orderItemId" IN ('e2e-cdr-1-item', 'e2e-cdr-held-item')`);
     });
-    await login(page, { from: '/owner?cdrQ=E2E-CDR-1', username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+    await login(page, { from: '/owner?cdrQ=E2E-CDR-HELD', username: E2E_USERS.owner.username, password: E2E_PASSWORD });
     const section = page.locator('#cdr-download');
+    // 先受理另一单，处理前该单被暂停。
+    await section.getByRole('button', { name: '一键下载本页', exact: true }).click();
+    await expect(section.getByText('正在生成下载包', { exact: true })).toBeVisible();
+    await withDb((db) => db.query(`UPDATE "Order" SET status='ON_HOLD' WHERE id='e2e-cdr-held'`));
+    await page.goto('/owner?cdrQ=E2E-CDR-1');
     await section.getByRole('button', { name: '一键下载本页', exact: true }).click();
     await expect(section.getByText('正在生成下载包', { exact: true })).toBeVisible();
     // Snapshot changes after enqueue: no worker may silently deliver a different file.
@@ -39,6 +46,10 @@ test('工作台真实 worker 打包下载、旧版本拒绝、更新标记、分
     await expect(section.getByText('文件打包失败', { exact: true })).toBeVisible({ timeout: 30000 });
     const failed = await withDb((db) => db.query(`SELECT j.attempts, j.status FROM "BackgroundJob" j JOIN "DesignBundle" b ON b."backgroundJobId"=j.id WHERE b."orderIds" @> ARRAY['e2e-cdr-1'] ORDER BY b."createdAt" DESC LIMIT 1`));
     expect(failed.rows[0]).toMatchObject({ attempts: 1, status: 'DEAD' });
+    // 受理后被暂停的工单不交付文件，也不重复尝试。
+    const held = await withDb((db) => db.query(`SELECT j.attempts, j.status, b.status AS bundle, b."lastErrorCode" FROM "BackgroundJob" j JOIN "DesignBundle" b ON b."backgroundJobId"=j.id WHERE b."orderIds" @> ARRAY['e2e-cdr-held']`));
+    expect(held.rows).toEqual([{ attempts: 1, status: 'DEAD', bundle: 'FAILED', lastErrorCode: 'CdrBundleOutOfScopeError' }]);
+    expect(objects.size).toBe(0);
     const downloaded = page.waitForEvent('download');
     await section.getByRole('button', { name: '按原工单重新生成', exact: true }).first().click();
     const download = await downloaded;

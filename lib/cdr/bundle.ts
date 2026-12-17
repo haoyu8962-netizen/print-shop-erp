@@ -2,7 +2,7 @@ import { cdrPackingDiagnostic } from './diagnostics';
 import { CdrBundleError, CdrBundleStaleError } from './errors';
 export { CdrBundleError } from './errors';
 import { collectWorkbenchSelection, validateWorkbenchManifest } from './workbench';
-import { cdrManifestSchema, type CdrManifest } from './workbench-model';
+import { cdrManifestSchema, type CdrManifest, type CdrWorkbenchScope } from './workbench-model';
 import { db } from '../db';
 import { createBundleAccessToken, decryptBundleDownloadUrl, encryptBundleDownloadUrl, hashBundleAccessToken, isBundleAccessToken } from './access-token';
 import { uploadBundleZip, type ZipUploadResult } from './zip';
@@ -119,6 +119,8 @@ export type CreateBundleInput = {
   from: string;
   to?: string;
   workbenchSelection?: unknown;
+  // 与 workbenchSelection 一起传；未传时按待生产复核。
+  workbenchScope?: CdrWorkbenchScope;
   // 拼绝对 URL 用 base（含 protocol，无尾斜线，如
   // 'https://erp.example.com'）。action 层从请求 headers 推导
   // （host + x-forwarded-proto），保证 split-origin 部署也得到对的
@@ -163,7 +165,7 @@ type CollectedBundle = {
 };
 
 async function collectBundle(input: CreateBundleInput): Promise<CollectedBundle> {
-  if (input.workbenchSelection !== undefined) return collectWorkbenchSelection(input.workbenchSelection);
+  if (input.workbenchSelection !== undefined) return collectWorkbenchSelection(input.workbenchSelection, input.workbenchScope ?? 'pending');
   if (input.orderIds.length === 0) {
     throw new CdrBundleError('至少勾选 1 个工单');
   }

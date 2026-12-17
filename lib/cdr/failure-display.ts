@@ -12,6 +12,7 @@ export function cdrBundleFailureDisplay(
   errorCode: string | null,
 ): CdrBundleFailureDisplay {
   if (errorCode === 'CdrBundleStaleError') return { title: '文件已更新', description: '请核对最新工单后重新生成下载包。' };
+  if (errorCode === 'CdrBundleOutOfScopeError') return { title: '工单已不在待生产范围', description: '生成期间有工单暂停、取消或状态已变化，请在管理工作台核对后重新选择。' };
   if (errorCode === 'CancelledByOperator') {
     return {
       title: '任务已取消',

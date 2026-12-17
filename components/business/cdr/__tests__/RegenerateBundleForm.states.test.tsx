@@ -30,6 +30,7 @@ import { RegenerateBundleForm } from '../RegenerateBundleForm';
 function render() {
   return renderToStaticMarkup(
     <RegenerateBundleForm
+      bundleId="bundle-old"
       from="2026-08-20"
       to="2026-08-21"
       orderIds={['order-1', 'order-2']}
@@ -48,6 +49,7 @@ describe('RegenerateBundleForm state contract', () => {
     const html = render();
 
     expect(html).toContain('按同条件重新生成');
+    expect(html).toContain('name="bundleId" value="bundle-old"');
     expect(html).toContain('name="from" value="2026-08-20"');
     expect(html).toContain('name="to" value="2026-08-21"');
     expect(html.match(/name="orderIds"/g)).toHaveLength(2);

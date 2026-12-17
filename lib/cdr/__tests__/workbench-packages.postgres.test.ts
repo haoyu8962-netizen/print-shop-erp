@@ -14,7 +14,7 @@ const pg = identity && isDisposableE2eDatabaseName(identity.databaseName) ? desc
 pg('CDR latest usable package · PostgreSQL', () => {
   const schema = `cdr_packages_${randomUUID().replaceAll('-', '')}`;
   const client = new Client({ connectionString: url });
-  const row: Prisma.OrderGetPayload<{ select: typeof cdrWorkbenchSelect }> = { id: 'o1', orderNo: 'O1', customName: null, status: 'CONFIRMED',
+  const row: Prisma.OrderGetPayload<{ select: typeof cdrWorkbenchSelect }> = { id: 'o1', orderNo: 'O1', customName: null, status: 'CONFIRMED', purpose: 'STANDARD',
     submitterRole: 'SALES', settlementType: 'EXTERNAL_SALES', submittedAt: new Date(), submitter: { id: 'sales', username: 'sales', displayName: '销售' }, sourceOrder: null,
     items: [{ id: 'item', sequence: 1, name: '款式', designs: [{ id: 'design', fileName: 'a.cdr', fileUrl: 'https://example.com/design/a.cdr', fileSize: BigInt(1), uploadedAt: new Date() }] }] };
   beforeAll(async () => {

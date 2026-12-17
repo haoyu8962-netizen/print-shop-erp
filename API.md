@@ -663,8 +663,11 @@ SCHEDULING（排除寄样），每页最多 100 单；“本页”和分组下�
 
 `createWorkbenchBundleAction` 首先验证 `design:bundle:create`；`selection` 是含
 `id/version` 的 JSON 数组，最多 100 个且不允许重复。领域层重新读取归属、提交状态、
-每款 CDR 和文件版本；页面过期或任一工单不完整时整批拒绝。也可传 `bundleId`
-按历史工单集合重新生成**当前文件**；原记录保留，已删除工单不能静默略过。
+每款 CDR 和文件版本；页面过期或任一工单不完整时整批拒绝。`scope=pending|all` 是选择时的
+工单范围，缺省按 `pending`；`pending` 在提交、打包前和打包后都复核待生产条件，暂停、取消、
+寄样或已进入后续状态的工单整批拒绝并列出工单号，`all` 不限状态。也可传 `bundleId`
+按历史工单集合和原范围重新生成**当前文件**；原记录保留，已删除工单不能静默略过。
+日期汇总页重新生成工作台的下载包时（`createBundleAction` 的 `bundleId`）沿用同一规则。
 返回沿用 `CreateBundleResult`；durable 模式生成 HEAVY 任务，inline 为开发兼容路径。
 完成后失效 `/owner` 和 `/foreman/cdr`。撤销动作也失效两个入口。
 
@@ -676,7 +679,8 @@ mock 包不作为版本基准。下载权限、令牌、有效期及速率限制
 `getWorkbenchBundleProgressAction(bundleId)` 每次先验证 `design:bundle:create`，直接读取
 所请求的单个下载包，不受最近20条历史限制。只返回状态、计数、业务失败提示及有效的
 READY 下载链接。工作台每5秒读取当前任务进度，最多2分钟，随后提供手动刷新；仅终态
-刷新一次工作台。清单变化是确定性 `CdrBundleStaleError`，不占用三次重试。
+刷新一次工作台。清单变化（`CdrBundleStaleError`）和工单离开待生产范围（`CdrBundleOutOfScopeError`）
+都是确定性失败，不占用三次重试。
 
 CDR 工作台分页保留 `#cdr-download`，下载记录与当前回执在最近有效期边界更新，页面恢复焦点或可见时重新核对有效期；不按秒重渲染工单列表。工单导出下载读取 HTTP 状态和文件类型，失效、未授权及生成中的响应作为可恢复提示展示，不保存为文件。
 
