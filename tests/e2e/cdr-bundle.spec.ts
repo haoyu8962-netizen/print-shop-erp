@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { test, expect, type Page, type TestInfo } from '@playwright/test';
 import {
   E2E_PASSWORD,
   E2E_USERS,
@@ -123,6 +124,31 @@ test.describe('CDR 汇总下载 — 同一页面连续生成', () => {
     return { excluded, kept, form, row, expectOnlyKeptSelected };
   }
 
+  /** 提示出现时，窄屏、桌面和明暗主题下都不溢出、按钮够大且通过无障碍检查。 */
+  async function expectNoticeReadable(page: Page, info: TestInfo) {
+    const original = page.viewportSize()!;
+    const form = page.locator('#cdr-bundle-form');
+    for (const [width, height] of [[320, 568], [375, 667], [1280, 800]] as const) {
+      await page.setViewportSize({ width, height });
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate((value) => {
+          document.documentElement.classList.toggle('dark', value === 'dark');
+          document.documentElement.dataset.theme = value;
+          document.documentElement.style.colorScheme = value;
+        }, theme);
+        await expect.poll(() => page.evaluate(() => document.getAnimations().filter((animation) =>
+          (animation.playState === 'running' || animation.pending) && animation.effect?.getTiming().iterations !== Infinity,
+        ).length)).toBe(0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+        const button = await form.getByRole('button', { name: '知道了', exact: true }).boundingBox();
+        expect(button!.height).toBeGreaterThanOrEqual(width < 768 ? 44 : 36);
+        await form.screenshot({ path: info.outputPath(`cdr-removed-${width}-${theme}.png`) });
+        expect((await new AxeBuilder({ page }).include('#cdr-bundle-form [data-slot="action-notice"]').analyze()).violations).toEqual([]);
+      }
+    }
+    await page.setViewportSize(original);
+  }
+
   async function savedBundles() {
     const actorId = await getUserIdByUsername(E2E_USERS.foreman.username);
     return withDb(async (db) => (await db.query<{ orderIds: string[]; files: number }>(
@@ -192,6 +218,47 @@ test.describe('CDR 汇总下载 — 同一页面连续生成', () => {
     await history.getByRole('button', { name: '按同条件重新生成' }).first().click();
     await expect(history.getByRole('alert')).toHaveText(reason);
     expect(await savedBundles()).toHaveLength(1);
+  });
+
+  test('刷新后已选工单不在候选中时给出提示，生成范围与页面一致', async ({ page }, info) => {
+    const { excluded, kept, form, row, expectOnlyKeptSelected } = await openWithOneOfTwoSelected(page);
+    const submit = form.getByRole('button', { name: '生成下载包', exact: true });
+    const refresh = page.getByRole('button', { name: '刷新候选工单', exact: true });
+    const notice = form.getByText(`1 个已选工单已不在候选中：${kept.orderNo}`, { exact: true });
+    const setDesignType = (type: 'CDR' | 'IMAGE') => withDb((db) => db.query(
+      `UPDATE "OrderItemDesign" SET "fileType" = $1::"DesignFileType" WHERE "orderItemId" = $2`,
+      [type, `${kept.orderId}-item`],
+    ));
+    await expect(notice).toHaveCount(0);
+
+    // 唯一已选的工单移除了全部 CDR，刷新后不再是候选。
+    await setDesignType('IMAGE');
+    await refresh.click();
+    await expect(notice).toBeVisible();
+    await expect(row(kept.orderNo)).toHaveCount(0);
+    await expect(form.getByText('已选 0 单 · 共 0 个 CDR 文件')).toBeVisible();
+    await expect(form.getByRole('checkbox', { name: '全选 / 全不选' })).not.toBeChecked();
+    await expect(submit).toBeDisabled();
+    await expectNoticeReadable(page, info);
+
+    await row(excluded.orderNo).click();
+    await submit.click();
+    await expect(form.getByText('已生成 1 个 CDR 文件的下载包')).toBeVisible();
+    expect(await savedBundles()).toEqual([{ orderIds: [excluded.orderId], files: 1 }]);
+
+    // 未确认前重新成为候选，恢复原勾选并撤下提示；确认后不再自动勾选。
+    await row(excluded.orderNo).click();
+    await setDesignType('CDR');
+    await refresh.click();
+    await expectOnlyKeptSelected();
+    await expect(notice).toHaveCount(0);
+    await setDesignType('IMAGE');
+    await refresh.click();
+    await form.getByRole('button', { name: '知道了', exact: true }).click();
+    await expect(notice).toHaveCount(0);
+    await setDesignType('CDR');
+    await refresh.click();
+    await expect(row(kept.orderNo)).not.toBeChecked();
   });
 
   test('生成失败后原页重试，仍只包含勾选的工单', async ({ page }) => {

@@ -7,7 +7,7 @@ import { createBundleAction } from '@/actions/foreman-cdr';
 import type { CreateBundleResult } from '@/actions/foreman-cdr.types';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { DisabledReason, EmptyState, EnvNotice, LongTaskReceipt, PendingButton, TableScrollArea } from '@/components/ui-business';
+import { ActionNotice, DisabledReason, EmptyState, EnvNotice, LongTaskReceipt, PendingButton, TableScrollArea } from '@/components/ui-business';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
 
 type EligibleOrder = {
@@ -41,22 +41,28 @@ export function CreateBundleForm({
   >(createBundleAction, null);
 
   // 初始全选；日期窗口变化由页面用 key 重挂表单。生成后候选工单会刷新，
-  // 勾选、数量和提交内容都只取仍在候选中的已选工单。
-  const [checkedIds, setCheckedIds] = useState<ReadonlySet<string>>(
-    () => new Set(eligible.map((order) => order.id)),
+  // 勾选、数量和提交内容都只取仍在候选中的已选工单；同时记下工单号，
+  // 用于提示哪些已选工单离开了候选。
+  const [checkedOrderNos, setCheckedOrderNos] = useState<ReadonlyMap<string, string>>(
+    () => new Map(eligible.map((order) => [order.id, order.orderNo])),
   );
-  const selectedOrders = eligible.filter((order) => checkedIds.has(order.id));
+  const eligibleIds = new Set(eligible.map((order) => order.id));
+  const removedOrderNos = [...checkedOrderNos].filter(([id]) => !eligibleIds.has(id)).map(([, orderNo]) => orderNo);
+  const selectedOrders = eligible.filter((order) => checkedOrderNos.has(order.id));
   const allSelected = eligible.length > 0 && selectedOrders.length === eligible.length;
   const someSelected = selectedOrders.length > 0 && !allSelected;
   const totalCdr = selectedOrders.reduce((total, order) => total + order.cdrCount, 0);
 
   function toggleAll() {
-    setCheckedIds(new Set(allSelected ? [] : eligible.map((order) => order.id)));
+    setCheckedOrderNos(new Map(allSelected ? [] : eligible.map((order) => [order.id, order.orderNo])));
   }
-  function toggleOne(id: string) {
-    const next = new Set(checkedIds);
-    if (!next.delete(id)) next.add(id);
-    setCheckedIds(next);
+  function toggleOne(order: EligibleOrder) {
+    const next = new Map(checkedOrderNos);
+    if (!next.delete(order.id)) next.set(order.id, order.orderNo);
+    setCheckedOrderNos(next);
+  }
+  function dismissRemoved() {
+    setCheckedOrderNos(new Map(selectedOrders.map((order) => [order.id, order.orderNo])));
   }
 
   return (
@@ -82,6 +88,19 @@ export function CreateBundleForm({
           已选 {selectedOrders.length} 单 · 共 {totalCdr} 个 CDR 文件
         </div>
       </div>
+
+      {removedOrderNos.length > 0 ? (
+        <ActionNotice
+          tone="warning"
+          title={`${removedOrderNos.length} 个已选工单已不在候选中：${removedOrderNos.slice(0, 10).join('、')}${removedOrderNos.length > 10 ? ' 等' : ''}`}
+          description="这些工单可能已没有 CDR 文件或提交日期有变化，不会进入下载包。请核对当前勾选后再生成。"
+          action={
+            <Button type="button" variant="outline" disabled={isPending} onClick={dismissRemoved}>
+              知道了
+            </Button>
+          }
+        />
+      ) : null}
 
       {eligible.length === 0 ? (
         <EmptyState
@@ -128,9 +147,9 @@ export function CreateBundleForm({
                   <td className="px-3 py-2">
                     <Checkbox
                       aria-label={`选择工单 ${o.orderNo}`}
-                      checked={checkedIds.has(o.id)}
+                      checked={checkedOrderNos.has(o.id)}
                       disabled={isPending}
-                      onCheckedChange={() => toggleOne(o.id)}
+                      onCheckedChange={() => toggleOne(o)}
                     />
                   </td>
                   <td className="px-3 py-2 font-sans tabular-nums text-xs">

@@ -117,6 +117,28 @@ it('候选工单更新后，数量、全选状态和提交内容只按当前候�
   });
 });
 
+it('只提示离开候选的已选工单，候选清空时提示仍在，全选后按当前候选重新开始', async () => {
+  await withForm([candidate('A', 1), candidate('B', 2), candidate('C', 4)], async ({ render }) => {
+    await page.getByRole('checkbox', { name: '选择工单 GD-A' }).click();
+    // A 未勾选，离开候选不提示。
+    render([candidate('B', 2), candidate('C', 4)]);
+    await expect.element(page.getByText(/已不在候选中/)).not.toBeInTheDocument();
+
+    render([candidate('C', 4), candidate('D', 8)]);
+    await expect.element(page.getByText('1 个已选工单已不在候选中：GD-B', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('已选 1 单 · 共 4 个 CDR 文件')).toBeVisible();
+
+    render([]);
+    await expect.element(page.getByText('2 个已选工单已不在候选中：GD-B、GD-C', { exact: true })).toBeVisible();
+    await expect.element(page.getByRole('button', { name: '生成下载包' })).toBeDisabled();
+
+    render([candidate('C', 4), candidate('D', 8)]);
+    await page.getByRole('checkbox', { name: '全选 / 全不选' }).click();
+    await expect.element(page.getByText('已选 2 单 · 共 12 个 CDR 文件')).toBeVisible();
+    await expect.element(page.getByText(/已不在候选中/)).not.toBeInTheDocument();
+  });
+});
+
 it('CDR 全选在部分勾选时保留 mixed 语义与 FormData', async () => {
   const host = document.createElement('div');
   document.body.append(host);
