@@ -69,9 +69,12 @@ function toInertMarkdownText(value: string): string {
     .replace(MARKDOWN_META_RE, (character) => FULL_WIDTH_MARKDOWN_META[character] ?? character);
 }
 
+// 现行工单地址与旧的片段地址（已入队的旧消息）都转成完整链接。
+const ORDER_LINK_PREFIXES = ['/orders?wo=', '/orders#wo='] as const;
+
 function resolveNotificationDeepLink(value: string): string {
-  const prefix = '/orders#wo=';
-  if (!value.startsWith(prefix) || value.length === prefix.length) return value;
+  const prefix = ORDER_LINK_PREFIXES.find((candidate) => value.startsWith(candidate));
+  if (!prefix || value.length === prefix.length) return value;
   const configured = process.env.APP_PUBLIC_URL?.trim();
   if (!configured || /[\s\\]/.test(configured)) return value;
 

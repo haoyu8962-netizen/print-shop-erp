@@ -3,7 +3,7 @@ import { sanitizeNotificationPayload } from '../events';
 import { orderSubmittedSummary } from '../order-submitted-summary';
 
 describe('management notification payload sanitization', () => {
-  it('reduces a legacy new-order payload to order number, safe summary and #wo link', () => {
+  it('reduces a legacy new-order payload to order number, safe summary and order link', () => {
     const result = sanitizeNotificationPayload('ORDER_SUBMITTED', {
       orderId: 'order-1',
       orderNo: 'GD 260902/001',
@@ -19,7 +19,7 @@ describe('management notification payload sanitization', () => {
       orderId: 'order-1',
       orderNo: 'GD 260902/001',
       summary: '工单已提交，请打开工单查看当前进度',
-      deepLink: '/orders#wo=GD%20260902%2F001',
+      deepLink: '/orders?wo=GD%20260902%2F001',
     });
   });
 
@@ -81,7 +81,7 @@ describe('management notification payload sanitization', () => {
       'orderNo',
       'summary',
     ]);
-    expect(result.deepLink).toBe('/orders#wo=GD-260902-001');
+    expect(result.deepLink).toBe('/orders?wo=GD-260902-001');
     expect(result).not.toHaveProperty('totalAmount');
     expect(result).not.toHaveProperty('customerPhone');
   });

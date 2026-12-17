@@ -1,4 +1,5 @@
 import { isValidPackagingUnitsPerBag, MAX_PACKAGING_UNITS_PER_BAG } from './packaging-units';
+import { orderLinkPath } from './order-link';
 import { isMixedPackaging, packagingModeWithStyleCount, packagingBoxType } from './packaging-mode';
 import {
   OrderBillingMode,
@@ -146,7 +147,7 @@ async function enqueueReworkNotificationsInTx(
           customerRef: payload.customerRef,
           urgentMark: payload.isUrgent ? '🚨 急单' : '',
           summary: orderSubmittedSummary('rework', payload.status),
-          deepLink: `/orders#wo=${encodeURIComponent(payload.orderNo)}`,
+          deepLink: orderLinkPath(payload.orderNo),
         },
         { dedupeKey: `notification:ORDER_SUBMITTED:${payload.id}` },
       )
@@ -1064,7 +1065,7 @@ export async function createReworkOrder(
           customerRef: payload.customerRef,
           urgentMark: payload.isUrgent ? '🚨 急单' : '',
           summary: orderSubmittedSummary('rework', payload.status),
-          deepLink: `/orders#wo=${encodeURIComponent(payload.orderNo)}`,
+          deepLink: orderLinkPath(payload.orderNo),
         },
         { dedupeKey: `notification:ORDER_SUBMITTED:${payload.id}` },
       );

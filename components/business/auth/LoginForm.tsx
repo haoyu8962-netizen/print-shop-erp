@@ -1,23 +1,32 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useSyncExternalStore } from 'react';
+import { returnPathWithLegacyOrderHash } from '@/lib/order/order-link';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { signInWithCredentials, type LoginActionResult } from '@/actions/auth';
+
+function subscribeHash(listener: () => void) {
+  window.addEventListener('hashchange', listener);
+  return () => window.removeEventListener('hashchange', listener);
+}
 
 export function LoginForm({ from }: { from: string }) {
   const [state, formAction, pending] = useActionState<LoginActionResult | null, FormData>(
     signInWithCredentials,
     null,
   );
+  // 旧工单链接的工单号在网址片段里，服务端收不到；脚本就绪后并入返回地址。
+  const hash = useSyncExternalStore(subscribeHash, () => window.location.hash, () => '');
+  const returnPath = returnPathWithLegacyOrderHash(from, hash);
 
   const fieldErrors = state?.status === 'invalid' ? state.fieldErrors : {};
   const generalError = state?.status === 'error' ? state.message : null;
 
   return (
     <form action={formAction} aria-busy={pending} className="space-y-4" noValidate>
-      <input type="hidden" name="from" value={from} />
+      <input type="hidden" name="from" value={returnPath} />
 
       <div className="space-y-2">
         <Label htmlFor="username">用户名</Label>

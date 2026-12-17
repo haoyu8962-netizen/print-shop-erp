@@ -10,7 +10,9 @@ describe('safeInternalPath', () => {
       ['/a?b=c', '/a?b=c'],
       ['/x#frag', '/x#frag'],
       ['/a/b/c?q=1&r=2#section', '/a/b/c?q=1&r=2#section'],
-      ['/unicode/路径', '/unicode/路径'],
+      ['/unicode/路径', '/unicode/%E8%B7%AF%E5%BE%84'],
+      ['/orders?q=张三', '/orders?q=%E5%BC%A0%E4%B8%89'],
+      ['/orders?wo=GD%20001', '/orders?wo=GD%20001'],
     ])('%j → %j', (input, expected) => {
       expect(safeInternalPath(input)).toBe(expected);
     });

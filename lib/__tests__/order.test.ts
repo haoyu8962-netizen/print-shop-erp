@@ -2280,7 +2280,7 @@ describe('submitOrder', () => {
         customerRef: '苹果福',
         urgentMark: '',
         summary: '新工单已提交，待处理资料或费用',
-        deepLink: '/orders#wo=O-1',
+        deepLink: '/orders?wo=O-1',
       },
       { dedupeKey: 'notification:ORDER_SUBMITTED:o1' },
     );

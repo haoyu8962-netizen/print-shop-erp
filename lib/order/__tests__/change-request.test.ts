@@ -1200,7 +1200,7 @@ describe('createOrderChangeRequest', () => {
         orderId: 'order-1',
         orderNo: 'GD-1',
         summary: '销售已提交修改申请，待工厂确认',
-        deepLink: '/orders#wo=GD-1',
+        deepLink: '/orders?wo=GD-1',
       },
       { dedupeKey: 'notification:ORDER_CHANGE_REQUESTED:request-1' },
     );
@@ -1534,7 +1534,7 @@ describe('createOrderChangeRequest', () => {
       orderId: 'order-1',
       orderNo: 'GD-1',
       summary: '销售已提交修改申请，待工厂确认',
-      deepLink: '/orders#wo=GD-1',
+      deepLink: '/orders?wo=GD-1',
     });
     expect(JSON.stringify(payload)).not.toContain('9999');
     expect(JSON.stringify(payload)).not.toContain('13800000000');

@@ -1342,8 +1342,8 @@ describe('notify', () => {
   });
 
   it.each([
-    ['', '/orders#wo=O-99'],
-    ['https://erp.example.com/', 'https://erp.example.com/orders#wo=O-99'],
+    ['', '/orders?wo=O-99'],
+    ['https://erp.example.com/', 'https://erp.example.com/orders?wo=O-99'],
   ])('management messageContent 只渲染单号与安全摘要，并使用公网配置 %s', async (publicUrl, expectedLink) => {
     vi.stubEnv('APP_PUBLIC_URL', publicUrl);
     dbMock.notificationRule.findUnique.mockResolvedValue({

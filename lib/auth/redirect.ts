@@ -15,8 +15,8 @@
 //   - Anything that, once resolved against an internal base, leaves this
 //     origin or collapses to a protocol-relative path (`/..//evil`).
 //
-// Allowed (returned verbatim so non-ASCII paths are not re-encoded):
-//   - `/`, `/a/b`, `/a?q=1`, `/a#frag`, `/unicode/路径`.
+// Allowed: `/`, `/a/b`, `/a?q=1`, `/a#frag`, `/unicode/路径`. 返回值按网址规则编码：
+// 未编码的中文等字符写进跳转响应头会使登录后跳转失败，编码后打开的仍是同一页面。
 const FALLBACK = '/';
 const INTERNAL_BASE = 'http://internal.invalid';
 const UNSAFE_CHAR = /[\u0000-\u001F\u007F\\]/;
@@ -25,12 +25,9 @@ export function safeInternalPath(raw: unknown): string {
   if (typeof raw !== 'string' || raw.length === 0) return FALLBACK;
   if (UNSAFE_CHAR.test(raw)) return FALLBACK;
   if (!raw.startsWith('/') || raw.startsWith('//')) return FALLBACK;
-  return resolvesInternally(raw) ? raw : FALLBACK;
-}
-
-// `path` is already known to start with a single `/` (path-absolute), so the
-// WHATWG parser never enters the authority state and cannot throw here.
-function resolvesInternally(path: string): boolean {
-  const resolved = new URL(path, INTERNAL_BASE);
-  return resolved.origin === INTERNAL_BASE && !resolved.pathname.startsWith('//');
+  // `raw` starts with a single `/` (path-absolute), so the WHATWG parser never
+  // enters the authority state and cannot throw here.
+  const resolved = new URL(raw, INTERNAL_BASE);
+  if (resolved.origin !== INTERNAL_BASE || resolved.pathname.startsWith('//')) return FALLBACK;
+  return `${resolved.pathname}${resolved.search}${resolved.hash}`;
 }

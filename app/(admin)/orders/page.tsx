@@ -4,7 +4,10 @@ import { Role } from '../../../generated/prisma/enums';
 import { buttonVariants } from '@/components/ui/button';
 import { getSession, requireSession } from '@/lib/auth/session';
 import type { OrderListSearchParams } from '@/lib/order/list-query';
-import { ErrorBoundary, PageHeader } from '@/components/ui-business';
+import { redirect } from 'next/navigation';
+import { ActionNotice, ErrorBoundary, PageHeader } from '@/components/ui-business';
+import { linkedOrderNo, ORDER_LINK_QUERY_KEY } from '@/lib/order/order-link';
+import { findLinkedOrderId } from '@/lib/order/order-link-target';
 import { OrdersListContent } from './_components/OrdersListContent';
 import {
   AdminOrdersWorkspaceSkeleton,
@@ -24,8 +27,19 @@ type PageProps = {
 export default async function OrdersListPage({ searchParams }: PageProps) {
   const { user } = await requireSession();
   const canCreate = user.role === Role.SALES || user.role === Role.ADMIN;
+  // 通知里的工单地址带工单号，找到可查看的工单就直接进入详情。
+  const orderNo = linkedOrderNo((await searchParams)[ORDER_LINK_QUERY_KEY]);
+  const linkedOrderId = orderNo ? await findLinkedOrderId({ id: user.id, role: user.role }, orderNo) : null;
+  if (linkedOrderId) redirect(`/orders/${encodeURIComponent(linkedOrderId)}`);
   return (
     <div className="space-y-6">
+      {orderNo ? (
+        <ActionNotice
+          tone="error"
+          title={`无法打开工单 ${orderNo}`}
+          description="工单不存在或当前账号无权查看，请在下方列表中查找，或联系管理员确认。"
+        />
+      ) : null}
       {user.role !== Role.ADMIN ? (
         <PageHeader
           title={user.role === Role.SALES ? '我的工单' : '工单列表'}

@@ -1,3 +1,4 @@
+import { orderLinkPath } from '../order/order-link';
 import { trustedOrderSubmittedSummary } from './order-submitted-summary';
 
 // 企业微信推送事件枚举（CLAUDE.md §7.2 强约束：禁止字面量字符串）。
@@ -229,7 +230,7 @@ export function sanitizeNotificationPayload<E extends NotificationEvent>(
 ): NotificationPayloadFor<E> {
   const record = payload as unknown as Record<string, unknown>;
   const orderNo = typeof record.orderNo === 'string' ? record.orderNo : '';
-  const canonicalDeepLink = `/orders#wo=${encodeURIComponent(orderNo)}`;
+  const canonicalDeepLink = orderLinkPath(orderNo);
   switch (event) {
     case NOTIFICATION_EVENTS.ORDER_SUBMITTED:
       return {
