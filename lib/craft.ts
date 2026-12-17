@@ -1,7 +1,8 @@
 import { type Craft } from '../generated/prisma/client';
 import { WorkerType, type MachineType } from '../generated/prisma/enums';
 import { resolveBusinessCode } from './business-code';
-import { CRAFT_MACHINE_TYPES, craftMachineTypes, usesCraftMachineTypes } from './craft-machine-types';
+import { CRAFT_MACHINE_TYPES, craftMachineTypes } from './craft-machine-types';
+import { usesCraftMachineTypes } from './production/progress-materializer';
 import { db } from './db';
 import {
   paginatedResult,

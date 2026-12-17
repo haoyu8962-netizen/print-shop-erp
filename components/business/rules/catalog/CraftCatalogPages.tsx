@@ -24,7 +24,8 @@ import { requirePermission } from '@/lib/auth/permissions';
 import { hasPermission } from '@/lib/auth/permissions-dict';
 import { getSession } from '@/lib/auth/session';
 import { getCraftSummary, isRetiredCraft, listCraftsPage } from '@/lib/craft';
-import { craftMachineTypes, usesCraftMachineTypes } from '@/lib/craft-machine-types';
+import { craftMachineTypes } from '@/lib/craft-machine-types';
+import { usesCraftMachineTypes } from '@/lib/production/progress-materializer';
 import { FormPendingScope } from '@/components/business/form/FormPendingScope';
 
 export type CraftCatalogListProps = {
