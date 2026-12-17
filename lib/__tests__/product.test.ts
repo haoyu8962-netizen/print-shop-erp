@@ -19,6 +19,7 @@ const { dbMock } = vi.hoisted(() => ({
     },
     product: {
       count: vi.fn(),
+      groupBy: vi.fn(),
       findMany: vi.fn(),
       findUnique: vi.fn(),
       create: vi.fn(),
@@ -462,28 +463,42 @@ describe('product category node management', () => {
     });
   });
 
-  it('分类下已有产品时，拒绝改变其适用计价类别', async () => {
-    dbMock.productCategoryNode.findUnique.mockResolvedValue(
-      makeCategoryNode({ legacyCategory: ProductCategory.COLOR_PRINT }),
-    );
-    dbMock.product.count.mockResolvedValue(2);
+  const linked = (category: ProductCategory, count: number) => ({ category, _count: { _all: count } });
+
+  it.each([
+    ['彩印产品的分类改为空白现货', ProductCategory.COLOR_PRINT, ProductCategory.BLANK_STOCK,
+      [linked(ProductCategory.COLOR_PRINT, 2)], '该分类下有 2 个彩印产品，不能改为“空白现货”。请保留“彩印”；需要“空白现货”时另建分类。'],
+    ['误设为空白现货的彩印分类改为专版烫金', ProductCategory.BLANK_STOCK, ProductCategory.CUSTOM_FLAT_FOIL,
+      [linked(ProductCategory.COLOR_PRINT, 1)], '该分类下有 1 个彩印产品，不能改为“专版烫金”。请改回“彩印”；需要“专版烫金”时另建分类。'],
+    ['仍有彩印产品的彩印分类改为专版烫金', ProductCategory.COLOR_PRINT, ProductCategory.CUSTOM_FLAT_FOIL,
+      [linked(ProductCategory.COLOR_PRINT, 1), linked(ProductCategory.CUSTOM_FLAT_FOIL, 3)], '该分类下有 1 个彩印产品，不能改为“专版烫金”。请保留“彩印”；需要“专版烫金”时另建分类。'],
+  ])('改变后会与已有产品不一致时拒绝：%s', async (_label, current, next, groups, message) => {
+    dbMock.productCategoryNode.findUnique.mockResolvedValue(makeCategoryNode({ legacyCategory: current }));
+    dbMock.product.groupBy.mockResolvedValue(groups);
 
     await expect(
-      updateProductCategoryNode('cat_custom_flat_foil', {
-        name: '彩印',
-        legacyCategory: ProductCategory.BLANK_STOCK,
-        sortOrder: 35,
-      }),
-    ).rejects.toThrow(/已关联 2 个产品.*不能改变适用类别/u);
+      updateProductCategoryNode('cat_custom_flat_foil', { name: '分类', legacyCategory: next, sortOrder: 35 }),
+    ).rejects.toThrow(new ProductInvariantError(message));
     expect(dbMock.productCategoryNode.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['全部为彩印产品', [linked(ProductCategory.COLOR_PRINT, 2)]],
+    ['彩印与专版烫金产品都和当前空白现货不一致', [linked(ProductCategory.COLOR_PRINT, 2), linked(ProductCategory.CUSTOM_FLAT_FOIL, 1)]],
+  ])('误设为空白现货的分类可以改回彩印：%s', async (_label, groups) => {
+    dbMock.productCategoryNode.findUnique.mockResolvedValue(makeCategoryNode({ legacyCategory: ProductCategory.BLANK_STOCK }));
+    dbMock.product.groupBy.mockResolvedValue(groups);
+    dbMock.productCategoryNode.update.mockResolvedValue(makeCategoryNode());
+
+    await updateProductCategoryNode('cat_custom_flat_foil', { name: '彩印', legacyCategory: ProductCategory.COLOR_PRINT, sortOrder: 35 });
+    expect(dbMock.productCategoryNode.update.mock.calls[0][0].data.legacyCategory).toBe(ProductCategory.COLOR_PRINT);
   });
 
   it('分类下没有产品时允许改变适用计价类别，类别不变时不核对产品', async () => {
     dbMock.productCategoryNode.findUnique.mockResolvedValue(
       makeCategoryNode({ legacyCategory: ProductCategory.COLOR_PRINT }),
     );
-    dbMock.product.count.mockReset();
-    dbMock.product.count.mockResolvedValue(0);
+    dbMock.product.groupBy.mockResolvedValue([]);
     dbMock.productCategoryNode.update.mockResolvedValue(makeCategoryNode());
 
     await updateProductCategoryNode('cat_custom_flat_foil', {
@@ -491,9 +506,9 @@ describe('product category node management', () => {
       legacyCategory: ProductCategory.CUSTOM_FLAT_FOIL,
       sortOrder: 35,
     });
-    expect(dbMock.product.count).toHaveBeenCalledOnce();
+    expect(dbMock.product.groupBy).toHaveBeenCalledOnce();
 
-    dbMock.product.count.mockClear();
+    dbMock.product.groupBy.mockClear();
     dbMock.productCategoryNode.findUnique.mockResolvedValue(
       makeCategoryNode({ legacyCategory: ProductCategory.COLOR_PRINT }),
     );
@@ -502,7 +517,7 @@ describe('product category node management', () => {
       legacyCategory: ProductCategory.COLOR_PRINT,
       sortOrder: 35,
     });
-    expect(dbMock.product.count).not.toHaveBeenCalled();
+    expect(dbMock.product.groupBy).not.toHaveBeenCalled();
   });
 
   it('允许退役分类保持兼容标识时修改历史展示信息', async () => {

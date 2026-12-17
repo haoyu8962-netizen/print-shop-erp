@@ -403,4 +403,20 @@ test('分类适用类别被调整后，已有彩印产品仍能保存名称修�
     category: 'COLOR_PRINT',
     categoryNodeId: nodeId,
   });
+
+  await test.step('分类可以改回与产品一致的彩印', async () => {
+    await page.goto(`${categories}/${nodeId}`);
+    await page.getByLabel('适用计价方式', { exact: true }).selectOption('COLOR_PRINT');
+    await page.getByRole('button', { name: '保存修改', exact: true }).click();
+    await expect.poll(() => readMasterRow('category', nodeId)).toMatchObject({ legacyCategory: 'COLOR_PRINT' });
+  });
+
+  await test.step('改成与产品不一致的方式时拒绝，并说明可以怎样处理', async () => {
+    await page.getByLabel('适用计价方式', { exact: true }).selectOption('BLANK_STOCK');
+    await page.getByRole('button', { name: '保存修改', exact: true }).click();
+    await expect(page.getByText(
+      '该分类下有 1 个彩印产品，不能改为“空白现货”。请保留“彩印”；需要“空白现货”时另建分类。', { exact: true },
+    )).toBeVisible();
+    expect(await readMasterRow('category', nodeId)).toMatchObject({ legacyCategory: 'COLOR_PRINT' });
+  });
 });
