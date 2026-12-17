@@ -2,7 +2,7 @@
 
 import type { OrderCreationLifecycle } from './order-creation-editor';
 import type { SampleOrderFormState, SampleOrderContext, SavedSampleDraft } from './sample-order-types';
-export type { SampleOrderFormState, SampleOrderContext, SavedSampleDraft } from './sample-order-types';
+export type { SampleOrderFormState, SampleOrderContext } from './sample-order-types';
 import { useCallback, useId, useRef, useState } from 'react';
 import { useOrderCompletion, useOrderLeaveNavigation } from './order-creation-leave';
 import Link from 'next/link';

@@ -168,7 +168,7 @@ function pickValues(
 export function sanitizeOrderItemDraft(
   item: unknown,
   includeInternalFacts: boolean,
-): JsonObject | null {
+): Record<string, JsonValue> | null {
   const picked = pickValues(item, [
     ...ITEM_FACT_KEYS,
     ...(includeInternalFacts ? ITEM_INTERNAL_FACT_KEYS : []),
