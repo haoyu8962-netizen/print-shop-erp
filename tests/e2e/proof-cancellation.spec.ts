@@ -64,6 +64,41 @@ async function priceAndAssign(page: Page, id: string, workerId: string) {
   return withDb(async db => (await db.query<{ id: string }>('SELECT id FROM "ProductionJob" WHERE "orderId"=$1', [id])).rows[0]!.id);
 }
 
+test('整单价 88 元的打样发货结算后，管理端与销售端的打样费和合计都不再标为估价', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const id = await asUser(browser, E2E_USERS.sales.username, '/orders/new', errors, createProof);
+  await login(page, { from: '/orders' });
+  await priceAndAssign(page, id, await getUserIdByUsername(E2E_USERS.workerHandPress.username));
+
+  await page.goto(`/orders/${id}`);
+  const shipment = page.locator('#detail-delivery-records li').filter({ has: page.getByRole('textbox', { name: '运单号', exact: true }) }).first();
+  await shipment.getByRole('textbox', { name: '运单号', exact: true }).fill('ZT-PROOF-1');
+  await shipment.getByRole('combobox', { name: '物流公司', exact: true }).selectOption('ZTO');
+  await shipment.getByRole('button', { name: '确认该地址已发货', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '确认发货', exact: true }).click();
+  await expect.poll(async () => (await orderFacts(id)).order, { timeout: 30_000 }).toEqual({ status: 'SETTLED', confirmedFee: '88.00', settledFee: '88.00' });
+  expect(await withDb(async db => (await db.query(`SELECT "businessKey"::text AS key, status::text, amount::text, "overrideReason" AS reason FROM "OrderCustomerCharge" WHERE "orderId"=$1`, [id])).rows))
+    .toEqual([{ key: 'ORDER:PROOF:TOTAL', status: 'FINAL', amount: '88.00', reason: '打样整单价' }]);
+
+  await page.goto(`/orders/${id}`);
+  const fees = page.getByRole('region', { name: '整单费用', exact: true });
+  await expect(fees).toContainText('88.00');
+  await expect(fees).not.toContainText('估');
+  await asUser(browser, E2E_USERS.sales.username, `/orders/${id}`, errors, async sales => {
+    const salesFees = sales.locator('[data-slot="sales-order-detail"] section').filter({ has: sales.getByRole('heading', { name: '费用', exact: true }) });
+    await expect(salesFees).toContainText('88.00');
+    await expect(salesFees).not.toContainText('估');
+    const { orderNo } = await withDb(async db => (await db.query<{ orderNo: string }>('SELECT "orderNo" FROM "Order" WHERE id=$1', [id])).rows[0]!);
+    await sales.goto(`/orders?q=${encodeURIComponent(orderNo)}`);
+    const listed = sales.locator('li,tr').filter({ has: sales.locator(`a[href="/orders/${id}"]`) }).first();
+    await expect(listed).toContainText('88.00');
+    await expect(listed).not.toContainText('估');
+  });
+  expect(errors).toEqual([]);
+});
+
 for (const produced of [1000, 500] as const) {
   test(`整单价 88 元的打样已产 ${produced} 个后取消，参考价不再加收各项费用`, async ({ page, browser }) => {
     test.setTimeout(240_000);

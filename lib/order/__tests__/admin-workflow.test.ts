@@ -38,6 +38,7 @@ const {
       orderPrintJob: {
         findUnique: vi.fn(),
       },
+      orderCustomerCharge: { findMany: vi.fn(), update: vi.fn() },
       orderLog: { create: vi.fn() },
     };
     return {
@@ -248,6 +249,7 @@ beforeEach(() => {
   tx.order.update.mockResolvedValue({ id: 'order-1' });
   tx.orderWorkflowDecision.findUnique.mockResolvedValue(null);
   tx.orderPrintJob.findUnique.mockResolvedValue(null);
+  tx.orderCustomerCharge.findMany.mockResolvedValue([]);
   tx.orderWorkflowDecision.create.mockResolvedValue({ id: 'decision-1' });
   tx.orderLog.create.mockResolvedValue({ id: 'log-1' });
   databaseClockNowMock.mockResolvedValue(settledAt);

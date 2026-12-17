@@ -125,7 +125,7 @@ import { dispatchProductionCompletionNotification, findRequiredOutsourceBlocker,
 import { completePlannedProductionBeforeShipInTx, PlannedCompletionError } from './production/planned-completion';
 import { reconcileSampleWeightBasis } from './order/sample-weight-basis';
 import { applyDefaultCarrierInTx, defaultCarrierCode } from './order/shipment-carrier';
-import { confirmedChargeToKeep, finalizedChargeSnapshot, sameBillingFacts, type StoredShipmentCharge } from './order/confirmed-shipment-charges';
+import { confirmedChargeToKeep, finalizedChargeSnapshot, finalizeEstimatedChargesInTx, sameBillingFacts, type StoredShipmentCharge } from './order/confirmed-shipment-charges';
 
 export class OrderInvariantError extends Error {
   constructor(message: string) {
@@ -2578,6 +2578,7 @@ export async function shipOrder(
         }
       },
       afterTransition: async (tx, id, pricingOrder) => {
+        await finalizeEstimatedChargesInTx(tx, { orderId: id, actorId: actor.id, now, except: LOGISTICS_CHARGE_CATEGORY_CODES });
         const logisticsRows = pricingOrder.settlementType === OrderSettlementType.EXTERNAL_SALES
           ? [{ id: 'external' }]
           : await (tx as unknown as Prisma.TransactionClient).orderCustomerCharge.findMany({
