@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useActionState, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import { emptyBomDraft, type FormDraftContext, type BomDraft } from '@/lib/form-drafts/model';
 import { useFormDraft } from '@/components/business/form-drafts/useFormDraft';
 import { DraftIdentityFields, DraftNotice, SupplementLink } from '@/components/business/form-drafts/FormDraftControls';
@@ -48,7 +48,11 @@ type Props = {
 };
 
 
+const subscribeToHydration = () => () => {};
+
 export function BomForm({ action, products, categories, materials, papers, draftContext, initialRowId }: Props) {
+  // 脚本未加载时原生表单无法切换对象，产品与分类都保持可选，服务端只取所选对象对应的字段。
+  const scriptReady = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [state, formAction, pending] = useActionState<BomMutationResult | null, FormData>(action, null);
   useReportFormPending(pending);
   const formRef = useRef<HTMLFormElement>(null);
@@ -120,7 +124,7 @@ export function BomForm({ action, products, categories, materials, papers, draft
             name="productId"
             value={payload.productId}
             onChange={(event) => change('productId', event.target.value)}
-            disabled={disabled || targetType !== 'PRODUCT' || missingProducts}
+            disabled={disabled || (scriptReady && targetType !== 'PRODUCT') || missingProducts}
           >
             <option value="">请选择其他产品</option>
             {products.map((product) => (
@@ -146,7 +150,7 @@ export function BomForm({ action, products, categories, materials, papers, draft
             name="categoryNodeId"
             value={payload.categoryNodeId}
             onChange={(event) => change('categoryNodeId', event.target.value)}
-            disabled={disabled || targetType !== 'CATEGORY' || missingCategories}
+            disabled={disabled || (scriptReady && targetType !== 'CATEGORY') || missingCategories}
           >
             <option value="">请选择分类</option>
             {categories.map((category) => (
