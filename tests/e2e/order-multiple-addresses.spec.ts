@@ -413,6 +413,77 @@ test('顺丰到付时填写带省份的额外地址，提交不会误报费用�
   ]);
 });
 
+test('部分地址运费待核时，人工定价后的已知合计仍包含其他地址的运费', async ({ page }) => {
+  test.setTimeout(150_000);
+  const name = `部分运费待核 ${randomUUID()}`;
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await serveDesignUploads(page);
+  await login(page, { username: E2E_USERS.owner.username, password: E2E_PASSWORD, from: '/orders/new' });
+  await selectExternalSalesForAdminOrder(page);
+  const form = page.locator('[data-slot="order-form-b"]');
+  const extra = form.getByRole('group', { name: '多地址发货', exact: true });
+  await form.getByRole('textbox', { name: '工单名称', exact: true }).fill(name);
+  await form.getByRole('spinbutton', { name: '数量', exact: true }).fill('1000');
+  await form.getByRole('textbox', { name: '收货地址', exact: true }).fill('张三 13800138000 广东省佛山市南海区测试路1号');
+  await form.getByRole('button', { name: '添加地址 2', exact: true }).click();
+  await extra.getByLabel('详细地址').fill('李四 13900139000 香港九龙测试路2号');
+  await extra.getByRole('spinbutton').fill('500');
+  await form.locator('input[type="file"]').first().setInputFiles({ name: 'design.png', mimeType: 'image/png',
+    buffer: await sharp({ create: { width: 64, height: 64, channels: 3, background: 'white' } }).png().toBuffer() });
+
+  const amount = (text: string) => new Decimal(text.replace(/[^\d.-]/g, ''));
+  const fees = page.getByRole('region', { name: '费用明细', exact: true });
+  const total = fees.getByText('已知合计', { exact: true }).locator('xpath=following-sibling::p[1]');
+  /** 各收费项（不含款式和地址的组成行）金额之和；待核的项不计入。 */
+  const rowSum = async (root: Locator) => (await root.locator('dl > div').evaluateAll((rows) => rows
+    .filter((row) => !row.classList.contains('text-xs'))
+    .map((row) => row.querySelector('dd')?.textContent?.match(/¥\s*([\d,.]+)/)?.[1] ?? '0')))
+    .reduce((sum, value) => sum.plus(amount(value)), new Decimal(0)).toFixed(2);
+  await expect(fees.getByText(/计费地区不在中通报价表内/)).toBeVisible({ timeout: 30_000 });
+  const automatic = amount(await total.innerText());
+
+  const processing = page.getByRole('group', { name: '款式加工费', exact: true });
+  const suggested = amount((await processing.getByText(/^自动报价 ¥/).innerText()));
+  await processing.getByRole('button', { name: '人工定价', exact: true }).click();
+  await processing.getByLabel('本款加工费（元）').fill('123.45');
+  await processing.getByLabel('定价原因').fill('客户协议加工价');
+  const packaging = page.getByRole('group', { name: '包装组 1 单价', exact: true });
+  const suggestedBag = amount((await fees.locator('dl > div').filter({ has: page.getByRole('term').filter({ hasText: /^入袋/ }) })
+    .getByRole('definition').innerText()));
+  await packaging.getByRole('button', { name: '人工定价', exact: true }).click();
+  await packaging.getByLabel('包装单价（元 / 袋）').fill('0');
+  await packaging.getByLabel('定价原因').fill('本次免入袋费');
+  const expected = automatic.minus(suggested).minus(suggestedBag).plus('123.45').toFixed(2);
+  await expect.poll(async () => amount(await total.innerText()).toFixed(2), { timeout: 15_000 }).toBe(expected);
+  expect(await rowSum(fees)).toBe(expected);
+  await expect(fees.locator('dl > div').filter({ hasText: '地址 1 · 广东' }).getByRole('definition')).toContainText(/¥\s*\d/);
+  await expect(fees.locator('dl > div').filter({ hasText: '地址 2 · 省份待确认' }).getByRole('definition')).toHaveText('待核价');
+  await expect(fees.getByText('不含部分地址的快递费', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: '创建并提交', exact: true }).click();
+  const review = page.getByRole('dialog');
+  await expect(review.getByText('提交前复核', { exact: true })).toBeVisible({ timeout: 30_000 });
+  const reviewFees = review.getByRole('region', { name: '费用复核', exact: true });
+  await expect(reviewFees.locator('dl > div').filter({ hasText: '地址 2 · 省份待确认' }).getByRole('definition')).toHaveText('待核价');
+  expect(await rowSum(reviewFees)).toBe(expected);
+  expect(amount(await review.locator('strong').filter({ hasText: '¥' }).last().innerText()).toFixed(2)).toBe(expected);
+  for (const width of [375, 1280]) for (const colorScheme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ colorScheme });
+    await page.evaluate((scheme) => document.documentElement.classList.toggle('dark', scheme === 'dark'), colorScheme);
+    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+    expect(await review.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([]);
+  }
+  await review.getByRole('button', { name: '确认提交并申请核价', exact: true }).click();
+  await expect(page.getByRole('button', { name: '再建一单', exact: true })).toBeVisible({ timeout: 45_000 });
+  expect(await withDb(async (db) => (await db.query(
+    `SELECT "quotedFee"::text,"totalAmount"::text,"quotedFeeCompleteness"::text FROM "Order" WHERE "customName"=$1`, [name],
+  )).rows)).toEqual([{ quotedFee: expected, totalAmount: expected, quotedFeeCompleteness: 'EXCLUDES_MANUAL_ITEMS' }]);
+  expect(errors).toEqual([]);
+});
+
 test('额外地址的联系信息过长或分配数量有误时说明原因并定位，改正后可以提交', async ({ page }) => {
   test.setTimeout(150_000);
   const errors: string[] = [];

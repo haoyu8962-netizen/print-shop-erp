@@ -10,18 +10,25 @@ import type {
 import { ORDER_FORM_QUOTE_STATUS_LABELS } from './order-create-fee-summary';
 
 function FeeRow({
-  label,
-  amount,
-  status = 'complete',
+  label: name,
+  amount: total,
+  knownAmount,
+  status: totalStatus = 'complete',
   source,
   detail = false,
 }: {
   label: string;
   amount: string | null;
+  /** 只有一部分已核出时的金额，其余仍待核。 */
+  knownAmount?: string | null;
   status?: OrderFormBQuoteStatus;
   source?: 'AUTO' | 'ADMIN' | 'MIXED';
   detail?: boolean;
 }) {
+  const partlyKnown = totalStatus !== 'complete' && knownAmount != null;
+  const label = partlyKnown ? `${name}（另有待核金额）` : name;
+  const amount = partlyKnown ? knownAmount : total;
+  const status = partlyKnown ? 'complete' : totalStatus;
   return (
     <div
       className={cn(
@@ -98,6 +105,7 @@ export function OrderCreateFeeDetails({
         <FeeRow
           label={packaging.label ?? '包装费'}
           amount={packaging.amount}
+          knownAmount={packaging.knownAmount}
           status={packaging.status}
           source={packaging.pricingSource ?? 'AUTO'}
         />
@@ -117,6 +125,7 @@ export function OrderCreateFeeDetails({
             <FeeRow
               label={logistics?.shippingLabel ?? '快递费'}
               amount={logistics?.shippingAmount ?? null}
+              knownAmount={logistics?.knownShippingAmount}
               status={
                 logistics?.shippingAmount != null
                   ? 'complete'
@@ -124,9 +133,12 @@ export function OrderCreateFeeDetails({
               }
               source="AUTO"
             />
+            {logistics?.addresses?.map(({ key, ...address }) => (
+              <FeeRow key={key} {...address} detail />
+            ))}
         {otherCharges ? (
-          <FeeRow label={otherCharges.pending ? '整单费用与减免（另有待核金额）' : '整单费用与减免'}
-            amount={otherCharges.amount} source="ADMIN" />
+          <FeeRow label="整单费用与减免" amount={otherCharges.amount}
+            knownAmount={otherCharges.amount} status={otherCharges.pending ? 'incomplete' : 'complete'} source="ADMIN" />
         ) : null}
       </dl>
     </div>
