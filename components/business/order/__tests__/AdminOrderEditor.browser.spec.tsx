@@ -309,6 +309,7 @@ describe('administrator edit design', () => {
       expectedQuoteToken: 'quote-1',
       expectedPriceRevision: 2,
     });
+    await expect.poll(() => mocks.push.mock.calls).toEqual([['/orders/order-1?updated=1']]);
   });
   it('tracks urgent changes, preserves metadata on errors, and restores undo state', async () => {
     mount();

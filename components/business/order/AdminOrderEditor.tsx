@@ -57,6 +57,7 @@ import {
   type OrderChangePendingChargeDrafts,
 } from './OrderChangeReviewForm';
 import { DesignUploadPanel } from './DesignUploadPanel';
+import { appendReceipt } from '@/lib/admin/receipt';
 import { ORDER_PRICING_ROUTE_LABELS } from '@/lib/order/pricing-route';
 import {
   listOrderChangeSpecificationOptions,
@@ -306,7 +307,7 @@ export function AdminOrderEditor(props: Props) {
         if (result.status === 'saved') {
           allowNavigation();
           // The save action revalidated /orders/[id]; push alone renders it fresh.
-          router.push(`/orders/${props.orderId}`);
+          router.push(appendReceipt(`/orders/${props.orderId}`, { updated: '1' }));
         }
       } catch {
         setError('保存结果未确认，请刷新核对工单后再操作。');

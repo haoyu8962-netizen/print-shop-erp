@@ -82,3 +82,48 @@ test('还原款式后，待补运费随之撤销，保存内容与确认的改�
   await expectNoNextErrorOverlay(page);
   expect(errors).toEqual([]);
 });
+
+test('保存工单后详情显示已保存提示，放弃修改和刷新页面时不显示', async ({ page }) => {
+  test.setTimeout(240_000);
+  await login(page, { username: E2E_USERS.owner.username, password: E2E_PASSWORD, from: '/orders/new' });
+  const orderId = await createSubmittedOrderAsAdmin(page, `保存提示 ${randomUUID()}`);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const readRemark = () => withDb(async (db) => (await db.query<{ remark: string | null }>(
+    'SELECT remark FROM "Order" WHERE id=$1', [orderId],
+  )).rows[0]!.remark);
+  const savedNotice = page.getByRole('status').filter({ hasText: '工单已保存' });
+  const remark = page.getByRole('textbox', { name: '工单备注', exact: true });
+  const openEditor = async () => {
+    await page.getByRole('link', { name: '编辑', exact: true }).click({ timeout: 15_000 });
+    await expect(page).toHaveURL(`/orders/${orderId}/edit`, { timeout: 30_000 });
+    await expect(remark).toBeEnabled();
+  };
+
+  // 连续保存两次，每次都要有提示；提示读取后地址恢复为普通详情地址。
+  for (const text of ['周五前送到', '周五前送到，送货前先电话联系']) {
+    await openEditor();
+    await remark.fill(text);
+    await page.getByRole('button', { name: '保存修改…', exact: true }).click();
+    const dialog = page.getByRole('alertdialog', { name: '保存工单修改', exact: true });
+    await expect(dialog).toContainText(text, { timeout: 30_000 });
+    await dialog.getByRole('button', { name: '保存修改', exact: true }).click();
+    await expect(page.getByTestId('admin-order-detail')).toContainText(text, { timeout: 30_000 });
+    expect(await readRemark()).toBe(text);
+    await expect(savedNotice).toBeVisible();
+    await expect(page).toHaveURL(`/orders/${orderId}`);
+  }
+
+  await openEditor();
+  await remark.fill('不保存的备注');
+  await page.getByRole('button', { name: '放弃', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '放弃修改并离开', exact: true }).click();
+  await expect(page.getByTestId('admin-order-detail')).toContainText('送货前先电话联系', { timeout: 30_000 });
+  await expect(savedNotice).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('admin-order-detail')).toContainText('送货前先电话联系');
+  await expect(savedNotice).toHaveCount(0);
+  expect(await readRemark()).toBe('周五前送到，送货前先电话联系');
+  await expectNoNextErrorOverlay(page);
+  expect(errors).toEqual([]);
+});

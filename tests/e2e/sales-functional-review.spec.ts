@@ -157,6 +157,7 @@ test('管理员保存后，已打开的销售详情可刷新看到名称、备�
     const confirm = adminPage.getByRole('button', { name: '保存修改', exact: true });
     await expect(confirm).toBeVisible();
     await confirm.click();
+    await expect(adminPage.getByRole('status').filter({ hasText: '工单已保存' })).toBeVisible({ timeout: 30_000 });
     await expect(adminPage).toHaveURL(`/orders/${id}`);
     await page.getByRole('button', { name: '刷新工单详情', exact: true }).click();
     await expect(page.getByRole('heading', { name: '管理员更新可见工单', exact: true })).toBeVisible();

@@ -55,6 +55,7 @@ async function approve(page: Page, id: string) {
 
 for (const colors of [['哑金'], ['哑金', '亚金'], ['红,金渐变', '亚金', '红色']]) {
   test(`管理员编辑保留历史颜色 ${colors.join('、')} 与已存金额`, async ({ page }) => {
+    test.setTimeout(90_000);
     const id = await seedHistoricalOrder(colors);
     const before = await facts(id);
     const errors: string[] = [];
@@ -70,6 +71,7 @@ for (const colors of [['哑金'], ['哑金', '亚金'], ['红,金渐变', '亚�
     await page.getByRole('textbox', { name: '第 1 款名称', exact: true }).fill('管理员更正名称');
     await page.getByRole('button', { name: '保存修改…', exact: true }).tap();
     await page.getByRole('alertdialog').getByRole('button', { name: '保存修改', exact: true }).tap();
+    await expect(page.getByRole('status').filter({ hasText: '工单已保存' })).toBeVisible({ timeout: 30_000 });
     await expect(page).toHaveURL(`/orders/${id}`);
     expect(await facts(id)).toEqual({ ...before, name: '管理员更正名称' });
     expect(errors).toEqual([]);
