@@ -231,9 +231,24 @@ describe('createBundle', () => {
         },
         { id: 'u1' },
       ),
-    ).rejects.toThrow(/没有 CDR 设计文件/);
+    ).rejects.toThrow('以下工单没有 CDR 文件：O-1。');
     // 占位 bundle 还没创建（CDR 检查在 create 之前）
     expect(dbMock.designBundle.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['直接生成', createBundle],
+    ['后台排队', enqueueBundle],
+  ])('%s：只有部分工单有 CDR 时整批拒绝并列出缺文件的工单', async (_label, run) => {
+    setupOrders([
+      { id: 'o1', orderNo: 'O-1', designs: [{ id: 'd1', fileName: 'a.cdr', fileUrl: 'https://x/a.cdr' }] },
+      ...Array.from({ length: 11 }, (_, index) => ({ id: `m${index}`, orderNo: `M-${index}`, designs: [] })),
+    ]);
+    const orderIds = ['o1', ...Array.from({ length: 11 }, (_, index) => `m${index}`)];
+    await expect(run({ from: '2026-05-05', orderIds, baseUrl: 'http://localhost:3000' }, { id: 'u1' }))
+      .rejects.toThrow(/^以下工单没有 CDR 文件：M-0、M-1、.*M-9 等 11 单。请刷新候选工单后重新选择$/);
+    expect(dbMock.designBundle.create).not.toHaveBeenCalled();
+    expect(enqueueBackgroundJobMock).not.toHaveBeenCalled();
   });
 
   it('链接有效期来自 Setting：占位过期时间和传给 zip 的时长都跟着走', async () => {
@@ -590,13 +605,20 @@ it('never retries a terminal FAILED bundle into READY', async () => {
 });
 
 it('does not overwrite a terminal transition during CDR upload', async () => {
-  dbMock.designBundle.findUnique.mockResolvedValue({ id: 'bundle', status: 'PENDING', designIds: ['design'] });
-  dbMock.orderItemDesign.findMany.mockResolvedValue([{ id: 'design', fileName: 'a.cdr', fileUrl: 'mock://a', orderItem: { order: { orderNo: 'GD-1' } } }]);
+  dbMock.designBundle.findUnique.mockResolvedValue({ id: 'bundle', status: 'PENDING', orderIds: ['o1'], designIds: ['design'] });
+  dbMock.orderItemDesign.findMany.mockResolvedValue([{ id: 'design', fileName: 'a.cdr', fileUrl: 'mock://a', orderItem: { order: { id: 'o1', orderNo: 'GD-1' } } }]);
   uploadMock.mockResolvedValue({ zipFileUrl: 'mock://zip', expiresAt: new Date(), isMock: true });
   dbMock.designBundle.updateMany.mockResolvedValue({ count: 0 });
   await expect(processQueuedBundle('bundle')).rejects.toThrow('状态已变更');
   expect(dbMock.designBundle.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'bundle', status: 'PENDING' } }));
   expect(dbMock.designBundle.update).not.toHaveBeenCalled();
+});
+
+it('已排队的日期包含有没有文件的工单时不再打包', async () => {
+  dbMock.designBundle.findUnique.mockResolvedValue({ id: 'bundle', status: 'PENDING', orderIds: ['o1', 'o2'], designIds: ['design'] });
+  dbMock.orderItemDesign.findMany.mockResolvedValue([{ id: 'design', fileName: 'a.cdr', fileUrl: 'mock://a', orderItem: { order: { id: 'o1', orderNo: 'GD-1' } } }]);
+  await expect(processQueuedBundle('bundle')).rejects.toMatchObject({ name: 'CdrBundleStaleError' });
+  expect(uploadMock).not.toHaveBeenCalled();
 });
 
 describe('workbench bundle snapshot', () => {

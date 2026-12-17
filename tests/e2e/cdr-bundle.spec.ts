@@ -161,6 +161,39 @@ test.describe('CDR 汇总下载 — 同一页面连续生成', () => {
     expect({ ...last, orderIds: last.orderIds.toSorted() }).toEqual({ orderIds: [excluded.orderId, kept.orderId], files: 3 });
   });
 
+  test('已选工单失去全部 CDR 后，首次生成和按同条件重新生成都指出该工单并整批拒绝', async ({ page }) => {
+    const { excluded, kept, form, row } = await openWithOneOfTwoSelected(page);
+    const submit = form.getByRole('button', { name: '生成下载包', exact: true });
+    const reason = `以下工单没有 CDR 文件：${excluded.orderNo}。请刷新候选工单后重新选择`;
+    const setDesignType = (type: 'CDR' | 'IMAGE') => withDb((db) => db.query(
+      `UPDATE "OrderItemDesign" SET "fileType" = $1::"DesignFileType" WHERE "orderItemId" = $2`,
+      [type, `${excluded.orderId}-item`],
+    ));
+    await row(excluded.orderNo).click();
+    await expect(form.getByText('已选 2 单 · 共 3 个 CDR 文件')).toBeVisible();
+
+    // 打开页面后，销售移除了其中一单的全部 CDR。
+    await setDesignType('IMAGE');
+    await submit.click();
+    await expect(form.getByRole('alert')).toHaveText(reason);
+    expect(await savedBundles()).toEqual([]);
+
+    await setDesignType('CDR');
+    await submit.click();
+    await expect(form.getByText('已生成 3 个 CDR 文件的下载包')).toBeVisible();
+    const [first] = await savedBundles();
+    expect(first!.orderIds.toSorted()).toEqual([excluded.orderId, kept.orderId]);
+
+    const actorId = await getUserIdByUsername(E2E_USERS.foreman.username);
+    await withDb((db) => db.query(`UPDATE "DesignBundle" SET "revokedAt" = now() WHERE "createdById" = $1`, [actorId]));
+    await setDesignType('IMAGE');
+    await page.reload();
+    const history = page.getByRole('region', { name: 'CDR 下载包历史' });
+    await history.getByRole('button', { name: '按同条件重新生成' }).first().click();
+    await expect(history.getByRole('alert')).toHaveText(reason);
+    expect(await savedBundles()).toHaveLength(1);
+  });
+
   test('生成失败后原页重试，仍只包含勾选的工单', async ({ page }) => {
     const { excluded, kept, form, row, expectOnlyKeptSelected } = await openWithOneOfTwoSelected(page);
     const submit = form.getByRole('button', { name: '生成下载包', exact: true });
@@ -171,7 +204,7 @@ test.describe('CDR 汇总下载 — 同一页面连续生成', () => {
 
     await setDesignType('IMAGE');
     await submit.click();
-    await expect(form.getByRole('alert')).toHaveText('所选工单没有 CDR 设计文件');
+    await expect(form.getByRole('alert')).toHaveText(`以下工单没有 CDR 文件：${kept.orderNo}。请刷新候选工单后重新选择`);
     await expectOnlyKeptSelected();
     expect(await savedBundles()).toEqual([]);
 

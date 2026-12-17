@@ -204,8 +204,13 @@ async function collectBundle(input: CreateBundleInput): Promise<CollectedBundle>
       }
     }
   }
-  if (files.length === 0) {
-    throw new CdrBundleError('所选工单没有 CDR 设计文件');
+  // 逐单核对：只看整批文件数，会把没有文件的工单也记作已包含。
+  const missing = orders.filter((order) => order.items.every((item) => item.designs.length === 0));
+  if (missing.length > 0) {
+    const shown = missing.slice(0, 10).map((order) => order.orderNo).join('、');
+    throw new CdrBundleError(
+      `以下工单没有 CDR 文件：${shown}${missing.length > 10 ? ` 等 ${missing.length} 单` : ''}。请刷新候选工单后重新选择`,
+    );
   }
 
   return {
@@ -369,7 +374,7 @@ export async function processQueuedBundle(
 }> {
   const bundle = await db.designBundle.findUnique({
     where: { id: bundleId },
-    select: { id: true, designIds: true, downloadUrl: true, status: true, manifest: true },
+    select: { id: true, orderIds: true, designIds: true, status: true, manifest: true },
   });
   if (!bundle) throw new CdrBundleError('CDR 下载包不存在');
   if (bundle.status === DesignBundleStatus.FAILED) throw new CdrBundleError('下载包已失败，请重新生成');
@@ -383,12 +388,16 @@ export async function processQueuedBundle(
       id: true,
       fileName: true,
       fileUrl: true,
-      orderItem: { select: { order: { select: { orderNo: true } } } },
+      orderItem: { select: { order: { select: { id: true, orderNo: true } } } },
     },
   });
   if (designs.length !== bundle.designIds.length) {
     if (bundle.manifest) throw new CdrBundleStaleError();
     throw new CdrBundleError('CDR 设计文件已变更，请重新生成下载包');
+  }
+  if (!bundle.manifest) {
+    const covered = new Set(designs.map((design) => design.orderItem.order.id));
+    if (bundle.orderIds.some((orderId) => !covered.has(orderId))) throw new CdrBundleStaleError();
   }
 
   const parsedManifest = bundle.manifest ? cdrManifestSchema.safeParse(bundle.manifest) : null;
