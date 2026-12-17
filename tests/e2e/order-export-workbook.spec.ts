@@ -45,6 +45,34 @@ test('待补录提成的筛选结果可以导出，文件内工单与列表一�
   expect(saved.rows[0]).toMatchObject({ status: 'READY', matchedOrderCount: 1, filters: { scope: 'filtered' } });
 });
 
+test('已入销售月账的工单导出时列出月账期间、状态和入账金额', async ({ page }) => {
+  test.setTimeout(150_000);
+  const order = prepareAssignedProduction<{ orderId: string; orderNo: string; settledFee: string }>(`
+    const { confirmAgentMonthlyBill } = require('./lib/agent-monthly-billing/commands.ts');
+    const settledAt = new Date('2003-06-12T04:00:00.000Z');
+    const order = await db.order.create({ data: {
+      orderNo: facts.sales.id + '-bill', customName: '月账关联', submitterId: facts.sales.id, createdById: facts.admin.id, submitterRole: 'SALES',
+      settlementType: 'EXTERNAL_SALES', billingMode: 'CHARGE', status: 'SETTLED', priceRevision: 1, pricingStatus: 'ADMIN_CONFIRMED',
+      pricingConfirmedAt: settledAt, pricingConfirmedById: facts.admin.id, processingAmount: '361.00', totalAmount: '361.00', confirmedFee: '361.00',
+      settledFee: '361.00', settledAt, settlementContractVersion: 2, shippedAt: settledAt,
+    } });
+    const bill = await db.agentMonthlyBill.create({ data: { agentUserId: facts.sales.id, period: '2003-06', agentUsernameSnapshot: facts.sales.id, agentDisplayNameSnapshot: '月账页面销售' } });
+    await confirmAgentMonthlyBill(bill.id, facts.admin, require('node:crypto').randomUUID());
+    return { orderId: order.id, orderNo: order.orderNo, settledFee: '361.00' };
+  `);
+  await login(page, { from: `/orders?queue=all&orderNo=${order.orderNo}`, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+  const row = page.getByRole('list', { name: '管理端工单列表', exact: true }).locator(':scope > li');
+  await expect(row).toHaveCount(1);
+  await expect(row).toHaveAttribute('data-order-id', order.orderId);
+
+  const sheets = await exportFiltered(page, 1);
+  expect(sheets['账单关联']).toHaveLength(1);
+  expect(sheets['账单关联']![0]).toMatchObject({ 工单号: order.orderNo, 账单来源: '销售月账', 账单期间: '2003-06', 账单销售: '月账页面销售', 账单状态: '已确认·待收', 本工单入账金额: order.settledFee });
+  const saved = await withDb((db) => db.query<{ settledFeeSnapshot: string }>(
+    'SELECT "settledFeeSnapshot"::text FROM "AgentMonthlyBillItem" WHERE "orderId" = $1', [order.orderId]));
+  expect(saved.rows).toEqual([{ settledFeeSnapshot: order.settledFee }]);
+});
+
 test('待核价工单导出时总额与待核款式的价格留空，与列表一样不计入合计', async ({ page }) => {
   test.setTimeout(150_000);
   const order = prepareAssignedProduction<{ orderId: string; orderNo: string; known: string }>(`

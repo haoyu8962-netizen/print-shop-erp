@@ -3,7 +3,9 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { confirmAgentMonthlyBill } from '@/lib/agent-monthly-billing/commands';
 import { db } from '@/lib/db';
+import { formatDateTimeShanghai } from '@/lib/format/dates';
 import { assignedProduction, isolatedDatabase } from '@/lib/production/__tests__/fixtures/assigned-production';
 import { lockPieceworkSettlement } from '@/lib/salary/piecework-settlement';
 import { allocateProductionWages } from '@/lib/salary/production-wages';
@@ -136,6 +138,30 @@ pg.sequential('工单导出文件内容 · 真实数据库', { timeout: 120_000 
       expect(confirmed['工单']![0]).toMatchObject({ 工单总额: fee.amount, 当前金额: fee.amount, 金额依据: '确认金额（含暂估费用）', 已知金额: null, 核价状态: '管理员终价已确认' });
       expect(confirmed['款式']![1]).toMatchObject({ 成交单价: '0.0000', 一次性费用: '0.00', 成交小计: '0.00', 核价状态: '已定价' });
       expect(confirmed['包装组及组成']![0]).toMatchObject({ '每袋/盒单价': '0.0000', 小计: '0.00', 核价状态: '已定价' });
+    });
+  });
+
+  describe('账单关联', () => {
+    it('列出现行销售月账的期间、销售、状态和入账金额', async () => {
+      const settledAt = new Date('2003-05-12T04:00:00.000Z');
+      const order = await db.order.create({ data: {
+        orderNo: `${facts.sales.id}-bill`, customName: '月账关联', submitterId: facts.sales.id, createdById: facts.admin.id, submitterRole: 'SALES',
+        settlementType: 'EXTERNAL_SALES', billingMode: 'CHARGE', status: 'SETTLED', priceRevision: 1, pricingStatus: 'ADMIN_CONFIRMED',
+        pricingConfirmedAt: settledAt, pricingConfirmedById: facts.admin.id, processingAmount: '361.00', totalAmount: '361.00', confirmedFee: '361.00',
+        settledFee: '361.00', settledAt, settlementContractVersion: 2, shippedAt: settledAt,
+      } });
+      const bill = await db.agentMonthlyBill.create({ data: {
+        agentUserId: facts.sales.id, period: '2003-05', agentUsernameSnapshot: facts.sales.id, agentDisplayNameSnapshot: '月账测试销售',
+      } });
+      await confirmAgentMonthlyBill(bill.id, facts.admin, randomUUID());
+      const { confirmedAt } = await db.agentMonthlyBill.findUniqueOrThrow({ where: { id: bill.id } });
+      const item = await db.agentMonthlyBillItem.findUniqueOrThrow({ where: { orderId: order.id } });
+
+      const sheets = await exportOrders([order.id]);
+      expect(sheets['账单关联']).toEqual([{
+        工单号: order.orderNo, 账单来源: '销售月账', 账单期间: '2003-05', 账单销售: '月账测试销售', 账单状态: '已确认·待收',
+        本工单入账金额: '361.00', 发单时间: formatDateTimeShanghai(confirmedAt!), 结清时间: null, 关联时间: formatDateTimeShanghai(item.createdAt),
+      }]);
     });
   });
 });

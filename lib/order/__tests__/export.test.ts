@@ -60,6 +60,7 @@ const {
       orderLog: { findMany: vi.fn() },
       orderItemDesign: { findMany: vi.fn() },
       billItem: { findMany: vi.fn() },
+      agentMonthlyBillItem: { findMany: vi.fn() },
       orderExport: {
         findUnique: vi.fn(),
         findMany: vi.fn(),
@@ -181,6 +182,7 @@ beforeEach(() => {
   dbMock.orderLog.findMany.mockReset().mockResolvedValue([]);
   dbMock.orderItemDesign.findMany.mockReset().mockResolvedValue([]);
   dbMock.billItem.findMany.mockReset().mockResolvedValue([]);
+  dbMock.agentMonthlyBillItem.findMany.mockReset().mockResolvedValue([]);
   dbMock.orderExport.findUnique.mockReset().mockResolvedValue(null);
   dbMock.orderExport.findMany.mockReset().mockResolvedValue([]);
   dbMock.orderExport.updateMany.mockReset().mockResolvedValue({ count: 1 });
@@ -638,6 +640,7 @@ describe('processQueuedOrderExport', () => {
       '价格修订',
       '生产任务',
       '修改申请',
+      '账单关联',
     ]);
     const rowCounts = Object.fromEntries(sheetNames.map((name) => [
       name,
@@ -860,6 +863,11 @@ describe('processQueuedOrderExport', () => {
     dbMock.orderPricingRevision.findMany.mockResolvedValue([pricingRevision]);
     dbMock.productionTask.findMany.mockResolvedValue([task]);
     dbMock.orderChangeRequest.findMany.mockResolvedValue([changeRequest]);
+    // 旧账单关联仍按原样导出，并注明来源。
+    dbMock.billItem.findMany.mockResolvedValue([{
+      orderId: 'order-1', orderAmount: new Prisma.Decimal('315.40'), createdAt: NOW,
+      bill: { period: '2026-08', status: 'ISSUED', issuedAt: NOW, paidAt: null, salesUser: { displayName: '销售甲' } },
+    }]);
     dbMock.orderLog.findMany.mockResolvedValue([
       {
         id: 'log-1',
@@ -1081,6 +1089,9 @@ describe('processQueuedOrderExport', () => {
       'GD-260807-001', 1, '已同意', '客户改数量', '销售甲', '2026/08/07 16:00',
       '管理员', '同意', '2026/08/07 16:00', '2026/08/07 16:00',
     ]);
+    expect(consumed.get('账单关联')?.[1]).toEqual([
+      'GD-260807-001', '旧账单', '2026-08', '销售甲', '已发单', xlsxDecimal('315.40'), '2026/08/07 16:00', null, '2026/08/07 16:00',
+    ]);
     // 工作表查询一律显式 select：任何一处退回 include 都会把
     // pricingSnapshot / salaryRuleSnapshot / beforeSnapshot 整列拖回来。
     const sheetQueries = [
@@ -1099,6 +1110,7 @@ describe('processQueuedOrderExport', () => {
       dbMock.orderLog.findMany,
       dbMock.orderItemDesign.findMany,
       dbMock.billItem.findMany,
+      dbMock.agentMonthlyBillItem.findMany,
     ] as unknown as { mock: { calls: [Record<string, unknown>][] } }[];
     const sheetQueryArgs = sheetQueries.flatMap((query) =>
       query.mock.calls.map(([args]) => args),

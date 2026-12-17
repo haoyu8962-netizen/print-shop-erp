@@ -31,6 +31,7 @@ import {
 import { isAgentBillPeriod } from './period';
 import { agentBillWhere } from './list-filter';
 import { readBillSettlementDetail } from './settlement-detail';
+import { agentMonthlyBillStatusLabel } from './status-label';
 
 const EXPORT_SCHEMA_VERSION = 1;
 const EXPORT_TTL_MS = 24 * 60 * 60 * 1_000;
@@ -753,7 +754,7 @@ async function* billRows(
         bill.period,
         bill.agentDisplayNameSnapshot,
         bill.agentUsernameSnapshot,
-        billStatusLabel(bill.status),
+        agentMonthlyBillStatusLabel(bill.status),
         bill.orderCount,
         moneyText(bill.memberSubtotal),
         moneyText(bill.adjustmentAmount),
@@ -1239,12 +1240,6 @@ function buildFileName(now: Date, requestKey: string): string {
     .format(now)
     .replace(/[-: ]/g, '');
   return `代理商月账单_${stamp}_${requestKey.slice(0, 8)}.xlsx`;
-}
-
-function billStatusLabel(status: AgentMonthlyBillStatus): string {
-  if (status === AgentMonthlyBillStatus.DRAFT) return '草稿';
-  if (status === AgentMonthlyBillStatus.CONFIRMED) return '已确认·待收';
-  return '已收';
 }
 
 function parseExportSnapshot(value: Prisma.JsonValue): ExportSnapshotPayload {

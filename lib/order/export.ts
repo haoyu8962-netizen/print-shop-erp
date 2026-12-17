@@ -31,6 +31,7 @@ import {
   roleLabel,
   workerTypeLabel,
 } from '../auth/role-labels';
+import { agentMonthlyBillStatusLabel } from '../agent-monthly-billing/status-label';
 import { BACKGROUND_JOB_TYPES } from '../background-jobs/types';
 import { enqueueBackgroundJob } from '../background-jobs/repository';
 import { db } from '../db';
@@ -1601,12 +1602,13 @@ async function* designRows(membershipPath: string, tx: Prisma.TransactionClient)
 
 async function* billRows(membershipPath: string, tx: Prisma.TransactionClient): AsyncGenerator<XlsxRow> {
   yield [
-    '工单号', '账单期间', '账单销售', '账单状态', '本工单入账金额', '发单时间',
+    '工单号', '账单来源', '账单期间', '账单销售', '账单状态', '本工单入账金额', '发单时间',
     '结清时间', '关联时间',
   ];
   for await (const keys of membershipBatches(membershipPath)) {
-    const rows = await tx.billItem.findMany({
-      where: { orderId: { in: keys.map((key) => key.id) } },
+    const orderIds = keys.map((key) => key.id);
+    const legacy = await tx.billItem.findMany({
+      where: { orderId: { in: orderIds } },
       select: {
         orderId: true,
         orderAmount: true,
@@ -1623,19 +1625,34 @@ async function* billRows(membershipPath: string, tx: Prisma.TransactionClient): 
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
+    // 现行销售月账：每张工单至多入一张月账，金额与销售取入账时保存的结算资料。
+    const monthly = await tx.agentMonthlyBillItem.findMany({
+      where: { orderId: { in: orderIds } },
+      select: {
+        orderId: true,
+        settledFeeSnapshot: true,
+        createdAt: true,
+        bill: {
+          select: { period: true, status: true, confirmedAt: true, paidAt: true, agentDisplayNameSnapshot: true },
+        },
+      },
+    });
+    const rows = [
+      ...legacy.map((row) => ({
+        orderId: row.orderId, linkedAt: row.createdAt,
+        cells: ['旧账单', row.bill.period, row.bill.salesUser.displayName, billStatusLabel(row.bill.status),
+          decimal(row.orderAmount, 2), dateTime(row.bill.issuedAt), dateTime(row.bill.paidAt)],
+      })),
+      ...monthly.map((row) => ({
+        orderId: row.orderId, linkedAt: row.createdAt,
+        cells: ['销售月账', row.bill.period, row.bill.agentDisplayNameSnapshot, agentMonthlyBillStatusLabel(row.bill.status),
+          decimal(row.settledFeeSnapshot, 2), dateTime(row.bill.confirmedAt), dateTime(row.bill.paidAt)],
+      })),
+    ].sort((left, right) => left.linkedAt.getTime() - right.linkedAt.getTime());
     const grouped = groupBy(rows, (row) => row.orderId);
     for (const key of keys) {
       for (const row of grouped.get(key.id) ?? []) {
-        yield [
-          key.orderNo,
-          row.bill.period,
-          row.bill.salesUser.displayName,
-          billStatusLabel(row.bill.status),
-          decimal(row.orderAmount, 2),
-          dateTime(row.bill.issuedAt),
-          dateTime(row.bill.paidAt),
-          dateTime(row.createdAt),
-        ];
+        yield [key.orderNo, ...row.cells, dateTime(row.linkedAt)];
       }
     }
   }
