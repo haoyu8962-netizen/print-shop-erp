@@ -222,3 +222,37 @@ test('队列切换仅延迟显示按钮图标，连续点击只采用最后选�
     await page.unrouteAll({ behavior: 'wait' });
   }
 });
+
+test('较早提交、仍在生成或有效期内的导出不会被更新的导出挤出列表', async ({ page }) => {
+  const suffix = randomBytes(6).toString('hex');
+  // 最早的两份：一份已生成仍有效，一份仍在生成；之后又有 5 份新的导出。
+  const rows = [
+    { name: `较早已生成-${suffix}.xlsx`, status: 'READY', minutesAgo: 120 },
+    { name: `较早生成中-${suffix}.xlsx`, status: 'PENDING', minutesAgo: 110 },
+    ...Array.from({ length: 5 }, (_, index) => ({ name: `新导出${index + 1}-${suffix}.xlsx`, status: 'READY', minutesAgo: 60 - index })),
+  ];
+  await withDb(async (db) => {
+    for (const row of rows) {
+      await db.query(
+        `INSERT INTO "OrderExport" (id, "requestKey", "createdById", filters, "snapshotAt", status, "matchedOrderCount",
+           "fileName", "expiresAt", "completedAt", "createdAt", "updatedAt")
+         SELECT $1, $1, u.id, '{}'::jsonb, now() AT TIME ZONE 'UTC', $2::"OrderExportStatus", 1, $3,
+           (now() AT TIME ZONE 'UTC') + interval '20 hours',
+           CASE WHEN $2::text = 'READY' THEN now() AT TIME ZONE 'UTC' ELSE NULL END,
+           (now() AT TIME ZONE 'UTC') - make_interval(mins => $4), now() AT TIME ZONE 'UTC'
+         FROM "User" u WHERE u.username = $5`,
+        [`e2e-export-${suffix}-${row.minutesAgo}`, row.status, row.name, row.minutesAgo, E2E_USERS.owner.username],
+      );
+    }
+  });
+  try {
+    await login(page, { from: '/orders', username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+    await page.getByRole('button', { name: /导出工单/ }).click();
+    const records = page.getByRole('dialog', { name: '导出工单', exact: true }).getByRole('list', { name: '最近导出记录' });
+    for (const row of rows) await expect(records.getByText(row.name, { exact: true })).toBeVisible();
+    const oldest = records.getByRole('listitem').filter({ hasText: rows[0].name });
+    await expect(oldest.getByRole('link', { name: '下载' }).or(oldest.getByRole('button', { name: '下载' }))).toBeVisible();
+  } finally {
+    await withDb((db) => db.query(`DELETE FROM "OrderExport" WHERE id LIKE $1`, [`e2e-export-${suffix}-%`]));
+  }
+});

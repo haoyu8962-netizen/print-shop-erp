@@ -453,16 +453,40 @@ export async function processOrderExportInline(exportId: string): Promise<void> 
   }
 }
 
+/** 仍可下载或仍在生成的导出最多列出的份数；文件只保留 24 小时，正常使用远低于此数。 */
+const ACTIONABLE_ORDER_EXPORT_LIMIT = 50;
+
+/**
+ * 导出面板的记录：仍在生成或在有效期内可下载的全部列出，不受提交先后影响；
+ * 另外补上最近几份已失败、已过期的记录。
+ */
 export async function listRecentOrderExports(
   actorId: string,
   limit = 5,
 ): Promise<OrderExportSummary[]> {
   const now = new Date();
-  const rows = await db.orderExport.findMany({
-    where: { createdById: actorId },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: Math.min(20, Math.max(1, limit)),
-  });
+  const orderBy = [{ createdAt: 'desc' as const }, { id: 'desc' as const }];
+  const [actionable, recent] = await Promise.all([
+    db.orderExport.findMany({
+      where: {
+        createdById: actorId,
+        OR: [
+          { status: OrderExportStatus.PENDING },
+          { status: OrderExportStatus.READY, expiresAt: { gt: now } },
+        ],
+      },
+      orderBy,
+      take: ACTIONABLE_ORDER_EXPORT_LIMIT,
+    }),
+    db.orderExport.findMany({
+      where: { createdById: actorId },
+      orderBy,
+      take: Math.min(20, Math.max(1, limit)),
+    }),
+  ]);
+  const listed = new Set(actionable.map((row) => row.id));
+  const rows = [...actionable, ...recent.filter((row) => !listed.has(row.id))]
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
   return rows.map((row) => {
     const summary = ownedSummary(row, actorId);
     return summary.status === OrderExportStatus.READY && summary.expiresAt <= now
