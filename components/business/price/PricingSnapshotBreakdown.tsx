@@ -1,6 +1,7 @@
 import Decimal from 'decimal.js';
 import { formatMoney } from '@/lib/dashboard/format';
 import { formatUnitPrice } from '@/lib/format/unit-price';
+import { CREATE_ORDER_BASE_LINE_CODES } from '@/lib/price/create-order/types';
 import { externalPriceRuleDisplayName } from '@/lib/price/external-price-display';
 import { cn } from '@/lib/utils';
 
@@ -11,6 +12,8 @@ export type ParsedPricingSnapshotComponent = {
   adjustmentType: string | null;
   rate: string | null;
   units: string | null;
+  /** 数量单位（个、袋、盒…）；没有可信的计算式时为 null。 */
+  unitLabel: string | null;
   amount: string;
   categoryName: string | null;
   categoryCode: string | null;
@@ -87,18 +90,96 @@ function decimalText(value: unknown, max: Decimal): string | null {
  * Treats the persisted JSON snapshot as untrusted historical data. Invalid
  * envelopes and invalid component rows fail closed instead of throwing while
  * an otherwise valid snapshot can still render its remaining rows.
+ *
+ * 旧格式写 components；第 2 版自动报价快照的款式写 lines、包装组写 line。
  */
 export function parsePricingSnapshotComponents(
   pricingSnapshot: unknown,
 ): ParsedPricingSnapshotComponent[] {
-  if (
-    !isRecord(pricingSnapshot) ||
-    !Array.isArray(pricingSnapshot.components)
-  ) {
-    return [];
+  if (!isRecord(pricingSnapshot)) return [];
+  if (Array.isArray(pricingSnapshot.components)) {
+    return parseLegacyComponents(pricingSnapshot.components);
   }
+  return quoteSnapshotLines(pricingSnapshot).flatMap((candidate, index) => {
+    const component = parseQuoteLine(candidate, index);
+    return component ? [component] : [];
+  });
+}
 
-  return pricingSnapshot.components.flatMap((candidate, index) => {
+function quoteSnapshotLines(pricingSnapshot: Record<string, unknown>): unknown[] {
+  if (pricingSnapshot.schemaVersion !== 2) return [];
+  if (Array.isArray(pricingSnapshot.lines)) return pricingSnapshot.lines;
+  return isRecord(pricingSnapshot.line) ? [pricingSnapshot.line] : [];
+}
+
+/**
+ * 只列已计入金额的报价行（待定、人工核价排除的行不列）。计算式只在
+ * 单价 × 数量按分四舍五入等于行金额时给出，避免按次或按道计费的行写出错误算式。
+ */
+function parseQuoteLine(
+  candidate: unknown,
+  index: number,
+): ParsedPricingSnapshotComponent | null {
+  if (
+    !isRecord(candidate) ||
+    candidate.status !== 'QUOTED' ||
+    candidate.includedInKnownTotal === false
+  ) {
+    return null;
+  }
+  const amount = decimalText(candidate.amount, MAX_COMPONENT_AMOUNT);
+  if (amount === null) return null;
+  const code = optionalText(candidate.code);
+  const basis = isRecord(candidate.basis) ? candidate.basis : {};
+  const packaging = candidate.layer === 'PACKAGING_GROUP';
+  const rate = decimalText(
+    basis.unitPrice ?? basis.unitSurcharge ?? basis.rate,
+    MAX_COMPONENT_RATE,
+  );
+  const units = decimalText(
+    packaging ? basis.bagCount : basis.quantity,
+    MAX_COMPONENT_UNITS,
+  );
+  const exact =
+    rate !== null &&
+    units !== null &&
+    new Decimal(rate)
+      .times(units)
+      .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+      .equals(amount);
+  return {
+    source: packaging
+      ? 'PACKAGING'
+      : code !== null && CREATE_ORDER_BASE_LINE_CODES.has(code)
+        ? 'BASE'
+        : 'ADJUSTMENT',
+    sourceId: null,
+    name:
+      optionalText(candidate.label) ??
+      (packaging ? '包装费' : `分项 ${index + 1}`),
+    adjustmentType: null,
+    rate: exact ? rate : null,
+    units: exact ? units : null,
+    unitLabel: exact
+      ? packaging
+        ? basis.boxType
+          ? '盒'
+          : '袋'
+        : '个'
+      : null,
+    amount,
+    categoryName: null,
+    categoryCode: null,
+    ruleCode: code,
+    sourceSheet: null,
+    sourceRange: null,
+  };
+}
+
+function parseLegacyComponents(
+  components: unknown[],
+): ParsedPricingSnapshotComponent[] {
+  return components.flatMap((candidate, index) => {
     if (!isRecord(candidate)) return [];
 
     const amount = decimalText(candidate.amount, MAX_COMPONENT_AMOUNT);
@@ -114,6 +195,7 @@ export function parsePricingSnapshotComponents(
         : source === 'ADJUSTMENT'
           ? '收费项目'
           : `分项 ${index + 1}`);
+    const adjustmentType = optionalText(candidate.adjustmentType);
 
     return [
       {
@@ -122,9 +204,10 @@ export function parsePricingSnapshotComponents(
         name: persistedName
           ? externalPriceRuleDisplayName(persistedName)
           : fallbackName,
-        adjustmentType: optionalText(candidate.adjustmentType),
+        adjustmentType,
         rate: decimalText(candidate.rate, MAX_COMPONENT_RATE),
         units: decimalText(candidate.units, MAX_COMPONENT_UNITS),
+        unitLabel: adjustmentType ? (UNIT_LABELS[adjustmentType] ?? null) : null,
         amount,
         categoryName,
         categoryCode: optionalText(candidate.categoryCode),
@@ -260,9 +343,7 @@ export function PricingSnapshotBreakdown({
                 <BreakdownField
                   label="计算"
                   value={`${formatUnitPrice(component.rate)} × ${component.units}${
-                    component.adjustmentType
-                      ? (UNIT_LABELS[component.adjustmentType] ?? '')
-                      : ''
+                    component.unitLabel ?? ''
                   }`}
                   tabular
                 />
@@ -310,5 +391,6 @@ function BreakdownField({
 function sourceLabel(source: string | null): string {
   if (source === 'BASE') return '基础价格';
   if (source === 'ADJUSTMENT') return '加价 / 收费项';
+  if (source === 'PACKAGING') return '包装费';
   return '报价分项';
 }
