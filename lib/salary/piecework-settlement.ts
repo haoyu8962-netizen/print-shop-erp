@@ -6,6 +6,7 @@ import {
 } from '../../generated/prisma/enums';
 import { writeAuditLogInTx, type AuditActor, type ScheduledAuditActor } from '../audit-log';
 import { databaseClockNow, databaseNow } from '../background-jobs/clock';
+import { backgroundJobErrorCode } from '../background-jobs/policy';
 import { parseStrictYmd } from '../auth/schemas';
 import { todayShanghai } from '../dashboard/shanghai-clock';
 import { db } from '../db';
@@ -66,6 +67,25 @@ export type PieceworkSettlementBatchResult = {
   alreadyLocked: PieceworkSettlementReceipt[];
   errors: Array<{ reporterId: string; reporterName: string; message: string }>;
 };
+
+/** 批次中途停止时的进度；可以完整转为 JSON，随失败任务保存。 */
+export type PieceworkSettlementBatchProgress = PieceworkSettlementBatchResult & {
+  /** 处理时出错的师傅。故障可能发生在提交之后，是否锁定以结算记录为准。 */
+  interrupted: { reporterId: string; reporterName: string };
+  notAttemptedCount: number;
+  errorCodes: string[];
+};
+
+/** 逐人锁定中途遇到系统异常：此前师傅的结算已经提交，原异常保留在 cause。 */
+export class PieceworkSettlementBatchInterruptedError extends Error {
+  constructor(
+    public readonly partialResult: PieceworkSettlementBatchProgress,
+    cause: unknown,
+  ) {
+    super('piecework settlement batch interrupted by an unexpected error', { cause });
+    this.name = 'PieceworkSettlementBatchInterruptedError';
+  }
+}
 
 export class PieceworkSettlementError extends Error {
   constructor(
@@ -737,7 +757,7 @@ export async function lockPieceworkSettlementsForDate(input: {
   const settled: PieceworkSettlementReceipt[] = [];
   const alreadyLocked: PieceworkSettlementReceipt[] = [];
   const errors: PieceworkSettlementBatchResult['errors'] = [];
-  for (const reporter of discovery.reporters) {
+  for (const [index, reporter] of discovery.reporters.entries()) {
     await assertExecutionFence(input.fence);
     try {
       const receipt = await lockPieceworkSettlement({
@@ -765,7 +785,17 @@ export async function lockPieceworkSettlementsForDate(input: {
         });
         continue;
       }
-      throw error;
+      throw new PieceworkSettlementBatchInterruptedError({
+        settled,
+        alreadyLocked,
+        errors,
+        interrupted: {
+          reporterId: reporter.reporterId,
+          reporterName: reporter.reporter.displayName,
+        },
+        notAttemptedCount: discovery.reporters.length - index - 1,
+        errorCodes: [backgroundJobErrorCode(error)],
+      }, error);
     }
   }
   return { settled, alreadyLocked, errors };

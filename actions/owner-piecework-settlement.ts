@@ -9,7 +9,9 @@ import {
   lockPieceworkSettlement,
   lockPieceworkSettlementsForDate,
   markPieceworkSettlementPaid,
+  PieceworkSettlementBatchInterruptedError,
   PieceworkSettlementError,
+  type PieceworkSettlementBatchResult,
 } from '@/lib/salary/piecework-settlement';
 
 export type PieceworkSettlementMutationResult =
@@ -20,7 +22,14 @@ export type PieceworkSettlementMutationResult =
 /** 批量锁定逐人提交，部分师傅未锁定时同时返回已经生效的结果。 */
 export type PieceworkSettlementBatchMutationResult =
   | PieceworkSettlementMutationResult
-  | { status: 'partial'; locked: string[]; alreadyLocked: string[]; failures: string[] };
+  | {
+      status: 'partial';
+      locked: string[];
+      alreadyLocked: string[];
+      failures: string[];
+      /** 中途系统出错、其余师傅未处理时的说明。 */
+      interruption?: string;
+    };
 
 /** 锁定后当日考勤不能再修改，考勤页与工资页一起更新。 */
 function revalidateLockedDay() {
@@ -28,6 +37,24 @@ function revalidateLockedDay() {
   revalidatePath('/owner/salary/piecework');
   revalidatePath('/worker/salary');
   revalidatePath('/foreman/attendance');
+}
+
+/** 本次没有锁定任何人时只给出原因，否则同时列出已经生效的师傅。 */
+function incompleteBatch(
+  result: PieceworkSettlementBatchResult,
+  interruption?: string,
+): PieceworkSettlementBatchMutationResult {
+  const failures = result.errors.map((entry) => `${entry.reporterName}：${entry.message}`);
+  if (result.settled.length + result.alreadyLocked.length === 0) {
+    return { status: 'error', message: [...failures, ...(interruption ? [interruption] : [])].join('；') };
+  }
+  return {
+    status: 'partial',
+    locked: result.settled.map((row) => row.reporterName),
+    alreadyLocked: result.alreadyLocked.map((row) => row.reporterName),
+    failures,
+    ...(interruption ? { interruption } : {}),
+  };
 }
 
 function safeOwnerReturnTo(value: FormDataEntryValue | null): string {
@@ -96,26 +123,29 @@ export async function lockPieceworkSettlementDayAction(
       actor,
     });
     revalidateLockedDay();
-    if (result.errors.length > 0) {
-      const failures = result.errors.map(
-        (entry) => `${entry.reporterName}：${entry.message}`,
-      );
-      if (result.settled.length + result.alreadyLocked.length === 0) {
-        return { status: 'error', message: failures.join('；') };
-      }
-      return {
-        status: 'partial',
-        locked: result.settled.map((row) => row.reporterName),
-        alreadyLocked: result.alreadyLocked.map((row) => row.reporterName),
-        failures,
-      };
-    }
+    if (result.errors.length > 0) return incompleteBatch(result);
     redirect(
       appendReceipt(safeOwnerReturnTo(formData.get('returnTo')), {
         lockedCount: String(result.settled.length),
       }),
     );
   } catch (error) {
+    if (error instanceof PieceworkSettlementBatchInterruptedError) {
+      const { settled, errors, interrupted, notAttemptedCount } = error.partialResult;
+      // 页面需要留下来显示已锁定的师傅，异常不再继续抛出，原因写入服务器日志。
+      console.error('[piecework-settlement:lock-day] unexpected failure after partial progress', {
+        committedCount: settled.length,
+        businessErrorCount: errors.length,
+        notAttemptedCount,
+        name: error.cause instanceof Error ? error.cause.name : typeof error.cause,
+        stack: error.cause instanceof Error ? error.cause.stack : undefined,
+      });
+      revalidateLockedDay();
+      return incompleteBatch(
+        error.partialResult,
+        `处理${interrupted.reporterName}时系统出错${notAttemptedCount > 0 ? `，其后 ${notAttemptedCount} 人尚未处理` : ''}。请核对下方列表后再次锁定`,
+      );
+    }
     if (error instanceof PieceworkSettlementError) {
       return { status: 'error', message: error.message };
     }

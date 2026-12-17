@@ -5,6 +5,7 @@ const { dispatch } = vi.hoisted(() => ({ dispatch: vi.fn<(...args: unknown[]) =>
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/notification/dispatch', () => ({ dispatchNotification: dispatch }));
 
+import type { BackgroundJob } from '@/generated/prisma/client';
 import { db } from '@/lib/db';
 import { recordAttendance } from '@/lib/attendance';
 import { enqueueCronJob } from '@/lib/background-jobs/cron';
@@ -12,6 +13,7 @@ import { lightBackgroundJobHandlers } from '@/lib/background-jobs/handlers-light
 import { BACKGROUND_JOB_TYPES } from '@/lib/background-jobs/types';
 import { runBackgroundWorker } from '@/lib/background-jobs/worker';
 import { lockPieceworkSettlementsForDate } from '@/lib/salary/piecework-settlement';
+import { failSettlementsAfter } from '@/lib/salary/__tests__/fixtures/settlement-fault';
 import { runDailySalaryTask } from '../tasks';
 
 const url = process.env.DATABASE_URL;
@@ -57,9 +59,8 @@ pg.sequential('定时日结 · isolated PostgreSQL', () => {
     expect(await db.user.count({ where: { OR: [{ id: 'system' }, { username: 'system' }] } })).toBe(0);
   });
 
-  it('队列首次执行中断后重试成功，不重复结算或重复审计', async () => {
-    const workerId = await attendedWorker();
-    dispatch.mockRejectedValue(new Error('通知暂时不可用'));
+  /** 经真实队列执行一次并等待失败，核对后调用 recover 恢复，再等待重试成功。 */
+  async function failThenRetry(afterFailure: (job: BackgroundJob) => Promise<void>, recover: () => Promise<void>) {
     const { jobId } = await enqueueCronJob({ type: BACKGROUND_JOB_TYPES.CRON_DAILY_SALARY, scope: `${date}:${randomUUID()}`, payload: { date } });
     const stop = new AbortController();
     const worker = runBackgroundWorker({
@@ -70,17 +71,50 @@ pg.sequential('定时日结 · isolated PostgreSQL', () => {
     try {
       await vi.waitFor(async () => expect((await read()).attempts).toBe(1), { timeout: 10_000, interval: 50 });
       await vi.waitFor(async () => expect((await read()).status).toBe('PENDING'), { timeout: 10_000, interval: 50 });
-      expect(await settledOnce(workerId)).toMatchObject(scheduledAudit);
-      // 通知恢复后，把下次执行时间提前到当前，直接验证重试。
-      dispatch.mockResolvedValue(undefined);
+      await afterFailure(await read());
+      await recover();
+      // 把下次执行时间提前到当前，直接验证重试。
       await db.$executeRaw`UPDATE "BackgroundJob" SET "availableAt" = now() WHERE id = ${jobId}`;
       await vi.waitFor(async () => expect((await read()).status).toBe('SUCCEEDED'), { timeout: 10_000, interval: 50 });
     } finally {
       stop.abort();
       await worker;
     }
-    expect((await read()).attempts).toBe(2);
+    const finished = await read();
+    expect(finished.attempts).toBe(2);
+    return finished;
+  }
+
+  it('锁定后汇总通知失败，任务记录保留本轮已锁定的师傅，重试不重复结算或重复审计', async () => {
+    const workerId = await attendedWorker();
+    dispatch.mockRejectedValue(new Error('通知暂时不可用'));
+    await failThenRetry(async job => {
+      expect(await settledOnce(workerId)).toMatchObject(scheduledAudit);
+      expect(job.result).toMatchObject({ settled: [{ reporterId: workerId, payableAmount: '100.00' }], errors: [] });
+      expect(job.lastErrorCode).toBe('DailySalarySummaryError');
+    }, async () => { dispatch.mockResolvedValue(undefined); });
     expect(await settledOnce(workerId)).toMatchObject(scheduledAudit);
+  }, 40_000);
+
+  it('逐人锁定中途数据库故障，任务记录保留已锁定、出错和未处理的师傅，重试补齐', async () => {
+    const workerIds = [await attendedWorker(), await attendedWorker(), await attendedWorker()];
+    const run = (sql: string) => db.$executeRawUnsafe(sql);
+    const restore = await failSettlementsAfter(run, workerIds, 1);
+    try {
+      const finished = await failThenRetry(async job => {
+        const saved = await db.pieceworkSettlement.findMany({ where: { reporterId: { in: workerIds } } });
+        expect(saved).toHaveLength(1);
+        expect(job.result).toMatchObject({
+          settled: [{ reporterId: saved[0]!.reporterId, payableAmount: '100.00' }], errors: [],
+          interrupted: { reporterId: expect.any(String), reporterName: '日结测试师傅' }, notAttemptedCount: 1,
+        });
+        expect(job.lastErrorCode).toBe('PieceworkSettlementBatchInterruptedError');
+        expect(dispatch).not.toHaveBeenCalled();
+      }, restore);
+      expect(finished.result).toMatchObject({ status: 'ok', errorCount: 0 });
+    } finally { await restore(); }
+    for (const workerId of workerIds) expect(await settledOnce(workerId)).toMatchObject(scheduledAudit);
+    expect(dispatch).toHaveBeenCalledTimes(1);
   }, 40_000);
 
   describe('执行权失效', () => {

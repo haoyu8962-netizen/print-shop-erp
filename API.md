@@ -186,7 +186,7 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 
 工资和账单的定时入口在无请求正文或正文为 `{}` 时采用默认日期。手工补跑只接受相应的 `date` 或 `period` 字符串。正文损坏、显式空值、错误类型或多余字段返回 400，不创建任务。
 
-`daily-salary` 锁定的日结在 `BusinessAuditLog` 中以定时任务为来源：`actorId`、`actorRole`、`actorUsername` 为空，`actorDisplayName` 为“系统日结”，`requestMetadata.trigger` 为 `CRON_DAILY_SALARY`。管理员手工锁定记录真实操作者。队列重试遇到已锁定的日结直接沿用，不新增结算或审计。逐人锁定前和汇总通知入队前都复核任务执行权；失效后立即停止，已锁定的日结保留，由重新领取的执行补齐其余师傅并发送汇总。
+`daily-salary` 锁定的日结在 `BusinessAuditLog` 中以定时任务为来源：`actorId`、`actorRole`、`actorUsername` 为空，`actorDisplayName` 为“系统日结”，`requestMetadata.trigger` 为 `CRON_DAILY_SALARY`。管理员手工锁定记录真实操作者。队列重试遇到已锁定的日结直接沿用，不新增结算或审计。逐人锁定前和汇总通知入队前都复核任务执行权；失效后立即停止，已锁定的日结保留，由重新领取的执行补齐其余师傅并发送汇总。逐人锁定中途遇到系统异常时停止处理后续师傅，失败任务的 `BackgroundJob.result` 保存本轮 `settled`、`alreadyLocked`、`errors`、`interrupted`（出错的师傅，是否锁定以结算记录为准）、`notAttemptedCount` 与原异常名称 `errorCodes`，错误码为 `PieceworkSettlementBatchInterruptedError`；全部锁定后汇总或通知失败时同样保存本轮锁定结果，错误码为 `DailySalarySummaryError`。两种情况都由队列重试，`inline` 模式仍返回 `500`。
 
 `generate-bills` 的执行结果保留 `errorCount`，
 并增加同值 `failed` 与去重字符串数组 `errorCodes`，供后台任务错误摘要展示。

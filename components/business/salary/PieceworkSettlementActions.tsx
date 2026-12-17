@@ -119,8 +119,9 @@ export function LockPieceworkSettlementDayForm({
           <ul className="space-y-1">
             {partial.locked.length ? <li>本次已锁定 {partial.locked.length} 人：{partial.locked.join('、')}</li> : null}
             {partial.alreadyLocked.length ? <li>此前已锁定 {partial.alreadyLocked.length} 人：{partial.alreadyLocked.join('、')}</li> : null}
-            <li>未锁定 {partial.failures.length} 人，处理后可再次锁定：</li>
+            {partial.failures.length ? <li>未锁定 {partial.failures.length} 人，处理后可再次锁定：</li> : null}
             {partial.failures.map((failure, index) => <li key={index}>{failure}</li>)}
+            {partial.interruption ? <li>{partial.interruption}</li> : null}
           </ul>
         } />
       ) : null}
