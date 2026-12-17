@@ -11,7 +11,7 @@ export function purposeNeedsProductionFacts(purpose: string | null | undefined) 
   return purpose !== 'SAMPLE_SHIPMENT';
 }
 
-/** Legacy packaging is free text.Only exact known labels/enums are evidence. */
+/** Legacy packaging is free text. Only exact known labels/enums are evidence. */
 export function legacyPackagingMode(requirement: string | null): OrderPackagingMode | undefined {
   const text = requirement?.trim();
   return Object.values(OrderPackagingMode).find((mode) => mode === text || PACKAGING_MODE_LABELS[mode] === text || packagingModeLabel(mode) === text);

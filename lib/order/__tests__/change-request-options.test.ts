@@ -31,32 +31,39 @@ describe('shippedShipmentViolation', () => {
 
 describe('resolveOrderChangeRequestOptions', () => {
   it('未发货的生产中工单：可改款式数量，也可申请取消', () => {
-    expect(resolveOrderChangeRequestOptions({ status: OrderStatus.PACKING, hasPendingChange: false, shipments: [planned] }))
+    expect(resolveOrderChangeRequestOptions({ purpose: 'STANDARD', status: OrderStatus.PACKING, hasPendingChange: false, shipments: [planned] }))
       .toEqual({ canRequestModify: true, allowItemChanges: true, canRequestCancellation: true, shipped: false });
   });
 
   it('已有地址发货：没有取消选项，修改申请只剩交期', () => {
-    expect(resolveOrderChangeRequestOptions({ status: OrderStatus.PACKING, hasPendingChange: false, shipments: [shipped, planned] }))
+    expect(resolveOrderChangeRequestOptions({ purpose: 'STANDARD', status: OrderStatus.PACKING, hasPendingChange: false, shipments: [shipped, planned] }))
       .toEqual({ canRequestModify: true, allowItemChanges: false, canRequestCancellation: false, shipped: true });
   });
 
   it('暂停中的已发货工单同样不能申请取消', () => {
-    expect(resolveOrderChangeRequestOptions({ status: OrderStatus.ON_HOLD, hasPendingChange: false, shipments: [shipped] }).canRequestCancellation)
+    expect(resolveOrderChangeRequestOptions({ purpose: 'STANDARD', status: OrderStatus.ON_HOLD, hasPendingChange: false, shipments: [shipped] }).canRequestCancellation)
       .toBe(false);
   });
 
   it('存在待审申请时两个入口都不显示', () => {
-    expect(resolveOrderChangeRequestOptions({ status: OrderStatus.CONFIRMED, hasPendingChange: true, shipments: [] }))
+    expect(resolveOrderChangeRequestOptions({ purpose: 'STANDARD', status: OrderStatus.CONFIRMED, hasPendingChange: true, shipments: [] }))
       .toEqual({ canRequestModify: false, allowItemChanges: false, canRequestCancellation: false, shipped: false });
   });
 
   it('草稿可改款式但不走取消申请（草稿直接取消）', () => {
-    expect(resolveOrderChangeRequestOptions({ status: OrderStatus.DRAFT, hasPendingChange: false, shipments: [] }))
+    expect(resolveOrderChangeRequestOptions({ purpose: 'STANDARD', status: OrderStatus.DRAFT, hasPendingChange: false, shipments: [] }))
       .toEqual({ canRequestModify: true, allowItemChanges: true, canRequestCancellation: false, shipped: false });
   });
 
+  it.each(['SAMPLE_SHIPMENT', 'PROOF'])('%s 不能申请改款式，仍可改交期和申请取消', (purpose) => {
+    expect(resolveOrderChangeRequestOptions({ purpose, status: OrderStatus.PACKING, hasPendingChange: false, shipments: [planned] }))
+      .toEqual({ canRequestModify: true, allowItemChanges: false, canRequestCancellation: true, shipped: false });
+    expect(resolveOrderChangeRequestOptions({ purpose, status: OrderStatus.DRAFT, hasPendingChange: false, shipments: [] }).allowItemChanges)
+      .toBe(false);
+  });
+
   it('已发货终态不再提供修改申请', () => {
-    expect(resolveOrderChangeRequestOptions({ status: OrderStatus.SHIPPED, hasPendingChange: false, shipments: [shipped] }).canRequestModify)
+    expect(resolveOrderChangeRequestOptions({ purpose: 'STANDARD', status: OrderStatus.SHIPPED, hasPendingChange: false, shipments: [shipped] }).canRequestModify)
       .toBe(false);
   });
 });

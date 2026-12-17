@@ -29,6 +29,7 @@ import { canEditAllOrderFees } from '@/lib/order/admin-fee-policy';
 import { isFreightOnlyPricingPending } from '@/lib/order/fulfillment-pricing-policy';
 import { adminOrderFeeEntries } from '@/lib/order/admin-fee-entries';
 import { hasLogisticsChargeRows } from '@/lib/order/settlement';
+import { isSampleOrder } from '@/lib/order/purpose';
 import { hasShippedShipment } from '@/lib/order/change-request-shipment-guard';
 import {
   OrderSavedConfiguration,
@@ -278,6 +279,7 @@ function AdministratorOrderEdit({order, external, pending, pricingPending, canPr
           canModify={canModify}
           canEditDesigns={order.status === OrderStatus.DRAFT && !pending}
           productionLocked={productionLocked}
+          sampleOrder={isSampleOrder(order.purpose)}
           products={products}
           foilColors={foilColors.map((color) => color.name)}
           items={order.items.map((item) => ({
