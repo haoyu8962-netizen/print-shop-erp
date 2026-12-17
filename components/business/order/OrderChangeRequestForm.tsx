@@ -1,6 +1,6 @@
 'use client';
 
-import { foilColorInputLabel, restoreFoilColorInput } from '@/lib/order/foil-colors';
+import { hasSameFoilColors } from '@/lib/order/foil-colors';
 
 import {
   useActionState,
@@ -24,6 +24,7 @@ import {
   type OrderChangeCatalogProduct,
 } from '@/lib/order/change-request-catalog-identity';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
+import { isPlainColorPrint, OrderItemFoilSidePicker } from './OrderFoilColorPicker';
 
 type ItemOption = {
   id: string;
@@ -54,8 +55,8 @@ type EditableItem = {
   specification: string;
   specificationSelectionKey: string;
   displaySpecification: string;
-  frontFoilColors: string;
-  backFoilColors: string;
+  frontFoilColors: string[];
+  backFoilColors: string[];
 };
 
 type OrderItemChangePayload = {
@@ -78,7 +79,7 @@ type Props = {
   items: ItemOption[];
   catalogProducts: OrderChangeCatalogProduct[];
   promisedDate?: string | null;
-  /** Catalog foil names; protects typed catalog names from the display-label reverse map. */
+  /** 目录中可选的烫金颜色。 */
   foilColorNames?: readonly string[];
   /** 已有地址发货：只能申请修改交期，不提供款式 / 数量修改（服务端同样拒绝）。 */
   dueDateOnly?: boolean;
@@ -189,42 +190,10 @@ export function buildOrderChangeRequestPayload({
   };
 }
 
-function splitColors(value: string): string[] {
-  return [
-    ...new Set(
-      value
-        .split(/[,，、]/)
-        .map((color) => color.trim())
-        .filter(Boolean),
-    ),
-  ];
-}
-
-/**
- * Every identity the user could legitimately type: catalog foils plus any
- * color already on this order. See restoreFoilColorInput.
- */
-export function knownOrderFoilColors(
-  foilColorNames: readonly string[],
-  items: readonly Pick<ItemOption, 'frontFoilColors' | 'backFoilColors' | 'foilColors'>[],
-): string[] {
-  return [...new Set([
-    ...foilColorNames,
-    ...items.flatMap((entry) => [...(entry.frontFoilColors ?? []), ...(entry.backFoilColors ?? []), ...entry.foilColors]),
-  ])];
-}
-
-function hasSameColorSet(left: readonly string[], right: readonly string[]) {
-  const normalizedLeft = new Set(
-    left.map((color) => color.trim()).filter(Boolean),
-  );
-  const normalizedRight = new Set(
-    right.map((color) => color.trim()).filter(Boolean),
-  );
-  return (
-    normalizedLeft.size === normalizedRight.size &&
-    [...normalizedLeft].every((color) => normalizedRight.has(color))
-  );
+function hasFoilColorChange(item: ItemOption, editableItem: EditableItem): boolean {
+  const saved = resolveOrderItemFoilSides(item);
+  return !hasSameFoilColors(editableItem.frontFoilColors, saved.frontFoilColors) ||
+    !hasSameFoilColors(editableItem.backFoilColors, saved.backFoilColors);
 }
 
 export function createOrderChangeEditableItem(
@@ -253,8 +222,8 @@ export function createOrderChangeEditableItem(
     displaySpecification: specification
       ? externalPriceBusinessText(specification)
       : '',
-    frontFoilColors: foilSides.frontFoilColors.join('、'),
-    backFoilColors: foilSides.backFoilColors.join('、'),
+    frontFoilColors: [...new Set(foilSides.frontFoilColors)],
+    backFoilColors: [...new Set(foilSides.backFoilColors)],
   };
 }
 
@@ -262,21 +231,13 @@ export function hasOrderItemSemanticChange(
   item: ItemOption,
   editableItem: EditableItem,
 ): boolean {
-  const foilSides = resolveOrderItemFoilSides(item);
   return (
     editableItem.name.trim() !== item.name.trim() ||
     editableItem.quantity !== item.quantity ||
     (Boolean(item.packagingEditable) && editableItem.pack !== (item.pack == null ? '' : String(item.pack))) ||
     editableItem.targetProductId !== item.productId ||
     editableItem.specification !== (item.specification ?? '') ||
-    !hasSameColorSet(
-      splitColors(editableItem.frontFoilColors),
-      foilSides.frontFoilColors,
-    ) ||
-    !hasSameColorSet(
-      splitColors(editableItem.backFoilColors),
-      foilSides.backFoilColors,
-    )
+    hasFoilColorChange(item, editableItem)
   );
 }
 
@@ -296,12 +257,7 @@ export function buildSelectedOrderItemChanges(
       current.targetProductId !== item.productId ||
       current.specification !== (item.specification ?? '');
     const targetProductId = current.targetProductId;
-    const sourceFoil = resolveOrderItemFoilSides(item);
-    const frontFoilColors = splitColors(current.frontFoilColors);
-    const backFoilColors = splitColors(current.backFoilColors);
-    const foilChanged =
-      !hasSameColorSet(frontFoilColors, sourceFoil.frontFoilColors) ||
-      !hasSameColorSet(backFoilColors, sourceFoil.backFoilColors);
+    const { frontFoilColors, backFoilColors } = current;
     if (
       specificationChanged &&
       ((!targetProductId && item.pricingRoute !== 'STOCK_BLANK') || !current.specification.trim())
@@ -323,7 +279,7 @@ export function buildSelectedOrderItemChanges(
               specification: current.specification,
             }
           : {}),
-        ...(foilChanged ? { frontFoilColors, backFoilColors } : {}),
+        ...(hasFoilColorChange(item, current) ? { frontFoilColors, backFoilColors } : {}),
       },
     ];
   });
@@ -346,6 +302,56 @@ function StateMessage({
   );
 }
 
+function FoilColorFields({
+  item,
+  current,
+  catalog,
+  disabled,
+  updateItem,
+}: {
+  item: ItemOption;
+  current: EditableItem;
+  catalog: readonly string[];
+  disabled: boolean;
+  updateItem: (itemId: string, patch: Partial<EditableItem>) => void;
+}) {
+  const sides = resolveOrderItemFoilSides(item);
+  const picker = {
+    pricingRoute: item.pricingRoute,
+    saved: { front: sides.frontFoilColors, back: sides.backFoilColors },
+    selected: { front: current.frontFoilColors, back: current.backFoilColors },
+    catalog,
+    disabled,
+  };
+  return (
+    <>
+      <div className="min-w-0 space-y-1 text-sm">
+        <span>正面烫金颜色</span>
+        <OrderItemFoilSidePicker
+          {...picker}
+          side="front"
+          label={`款式 ${item.sequence} 正面烫金`}
+          onChange={(frontFoilColors) => updateItem(item.id, { frontFoilColors })}
+        />
+      </div>
+      <div className="min-w-0 space-y-1 text-sm">
+        <span>反面烫金颜色</span>
+        <OrderItemFoilSidePicker
+          {...picker}
+          side="back"
+          label={`款式 ${item.sequence} 反面烫金`}
+          onChange={(backFoilColors) => updateItem(item.id, { backFoilColors })}
+        />
+      </div>
+      {isPlainColorPrint(item.pricingRoute, picker.saved) ? (
+        <p className="text-xs text-muted-foreground lg:col-span-2">
+          纯彩印不含烫金；如需新增烫金工艺，请新建对应工单。
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 function ExistingOrderItemChanges({
   catalogProducts,
   editable,
@@ -361,7 +367,6 @@ function ExistingOrderItemChanges({
   updateItem: (itemId: string, patch: Partial<EditableItem>) => void;
   foilColorNames?: readonly string[];
 }) {
-  const knownFoilColors = knownOrderFoilColors(foilColorNames, items);
   return (
     <fieldset className="min-w-0 space-y-3">
       <legend className="sr-only">选择并修改现有款式</legend>
@@ -481,32 +486,13 @@ function ExistingOrderItemChanges({
                     ))}
                   </NativeSelect>
                 </label>
-                <label className="min-w-0 space-y-1 text-sm">
-                  <span>正面烫金颜色（多个用顿号分隔）</span>
-                  <Input
-                    value={foilColorInputLabel(current.frontFoilColors, knownFoilColors)}
-                    maxLength={200}
-                    disabled={pending}
-                    onChange={(event) =>
-                      updateItem(item.id, {
-                        frontFoilColors: restoreFoilColorInput(event.target.value, item.frontFoilColors ?? item.foilColors, knownFoilColors),
-                      })
-                    }
-                  />
-                </label>
-                <label className="min-w-0 space-y-1 text-sm">
-                  <span>反面烫金颜色（多个用顿号分隔）</span>
-                  <Input
-                    value={foilColorInputLabel(current.backFoilColors, knownFoilColors)}
-                    maxLength={200}
-                    disabled={pending}
-                    onChange={(event) =>
-                      updateItem(item.id, {
-                        backFoilColors: restoreFoilColorInput(event.target.value, item.backFoilColors ?? item.foilColors, knownFoilColors),
-                      })
-                    }
-                  />
-                </label>
+                <FoilColorFields
+                  item={item}
+                  current={current}
+                  catalog={foilColorNames}
+                  disabled={pending}
+                  updateItem={updateItem}
+                />
               </div>
             ) : null}
           </div>

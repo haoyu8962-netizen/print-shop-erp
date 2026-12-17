@@ -696,6 +696,18 @@ describe('administrator edit design', () => {
     expect(mocks.preview.mock.calls[0][0].items[0]).toMatchObject({ frontFoilColors: ['红金'], backFoilColors: [] });
   });
 
+  it('含逗号的色名按一个颜色显示，增加颜色时保留完整名称', async () => {
+    mount({ foilColors: ['红,金渐变', '亚金'], items: [{ ...item, frontFoilColors: ['红,金渐变'] }] });
+    const front = page.getByRole('group', { name: '第 1 款正面烫金', exact: true });
+    await expect.element(front.getByRole('button', { name: '红,金渐变', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await front.getByRole('button', { name: '亚金', exact: true }).click();
+    await page.getByRole('button', { name: '保存修改…', exact: true }).click();
+    await expect.poll(() => mocks.preview.mock.calls.length).toBe(1);
+    expect(mocks.preview.mock.calls[0][0].items).toEqual([
+      { operation: 'UPDATE', itemId: 'item-1', frontFoilColors: ['红,金渐变', '亚金'], backFoilColors: [] },
+    ]);
+  });
+
   it('keeps recorded foil visible when it is absent from the current catalog and does not rewrite it', async () => {
     mount({
       foilColors: ['亚金', '红色'],

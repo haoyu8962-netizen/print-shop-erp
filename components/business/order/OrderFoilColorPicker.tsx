@@ -1,14 +1,59 @@
 'use client';
 
-import { foilColorInputLabel } from '@/lib/order/foil-colors';
+import { foilColorChoiceLabel } from '@/lib/order/foil-colors';
 import { foilColorIdentity, uniqueFoilColors } from '@/lib/order/foil-color-identity';
 
 import { useState } from 'react';
+import type { OrderItemPricingRoute } from '@/generated/prisma/enums';
 import { Button } from '@/components/ui/button';
 import { MAX_ORDER_ITEM_FOIL_COLORS_PER_SIDE } from '@/lib/order/pricing-route';
 
+type FoilSides = { front: string[]; back: string[] };
+
+/** 已保存的彩印款没有烫金时，不能通过修改增加烫金工艺。 */
+export function isPlainColorPrint(pricingRoute: OrderItemPricingRoute, saved: FoilSides): boolean {
+  return pricingRoute === 'COLOR_PRINT' && saved.front.length + saved.back.length === 0;
+}
+
+/** 修改已保存款式某一面的烫金颜色；管理员编辑和销售修改申请使用相同的可选范围。 */
+export function OrderItemFoilSidePicker({
+  side,
+  label,
+  pricingRoute,
+  saved,
+  selected,
+  catalog,
+  disabled,
+  onChange,
+}: {
+  side: keyof FoilSides;
+  label: string;
+  pricingRoute: OrderItemPricingRoute;
+  saved: FoilSides;
+  selected: FoilSides;
+  catalog: readonly string[];
+  disabled: boolean;
+  onChange: (colors: string[]) => void;
+}) {
+  const current = selected[side];
+  const plainPrint = isPlainColorPrint(pricingRoute, saved);
+  // 专版烫金只烫正面：不能新增反面；历史上已存的反面色仍可清除，否则整单无法再核价保存。
+  const clearOnly = side === 'back' && pricingRoute === 'CUSTOM_SINGLE_FLAT_FOIL';
+  return (
+    <OrderFoilColorPicker
+      label={label}
+      allowNone={plainPrint || selected[side === 'front' ? 'back' : 'front'].length > 0}
+      collapsedCount={side === 'front' ? 2 : 1}
+      selected={current}
+      options={clearOnly ? current : [...saved[side], ...catalog]}
+      disabled={disabled || plainPrint || (clearOnly && current.length === 0)}
+      onChange={onChange}
+    />
+  );
+}
+
 /** Uses the same material names as create-order; saved historical colors remain visible. */
-export function OrderFoilColorPicker({
+function OrderFoilColorPicker({
   label,
   selected,
   options,
@@ -72,7 +117,7 @@ export function OrderFoilColorPicker({
             )
           }
         >
-          {foilColorInputLabel(color, selected)}
+          {foilColorChoiceLabel(color, selected)}
         </Button>
       ))}
       {choices.length > visible.length ? (

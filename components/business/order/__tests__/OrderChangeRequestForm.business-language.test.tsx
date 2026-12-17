@@ -11,7 +11,6 @@ vi.mock('@/actions/order', () => ({
 import {
   buildOrderChangeRequestPayload,
   buildSelectedOrderItemChanges,
-  knownOrderFoilColors,
   createOrderChangeEditableItem,
   hasOrderItemSemanticChange,
   orderChangeRequestDraftIdentity,
@@ -54,7 +53,7 @@ const catalogProducts: OrderChangeCatalogProduct[] = [
 ];
 
 describe('OrderChangeRequestForm 业务语言投影', () => {
-  it.each([{ colors: ['哑金'] }, { colors: ['哑金', '亚金'] }, { colors: ['红色', '红金'] }])(
+  it.each([{ colors: ['哑金'] }, { colors: ['哑金', '亚金'] }, { colors: ['红色', '红金'] }, { colors: ['红,金渐变'] }, { colors: ['红,金渐变', '亚金', '红色'] }])(
     '历史颜色 $colors 只改名时省略颜色并通过命令校验', ({ colors }) => {
       const item = { ...sourceItem, frontFoilColors: colors, foilColors: colors, backFoilColors: [] };
       const editable = createOrderChangeEditableItem(item);
@@ -74,7 +73,7 @@ describe('OrderChangeRequestForm 业务语言投影', () => {
     const item = { ...sourceItem, frontFoilColors: ['哑金'] };
     const editable = createOrderChangeEditableItem(item);
     editable.selected = true;
-    editable.frontFoilColors = '亚金';
+    editable.frontFoilColors = ['亚金'];
     expect(buildSelectedOrderItemChanges([item], { [item.id]: editable })[0]).toMatchObject({
       frontFoilColors: ['亚金'], backFoilColors: ['红金'],
     });
@@ -147,8 +146,8 @@ describe('OrderChangeRequestForm 业务语言投影', () => {
     expect(editable.displayName).toBe('现货大号');
     expect(editable.name).toBe(sourceItem.name);
     expect(editable.displaySpecification).toBe('大号90×165');
-    expect(editable.frontFoilColors).toBe('金色');
-    expect(editable.backFoilColors).toBe('红金');
+    expect(editable.frontFoilColors).toEqual(['金色']);
+    expect(editable.backFoilColors).toEqual(['红金']);
     expect(html).toContain('现货大号');
     expect(html.match(/data-slot="checkbox"/g)).toHaveLength(1);
     expect(html).toContain('aria-label="选择款式 1：现货大号"');
@@ -182,12 +181,6 @@ describe('OrderChangeRequestForm 业务语言投影', () => {
     ]);
   });
 
-  it('可识别的烫金色包含目录和工单已有颜色', () => {
-    expect(knownOrderFoilColors(['红色', '黑色'], [
-      { frontFoilColors: ['浅色'], foilColors: [] },
-    ])).toEqual(['红色', '黑色', '浅色']);
-  });
-
   it('把烫色按集合比较，顺序和重复值不产生虚假修改', () => {
     const item = {
       ...sourceItem,
@@ -197,8 +190,8 @@ describe('OrderChangeRequestForm 业务语言投影', () => {
     };
     const editable = createOrderChangeEditableItem(item);
     editable.selected = true;
-    editable.frontFoilColors = '银色、金色、银色';
-    editable.backFoilColors = '蓝色，红金';
+    editable.frontFoilColors = ['银色', '金色', '银色'];
+    editable.backFoilColors = ['蓝色', '红金'];
 
     expect(hasOrderItemSemanticChange(item, editable)).toBe(false);
     expect(buildSelectedOrderItemChanges([item], { [item.id]: editable })).toEqual(

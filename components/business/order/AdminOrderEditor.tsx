@@ -31,7 +31,8 @@ import {
   OrderEditorAuxiliaryContext,
   useOrderEditorAuxiliaryController,
 } from './use-order-editor-auxiliary';
-import { OrderFoilColorPicker } from './OrderFoilColorPicker';
+import { isPlainColorPrint, OrderItemFoilSidePicker } from './OrderFoilColorPicker';
+import { formatFoilColors, hasSameFoilColors } from '@/lib/order/foil-colors';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -107,8 +108,8 @@ type DraftItem = {
   pack: string;
   productId: string | null;
   specification: string;
-  front: string;
-  back: string;
+  front: string[];
+  back: string[];
 };
 type Difference = { field?: string; label: string; before: string; after: string };
 type Props = {
@@ -132,15 +133,8 @@ type Props = {
   itemRemarks?: ReactNode;
   pendingNotice?: ReactNode;
 };
-const colors = (text: string) => [
-  ...new Set(
-    text
-      .split(/[,，、]/)
-      .map((value) => value.trim())
-      .filter(Boolean),
-  ),
-];
-const colorKey = (text: string) => colors(text).sort().join('、');
+const foilSidesText = (item: Pick<DraftItem, 'front' | 'back'>) =>
+  `正面 ${formatFoilColors(item.front, '无')} / 反面 ${formatFoilColors(item.back, '无')}`;
 const subscribeToHydration = () => () => {};
 const clientReady = () => true;
 const serverReady = () => false;
@@ -151,8 +145,8 @@ const initialDraft = (item: AdminEditorItem): DraftItem => ({
   pack: item.pack === null ? '' : String(item.pack),
   productId: item.productId,
   specification: item.specification ?? '',
-  front: item.frontFoilColors.join('、'),
-  back: item.backFoilColors.join('、'),
+  front: [...new Set(item.frontFoilColors)],
+  back: [...new Set(item.backFoilColors)],
 });
 function formValues(data: FormData): Record<string, string> {
   // The checkbox's successful control precedes its hidden false fallback.
@@ -808,15 +802,15 @@ function buildEditorChanges(
       });
     }
     if (
-      colorKey(draft.front) !== colorKey(original.front) ||
-      colorKey(draft.back) !== colorKey(original.back)
+      !hasSameFoilColors(draft.front, original.front) ||
+      !hasSameFoilColors(draft.back, original.back)
     ) {
-      change.frontFoilColors = colors(draft.front);
-      change.backFoilColors = colors(draft.back);
+      change.frontFoilColors = draft.front;
+      change.backFoilColors = draft.back;
       differences.push({
         label: `${label} · 烫金`,
-        before: `正面 ${original.front || '无'} / 反面 ${original.back || '无'}`,
-        after: `正面 ${draft.front || '无'} / 反面 ${draft.back || '无'}`,
+        before: foilSidesText(original),
+        after: foilSidesText(draft),
       });
     }
     if (Object.keys(change).length > 2) itemChanges.push(change);
@@ -1044,9 +1038,6 @@ function DraftItemsSection({
           const source = props.items.find((item) => item.id === draft.id)!;
           const stylesLocked = locked || !props.canModify || props.productionLocked;
           const factsLocked = stylesLocked || source.pricingRoute === 'MANUAL_QUOTE';
-          const plainPrint =
-            source.pricingRoute === 'COLOR_PRINT' &&
-            source.frontFoilColors.length + source.backFoilColors.length === 0;
           const original = initialDraft(source);
           const changed = JSON.stringify(draft) !== JSON.stringify(original);
           const options = listOrderChangeSpecificationOptions({
@@ -1056,7 +1047,7 @@ function DraftItemsSection({
           return <DraftItemSection key={draft.id} {...{
             draft, index, stylesLocked, updateDraft,
             changed, locked, original,
-            source, options, factsLocked, plainPrint,
+            source, options, factsLocked,
             props, fileButtonRef, setFilesFor, detailsButtonRef,
             setDetailsFor,
           }} />;
@@ -1093,7 +1084,6 @@ type RenderDraftItemOptions = {
   source: AdminEditorItem;
   options: OrderChangeSpecificationOption[];
   factsLocked: boolean;
-  plainPrint: boolean;
   props: Props;
   fileButtonRef: React.RefObject<HTMLButtonElement | null>;
   setFilesFor: React.Dispatch<React.SetStateAction<string | null>>;
@@ -1112,13 +1102,17 @@ function DraftItemSection({
   source,
   options,
   factsLocked,
-  plainPrint,
   props,
   fileButtonRef,
   setFilesFor,
   detailsButtonRef,
   setDetailsFor,
 }: RenderDraftItemOptions) {
+  const savedFoil = { front: source.frontFoilColors, back: source.backFoilColors };
+  const foilPicker = {
+    pricingRoute: source.pricingRoute, saved: savedFoil, selected: draft,
+    catalog: props.foilColors ?? [], disabled: factsLocked,
+  };
   return (
     <section key={draft.id} className={styles.item} aria-label={`第 ${index + 1} 款`}>
       <DraftItemHeaderSection {...{
@@ -1219,29 +1213,23 @@ function DraftItemSection({
           />
         </EditorField>
         <EditorField label="正面烫金">
-          <OrderFoilColorPicker
+          <OrderItemFoilSidePicker
+            {...foilPicker}
+            side="front"
             label={`第 ${index + 1} 款正面烫金`}
-            allowNone={plainPrint || colors(draft.back).length > 0}
-            selected={colors(draft.front)}
-            options={[...source.frontFoilColors, ...(props.foilColors ?? [])]}
-            disabled={factsLocked || plainPrint}
-            onChange={(selected) => updateDraft(draft.id, { front: selected.join('、') })}
+            onChange={(front) => updateDraft(draft.id, { front })}
           />
         </EditorField>
         <EditorField label="反面烫金">
-          <OrderFoilColorPicker
+          <OrderItemFoilSidePicker
+            {...foilPicker}
+            side="back"
             label={`第 ${index + 1} 款反面烫金`}
-            allowNone={plainPrint || colors(draft.front).length > 0}
-            collapsedCount={1}
-            selected={colors(draft.back)}
-            // 专版烫金只烫正面：不能新增反面；历史上已存的反面色仍可清除，否则整单无法再核价保存。
-            options={source.pricingRoute === 'CUSTOM_SINGLE_FLAT_FOIL' ? colors(draft.back) : [...source.backFoilColors, ...(props.foilColors ?? [])]}
-            disabled={factsLocked || plainPrint || (source.pricingRoute === 'CUSTOM_SINGLE_FLAT_FOIL' && colors(draft.back).length === 0)}
-            onChange={(selected) => updateDraft(draft.id, { back: selected.join('、') })}
+            onChange={(back) => updateDraft(draft.id, { back })}
           />
         </EditorField>
       </div>
-      {plainPrint ? (
+      {isPlainColorPrint(source.pricingRoute, savedFoil) ? (
         <p className="mt-2 text-xs text-muted-foreground">
           纯彩印不含烫金；如需新增烫金工艺，请新建对应工单。
         </p>
