@@ -144,3 +144,30 @@ test('库存领退料、调拨重试、盘点冲突与重新盘点保持数量�
   expect(await inventoryLedger(fixture.materialId)).toEqual(ledger);
   expect(errors).toEqual([]);
 });
+
+test('调拨完成后物料和库位选择回到未选，再选物料不会带回上一笔库位', async ({ page }) => {
+  test.setTimeout(90_000);
+  const fixture = await seedInventoryLedgerFixture();
+  await login(page, { username: fixture.admin.username, password: E2E_PASSWORD, from: `/owner/materials/${fixture.materialId}` });
+  await stockMovement(page, fixture, 'IN', '10');
+  await page.goto('/owner/warehouses');
+  const transfer = page.locator('#stock-transfer-form');
+  await transfer.getByLabel('物料', { exact: true }).selectOption(fixture.materialId);
+  await transfer.getByLabel('来源库位', { exact: true }).selectOption(fixture.sourceId);
+  await transfer.getByLabel('目标库位', { exact: true }).selectOption(fixture.destinationId);
+  await expect(transfer.getByText(/可用 10(\.00?)? 个/)).toBeVisible();
+  await transfer.getByLabel('调拨数量（个）', { exact: true }).fill('3');
+  await transfer.getByRole('button', { name: '确认调拨', exact: true }).click();
+  await expect(transfer).toContainText(/调拨单 .+ 已完成/);
+  await expect(transfer.getByLabel('物料', { exact: true })).toHaveValue('');
+  await expect(transfer.getByLabel('来源库位', { exact: true })).toHaveValue('');
+  await expect(transfer.getByLabel('目标库位', { exact: true })).toHaveValue('');
+  await expect(transfer.getByText(/可用 /)).toHaveCount(0);
+  await transfer.getByLabel('物料', { exact: true }).selectOption(fixture.materialId);
+  await expect(transfer.getByLabel('来源库位', { exact: true })).toHaveValue('');
+  await expect(transfer.getByLabel('目标库位', { exact: true })).toHaveValue('');
+  await expect(transfer.getByLabel('调拨数量（个）', { exact: true })).toHaveValue('');
+  const ledger = await inventoryLedger(fixture.materialId);
+  expect(ledger.stocks.find((row) => row.locationId === fixture.sourceId)?.quantity).toBe('7.00');
+  expect(ledger.stocks.find((row) => row.locationId === fixture.destinationId)?.quantity).toBe('3.00');
+});
