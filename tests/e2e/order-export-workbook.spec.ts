@@ -155,3 +155,33 @@ test('取消工单按结算金额筛选后导出，文件保留原总额并列�
     `SELECT o."settledFee"::text, r."settleFee"::text FROM "Order" o JOIN "OrderChangeRequest" r ON r."orderId" = o.id WHERE o.id = $1`, [order.orderId]));
   expect(saved.rows).toEqual([{ settledFee: '13.00', settleFee: '13.00' }]);
 });
+
+test('勾选工单导出后执行定期清理，最近导出仍显示所选工单并可下载', async ({ page }) => {
+  test.setTimeout(150_000);
+  const order = prepareAssignedProduction<{ orderId: string; orderNo: string }>(`
+    const order = await facts.confirmedOrder([['亚金'], ['红金']]);
+    return { orderId: order.id, orderNo: order.orderNo };
+  `);
+  await login(page, { from: `/orders?queue=all&orderNo=${order.orderNo}`, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+  await page.getByRole('checkbox', { name: new RegExp(`^选择工单 .*${order.orderNo}`) }).check();
+  await page.getByRole('button', { name: '导出所选', exact: true }).click();
+  const savedScope = () => withDb(async (db) => (await db.query<{ id: string; status: string; filters: unknown }>(
+    `SELECT e.id, e.status::text, e.filters FROM "OrderExport" e JOIN "OrderExportSelection" s ON s."exportId" = e.id WHERE s."orderId" = $1`, [order.orderId])).rows);
+  await expect.poll(async () => (await savedScope()).map((row) => row.status), { timeout: 30_000 }).toEqual(['READY']);
+  prepareAssignedProduction(`
+    const { runOrderExportCleanupTask } = require('./lib/cron/tasks.ts');
+    for (let round = 0; round < 2; round += 1) await runOrderExportCleanupTask('${WORK_DAY}');
+    return null;
+  `);
+  expect((await savedScope()).map((row) => row.filters)).toEqual([{ scope: 'selected' }]);
+
+  await page.reload();
+  await page.getByRole('button', { name: '导出工单', exact: true }).click();
+  const newest = page.getByRole('dialog', { name: '导出工单', exact: true }).getByRole('list', { name: '最近导出记录' }).getByRole('listitem').first();
+  await expect(newest).toContainText('所选工单');
+  await expect(newest).toContainText('1 张工单');
+  const downloaded = page.waitForEvent('download');
+  await newest.getByRole('button', { name: '下载', exact: true }).click();
+  const sheets = await readWorkbookSheets(await readFile(await (await downloaded).path()));
+  expect(sheets['工单']!.map((row) => row['工单号'])).toEqual([order.orderNo]);
+});

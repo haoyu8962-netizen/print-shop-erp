@@ -149,11 +149,7 @@ export async function requestOrderExport(input: {
   if (existing) {
     const summary = ownedSummary(existing, input.actor.id);
     if (stored.scope === 'selected') {
-      await assertSelectedExportReplay(
-        existing.id,
-        existing.filters,
-        selectedOrderIds,
-      );
+      await assertSelectedExportReplay(existing.id, selectedOrderIds);
     }
     return summary;
   }
@@ -242,11 +238,7 @@ export async function requestOrderExport(input: {
     if (!duplicate) throw error;
     const summary = ownedSummary(duplicate, input.actor.id);
     if (stored.scope === 'selected') {
-      await assertSelectedExportReplay(
-        duplicate.id,
-        duplicate.filters,
-        selectedOrderIds,
-      );
+      await assertSelectedExportReplay(duplicate.id, selectedOrderIds);
     }
     return summary;
   }
@@ -2090,19 +2082,19 @@ function normalizeSelectedOrderIds(values: readonly string[]): string[] {
 
 async function assertSelectedExportReplay(
   exportId: string,
-  filters: Prisma.JsonValue,
   selectedOrderIds: readonly string[],
 ): Promise<void> {
-  if (safeStoredScope(filters) !== 'selected') {
-    throw new InvalidOrderExportRequestError(
-      '请求标识已用于其他导出范围',
-    );
-  }
+  // 勾选导出必有选择记录，其他范围一定没有。
   const stored = await db.orderExportSelection.findMany({
     where: { exportId },
     orderBy: { sequence: 'asc' },
     select: { orderId: true },
   });
+  if (stored.length === 0) {
+    throw new InvalidOrderExportRequestError(
+      '请求标识已用于其他导出范围',
+    );
+  }
   if (
     stored.length !== selectedOrderIds.length ||
     stored.some(

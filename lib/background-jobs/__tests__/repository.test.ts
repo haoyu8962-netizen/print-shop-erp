@@ -1335,14 +1335,10 @@ describe('terminal order export state', () => {
       },
       data: { status: 'FAILED', lastErrorCode: 'OrderExportError' },
     });
-    const scrubCall = dbMock.$executeRaw.mock.calls.at(-1);
-    expect((scrubCall?.[0] as TemplateStringsArray).join('?')).toContain(
-      '"filters" = jsonb_build_object(',
-    );
-    expect((scrubCall?.[0] as TemplateStringsArray).join('?')).not.toContain(
-      'filterHash',
-    );
-    expect(scrubCall?.[1]).toBe('job-export');
+    const scrub = dbMock.$executeRaw.mock.calls.at(-1)?.[0] as Prisma.Sql;
+    expect(scrub.sql).toContain('"filters" = jsonb_build_object(');
+    expect(scrub.sql).not.toContain('filterHash');
+    expect(scrub.values).toEqual(['job-export']);
   });
 
   it('keeps the export PENDING while the job remains retryable', async () => {
@@ -1368,14 +1364,10 @@ describe('terminal order export state', () => {
       where: { backgroundJobId: 'job-export', status: 'PENDING' },
       data: { status: 'FAILED', lastErrorCode: 'CancelledByOperator' },
     });
-    const scrubCall = dbMock.$executeRaw.mock.calls.at(-1);
-    expect((scrubCall?.[0] as TemplateStringsArray).join('?')).toContain(
-      '"filters" = jsonb_build_object(',
-    );
-    expect((scrubCall?.[0] as TemplateStringsArray).join('?')).not.toContain(
-      'filterHash',
-    );
-    expect(scrubCall?.[1]).toBe('job-export');
+    const scrub = dbMock.$executeRaw.mock.calls.at(-1)?.[0] as Prisma.Sql;
+    expect(scrub.sql).toContain('"filters" = jsonb_build_object(');
+    expect(scrub.sql).not.toContain('filterHash');
+    expect(scrub.values).toEqual(['job-export']);
   });
 
   it('rejects manual retry after terminal export filters have been scrubbed', async () => {
@@ -1388,14 +1380,10 @@ describe('terminal order export state', () => {
     await expect(retryDeadBackgroundJob('job-export')).resolves.toBe(false);
     expect(dbMock.backgroundJob.updateMany).not.toHaveBeenCalled();
     expect(dbMock.orderExport.updateMany).not.toHaveBeenCalled();
-    const scrubCall = dbMock.$executeRaw.mock.calls.at(-1);
-    expect((scrubCall?.[0] as TemplateStringsArray).join('?')).toContain(
-      '"filters" = jsonb_build_object(',
-    );
-    expect((scrubCall?.[0] as TemplateStringsArray).join('?')).not.toContain(
-      'filterHash',
-    );
-    expect(scrubCall?.[1]).toBe('job-export');
+    const scrub = dbMock.$executeRaw.mock.calls.at(-1)?.[0] as Prisma.Sql;
+    expect(scrub.sql).toContain('"filters" = jsonb_build_object(');
+    expect(scrub.sql).not.toContain('filterHash');
+    expect(scrub.values).toEqual(['job-export']);
   });
 });
 
