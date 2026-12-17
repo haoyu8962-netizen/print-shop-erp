@@ -220,7 +220,7 @@ export function OrderCreationWorkspace(props: OrderFormProps) {
       {storageError ? <p role="alert" className="text-sm text-destructive">本次批量列表未能保存，请完成当前操作后再关闭页面。</p> : null}
       {entries.length >= MAX_BATCH_ORDERS ? <p role="status" className="text-sm text-muted-foreground">本批已达 {MAX_BATCH_ORDERS} 张，全部保存后可开始新一批。</p> : null}
       {canStartNextBatch && entries.some((entry) => !entry.done) ? <p className="text-sm text-muted-foreground">工单均已保存，未完成的上传或提交可从工单详情继续。</p> : null}
-      {remainingDrafts > 0 ? <p role="status" className="text-sm text-muted-foreground">本机还有 {remainingDrafts} 张较早的草稿，完成本批后再次打开新建工单可继续恢复。</p> : null}
+      {remainingDrafts > 0 ? <p role="status" className="text-sm text-muted-foreground">本机还有 {remainingDrafts} 张草稿未列出，完成本批后再次打开新建工单可继续恢复。</p> : null}
     </section>
     {showResult && active.created ? <OrderCreationResult created={active.created} done={Boolean(active.done)} localDraft={Boolean(active.localDraft)}
       href={resultHref} pending={leave.pending} onNavigate={leave.guard(resultHref)}

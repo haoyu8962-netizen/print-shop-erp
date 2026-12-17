@@ -185,6 +185,48 @@ for (const actor of ['owner', 'sales'] as const) {
     expect(await orders(second)).toEqual([]);
     expect(errors).toEqual([]);
   });
+
+  test(`${actor}: 打开过建单页的标签页再次新建时，也能恢复其他标签页留下的草稿`, async ({ page, context }) => {
+    test.setTimeout(120_000);
+    const first = `先关甲 ${randomUUID()}`;
+    const second = `后关乙 ${randomUUID()}`;
+    const errors = watchErrors(page);
+    const reopen = async () => {
+      await page.goto('/orders');
+      await expect(page.getByRole('navigation', { name: '待建工单' })).toHaveCount(0);
+      await page.goto('/orders/new');
+    };
+    await login(page, { username: E2E_USERS[actor].username, password: E2E_PASSWORD, from: '/orders/new' });
+    await expect(nameField(page)).toHaveValue('');
+    await page.goto('/orders');
+
+    const other = await openNew(context);
+    await fillOrder(other, actor, first);
+    await other.close();
+    await reopen();
+    await restoreIfAsked(page, actor);
+    await expect(nameField(page)).toHaveValue(first);
+    await expect(tabs(page)).toHaveText(['工单 1']);
+
+    // 本标签页已有未完成的草稿时，其他草稿接在后面。
+    const another = await openNew(context);
+    await expect(nameField(another)).toHaveValue('');
+    await fillOrder(another, actor, second);
+    await another.close();
+    await reopen();
+    await expect(tabs(page)).toHaveText(['工单 1', '工单 2']);
+    await restoreIfAsked(page, actor);
+    await expect(nameField(page)).toHaveValue(first);
+    await tabs(page).nth(1).click();
+    await restoreIfAsked(page, actor);
+    await expect(nameField(page)).toHaveValue(second);
+    if (actor === 'sales') await serveDesignUploads(page);
+    await requestSave(page, actor);
+    await expect(page.getByRole('button', { name: '工单 2 · 已完成', exact: true })).toBeVisible({ timeout: 45_000 });
+    expect(await orders(second)).toHaveLength(1);
+    expect(await orders(first)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
 }
 
 /** 复制标签页会带上同一份会话记录，两个标签页编辑同一份草稿。 */

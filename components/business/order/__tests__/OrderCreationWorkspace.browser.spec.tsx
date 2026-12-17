@@ -137,10 +137,13 @@ it('keeps each order form mounted while switching, with only the active form in 
 const account = { scope: 'workspace-test', pricingScope: 'internal' as const };
 const draftKey = (id: string) => orderDraftKey(account, { entryId: id });
 
-/** 没有会话记录时重新打开建单页，相当于换了一个标签页。 */
-function reopenWithDrafts(drafts: Array<{ id: string; name: string; minute?: number; started?: boolean }>) {
+const sessionKey = 'order-creation-batch:v1:workspace-test:new';
+
+/** 没有会话记录时重新打开建单页，相当于换了一个标签页；给出会话记录时相当于原标签页。 */
+function reopenWithDrafts(drafts: Array<{ id: string; name: string; minute?: number; started?: boolean }>, session?: object[]) {
   flushSync(() => root.unmount());
   sessionStorage.clear(); localStorage.clear();
+  if (session) sessionStorage.setItem(sessionKey, JSON.stringify(session));
   for (const { id, name, minute = 0, started } of drafts) {
     localStorage.setItem(draftKey(id), serializeLocalOrderFormDraft({
       customName: name, additionalShipments: [], packagingGroups: [],
@@ -190,8 +193,45 @@ it('核对失败时照常恢复草稿，建单编号不变', async () => {
 it('草稿超过一批时先恢复最近的十张，并说明还有多少张', async () => {
   const drafts = Array.from({ length: 12 }, (_, index) => ({ id: crypto.randomUUID(), name: `草稿 ${index}`, minute: index }));
   reopenWithDrafts(drafts);
-  await expect.element(page.getByText('本机还有 2 张较早的草稿，完成本批后再次打开新建工单可继续恢复。')).toBeVisible();
+  await expect.element(page.getByText('本机还有 2 张草稿未列出，完成本批后再次打开新建工单可继续恢复。')).toBeVisible();
   const restored = JSON.parse(sessionStorage.getItem('order-creation-batch:v1:workspace-test:new')!) as Array<{ id: string }>;
   expect(restored.map(({ id }) => id)).toEqual(drafts.slice(2).map(({ id }) => id));
   expect(drafts.every(({ id }) => localStorage.getItem(draftKey(id)))).toBe(true);
+});
+
+const savedIds = () => (JSON.parse(sessionStorage.getItem(sessionKey)!) as Array<{ id: string }>).map(({ id }) => id);
+const createdEntry = (index: number, done: boolean) => ({ id: crypto.randomUUID(), done,
+  created: { orderId: `saved-${index}`, orderNo: `GD-${index}`, intent: 'submit' } });
+const namedDraft = (name: string, minute: number) => ({ id: crypto.randomUUID(), name, minute });
+
+it('本标签页只有空白工单时恢复本机草稿', async () => {
+  const draft = namedDraft('其他标签页留下', 0);
+  reopenWithDrafts([draft], [{ id: crypto.randomUUID() }]);
+  await expect.element(page.getByText(draft.id, { exact: true })).toBeVisible();
+  expect(savedIds()).toEqual([draft.id]);
+});
+
+it('一批全部完成后在原标签页再次打开，继续恢复较早的草稿', async () => {
+  const earlier = [namedDraft('较早甲', 0), namedDraft('较早乙', 1)];
+  reopenWithDrafts(earlier, Array.from({ length: 10 }, (_, index) => createdEntry(index, true)));
+  await expect.element(page.getByText(earlier[0].id, { exact: true })).toBeVisible();
+  await expect.element(page.getByText('已完成 0 / 2 张')).toBeVisible();
+  expect(savedIds()).toEqual(earlier.map(({ id }) => id));
+});
+
+it('本批还有未完成的工单时保留整批，其他草稿接在后面，放不下的说明数量', async () => {
+  const own = namedDraft('本批草稿', 20);
+  const others = Array.from({ length: 10 }, (_, index) => namedDraft(`其他 ${index}`, index));
+  const [done, unfinished] = [createdEntry(0, true), createdEntry(1, false)];
+  reopenWithDrafts([own, ...others], [done, unfinished, { id: crypto.randomUUID() }, { id: own.id }]);
+  await expect.element(page.getByText(own.id, { exact: true })).toBeVisible();
+  await expect.element(page.getByText('本机还有 3 张草稿未列出，完成本批后再次打开新建工单可继续恢复。')).toBeVisible();
+  expect(savedIds()).toEqual([done.id, unfinished.id, own.id, ...others.slice(3).map(({ id }) => id)]);
+});
+
+it('本批已满时不再加入其他草稿', async () => {
+  const own = Array.from({ length: 10 }, (_, index) => namedDraft(`本批 ${index}`, index));
+  reopenWithDrafts([...own, namedDraft('其他', 20)], own.map(({ id }) => ({ id })));
+  await expect.element(page.getByText('本机还有 1 张草稿未列出，完成本批后再次打开新建工单可继续恢复。')).toBeVisible();
+  expect(savedIds()).toEqual(own.map(({ id }) => id));
 });
