@@ -658,7 +658,7 @@ export async function applyMaterialStockMovement(
 
   const locked = await txClient.$queryRaw<
     { id: string; currentStock: Decimal.Value }[]
-  >`SELECT id, "currentStock" AS "currentStock" FROM "Material" WHERE id = ${data.materialId} FOR UPDATE`;
+  >`SELECT id, "currentStock" AS "currentStock" FROM "Material" WHERE id = ${data.materialId} FOR NO KEY UPDATE`;
 
   if (locked.length === 0) {
     throw new MaterialInvariantError('目标物料不存在');

@@ -1,4 +1,9 @@
 import { revalidatePath } from 'next/cache';
+import {
+  DATABASE_BUSY_MESSAGE,
+  isDatabaseBusyError,
+  isTransactionConflictError,
+} from '@/lib/database-errors';
 
 export type MutationResult =
   | { status: 'success'; message?: string }
@@ -150,6 +155,18 @@ export function mapInvariantError(
   if (err instanceof InvariantError) {
     return { status: 'error', message: err.message };
   }
+  return null;
+}
+
+/** 库存单据因并发冲突或数据库繁忙没有保存时，返回可以直接再次提交的提示。 */
+export function mapStockWriteConflict(err: unknown): ErrorMutationResult | null {
+  if (isTransactionConflictError(err)) {
+    return {
+      status: 'error',
+      message: '其他单据正在更新同一物料的库存，本次没有保存，请再次提交',
+    };
+  }
+  if (isDatabaseBusyError(err)) return { status: 'error', message: DATABASE_BUSY_MESSAGE };
   return null;
 }
 

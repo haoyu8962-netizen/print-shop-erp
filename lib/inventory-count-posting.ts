@@ -347,7 +347,8 @@ export async function postInventoryCount(
       }
 
       // code/name 是给冲突提示用的（「白卡纸(M-001) 默认仓库/A货架 账面数已从
-      // 5.00 变为 8.00」）。搭在这条已有的 FOR UPDATE 上，happy path 零新增查询。
+      // 5.00 变为 8.00」）。与物料行锁在同一条查询里取得，锁的
+      // 方式和顺序与 lockStockMaterials 相同。
       const lockedMaterials = await tx.$queryRaw<
         {
           id: string;
@@ -362,7 +363,7 @@ export async function postInventoryCount(
           FROM "Material"
          WHERE id IN (${Prisma.join(materialIds)})
          ORDER BY id
-         FOR UPDATE
+         FOR NO KEY UPDATE
       `);
       const materialById = new Map(
         lockedMaterials.map((material) => [material.id, material]),

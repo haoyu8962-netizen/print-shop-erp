@@ -5,6 +5,7 @@ import {
   getFormStringOr,
   invalidFromIssues,
   mapInvariantError,
+  mapStockWriteConflict,
   revalidatePaths,
   type MutationResult,
 } from '@/lib/admin/action-helpers';
@@ -44,7 +45,8 @@ export async function createStockTransferAction(
     revalidateInventoryPaths();
     return { status: 'success', message: `调拨单 ${transfer.transferNo} 已完成` };
   } catch (error) {
-    const invariant = mapInvariantError(error, StockTransferInvariantError);
+    const invariant =
+      mapInvariantError(error, StockTransferInvariantError) ?? mapStockWriteConflict(error);
     if (invariant) return invariant;
     throw error;
   }
@@ -99,7 +101,8 @@ export async function postInventoryCountAction(
         staleKeys: error.staleKeys,
       };
     }
-    const invariant = mapInvariantError(error, InventoryCountInvariantError);
+    const invariant =
+      mapInvariantError(error, InventoryCountInvariantError) ?? mapStockWriteConflict(error);
     if (invariant) return invariant;
     throw error;
   }

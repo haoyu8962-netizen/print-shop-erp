@@ -1,4 +1,4 @@
-import { acquireWarehouseStockLock } from '@/lib/warehouse-coordination';
+import { acquireWarehouseStockLock, lockStockMaterials } from '@/lib/warehouse-coordination';
 import { createWithRequest, type CreationRequest } from '@/lib/form-drafts/creation-request';
 import { purchaseCreationFacts } from '@/lib/form-drafts/creation-facts';
 import Decimal from 'decimal.js';
@@ -582,6 +582,7 @@ export async function createPurchaseReceipt(
       throw new PurchaseInvariantError(`入库数量不能超过剩余 ${remaining.toFixed(2)}`);
     }
 
+    await lockStockMaterials(tx, [item.materialId]);
     const receipt = await tx.purchaseReceipt.create({
       data: {
         receiptNo,
@@ -758,6 +759,7 @@ export async function cancelPurchaseReceipt(
 
     stockAlerts.length = 0; // 事务重跑时不残留上一轮的告警
 
+    await lockStockMaterials(tx, receipt.items.map((item) => item.materialId));
     for (const item of receipt.items) {
       const quantity = new Decimal(item.quantity);
       const movement = await reverseReceiptStock(tx, item, {
