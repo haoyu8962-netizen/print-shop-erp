@@ -123,8 +123,8 @@ vi.mock('@/lib/price/order-charge-service', () => ({
   resolveExternalOrderChargesForFinalization: mocks.finalizeCharges,
 }));
 
+import { allocateCancellationProducedQuantity } from '../cancellation-allocation';
 import {
-  allocateCancellationProducedQuantity,
   cancellationReferenceFromCalculation,
   confirmOrderPricingAtCurrentPublishedVersionInTx,
   createOrderChangeRequest,
@@ -6147,17 +6147,16 @@ describe('new blank business cannot inherit historical sale permission', () => {
     }, sales)).resolves.toEqual({ id: 'request-alias' });
     expect(mocks.admit).not.toHaveBeenCalled();
   });
-  it('checks copied template text during application even without a target product', async () => {
+  it('申请阶段直接拒绝复制出的新款式', async () => {
     const value = createRequestOrder();
     value.items[0]!.pricingRoute = OrderItemPricingRoute.STOCK_BLANK;
     mocks.db.order.findUnique.mockResolvedValue(value);
-    mocks.admit.mockRejectedValue(new BlankPriceAdmissionError('空白封未启用'));
     await expect(createOrderChangeRequest({ orderId: 'order-1', expectedRevision: 2,
-      expectedWorkOrderVersion: 1, reason: '复制', items: [copiedItem] }, sales)).rejects.toThrow('未启用');
-    expect(mocks.admit).toHaveBeenCalledWith(mocks.db, [expect.objectContaining({ pricingRoute: 'STOCK_BLANK', paperType: value.items[0]!.paperType })], expect.any(Date));
+      expectedWorkOrderVersion: 1, reason: '复制', items: [copiedItem] }, sales)).rejects.toThrow('不能增加款式，请新建工单');
+    expect(mocks.calculate).not.toHaveBeenCalled();
     expect(mocks.db.orderChangeRequest.create).not.toHaveBeenCalled();
   });
-  it.each(['preview', 'approve'])('checks copied template again during %s', async (operation) => {
+  it.each(['preview', 'approve'])('checks copied template text during %s even without a target product', async (operation) => {
     const value = request({ proposedChanges: { items: [copiedItem] } });
     value.order.items[0]!.pricingRoute = OrderItemPricingRoute.STOCK_BLANK;
     locate(value);
@@ -6167,6 +6166,7 @@ describe('new blank business cannot inherit historical sale permission', () => {
       : reviewOrderChangeRequest({ requestId: value.id, decision: 'APPROVE', reviewRemark: null,
           expectedPriceRevision: 5, expectedQuoteToken: quoteToken }, admin);
     await expect(result).rejects.toThrow('未启用');
+    expect(mocks.admit).toHaveBeenCalledWith(mocks.db, [expect.objectContaining({ pricingRoute: 'STOCK_BLANK', paperType: value.order.items[0]!.paperType })], expect.any(Date));
     expect(mocks.db.orderItem.create).not.toHaveBeenCalled();
   });
 });

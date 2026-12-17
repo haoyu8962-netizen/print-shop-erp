@@ -86,6 +86,7 @@ function mutableOrder() {
     quotedPricingRevisionId: 'pricing-revision-2',
     confirmedFee: { toString: () => '120.00' },
     settledFee: null,
+    _count: { changeRequests: 0 },
   };
 }
 

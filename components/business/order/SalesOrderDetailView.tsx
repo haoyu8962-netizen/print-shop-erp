@@ -14,7 +14,6 @@ import {
   isOrderEditable,
 } from '@/lib/order/editable-fields';
 import { orderAmountPresentation } from '@/lib/order/amount-presentation';
-import { formatMoney } from '@/lib/dashboard/format';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import type { OrderChangeCatalogProduct } from '@/lib/order/change-request-catalog-identity';
@@ -35,6 +34,7 @@ import { OrderCancellationRequestForm } from './OrderCancellationRequestForm';
 import { OrderChangeWithdrawButton } from './OrderChangeWithdrawButton';
 import { PromisedDateBadge } from './PromisedDateBadge';
 import { SfCollectToggleForm } from './SfCollectToggleForm';
+import { SalesOrderFeeBreakdown } from './SalesOrderFeeBreakdown';
 import { SalesOrderStatusBadge } from './SalesOrderStatusBadge';
 import { ShipmentStatusBadge } from './ShipmentStatusBadge';
 import { SalesTextEditForm } from './SalesTextEditForm';
@@ -71,8 +71,7 @@ function SalesOrderChangeRequestSection({
       </div>
       <OrderChangeRequestForm
         dueDateOnly={!options.allowItemChanges}
-              foilColorNames={foilColorNames}
-              hasPackagingGroups={order.packagingGroups.length > 0}
+        foilColorNames={foilColorNames}
         promisedDate={order.promisedDate?.slice(0, 10) ?? null}
         orderId={order.id}
         expectedRevision={order.revision}
@@ -469,66 +468,20 @@ function SalesOrderFeesSection({ order }: { order: SalesOrderDetail }) {
     amount: order.totalAmount,
     estimated: order.feeLines.some((line) => line.estimated),
   });
-  const pricingPending = total.pending;
-  const totalEstimated = total.estimated;
-  const hasPendingAmount = order.feeLines.some((line) => line.amount === null);
   return (
     <section
       className={cn(
         'space-y-3 rounded-xl border bg-card p-4 shadow-sm sm:p-6',
-        pricingPending && 'border-primary/40 bg-primary/5',
+        total.pending && 'border-primary/40 bg-primary/5',
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold">费用</h2>
-        {pricingPending ? (
+        {total.pending ? (
           <UiStatusBadge tone="primary">{total.label}</UiStatusBadge>
         ) : null}
       </div>
-      {order.feeLines.length > 0 ? (
-        <dl className="divide-y text-sm">
-          {order.feeLines.map((line) => (
-            <div
-              key={line.id}
-              className="flex min-w-0 justify-between gap-3 py-2"
-            >
-              <dt className="admin-wrap-anywhere min-w-0 text-muted-foreground">
-                {line.label}
-              </dt>
-              <dd className="shrink-0 font-sans font-medium tabular-nums">
-                {line.amount === null ? '待定' : formatMoney(line.amount)}
-                {line.estimated ? (
-                  <span className="ml-1 text-xs text-muted-foreground">
-                    估
-                  </span>
-                ) : null}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      ) : (
-        <p className="text-sm text-muted-foreground">暂无费用分项</p>
-      )}
-      <div className="flex items-baseline justify-between gap-3 border-t-2 border-foreground pt-3">
-        <span className="text-sm font-medium">
-          {!pricingPending && hasPendingAmount
-            ? '已知合计（不含待定）'
-            : '合计'}
-        </span>
-        <strong
-          className={cn(
-            'font-sans text-xl tabular-nums',
-            pricingPending && 'text-sm text-primary',
-          )}
-        >
-          {total.label}
-          {totalEstimated ? (
-            <span className="ml-1 text-xs font-normal text-muted-foreground">
-              估
-            </span>
-          ) : null}
-        </strong>
-      </div>
+      <SalesOrderFeeBreakdown fees={order} total={total} />
     </section>
   );
 }

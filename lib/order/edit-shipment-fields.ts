@@ -15,7 +15,8 @@ export class OrderShipmentEditError extends Error {}
 export function planOrderShipmentEdits(
   current: readonly EditableShipment[],
   input: NonNullable<UpdateEditableOrderInput['shipments']>,
-  isSfCollect: boolean,
+  /** 工单按收件省份另计运费（非顺丰到付、非打样、非免费单），改地址须核对省份。 */
+  addressNeedsProvinceCheck: boolean,
   requiresContact = false,
 ) {
   if (
@@ -57,7 +58,7 @@ export function planOrderShipmentEdits(
       );
     if (
       data.receiverAddress !== stored.receiverAddress &&
-      !isSfCollect &&
+      addressNeedsProvinceCheck &&
       (!stored.destinationProvince || !row.sameDestination)
     ) {
       throw new OrderShipmentEditError(

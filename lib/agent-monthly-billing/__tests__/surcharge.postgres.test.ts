@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Role } from '@/generated/prisma/enums';
 import { db } from '@/lib/db';
-import { confirmAgentMonthlyBill, createAgentMonthlyBillCredit } from '../commands';
+import { createAgentMonthlyBillCredit } from '../commands';
 import { generateAgentMonthlyBillsForPeriod } from '../generation';
+import { confirmCurrentBill } from './confirm-current-bill';
+import { removeDraftBills } from './remove-draft-bills';
 
 vi.mock('server-only', () => ({}));
 
@@ -39,7 +41,7 @@ postgres.sequential('agent bill surcharge · real schema and triggers (owner 202
       agentUserId: salesId, period: '2001-02', agentUsernameSnapshot: salesId, agentDisplayNameSnapshot: '补收测试销售',
     }, select: { id: true } });
     sourceBillId = source.id;
-    await confirmAgentMonthlyBill(sourceBillId, admin, randomUUID());
+    await confirmCurrentBill(sourceBillId, admin);
     sourceItemId = (await db.agentMonthlyBillItem.findFirstOrThrow({ where: { billId: sourceBillId }, select: { id: true } })).id;
     nextBillId = (await db.agentMonthlyBill.create({ data: {
       agentUserId: salesId, period: '2001-03', agentUsernameSnapshot: salesId, agentDisplayNameSnapshot: '补收测试销售',
@@ -48,8 +50,7 @@ postgres.sequential('agent bill surcharge · real schema and triggers (owner 202
 
   afterAll(async () => {
     // 次月草稿可删；已确认的来源账单受触发器保护，按唯一前缀留在一次性库里。
-    await db.agentMonthlyBillAdjustment.deleteMany({ where: { billId: nextBillId } }).catch(() => undefined);
-    await db.agentMonthlyBill.deleteMany({ where: { id: nextBillId } }).catch(() => undefined);
+    await removeDraftBills(salesId, [nextBillId]);
   });
 
   const request = (direction: 'CREDIT' | 'SURCHARGE', amount: string) => createAgentMonthlyBillCredit({
@@ -96,7 +97,7 @@ postgres.sequential('agent bill surcharge · real schema and triggers (owner 202
       return result.generated.find(bill => bill.agentUserId === account)!;
     }
     const january = await generate('1986-01');
-    await confirmAgentMonthlyBill(january.billId, admin, randomUUID());
+    await confirmCurrentBill(january.billId, admin);
     const item = await db.agentMonthlyBillItem.findFirstOrThrow({ where: { billId: january.billId } });
     for (const [direction, amount] of [['SURCHARGE', '30.00'], ['CREDIT', '10.00']] as const) {
       await createAgentMonthlyBillCredit({ expectedBillId: january.billId, sourceItemId: item.id, direction, amount,
@@ -106,7 +107,7 @@ postgres.sequential('agent bill surcharge · real schema and triggers (owner 202
     expect(march.totalAmount).toBe('120.00');
     const february = await generate('1986-02');
     expect(february.totalAmount).toBe('120.00');
-    expect((await confirmAgentMonthlyBill(february.billId, admin, randomUUID())).totalAmount).toBe('120.00');
+    expect((await confirmCurrentBill(february.billId, admin)).totalAmount).toBe('120.00');
     expect((await generate('1986-03')).totalAmount).toBe('100.00');
     const bills = await db.agentMonthlyBill.findMany({ where: { agentUserId: account }, orderBy: { period: 'asc' },
       select: { status: true, totalAmount: true, adjustments: { select: { amount: true }, orderBy: { amount: 'asc' } } } });

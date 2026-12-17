@@ -9,6 +9,7 @@ import type {
   CreateOrderQuoteLine,
   CreateOrderQuoteResult as PureCreateOrderQuoteResult,
 } from '../price/create-order/types';
+import { CREATE_ORDER_BASE_LINE_CODES } from '../price/create-order/types';
 
 export type CreateOrderQuoteComponent = {
   source: 'BASE' | 'ADJUSTMENT';
@@ -90,12 +91,6 @@ export type CreateOrderProcessingPresentation = {
   packaging: CreateOrderPackagingQuotePreview;
 };
 
-const BASE_LINE_CODES = new Set([
-  'PARTIAL_BLANK',
-  'FULL_BASE',
-  'PRINT_PER_ORDER',
-]);
-
 function basisText(
   basis: CreateOrderQuoteLine['basis'],
   keys: readonly string[],
@@ -128,7 +123,7 @@ function presentComponent(
 ): CreateOrderQuoteComponent | null {
   if (line.amount === null) return null;
   return {
-    source: BASE_LINE_CODES.has(line.code) ? 'BASE' : 'ADJUSTMENT',
+    source: CREATE_ORDER_BASE_LINE_CODES.has(line.code) ? 'BASE' : 'ADJUSTMENT',
     sourceId: null,
     name: line.label,
     adjustmentType: componentCalculationType(line),

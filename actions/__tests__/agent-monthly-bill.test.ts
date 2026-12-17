@@ -40,7 +40,7 @@ import {
   markAgentMonthlyBillPaidAction,
   resumeAgentMonthlyBillCreditAction,
 } from '../agent-monthly-bill';
-import { AgentMonthlyBillAllocationUnfinishedError, AgentMonthlyBillingError } from '@/lib/agent-monthly-billing/errors';
+import { AgentMonthlyBillAllocationUnfinishedError, AgentMonthlyBillingError, AgentMonthlyBillReviewRequiredError } from '@/lib/agent-monthly-billing/errors';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -85,7 +85,7 @@ describe('agent monthly bill actions', () => {
     {
       name: 'confirm',
       submit: confirmAgentMonthlyBillAction.bind(null, 'bill-1'),
-      values: { idempotencyKey: 'confirm-1' },
+      values: { idempotencyKey: 'confirm-1', reviewToken: 'a'.repeat(64) },
       command: confirmMock,
       permission: 'bill:manage',
     },
@@ -291,6 +291,23 @@ it('保存成功但计入失败时说明已保存并刷新页面，继续计入�
   expect(resumeCreditMock).toHaveBeenLastCalledWith({ creditId: 'credit-9', expectedBillId: 'bill-1' }, { id: 'admin-1', role: Role.ADMIN });
   expect(createCreditMock).toHaveBeenCalledTimes(1);
   log.mockRestore();
+});
+
+it('确认账单须带上已核对内容的标识；内容变化时返回提示并更新页面', async () => {
+  const form = new FormData();
+  form.set('idempotencyKey', 'confirm-2');
+  await expect(confirmAgentMonthlyBillAction('bill-1', null, form)).resolves.toEqual({
+    status: 'invalid', fieldErrors: { reviewToken: ['无法判断当前页面的账单内容是否最新，请刷新页面核对后再确认'] },
+  });
+  expect(confirmMock).not.toHaveBeenCalled();
+
+  form.set('reviewToken', 'b'.repeat(64));
+  confirmMock.mockRejectedValueOnce(new AgentMonthlyBillReviewRequiredError('1120.00'));
+  await expect(confirmAgentMonthlyBillAction('bill-1', null, form)).resolves.toEqual({
+    status: 'error', message: '账单内容已更新，当前整单金额 ¥ 1,120.00，请核对后再次确认',
+  });
+  expect(confirmMock).toHaveBeenCalledWith('bill-1', { id: 'admin-1', role: Role.ADMIN }, 'confirm-2', 'b'.repeat(64));
+  expect(revalidatePathMock).toHaveBeenCalledWith('/owner/agent-bills/bill-1');
 });
 
 it('shows partial billing failures instead of a success receipt', async () => {

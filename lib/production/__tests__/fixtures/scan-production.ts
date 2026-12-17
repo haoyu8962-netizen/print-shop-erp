@@ -36,8 +36,13 @@ export function scanProduction(name: string) {
     // 盒数按每个收货地址分别进位，下发前要有完整的地址明细。
     if (styles.some(style => style.mode !== 'SINGLE_STYLE')) await db.orderShipment.create({ data: { orderId: order.id, sequence: 1, receiverName: '验收', receiverPhone: '13800138000', receiverAddress: '验收地址',
       lines: { create: order.items.map(item => ({ orderItemId: item.id, quantity: item.quantity })) } } });
-    await db.$transaction(tx => activateProductionOperationsInTx(tx, order.id, base.admin, undefined, { targetStatus: 'RELEASED' }));
-    return { orderId: order.id, orderNo: order.orderNo, operations: await currentOperations(order.id) };
+    return { orderId: order.id, orderNo: order.orderNo, operations: await release(order.id) };
+  }
+
+  /** 按旧扫码流程下发已确认的工单，返回生成的工序。 */
+  async function release(orderId: string) {
+    await db.$transaction(tx => activateProductionOperationsInTx(tx, orderId, base.admin, undefined, { targetStatus: 'RELEASED' }));
+    return currentOperations(orderId);
   }
 
   /** 当前版本的烫金与包装工序，包装按款式次序排列。 */
@@ -75,5 +80,5 @@ export function scanProduction(name: string) {
     return (await db.order.findUniqueOrThrow({ where: { id: orderId } })).status;
   }
 
-  return { ...base, releasedScanOrder, currentOperations, report, hold, shipAndSettle };
+  return { ...base, releasedScanOrder, release, currentOperations, report, hold, shipAndSettle };
 }

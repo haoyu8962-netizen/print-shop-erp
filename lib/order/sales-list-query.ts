@@ -1,6 +1,5 @@
 import 'server-only';
 
-import Decimal from 'decimal.js';
 import {
   DesignFileType,
   OrderChangeRequestStatus,
@@ -27,7 +26,7 @@ import {
   type OrderListSearchParams,
   type OrderListViewKey,
 } from './list-query';
-import { selectOrderCustomerFee } from './customer-fee';
+import { salesOrderFees, type SalesOrderFees } from './sales-order-fees';
 
 export const SALES_ORDER_LIST_VIEWS = [
   'todo',
@@ -110,12 +109,8 @@ export type SalesOrderListRow = {
     crafts: string[];
     thumbnail: { url: string; previewUrl: string; fileName: string } | null;
   }>;
-  feeLines: Array<{
-    id: string;
-    label: string;
-    amount: string | null;
-    estimated: boolean;
-  }>; 
+  feeLines: SalesOrderFees['feeLines'];
+  originalFee: SalesOrderFees['originalFee'];
   pricingAttentionReason: string | null;
   pendingChangeRequest: {
     id: string;
@@ -639,7 +634,10 @@ function mapSalesOrderRow(
     isUrgent: row.isUrgent,
     revision: row.revision,
     pricingStatus: row.pricingStatus,
-    totalAmount: selectOrderCustomerFee(row).amount,
+    ...salesOrderFees({
+      ...row,
+      customerCharges: row.customerCharges.map((charge) => ({ ...charge, label: charge.description })),
+    }),
     promisedDate: row.promisedDate?.toISOString().slice(0, 10) ?? null,
     dueAlert,
     createdAt: row.createdAt.toISOString(),
@@ -658,7 +656,6 @@ function mapSalesOrderRow(
     craftSummary: summarizeCrafts(items),
     thumbnail,
     items,
-    feeLines: buildFeeLines(row),
     pricingAttentionReason,
     pendingChangeRequest: pendingChange
       ? {
@@ -695,41 +692,6 @@ function mapSalesOrderRow(
   };
 }
 
-function buildFeeLines(row: SalesOrderRecord): SalesOrderListRow['feeLines'] {
-  const lines: SalesOrderListRow['feeLines'] = [];
-  const processing = new Decimal(row.processingAmount.toString()).minus(
-    row.packagingAmount.toString(),
-  );
-  if (!processing.isZero()) {
-    lines.push({
-      id: 'processing',
-      label: '款式加工费',
-      amount: processing.toFixed(2),
-      estimated:
-        row.pricingStatus === OrderPricingStatus.PENDING_ADMIN_CONFIRMATION,
-    });
-  }
-  const packaging = new Decimal(row.packagingAmount.toString());
-  if (!packaging.isZero()) {
-    lines.push({
-      id: 'packaging',
-      label: '入袋加工费',
-      amount: packaging.toFixed(2),
-      estimated:
-        row.pricingStatus === OrderPricingStatus.PENDING_ADMIN_CONFIRMATION,
-    });
-  }
-  for (const charge of row.customerCharges) {
-    lines.push({
-      id: charge.id,
-      label: charge.description,
-      amount: charge.amount === null ? null : money(charge.amount),
-      estimated: charge.status === 'ESTIMATED',
-    });
-  }
-  return lines;
-}
-
 function summarizeCrafts(items: SalesOrderListRow['items']): string {
   const values = [
     ...new Set(
@@ -755,10 +717,6 @@ function carrierLabel(shipment: { carrierCode: string | null; carrierName: strin
   if (shipment.carrierCode === 'SF') return '顺丰';
   if (shipment.carrierCode === 'OTHER') return '其他快递';
   return shipment.expressCode?.trim() || shipment.carrierCode?.trim() || '快递';
-}
-
-function money(value: { toString(): string } | string | number): string {
-  return new Decimal(value.toString()).toFixed(2);
 }
 
 function shanghaiMonthRange(now: Date): { start: Date; end: Date } {

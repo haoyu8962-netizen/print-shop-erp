@@ -5,6 +5,7 @@ import { dispatchPreparedProduction } from '../production/preparation-notificati
 import { randomUUID } from 'node:crypto';
 import Decimal from 'decimal.js';
 import {
+  OrderChangeRequestStatus,
   OrderCustomerChargeStatus,
   OrderItemPricingRoute,
   OrderSettlementType,
@@ -119,9 +120,12 @@ async function lockAndReadOrder(
       confirmedFee: true,
       settledFee: true,
       settledAt: true,
+      _count: { select: { changeRequests: { where: { status: OrderChangeRequestStatus.PENDING } } } },
     },
   });
   if (!order) throw new OrderCommercialDetailsError('工单不存在');
+  // 待审申请按工单业务版本裁决；此时改费用会使申请无法批准。
+  if (order._count.changeRequests > 0) throw new OrderCommercialDetailsError('工单有待审批的修改申请，请先批准、拒绝或撤回申请，再修改费用');
   if (order.settledFee != null || order.settledAt != null) throw new OrderCommercialDetailsError('已结算工单不能修改价格明细');
   if (order.purpose === 'PROOF') throw new OrderCommercialDetailsError('打样请通过整单核价修改总价');
   if (order.purpose === 'SAMPLE_SHIPMENT') throw new OrderCommercialDetailsError('寄样品仅收取快递费和包装费');

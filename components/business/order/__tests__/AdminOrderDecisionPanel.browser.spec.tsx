@@ -51,7 +51,7 @@ const reference: CancellationSettlementPreview = {
   priceRevision: 3, quoteToken: `order-change-approval-v1:${'a'.repeat(64)}`,
   referenceSettleFee: '100.00', calculation: 'CURRENT_PUBLISHED_ENGINE_V1',
   components: { itemProcessing: '100.00', bagging: '0.00', carton: '0.00', preservedManualCharges: '0.00', shipping: '0.00' },
-  allocation: [{ orderItemId: 'item-1', producedQty: 100 }],
+  allocation: [{ orderItemId: 'item-1', producedQty: 100 }], allocationBasis: 'RECORDED',
   priceVersions: { processing: null, logistics: null },
 };
 
@@ -199,6 +199,49 @@ describe('admin order decisions require review before mutation', () => {
     await expect.element(submit).toBeDisabled();
     await page.getByRole('textbox', { name: '结算调整原因' }).fill('材料已全部投入');
     await expect.element(submit).toBeEnabled();
+  });
+
+  it('多款工单按清点结果逐款填写已产数量，合计一致并写明依据后才能批准取消', async () => {
+    const order = cancellationOrder();
+    const item: AdminOrderWorkspaceRow['items'][number] = {
+      id: 'item-1', sequence: 1, fig: 1, name: '第一款', quantity: 500, specification: null, paper: '珠光纸', crafts: [], thumbnail: null,
+    };
+    order.items = [item, { ...item, id: 'item-2', sequence: 2, fig: 2, name: '第二款', quantity: 500 }];
+    const estimated: CancellationSettlementPreview = { ...reference, allocationBasis: 'ESTIMATED',
+      allocation: [{ orderItemId: 'item-1', producedQty: 60 }, { orderItemId: 'item-2', producedQty: 40 }] };
+    actions.preview.mockResolvedValueOnce({ status: 'success', preview: estimated });
+    renderOrder(order);
+    await page.getByRole('button', { name: '批准取消', exact: true }).click();
+    await page.getByRole('spinbutton', { name: '已产数量', exact: true }).fill('100');
+    const calculate = page.getByRole('button', { name: '计算参考价', exact: true });
+    await calculate.click();
+    await expect.element(page.getByText(/本次按计划数量推算：#1 第一款 60 个，#2 第二款 40 个/)).toBeVisible();
+
+    await page.getByRole('button', { name: '逐款填写已产数量', exact: true }).click();
+    const counts = page.getByRole('group', { name: '逐款已产数量' });
+    const first = counts.getByRole('spinbutton', { name: /第一款/ });
+    await expect.element(first).toHaveValue(60);
+    await expect.element(page.getByRole('textbox', { name: '最终结算金额', exact: true })).toHaveValue('');
+    await first.fill('50');
+    await calculate.click();
+    await expect.element(page.getByRole('alert')).toHaveTextContent('逐款合计 90 个，须与已产数量 100 个一致。');
+    expect(actions.preview).toHaveBeenCalledTimes(1);
+
+    const producedItems = [{ orderItemId: 'item-1', producedQty: 50 }, { orderItemId: 'item-2', producedQty: 50 }];
+    actions.preview.mockResolvedValueOnce({ status: 'success', preview: { ...reference, allocationBasis: 'COUNTED', allocation: producedItems } });
+    await counts.getByRole('spinbutton', { name: /第二款/ }).fill('50');
+    await calculate.click();
+    const submit = page.getByRole('button', { name: '确认取消并结算工单', exact: true });
+    await expect.element(page.getByRole('textbox', { name: '最终结算金额', exact: true })).toHaveValue('100.00');
+    expect(actions.preview).toHaveBeenLastCalledWith(null, { requestId: 'cancel-request-1', producedQty: 100, producedItems });
+    await expect.element(submit).toBeDisabled();
+    await page.getByRole('textbox', { name: '裁决说明' }).fill('现场逐箱清点');
+    await submit.click();
+    const dialog = page.getByRole('alertdialog');
+    await expect.element(dialog.getByText('各款已产：#1 第一款 50 个，#2 第二款 50 个。', { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: '确认取消并结算工单', exact: true }).click();
+    await expect.poll(() => actions.review.mock.calls.length).toBe(1);
+    expect(actions.review).toHaveBeenCalledWith(null, expect.objectContaining({ producedQty: 100, producedItems, reviewRemark: '现场逐箱清点' }));
   });
 
   it('a failed refresh invalidates an earlier successful preview for the same quantity', async () => {

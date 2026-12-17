@@ -35,6 +35,10 @@ export type AdminOrderEditPreview = {
   priceRevision: number;
   complete: boolean;
   changesRevision: boolean;
+  /** 保存后的纸质工单版本；暂停单按暂停前阶段计算。 */
+  workOrderVersionAfter: number;
+  /** 保存后旧版纸质工单作废并生成新版待打印请求。 */
+  reprintsPaper: boolean;
   blockers: string[];
   pendingCharges?: import('./change-request').OrderChangePendingChargePreview[];
 };

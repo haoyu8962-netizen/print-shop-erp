@@ -203,6 +203,13 @@ export type PrintFoilPerOrderPrice = {
 export const CREATE_ORDER_PRINT_FOIL_PRICING_POLICY =
   'ATOMIC_BUNDLE_INCLUDES_PLATE' as const;
 
+/** 款式基础价的报价行；建单报价与已保存明细都据此区分基础价格和加价收费项。 */
+export const CREATE_ORDER_BASE_LINE_CODES: ReadonlySet<string> = new Set([
+  'PARTIAL_BLANK',
+  'FULL_BASE',
+  'PRINT_PER_ORDER',
+]);
+
 export type CreateOrderPriceVersionEvidence = {
   id: string;
   code: string;

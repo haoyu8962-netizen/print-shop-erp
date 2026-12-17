@@ -26,8 +26,9 @@ import { getOrderExternalSalesAssociation } from '@/lib/order/external-sales-ass
 import { listActiveOrderChangeCatalogProducts } from '@/lib/order/change-request-catalog-query';
 import { AdminOrderFeeEditor } from '@/components/business/order/AdminOrderFeeEditor';
 import { canEditAllOrderFees } from '@/lib/order/admin-fee-policy';
-import { isFreightOnlyPricingPending, isFulfillmentPricingStatus } from '@/lib/order/fulfillment-pricing-policy';
-import { isOrderPricingReviewAllowedStatus } from '@/lib/order/pricing-status';
+import { isFreightOnlyPricingPending } from '@/lib/order/fulfillment-pricing-policy';
+import { adminOrderFeeEntries } from '@/lib/order/admin-fee-entries';
+import { hasLogisticsChargeRows } from '@/lib/order/settlement';
 import { hasShippedShipment } from '@/lib/order/change-request-shipment-guard';
 import {
   OrderSavedConfiguration,
@@ -81,24 +82,26 @@ export default async function EditOrderPage({ params }: PageProps) {
   const external =
     'settlementType' in order &&
     order.settlementType === OrderSettlementType.EXTERNAL_SALES;
-  const pricingPending =
-    'pricingStatus' in order &&
-    order.pricingStatus === OrderPricingStatus.PENDING_ADMIN_CONFIRMATION;
-  const canPrice =
-    user.role === Role.ADMIN &&
-    !pending &&
-    pricingPending &&
-    isOrderPricingReviewAllowedStatus(order.status);
+  // 与详情共用：打样只开放整单核价，寄样只核对物流费用，普通单才维护版费与附加费用。
+  const feeEntries = adminOrderFeeEntries({
+    status: order.status,
+    purpose: order.purpose,
+    settlementType: 'settlementType' in order ? String(order.settlementType) : null,
+    pricingStatus: 'pricingStatus' in order ? String(order.pricingStatus) : null,
+    hasLogisticsRows: hasLogisticsChargeRows(order.customerCharges),
+  });
+  const pricingPending = feeEntries.pricingPending;
+  const canPrice = user.role === Role.ADMIN && !pending && feeEntries.pricingReview;
   const canCorrectFreight =
     user.role === Role.ADMIN &&
     !pending &&
-    external &&
-    isFulfillmentPricingStatus(order.status) &&
+    feeEntries.fulfillmentReview &&
     order.settledAt === null;
   const showSavedPricingReadiness = 'pricingStatus' in order && order.pricingStatus === OrderPricingStatus.ADMIN_CONFIRMED && (order.status === OrderStatus.SUBMITTED || order.status === OrderStatus.PENDING_FACTORY);
   const readiness = showSavedPricingReadiness ? await getOrderProductionReadiness(order.id) : undefined;
   return <><ProductionReadinessWarning readiness={readiness} saved /><AdministratorOrderEdit {...{order, external, pending, pricingPending, canPrice,
-    canCorrectFreight, id, canModify, products, foilColors, fieldset, externalSalesAssociation}} /></>;
+    canCorrectFreight, id, canModify, products, foilColors, fieldset, externalSalesAssociation,
+    commercialDetails: feeEntries.commercialDetails, billsLogistics: feeEntries.billsLogistics}} /></>;
 
 }
 
@@ -127,20 +130,22 @@ type RenderEditorFeesOptions = {
   pricingPending: boolean;
   canPrice: boolean;
   canCorrectFreight: boolean;
+  commercialDetails: boolean;
+  billsLogistics: boolean;
 };
 
 function EditorFeesSection({
   order,
-  external,
   pending,
   pricingPending,
   canPrice,
   canCorrectFreight,
+  commercialDetails,
 }: RenderEditorFeesOptions) {
   return (
     <>
       <OrderSavedConfiguration order={order} canEditDesigns={false} feesOnly />
-      {external && !pending && 'priceRevision' in order ? (
+      {commercialDetails && !pending && 'priceRevision' in order ? (
         <Disclosure className="rounded-xl border bg-card">
           <DisclosureSummary className="justify-between gap-3 px-4 py-4 sm:px-6">
             <h2 className="text-base font-semibold">版费与其他费用</h2>
@@ -201,7 +206,7 @@ function EditorFeesSection({
       ) : null}
       {canPrice ? (
         <Disclosure className="rounded-xl border bg-card">
-          <DisclosureSummary className="px-4 py-3">核对自动报价与待核费用</DisclosureSummary>
+          <DisclosureSummary className="px-4 py-3">{order.purpose === 'PROOF' ? '整单核价' : '核对自动报价与待核费用'}</DisclosureSummary>
           <div className="border-t p-4">
 
             <OrderPricingReviewForm
@@ -239,7 +244,7 @@ function EditorFeesSection({
 }
 
 function AdministratorOrderEdit({order, external, pending, pricingPending, canPrice,
-  canCorrectFreight, id, canModify, products, foilColors, fieldset, externalSalesAssociation}:
+  canCorrectFreight, commercialDetails, billsLogistics, id, canModify, products, foilColors, fieldset, externalSalesAssociation}:
   RenderEditorFeesOptions & {
     id: string; canModify: boolean;
     products: Awaited<ReturnType<typeof listActiveOrderChangeCatalogProducts>>;
@@ -271,7 +276,6 @@ function AdministratorOrderEdit({order, external, pending, pricingPending, canPr
           revision={order.revision}
           workOrderVersion={order.workOrderVersion}
           canModify={canModify}
-          canAdd={canModify && order.status === OrderStatus.DRAFT && order.packagingGroups.length === 0}
           canEditDesigns={order.status === OrderStatus.DRAFT && !pending}
           productionLocked={productionLocked}
           products={products}
@@ -330,6 +334,7 @@ function AdministratorOrderEdit({order, external, pending, pricingPending, canPr
             packagingDetails: <OrderSavedPackaging key="packaging" order={order} />,
             isExternalSales: external,
             isSfCollect: order.isSfCollect,
+            billsFreight: billsLogistics,
             blocked: Boolean(pending),
             initial: {
               customName: order.customName,
@@ -370,7 +375,7 @@ function AdministratorOrderEdit({order, external, pending, pricingPending, canPr
                 expectedEditVersion={order.editVersion}
                 expectedWorkOrderVersion={order.workOrderVersion}
                 expectedPriceRevision={Number(order.priceRevision)}
-                allowManualPricing={external && order.billingMode !== 'NO_CHARGE' && order.status !== OrderStatus.DRAFT}
+                allowManualPricing={billsLogistics && order.billingMode !== 'NO_CHARGE' && order.status !== OrderStatus.DRAFT}
                 nextSequence={Math.max(0, ...order.shipments.map((row) => row.sequence)) + 1}
                 sources={order.shipments
                   .filter((row) => !row.trackingNo && row.weightKg === null && row.registrationVersion === 0)
@@ -391,7 +396,7 @@ function AdministratorOrderEdit({order, external, pending, pricingPending, canPr
           }
           fees=<EditorFeesSection key="fees" {...{
               order, external, pending, pricingPending,
-              canPrice, canCorrectFreight,
+              canPrice, canCorrectFreight, commercialDetails, billsLogistics,
             }} />
         />
       </>

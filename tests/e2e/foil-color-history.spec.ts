@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { foilColorLabel } from '../../lib/order/foil-colors';
 import { assertActivatedE2eDatabase } from '../../scripts/lib/e2e-environment';
-import { E2E_PASSWORD, E2E_USERS, getUserIdByUsername, login, withDb } from './_helpers';
+import { E2E_PASSWORD, E2E_USERS, getUserIdByUsername, login, submitDraftOrderAndWait, withDb } from './_helpers';
+import { addDesignToOrder, createStandardDraftFromPage } from './_order-draft';
+import { expectReadableAcrossThemes } from './_viewport-themes';
 
 test.use({ hasTouch: true });
 
@@ -50,7 +53,7 @@ async function approve(page: Page, id: string) {
   )).rows[0]?.status)).toBe('APPROVED');
 }
 
-for (const colors of [['哑金'], ['哑金', '亚金']]) {
+for (const colors of [['哑金'], ['哑金', '亚金'], ['红,金渐变', '亚金', '红色']]) {
   test(`管理员编辑保留历史颜色 ${colors.join('、')} 与已存金额`, async ({ page }) => {
     const id = await seedHistoricalOrder(colors);
     const before = await facts(id);
@@ -58,11 +61,11 @@ for (const colors of [['哑金'], ['哑金', '亚金']]) {
     page.on('pageerror', (error) => errors.push(error.message));
     await login(page, { username: E2E_USERS.owner.username, password: E2E_PASSWORD, from: `/orders/${id}/edit` });
     const front = page.getByRole('group', { name: '第 1 款正面烫金', exact: true });
-    await expect(front.getByRole('button', { name: '哑金', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    for (const color of colors) {
+      await expect(front.getByRole('button', { name: foilColorLabel(color), exact: true })).toHaveAttribute('aria-pressed', 'true');
+    }
     if (colors.length === 1) {
       await expect(front.getByRole('button', { name: '亚金', exact: true })).toHaveCount(0);
-    } else {
-      await expect(front.getByRole('button', { name: '亚金', exact: true })).toHaveAttribute('aria-pressed', 'true');
     }
     await page.getByRole('textbox', { name: '第 1 款名称', exact: true }).fill('管理员更正名称');
     await page.getByRole('button', { name: '保存修改…', exact: true }).tap();
@@ -73,8 +76,9 @@ for (const colors of [['哑金'], ['哑金', '亚金']]) {
   });
 }
 
-test('外销改名申请经真实预览批准，历史颜色及价格不变', async ({ page, browser }) => {
-  const id = await seedHistoricalOrder();
+for (const colors of [['哑金', '亚金'], ['红,金渐变'], ['红,金渐变', '亚金', '红色']]) {
+test(`外销改名申请经真实预览批准，历史颜色 ${colors.join('、')} 及价格不变`, async ({ page, browser }) => {
+  const id = await seedHistoricalOrder(colors);
   const before = await facts(id);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -101,6 +105,41 @@ test('外销改名申请经真实预览批准，历史颜色及价格不变', as
     await context.close();
   }
 });
+}
+
+const punctuatedFoilId = `e2e-foil-punctuated-${randomUUID()}`;
+test.afterAll(async () => {
+  await withDb((db) => db.query('UPDATE "Material" SET "isActive"=false WHERE id=$1', [punctuatedFoilId]));
+});
+
+test('外销增加一种颜色时，含逗号的原颜色按完整名称提交', async ({ page }) => {
+  test.setTimeout(180_000);
+  await withDb((db) => db.query(`INSERT INTO "Material" (id,code,name,category,unit,"updatedAt")
+    VALUES ($1::text,$1::text,'红,金渐变','FOIL','卷',NOW())`, [punctuatedFoilId]));
+  await login(page, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: '/orders/new' });
+  const id = await createStandardDraftFromPage(page, `逗号色名 ${randomUUID().slice(0, 8)}`, 1000);
+  await withDb((db) => db.query(`UPDATE "OrderItem" SET "frontFoilColors"=$2,"foilColors"=$2 WHERE "orderId"=$1`, [id, ['红,金渐变']]));
+  await addDesignToOrder(id);
+  await page.goto(`/orders/${id}`);
+  await submitDraftOrderAndWait(page);
+  await page.reload();
+  const before = await facts(id);
+  const section = page.locator('#change-request');
+  await section.getByRole('checkbox', { name: /^选择款式 1：/ }).check();
+  const front = section.getByRole('group', { name: '款式 1 正面烫金', exact: true });
+  await expect(front.getByRole('button', { name: '红,金渐变', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await front.getByRole('button', { name: '更多颜色', exact: true }).click();
+  await front.getByRole('button', { name: '亚金', exact: true }).click();
+  await expectReadableAcrossThemes(page, '#change-request', '烫金颜色选择');
+  await section.getByLabel('修改原因', { exact: true }).fill('客户加一种烫金颜色');
+  await section.getByRole('button', { name: /^提交修改申请/ }).click();
+  await expect(page.getByRole('button', { name: '撤回申请', exact: true })).toBeVisible();
+  const stored = await withDb(async (db) => (await db.query(`SELECT "proposedChanges" FROM "OrderChangeRequest" WHERE "orderId"=$1`, [id])).rows[0]);
+  expect(stored.proposedChanges.items).toEqual([
+    expect.objectContaining({ name: before.name, frontFoilColors: ['红,金渐变', '亚金'], backFoilColors: [] }),
+  ]);
+  expect(await facts(id)).toEqual(before);
+});
 
 for (const echo of ['sides', 'aggregate'] as const) {
   test(`旧待审申请的 ${echo} 回显可预览批准且保留原申请记录`, async ({ page }) => {
@@ -123,13 +162,15 @@ for (const echo of ['sides', 'aggregate'] as const) {
   });
 }
 
-test('外销显式新增重复别名仍被拒绝，不创建待审申请', async ({ page }) => {
-  const id = await seedHistoricalOrder(['哑金']);
+test('外销改动含重复别名的历史颜色时仍被拒绝，不创建待审申请', async ({ page }) => {
+  const id = await seedHistoricalOrder(['哑金', '亚金']);
   const before = await facts(id);
   await login(page, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: `/orders/${id}#change-request` });
   const section = page.locator('#change-request');
   await section.getByRole('checkbox', { name: '选择款式 1：历史款式' }).check();
-  await section.getByRole('textbox', { name: '正面烫金颜色（多个用顿号分隔）', exact: true }).fill('哑金、亚金');
+  const front = section.getByRole('group', { name: '款式 1 正面烫金', exact: true });
+  await front.getByRole('button', { name: '更多颜色', exact: true }).click();
+  await front.getByRole('button', { name: '红金', exact: true }).click();
   await section.getByLabel('修改原因', { exact: true }).fill('重复颜色回归');
   await section.getByRole('button', { name: /^提交修改申请/ }).click();
   await expect(section.getByRole('alert')).toContainText('同一面的烫金颜色不能重复');

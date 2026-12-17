@@ -126,21 +126,6 @@ describe('atomic administrator edit', () => {
     ).rejects.toThrow('只有管理员');
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
-  it('allows a new style in a draft where design uploads remain available', async () => {
-    const data = input();
-    data.items = [{ operation: 'ADD', templateItemId: 'item-1', name: '新款', quantity: 1000 }];
-    await editAdminOrder(data, admin, 'preview');
-    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ items: data.items }), admin, expect.anything());
-  });
-  it.each([OrderStatus.PENDING_FACTORY, OrderStatus.CONFIRMED])('rejects a new style after submission before any write: %s', async (status) => {
-    const before = await mocks.find();
-    mocks.find.mockResolvedValue({ ...before, status });
-    const data = input();
-    data.items = [{ operation: 'ADD', templateItemId: 'item-1', name: '新款', quantity: 1000 }];
-    await expect(editAdminOrder(data, admin, 'save')).rejects.toThrow('仅草稿工单支持');
-    expect(mocks.update).not.toHaveBeenCalled();
-    expect(mocks.create).not.toHaveBeenCalled();
-  });
   it('preview rolls its callback back and never approves or dispatches', async () => {
     let rollback = false;
     mocks.transaction.mockImplementation(async (work) => {

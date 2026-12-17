@@ -1,6 +1,7 @@
 "use client";
 import { ProductionReadinessWarning } from './ProductionReadinessWarning';
 import { packagingUnit, PACKAGING_MODE_LABELS } from '@/lib/order/packaging-mode';
+import { draftPackagingGroupSubtotal } from '@/lib/order/packaging-subtotal';
 
 import {
   type Dispatch,
@@ -753,12 +754,8 @@ function PricingReviewItemAndPackagingFields({ model }: { model: ReturnType<type
                       }
                     />
                   </label>
-                  <div className="space-y-1 text-xs">
-                    <span>包装费小计</span>
-                    <p className="min-h-10 rounded-md border bg-muted/40 px-3 py-2 font-sans tabular-nums">
-                      {group.currentSubtotal}
-                    </p>
-                  </div>
+                  <PackagingSubtotalPreview group={group} unitPrice={draft.unitPrice} />
+
                 </div>
                 {!group.complete ? (
                   <label className="block space-y-1 text-xs">
@@ -787,6 +784,40 @@ function PricingReviewItemAndPackagingFields({ model }: { model: ReturnType<type
       </div>
     ) : null}
   </>);
+}
+
+/** 待核价包装组按当前单价和实际袋（盒）数即时计算小计，与保存规则一致，并保留原小计供对照。 */
+function PackagingSubtotalPreview({ group, unitPrice }: {
+  group: OrderPricingReviewPreview['packagingGroups'][number];
+  unitPrice: string;
+}) {
+  const box = "min-h-10 rounded-md border bg-muted/40 px-3 py-2 font-sans tabular-nums";
+  if (group.complete) {
+    return (
+      <div className="space-y-1 text-xs">
+        <span>包装费小计</span>
+        <p data-slot="packaging-subtotal" className={box}>{group.currentSubtotal}</p>
+      </div>
+    );
+  }
+  const next = draftPackagingGroupSubtotal(unitPrice, group.actualBagCount);
+  const changed = next !== null && group.currentSubtotal !== "" && next !== group.currentSubtotal;
+  const basis = group.mode === "UNPACKED"
+    ? null
+    : `按 ${group.actualBagCount.toLocaleString("zh-CN")} ${packagingUnit(group.mode)}计算`;
+  return (
+    <div className="space-y-1 text-xs">
+      <span>确认后包装费小计</span>
+      <p data-slot="packaging-subtotal" aria-live="polite" className={box}>
+        {next ?? "请填写最多 4 位小数的单价"}
+      </p>
+      {basis || changed ? (
+        <p className="text-muted-foreground">
+          {[basis, changed ? `原小计 ${group.currentSubtotal}` : null].filter(Boolean).join("；")}
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 export function OrderPricingReviewForm(props: Parameters<typeof useOrderPricingReview>[0]) {

@@ -2998,11 +2998,14 @@ async function updateOrderEditableFields(
       nextFields.receiverAddress = receiverAddress.trim();
     }
     const shipmentInput = command.kind === 'full-form' && 'shipments' in command.input ? command.input.shipments : undefined;
+    // 只有按收件省份另计运费的工单改地址时才要核对省份；打样、免费单和顺丰到付不另计。
+    const addressNeedsProvinceCheck = !order.isSfCollect &&
+      orderBillsLogistics({ settlementType: order.settlementType, purpose: order.purpose, hasLogisticsRows: (order.customerCharges?.length ?? 0) > 0 });
     let shipmentEdits: ReturnType<typeof planOrderShipmentEdits> = [];
     if (shipmentInput) {
       try {
         shipmentEdits = planOrderShipmentEdits(
-          order.shipments, shipmentInput, order.isSfCollect,
+          order.shipments, shipmentInput, addressNeedsProvinceCheck,
           order.settlementType === OrderSettlementType.EXTERNAL_SALES,
         );
       } catch (error) {
@@ -3015,8 +3018,7 @@ async function updateOrderEditableFields(
           nextFields[key] = primary[key]?.trim() || null;
         }
       }
-    } else if ('receiverAddress' in nextFields && nextFields.receiverAddress !== order.receiverAddress && !order.isSfCollect &&
-      orderBillsLogistics({ settlementType: order.settlementType, purpose: order.purpose, hasLogisticsRows: (order.customerCharges?.length ?? 0) > 0 })) {
+    } else if ('receiverAddress' in nextFields && nextFields.receiverAddress !== order.receiverAddress && addressNeedsProvinceCheck) {
       throw new OrderInvariantError('请从完整编辑页核对配送省份后修改收货地址');
     }
     const changes = diffEditableFields(order, nextFields);

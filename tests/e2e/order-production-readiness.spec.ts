@@ -30,6 +30,56 @@ async function state(id: string) {
     (SELECT count(*)::int FROM "OrderLog" WHERE "orderId"=$1 AND action='ORDER_READY_FOR_PRODUCTION') AS readiness
     FROM "Order" WHERE id=$1`, [id])).rows[0]);
 }
+async function releaseFixture(page: import('@playwright/test').Page, id: string) {
+  await page.getByRole('link', { name: '安排生产师傅', exact: true }).first().click();
+  const worker = await withDb(async db => (await db.query('SELECT id FROM "User" WHERE username=$1', [E2E_USERS.workerHandPress.username])).rows[0]);
+  await page.getByRole('combobox', { name: '局部烫金 · 100 个' }).selectOption(worker.id);
+  await page.getByRole('button', { name: '核对排单' }).click();
+  await page.getByRole('button', { name: '发布排单', exact: true }).click();
+  await expect(page.getByRole('region', { name: '排单结果' })).toBeVisible({ timeout: 30_000 });
+  await expect.poll(async () => (await state(id)).status).toBe('RELEASED');
+}
+
+test.describe('暂停后修改交期', () => {
+  test.beforeEach(() => { test.skip(Boolean(productionOperationE2eIsolationFailure()), '只在隔离数据库写入新测试工单'); });
+  test('已下发后暂停的工单只改交期，确认框按暂停前阶段说明升版和重印', async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const id = await fixture();
+    await login(page, { from: `/orders/${id}`, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+    await expect(page.getByRole('heading', { level: 1, name: '自动接单测试', exact: true })).toBeVisible({ timeout: 30_000 });
+    await releaseFixture(page, id);
+    await page.goto(`/orders/${id}`);
+    const panel = page.getByRole('region', { name: '待你处理' });
+    await panel.getByRole('button', { name: /^暂停/ }).click();
+    await panel.getByLabel('原因', { exact: true }).selectOption({ label: '纸张库存不足' });
+    await panel.getByRole('textbox', { name: '裁决说明' }).fill('等纸到厂');
+    await panel.getByRole('button', { name: '确认暂停工单', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '确认暂停工单', exact: true }).click();
+    await expect(panel.getByRole('button', { name: '恢复生产', exact: true })).toBeVisible();
+    const versions = () => withDb(async db => (await db.query<{ status: string; version: number; jobs: string[] }>(
+      `SELECT o.status::text, o."workOrderVersion" AS version,
+         ARRAY(SELECT j."workOrderVersion" || ':' || j."printKind" || ':' || COALESCE((SELECT r.state::text FROM "OrderPrintJob" r WHERE r."requestJobId"=j.id), j.state::text)
+           FROM "OrderPrintJob" j WHERE j."orderId"=o.id AND j."requestJobId" IS NULL ORDER BY j."createdAt", j.id) AS jobs
+       FROM "Order" o WHERE o.id=$1`, [id])).rows[0]!);
+    expect(await versions()).toMatchObject({ status: 'ON_HOLD', version: 1, jobs: ['1:INITIAL:PENDING'] });
+
+    await page.goto(`/orders/${id}/edit`);
+    await page.getByLabel('承诺交期', { exact: true }).fill('2099-03-04');
+    await page.getByRole('button', { name: '保存修改…', exact: true }).click();
+    const review = page.getByRole('alertdialog', { name: '保存工单修改', exact: true });
+    await expect(review).toContainText('工单版本 v1 → v2');
+    await expect(review).toContainText('原纸质工单作废，保存后需打印新版工单。');
+    await expect(review).toContainText('工单仍保持暂停，恢复生产后按新版执行。');
+    await expect(review).not.toContainText('保留当前纸质工单版本');
+    await review.getByRole('button', { name: '保存修改', exact: true }).click();
+    await expect.poll(async () => (await versions()).version, { timeout: 30_000 }).toBe(2);
+    expect(await versions()).toEqual({ status: 'ON_HOLD', version: 2, jobs: ['1:INITIAL:SUPERSEDED', '2:REPRINT:PENDING'] });
+    expect(errors).toEqual([]);
+  });
+});
+
 test.describe('自动准备与直接安排生产', () => {
   test.beforeEach(() => { test.skip(Boolean(productionOperationE2eIsolationFailure()), '只在隔离数据库写入新测试工单'); });
   test('直接排单创建待打印任务；刷新不会重计价', async ({ page }) => {

@@ -3,8 +3,9 @@ import { Client } from 'pg';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Role } from '@/generated/prisma/enums';
 import { db } from '@/lib/db';
-import { confirmAgentMonthlyBill, createAgentMonthlyBillCredit } from '../commands';
+import { createAgentMonthlyBillCredit } from '../commands';
 import { agentSurchargeLockKey } from '../locks';
+import { confirmCurrentBill } from './confirm-current-bill';
 
 vi.mock('server-only', () => ({}));
 
@@ -41,7 +42,7 @@ postgres.sequential('agent bill surcharge storage limit · real schema', () => {
       const billId = (await db.agentMonthlyBill.create({ data: {
         agentUserId: salesId, period, agentUsernameSnapshot: salesId, agentDisplayNameSnapshot: '上限测试销售',
       }, select: { id: true } })).id;
-      await confirmAgentMonthlyBill(billId, admin, randomUUID());
+      await confirmCurrentBill(billId, admin);
       const itemId = (await db.agentMonthlyBillItem.findFirstOrThrow({ where: { billId }, select: { id: true } })).id;
       sources.push({ billId, itemId });
     }

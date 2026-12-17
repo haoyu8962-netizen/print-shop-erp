@@ -258,7 +258,7 @@ Server Actions 位于 [`actions/`](./actions/)，不是稳定的外部 HTTP API�
 
 - 建单、修改与报价输入按每面识别烫金颜色别名（哑金/亚金及现行显示名/存储名）；同面重复返回字段校验错误，不能用别名增加颜色数或绕过服务端报价校验。正反面各一次同色合法，仍分别计过版；单个历史名称保持原值，已存金额与快照不重写。
 - 历史工单同面已保存多个别名时，只改名称等非计价资料可保留旧事实。当前 UPDATE 表单未改颜色时省略两面字段；服务端在工单锁内确认没有计价变化后才采用历史校验，仍检查路线、数量边界、颜色上限及其他事实。客户端不能传入兼容开关，显式提交重复别名的新命令继续拒绝。
-- 升级前待审申请使用独立的持久化读取校验；回显的原始颜色（含顺序和提供的聚合数组）与锁内原单完全一致且不改变计价时，预览、批准保留原值并省略颜色写入。申请 JSON、`beforeSnapshot` 不重写，权限、归属、版本和价格确认要求不变。实际改数量、包装、规格、颜色或新增款式仍进入现行报价流程；混合申请触发整单重算时，全部报价事实须通过现行严格校验，不能默默合并旧别名或沿用旧价。
+- 升级前待审申请使用独立的持久化读取校验；回显的原始颜色（含顺序和提供的聚合数组）与锁内原单完全一致且不改变计价时，预览、批准保留原值并省略颜色写入。申请 JSON、`beforeSnapshot` 不重写，权限、归属、版本和价格确认要求不变。实际改数量、包装、规格或颜色仍进入现行报价流程，含新增款式的申请不能预览或批准，只能拒绝或撤回；混合申请触发整单重算时，全部报价事实须通过现行严格校验，不能默默合并旧别名或沿用旧价。
 - MODIFY 提案可携带 `promisedDate: YYYY-MM-DD | null`；省略代表不改、`null` 代表清除。允许 `items: []` 的纯交期申请，但拒绝无实际变化。预览返回 `promisedDateChange: { before, after }`，批准后才写入交期。纯交期等不影响计价的变更保留原加工费、总价和费用快照，不从历史明细重建金额。
 - 普通独立制版费默认 `QUOTED / 0.00`，不再生成版费待定原因。管理员逐款制版明细入口继续保留；人工金额加入应收和新费用快照。彩印烫金含版费套餐、其他未知价格和待补运费的规则不变。旧待定快照可读，重算只将尚未核价的版费转为零，不覆盖已确认人工版费。
 - 价格修订分别记录操作人（`createdById`、快照 `actorId`）与核价确认人（快照 `confirmation.actorId/confirmedAt`，同步到工单 `pricingConfirmedById/pricingConfirmedAt`）。提交草稿时沿用管理员议价的，确认人和时间取最后一次有效议价，不取提交人；安排生产、到付清零补录快递费和补录材料单价沿用工单现有确认信息。系统自动确认的确认人为空，仅有管理员整单附加费时也如此，附加费的录入人见收费明细。2026-12-17 之前的修订没有 `confirmation`，不补写。
@@ -275,7 +275,7 @@ Server Actions 位于 [`actions/`](./actions/)，不是稳定的外部 HTTP API�
 - 新建的 `items[].pack` 上限为 12；`packagingGroups[].itemUnitsPerBag` 的一包合计最多 12，混装按各款相加。预报价、创建 schema、创建领域及页面同步校验，不改变旧工单包装及历史报价。数量为正整数；超限须调整，不能自动截断或按零费用放行。
 - `updateOrderAction` 必须携带页面读取的 `expectedEditVersion`。基本信息按当前状态白名单保存；客户不在白名单内，旧表单带来的 `customerRef/customerPartyId` 被丢弃，已存客户列不改动。ADMIN 可修改范围内工单，SALES 仅可修改自己的工单；存在待审批申请时拒绝保存。
 - 管理员编辑页的“关联外部销售”使用 `externalSalesUserId`，只列出启用的 SALES 账号。它更新工单 `submitterId`，同步销售访问范围及后续对账归属，不写入客户主数据 `customerPartyId`。仅 ADMIN 可更换 DRAFT / PENDING_FACTORY / REJECTED / SUBMITTED 的 EXTERNAL_SALES 工单；已有结算、发货、账单（含草稿）或重做关联时拒绝转移。非外部销售工单不得借此转换结算方向。空账号和无效账号拒绝；未更换的历史账号可保留。事务内锁定工单与目标账号并验证递增编辑版本，保留创建人、创建时角色、已存客户列、配送及全部金额快照；日志记录前后账号名称与账号 ID。
-- 完整编辑页用 `shipments` JSON 提交全部现有配送记录的 `id`、收件人、电话、地址、快递代码、`expectedDestinationProvince` 和 `sameDestination`。服务端校验记录集合与工单归属，拒绝新增、遗漏、重复和已发货记录的修改；外部销售需完整联系人。寄付地址变更必须明确确认原计费省份与条件未变；跨省、未核定或计费条件变化不能用普通编辑跳过物流核价。未带配送 JSON 的旧入口不能修改外部寄付地址。
+- 完整编辑页用 `shipments` JSON 提交全部现有配送记录的 `id`、收件人、电话、地址、快递代码、`expectedDestinationProvince` 和 `sameDestination`。服务端校验记录集合与工单归属，拒绝新增、遗漏、重复和已发货记录的修改；外部销售需完整联系人。按收件省份另计运费的工单（`orderBillsLogistics` 为真且非顺丰到付）寄付地址变更必须明确确认原计费省份与条件未变；跨省、未核定或计费条件变化不能用普通编辑跳过物流核价。打样与免费单不另计运费，改地址不要求确认省份，仍核对计费省份未被他人改动。未带配送 JSON 的旧入口不能修改外部寄付地址。
 - 外部销售工单显式修改 `customName` 时不得清空，领域层按工单保存的 `settlementType` 校验，不能以操作者角色绕过；未传该字段的历史局部更新仍按原白名单执行。
 - `packageRequirement` / 外部创建命令 `packRaw` 保持既有字段契约，含义是选填的包装补充说明。保存该文字不变更包装组、分袋组成、实际袋数或入袋费用。
 - 联系信息保存只更新工单及对应配送联系人，不重建款式、分货、包装或历史价格。主地址同步、递增编辑版本与变更日志在同一事务中完成，过期版本拒绝覆盖。
@@ -285,7 +285,7 @@ Server Actions 位于 [`actions/`](./actions/)，不是稳定的外部 HTTP API�
 - 任一收货地址已发货（SHIPPED）后，修改申请只能改交期；取消申请、改款式数量的预览与取消结算预览都拒绝（`lib/order/change-request-shipment-guard.ts`）。
 - `previewOrderChangeRequestPricingAction` 接受 `requestId`、可选的 `expectedPriceRevision` 与 `pendingChargeResolutions`。人工物流决议只适用于本次预览实际待核的收费，需携带收费业务键、发货记录、预览数量、省份、金额和依据。
 - 批准修改须提交 `expectedPriceRevision`；涉及重新计价时，还须将预览返回的 `quoteToken` 作为 `expectedQuoteToken` 提交（`order-change-approval-v1:` 前缀）。服务端持有订单锁后重新核对报价、版本及人工收费内容，变化时拒绝写入并要求刷新预览。无需重新计价的修改不提交报价令牌；拒绝申请不依赖价格版本。
-- 取消参考结算预览返回原参考金额、明细及价目依据，并附 `priceRevision`、`quoteToken`。批准取消必须提交对应的 `expectedPriceRevision` 与 `expectedQuoteToken`；服务端持订单锁重算，核对材料补核、产量、发布价目与参考金额是否变化。过期预览拒绝批准；人工调整结算额仍保留原有依据要求。打样工单按已确认的整单价给出参考价，不重算加工、装袋、纸箱：全部完工时 `calculation=PROOF_ORDER_TOTAL_V1`；部分完工时 `calculation=PROOF_PARTIAL_MANUAL_V1`，批准必须同时提交 `settleFee` 与 `settleFeeAdjustmentReason`，缺一即拒绝。普通工单的混装组若只有一款已产，或各款已产数量对应的袋数、盒数不同，返回 `calculation=MIXED_PACKAGING_MANUAL_V1`：加工、纸箱和其他包装组照常计算，该组包装费不计入参考价，批准同样必须提交金额与依据。
+- 取消参考结算预览返回原参考金额、明细及价目依据，并附 `priceRevision`、`quoteToken`。批准取消必须提交对应的 `expectedPriceRevision` 与 `expectedQuoteToken`；服务端持订单锁重算，核对材料补核、产量、发布价目与参考金额是否变化。过期预览拒绝批准；人工调整结算额仍保留原有依据要求。打样工单按已确认的整单价给出参考价，不重算加工、装袋、纸箱：全部完工时 `calculation=PROOF_ORDER_TOTAL_V1`；部分完工时 `calculation=PROOF_PARTIAL_MANUAL_V1`，批准必须同时提交 `settleFee` 与 `settleFeeAdjustmentReason`，缺一即拒绝。普通工单的混装组若只有一款已产，或各款已产数量对应的袋数、盒数不同，返回 `calculation=MIXED_PACKAGING_MANUAL_V1`：加工、纸箱和其他包装组照常计算，该组包装费不计入参考价，批准同样必须提交金额与依据。预览与批准都可选填 `producedItems`（每款一行 `orderItemId`、`producedQty`）：须覆盖全部款式、合计等于 `producedQty`、不少于已登记的逐款实际数量。预览返回 `allocationBasis`：`RECORDED` 为已全部登记或分配没有歧义，`COUNTED` 为采用逐款填写的数量，`ESTIMATED` 为按计划数量推算；`COUNTED` 批准时必须填写 `reviewRemark` 作为清点依据。
 - `confirmFactoryOrderAction` 的 `expectedQuoteToken` 仅保留旧请求解析兼容；自动准备使用已保存费用，不要求最新目录报价令牌。工单修订号、生产版本及其他守卫保留，详见下文「工单准备与生产安排」。
 - 以上令牌是预览一致性证据，不授予权限，也不替代资源范围、状态机及服务端金额校验。
 - `finalizeOrderPricingAction` 成功结果包含 `productionReadiness`：终价可以先保存，资料不齐时返回 `ready: false` 与具体问题，并记录 `PRICING_CONFIRMED_NOT_READY`；不能把核价成功等同于已经可生产。若实际工序物化抛出预期异常，则事务整体回滚并返回 `{ status: 'error', message }`，不暴露内部 `detail`。未知异常仍交给错误边界处理。
@@ -315,9 +315,9 @@ pnpm test --run
 
 `actions/admin-order-edit.ts` 的 `previewAdminOrderEditAction` 与 `saveAdminOrderEditAction` 接收工单 ID、临时申请 UUID、三种工单版本、资料增量和款式变更。保存另需预览返回的价格版本及报价 token。入口要求 `order:update:post-schedule`（仅 ADMIN），领域层再次检查 ADMIN；所有原有工单状态、历史快照、金额和资源归属校验保留。
 
-资料增量中未传或值为 `undefined` 的字段保留原值；空字符串或字段允许的 `null` 表示主动清空，`false` 仍表示关闭布尔选项。`fields.expectedEditVersion` 必填，`fields.promisedDate` / `fields.isUrgent` 可省略。顶层 `promisedDate` 必须为有效日历日期或 `null`（清除交期），并沿用交期审批规则。`ADD` 款式仅限 DRAFT，且需满足已有包装、模板及生产记录约束；已提交工单不能通过管理端编辑预览或保存新增款式，避免生成无法上传设计文件的新款。
+资料增量中未传或值为 `undefined` 的字段保留原值；空字符串或字段允许的 `null` 表示主动清空，`false` 仍表示关闭布尔选项。`fields.expectedEditVersion` 必填，`fields.promisedDate` / `fields.isUrgent` 可省略。顶层 `promisedDate` 必须为有效日历日期或 `null`（清除交期），并沿用交期审批规则。`ADD` 款式在草稿和已提交工单的预览、保存与修改申请中一律拒绝：新款式没有对应的包装安排，无法计算入袋费用，须新建工单录入。
 
-预览不持久化；保存把资料修改及管理员批准的款式/交期修改纳入同一事务。`UPDATE` 款式支持已有包装组的 `pack` 每包数量，服务端按分袋组成重算袋数及费用。待核运费沿用 `pendingChargeResolutions`，携带票 ID、序号、投影数量、省份、金额与依据；重新预览与保存使用相同核定数据。纯资料或交期修改不接受重算运费。详细约束与演示稿差异见 [管理端编辑工单](./docs/admin-order-edit-design.md)。
+预览不持久化；保存把资料修改及管理员批准的款式/交期修改纳入同一事务。预览返回 `workOrderVersionAfter`（保存后的纸质工单版本）与 `reprintsPaper`（是否作废旧纸单并生成新版待打印请求），按批准时实际采用的阶段计算：暂停中的工单取暂停前阶段，确认框据此说明升版与重印。`UPDATE` 款式支持已有包装组的 `pack` 每包数量，服务端按分袋组成重算袋数及费用。待核运费沿用 `pendingChargeResolutions`，携带票 ID、序号、投影数量、省份、金额与依据；重新预览与保存使用相同核定数据。纯资料或交期修改不接受重算运费。详细约束与演示稿差异见 [管理端编辑工单](./docs/admin-order-edit-design.md)。
 
 
 ### 工单准备与生产安排（2026-10-03）
@@ -449,7 +449,7 @@ ADMIN（任意工单）或工单本人 SALES（`submitterId` 为本人），其�
 - `refreshDesignFilesAction()` 在上传、删除设计文件或没有收到登记结果后更新当前工单页，需要 `design:upload`，没有参数和返回值。断网或服务异常时调用失败、页面保持原样，由设计文件区提示重新读取；这里不使用客户端的 `router.refresh()`，它取数失败会改为整页跳转，丢失提示和待重新上传的文件。
 - 图稿登记与删除只开放 DRAFT / REJECTED；驳回补正在工单锁内增加业务/编辑版本，操作记录保存文件前后标识、类型、URL 和大小，旧 OSS 对象不删除。确认/生产/暂停期间不能直接换稿。
 - `/sales/bills`、详情与标题均读取 `AgentMonthlyBill`，以当前销售 ID 限定归属；金额和明细来自月账单自身保存值，草稿不计入待支付。销售入口不再读取旧 `Bill`；管理端历史归档不变。
-- 销售详情返回当前驳回/暂停原因、说明、受影响款号和时间；不暴露执行人及恢复内部证据。有包装组时不提供新增款式入口，服务端原拒绝校验保留。
+- 销售详情返回当前驳回/暂停原因、说明、受影响款号和时间；不暴露执行人及恢复内部证据。修改申请不能增加款式，页面不提供入口，服务端同样拒绝；以前留下的加款申请只能拒绝或撤回。
 
 ### 销售编辑页新增收货地址（2026-09-12）
 
@@ -476,6 +476,8 @@ F48：同一入口增加 `packagingName`，仅更新该工单所属包装组名�
 Proxy 仅将包含非空 `user.id`、合法且未过期 `expires` 的 session 视为已登录；错误对象、数组、缺字段和过期 session 均拒绝。页面跳转登录，受保护 API 返回 401；数据库账号状态、权限和资源所有权仍在服务端检查。
 
 月账单生成、确认、收款与抵扣 action 在 strict schema 前仅过滤字段名以 `$ACTION_` 开头的 React 表单协议元数据；未知业务字段仍拒绝。该兼容处理不改变账单冻结、Decimal 金额、幂等键或历史快照。
+
+`confirmAgentMonthlyBillAction(billId, previous, form)`（ADMIN，`bill:manage`）必须提交 `reviewToken`，即账单详情页显示的金额、工单明细与跨月调整的标识（`lib/agent-monthly-billing/review-token.ts`）。确认时在账单锁内按最新结算更新草稿并重新计算标识；不一致时保存更新后的草稿、不确认、不生成零元收款记录，返回 `error` 并刷新页面供重新核对。已确认账单以相同标识重复提交返回原结果，标识不同则提示刷新。
 
 `createAgentMonthlyBillCreditAction(billId, previous, form)`（ADMIN，`bill:manage`）先保存抵扣或补收，再计入后续草稿账单。未保存的 `invalid` / `error` 结果带 `entry`（提交的类型、金额和原因），供重新载入的页面保留输入。保存成功而计入失败时返回 `{ status: 'error', adjustmentSaved: true }`，页面改为提供 `resumeAgentMonthlyBillCreditAction(billId, previous, form)`（同权限，仅接受 `creditId`，校验记录属于该账单），只重新计入原记录。来源工单存在已保存、可计入却未计入的记录时，新的录入被拒绝；完成计入后可继续登记，金额与原因相同的独立记录不受限制。
 

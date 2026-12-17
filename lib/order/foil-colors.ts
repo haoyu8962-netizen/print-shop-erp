@@ -11,7 +11,7 @@ export function foilColorLabel(color: string): string {
   return Object.hasOwn(FOIL_COLOR_LABELS, color) ? FOIL_COLOR_LABELS[color]! : color;
 }
 
-/** Inverse of foilColorLabel: a typed display name maps back to its stored catalog name. */
+/** Inverse of foilColorLabel: a display name maps back to its stored catalog name. */
 export function foilColorFromLabel(label: string): string {
   return Object.keys(FOIL_COLOR_LABELS).find((key) => FOIL_COLOR_LABELS[key] === label) ?? label;
 }
@@ -33,36 +33,17 @@ export function formatFoilColors(
 }
 
 /**
- * Keep delimiters while presenting editable historical color lists. A color
- * whose label is itself a known identity (the catalog has both 红色 and 红金)
- * keeps its stored name, so the text round-trips without ambiguity.
+ * 选择颜色时的按钮名称。显示名与另一个已选颜色的存储名相同时（红色与红金并存）
+ * 保留存储名，避免两个按钮同名。色名可以包含逗号，不能按标点分隔。
  */
-export function foilColorInputLabel(text: string, known: readonly string[] = []): string {
-  return mapFoilColorParts(text, (color) => {
-    const label = foilColorLabel(color);
-    return label !== color && known.includes(label) ? color : label;
-  });
+export function foilColorChoiceLabel(color: string, selected: readonly string[] = []): string {
+  const label = foilColorLabel(color);
+  return label !== color && selected.includes(label) ? color : label;
 }
 
-/** Apply `resolve` to each delimited color, keeping delimiters and surrounding whitespace. */
-function mapFoilColorParts(text: string, resolve: (color: string) => string): string {
-  return text.split(/([,，、])/).map((part, index) => {
-    if (index % 2 === 1) return part;
-    const color = part.trim();
-    if (!color) return part;
-    const lead = part.slice(0, part.indexOf(color));
-    return lead + resolve(color) + part.slice(lead.length + color.length);
-  }).join('');
-}
-
-/**
- * Editing a label must retain a matching saved identity; a newly typed display
- * name resolves through the dictionary so it is stored as the catalog name.
- * `known` lists names that exist as real identities (catalog materials, colors
- * already on the order): typing one of them is never rewritten, even when it
- * collides with a dictionary label. Unknown names pass through.
- */
-export function restoreFoilColorInput(text: string, saved: readonly string[], known: readonly string[] = []): string {
-  const identities = new Set([...saved, ...known]);
-  return mapFoilColorParts(text, (color) => identities.has(color) ? color : foilColorFromLabel(color));
+/** 同一组颜色不因顺序或重复值不同而视为修改。 */
+export function hasSameFoilColors(left: readonly string[], right: readonly string[]): boolean {
+  const leftSet = new Set(left);
+  const rightSet = new Set(right);
+  return leftSet.size === rightSet.size && [...leftSet].every((color) => rightSet.has(color));
 }

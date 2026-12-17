@@ -3,11 +3,8 @@ import { Client } from 'pg';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Role } from '@/generated/prisma/enums';
 import { db } from '@/lib/db';
-import {
-  confirmAgentMonthlyBill,
-  createAgentMonthlyBillCredit,
-  resumeAgentMonthlyBillCreditAllocation,
-} from '../commands';
+import { createAgentMonthlyBillCredit, resumeAgentMonthlyBillCreditAllocation } from '../commands';
+import { confirmCurrentBill } from './confirm-current-bill';
 import { AgentMonthlyBillAllocationUnfinishedError } from '../errors';
 import { agentPeriodLockKey } from '../locks';
 import { findUnfinishedAdjustments } from '../unfinished-adjustments';
@@ -44,7 +41,7 @@ async function prepare(name: string, next?: string) {
     }, select: { id: true } })).id;
   };
   const sourceBillId = await createBill('2001-02', '100.00');
-  await confirmAgentMonthlyBill(sourceBillId, admin, randomUUID());
+  await confirmCurrentBill(sourceBillId, admin);
   const itemId = (await db.agentMonthlyBillItem.findFirstOrThrow({ where: { billId: sourceBillId }, select: { id: true } })).id;
   let nextBillId: string | undefined;
   if (next) {
@@ -120,7 +117,7 @@ postgres.sequential('抵扣与补收计入中断后的恢复', { timeout: 30_000
     expect(await scenario.ledger()).toEqual({ credits: ['10.00', '10.00'], allocations: ['10.00', '10.00'], total: '40.00' });
 
     // 次月确认后重试仍如实报告已计入，不改动已确认账单。
-    await confirmAgentMonthlyBill(scenario.nextBillId!, admin, randomUUID());
+    await confirmCurrentBill(scenario.nextBillId!, admin);
     await expect(resume()).resolves.toMatchObject({ creditAllocated: true, allocatedBillIds: [] });
     expect((await scenario.ledger()).total).toBe('40.00');
   });

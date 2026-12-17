@@ -32,7 +32,9 @@ import {
   DisabledReason,
 } from '@/components/ui-business';
 import { OrderChangeReviewForm } from './OrderChangeReviewForm';
-import { cancellationReviewIssue, initialSettlementFee, manualSettlementCause } from './admin-order-cancellation-review';
+import { orderItemRowLabel } from '@/lib/order/item-label';
+import { cancellationReviewIssue, initialSettlementFee, manualSettlementCause, reviewProducedItems, type ProducedItemDraft } from './admin-order-cancellation-review';
+import { CancellationProducedItems } from './CancellationProducedItems';
 import { AdminOrderInlineOperations } from './AdminOrderInlineOperations';
 import { PrintPageLink } from './PrintPageLink';
 
@@ -276,6 +278,7 @@ function AdminDecisionForm({
   reasonCode,
   figs,
   producedQty,
+  producedItems,
   settlementPreview,
   settlementPreviewQuantity,
   settleFee,
@@ -284,6 +287,7 @@ function AdminDecisionForm({
   setReasonCode,
   setFigs,
   setProducedQty,
+  setProducedItems,
   clearSettlementPreview,
   setSettleFee,
   setSettleFeeAdjustmentReason,
@@ -302,10 +306,12 @@ function AdminDecisionForm({
   settlementPreviewQuantity: number | null;
   settleFee: string;
   settleFeeAdjustmentReason: string;
+  producedItems: ProducedItemDraft;
   note: string;
   setReasonCode: (value: ReasonCode) => void;
   setFigs: (value: string) => void;
   setProducedQty: (value: string) => void;
+  setProducedItems: (value: ProducedItemDraft) => void;
   clearSettlementPreview: () => void;
   setSettleFee: (value: string) => void;
   setSettleFeeAdjustmentReason: (value: string) => void;
@@ -319,9 +325,13 @@ function AdminDecisionForm({
     mode === 'reject' ||
     mode === 'hold' ||
     mode === 'resume';
+  const countedItems = mode === 'change-approve' && producedItems
+    ? reviewProducedItems(order.items, producedItems, parseStrictNonNegativeInteger(producedQty) ?? 0) : null;
   const cancellationIssue = mode === 'change-approve' ? cancellationReviewIssue({
     producedQuantity: parseStrictNonNegativeInteger(producedQty),
     totalQuantity: order.totalQuantity,
+    itemsIssue: countedItems?.issue,
+    note,
     preview: settlementPreview,
     previewQuantity: settlementPreviewQuantity,
     finalFee: settleFee,
@@ -343,6 +353,7 @@ function AdminDecisionForm({
     `工单 ${order.orderNo}，版本 v${order.workOrderVersion}。`,
     ...(mode === 'change-approve' ? [
       `核实已产数量 ${producedQty.trim()} 个，最终结算金额 ${formatSettleFeeInput(settleFee)}。`,
+      ...(producedItems ? [`各款已产：${order.items.map((item) => `${orderItemRowLabel(item)} ${producedItems[item.id]} 个`).join('，')}。`] : []),
       ...(settleFeeAdjustmentReason.trim() ? [`金额调整原因：${settleFeeAdjustmentReason.trim()}。`] : []),
       '批准后工单转为已取消，未完成的生产任务停止，并保存本次结算金额；已产部分照常结算。',
     ] : mode === 'change-deny' ? [
@@ -420,6 +431,19 @@ function AdminDecisionForm({
               计算参考价
             </Button>
           </div>
+          {/* 打样按整单价结算，逐款数量不影响金额。 */}
+          {order.items.length > 1 && order.purpose !== 'PROOF' ? (
+            <CancellationProducedItems
+              items={order.items}
+              draft={producedItems}
+              preview={settlementPreview}
+              disabled={pending}
+              onChange={(value) => {
+                setProducedItems(value);
+                clearSettlementPreview();
+              }}
+            />
+          ) : null}
           {settlementPreview ? <SettlementReferenceSummary preview={settlementPreview} /> : null}
           <label className="block space-y-1 text-xs font-medium">
             <span>最终结算金额（元）</span>
@@ -460,7 +484,9 @@ function AdminDecisionForm({
             ? '必填理由'
             : mode === 'resume'
               ? '必填已排除问题的证据'
-              : '审核备注（可选）'
+              : settlementPreview?.allocationBasis === 'COUNTED'
+                ? '必填各款已产数量的清点依据'
+                : '审核备注（可选）'
         }
         aria-label="裁决说明"
         required={requiresNote}
@@ -494,10 +520,11 @@ function AdminDecisionForm({
 }
 
 function submitAdminOrderDecision({
-  mode, order, reasonCode, note, figs, producedQty,
+  mode, order, reasonCode, note, figs, producedQty, producedItems,
   settleFee, settleFeeAdjustmentReason, settlementPreview, settlementPreviewQuantity, run, setMessage,
 }: {
   mode: FormMode;
+  producedItems: ProducedItemDraft;
   order: AdminOrderWorkspaceRow;
   reasonCode: ReasonCode;
   note: string;
@@ -569,9 +596,12 @@ function submitAdminOrderDecision({
   }
   if (mode === 'change-approve') {
     const parsedProduced = parseStrictNonNegativeInteger(producedQty);
+    const counted = producedItems ? reviewProducedItems(order.items, producedItems, parsedProduced ?? 0) : null;
     const issue = cancellationReviewIssue({
       producedQuantity: parsedProduced,
       totalQuantity: order.totalQuantity,
+      itemsIssue: counted?.issue,
+      note,
       preview: settlementPreview,
       previewQuantity: settlementPreviewQuantity,
       finalFee: settleFee,
@@ -587,6 +617,7 @@ function submitAdminOrderDecision({
         decision: 'APPROVE',
         reviewRemark: note.trim() || null,
         producedQty: parsedProduced,
+        ...(counted?.issue === null ? { producedItems: counted.producedItems } : {}),
         expectedPriceRevision: settlementPreview.priceRevision,
         expectedQuoteToken: settlementPreview.quoteToken,
         expectedProductionFactsToken: settlementPreview.productionFactsToken,
@@ -660,6 +691,7 @@ function AdminOrderDecisionPanelContent({ order, compact, hideHeading, onComplet
   const [figs, setFigs] = useState('');
   const [producedQty, setProducedQty] = useState('');
   const producedQtyRef = useRef('');
+  const [producedItems, setProducedItems] = useState<ProducedItemDraft>(null);
   const [settleFee, setSettleFee] = useState('');
   const [settleFeeAdjustmentReason, setSettleFeeAdjustmentReason] =
     useState('');
@@ -689,6 +721,7 @@ function AdminOrderDecisionPanelContent({ order, compact, hideHeading, onComplet
     setFigs('');
     setProducedQty('');
     producedQtyRef.current = '';
+    setProducedItems(null);
     setSettlementPreview(null);
     setSettlementPreviewQuantity(null);
     setSettleFee('');
@@ -818,6 +851,11 @@ function AdminOrderDecisionPanelContent({ order, compact, hideHeading, onComplet
       setMessage(`已产数量必须是 0–${order.totalQuantity} 之间的整数`);
       return;
     }
+    const counted = producedItems ? reviewProducedItems(order.items, producedItems, parsedProduced) : null;
+    if (counted && counted.issue !== null) {
+      setMessage(counted.issue);
+      return;
+    }
     inFlightRef.current = true;
     clearReceipt();
     setMessage('');
@@ -830,6 +868,7 @@ function AdminOrderDecisionPanelContent({ order, compact, hideHeading, onComplet
         const result = await previewOrderCancellationSettlementAction(null, {
           requestId: change.id,
           producedQty: parsedProduced,
+          ...(counted ? { producedItems: counted.producedItems } : {}),
         });
         if (result.status === 'success') {
           if (parseStrictNonNegativeInteger(producedQtyRef.current) !== parsedProduced) return;
@@ -856,7 +895,7 @@ function AdminOrderDecisionPanelContent({ order, compact, hideHeading, onComplet
   }
 
   function submitDecision() {
-    submitAdminOrderDecision({ mode, order, reasonCode, note, figs, producedQty,
+    submitAdminOrderDecision({ mode, order, reasonCode, note, figs, producedQty, producedItems,
       settleFee, settleFeeAdjustmentReason, settlementPreview, settlementPreviewQuantity, run, setMessage });
   }
 
@@ -865,7 +904,7 @@ function AdminOrderDecisionPanelContent({ order, compact, hideHeading, onComplet
       compact, hideHeading, order, awaitingConfirmation, settlementBlockedByMissingFee,
       pending, onCompleted, openMode, run,
       runOneBatch, mode, reasonCode, figs,
-      producedQty, settlementPreview, settlementPreviewQuantity, settleFee,
+      producedQty, producedItems, setProducedItems, settlementPreview, settlementPreviewQuantity, settleFee,
       settleFeeAdjustmentReason, note, setReasonCode, setFigs,
       producedQtyRef, setProducedQty, setSettlementPreview, setSettlementPreviewQuantity,
       setSettleFee, setSettleFeeAdjustmentReason, setNote, previewCancellation,
@@ -897,6 +936,8 @@ type RenderDecisionPanelOptions = {
   setReasonCode: React.Dispatch<React.SetStateAction<ReasonCode>>;
   setFigs: React.Dispatch<React.SetStateAction<string>>;
   producedQtyRef: React.RefObject<string>;
+  producedItems: ProducedItemDraft;
+  setProducedItems: React.Dispatch<React.SetStateAction<ProducedItemDraft>>;
   setProducedQty: React.Dispatch<React.SetStateAction<string>>;
   setSettlementPreview: React.Dispatch<
     React.SetStateAction<CancellationSettlementPreview | null>
@@ -935,6 +976,8 @@ function DecisionPanelSection({
   setReasonCode,
   setFigs,
   producedQtyRef,
+  producedItems,
+  setProducedItems,
   setProducedQty,
   setSettlementPreview,
   setSettlementPreviewQuantity,
@@ -1055,6 +1098,8 @@ function DecisionPanelSection({
             reasonCode={reasonCode}
             figs={figs}
             producedQty={producedQty}
+            producedItems={producedItems}
+            setProducedItems={setProducedItems}
             settlementPreview={settlementPreview}
             settlementPreviewQuantity={settlementPreviewQuantity}
             settleFee={settleFee}

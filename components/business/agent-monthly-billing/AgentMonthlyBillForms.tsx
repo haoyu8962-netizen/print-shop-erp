@@ -64,9 +64,12 @@ export function GenerateAgentMonthlyBillsForm({
 export function ConfirmAgentMonthlyBillForm({
   submitAction,
   initialIdempotencyKey,
+  reviewToken,
 }: {
   submitAction: BillFormAction;
   initialIdempotencyKey: string;
+  /** 本页所示账单内容的标识；提交时内容已变化则不确认。 */
+  reviewToken: string;
 }) {
   // 接收 Server Component 已绑定的 action，保持 useActionState 原生回传时参数 Promise 稳定。
   const [state, action, pending] = useActionState<
@@ -76,6 +79,7 @@ export function ConfirmAgentMonthlyBillForm({
   return (
     <form action={action} aria-busy={pending} className="space-y-2">
       <input type="hidden" name="idempotencyKey" value={initialIdempotencyKey} />
+      <input type="hidden" name="reviewToken" value={reviewToken} />
       <Button type="submit" disabled={pending}>
         {pending ? '正在确认…' : '确认账单'}
       </Button>

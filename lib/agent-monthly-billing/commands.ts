@@ -11,6 +11,7 @@ import {
   AgentMonthlyBillAllocationUnfinishedError,
   AgentMonthlyBillingError,
   AgentMonthlyBillNotFoundError,
+  AgentMonthlyBillReviewRequiredError,
   InvalidAgentMonthlyBillTransitionError,
 } from './errors';
 import {
@@ -25,6 +26,7 @@ import {
   lockAgentSurcharges,
 } from './locks';
 import { billAdjustmentKind } from './presentation';
+import { readAgentBillReviewToken } from './review-token';
 import type { AgentMonthlyBillActor } from './types';
 import { findUnfinishedAdjustments } from './unfinished-adjustments';
 
@@ -94,15 +96,20 @@ export type ConfirmAgentMonthlyBillResult = {
 /**
  * Refreshes and freezes one bill under the global exclusive settlement gate.
  * A zero total is atomically confirmed, receipted for 0, and moved to PAID.
+ * reviewToken 是管理员核对页面时的 agentBillReviewToken。重算后的内容与它不同时只保存
+ * 更新后的草稿，不确认，抛出 AgentMonthlyBillReviewRequiredError。
  */
 export async function confirmAgentMonthlyBill(
   billId: string,
   actor: AgentMonthlyBillActor,
   idempotencyKey: string,
+  reviewToken: string,
 ): Promise<ConfirmAgentMonthlyBillResult> {
   assertAdmin(actor);
   const requestKey = normalizeIdempotencyKey(idempotencyKey);
-  return db.$transaction(async (tx) => {
+  const outcome = await db.$transaction(async (tx): Promise<
+    ConfirmAgentMonthlyBillResult | { reviewRequired: string }
+  > => {
     // Required global order: cutoff -> agent-period -> bill -> request.
     await lockSettlementCutoffExclusive(tx);
     const identity = await billIdentity(tx, billId);
@@ -127,6 +134,12 @@ export async function confirmAgentMonthlyBill(
       if (!current.confirmedAt) {
         throw new AgentMonthlyBillingError('账单确认或结清时间缺失，请联系管理员核对账单');
       }
+      // 重复提交同一内容照常返回；内容不同说明管理员看到的不是已确认的账单。
+      if ((await readAgentBillReviewToken(tx, billId)) !== reviewToken) {
+        throw new InvalidAgentMonthlyBillTransitionError(
+          '账单已确认，内容与当前页面不同，请刷新页面核对',
+        );
+      }
       return {
         billId: current.id,
         status: current.status,
@@ -141,6 +154,10 @@ export async function confirmAgentMonthlyBill(
       agentUserId: current.agentUserId,
       period: current.period,
     });
+    if ((await readAgentBillReviewToken(tx, billId)) !== reviewToken) {
+      // 正常返回以保存更新后的草稿，管理员刷新后才能看到并核对新内容。
+      return { reviewRequired: synchronized.totalAmount };
+    }
     const total = new Decimal(synchronized.totalAmount);
     if (total.isNegative()) {
       throw new InvalidAgentMonthlyBillTransitionError(
@@ -197,6 +214,10 @@ export async function confirmAgentMonthlyBill(
       paidAt: null,
     };
   });
+  if ('reviewRequired' in outcome) {
+    throw new AgentMonthlyBillReviewRequiredError(outcome.reviewRequired);
+  }
+  return outcome;
 }
 
 export type MarkAgentMonthlyBillPaidInput = {

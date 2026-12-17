@@ -1,6 +1,7 @@
 import type { Prisma } from '@/generated/prisma/client';
 import { Role } from '@/generated/prisma/enums';
 import { db } from '@/lib/db';
+import { itemPricingSnapshotBase } from './admin-pricing-snapshot';
 import { orderCascadeLockKey } from './locks';
 import { orderItemRowLabel } from './item-label';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
@@ -48,11 +49,9 @@ export async function confirmHistoricalBlankPrice(
     } catch (error) {
       throw new HistoricalBlankPriceError(error instanceof Error ? error.message : '材料单价无效，请重新填写');
     }
-    const previous = item.pricingSnapshot && typeof item.pricingSnapshot === 'object' && !Array.isArray(item.pricingSnapshot)
-      ? item.pricingSnapshot : {};
     const before = readConfirmedHistoricalBlankPrice(item);
     await tx.orderItem.update({ where: { id: item.id }, data: {
-      pricingSnapshot: { ...previous, blankMaterialConfirmation: confirmation } as Prisma.InputJsonObject,
+      pricingSnapshot: { ...itemPricingSnapshotBase(item), blankMaterialConfirmation: confirmation } as Prisma.InputJsonObject,
     } });
     // Pending modify/cancel requests deliberately remain. Their next preview reads
     // this new version under the same order lock; no price token survives this write.
