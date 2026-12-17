@@ -205,6 +205,44 @@ test.describe('价目草稿发布前的确认', () => {
     await expect(mixed).toHaveValue('0.1234');
   });
 
+  test('空盒价和装盒加工费合计超过单价上限时不能保存，调低后可以保存和发布', async ({ page }) => {
+    const drafts = await resetPriceDrafts(true);
+    const route = '/owner/rules/customer-pricing?section=ship';
+    const boxFees = () => withDb(async (client) => (await client.query<{ code: string; amount: string }>(
+      `SELECT code, trim_scale(amount)::text AS amount FROM "CustomerPriceRule"
+        WHERE "priceBookId" = $1 AND code LIKE 'BOX_%' ORDER BY code`, [drafts.PROCESSING],
+    )).rows);
+    const before = await boxFees();
+    await login(page, { from: route, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+    await page.goto(route);
+    const redCard = page.getByRole('spinbutton', { name: /^红卡盒子 230g 空盒/ });
+    const labor = page.getByRole('spinbutton', { name: /^红包装盒加工费/ });
+    const save = page.getByRole('button', { name: '保存调价草稿', exact: true });
+    await expect(async () => {
+      await redCard.fill('');
+      await redCard.fill('999999.5');
+      await expect(save).toBeEnabled({ timeout: 1_000 });
+    }).toPass();
+    await labor.fill('0.5');
+    await save.click();
+    await expect(page.getByRole('alert').getByText(
+      '红卡盒子 230g 空盒 999999.5 元加上红包装盒加工费 0.5 元，超过每盒单价上限 999999.9999 元，请调低其中一项', { exact: true },
+    )).toBeVisible();
+    expect(await boxFees()).toEqual(before);
+    await expect(redCard).toHaveValue('999999.5');
+    await expect(labor).toHaveValue('0.5');
+
+    await redCard.fill('999999.4999');
+    await save.click();
+    await expect(page.getByText('调价草稿已保存。', { exact: true })).toBeVisible();
+    expect(await boxFees()).toEqual(before.map((fee) => ({
+      ...fee,
+      amount: { BOX_RED_CARD_EMPTY: '999999.4999', BOX_PACKING_LABOR: '0.5' }[fee.code] ?? fee.amount,
+    })));
+    await page.goto(`/owner/rules/price-versions?draft=${drafts.PROCESSING}`);
+    await expect(publishForm(page).getByRole('checkbox', { name: HIGH_RISK })).toBeVisible();
+  });
+
   const PRECISE_AMOUNTS: {
     title: string;
     section: string;
