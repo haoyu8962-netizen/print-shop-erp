@@ -5,16 +5,19 @@ import type { SampleOrderFormState, SampleOrderContext, SavedSampleDraft } from 
 export type { SampleOrderFormState, SampleOrderContext, SavedSampleDraft } from './sample-order-types';
 import { useCallback, useId, useRef, useState } from 'react';
 import { useOrderCompletion, useOrderLeaveNavigation } from './order-creation-leave';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { createOrderAction, submitOrderAction } from '@/actions/order';
+import { createOrderAction, findCreatedOrdersAction, submitOrderAction } from '@/actions/order';
 import { quoteSampleOrderAction } from '@/actions/create-order-quote';
+import type { CreatedOrderMatch } from '@/lib/order/submission-result';
 import { createOrderSchema, type CreateOrderInput } from '@/lib/auth/schemas';
 import type { SampleOrderQuote } from '@/lib/order/sample-order';
 import { createBlankItem } from '@/lib/order/order-item-configuration';
 import { buildExternalCreateOrderPayload } from '@/lib/order/external-create-order-payload';
 import { ZTO_PROVINCE_OPTIONS } from '@/lib/price/external-order-charges';
 import { formatMoney } from '@/lib/dashboard/format';
-import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -61,6 +64,10 @@ type SampleOrderFormProps = {
   onChange: (value: SampleOrderFormState) => void;
   draft: SavedSampleDraft | null;
   onDraftChange: (value: SavedSampleDraft) => void;
+  /** 返回本张工单固定的建单编号；没有收到保存结果时继续沿用，不会重复建单。 */
+  beginSubmission: () => string;
+  /** 保留当前内容，换成新的建单编号。 */
+  onSaveAsNew?: () => void;
   onComplete: () => void;
   onBusyChange?: (busy: boolean) => void;
 };
@@ -101,6 +108,8 @@ export function SampleOrderForm({
   onChange,
   draft,
   onDraftChange,
+  beginSubmission,
+  onSaveAsNew,
   onComplete,
   onBusyChange,
   context,
@@ -112,7 +121,7 @@ export function SampleOrderForm({
   const router = useRouter();
   const leave = useOrderLeaveNavigation();
   const [completion, setCompletion] = useState<{ draft: SavedSampleDraft; intent: 'draft' | 'submit' | 'fees' } | null>(null);
-  const requestId = useRef<{ key: string; id: string } | null>(null);
+  const [earlierOrder, setEarlierOrder] = useState<CreatedOrderMatch | null>(null);
   const {
     name,
     quantity,
@@ -218,17 +227,19 @@ export function SampleOrderForm({
     lifecycle?.onBusyChange?.(true);
     setError(null);
     try {
-      if (requestId.current?.key !== factsKey)
-        requestId.current = { key: factsKey, id: crypto.randomUUID() };
+      const clientSubmissionId = beginSubmission();
       const result = await createOrderAction(
         null,
         {
-          ...buildExternalCreateOrderPayload({ ...data, clientSubmissionId: lifecycle?.submissionId ?? requestId.current.id }),
+          ...buildExternalCreateOrderPayload({ ...data, clientSubmissionId }),
           ...(context?.externalSalesUserId ? { externalSalesUserId: context.externalSalesUserId } : {}),
         },
       );
       if (result.status !== 'success') {
         if (result.status === 'invalid') setSalesError(result.fieldErrors.externalSalesUserId?.[0] ?? null);
+        const earlier = result.status === 'error' ? await findEarlierOrder(clientSubmissionId) : null;
+        setEarlierOrder(earlier);
+        if (earlier) return;
         setError(
           result.status === 'error'
             ? result.message
@@ -236,10 +247,11 @@ export function SampleOrderForm({
         );
         return;
       }
+      setEarlierOrder(null);
       lifecycle?.onCreated({ orderId: result.orderId, orderNo: result.orderNo, intent: 'draft' });
       onDraftChange({ orderId: result.orderId, itemIds: result.itemIds });
     } catch {
-      setError('工单保存失败，请重试');
+      setError('没有收到保存结果，工单可能已经保存。请再次点「保存工单」核对，不会多建工单。');
     } finally {
       setBusy(false);
       onBusyChange?.(false);
@@ -257,7 +269,6 @@ export function SampleOrderForm({
         quote?.quoteToken ?? null,
       );
       if (result.status === 'success') {
-        requestId.current = null;
         setCompletion({ draft, intent: editFees ? 'fees' : 'submit' });
         return;
       }
@@ -299,7 +310,6 @@ export function SampleOrderForm({
   });
   function completeDraft() {
     if (!draft || busy || uploading || leave?.pending) return;
-    requestId.current = null;
     setCompletion({ draft, intent: 'draft' });
   }
   if (externalSalesAccounts?.length === 0 && !draft) return <NoExternalSalesEmptyState />;
@@ -346,6 +356,9 @@ export function SampleOrderForm({
           >
             保存工单
           </Button>
+          {earlierOrder ? <EarlierOrderNotice order={earlierOrder} disabled={busy}
+            onNavigate={leave?.guard(`/orders/${earlierOrder.orderId}`)}
+            onSaveAsNew={onSaveAsNew && (() => { setEarlierOrder(null); onSaveAsNew(); })} /> : null}
         </>
       ) : (
         <>
@@ -383,6 +396,40 @@ export function SampleOrderForm({
       )}
       {error ? <ActionNotice tone="error" title={error} /> : null}
     </Card>
+  );
+}
+
+/** 按建单编号核对之前的请求是否已经建好工单；核对不到时按原提示处理。 */
+async function findEarlierOrder(submissionId: string): Promise<CreatedOrderMatch | null> {
+  const matches = await findCreatedOrdersAction([submissionId]).catch(() => []);
+  return matches[0] ?? null;
+}
+
+/** 上次保存已经建好工单，本页内容后来又改过时的说明和入口。 */
+function EarlierOrderNotice({ order, disabled, onNavigate, onSaveAsNew }: {
+  order: CreatedOrderMatch;
+  disabled: boolean;
+  onNavigate?: (event: { preventDefault(): void }) => void;
+  onSaveAsNew?: () => void;
+}) {
+  return (
+    <ActionNotice
+      tone="warning"
+      title={`工单 ${order.orderNo} 上次已经保存，这次修改的内容没有写入`}
+      description="请打开工单核对，需要调整时在工单里修改。"
+      action={
+        <div className="flex flex-wrap gap-2">
+          <Link href={`/orders/${order.orderId}`} onNavigate={onNavigate} className={cn(buttonVariants({ variant: 'outline' }), 'min-h-11')}>
+            打开工单
+          </Link>
+          {onSaveAsNew ? (
+            <Button type="button" variant="outline" className="min-h-11" disabled={disabled} onClick={onSaveAsNew}>
+              按当前内容另建工单
+            </Button>
+          ) : null}
+        </div>
+      }
+    />
   );
 }
 

@@ -2,6 +2,7 @@
 import type { SampleOrderEditorSnapshot } from '@/components/business/order/order-creation-editor';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { useOrderLeaveReport, type LocalDraftSaveFailure } from '@/components/business/order/order-creation-leave';
+import { isOrderSubmissionId } from '@/components/business/order/order-form-local-draft';
 import type { OrderCreationLifecycle } from '@/components/business/order/order-creation-editor';
 import { z } from 'zod';
 import { createOrderSchema, type CreateOrderInput } from '@/lib/auth/schemas';
@@ -39,6 +40,8 @@ export function useSampleWorkbenchDraft(
   const [sampleForm, setSampleForm] =
     useState<SampleOrderFormState>(initial?.editorSnapshot?.form ?? initial?.form ?? EMPTY_SAMPLE_FORM);
   const [sampleDraft, setSampleDraft] = useState<SavedSampleDraft | null>(initial?.editorSnapshot?.draft ?? null);
+  /** 工作台没有建单列表，建单编号随样品草稿保存；新建工单页使用列表中该工单的编号。 */
+  const [draftSubmissionId, setDraftSubmissionId] = useState<string | null>(null);
   const [draftReady, setDraftReady] = useState(Boolean(initial?.editorSnapshot));
   const sampleStorageKey = `workbench-sample:v1:${draftScope}`;
   const specialLocked = specialBusy || sampleDraft !== null;
@@ -82,6 +85,7 @@ export function useSampleWorkbenchDraft(
                 )
               )
                 setSampleDraft(saved.draft);
+              if (isOrderSubmissionId(saved.submissionId)) setDraftSubmissionId(saved.submissionId);
             }
           }
         }
@@ -91,7 +95,8 @@ export function useSampleWorkbenchDraft(
       setDraftReady(true);
     });
   }, [sampleStorageKey, setItem, entryInitial]);
-  const content = JSON.stringify({ purpose, item, form: sampleForm, draft: sampleDraft, context });
+  const draftContent = { purpose, item, form: sampleForm, draft: sampleDraft, context, submissionId: draftSubmissionId };
+  const content = JSON.stringify(draftContent);
   const purposeStorageKey = initial?.purposeStorageKey;
   const persist = useCallback((): LocalDraftSaveFailure | null => {
     if (!draftReady) return 'unavailable';
@@ -122,8 +127,26 @@ export function useSampleWorkbenchDraft(
     }
   }, [draftReady, purpose, item, sampleForm, context, sampleDraft, onEditorSnapshot, persistedContent]);
 
+  const entryLifecycle = initial?.lifecycle;
+  /** 编号在首次请求之前写入本机，没有收到保存结果时刷新或改内容都沿用同一编号。 */
+  function beginSubmission() {
+    const current = entryLifecycle?.submissionId ?? draftSubmissionId;
+    if (current) return current;
+    const submissionId = crypto.randomUUID();
+    setDraftSubmissionId(submissionId);
+    try {
+      window.sessionStorage.setItem(sampleStorageKey, JSON.stringify({ ...draftContent, submissionId }));
+    } catch {
+      /* 本机存储不可用时，同一页面内仍沿用这个编号。 */
+    }
+    return submissionId;
+  }
+
   function clearSampleDraft() {
     setSampleDraft(null);
+    setDraftSubmissionId(null);
+    setSampleForm(EMPTY_SAMPLE_FORM);
+    setContext(undefined);
     try {
       window.sessionStorage.removeItem(sampleStorageKey);
     } catch {
@@ -143,6 +166,8 @@ export function useSampleWorkbenchDraft(
     onChange: setSampleForm,
     draft: sampleDraft,
     onDraftChange: setSampleDraft,
+    beginSubmission,
+    onSaveAsNew: entryLifecycle ? entryLifecycle.onSaveAsNew : () => setDraftSubmissionId(null),
     onComplete: clearSampleDraft,
     onBusyChange: setSpecialBusy,
   };

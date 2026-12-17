@@ -20,7 +20,7 @@ vi.mock('@/actions/workbench', () => ({
   quoteWorkbenchItemAction: mocks.quote,
 }));
 vi.mock('@/actions/create-order-quote', () => ({ quoteSampleOrderAction: vi.fn() }));
-vi.mock('@/actions/order', () => ({ createOrderAction: vi.fn(), submitOrderAction: vi.fn(), readOrderSubmissionResultAction: vi.fn() }));
+vi.mock('@/actions/order', () => ({ createOrderAction: vi.fn(), submitOrderAction: vi.fn(), readOrderSubmissionResultAction: vi.fn(), findCreatedOrdersAction: vi.fn() }));
 vi.mock('@/actions/design-upload', () => ({ signDesignUploadAction: vi.fn(), recordDesignUploadAction: vi.fn(), deleteOrderItemDesignAction: vi.fn() }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mocks.push, replace: mocks.push }),
