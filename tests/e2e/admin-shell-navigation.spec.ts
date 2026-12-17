@@ -551,6 +551,59 @@ test('分组开关记忆和子页当前位置随真实访问生效', async ({ pa
   await expect(bill).toBeHidden();
 });
 
+test('浏览器无法读取侧栏设置时管理员和销售页面照常打开，分组可展开', async ({ browser, baseURL, navigationState }) => {
+  for (const [role, path, link] of [[Role.ADMIN, '/workbench', '/owner/agent-bills'], [Role.SALES, '/orders', '/orders']] as const) {
+    const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 }, storageState: navigationState.sessions[role] });
+    try {
+      await context.addInitScript(() => {
+        const read = Storage.prototype.getItem;
+        Storage.prototype.getItem = function getItem(key: string) {
+          if (key === 'print-shop-erp:admin-sidebar-collapsed') throw new DOMException('读取被拒绝', 'SecurityError');
+          return read.call(this, key);
+        };
+      });
+      const page = await context.newPage();
+      const errors = observeErrors(page);
+      expect((await page.goto(path))?.status()).toBe(200);
+      const nav = page.getByRole('navigation', { name: '后台主导航' });
+      const target = nav.locator(`a[href="${link}"]`);
+      if (role === Role.ADMIN) {
+        await expect(target).toBeHidden();
+        await page.getByRole('button', { name: '财务结算 展开' }).click();
+      }
+      await expect(target).toBeVisible();
+      await expect(page.getByText('页面暂时无法加载')).toHaveCount(0);
+      if (role === Role.ADMIN) {
+        await page.getByRole('button', { name: '财务结算 收起' }).click();
+        await expect(target).toBeHidden();
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test('浏览器存储已满时分组仍按点击展开和收起', async ({ page }) => {
+  await page.addInitScript(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function setItem(key: string, value: string) {
+      if (key === 'print-shop-erp:admin-sidebar-collapsed') throw new DOMException('存储已满', 'QuotaExceededError');
+      write.call(this, key, value);
+    };
+  });
+  await visit(page, '/workbench');
+  const bill = page.locator('nav[aria-label="后台主导航"] a[href="/owner/agent-bills"]');
+  await expect(bill).toBeHidden();
+  await page.getByRole('button', { name: '财务结算 展开' }).click();
+  await expect(bill).toBeVisible();
+  await page.getByRole('button', { name: '财务结算 收起' }).click();
+  await expect(bill).toBeHidden();
+  await visit(page, '/owner/agent-bills');
+  await expect(bill).toBeVisible();
+  await expect(bill).toHaveAttribute('aria-current', 'page');
+});
+
 test('已有分组设置兼容，图标模式保留全部入口及键盘焦点', async ({ page }) => {
   await visit(page, '/workbench');
   await page.evaluate(() => localStorage.setItem('print-shop-erp:admin-sidebar-collapsed', JSON.stringify({ 财务: false, 运维: true, 规则: false })));
