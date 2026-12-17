@@ -3,10 +3,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 vi.mock('server-only', () => ({}));
 
+import type { Prisma } from '@/generated/prisma/client';
 import { db } from '@/lib/db';
 import {
   cancelScheduledCustomerPriceBook,
   createCustomerPriceBookDraft,
+  listCustomerPriceBookVersionsAndDrafts,
   publishCustomerPriceBookDraft,
   rescheduleCustomerPriceBook,
   updateCustomerPriceRuleDraft,
@@ -153,5 +155,67 @@ postgresDescribe.sequential('计划价目生效边界 · PostgreSQL', () => {
     expect((await windows()).map((book) => [book.id, book.isActive, book.effectiveTo])).toEqual([
       [predecessorId, true, null], [bookId, false, null],
     ]);
+  });
+
+  it('改期版本生效后复制出的新版本，草稿和发布后都不显示上一版的改期记录', async () => {
+    await rescheduleCustomerPriceBook({
+      priceBookId: bookId, expectedUpdatedAt: await expectedUpdatedAt(),
+      effectiveFrom: new Date('2090-04-10T01:00:00Z'), reason: '等待快递公司确认',
+    }, actor);
+    await moveBoundary(-1_000);
+    const schedule = async (id: string) => {
+      const book = (await listCustomerPriceBookVersionsAndDrafts()).find((version) => version.id === id);
+      return [book?.status, book?.scheduleChangeReason, book?.scheduleChangedAt];
+    };
+    const source = await db.customerPriceBook.findUniqueOrThrow({ where: { id: bookId } });
+    const next = await createCustomerPriceBookDraft({ purpose: 'LOGISTICS', changeReason: '下一次调价' }, actor);
+    try {
+      expect(await schedule(next.id)).toEqual(['DRAFT', null, null]);
+      const rule = await db.customerPriceRule.findFirstOrThrow({ where: { priceBookId: next.id, code: 'ZTO_GUANGDONG' } });
+      await updateCustomerPriceRuleDraft({
+        priceBookId: next.id, ruleId: rule.id, expectedUpdatedAt: rule.updatedAt, name: rule.name,
+        amount: rule.amount!.plus('0.1').toString(), isActive: true, includedUnits: rule.includedUnits!.toString(),
+        incrementUnits: rule.incrementUnits!.toString(), incrementAmount: rule.incrementAmount!.toString(),
+      }, actor);
+      const draft = await db.customerPriceBook.findUniqueOrThrow({ where: { id: next.id } });
+      await publishCustomerPriceBookDraft({
+        priceBookId: next.id, expectedDraftUpdatedAt: draft.updatedAt,
+        effectiveFrom: new Date('2090-05-10T01:00:00Z'), confirmedHighRisk: true,
+      }, actor);
+      expect(await schedule(next.id)).toEqual(['SCHEDULED', null, null]);
+
+      const published = await db.customerPriceBook.findUniqueOrThrow({ where: { id: next.id } });
+      const sourceNotes = source.notes as Record<string, unknown>;
+      const { scheduleControl } = sourceNotes;
+      expect(scheduleControl).toMatchObject({ status: 'RESCHEDULED', reason: '等待快递公司确认' });
+      // 计价依据照旧带入新版本，来源版本自己的改期记录不变。
+      const pricingBasis = (notes: unknown) => Object.entries(notes as Record<string, unknown>)
+        .filter(([key]) => !['workflow', 'ruleSetSha256'].includes(key)).sort(([a], [b]) => a.localeCompare(b));
+      expect(pricingBasis(published.notes)).toEqual(
+        pricingBasis(source.notes).filter(([key]) => key !== 'scheduleControl'),
+      );
+      expect((await db.customerPriceBook.findUniqueOrThrow({ where: { id: bookId } })).notes).toEqual(sourceNotes);
+      expect((await schedule(bookId)).slice(1)).toEqual(
+        ['等待快递公司确认', (scheduleControl as { changedAt: string }).changedAt],
+      );
+
+      // 旧数据里已经带着上一版改期记录的版本，也只显示自己的改期记录。
+      await db.customerPriceBook.update({
+        where: { id: next.id },
+        data: { notes: { ...(published.notes as Prisma.JsonObject), scheduleControl } as Prisma.InputJsonObject },
+      });
+      expect(await schedule(next.id)).toEqual(['SCHEDULED', null, null]);
+      const inherited = await db.customerPriceBook.findUniqueOrThrow({ where: { id: next.id } });
+      await rescheduleCustomerPriceBook({
+        priceBookId: next.id, expectedUpdatedAt: inherited.updatedAt,
+        effectiveFrom: new Date('2090-06-10T01:00:00Z'), reason: '本版自己的改期',
+      }, actor);
+      expect((await schedule(next.id)).slice(0, 2)).toEqual(['SCHEDULED', '本版自己的改期']);
+    } finally {
+      await db.$transaction([
+        db.customerPriceRule.deleteMany({ where: { priceBookId: next.id } }),
+        db.customerPriceBook.delete({ where: { id: next.id } }),
+      ]);
+    }
   });
 });

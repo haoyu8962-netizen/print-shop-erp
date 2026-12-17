@@ -113,6 +113,68 @@ test.describe('价目草稿发布前的确认', () => {
     await expect(page.getByText('-20% 〜 +25%', { exact: true })).toBeVisible();
   });
 
+  test('上一版改期生效后发起新的调价，草稿不显示上一版的改期原因', async ({ page }) => {
+    const drafts = await resetPriceDrafts(true);
+    const source = await withDb(async (client) => (await client.query<{ id: string }>(
+      `SELECT notes #>> '{workflow,basedOn,id}' AS id FROM "CustomerPriceBook" WHERE id = $1`, [drafts.LOGISTICS],
+    )).rows[0]!.id);
+    const history = page.getByRole('region', { name: '物流费', exact: true });
+    const versionsRoute = '/owner/rules/price-versions?purpose=logistics';
+    await login(page, { from: EDIT_ROUTE, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+    await saveDraftPrice(page, /首重费用/, '6.6');
+    try {
+      await page.goto(`/owner/rules/price-versions?draft=${drafts.LOGISTICS}`);
+      await fillPublishForm(page, '2090-03-10T09:00', '物流费按新价执行');
+      await publishForm(page).getByRole('button', { name: '确认预约发布', exact: true }).click();
+      await expect.poll(async () => (await storedBook(drafts.LOGISTICS))?.scheduled).toBe(true);
+
+      await page.goto(versionsRoute);
+      const confirm = page.getByRole('alertdialog');
+      await expect(async () => {
+        if (await confirm.isVisible()) await page.keyboard.press('Escape');
+        // 页面可交互之前填写的时间不会被采用，清空后重新填写。
+        await history.getByLabel('新生效时间（上海时间）').fill('');
+        await history.getByLabel('新生效时间（上海时间）').fill('2090-04-10T09:00');
+        await history.getByRole('button', { name: '调整生效时间', exact: true }).click();
+        await expect(confirm).toContainText('2090-04-10 09:00', { timeout: 1_000 });
+      }).toPass();
+      await confirm.getByRole('textbox', { name: /改期原因/ }).fill('等待快递公司确认');
+      await confirm.getByRole('button', { name: '确认改期', exact: true }).click();
+      await expect(history.getByText('最近改期原因', { exact: true })).toBeVisible();
+      await expect(history.getByText(/等待快递公司确认/)).toBeVisible();
+
+      // 相当于等到预约时间到达，这一版成为在用价格。
+      await withDb(async (client) => {
+        await client.query(`WITH boundary AS (SELECT (now() AT TIME ZONE 'UTC')::timestamp(3) - interval '1 second' AS at),
+            closed AS (UPDATE "CustomerPriceBook" SET "isActive" = false WHERE id = $1)
+          UPDATE "CustomerPriceBook" SET "effectiveTo" = boundary.at FROM boundary WHERE id = $2`, [drafts.LOGISTICS, source]);
+        await client.query(`UPDATE "CustomerPriceBook" SET "isActive" = true,
+            "effectiveFrom" = (SELECT "effectiveTo" FROM "CustomerPriceBook" WHERE id = $2) WHERE id = $1`, [drafts.LOGISTICS, source]);
+      });
+      await page.goto(versionsRoute);
+      await expect(history.getByText(/等待快递公司确认/)).toHaveCount(1);
+      await history.getByRole('textbox', { name: /调价原因/ }).fill('下一次调价');
+      await history.getByRole('button', { name: '开始调价', exact: true }).click();
+      const nextDrafts = () => withDb(async (client) => (await client.query<{ control: unknown }>(
+        `SELECT notes->'scheduleControl' AS control FROM "CustomerPriceBook"
+          WHERE notes #>> '{workflow,basedOn,id}' = $1 AND notes #>> '{workflow,status}' = 'DRAFT'`, [drafts.LOGISTICS],
+      )).rows);
+      await expect.poll(async () => (await nextDrafts()).length).toBe(1);
+
+      await page.goto(versionsRoute);
+      const draftEntry = history.getByRole('listitem').filter({ hasText: '下一次调价' });
+      await expect(draftEntry.getByRole('link', { name: '准备发布', exact: true })).toBeVisible();
+      await expect(draftEntry.getByText('最近改期原因', { exact: true })).toHaveCount(0);
+      await expect(history.getByText(/等待快递公司确认/)).toHaveCount(1);
+      expect(await nextDrafts()).toEqual([{ control: null }]);
+    } finally {
+      await withDb(async (client) => {
+        await client.query(`UPDATE "CustomerPriceBook" SET "isActive" = false WHERE id = $1`, [drafts.LOGISTICS]);
+        await client.query(`UPDATE "CustomerPriceBook" SET "effectiveTo" = NULL WHERE id = $1`, [source]);
+      });
+    }
+  });
+
   test('单款和混装入袋费可以保存四位小数，重新打开后保持不变', async ({ page }) => {
     const drafts = await resetPriceDrafts(true);
     const bagRoute = '/owner/rules/customer-pricing?section=ship';

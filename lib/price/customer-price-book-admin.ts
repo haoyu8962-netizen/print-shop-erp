@@ -460,6 +460,15 @@ function scheduleControl(notes: unknown): ScheduleControl | null {
   ) {
     return null;
   }
+  // 早于本版建立时间的改期记录属于被复制的上一版。
+  const createdAt = isRecord(notes.workflow) ? notes.workflow.createdAt : null;
+  if (
+    control.status === 'RESCHEDULED' &&
+    typeof createdAt === 'string' &&
+    Date.parse(control.changedAt) < Date.parse(createdAt)
+  ) {
+    return null;
+  }
   return {
     status: control.status,
     changedBy: control.changedBy,
@@ -499,6 +508,21 @@ function supersededScheduleSummary(notes: unknown): {
 
 function notesRecord(notes: unknown): Record<string, unknown> {
   return isRecord(notes) ? { ...notes } : {};
+}
+
+const VERSION_PLAN_NOTE_KEYS = new Set([
+  'workflow',
+  'scheduleControl',
+  'supersededAt',
+  'supersededByPriceBookId',
+  'supersededReason',
+]);
+
+/** 备注中随价格一起沿用的计价依据，不含只属于某一版的发布、改期和取代记录。 */
+function pricingBasisNotes(notes: unknown): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(notesRecord(notes)).filter(([key]) => !VERSION_PLAN_NOTE_KEYS.has(key)),
+  );
 }
 
 function notesInput(notes: Record<string, unknown>): Prisma.InputJsonObject {
@@ -1853,11 +1877,9 @@ export async function prepareConfirmedDarkRedPaperDraft(
     const original = await validationRules(tx, source.id);
     const expected = buildDarkRedPaperReleaseRules(original);
     const before = await validationRules(tx, draft.id);
-    const withoutWorkflow = (notes: unknown) =>
-      Object.fromEntries(Object.entries(notesRecord(notes)).filter(([key]) => key !== 'workflow'));
     if ((!unchangedRulesSinceClone(before, original) && !unchangedRulesSinceClone(before, expected)) ||
-        JSON.stringify(canonicalJson(withoutWorkflow(draft.notes))) !==
-          JSON.stringify(canonicalJson(withoutWorkflow(source.notes)))) {
+        JSON.stringify(canonicalJson(pricingBasisNotes(draft.notes))) !==
+          JSON.stringify(canonicalJson(pricingBasisNotes(source.notes)))) {
       throw new CustomerPriceBookAdminError('草稿含其他调价，请先单独处理，避免一并发布');
     }
     await readCandidatePublishedCreateOrderPriceProjection(tx, {
@@ -2060,7 +2082,7 @@ export async function createCustomerPriceBookDraft(
           effectiveFrom: now,
           effectiveTo: null,
           isActive: false,
-          notes: notesInput({ ...notesRecord(source.notes), workflow }),
+          notes: notesInput({ ...pricingBasisNotes(source.notes), workflow }),
         },
         select: { id: true, version: true, purpose: true },
       });
