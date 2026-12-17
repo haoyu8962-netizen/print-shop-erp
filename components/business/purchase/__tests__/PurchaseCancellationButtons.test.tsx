@@ -48,6 +48,8 @@ const receiptItems = [
     materialName: '大红油墨',
     quantity: '3.50',
     unit: '千克',
+    locationLabel: 'WH01 · 主仓 / SHELF-A · 同名货架',
+    unitCost: '12.5',
   },
 ];
 
@@ -97,12 +99,14 @@ describe('purchase cancellation confirmation contracts', () => {
     const impact = purchaseReceiptCancelImpactItems({
       receiptNo: 'PR20260824-0002',
       purchaseNo: 'PO20260824-0001',
+      remark: '外箱受潮',
       items: receiptItems,
     }).join('\n');
 
     expect(impact).toContain('PR20260824-0002');
     expect(impact).toContain('PO20260824-0001');
-    expect(impact).toContain('大红油墨（INK-RED）3.50 千克');
+    expect(impact).toContain('大红油墨（INK-RED）3.50 千克，从 WH01 · 主仓 / SHELF-A · 同名货架 扣回；单位成本：12.5');
+    expect(impact).toContain('收货备注：外箱受潮');
     expect(impact).not.toContain('反向库存流水');
     expect(impact).toContain('已收货数量将扣回');
     expect(impact).not.toContain('可能触发库存预警通知');
@@ -131,6 +135,7 @@ describe('purchase cancellation confirmation contracts', () => {
         receiptId="pr-1"
         receiptNo="PR20260824-0002"
         purchaseNo="PO20260824-0001"
+        remark={null}
         items={receiptItems}
       />,
     );
@@ -152,6 +157,7 @@ describe('purchase cancellation confirmation contracts', () => {
         receiptId="pr-1"
         receiptNo="PR20260824-0002"
         purchaseNo="PO20260824-0001"
+        remark={null}
         items={receiptItems}
       />,
     );
@@ -164,6 +170,7 @@ describe('purchase cancellation confirmation contracts', () => {
         receiptId="pr-1"
         receiptNo="PR20260824-0002"
         purchaseNo="PO20260824-0001"
+        remark={null}
         items={receiptItems}
       />,
     );

@@ -13,6 +13,7 @@ import {
   invalidFromIssues,
   mapInvariantError,
   mapPrismaUniqueViolation,
+  mapStockWriteConflict,
   revalidatePaths,
   type UniqueViolationMapping,
 } from '@/lib/admin/action-helpers';
@@ -317,7 +318,8 @@ async function createMaterialTransactionWithScope(
       operatorId: actor.id,
     });
   } catch (err) {
-    const invariant = mapInvariantError(err, MaterialInvariantError);
+    const invariant =
+      mapInvariantError(err, MaterialInvariantError) ?? mapStockWriteConflict(err);
     if (invariant) return invariant;
     throw err;
   }

@@ -474,6 +474,17 @@ describe('createMaterialTransactionAction', () => {
     });
   });
 
+  it('遇到并发冲突时返回可再次提交的提示', async () => {
+    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
+    materialMock.createMaterialTransaction.mockRejectedValueOnce(
+      Object.assign(new Error('write conflict'), { code: 'P2034' }),
+    );
+    expect(await createMaterialTransactionAction('mat1', null, fd(validTx))).toEqual({
+      status: 'error',
+      message: '其他单据正在更新同一物料的库存，本次没有保存，请再次提交',
+    });
+  });
+
   it('纸张专用库存 action 拒绝非纸张 ID', async () => {
     permissionsMock.requirePermission.mockResolvedValue(ownerActor);
     materialMock.getMaterialSummary.mockResolvedValue({

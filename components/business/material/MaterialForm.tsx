@@ -3,7 +3,8 @@
 import type { SupplementContext } from '@/lib/form-drafts/model';
 import { SupplementFields } from '@/components/business/form-drafts/FormDraftControls';
 
-import { useActionState, useRef } from 'react';
+import { useActionState } from 'react';
+import { PreservedBusinessTextField } from '@/components/business/form/PreservedBusinessTextField';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -17,7 +18,6 @@ import {
 } from '@/components/ui-business';
 import type { MaterialMutationResult } from '@/actions/owner-materials.types';
 import type { MaterialSummary } from '@/lib/material';
-import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { NativeSelect } from '@/components/ui/native-select';
 
 export type MaterialRouteBase =
@@ -329,66 +329,6 @@ function TextField({
         id={id}
         name={id}
         type={type}
-        {...(error
-          ? formMessageA11yProps(id, 'error')
-          : hint
-            ? formMessageA11yProps(id, 'hint')
-            : {})}
-        {...inputProps}
-      />
-      {error ? (
-        <FormMessage fieldId={id} tone="error">
-          {error}
-        </FormMessage>
-      ) : hint ? (
-        <FormMessage fieldId={id} tone="hint" className="text-xs">
-          {hint}
-        </FormMessage>
-      ) : null}
-    </div>
-  );
-}
-
-function PreservedBusinessTextField({
-  id,
-  label,
-  hint,
-  error,
-  rawValue,
-  fallback,
-  ...inputProps
-}: {
-  id: string;
-  label: string;
-  hint?: string;
-  error?: string | undefined;
-  rawValue: string;
-  fallback: string;
-  required?: boolean;
-  disabled?: boolean;
-}) {
-  const submittedValueRef = useRef<HTMLInputElement>(null);
-  const businessValue = externalPriceBusinessText(rawValue);
-  const visibleValue = businessValue || (rawValue.trim() ? fallback : '');
-
-  return (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      <input
-        ref={submittedValueRef}
-        type="hidden"
-        name={id}
-        defaultValue={rawValue}
-      />
-      <Input
-        id={id}
-        type="text"
-        defaultValue={visibleValue}
-        onInput={(event) => {
-          if (submittedValueRef.current) {
-            submittedValueRef.current.value = event.currentTarget.value;
-          }
-        }}
         {...(error
           ? formMessageA11yProps(id, 'error')
           : hint

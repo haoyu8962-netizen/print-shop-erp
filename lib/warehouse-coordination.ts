@@ -1,6 +1,6 @@
 import type { Prisma } from '@/generated/prisma/client';
 import { hasPermission } from '@/lib/auth/permissions-dict';
-import { isDatabaseBusyError } from '@/lib/database-errors';
+import { isDatabaseBusyError, postgresErrorCode } from '@/lib/database-errors';
 
 export const WAREHOUSE_CONFIGURATION_LOCK = 'print-shop-erp:warehouse-configuration';
 
@@ -13,6 +13,23 @@ export async function acquireWarehouseStockLock(tx: Pick<Prisma.TransactionClien
   await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${WAREHOUSE_CONFIGURATION_LOCK}, 0))`;
 }
 
+/**
+ * 锁定本次要变动库存的全部物料，按编号顺序取得。必须在写入收货明细、调拨单、
+ * 盘点明细等引用物料的记录之前调用：外键检查会先持有物料的共享锁，之后再要求
+ * 更新锁，两张单据就会互相等待。
+ * FOR NO KEY UPDATE 让库存写入之间互斥，不阻挡只引用物料的用料清单和采购单。
+ */
+export async function lockStockMaterials(
+  tx: Pick<Prisma.TransactionClient, '$executeRaw'>,
+  materialIds: readonly string[],
+) {
+  await tx.$executeRaw`
+    SELECT id FROM "Material"
+     WHERE id = ANY(${[...new Set(materialIds)]}::text[])
+     ORDER BY id
+     FOR NO KEY UPDATE`;
+}
+
 /** Configuration writers enter exclusively before reading availability or stock. */
 export async function acquireWarehouseConfigurationLock(tx: Pick<Prisma.TransactionClient, '$executeRaw'>) {
   // Leave time for rollback before the default interactive transaction budget.
@@ -22,16 +39,10 @@ export async function acquireWarehouseConfigurationLock(tx: Pick<Prisma.Transact
 }
 
 export function rethrowWarehouseWriteError(error: unknown): never {
-  const meta = errorProperty(error, 'meta');
-  const adapterCause = errorProperty(errorProperty(meta, 'driverAdapterError'), 'cause');
-  if (isDatabaseBusyError(error) || errorProperty(meta, 'code') === '55P03' || errorProperty(adapterCause, 'originalCode') === '55P03') {
+  if (isDatabaseBusyError(error) || postgresErrorCode(error) === '55P03') {
     throw new WarehouseInvariantError('仓库正在处理出入库，请稍后重试');
   }
   throw error;
-}
-
-function errorProperty(value: unknown, key: string): unknown {
-  return typeof value === 'object' && value !== null && key in value ? (value as Record<string, unknown>)[key] : undefined;
 }
 
 export async function requireWarehouseActor(tx: Prisma.TransactionClient, actorId: string) {

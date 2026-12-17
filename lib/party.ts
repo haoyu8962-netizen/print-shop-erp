@@ -394,6 +394,8 @@ export async function updateParty(
   actor: AuditActor,
 ): Promise<PartySummary> {
   return db.$transaction(async (tx) => {
+    // 与创建采购单互斥：先锁往来单位，再核对类型和已有单据。
+    await tx.$queryRaw`SELECT id FROM "Party" WHERE id = ${id} FOR UPDATE`;
     const target = await tx.party.findUnique({
       where: { id },
       select: {

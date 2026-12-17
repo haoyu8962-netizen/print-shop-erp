@@ -560,18 +560,24 @@ describe('cancelPurchaseReceipt', () => {
           materialId: 'mat1',
           quantity: '4.00',
           unitCost: null,
-          materialTransactions: [{ locationId: 'loc-default' }],
+          material: { unit: '张' },
+          materialTransactions: [{
+            locationId: 'loc-default',
+            location: { code: 'A-01', name: '一号架', warehouse: { code: 'WH01', name: '主仓' } },
+          }],
         },
       ],
     });
     txMock.$queryRaw
       .mockResolvedValueOnce([{ id: 'po1' }])
       .mockResolvedValueOnce([{ id: 'pr1', status: PurchaseReceiptStatus.POSTED }])
-      .mockResolvedValueOnce([{ id: 'mat1', currentStock: '1.00' }])
+      .mockResolvedValueOnce([{ id: 'mat1', currentStock: '9.00' }])
       .mockResolvedValueOnce([{ id: 'stock1', currentStock: '1.00' }]);
 
-    await expect(cancelPurchaseReceipt('pr1', actor, null, now)).rejects.toBeInstanceOf(
-      PurchaseInvariantError,
+    const error = await cancelPurchaseReceipt('pr1', actor, null, now).catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(PurchaseInvariantError);
+    expect((error as Error).message).toContain(
+      '原收货库位 WH01 · 主仓 / A-01 · 一号架 现有 1.00 张，不足以扣回 4.00 张',
     );
     expect(txMock.materialTransaction.create).not.toHaveBeenCalled();
     // 事务失败时不得发出任何库存告警（幽灵消息）

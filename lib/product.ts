@@ -12,6 +12,7 @@ import {
   paginationWindow,
   type PaginatedResult,
 } from './admin/table';
+import { productCategoryLabel } from './auth/role-labels';
 import { resolveBusinessCode } from './business-code';
 import { acquirePriceRuleSnapshotWriteLock } from './price/rule-snapshot-lock';
 import {
@@ -588,17 +589,62 @@ export async function updateProductCategoryNode(
   if (data.legacyCategory !== ProductCategory.BLANK_STOCK) {
     await assertNotBlankBomDefault(id);
   }
-  // 刻意不允许改 path：移动子树需要级联改所有后代 path + 迁移产品
-  // 归属，属独立功能；这里只改展示属性。
-  return db.productCategoryNode.update({
-    where: { id },
-    data: {
-      name: data.name,
-      legacyCategory: data.legacyCategory,
-      sortOrder: data.sortOrder,
-    },
-    select: CATEGORY_NODE_SUMMARY_SELECT,
+  return db.$transaction(async (tx) => {
+    // 与新建、修改产品使用同一把锁，核对后不会再有产品按旧类别加入本分类。
+    await acquirePriceRuleSnapshotWriteLock(tx);
+    await assertLinkedProductsMatchCategory(tx, id, data.legacyCategory);
+    // 刻意不允许改 path：移动子树需要级联改所有后代 path + 迁移产品
+    // 归属，属独立功能；这里只改展示属性。
+    return tx.productCategoryNode.update({
+      where: { id },
+      data: {
+        name: data.name,
+        legacyCategory: data.legacyCategory,
+        sortOrder: data.sortOrder,
+      },
+      select: CATEGORY_NODE_SUMMARY_SELECT,
+    });
   });
+}
+
+/**
+ * 拒绝让分类与其下产品产生新的不一致。分类已经与全部产品不一致时，
+ * 允许改成其中任一产品的类别，以便纠正误设。
+ */
+async function assertLinkedProductsMatchCategory(
+  tx: Prisma.TransactionClient,
+  id: string,
+  next: ProductCategory,
+): Promise<void> {
+  const node = await tx.productCategoryNode.findUnique({
+    where: { id },
+    select: { legacyCategory: true },
+  });
+  if (!node || node.legacyCategory === next) return;
+  const linked = await tx.product.groupBy({
+    by: ['category'],
+    where: { categoryNodeId: id },
+    _count: { _all: true },
+  });
+  const conflicts = linked.filter((group) => group.category !== next);
+  if (conflicts.length === 0) return;
+
+  const currentIsUsed = linked.some((group) => group.category === node.legacyCategory);
+  if (!currentIsUsed && conflicts.length < linked.length) return;
+
+  const correction = currentIsUsed
+    ? undefined
+    : conflicts.find((group) => !RETIRED_PRODUCT_LEGACY_CATEGORIES.has(group.category));
+  const conflictText = conflicts
+    .map((group) => `${group._count._all} 个${productCategoryLabel(group.category)}产品`)
+    .join('、');
+  const advice = correction
+    ? `请改回“${productCategoryLabel(correction.category)}”`
+    : `请保留“${productCategoryLabel(node.legacyCategory)}”`;
+  const nextLabel = productCategoryLabel(next);
+  throw new ProductInvariantError(
+    `该分类下有 ${conflictText}，不能改为“${nextLabel}”。${advice}；需要“${nextLabel}”时另建分类。`,
+  );
 }
 
 export async function setProductCategoryNodeActive(

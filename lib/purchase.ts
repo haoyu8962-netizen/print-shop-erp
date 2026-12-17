@@ -1,4 +1,4 @@
-import { acquireWarehouseStockLock } from '@/lib/warehouse-coordination';
+import { acquireWarehouseStockLock, lockStockMaterials } from '@/lib/warehouse-coordination';
 import { createWithRequest, type CreationRequest } from '@/lib/form-drafts/creation-request';
 import { purchaseCreationFacts } from '@/lib/form-drafts/creation-facts';
 import Decimal from 'decimal.js';
@@ -23,9 +23,12 @@ import {
 } from './daily-document-number';
 import {
   applyMaterialStockMovement,
+  LocationStockShortageError,
   MaterialInvariantError,
+  StockLocationInactiveError,
   type MaterialStockAlert,
 } from './material';
+import { recordedLocationLabel } from './warehouse-location-label';
 import { dispatchNotification } from './notification/dispatch';
 import { enqueueNotificationInTransaction } from './notification/transactional-outbox';
 import type { EnqueueClient } from './background-jobs/repository';
@@ -79,6 +82,26 @@ const PURCHASE_ORDER_LIST_SELECT = {
   },
 } as const;
 
+/** 收货时的入库流水，记录了取消过账要扣回的原库位。 */
+const RECEIPT_STOCK_IN_SELECT = {
+  where: {
+    direction: TxDirection.IN,
+    reasonType: 'PURCHASE_RECEIPT',
+  },
+  select: {
+    locationId: true,
+    location: {
+      select: {
+        code: true,
+        name: true,
+        warehouse: { select: { code: true, name: true } },
+      },
+    },
+  },
+  orderBy: { createdAt: 'asc' as const },
+  take: 1,
+} as const;
+
 const PURCHASE_ORDER_DETAIL_SELECT = {
   ...PURCHASE_ORDER_LIST_SELECT,
   supplierPartyId: true,
@@ -118,6 +141,7 @@ const PURCHASE_ORDER_DETAIL_SELECT = {
           purchaseOrderItemId: true,
           quantity: true,
           unitCost: true,
+          materialTransactions: RECEIPT_STOCK_IN_SELECT,
           material: {
             select: {
               code: true,
@@ -399,6 +423,8 @@ export async function createPurchaseOrder(
 
   const result = await db.$transaction(async (tx) => {
     const create = async () => {
+      // 与修改往来单位互斥：先锁供应商，再读类型和启用状态。
+      await tx.$queryRaw`SELECT id FROM "Party" WHERE id = ${input.supplierPartyId} FOR SHARE`;
       const [supplier, material] = await Promise.all([
         tx.party.findUnique({
           where: { id: input.supplierPartyId },
@@ -556,6 +582,7 @@ export async function createPurchaseReceipt(
       throw new PurchaseInvariantError(`入库数量不能超过剩余 ${remaining.toFixed(2)}`);
     }
 
+    await lockStockMaterials(tx, [item.materialId]);
     const receipt = await tx.purchaseReceipt.create({
       data: {
         receiptNo,
@@ -627,6 +654,40 @@ async function reservePurchaseDocumentNumber(
   }
 }
 
+/** 按原库位扣回收货数量；扣不回时说明是哪个库位、差多少、怎样处理。 */
+async function reverseReceiptStock(
+  tx: unknown,
+  item: {
+    material: { unit: string };
+    materialTransactions: Array<{
+      location: Parameters<typeof recordedLocationLabel>[0] | null;
+    }>;
+  },
+  data: Parameters<typeof applyMaterialStockMovement>[1],
+) {
+  try {
+    return await applyMaterialStockMovement(tx, data);
+  } catch (err) {
+    const location = item.materialTransactions[0]?.location;
+    const label = location ? recordedLocationLabel(location) : '（默认库位）';
+    if (err instanceof LocationStockShortageError) {
+      const { unit } = item.material;
+      throw new PurchaseInvariantError(
+        `原收货库位 ${label} 现有 ${err.available} ${unit}，不足以扣回 ${data.quantity} ${unit}。请核对该库位的出库和调拨记录，把货物调回原库位后再取消`,
+      );
+    }
+    if (err instanceof StockLocationInactiveError) {
+      throw new PurchaseInvariantError(
+        `原收货库位 ${label} 或所属仓库已停用，请先启用后再取消收货过账`,
+      );
+    }
+    if (err instanceof MaterialInvariantError) {
+      throw new PurchaseInvariantError(err.message);
+    }
+    throw err;
+  }
+}
+
 export async function cancelPurchaseReceipt(
   receiptId: string,
   actor: { id: string },
@@ -687,16 +748,8 @@ export async function cancelPurchaseReceipt(
             materialId: true,
             quantity: true,
             unitCost: true,
-            materialTransactions: {
-              where: {
-                direction: TxDirection.IN,
-                reasonType: 'PURCHASE_RECEIPT',
-              },
-              select: {
-                locationId: true,
-              },
-              take: 1,
-            },
+            material: { select: { unit: true } },
+            materialTransactions: RECEIPT_STOCK_IN_SELECT,
           },
         },
       },
@@ -706,9 +759,10 @@ export async function cancelPurchaseReceipt(
 
     stockAlerts.length = 0; // 事务重跑时不残留上一轮的告警
 
+    await lockStockMaterials(tx, receipt.items.map((item) => item.materialId));
     for (const item of receipt.items) {
       const quantity = new Decimal(item.quantity);
-      const movement = await applyPurchaseStockMovement(tx, {
+      const movement = await reverseReceiptStock(tx, item, {
         materialId: item.materialId,
         locationId: item.materialTransactions[0]?.locationId ?? null,
         direction: TxDirection.OUT,

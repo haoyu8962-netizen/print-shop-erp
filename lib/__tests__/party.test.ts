@@ -3,6 +3,7 @@ import { PartyType } from '../../generated/prisma/enums';
 
 const { dbMock, txMock } = vi.hoisted(() => {
   const tx = {
+    $queryRaw: vi.fn(),
     party: {
       create: vi.fn(),
       findUnique: vi.fn(),

@@ -167,7 +167,7 @@ export async function EditCraftCatalogItem({
       <section className="rounded-xl border bg-card p-6 shadow-sm">
         <h2 className="mb-4 text-base font-semibold">基本信息</h2>
         <CraftForm
-          key={`${craft.id}-${craft.updatedAt.toISOString()}`}
+          key={craft.id}
           mode="edit"
           action={boundUpdate}
           initial={{

@@ -333,7 +333,7 @@ export async function EditProductCatalogItem({
       <section className="rounded-xl border bg-card p-6 shadow-sm">
         <h2 className="mb-4 text-base font-semibold">基本信息</h2>
         <ProductForm
-          key={`${product.id}-${product.updatedAt.toISOString()}`}
+          key={product.id}
           mode="edit"
           action={boundUpdate}
           identityReadOnly={product.category === 'BLANK_STOCK' || product.category === 'COLOR_PRINT'}

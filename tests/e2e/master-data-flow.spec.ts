@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { E2E_PASSWORD, login } from './_helpers';
 import { assertActivatedE2eDatabase } from '../../scripts/lib/e2e-environment';
+import { withLedgerDb } from './release-ledger-fixtures';
 import {
   readBomVersions,
   readEmploymentStart,
@@ -95,6 +96,8 @@ test('账号创建、修改、重置密码与停用生效，既有会话不能�
     await page.getByRole('button', { name: '创建账号', exact: true }).click();
     await expect(page.locator('main')).toContainText('该用户名已被占用');
     await expect(page.getByLabel('用户名', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByLabel('用户名', { exact: true })).toHaveValue(username.toUpperCase());
+    await expect(page.getByLabel('角色', { exact: true })).toHaveValue('SALES');
     await expect(page).toHaveURL(/\/owner\/accounts\/new$/);
     expect(await readMasterRow('account', accountId)).toEqual(original);
   });
@@ -365,4 +368,278 @@ test('类别、纸张、非空白封产品与 BOM 按不可变边界维护，停
   await page.getByLabel('适用对象', { exact: true }).selectOption('CATEGORY');
   await expect(page.locator(`#categoryNodeId option[value="${categoryId}"]`)).toHaveCount(0);
   expect(await readBomVersions(productId)).toEqual(versions);
+});
+
+test('上级分类停用后，新建用料清单的同名子分类仍能按上级区分', async ({ page }) => {
+  const actor = await seedMasterDataAdmin();
+  const ids = { a: `e2e-bom-cat-a-${actor.suffix}`, b: `e2e-bom-cat-b-${actor.suffix}` };
+  const parents = { a: `甲上级${actor.suffix}`, b: `乙上级${actor.suffix}` };
+  await withLedgerDb(async (db) => {
+    for (const key of ['a', 'b'] as const) {
+      const parentPath = `product.e2ebp${key}${actor.suffix}`;
+      await db.query(
+        `INSERT INTO "ProductCategoryNode" (id,path,name,"legacyCategory","sortOrder","isActive","updatedAt")
+         VALUES ($1,$2,$3,'CUSTOM_FLAT_FOIL',900,false,NOW()),($4,$5,$6,'CUSTOM_FLAT_FOIL',901,true,NOW())`,
+        [`${ids[key]}-p`, parentPath, parents[key], ids[key], `${parentPath}.e2ebc${key}`, `经典${actor.suffix}`],
+      );
+    }
+  });
+  await login(page, { username: actor.username, password: E2E_PASSWORD, from: '/owner/boms/new' });
+  await openNewBom(page);
+  await page.getByLabel('适用对象', { exact: true }).selectOption('CATEGORY');
+  const labels = await page.locator('#categoryNodeId option').allTextContents();
+  const matched = labels.filter((label) => label.includes(`经典${actor.suffix}`));
+  expect(matched).toHaveLength(2);
+  expect(new Set(matched).size).toBe(2);
+  expect(matched.some((label) => label.includes(parents.a))).toBe(true);
+  expect(matched.some((label) => label.includes(parents.b))).toBe(true);
+});
+
+test('分类适用类别被调整后，已有彩印产品仍能保存名称修改', async ({ page }) => {
+  const actor = await seedMasterDataAdmin();
+  const nodeId = `e2e-cp-node-${actor.suffix}`;
+  const productId = `e2e-cp-product-${actor.suffix}`;
+  await withLedgerDb(async (db) => {
+    await db.query(
+      `INSERT INTO "ProductCategoryNode" (id,path,name,"legacyCategory","sortOrder","updatedAt")
+       VALUES ($1,$2,$3,'BLANK_STOCK',900,NOW())`,
+      [nodeId, `product.e2ecp${actor.suffix}`, `彩印分类${actor.suffix}`],
+    );
+    await db.query(
+      `INSERT INTO "Product" (id,category,"categoryNodeId",name,"updatedAt")
+       VALUES ($1,'COLOR_PRINT',$2,$3,NOW())`,
+      [productId, nodeId, `原彩印${actor.suffix}`],
+    );
+  });
+  await login(page, { username: actor.username, password: E2E_PASSWORD, from: `${products}/${productId}` });
+  await page.getByLabel('产品名称', { exact: true }).fill(`新彩印${actor.suffix}`);
+  await page.getByRole('button', { name: '保存修改', exact: true }).click();
+  await expect.poll(() => readMasterRow('product', productId)).toMatchObject({
+    name: `新彩印${actor.suffix}`,
+    category: 'COLOR_PRINT',
+    categoryNodeId: nodeId,
+  });
+
+  await test.step('分类可以改回与产品一致的彩印', async () => {
+    await page.goto(`${categories}/${nodeId}`);
+    await page.getByLabel('适用计价方式', { exact: true }).selectOption('COLOR_PRINT');
+    await page.getByRole('button', { name: '保存修改', exact: true }).click();
+    await expect.poll(() => readMasterRow('category', nodeId)).toMatchObject({ legacyCategory: 'COLOR_PRINT' });
+  });
+
+  await test.step('改成与产品不一致的方式时拒绝，并说明可以怎样处理', async () => {
+    await page.getByLabel('适用计价方式', { exact: true }).selectOption('BLANK_STOCK');
+    await page.getByRole('button', { name: '保存修改', exact: true }).click();
+    await expect(page.getByText(
+      '该分类下有 1 个彩印产品，不能改为“空白现货”。请保留“彩印”；需要“空白现货”时另建分类。', { exact: true },
+    )).toBeVisible();
+    expect(await readMasterRow('category', nodeId)).toMatchObject({ legacyCategory: 'COLOR_PRINT' });
+  });
+});
+
+const readAccountRole = (id: string) => withLedgerDb(async (db) => (await db.query(
+  `SELECT "displayName",phone,role,"workerType","machineType","employmentType" FROM "User" WHERE id=$1`, [id],
+)).rows[0]);
+
+for (const entry of ['从列表点进', '整页加载'] as const) {
+  test(`${entry}账号编辑页，保存成功后在同页再次保存，角色、岗位、主机型和用工类型不变`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const actor = await seedMasterDataAdmin();
+    const salesId = `e2e-sales-${actor.suffix}`;
+    const workerId = `e2e-worker-${actor.suffix}`;
+    await withLedgerDb((db) => db.query(
+      `INSERT INTO "User" (id,username,password,role,"displayName","workerType","machineType","employmentType","updatedAt")
+       VALUES ($1::text,$1::text::citext,'x','SALES',$3,NULL,NULL,NULL,NOW()),
+              ($2::text,$2::text::citext,'x','WORKER',$3,'MACHINE','WINDMILL','FULL_TIME',NOW())`,
+      [salesId, workerId, `账号${actor.suffix}`],
+    ));
+    await login(page, { username: actor.username, password: E2E_PASSWORD, from: '/owner/accounts' });
+    const open = async (id: string) => {
+      if (entry === '整页加载') {
+        await page.goto(`/owner/accounts/${id}`);
+      } else {
+        await page.goto(`/owner/accounts?q=${id}`);
+        await page.locator(`a[href="/owner/accounts/${id}"]:visible`).click();
+      }
+      await expect(page.getByLabel('姓名', { exact: true })).toHaveValue(`账号${actor.suffix}`);
+    };
+    const save = async (phone: string, id: string, displayName: string) => {
+      await page.getByLabel('姓名', { exact: true }).fill(displayName);
+      await page.getByLabel('电话（选填）', { exact: true }).fill(phone);
+      await page.getByRole('button', { name: '保存修改', exact: true }).click();
+      await expect.poll(() => readAccountRole(id)).toMatchObject({ phone, displayName });
+      await expect(page.getByText('账号已保存', { exact: true })).toBeVisible();
+    };
+
+    await open(salesId);
+    for (const phone of ['13800000001', '13800000002']) {
+      await save(phone, salesId, `销售${phone.at(-1)}${actor.suffix}`);
+      await expect(page.getByLabel('角色', { exact: true })).toHaveValue('SALES');
+      expect(await readAccountRole(salesId)).toMatchObject({ role: 'SALES', workerType: null, machineType: null });
+    }
+
+    await open(workerId);
+    await page.getByLabel('主机型', { exact: true }).selectOption('HAND_PRESS');
+    await page.getByLabel('用工类型', { exact: true }).selectOption('PART_TIME');
+    for (const phone of ['13800000003', '13800000004']) {
+      await save(phone, workerId, `师傅${phone.at(-1)}${actor.suffix}`);
+      await expect(page.getByLabel('角色', { exact: true })).toHaveValue('WORKER');
+      await expect(page.getByLabel('岗位类型', { exact: true })).toHaveValue('MACHINE');
+      await expect(page.getByLabel('主机型', { exact: true })).toHaveValue('HAND_PRESS');
+      await expect(page.getByLabel('用工类型', { exact: true })).toHaveValue('PART_TIME');
+      expect(await readAccountRole(workerId)).toMatchObject({
+        role: 'WORKER', workerType: 'MACHINE', machineType: 'HAND_PRESS', employmentType: 'PART_TIME',
+      });
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
+test('产品、产品结构分类和工艺编辑页填写未保存内容后启用，内容保留并能正确保存', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const actor = await seedMasterDataAdmin();
+  const s = actor.suffix;
+  const ids = { category: `e2e-keep-cat-${s}`, product: `e2e-keep-product-${s}`, craft: `e2e-keep-craft-${s}` };
+  await withLedgerDb(async (db) => {
+    await db.query(`INSERT INTO "ProductCategoryNode" (id,path,name,"legacyCategory","sortOrder","isActive","updatedAt")
+      VALUES ($1,$2,$3,'CUSTOM_FLAT_FOIL',900,false,NOW())`, [ids.category, `product.e2ekeep${s}`, `原分类${s}`]);
+    await db.query(`INSERT INTO "Product" (id,category,"categoryNodeId",code,name,specification,"paperType","isActive","updatedAt")
+      VALUES ($1,'CUSTOM_FLAT_FOIL',$2,$3,$4,'中号','触感纸',false,NOW())`, [ids.product, ids.category, `KEEP-${s}`, `原产品${s}`]);
+    await db.query(`INSERT INTO "Craft" (id,code,name,"isOutsource","sortOrder","isActive","updatedAt")
+      VALUES ($1,$2,$3,false,900,false,NOW())`, [ids.craft, `KEEP-${s}`, `原工艺${s}`]);
+  });
+  await login(page, { username: actor.username, password: E2E_PASSWORD, from: `${categories}/${ids.category}` });
+  const save = page.getByRole('button', { name: '保存修改', exact: true });
+
+  await test.step('产品结构分类', async () => {
+    const name = page.getByLabel('分类名', { exact: true });
+    await name.fill(`新分类${s}`);
+    await confirmState(page, '启用分类');
+    await expect(page.getByRole('heading', { name: '停用分类', exact: true })).toBeVisible();
+    await expect(name).toHaveValue(`新分类${s}`);
+    await save.click();
+    await expect.poll(() => readMasterRow('category', ids.category)).toMatchObject({
+      name: `新分类${s}`, legacyCategory: 'CUSTOM_FLAT_FOIL', sortOrder: 900, isActive: true,
+    });
+  });
+
+  await test.step('产品', async () => {
+    await page.goto(`${products}/${ids.product}`);
+    const name = page.getByLabel('产品名称', { exact: true });
+    await name.fill(`新产品${s}`);
+    await page.getByLabel('规格（选填）', { exact: true }).fill('大号');
+    await page.getByLabel('纸张（选填）', { exact: true }).fill('珠光纸');
+    await page.getByRole('button', { name: '启用产品', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '确认启用', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '停用产品资料', exact: true })).toBeVisible();
+    await expect(name).toHaveValue(`新产品${s}`);
+    await save.click();
+    await expect.poll(() => readMasterRow('product', ids.product)).toMatchObject({
+      name: `新产品${s}`, specification: '大号', paperType: '珠光纸', isActive: true,
+    });
+    await expect(page.getByText('产品已保存', { exact: true })).toBeVisible();
+    await page.getByLabel('规格（选填）', { exact: true }).fill('小号');
+    await save.click();
+    await expect.poll(() => readMasterRow('product', ids.product)).toMatchObject({
+      name: `新产品${s}`, specification: '小号', paperType: '珠光纸', categoryNodeId: ids.category,
+    });
+  });
+
+  await test.step('工艺', async () => {
+    await page.goto(`${crafts}/${ids.craft}`);
+    const name = page.getByLabel('工艺名', { exact: true });
+    const outsource = page.getByRole('checkbox', { name: /^外协工艺/ });
+    await name.fill(`新工艺${s}`);
+    await outsource.check();
+    await confirmState(page, '启用工艺');
+    await expect(page.getByRole('heading', { name: '停用工艺', exact: true })).toBeVisible();
+    await expect(name).toHaveValue(`新工艺${s}`);
+    await expect(outsource).toBeChecked();
+    await save.click();
+    await expect.poll(() => readMasterRow('craft', ids.craft)).toMatchObject({ name: `新工艺${s}`, isOutsource: true, isActive: true });
+    await page.getByLabel('排序', { exact: true }).fill('901');
+    await expect(save).toBeEnabled();
+    await save.click();
+    await expect.poll(() => readMasterRow('craft', ids.craft)).toMatchObject({ name: `新工艺${s}`, isOutsource: true, sortOrder: 901 });
+  });
+  expect(errors).toEqual([]);
+});
+
+/** 粘贴并替换框内全部文字；给出 after 时接在框内已有的这段文字末尾。 */
+async function pasteReceiverText(page: Page, text: string, after = '') {
+  const box = page.getByRole('textbox', { name: /粘贴收货信息/ });
+  if (after) await expect(box).toHaveValue(after);
+  await box.focus();
+  await box.evaluate((element, { value, start }) => {
+    const textarea = element as HTMLTextAreaElement;
+    textarea.setSelectionRange(start, textarea.value.length);
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', value);
+    textarea.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    document.execCommand('insertText', false, value);
+  }, { value: text, start: after.length });
+  await expect(box).toHaveValue(`${after}${text}`);
+}
+
+test('往来方默认收货地址：先粘贴省份再补粘贴其余地址，保存的省份与详细地址一致', async ({ page }) => {
+  test.setTimeout(90_000);
+  const actor = await seedMasterDataAdmin();
+  await login(page, { username: actor.username, password: E2E_PASSWORD, from: '/owner/parties/new' });
+  await page.getByLabel('类型', { exact: true }).selectOption('CUSTOMER');
+  await page.getByLabel('名称', { exact: true }).fill(`分次粘贴客户${actor.suffix}`);
+  const address = { 省份: '广东', 城市: '广州市', 区县: '越秀区', 详细地址: '旧街1号' };
+  for (const [label, value] of Object.entries(address)) await page.getByLabel(label, { exact: true }).fill(value);
+  const expectAddress = async (expected: Record<string, string>) => {
+    for (const [label, value] of Object.entries(expected)) {
+      await expect(page.getByLabel(label, { exact: true })).toHaveValue(value);
+    }
+  };
+  const notice = page.getByText('只识别到省份“浙江”', { exact: false });
+  await pasteReceiverText(page, '王五 13800138000 浙江');
+  await expect(notice).toBeVisible();
+  await expectAddress({ ...address, 收货人: '王五', 收货电话: '13800138000' });
+  await pasteReceiverText(page, '浙江省');
+  await expect(notice).toBeVisible();
+  await expectAddress(address);
+  await pasteReceiverText(page, '杭州市西湖区新路9号', '浙江省');
+  await expect(notice).toHaveCount(0);
+  await expectAddress({ 省份: '浙江', 城市: '', 区县: '', 详细地址: '杭州市西湖区新路9号' });
+  await page.getByRole('button', { name: '创建客户/供应商', exact: true }).click();
+  const id = await createdId(page, '/owner/parties');
+  const { addresses } = await readPartyState(id);
+  expect(addresses).toMatchObject([{ province: '浙江', detail: '杭州市西湖区新路9号' }]);
+  expect(addresses[0]!.city || null).toBeNull();
+  expect(addresses[0]!.district || null).toBeNull();
+});
+
+test('往来方默认收货地址：粘贴只有省份或街道名的文字，不改写已填的省市区和详细地址', async ({ page }) => {
+  test.setTimeout(90_000);
+  const actor = await seedMasterDataAdmin();
+  await login(page, { username: actor.username, password: E2E_PASSWORD, from: '/owner/parties/new' });
+  await page.getByLabel('类型', { exact: true }).selectOption('CUSTOMER');
+  await page.getByLabel('名称', { exact: true }).fill(`粘贴地址客户${actor.suffix}`);
+  await page.getByLabel('省份', { exact: true }).fill('广东');
+  await page.getByLabel('城市', { exact: true }).fill('广州市');
+  await page.getByLabel('区县', { exact: true }).fill('越秀区');
+  await page.getByLabel('详细地址', { exact: true }).fill('旧街1号');
+  await page.getByLabel('收货人', { exact: true }).fill('验收收货人');
+  await pasteReceiverText(page, '北京路88号');
+  await expect(page.getByLabel('省份', { exact: true })).toHaveValue('广东');
+  await expect(page.getByLabel('城市', { exact: true })).toHaveValue('广州市');
+  await expect(page.getByLabel('区县', { exact: true })).toHaveValue('越秀区');
+  await expect(page.getByLabel('详细地址', { exact: true })).toHaveValue('北京路88号');
+  await pasteReceiverText(page, '浙江省');
+  await expect(page.getByLabel('省份', { exact: true })).toHaveValue('广东');
+  await expect(page.getByLabel('城市', { exact: true })).toHaveValue('广州市');
+  await expect(page.getByLabel('区县', { exact: true })).toHaveValue('越秀区');
+  await expect(page.getByLabel('详细地址', { exact: true })).toHaveValue('北京路88号');
+  await expect(page.getByText('只识别到省份“浙江”', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: '创建客户/供应商', exact: true }).click();
+  const id = await createdId(page, '/owner/parties');
+  expect((await readPartyState(id)).addresses).toMatchObject([
+    { province: '广东', city: '广州市', district: '越秀区', detail: '北京路88号' },
+  ]);
 });

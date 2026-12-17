@@ -121,6 +121,67 @@ test('新建、改名或启用与启用纸张重名时，在表单中提示原�
   expect(errors).toEqual([]);
 });
 
+test('同页启用或停用物料后，基本资料里未保存的成本仍保留，保存成功的提示不消失', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const id = suffix();
+  const paperId = await seedPaper(`启停纸${id}`, '160g', false);
+  await loginAsAdmin(page, `/foreman/materials/${paperId}`);
+  const cost = page.getByLabel('参考平均成本（手工维护，选填）', { exact: true });
+  await cost.fill('21.3350');
+  await page.getByRole('button', { name: '启用物料', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '启用物料', exact: true }).click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '停用物料', exact: true })).toBeVisible();
+  await expect(cost).toHaveValue('21.3350');
+
+  await page.getByRole('button', { name: '保存修改', exact: true }).click();
+  await expect(page.getByText('物料已保存', { exact: true })).toBeVisible();
+  await expect.poll(() => withDb(async (db) => (await db.query<{ averageCost: string | null }>(
+    'SELECT "averageCost"::text FROM "Material" WHERE id=$1', [paperId])).rows[0]!.averageCost)).toBe('21.3350');
+  await expect(page.getByText('物料已保存', { exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+for (const entry of [
+  { label: '车间用料', base: '/foreman/materials' },
+  { label: '规则中心纸张', base: '/owner/rules/papers' },
+]) {
+  test(`${entry.label}编辑页填写名称和规格后，启停或出入库不影响随后保存的内容`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const id = suffix();
+    const paperId = await seedPaper(`原名纸${id}`, '160g', false);
+    const readPaper = () => withDb(async (db) => (await db.query<{ name: string; specification: string; currentStock: string }>(
+      'SELECT name,specification,"currentStock"::text FROM "Material" WHERE id=$1', [paperId])).rows[0]);
+    const name = page.getByLabel('物料名称', { exact: true });
+    const specification = page.getByLabel('规格（选填）', { exact: true });
+    await loginAsAdmin(page, `${entry.base}/${paperId}`);
+
+    await name.fill(`启用后名${id}`);
+    await specification.fill('180g');
+    await page.getByRole('button', { name: '启用物料', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '启用物料', exact: true }).click();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: '停用物料', exact: true })).toBeVisible();
+    await expect(name).toHaveValue(`启用后名${id}`);
+    await page.getByRole('button', { name: '保存修改', exact: true }).click();
+    await expect(page.getByText('物料已保存', { exact: true })).toBeVisible();
+    expect(await readPaper()).toEqual({ name: `启用后名${id}`, specification: '180g', currentStock: '0.00' });
+
+    await name.fill(`入库后名${id}`);
+    await specification.fill('200g');
+    await page.getByLabel('数量（张）', { exact: true }).fill('10');
+    await page.getByRole('button', { name: '核对并提交出入库', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '确认提交出入库', exact: true }).click();
+    await expect(page.getByText(/当前库存 10(?:\.00)? 张/)).toBeVisible();
+    await expect(name).toHaveValue(`入库后名${id}`);
+    await page.getByRole('button', { name: '保存修改', exact: true }).click();
+    await expect.poll(readPaper).toEqual({ name: `入库后名${id}`, specification: '200g', currentStock: '10.00' });
+    expect(errors).toEqual([]);
+  });
+}
+
 test('空白封用料纸张补填尺寸后，工单用料估算保持不变，也可以改回', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -149,5 +210,33 @@ test('空白封用料纸张补填尺寸后，工单用料估算保持不变，�
   await saveSpecification(page, fixture.paperId, '160g');
   await expect.poll(() => savedSpecification(fixture.paperId)).toBe('160g');
   await expectEstimate();
+  expect(errors).toEqual([]);
+});
+
+test('改了名称和规格后因安全库存填错被退回，只修正库存再保存，名称和规格仍按页面所见保存', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const id = suffix();
+  const paperId = await seedPaper(`退回前原名${id}`, '160g');
+  await loginAsAdmin(page, `/foreman/materials/${paperId}`);
+  const name = page.getByLabel('物料名称', { exact: true });
+  const specification = page.getByLabel('规格（选填）', { exact: true });
+  const safetyStock = page.getByLabel('安全库存（选填）', { exact: true });
+  const save = page.getByRole('button', { name: '保存修改', exact: true });
+  const readPaper = () => withDb(async (db) => (await db.query<{ name: string; specification: string; safetyStock: string | null }>(
+    'SELECT name,specification,"safetyStock"::text FROM "Material" WHERE id=$1', [paperId])).rows[0]);
+
+  await name.fill(`退回后新名${id}`);
+  await specification.fill('200g');
+  await safetyStock.fill('abc');
+  await save.click();
+  await expect(page.getByRole('link', { name: /安全库存：数量格式错误/ })).toBeVisible();
+  await expect(name).toHaveValue(`退回后新名${id}`);
+  await expect(specification).toHaveValue('200g');
+
+  await safetyStock.fill('9');
+  await save.click();
+  await expect(page.getByText('物料已保存', { exact: true })).toBeVisible();
+  expect(await readPaper()).toEqual({ name: `退回后新名${id}`, specification: '200g', safetyStock: '9.00' });
   expect(errors).toEqual([]);
 });

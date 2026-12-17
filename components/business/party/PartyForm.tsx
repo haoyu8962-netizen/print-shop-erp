@@ -5,6 +5,7 @@ import { SupplementFields } from '@/components/business/form-drafts/FormDraftCon
 
 import { useActionState, useState, type ChangeEvent } from 'react';
 import { ReceiverAddressPasteField } from '@/components/business/order/ReceiverAddressPasteField';
+import { applyPartyReceiverChange } from '@/lib/order/receiver-address-paste';
 import { PartyType } from '../../../generated/prisma/enums';
 import type { PartyMutationResult } from '@/actions/owner-parties.types';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
@@ -90,6 +91,7 @@ export function PartyForm(props: Props) {
   // Default delivery address: a pasted receiver string fills the four fields;
   // the paste box itself carries no `name`, so only the fields are submitted.
   const [receiverPaste, setReceiverPaste] = useState('');
+  const [receiverNotice, setReceiverNotice] = useState<string | null>(null);
   const [receiverDefaults, setReceiverDefaults] = useState({
     name: initial?.defaultReceiverName ?? '',
     phone: initial?.defaultReceiverPhone ?? '',
@@ -240,20 +242,13 @@ export function PartyForm(props: Props) {
           value={receiverPaste}
           onChange={(next, change) => {
             setReceiverPaste(next);
-            // The four persisted fields are joined verbatim downstream. A pasted
-            // full address (one that names a province) replaces the whole
-            // structured address: city and district are cleared and the
-            // province is not repeated in detail. A street-only paste keeps them.
-            const replacing = change.source === 'paste' && Boolean(change.parsed.province);
-            setReceiverDefaults((current) => ({
-              name: change.resolve('receiverName', current.name),
-              phone: change.resolve('receiverPhone', current.phone),
-              province: change.resolve('province', current.province),
-              city: replacing ? '' : current.city,
-              district: replacing ? '' : current.district,
-              detail: change.resolve('addressDetail', current.detail),
-            }));
+            const result = applyPartyReceiverChange(receiverDefaults, change);
+            setReceiverNotice(result.notice);
+            setReceiverDefaults(result.next);
           }}
+          after={receiverNotice ? (
+            <p role="status" className="mt-2 text-sm text-warning">{receiverNotice}</p>
+          ) : null}
         />
         <div className="grid gap-4 md:grid-cols-2">
           <TextField

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Browser, type Page, type Route } from '@playwright/test';
 import { E2E_PASSWORD, E2E_USERS, login } from './_helpers';
 import { assertSupplyChainIsolation, seedPurchasePrerequisites, withSupplyChainDb } from './_supply-chain-fixtures';
 import { detachedActionHeaders } from './_action-replay';
@@ -92,6 +92,108 @@ test('BOM 删除首行后补物料与分类，稳定回填第二行并真实保�
     const result = await db.query('SELECT b.name,i.quantity::text,i.remark,m.name AS material FROM "BillOfMaterial" b JOIN "BillOfMaterialItem" i ON i."bomId"=b.id JOIN "Material" m ON m.id=i."materialId" WHERE b.id=$1', [id]);
     expect(result.rows).toEqual([{ name: '两行回填回归', quantity: '22.0000', remark: '第二行备注', material: materialName }]);
   });
+});
+
+/** 扣住“核对补充资料”的回复，直到用例决定放行或中断；服务器已处理请求。 */
+async function holdSupplementReply(page: Page, path: string) {
+  let release!: (action: 'deliver' | 'abort') => void;
+  const decision = new Promise<'deliver' | 'abort'>((resolve) => { release = resolve; });
+  let markArrived!: () => void;
+  const arrived = new Promise<void>((resolve) => { markArrived = resolve; });
+  await page.route(`**${path}**`, async (route) => {
+    const request = route.request();
+    if (request.method() !== 'POST' || !request.postData()?.includes('"entityId"')) { await route.continue(); return; }
+    const response = await route.fetch();
+    markArrived();
+    if (await decision === 'deliver') await route.fulfill({ response });
+    else await route.abort('connectionfailed');
+  });
+  return { arrived, release };
+}
+
+/** 回填结束前，所有会改变当前录入的操作都不可用。 */
+async function expectRecoveryLocked(page: Page, quantity: string, submitName: string) {
+  const notice = page.getByRole('region', { name: '录入恢复', exact: true });
+  await expect(notice).toContainText('正在恢复录入，请稍候…');
+  for (const name of ['继续上次录入', '另建一单', '重新填写']) await expect(notice.getByRole('button', { name, exact: true })).toBeDisabled();
+  await expect(page.locator(`[name="${quantity}"]`)).toBeDisabled();
+  await expect(page.getByRole('button', { name: submitName, exact: true })).toBeDisabled();
+}
+
+test('采购补物料的核对回复迟到：回填结束前不能重填，结束后重新填写的内容不被旧录入覆盖', async ({ page }) => {
+  test.setTimeout(90_000);
+  const fixture = await seedPurchasePrerequisites();
+  const materialName = `迟到回填物料 ${randomUUID()}`;
+  const quantity = page.getByLabel('采购数量', { exact: true });
+  const unitCost = page.getByLabel('单位成本（选填）', { exact: true });
+  const remark = page.getByLabel('备注（选填）', { exact: true });
+  const requestKey = page.locator('input[name="clientRequestId"]');
+  await login(page, { ...owner, from: '/owner/purchases/new' });
+  await fillPurchase(page, fixture.supplierId, fixture.materialId);
+  const originalKey = await requestKey.inputValue();
+  await page.getByRole('link', { name: '新建物料', exact: true }).click();
+  const reply = await holdSupplementReply(page, '/owner/purchases/new');
+  await createSupplementMaterial(page, materialName);
+  await reply.arrived;
+  await expectRecoveryLocked(page, 'quantity', '创建采购单');
+  reply.release('deliver');
+  await assertPurchase(page);
+  await expect(page.getByRole('combobox', { name: '物料', exact: true }).locator('option:checked')).toContainText(materialName);
+  await expect(requestKey).toHaveValue(originalKey);
+
+  await page.reload();
+  await page.getByRole('button', { name: '重新填写', exact: true }).click();
+  await expect(requestKey).not.toHaveValue(originalKey);
+  const newKey = await requestKey.inputValue();
+  await fillPurchase(page, fixture.supplierId, fixture.materialId);
+  await quantity.fill('86');
+  await unitCost.fill('7.34');
+  await remark.fill('重新填写的备注');
+  await page.reload();
+  await page.getByRole('button', { name: '继续上次录入', exact: true }).click();
+  await expect(quantity).toHaveValue('86');
+  await expect(unitCost).toHaveValue('7.34');
+  await expect(remark).toHaveValue('重新填写的备注');
+  await expect(requestKey).toHaveValue(newKey);
+  await page.getByRole('button', { name: '创建采购单', exact: true }).click();
+  await expect(page).toHaveURL(/\/owner\/purchases\/(?!new)[a-z0-9_-]+$/i);
+  await withSupplyChainDb(async (db) => {
+    const rows = await db.query('SELECT p.remark,i.quantity::text,i."unitCost"::text,i."materialId",r."clientRequestId"::text FROM "PurchaseOrder" p JOIN "PurchaseOrderItem" i ON i."purchaseOrderId"=p.id JOIN "FormCreationRequest" r ON r."purchaseOrderId"=p.id WHERE r."clientRequestId"=ANY($1::uuid[])', [[originalKey, newKey]]);
+    expect(rows.rows).toEqual([{ remark: '重新填写的备注', quantity: '86.00', unitCost: '7.3400', materialId: fixture.materialId, clientRequestId: newKey }]);
+  });
+});
+
+test('用料清单补物料的核对回复中断：等待时不能重填，中断后原内容保留并可另建', async ({ page }) => {
+  test.setTimeout(90_000);
+  const fixture = await seedPurchasePrerequisites();
+  const quantity = page.locator('[name="items.0.quantity"]');
+  const name = page.getByLabel('用料清单名称', { exact: true });
+  const requestKey = page.locator('input[name="clientRequestId"]');
+  await login(page, { ...owner, from: '/owner/boms/new' });
+  await name.fill('迟到回填的用料清单');
+  await page.locator('[name="items.0.materialId"]').selectOption(fixture.materialId);
+  await quantity.fill('123');
+  const originalKey = await requestKey.inputValue();
+  await page.getByRole('link', { name: '新建物料', exact: true }).click();
+  const reply = await holdSupplementReply(page, '/owner/boms/new');
+  await createSupplementMaterial(page, `迟到回填物料 ${randomUUID()}`);
+  await reply.arrived;
+  await expectRecoveryLocked(page, 'items.0.quantity', '创建用料清单');
+  reply.release('abort');
+  await expect(page.getByText('暂时无法核对新资料，请手动选择；其余录入已保留。', { exact: true })).toBeVisible();
+  await expect(name).toHaveValue('迟到回填的用料清单');
+  await expect(quantity).toHaveValue('123');
+  await expect(page.locator('[name="items.0.materialId"]')).toHaveValue(fixture.materialId);
+  await expect(requestKey).toHaveValue(originalKey);
+
+  await page.getByRole('button', { name: '另建一单', exact: true }).click();
+  await expect(requestKey).not.toHaveValue(originalKey);
+  const newKey = await requestKey.inputValue();
+  await quantity.fill('86');
+  await page.reload();
+  await page.getByRole('button', { name: '继续上次录入', exact: true }).click();
+  await expect(quantity).toHaveValue('86');
+  await expect(requestKey).toHaveValue(newKey);
 });
 
 test('校验失败、取消和刷新均保留输入；普通重访要明确续填', async ({ page }) => {
@@ -300,6 +402,79 @@ test('核对结果未知仍可用原请求键续填重试，不能默认另建',
   await expect(page).toHaveURL(/\/owner\/purchases\/(?!new)[a-z0-9_-]+$/i);
 });
 
+test('地址里的草稿编号已失效时重新填写，刷新后仍能找回刚填的内容和请求标识', async ({ page }) => {
+  const fixture = await seedPurchasePrerequisites();
+  const staleId = randomUUID();
+  await login(page, { ...owner, from: `/owner/purchases/new?draft=${staleId}` });
+  await expect(page.getByText('此标签页没有可恢复的录入', { exact: false })).toBeVisible();
+  await fillPurchase(page, fixture.supplierId, fixture.materialId);
+  const requestId = await page.locator('input[name="clientRequestId"]').inputValue();
+  await expect.poll(() => new URL(page.url()).searchParams.get('draft')).not.toBe(staleId);
+  await page.reload();
+  await page.getByRole('button', { name: '继续上次录入', exact: true }).click();
+  await assertPurchase(page);
+  await expect(page.locator('input[name="clientRequestId"]')).toHaveValue(requestId);
+});
+
+test('补资料期间原录入过期：返回后重新填写，刷新能找回新内容和请求标识', async ({ page }) => {
+  const fixture = await seedPurchasePrerequisites();
+  await login(page, { ...owner, from: '/owner/purchases/new' });
+  await fillPurchase(page, fixture.supplierId, fixture.materialId);
+  const originalKey = await page.locator('input[name="clientRequestId"]').inputValue();
+  await page.getByRole('link', { name: '新建物料', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '新建物料', exact: true })).toBeVisible();
+  const expired = await page.evaluate(() => {
+    const keys = Object.keys(sessionStorage).filter((key) => key.startsWith('erp:form-draft:') && !key.endsWith(':complete'));
+    for (const key of keys) {
+      const draft = JSON.parse(sessionStorage.getItem(key)!);
+      draft.savedAt -= 25 * 60 * 60 * 1000;
+      sessionStorage.setItem(key, JSON.stringify(draft));
+    }
+    return keys.length;
+  });
+  expect(expired).toBe(1);
+  await page.getByRole('link', { name: '返回原录入', exact: true }).first().click();
+  await expect(page.getByText('此标签页没有可恢复的录入', { exact: false })).toBeVisible();
+  await fillPurchase(page, fixture.supplierId, fixture.materialId);
+  const requestId = await page.locator('input[name="clientRequestId"]').inputValue();
+  expect(requestId).not.toBe(originalKey);
+  await page.reload();
+  await page.getByRole('button', { name: '继续上次录入', exact: true }).click();
+  await assertPurchase(page);
+  await expect(page.locator('input[name="clientRequestId"]')).toHaveValue(requestId);
+});
+
+for (const kind of ['purchase-new', 'bom-new'] as const) test(`${kind} 在新标签页打开补资料返回地址：重新填写后刷新能找回，原标签页录入不受影响`, async ({ page, context }) => {
+  const fixture = await seedPurchasePrerequisites();
+  const isPurchase = kind === 'purchase-new';
+  const quantityName = isPurchase ? 'quantity' : 'items.0.quantity';
+  const materialName = isPurchase ? 'materialId' : 'items.0.materialId';
+  await login(page, { ...owner, from: isPurchase ? '/owner/purchases/new' : '/owner/boms/new' });
+  await page.locator(`[name="${quantityName}"]`).fill('123');
+  const originalKey = await page.locator('input[name="clientRequestId"]').inputValue();
+  await page.getByRole('link', { name: '新建物料', exact: true }).click();
+  const returnLink = page.getByRole('link', { name: '返回原录入', exact: true }).first();
+  const returnHref = await returnLink.getAttribute('href');
+
+  const second = await context.newPage();
+  await second.goto(returnHref!);
+  await expect(second.getByText('此标签页没有可恢复的录入', { exact: false })).toBeVisible();
+  await second.locator(`[name="${materialName}"]`).selectOption(fixture.materialId);
+  await second.locator(`[name="${quantityName}"]`).fill('96');
+  const requestId = await second.locator('input[name="clientRequestId"]').inputValue();
+  expect(requestId).not.toBe(originalKey);
+  await second.reload();
+  await second.getByRole('button', { name: '继续上次录入', exact: true }).click();
+  await expect(second.locator(`[name="${quantityName}"]`)).toHaveValue('96');
+  await expect(second.locator(`[name="${materialName}"]`)).toHaveValue(fixture.materialId);
+  await expect(second.locator('input[name="clientRequestId"]')).toHaveValue(requestId);
+  await second.close();
+
+  await returnLink.click();
+  await expect(page.locator(`[name="${quantityName}"]`)).toHaveValue('123');
+  await expect(page.locator('input[name="clientRequestId"]')).toHaveValue(originalKey);
+});
+
 test('脚本尚未加载时输入的内容不会被挂载默认值覆盖', async ({ page }) => {
   const fixture = await seedPurchasePrerequisites();
   await login(page, { ...owner, from: '/owner' });
@@ -394,3 +569,60 @@ for (const kind of ['purchase-new', 'bom-new'] as const) test(`${kind} 已创建
   await page.getByRole('button', { name: submitName, exact: true }).click();
   await expect(page).toHaveURL(isPurchase ? /\/owner\/purchases\/(?!new)[a-z0-9_-]+$/i : /\/owner\/boms\/(?!new)[a-z0-9_-]+$/i);
 });
+
+test('没有启用的纸张时，无脚本仍可按产品或分类新建用料清单', async ({ browser, baseURL }) => {
+  test.setTimeout(90_000);
+  const papers = await withSupplyChainDb((db) => db.query<{ id: string }>(
+    `UPDATE "Material" SET "isActive"=FALSE WHERE category='PAPER' AND "isActive" RETURNING id`,
+  ));
+  try {
+    await createBomsWithoutScript(browser, baseURL);
+  } finally {
+    await withSupplyChainDb((db) => db.query(
+      'UPDATE "Material" SET "isActive"=TRUE WHERE id=ANY($1::text[])', [papers.rows.map(({ id }) => id)],
+    ));
+  }
+});
+
+test('无脚本时新建用料清单可按产品或分类提交，所选对象写入数据库', async ({ browser, baseURL }) => {
+  await createBomsWithoutScript(browser, baseURL);
+});
+
+async function createBomsWithoutScript(browser: Browser, baseURL: string | undefined) {
+  const fixture = await seedPurchasePrerequisites();
+  // 一个产品或分类只能有一份启用的用料清单，每次自建对象才能在同一个库里重复运行。
+  const targetId = `noscript_${randomUUID().replaceAll('-', '')}`;
+  const targets = { productId: `${targetId}_product`, categoryNodeId: targetId };
+  await withSupplyChainDb(async (db) => {
+    await db.query(`INSERT INTO "ProductCategoryNode" (id,path,name,"legacyCategory","updatedAt") VALUES ($1::text,$1::text,$1::text,'CUSTOM_FLAT_FOIL',now())`, [targets.categoryNodeId]);
+    await db.query(`INSERT INTO "Product" (id,category,"categoryNodeId",name,"updatedAt") VALUES ($1::text,'CUSTOM_FLAT_FOIL',$2,$1::text,now())`, [targets.productId, targets.categoryNodeId]);
+  });
+  for (const kind of ['PRODUCT', 'CATEGORY'] as const) {
+    const context = await browser.newContext({ javaScriptEnabled: false, baseURL });
+    const page = await context.newPage();
+    try {
+      await login(page, { ...owner, from: '/owner/boms/new' });
+      await expect(page.getByRole('button', { name: '创建用料清单', exact: true })).toBeEnabled();
+      await expect(page.getByText('暂无可用纸张', { exact: false })).toHaveCount(0);
+      const name = `无脚本用料清单 ${randomUUID()}`;
+      await page.getByLabel('用料清单名称', { exact: true }).fill(name);
+      await page.getByLabel('适用对象', { exact: true }).selectOption(kind);
+      const selectId = kind === 'PRODUCT' ? 'productId' : 'categoryNodeId';
+      await page.locator(`select[name="${selectId}"]`).selectOption(targets[selectId]);
+      await page.getByLabel('版本号', { exact: true }).fill(String(100 + Math.floor(Math.random() * 800)));
+      await page.getByLabel('基准产量', { exact: true }).fill('1');
+      await page.locator('[name="items.0.materialId"]').selectOption(fixture.materialId);
+      await page.locator('[name="items.0.quantity"]').fill('2');
+      await page.getByRole('button', { name: '创建用料清单', exact: true }).click();
+      await expect(page).toHaveURL(/\/owner\/boms\/(?!new)[a-z0-9_-]+(?:\?.*)?$/i);
+      await withSupplyChainDb(async (db) => {
+        const rows = await db.query('SELECT "productId","categoryNodeId" FROM "BillOfMaterial" WHERE name=$1', [name]);
+        expect(rows.rows).toEqual([
+          kind === 'PRODUCT'
+            ? { productId: targets.productId, categoryNodeId: null }
+            : { productId: null, categoryNodeId: targets.categoryNodeId },
+        ]);
+      });
+    } finally { await context.close(); }
+  }
+}

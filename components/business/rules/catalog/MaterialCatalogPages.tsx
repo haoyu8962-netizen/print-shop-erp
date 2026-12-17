@@ -360,7 +360,7 @@ export async function EditMaterialCatalogItem({
       <section className="rounded-xl border bg-card p-6 shadow-sm">
         <h2 className="mb-4 text-base font-semibold">基本信息</h2>
         <MaterialForm
-          key={`${material.id}-${material.updatedAt.toISOString()}`}
+          key={material.id}
           mode="edit"
           action={boundUpdate}
           initial={formInitial}

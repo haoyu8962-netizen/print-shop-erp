@@ -172,6 +172,7 @@ type OutsourceTxClient = {
       remark: string | null;
       createdById: string | null;
       itemSnapshots: Array<{ orderItemId: string; quantity: number }>;
+      amountChanges: Array<{ previousAmount: Decimal.Value | null }>;
     } | null>;
     create: (args: { data: unknown; select?: unknown }) => Promise<{ id: string }>;
   };
@@ -233,9 +234,19 @@ export async function createOutsourceOrder(
         itemSnapshots: {
           select: { orderItemId: true, quantity: true },
         },
+        // 应付金额只能经 confirmOutsourceAmount 修改，且每次都留下变更记录；
+        // 最早一条的原金额就是创建时的金额（可能为空）。
+        amountChanges: {
+          select: { previousAmount: true },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          take: 1,
+        },
       },
     });
     if (replay) {
+      const createdAmount = replay.amountChanges.length > 0
+        ? replay.amountChanges[0]!.previousAmount
+        : replay.amount;
       const exactNonQuantityPayload =
         replay.orderId === input.orderId &&
         replay.createdById === actor.id &&
@@ -245,9 +256,9 @@ export async function createOutsourceOrder(
         replay.craftDescription === craftDescription &&
         replay.specialRequirement === specialRequirement &&
         sameOptionalDate(replay.expectedDate, input.expectedDate) &&
-        (replay.amount === null
+        (createdAmount === null
           ? amount === null
-          : amount !== null && new Decimal(replay.amount).eq(amount)) &&
+          : amount !== null && new Decimal(createdAmount).eq(amount)) &&
         replay.remark === remark;
       if (!exactNonQuantityPayload) {
         throw new OutsourceError(

@@ -11,23 +11,29 @@ export type PurchaseReceiptCancelItem = {
   materialName: string;
   quantity: string;
   unit: string;
+  /** 收货时的库位，取消时从这里扣回。 */
+  locationLabel: string;
+  unitCost: string | null;
 };
 
 export function purchaseReceiptCancelImpactItems({
   receiptNo,
   purchaseNo,
+  remark,
   items,
 }: {
   receiptNo: string;
   purchaseNo: string;
+  remark: string | null;
   items: readonly PurchaseReceiptCancelItem[];
 }): string[] {
   return [
-    `收货单 ${receiptNo} 将变为“已取消”，取消理由会保存在该收货单上。`,
     ...items.map(
       (item) =>
-        `反向出库：${item.materialName}（${item.materialCode}）${item.quantity} ${item.unit}。`,
+        `反向出库：${item.materialName}（${item.materialCode}）${item.quantity} ${item.unit}，从 ${item.locationLabel} 扣回；单位成本：${item.unitCost ?? '未填写'}。`,
     ),
+    ...(remark ? [`收货备注：${remark}`] : []),
+    `收货单 ${receiptNo} 将变为“已取消”，取消理由会保存在该收货单上。`,
     `采购单 ${purchaseNo} 的已收货数量将扣回，采购单状态随剩余已收数量更新。`,
   ];
 }
@@ -36,11 +42,13 @@ export function CancelPurchaseReceiptButton({
   receiptId,
   receiptNo,
   purchaseNo,
+  remark,
   items,
 }: {
   receiptId: string;
   receiptNo: string;
   purchaseNo: string;
+  remark: string | null;
   items: readonly PurchaseReceiptCancelItem[];
 }) {
   const formId = useId();
@@ -84,6 +92,7 @@ export function CancelPurchaseReceiptButton({
         <ConfirmActionDialog action={`取消收货单 ${receiptNo} 的过账？`} changes={[]} consequences={purchaseReceiptCancelImpactItems({
           receiptNo,
           purchaseNo,
+          remark,
           items,
         })} confirmText="取消并反向出库" danger />
       </ConfirmActionController>

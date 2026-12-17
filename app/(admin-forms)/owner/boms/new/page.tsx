@@ -12,6 +12,7 @@ import { listBomProductOptions } from '@/lib/bom';
 import { listMaterials } from '@/lib/material';
 import {
   categoryChainLabelMap,
+  listProductCategoryNodes,
   listProductCategoryOptions,
 } from '@/lib/product';
 
@@ -24,9 +25,10 @@ export default async function NewBomPage({ searchParams }: { searchParams: Promi
   const query = await searchParams;
   const receipt = readReceipt(query);
   const returned = readSupplementContext(query);
-  const [products, categories, materials] = await Promise.all([
+  const [products, categories, allCategories, materials] = await Promise.all([
     listBomProductOptions(),
     listProductCategoryOptions(),
+    listProductCategoryNodes(),
     listMaterials(),
   ]);
 
@@ -55,7 +57,7 @@ export default async function NewBomPage({ searchParams }: { searchParams: Promi
           categories={(() => {
             // 名称链标签（"定制 / 平面烫金"）消歧跨父级重名；链用全量
             // 节点算（父级可能已停用），选项只列激活节点。
-            const chainLabels = categoryChainLabelMap(categories);
+            const chainLabels = categoryChainLabelMap(allCategories);
             return categories
               .filter((category) => category.isActive)
               .map((category) => ({

@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useActionState, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import { emptyBomDraft, type FormDraftContext, type BomDraft } from '@/lib/form-drafts/model';
 import { useFormDraft } from '@/components/business/form-drafts/useFormDraft';
 import { DraftIdentityFields, DraftNotice, SupplementLink } from '@/components/business/form-drafts/FormDraftControls';
@@ -48,7 +48,11 @@ type Props = {
 };
 
 
+const subscribeToHydration = () => () => {};
+
 export function BomForm({ action, products, categories, materials, papers, draftContext, initialRowId }: Props) {
+  // 脚本未加载时原生表单无法切换对象，产品与分类都保持可选，服务端只取所选对象对应的字段。
+  const scriptReady = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [state, formAction, pending] = useActionState<BomMutationResult | null, FormData>(action, null);
   useReportFormPending(pending);
   const formRef = useRef<HTMLFormElement>(null);
@@ -71,8 +75,11 @@ export function BomForm({ action, products, categories, materials, papers, draft
   const missingProducts = products.length === 0;
   const missingCategories = categories.length === 0;
   const missingMaterials = materials.length === 0;
-  const missingTarget =
-    targetType === 'BLANK' ? papers.length === 0 : targetType === 'PRODUCT' ? missingProducts : missingCategories;
+  const missingPapers = papers.length === 0;
+  // 脚本未加载时不知道用户改选了哪个对象，三类都没有可选项时才不能提交。
+  const missingTarget = !scriptReady
+    ? missingPapers && missingProducts && missingCategories
+    : targetType === 'BLANK' ? missingPapers : targetType === 'PRODUCT' ? missingProducts : missingCategories;
 
   return (
     <form ref={formRef} action={formAction} aria-busy={pending} className="space-y-5" noValidate>
@@ -120,7 +127,7 @@ export function BomForm({ action, products, categories, materials, papers, draft
             name="productId"
             value={payload.productId}
             onChange={(event) => change('productId', event.target.value)}
-            disabled={disabled || targetType !== 'PRODUCT' || missingProducts}
+            disabled={disabled || (scriptReady && targetType !== 'PRODUCT') || missingProducts}
           >
             <option value="">请选择其他产品</option>
             {products.map((product) => (
@@ -146,7 +153,7 @@ export function BomForm({ action, products, categories, materials, papers, draft
             name="categoryNodeId"
             value={payload.categoryNodeId}
             onChange={(event) => change('categoryNodeId', event.target.value)}
-            disabled={disabled || targetType !== 'CATEGORY' || missingCategories}
+            disabled={disabled || (scriptReady && targetType !== 'CATEGORY') || missingCategories}
           >
             <option value="">请选择分类</option>
             {categories.map((category) => (
