@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 import { prepareAssignedProduction } from './_assigned-production';
-import { E2E_USERS, E2E_PASSWORD, getUserIdByUsername, login, seedDashboardSnapshot, expectNoNextErrorOverlay } from './_helpers';
+import { E2E_USERS, E2E_PASSWORD, getUserIdByUsername, login, seedDashboardSnapshot, expectNoNextErrorOverlay, withDb } from './_helpers';
 
 test('analytics filters, detail links, five read-only views and CSV exports work together', async ({ page }) => {
   test.setTimeout(120_000);
@@ -112,6 +113,32 @@ test('纸张分布按现行名称合并，点开后的单数、数量和导出�
   expect(csv).toContain('"纸张","160g冰白珠光纸"');
   expect(csv).toContain('"160g冰白珠光纸","1","3000"');
   expect(csv).not.toContain('冰白纸');
+  await expectNoNextErrorOverlay(page);
+});
+
+test('大额采购的明细、供应商合计与总额在页面和导出中逐分一致', async ({ page }) => {
+  test.setTimeout(90_000);
+  const suffix = randomUUID().slice(0, 8);
+  const supplier = `大额供应商${suffix}`, purchaseId = `e2e-large-${suffix}`;
+  await withDb(async db => {
+    await db.query('INSERT INTO "Material" (id,code,name,category,unit,"updatedAt") VALUES ($1,$2,$3,\'OTHER\',\'件\',NOW())', [purchaseId, `E2E-LARGE-${suffix}`, `大额物料${suffix}`]);
+    await db.query('INSERT INTO "PurchaseOrder" (id,"purchaseNo","supplierCode","supplierName","createdAt","updatedAt") VALUES ($1,$2,$3,$4,\'2026-05-23 04:00:00\',NOW())', [purchaseId, `E2E-LARGE-${suffix}`, `E2E-LARGE-${suffix}`, supplier]);
+    for (const [index, quantity, unitCost] of [[1, '1000000001.01', '100001'], [2, '1000000000.01', '900000']]) {
+      await db.query('INSERT INTO "PurchaseOrderItem" (id,"purchaseOrderId","materialId",quantity,"unitCost","updatedAt") VALUES ($1,$2,$3,$4,$5,NOW())', [`${purchaseId}-${index}`, purchaseId, purchaseId, quantity, unitCost]);
+    }
+  });
+  const query = `view=inventory&from=2026-05-23&to=2026-05-23&supplier=${encodeURIComponent(supplier)}`;
+  await login(page, { from: `/owner/analytics?${query}`, username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+  const details = page.getByRole('region', { name: '采购下单明细', exact: true });
+  await expect(details.getByRole('row').filter({ hasText: '1000000001.01' }).getByRole('cell').last()).toHaveText('¥ 100,001,000,101,001.01');
+  await expect(page.getByRole('region', { name: '供应商采购', exact: true }).getByRole('row').filter({ hasText: supplier }).getByRole('cell').nth(2)).toHaveText('¥ 1,000,001,000,110,001.01');
+  await expect(page.locator('[data-slot="analytics-report"]:visible').getByText('¥ 1,000,001,000,110,001.01', { exact: true })).toHaveCount(2);
+
+  const response = await page.request.get(`/api/owner/analytics/export?${query}`);
+  expect(response.status()).toBe(200);
+  const csv = await response.text();
+  expect(csv).toContain('"100001000101001.01"');
+  expect(csv).toContain('"采购已知金额","1000001000110001.01"');
   await expectNoNextErrorOverlay(page);
 });
 

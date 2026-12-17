@@ -65,6 +65,20 @@ describe('formatMoney', () => {
   it('不经过 IEEE-754 丢精度', () => {
     expect(formatMoney(new Decimal('0.1').plus('0.2'))).toBe('¥ 0.30');
   });
+
+  it('大额乘积和总额逐分准确，负数与差额同样如此', () => {
+    const product = new Decimal('1000000001.01').mul('100001');
+    expect(formatMoney(product)).toBe('¥ 100,001,000,101,001.01');
+    expect(formatMoney(product.plus('900000000000000.02'))).toBe('¥ 1,000,001,000,101,001.03');
+    expect(formatMoneyPlain(product.neg())).toBe('-100,001,000,101,001.01');
+    expect(formatMoneyDelta(product)).toBe('+¥ 100,001,000,101,001.01');
+    expect(formatMoneyDelta(product.neg())).toBe('-¥ 100,001,000,101,001.01');
+  });
+
+  it('负数的千分位只出现在数字之间', () => {
+    expect(formatMoney('-999.99')).toBe('¥ -999.99');
+    expect(formatMoney('-100000')).toBe('¥ -100,000.00');
+  });
 });
 
 describe('formatMoneyPlain', () => {
