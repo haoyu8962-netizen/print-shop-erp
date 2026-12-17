@@ -223,6 +223,39 @@ test('账单脚本仍在加载时原生提交能结束并显示生成结果', as
 });
 
 
+test('一位销售当月合计超出账单上限时，页面指出该销售，其他销售照常生成', async ({ page }) => {
+  test.setTimeout(90_000);
+  requireIsolatedDatabase();
+  // 独占较早的账期，避免超限工单影响其他用例的生成结果。
+  const settledAt = new Date('2019-03-15T04:00:00.000Z');
+  const [over, extra, normal] = [
+    await seedSettledExternalSalesOrder({ customerRef: `limit-a-${uniqueSuffix()}`, settledFee: '5000000000.00', settledAt }),
+    await seedSettledExternalSalesOrder({ customerRef: `limit-b-${uniqueSuffix()}`, settledFee: '5000000000.00', settledAt }),
+    await seedSettledExternalSalesOrder({ customerRef: `limit-c-${uniqueSuffix()}`, settledFee: '10.00', settledAt }),
+  ];
+  const restore = () => withDb((db) => db.query(
+    'UPDATE "Order" SET "processingAmount"=1, "totalAmount"=1, "confirmedFee"=1, "settledFee"=1 WHERE id=ANY($1::text[])', [[over.orderId, extra.orderId]],
+  ));
+  const billsOf = (agentUserId: string) => withDb(async (db) => (await db.query<{ total: string }>(
+    'SELECT "totalAmount"::text AS total FROM "AgentMonthlyBill" WHERE "agentUserId"=$1 AND period=$2', [agentUserId, over.period],
+  )).rows.map((row) => row.total));
+  try {
+    await withDb((db) => db.query('UPDATE "Order" SET "submitterId"=$1, "createdById"=$1 WHERE id=$2', [over.agentUserId, extra.orderId]));
+    await login(page, { from: '/owner/agent-bills', username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+    await page.getByLabel('结算发生月', { exact: true }).fill(over.period);
+    await page.getByRole('button', { name: '生成或更新草稿', exact: true }).click();
+    await expect(page.getByRole('main').getByRole('alert')).toContainText(
+      `销售 ${over.agentDisplayName}：工单合计 ¥ 10,000,000,000.00 超出账单金额上限 ¥ 9,999,999,999.99，请核对工单结算金额`,
+    );
+    expect(await billsOf(normal.agentUserId)).toEqual(['10.00']);
+    expect(await billsOf(over.agentUserId)).toEqual([]);
+  } finally {
+    await restore();
+  }
+  await generateDraft(page, over.period);
+  expect(await billsOf(over.agentUserId)).toEqual(['2.00']);
+});
+
 test('取消结算保留独立费用依据，待报价附加费不阻塞生成和冻结', async ({ page }) => {
   test.setTimeout(90_000);
   requireIsolatedDatabase();
