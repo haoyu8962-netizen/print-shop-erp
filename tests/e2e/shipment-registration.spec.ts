@@ -110,8 +110,10 @@ test('登记其他物流公司后，打印件印出登记的公司名称', async
     await first.getByRole('combobox', { name: '物流公司', exact: true }).selectOption('OTHER');
     await first.getByRole('textbox', { name: '物流公司名称', exact: true }).fill('德邦快递');
     await first.getByRole('button', { name: '保存物流资料', exact: true }).click();
-    await expect(first.getByRole('status')).toContainText('物流资料已保存', { timeout: 30_000 });
+    // 保存后页面刷新会换成新的表单，成功提示随旧表单消失；等刷新后的工单动态，不依赖该提示。
+    await expect(page.getByRole('region', { name: '操作事件', exact: true }).getByText('保存地址 1 物流资料', { exact: true })).toBeVisible({ timeout: 30_000 });
     await expect(first.getByRole('button', { name: '保存物流资料', exact: true })).toBeEnabled();
+    await expect(first.getByRole('textbox', { name: '物流公司名称', exact: true })).toHaveValue('德邦快递');
     expect((await db.query('SELECT "carrierCode","carrierName","trackingNo" FROM "OrderShipment" WHERE id=$1', [`${id}-1`])).rows[0]).toEqual({ carrierCode: 'OTHER', carrierName: '德邦快递', trackingNo: 'DB-PRINT-1' });
 
     await page.goto(`/print/orders/${id}`);
