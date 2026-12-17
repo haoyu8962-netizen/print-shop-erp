@@ -5,8 +5,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Role } from '@/generated/prisma/enums';
 import { db } from '@/lib/db';
 import { correctSettledOrder } from '@/lib/order/settled-correction';
-import { confirmAgentMonthlyBill, createAgentMonthlyBillCredit } from '../commands';
+import { createAgentMonthlyBillCredit } from '../commands';
 import { agentBillCreditLockKey } from '../locks';
+import { confirmCurrentBill } from './confirm-current-bill';
 
 vi.mock('server-only', () => ({}));
 
@@ -59,7 +60,7 @@ postgres.sequential('settled correction vs. cross-month credit allocation · Pos
     const april = await db.agentMonthlyBill.create({ data: {
       agentUserId: salesId, period: '2001-04', agentUsernameSnapshot: salesId, agentDisplayNameSnapshot: '并发测试销售',
     }, select: { id: true } });
-    await confirmAgentMonthlyBill(april.id, admin, randomUUID());
+    await confirmCurrentBill(april.id, admin);
     const sourceItem = await db.agentMonthlyBillItem.findFirstOrThrow({ where: { billId: april.id }, select: { id: true } });
 
     const mayAt = new Date('2001-05-10T04:00:00.000Z');

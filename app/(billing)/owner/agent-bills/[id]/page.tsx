@@ -16,6 +16,7 @@ import {
 import { AgentMonthlyBillStatus } from '@/generated/prisma/enums';
 import { requirePermission } from '@/lib/auth/permissions';
 import { getAgentMonthlyBillDetail } from '@/lib/agent-monthly-billing/query';
+import { agentBillReviewToken } from '@/lib/agent-monthly-billing/review-token';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
 import { formatMoney, formatMoneyDelta } from '@/lib/dashboard/format';
 import {
@@ -78,6 +79,7 @@ export default async function AgentMonthlyBillDetailPage({ params, searchParams 
           <ConfirmAgentMonthlyBillForm
             submitAction={confirmAgentMonthlyBillAction.bind(null, bill.id)}
             initialIdempotencyKey={randomUUID()}
+            reviewToken={agentBillReviewToken(bill)}
           />
         </section>
       ) : null}

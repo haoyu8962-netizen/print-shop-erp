@@ -49,7 +49,7 @@ async function prepareBills(page: Page) {
     'SELECT id FROM "AgentMonthlyBillItem" WHERE "billId"=$1', [sourceBillId],
   )).rows[0]!.id);
   return {
-    agentUserId: source.agentUserId, targetPeriod: target.period,
+    agentUserId: source.agentUserId, targetPeriod: target.period, targetDate, targetOrderId: target.orderId,
     sourceBillId, targetBillId, itemId,
     entryPath: `/owner/agent-bills/${sourceBillId}/credits/${itemId}/new`,
   };
@@ -73,6 +73,23 @@ async function readLedger(bills: Bills) {
       targetTotal: target.rows[0]!.total,
     };
   });
+}
+
+/** 当前状态在四种宽度、明暗主题下不裁切且符合无障碍检查。 */
+async function expectResponsive(page: Page) {
+  const desktop = page.viewportSize()!;
+  for (const width of [320, 375, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const theme of ['light', 'dark'] as const) {
+      await selectBillTheme(page, theme);
+      const info = test.info();
+      await expectViewportGate(page, {
+        ...info, project: { ...info.project, use: { ...info.project.use, viewport: { width, height: 900 } } },
+      });
+      expect((await new AxeBuilder({ page }).include('#admin-main').analyze()).violations).toEqual([]);
+    }
+  }
+  await page.setViewportSize(desktop);
 }
 
 /** 类型选项、按钮与金额标题必须表达同一个方向。 */
@@ -207,19 +224,7 @@ test('补收已保存而计入次月超时，重新打开表单或使用旧页�
 
   await page.reload();
   await expectUnfinishedSurcharge(page);
-  const desktop = page.viewportSize()!;
-  for (const width of [320, 375, 768, 1280]) {
-    await page.setViewportSize({ width, height: 900 });
-    for (const theme of ['light', 'dark'] as const) {
-      await selectBillTheme(page, theme);
-      const info = test.info();
-      await expectViewportGate(page, {
-        ...info, project: { ...info.project, use: { ...info.project.use, viewport: { width, height: 900 } } },
-      });
-      expect((await new AxeBuilder({ page }).include('#admin-main').analyze()).violations).toEqual([]);
-    }
-  }
-  await page.setViewportSize(desktop);
+  await expectResponsive(page);
   await page.getByRole('button', { name: '计入后续账单', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText('补收已记录，已计入后续账单');
   const once = { credits: ['10.00'], allocations: ['10.00'], targetTotal: '30.00' };
@@ -363,4 +368,97 @@ test('抵扣金额校验失败后重填，按抵扣计入；抵扣用尽后默�
   await expect(page.getByRole('status')).toHaveText('补收已记录，已计入后续账单');
   const ledger = await readLedger(bills);
   expect(ledger.credits).toEqual(['-10.00', '-90.00', '10.00']);
+});
+
+async function readTargetBill(bills: Bills) {
+  return withDb(async (db) => (await db.query<{ status: string; total: string; orders: number; receipts: string[] }>(
+    `SELECT bill.status::text AS status, bill."totalAmount"::text AS total,
+            (SELECT COUNT(*)::int FROM "AgentMonthlyBillItem" WHERE "billId"=bill.id) AS orders,
+            ARRAY(SELECT amount::text FROM "AgentMonthlyBillReceipt" WHERE "billId"=bill.id) AS receipts
+       FROM "AgentMonthlyBill" bill WHERE id=$1`, [bills.targetBillId],
+  )).rows[0]!);
+}
+
+const billTotal = (page: Page) => page.getByText('整单金额（未定稿）', { exact: true }).locator('..');
+
+/** 按旧内容确认：账单保持草稿，页面换成当前金额并要求核对。 */
+async function expectReviewRequired(page: Page, amount: string) {
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText(`账单内容已更新，当前整单金额 ¥ ${amount}，请核对后再次确认`);
+  await expect(billTotal(page)).toContainText(amount);
+}
+
+test('另一窗口更正结算后，按旧金额确认会要求核对新金额', async ({ page, context }) => {
+  test.setTimeout(150_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  const bills = await prepareBills(page);
+  await page.goto(`/owner/agent-bills/${bills.targetBillId}`);
+  await expect(billTotal(page)).toContainText('20.00');
+
+  const other = await context.newPage();
+  await other.goto(`/orders/${bills.targetOrderId}`);
+  const pricing = other.locator('#detail-pricing-tools');
+  if (await pricing.getAttribute('open') === null) await pricing.locator(':scope > summary').click();
+  await pricing.locator('summary').filter({ hasText: /^结算更正/ }).click();
+  await pricing.getByRole('textbox', { name: /^更正金额/ }).fill('20');
+  await pricing.getByRole('button', { name: '更正结算金额', exact: true }).click();
+  const dialog = other.getByRole('alertdialog', { name: '更正结算金额' });
+  await dialog.getByRole('textbox', { name: '更正原因' }).fill('少收运费');
+  await dialog.getByRole('button', { name: '更正结算金额', exact: true }).click();
+  await expect.poll(async () => (await readTargetBill(bills)).total).toBe('40.00');
+
+  await page.getByRole('button', { name: '确认账单', exact: true }).click();
+  await expectReviewRequired(page, '40.00');
+  expect(await readTargetBill(bills)).toEqual({ status: 'DRAFT', total: '40.00', orders: 1, receipts: [] });
+  await expectResponsive(page);
+  await expectReviewRequired(page, '40.00');
+
+  await page.getByRole('button', { name: '确认账单', exact: true }).click();
+  await expect(page.getByRole('button', { name: '标记已收', exact: true })).toBeVisible();
+  expect(await readTargetBill(bills)).toEqual({ status: 'CONFIRMED', total: '40.00', orders: 1, receipts: [] });
+  expect(pageErrors).toEqual([]);
+});
+
+test('另一窗口录入抵扣使本期为零后，按旧金额确认不会自动结清', async ({ page, context }) => {
+  test.setTimeout(150_000);
+  const bills = await prepareBills(page);
+  await page.goto(`/owner/agent-bills/${bills.targetBillId}`);
+  await expect(billTotal(page)).toContainText('20.00');
+
+  const other = await context.newPage();
+  await other.goto(bills.entryPath);
+  await amountInput(other, '抵扣').fill('20');
+  await other.getByLabel('原因', { exact: true }).fill('质量调整');
+  await other.getByRole('button', { name: '录入抵扣', exact: true }).click();
+  await expect(other.getByRole('status')).toHaveText('抵扣已记录，已计入后续账单');
+
+  await page.getByRole('button', { name: '确认账单', exact: true }).click();
+  await expectReviewRequired(page, '0.00');
+  expect(await readTargetBill(bills)).toEqual({ status: 'DRAFT', total: '0.00', orders: 1, receipts: [] });
+
+  await page.getByRole('button', { name: '确认账单', exact: true }).click();
+  await expect(page.getByText('零元自动结清', { exact: true })).toBeVisible();
+  expect(await readTargetBill(bills)).toEqual({ status: 'PAID', total: '0.00', orders: 1, receipts: ['0.00'] });
+});
+
+test('草稿生成后又有工单结算，脚本未就绪时确认也先补入新工单再要求核对', async ({ page }) => {
+  test.setTimeout(150_000);
+  const bills = await prepareBills(page);
+  const late = await seedSettledExternalSalesOrder({ customerRef: `bill-late-${uniqueSuffix()}`, settledFee: '5.00', settledAt: bills.targetDate });
+  await withDb(async (db) => {
+    await db.query('UPDATE "Order" SET "submitterId"=$1, "createdById"=$1 WHERE id=$2', [bills.agentUserId, late.orderId]);
+  });
+  const scripts = await holdScripts(page);
+  await page.goto(`/owner/agent-bills/${bills.targetBillId}`, { waitUntil: 'commit' });
+  await expect(billTotal(page)).toContainText('20.00');
+  await page.getByRole('button', { name: '确认账单', exact: true }).click({ noWaitAfter: true });
+  await expectReviewRequired(page, '25.00');
+  expect(scripts.count()).toBeGreaterThan(0);
+  await expect(page.getByText('2 单', { exact: true })).toBeVisible();
+  expect(await readTargetBill(bills)).toEqual({ status: 'DRAFT', total: '25.00', orders: 2, receipts: [] });
+
+  await scripts.release();
+  await page.getByRole('button', { name: '确认账单', exact: true }).click();
+  await expect(page.getByRole('button', { name: '标记已收', exact: true })).toBeVisible();
+  expect(await readTargetBill(bills)).toEqual({ status: 'CONFIRMED', total: '25.00', orders: 2, receipts: [] });
 });

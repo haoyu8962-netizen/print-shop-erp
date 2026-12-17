@@ -6,6 +6,7 @@ const { tx, dbMock, events, synchronizeMock, clockMock } = vi.hoisted(() => {
   const tx = {
     agentMonthlyBill: {
       findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
       findFirst: vi.fn(),
       update: vi.fn(),
       findMany: vi.fn(),
@@ -48,12 +49,17 @@ import {
   createAgentMonthlyBillCredit,
   markAgentMonthlyBillPaid,
 } from '../commands';
+import { agentBillReviewToken } from '../review-token';
 
 const DB_NOW = new Date('2026-06-01T01:02:03.000Z');
+
+/** 空账单的可核对内容；重算后以它计算标识。 */
+const REVIEWED = { memberSubtotal: '0.00', adjustmentAmount: '0.00', totalAmount: '0.00', items: [], adjustments: [] };
 
 beforeEach(() => {
   events.length = 0;
   vi.clearAllMocks();
+  tx.agentMonthlyBill.findUniqueOrThrow.mockResolvedValue(REVIEWED);
   clockMock.mockResolvedValue(DB_NOW);
   tx.agentMonthlyBill.update.mockResolvedValue({ id: 'bill-1' });
   tx.agentMonthlyBillReceipt.create.mockResolvedValue({ id: 'receipt-1' });
@@ -85,6 +91,7 @@ describe('agent monthly bill commands', () => {
         'bill-1',
         { id: 'admin-1', role: Role.ADMIN },
         'confirm-1',
+        agentBillReviewToken(REVIEWED),
       ),
     ).resolves.toMatchObject({
       status: AgentMonthlyBillStatus.PAID,
@@ -147,6 +154,7 @@ describe('agent monthly bill commands', () => {
         'bill-1',
         { id: 'admin-1', role: Role.ADMIN },
         'confirm-negative',
+        agentBillReviewToken(REVIEWED),
       ),
     ).rejects.toThrow(/净额为负/);
     expect(tx.agentMonthlyBill.update).not.toHaveBeenCalled();

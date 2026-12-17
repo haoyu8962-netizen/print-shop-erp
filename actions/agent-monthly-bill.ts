@@ -13,6 +13,7 @@ import {
 import {
   AgentMonthlyBillAllocationUnfinishedError,
   AgentMonthlyBillingError,
+  AgentMonthlyBillReviewRequiredError,
 } from '@/lib/agent-monthly-billing/errors';
 import { billAdjustmentKind } from '@/lib/agent-monthly-billing/presentation';
 import { generateAgentMonthlyBillsForPeriod } from '@/lib/agent-monthly-billing/generation';
@@ -22,7 +23,10 @@ const idempotencyKey = z.string().trim().min(1).max(128);
 const generateSchema = z.object({
   period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, '请输入有效账期'),
 }).strict();
-const confirmSchema = z.object({ idempotencyKey }).strict();
+const confirmSchema = z.object({
+  idempotencyKey,
+  reviewToken: z.string().regex(/^[0-9a-f]{64}$/),
+}).strict();
 const paidSchema = z
   .object({
     idempotencyKey,
@@ -80,6 +84,7 @@ function invalid(error: z.ZodError): Extract<AgentMonthlyBillActionResult, { sta
   const messages: Readonly<Record<string, string>> = {
     period: '账期无效，请选择有效月份',
     idempotencyKey: '表单已失效，请刷新页面后重试',
+    reviewToken: '无法判断当前页面的账单内容是否最新，请刷新页面核对后再确认',
     paymentMethod: '收款方式无效，请填写 100 字以内的文字',
     referenceNo: '流水号无效，请填写 100 字以内的文字',
     sourceItemId: '账单明细无效，请刷新页面后重试',
@@ -149,6 +154,7 @@ export async function confirmAgentMonthlyBillAction(
       billId,
       actor,
       parsed.data.idempotencyKey,
+      parsed.data.reviewToken,
     );
     refreshBillPages(billId);
     return {
@@ -160,6 +166,8 @@ export async function confirmAgentMonthlyBillAction(
           : '账单已确认',
     };
   } catch (error) {
+    // 草稿已更新，随提示一起换成新内容供核对。
+    if (error instanceof AgentMonthlyBillReviewRequiredError) refreshBillPages(billId);
     const mapped = mappedError(error);
     if (mapped) return mapped;
     throw error;

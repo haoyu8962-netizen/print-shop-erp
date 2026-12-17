@@ -1,3 +1,5 @@
+import { formatMoney } from '../dashboard/format';
+
 export class AgentMonthlyBillingError extends Error {
   constructor(message: string) {
     super(message);
@@ -29,6 +31,14 @@ export class AgentMonthlyBillFrozenError extends AgentMonthlyBillingError {
   constructor(message = '账单已确认，不可修改') {
     super(message);
     this.name = 'AgentMonthlyBillFrozenError';
+  }
+}
+
+/** 草稿已按最新结算更新并保存，但与管理员核对过的内容不同，未确认。 */
+export class AgentMonthlyBillReviewRequiredError extends AgentMonthlyBillingError {
+  constructor(totalAmount: string) {
+    super(`账单内容已更新，当前整单金额 ${formatMoney(totalAmount)}，请核对后再次确认`);
+    this.name = 'AgentMonthlyBillReviewRequiredError';
   }
 }
 
