@@ -99,7 +99,8 @@ export async function createReleaseFixture() {
       `    for name in @next dotenv; do [ -e "node_modules/$name" ] || ln -s '${modules}'/$name "node_modules/$name"; done ;;`,
       '  "exec prisma generate") mkdir -p generated; echo new > generated/release ;;',
       '  build) rm -rf .next; mkdir -p .next/static; echo new > .next/static/app.css ;;',
-      `  *--check-applied) ${log(`check-applied|$(${readDatabase} cli)`)} ;;`,
+      // 真实检查脚本会引用生成的 Prisma Client。
+      `  *--check-applied) [ -e generated/release ] || { echo '缺少 generated' >&2; exit 1; }; ${log(`check-applied|$(${readDatabase} cli)`)} ;;`,
       `  "exec prisma migrate deploy") ${log(`migrate|$(${readDatabase} cli)`)} ;;`,
       'esac',
     ].join('\n'),
@@ -158,7 +159,8 @@ export async function createReleaseFixture() {
         const child = spawn('bash', [resolve(live, 'deploy/update.sh')], {
           env: {
             PATH: `${bin}:/usr/bin:/bin`, HOME: root, NODE_ENV: 'test',
-            GIT_CONFIG_NOSYSTEM: '1', ...env,
+            // UTF-8 语言环境能发现变量名紧跟中文时的展开错误。
+            LC_ALL: 'en_US.UTF-8', GIT_CONFIG_NOSYSTEM: '1', ...env,
           },
           stdio: ['ignore', 'pipe', 'pipe'],
           detached: true,

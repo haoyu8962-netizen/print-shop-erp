@@ -5,13 +5,13 @@
 #   cd /var/www/print-shop-erp && ./deploy/update.sh
 #
 # 流程（构建完成后进入短停机窗口；数据库迁移只允许向前修复）：
-#   1. 记录当前 commit
-#   2. git pull，并把 APP_VERSION 钉成本次 commit
-#   3. pnpm install（完整依赖，构建 + seed 都需要）
+#   1. git fetch，在同级的 <部署目录>.candidate 检出新版本，APP_VERSION 钉成本次 commit
+#   2. 在候选目录 pnpm install（完整依赖，构建 + seed 都需要）
+#   3. 在候选目录 prisma generate
 #   4. 核对数据库目标，check:env 预检环境变量（抓 mock-mode 等陷阱）
-#   5. prisma generate + build（旧进程仍在线）
+#   5. 在候选目录 build（旧进程和部署目录保持原样）
 #   6. 停止 Web + 轻/重 worker，阻断新旧代码并发写库
-#   7. prisma migrate deploy（有新迁移才实际改库）
+#   7. 部署目录切换到新版本，再执行 prisma migrate deploy（有新迁移才实际改库）
 #   8. PM2 startOrReload（同时启动 Web + 轻/重 worker）
 #   9. 健康检查探活
 #
@@ -87,23 +87,78 @@ assert_deploy_jobs_gate() {
   node scripts/deploy-jobs-gate.mjs --wait "$JOBS_HEALTH_URL"
 }
 
+# 停机前确认部署目录能够直接前进到新版本，避免停机后才发现改动冲突。
+assert_live_tree_can_advance() {
+  local changed
+  # 部署路径在 ecosystem 配置里按机器修改；其他改动不会进入候选目录的构建。
+  changed="$(git status --porcelain --untracked-files=no | grep -v ' deploy/ecosystem\.config\.cjs$' || true)"
+  if [ -n "$changed" ]; then
+    echo >&2 "部署目录有未提交的代码改动，新版本不会包含这些改动，停止发布："
+    echo >&2 "$changed"
+    return 1
+  fi
+  if ! git merge-base --is-ancestor HEAD "$APP_VERSION"; then
+    echo >&2 "部署目录的提交不在上游分支中，不能直接更新到 $NEW_COMMIT"
+    return 1
+  fi
+  if ! git read-tree -n -m -u HEAD "$APP_VERSION"; then
+    echo >&2 "部署目录的本地文件与新版本冲突，请先处理上面列出的文件"
+    return 1
+  fi
+}
+
+prepare_candidate() {
+  local env_file
+  git worktree prune
+  if [ -e "$CANDIDATE_DIR" ] && ! git worktree remove --force "$CANDIDATE_DIR"; then
+    echo >&2 "$CANDIDATE_DIR 已存在且不是本脚本建立的候选目录，请确认内容并移走后重试"
+    return 1
+  fi
+  git worktree add --quiet --detach "$CANDIDATE_DIR" "$APP_VERSION"
+  # 构建和预检读取与线上相同的环境文件。
+  for env_file in .env .env.local .env.production .env.production.local; do
+    if [ -f "$PROJECT_DIR/$env_file" ]; then
+      ln -s "$PROJECT_DIR/$env_file" "$CANDIDATE_DIR/$env_file"
+    fi
+  done
+}
+
+# 只在三个进程都停止后调用。旧文件先移入候选目录，发布成功后一起删除。
+switch_to_candidate() {
+  local artifact
+  mkdir "$CANDIDATE_DIR/.replaced"
+  git merge --ff-only --quiet "$APP_VERSION"
+  for artifact in node_modules generated .next; do
+    if [ -e "$artifact" ] || [ -L "$artifact" ]; then
+      mv "$artifact" "$CANDIDATE_DIR/.replaced/$artifact"
+    fi
+    mv "$CANDIDATE_DIR/$artifact" "$artifact"
+  done
+}
+
 trap on_exit EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
 cd "$(dirname "$0")/.."   # 切到项目根
-echo "==> 部署目录：$(pwd)"
+PROJECT_DIR="$(pwd -P)"
+# 与部署目录同级，保证切换时只是改名；不能放在部署目录内，否则会被构建扫描。
+CANDIDATE_DIR="$PROJECT_DIR.candidate"
+echo "==> 部署目录：$PROJECT_DIR"
 
 PREV_COMMIT="$(git rev-parse --short HEAD)"
 echo "==> 当前版本：$PREV_COMMIT"
 
-echo "==> [1/9] 拉取新代码"
-git pull --ff-only
-
-NEW_COMMIT="$(git rev-parse --short HEAD)"
+echo "==> [1/9] 获取新代码并准备候选目录：$CANDIDATE_DIR"
+git fetch --quiet
+APP_VERSION="$(git rev-parse '@{upstream}')"
+if git merge-base --is-ancestor "$APP_VERSION" HEAD; then
+  APP_VERSION="$(git rev-parse HEAD)"
+fi
+NEW_COMMIT="$(git rev-parse --short "$APP_VERSION")"
 if [ "$PREV_COMMIT" = "$NEW_COMMIT" ]; then
-  echo "==> 代码无更新（仍是 $PREV_COMMIT）。如只想重启：pm2 startOrReload deploy/ecosystem.config.cjs --update-env"
+  echo "==> 代码无更新（仍是 ${PREV_COMMIT}）。如只想重启：pm2 startOrReload deploy/ecosystem.config.cjs --update-env"
 fi
 
 # 发布版本钉成本次 commit，由 deploy/ecosystem.config.cjs 的 env 读取并经
@@ -111,14 +166,21 @@ fi
 # 不会自动带上 shell 变量）。jobs 门禁只认与 Web 同版本的 worker 心跳：
 # 旧 worker 被 SIGKILL 留下的新鲜心跳行版本不同，新 worker 启动即崩溃时
 # 门禁报 version-mismatch 拦住发布，而不是被旧行放行。
-APP_VERSION="$(git rev-parse HEAD)"
 export APP_VERSION
 echo "==> 发布版本（APP_VERSION）：$APP_VERSION"
+assert_live_tree_can_advance
+prepare_candidate
+
+# 停机前的安装、预检和构建都在候选目录执行，运行中的进程仍使用部署目录的完整旧版本。
+cd "$CANDIDATE_DIR"
 
 echo "==> [2/9] 安装依赖"
 CI=true pnpm install --frozen-lockfile
 
-echo "==> [3/9] 环境变量预检"
+echo "==> [3/9] 生成 Prisma Client"   # 预检脚本会引用生成文件
+pnpm exec prisma generate
+
+echo "==> [4/9] 环境变量预检"
 if ! command -v pm2 >/dev/null 2>&1; then
   echo >&2 "未找到 pm2，停止发布（尚未进入停机窗口）"
   exit 1
@@ -135,11 +197,17 @@ node --check deploy/ecosystem.config.cjs
 # completed through its explicit target/preflight/locking entry point.
 DATABASE_URL="$RELEASE_DATABASE_URL" pnpm exec tsx scripts/maintenance/deploy-blank-price-migrations.ts --check-applied
 
-echo "==> [4/9] 生成 Prisma Client"
-pnpm exec prisma generate
-
 echo "==> [5/9] 构建生产包"
 pnpm build
+for artifact in node_modules generated .next; do
+  if [ ! -d "$artifact" ]; then
+    echo >&2 "候选目录缺少 ${artifact}，停止发布（尚未进入停机窗口）"
+    exit 1
+  fi
+done
+cd "$PROJECT_DIR"
+# 构建耗时较长，停机前再次确认部署目录未被改动。
+assert_live_tree_can_advance
 
 echo "==> [6/9] 停止 Web 与 worker，进入数据库迁移窗口"
 DEPLOYMENT_QUIESCED=1
@@ -150,7 +218,8 @@ assert_process_stopped "$WEB_APP_NAME"
 assert_process_stopped "$LIGHT_WORKER_NAME"
 assert_process_stopped "$HEAVY_WORKER_NAME"
 
-echo "==> [7/9] 数据库迁移（migrate deploy，无新迁移则 no-op）"
+echo "==> [7/9] 切换到新版本并执行数据库迁移（migrate deploy，无新迁移则 no-op）"
+switch_to_candidate
 DATABASE_URL="$RELEASE_DATABASE_URL" pnpm exec prisma migrate deploy
 
 echo "==> [8/9] 启动新版本 Web 与 worker"
@@ -168,7 +237,10 @@ if [ "$ok" = "1" ]; then
   assert_web_loopback_binding
   assert_deploy_jobs_gate
   DEPLOYMENT_QUIESCED=0
-  echo "✅ 部署成功：$PREV_COMMIT → $NEW_COMMIT，就绪与通知门禁通过。"
+  echo "✅ 部署成功：$PREV_COMMIT → ${NEW_COMMIT}，就绪与通知门禁通过。"
+  if ! git worktree remove --force "$CANDIDATE_DIR"; then
+    echo >&2 "提示：未能删除 ${CANDIDATE_DIR}（其中是旧版本的依赖和构建文件），不影响本次发布，可手动删除。"
+  fi
 else
   echo >&2 "❌ 健康检查未通过。查日志：pm2 logs print-shop-erp --lines 50"
   false

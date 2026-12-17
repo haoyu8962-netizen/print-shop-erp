@@ -1,4 +1,5 @@
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createReleaseFixture, HEAVY, LIGHT, WEB, type ReleaseFixture } from './update-script-fixture';
@@ -55,6 +56,137 @@ describe('deploy/update.sh release version', () => {
     expect(fixture.liveHead()).toBe(fixture.newSha);
     expect(await callsOf('started')).toEqual([fixture.newSha]);
     expect(await callsOf('pm2')).toContain('startOrReload deploy/ecosystem.config.cjs --update-env');
+  });
+});
+
+describe('在独立候选目录构建（F176）', () => {
+  const RELEASE_FILES = ['release.txt', 'node_modules/release', 'generated/release', '.next/static/app.css'];
+  const OLD = ['old', 'old', 'old', 'old'];
+  const NEW = ['new', 'new', 'new', 'new'];
+  const readRelease = () => Promise.all(RELEASE_FILES.map(async (file) =>
+    (await fixture.read(file).catch(() => '缺失')).trim()));
+  /** 在假命令执行时记下线上目录的内容，缺少的文件记为“缺失”。 */
+  const recordLive = (label: string) => `(
+    cd '${fixture.live}'; line=''
+    for file in ${RELEASE_FILES.join(' ')}; do line="$line,$(cat "$file" 2>/dev/null || echo 缺失)"; done
+    echo "${label}|\${line#,}" >> '${fixture.root}/calls.log'
+  )`;
+  const candidate = () => `${fixture.live}.candidate`;
+
+  it('旧进程停止前，线上目录的代码、依赖、生成文件和样式始终是旧版本，启动时全部换成新版本', async () => {
+    await fixture.hook('pnpm', [
+      'case "$*" in',
+      // 真实构建先清理输出目录，所以在构建命令内、清理之后观察。
+      `  build) rm -rf .next; ${recordLive('live-build')} ;;`,
+      `  "exec prisma generate") ${recordLive('live-generate')} ;;`,
+      'esac',
+    ].join('\n'));
+    await fixture.hook('pm2', [
+      'case "$1" in',
+      `  stop) ${recordLive('live-stop')} ;;`,
+      `  startOrReload) ${recordLive('live-start')} ;;`,
+      'esac',
+    ].join('\n'));
+
+    const result = await fixture.run();
+
+    expect(result.code, result.stderr).toBe(0);
+    expect(await callsOf('live-generate')).toEqual([OLD.join(',')]);
+    expect(await callsOf('live-build')).toEqual([OLD.join(',')]);
+    expect(await callsOf('live-stop')).toEqual([OLD.join(','), OLD.join(','), OLD.join(',')]);
+    expect(await callsOf('live-start')).toEqual([NEW.join(',')]);
+    expect(await readRelease()).toEqual(NEW);
+    expect(existsSync(candidate())).toBe(false);
+    // 迁移在切换后的线上目录执行，环境文件保持原样。
+    expect((await callsOf('pnpm')).find((call) => call.endsWith('|exec prisma migrate deploy')))
+      .toBe(`${fixture.live}|exec prisma migrate deploy`);
+    expect(await fixture.read('.env')).toBe(`DATABASE_URL="${BASE_DATABASE}"\n`);
+  });
+
+  it('构建失败后旧版本保持完整且进程未停止，修正后可以重新执行', async () => {
+    await fixture.hook('pnpm', 'if [ "$*" = build ]; then rm -rf .next; exit 5; fi');
+
+    const failed = await fixture.run();
+
+    expect(failed.code).toBe(5);
+    expect(await readRelease()).toEqual(OLD);
+    expect(fixture.liveHead()).toBe(fixture.oldSha);
+    expect((await callsOf('pm2')).filter((call) => /^(stop|startOrReload)/.test(call))).toEqual([]);
+
+    await fixture.hook('pnpm', ':');
+    const retried = await fixture.run();
+    expect(retried.code, retried.stderr).toBe(0);
+    expect(await readRelease()).toEqual(NEW);
+  });
+
+  it('构建期间中断命令，旧版本仍可用', async () => {
+    await fixture.hook('pnpm', `if [ "$*" = build ]; then rm -rf .next; touch '${fixture.root}/building'; exec sleep 30; fi`);
+
+    const result = await fixture.run({}, (kill) => {
+      const timer = setInterval(() => {
+        if (!existsSync(resolve(fixture.root, 'building'))) return;
+        clearInterval(timer);
+        kill('SIGTERM');
+      }, 50);
+    });
+
+    expect(result.code).toBe(143);
+    expect(await readRelease()).toEqual(OLD);
+    expect((await callsOf('pm2')).filter((call) => /^stop/.test(call))).toEqual([]);
+  });
+
+  it('切换后迁移失败，重新执行可以从已切换的目录完成发布', async () => {
+    await fixture.hook('pnpm', 'if [ "$*" = "exec prisma migrate deploy" ]; then exit 6; fi');
+
+    const failed = await fixture.run();
+    expect(failed.code).toBe(6);
+    expect(await callsOf('started')).toEqual([]);
+
+    await fixture.hook('pnpm', ':');
+    const retried = await fixture.run();
+    expect(retried.code, retried.stderr).toBe(0);
+    expect(await readRelease()).toEqual(NEW);
+    expect(await callsOf('started')).toEqual([fixture.newSha]);
+  });
+
+  it('线上代码有未提交改动时停机前拒绝，部署路径配置的改动保留', async () => {
+    const config = `${await fixture.read('deploy/ecosystem.config.cjs')}// 本机部署路径\n`;
+    await writeFile(resolve(fixture.live, 'deploy/ecosystem.config.cjs'), config);
+    const allowed = await fixture.run();
+    expect(allowed.code, allowed.stderr).toBe(0);
+    expect(await fixture.read('deploy/ecosystem.config.cjs')).toBe(config);
+
+    await writeFile(resolve(fixture.live, 'release.txt'), 'local\n');
+    const refused = await fixture.run();
+    expect(refused.code).not.toBe(0);
+    expect(refused.stderr).toContain('release.txt');
+    expect(await fixture.read('release.txt')).toBe('local\n');
+    expect(await callsOf('started')).toEqual([fixture.newSha]);
+  });
+
+  it('新版本会覆盖线上目录的改动或未跟踪文件时，停机前拒绝', async () => {
+    await writeFile(resolve(fixture.source, 'added.txt'), 'from release\n');
+    fixture.commit('add file');
+    await writeFile(resolve(fixture.live, 'added.txt'), 'local only\n');
+
+    const result = await fixture.run();
+
+    expect(result.code).not.toBe(0);
+    expect(await callsOf('pnpm')).toEqual([]);
+    expect(await fixture.read('added.txt')).toBe('local only\n');
+    expect(await readRelease()).toEqual(OLD);
+  });
+
+  it('候选目录位置已有其他内容时拒绝并原样保留', async () => {
+    await mkdir(candidate());
+    await writeFile(resolve(candidate(), 'keep.txt'), 'keep\n');
+
+    const result = await fixture.run();
+
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain(candidate());
+    expect(await readFile(resolve(candidate(), 'keep.txt'), 'utf8')).toBe('keep\n');
+    expect(await readRelease()).toEqual(OLD);
   });
 });
 
