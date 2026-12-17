@@ -276,7 +276,6 @@ function AdministratorOrderEdit({order, external, pending, pricingPending, canPr
           revision={order.revision}
           workOrderVersion={order.workOrderVersion}
           canModify={canModify}
-          canAdd={canModify && order.status === OrderStatus.DRAFT && order.packagingGroups.length === 0}
           canEditDesigns={order.status === OrderStatus.DRAFT && !pending}
           productionLocked={productionLocked}
           products={products}

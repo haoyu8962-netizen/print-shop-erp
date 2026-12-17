@@ -585,8 +585,11 @@ export async function createOrderChangeRequest(
         throw new OrderChangeRequestError('该工单已有待审核申请，请等待管理员处理');
       }
 
+      // 修改申请没有新款式的包装安排，整单无法计算入袋费用。
+      if (input.items.some((change) => change.operation === 'ADD')) {
+        throw new OrderChangeRequestError('已保存的工单不能增加款式，请新建工单录入新款式及其包装');
+      }
       assertUniqueUpdateTargets(input.items);
-      assertOrderItemLimit(order.items.length, input.items);
       const itemIds = new Set(order.items.map((item) => item.id));
       for (const change of input.items) {
         const referencedId =
@@ -1328,6 +1331,9 @@ function assertNoCrossGroupItemMembership(
   }
 }
 
+/** 以前留下的加款申请缺少包装安排，只能拒绝或撤回。 */
+const STORED_ADD_REFUSAL = '已保存的工单不能增加款式，请拒绝本申请，再新建工单录入新款式及其包装';
+
 function assertPackagingChangeRequestSupported(input: {
   changes: readonly NormalizedProposedItemChange[];
   groups: readonly PackagingMembershipGroup[];
@@ -1344,9 +1350,7 @@ function assertPackagingChangeRequestSupported(input: {
     input.groups.length > 0 &&
     input.changes.some((change) => change.operation === 'ADD')
   ) {
-    throw new OrderChangeRequestError(
-      '当前工单已有包装组；新增款式必须同时指定每袋组成，当前修改申请暂不支持',
-    );
+    throw new OrderChangeRequestError(STORED_ADD_REFUSAL);
   }
   assertNoCrossGroupItemMembership(input.groups);
 }
@@ -3172,6 +3176,9 @@ async function calculateProjectedOrderQuote(input: {
       })
     : isChangeRequestQuoteResolvable(calculation);
   if (!applicable) {
+    if (input.changes.some((change) => change.operation === 'ADD')) {
+      throw new OrderChangeRequestError(STORED_ADD_REFUSAL);
+    }
     if (
       calculation.quote.manualReasons.some(
         (reason) =>

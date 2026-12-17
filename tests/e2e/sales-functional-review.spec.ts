@@ -394,7 +394,7 @@ test('销售可取消草稿、待工厂处理和驳回单，理由持久化', as
   }
 });
 
-test('驳回展示补正原因和图稿入口，暂停可申请取消，包装组限制新增款式', async ({ page }) => {
+test('驳回展示补正原因和图稿入口，暂停可申请取消，没有包装组的旧工单也不提供增加款式',async ({ page }) => {
   const rejected = await seed('REJECTED');
   const held = await seed('ON_HOLD');
   const admin = await getUserIdByUsername(E2E_USERS.owner.username);
@@ -409,9 +409,13 @@ test('驳回展示补正原因和图稿入口，暂停可申请取消，包装�
   await expect(page.getByText('请修正第1款文字', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '提交工单', exact: true })).toBeVisible();
   await expect(page.locator('input[type=file]').first()).toBeAttached();
+  const changeRequest = page.locator('#change-request');
+  await expect(changeRequest.getByRole('checkbox', { name: /^选择款式 1/ })).toBeVisible();
+  await expect(changeRequest.getByRole('checkbox')).toHaveCount(1);
+  await expect(changeRequest.getByText(/修改申请不能增加款式/)).toBeVisible();
+  await expect(changeRequest.getByRole('link', { name: '新建工单', exact: true })).toHaveAttribute('href', '/orders/new');
   await page.goto(`/orders/${held}#change-request`);
   await expect(page.getByText('请修正第1款文字', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('本次申请需要添加一款')).toHaveCount(0);
   await page.locator('#change-request').getByLabel('取消原因').fill('客户申请暂停后取消');
   await page.getByRole('button', { name: '提交取消申请', exact: true }).click();
   await expect(page.getByRole('button', { name: '撤回申请', exact: true })).toBeVisible();

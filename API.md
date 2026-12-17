@@ -315,7 +315,7 @@ pnpm test --run
 
 `actions/admin-order-edit.ts` 的 `previewAdminOrderEditAction` 与 `saveAdminOrderEditAction` 接收工单 ID、临时申请 UUID、三种工单版本、资料增量和款式变更。保存另需预览返回的价格版本及报价 token。入口要求 `order:update:post-schedule`（仅 ADMIN），领域层再次检查 ADMIN；所有原有工单状态、历史快照、金额和资源归属校验保留。
 
-资料增量中未传或值为 `undefined` 的字段保留原值；空字符串或字段允许的 `null` 表示主动清空，`false` 仍表示关闭布尔选项。`fields.expectedEditVersion` 必填，`fields.promisedDate` / `fields.isUrgent` 可省略。顶层 `promisedDate` 必须为有效日历日期或 `null`（清除交期），并沿用交期审批规则。`ADD` 款式仅限 DRAFT，且需满足已有包装、模板及生产记录约束；已提交工单不能通过管理端编辑预览或保存新增款式，避免生成无法上传设计文件的新款。
+资料增量中未传或值为 `undefined` 的字段保留原值；空字符串或字段允许的 `null` 表示主动清空，`false` 仍表示关闭布尔选项。`fields.expectedEditVersion` 必填，`fields.promisedDate` / `fields.isUrgent` 可省略。顶层 `promisedDate` 必须为有效日历日期或 `null`（清除交期），并沿用交期审批规则。`ADD` 款式在草稿和已提交工单的预览、保存与修改申请中一律拒绝：新款式没有对应的包装安排，无法计算入袋费用，须新建工单录入。
 
 预览不持久化；保存把资料修改及管理员批准的款式/交期修改纳入同一事务。预览返回 `workOrderVersionAfter`（保存后的纸质工单版本）与 `reprintsPaper`（是否作废旧纸单并生成新版待打印请求），按批准时实际采用的阶段计算：暂停中的工单取暂停前阶段，确认框据此说明升版与重印。`UPDATE` 款式支持已有包装组的 `pack` 每包数量，服务端按分袋组成重算袋数及费用。待核运费沿用 `pendingChargeResolutions`，携带票 ID、序号、投影数量、省份、金额与依据；重新预览与保存使用相同核定数据。纯资料或交期修改不接受重算运费。详细约束与演示稿差异见 [管理端编辑工单](./docs/admin-order-edit-design.md)。
 
@@ -449,7 +449,7 @@ ADMIN（任意工单）或工单本人 SALES（`submitterId` 为本人），其�
 - `refreshDesignFilesAction()` 在上传、删除设计文件或没有收到登记结果后更新当前工单页，需要 `design:upload`，没有参数和返回值。断网或服务异常时调用失败、页面保持原样，由设计文件区提示重新读取；这里不使用客户端的 `router.refresh()`，它取数失败会改为整页跳转，丢失提示和待重新上传的文件。
 - 图稿登记与删除只开放 DRAFT / REJECTED；驳回补正在工单锁内增加业务/编辑版本，操作记录保存文件前后标识、类型、URL 和大小，旧 OSS 对象不删除。确认/生产/暂停期间不能直接换稿。
 - `/sales/bills`、详情与标题均读取 `AgentMonthlyBill`，以当前销售 ID 限定归属；金额和明细来自月账单自身保存值，草稿不计入待支付。销售入口不再读取旧 `Bill`；管理端历史归档不变。
-- 销售详情返回当前驳回/暂停原因、说明、受影响款号和时间；不暴露执行人及恢复内部证据。有包装组时不提供新增款式入口，服务端原拒绝校验保留。
+- 销售详情返回当前驳回/暂停原因、说明、受影响款号和时间；不暴露执行人及恢复内部证据。修改申请不能增加款式，页面不提供入口，服务端同样拒绝；以前留下的加款申请只能拒绝或撤回。
 
 ### 销售编辑页新增收货地址（2026-09-12）
 

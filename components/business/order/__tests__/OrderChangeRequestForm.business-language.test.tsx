@@ -10,7 +10,6 @@ vi.mock('@/actions/order', () => ({
 
 import {
   buildOrderChangeRequestPayload,
-  addedItemFoilColors,
   buildSelectedOrderItemChanges,
   knownOrderFoilColors,
   createOrderChangeEditableItem,
@@ -151,9 +150,8 @@ describe('OrderChangeRequestForm 业务语言投影', () => {
     expect(editable.frontFoilColors).toBe('金色');
     expect(editable.backFoilColors).toBe('红金');
     expect(html).toContain('现货大号');
-    expect(html.match(/data-slot="checkbox"/g)).toHaveLength(2);
+    expect(html.match(/data-slot="checkbox"/g)).toHaveLength(1);
     expect(html).toContain('aria-label="选择款式 1：现货大号"');
-    expect(html).toContain('aria-label="本次申请需要添加一款"');
     expect(html).toContain('选择要修改的款式');
     expect(html).not.toContain('规格只显示与当前计价路线、纸张和克重一致');
     expect(html).not.toContain('class="size-4 shrink-0"');
@@ -184,16 +182,10 @@ describe('OrderChangeRequestForm 业务语言投影', () => {
     ]);
   });
 
-  it('新增款式的烫金色与现有款式走同一套显示名反查', () => {
-    const known = knownOrderFoilColors(['红色', '黑色'], [
+  it('可识别的烫金色包含目录和工单已有颜色', () => {
+    expect(knownOrderFoilColors(['红色', '黑色'], [
       { frontFoilColors: ['浅色'], foilColors: [] },
-    ]);
-    expect(known).toEqual(['红色', '黑色', '浅色']);
-    // 界面到处展示「红金、黑金」，存库必须是目录名。
-    expect(addedItemFoilColors('红金、 黑金，红金', known)).toEqual(['红色', '黑色']);
-    // 目录里真有一个叫「红金」的物料时，不把它改写成「红色」。
-    expect(addedItemFoilColors('红金', [...known, '红金'])).toEqual(['红金']);
-    expect(addedItemFoilColors('  ', known)).toEqual([]);
+    ])).toEqual(['红色', '黑色', '浅色']);
   });
 
   it('把烫色按集合比较，顺序和重复值不产生虚假修改', () => {
@@ -258,13 +250,12 @@ describe('OrderChangeRequestForm 业务语言投影', () => {
   });
 });
 
-it('packaging membership controls the add-item capability and resets an obsolete draft', () => {
+it('不提供增加款式的入口，说明改为新建工单', () => {
   const props = { orderId: 'order-1', expectedRevision: 4, expectedWorkOrderVersion: 2, items: [sourceItem], catalogProducts };
-  const allowed = renderToStaticMarkup(<OrderChangeRequestForm {...props} hasPackagingGroups={false} />);
-  const blocked = renderToStaticMarkup(<OrderChangeRequestForm {...props} hasPackagingGroups />);
-  expect(allowed).toContain('本次申请需要添加一款');
-  expect(blocked).not.toContain('本次申请需要添加一款');
-  expect(orderChangeRequestDraftIdentity({ ...props, hasPackagingGroups: true })).not.toBe(orderChangeRequestDraftIdentity({ ...props, hasPackagingGroups: false }));
+  const markup = renderToStaticMarkup(<OrderChangeRequestForm {...props} />);
+  expect(markup).not.toContain('增加款式</legend>');
+  expect(markup).toContain('修改申请不能增加款式');
+  expect(markup).toContain('href="/orders/new"');
 });
 
 it('submits changed units per bag only for an eligible existing packaging line', () => {
@@ -281,14 +272,14 @@ it('does not submit an unchanged packaging value or erase missing legacy packagi
   expect(buildSelectedOrderItemChanges([item], { [item.id]: editable })[0]).not.toHaveProperty('pack');
 });
 
-it('已有地址发货时只提供交期修改：不渲染款式勾选、新增款式与数量类别', () => {
+it('已有地址发货时只提供交期修改：不渲染款式勾选、增加款式说明与数量类别', () => {
   const props = { orderId: 'order-1', expectedRevision: 4, expectedWorkOrderVersion: 2, items: [sourceItem], catalogProducts };
   const full = renderToStaticMarkup(<OrderChangeRequestForm {...props} />);
   const dueDateOnly = renderToStaticMarkup(<OrderChangeRequestForm {...props} dueDateOnly />);
   expect(full).toContain('选择款式 1');
   expect(full).toContain('<option value="QTY" selected="">数量</option>');
   expect(dueDateOnly).not.toContain('选择款式 1');
-  expect(dueDateOnly).not.toContain('本次申请需要添加一款');
+  expect(dueDateOnly).not.toContain('修改申请不能增加款式');
   expect(dueDateOnly).not.toContain('<option value="QTY">');
   expect(dueDateOnly).toContain('<option value="DUE_DATE"');
   expect(dueDateOnly).toContain('新的承诺交期');

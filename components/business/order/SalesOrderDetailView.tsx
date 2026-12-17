@@ -71,8 +71,7 @@ function SalesOrderChangeRequestSection({
       </div>
       <OrderChangeRequestForm
         dueDateOnly={!options.allowItemChanges}
-              foilColorNames={foilColorNames}
-              hasPackagingGroups={order.packagingGroups.length > 0}
+        foilColorNames={foilColorNames}
         promisedDate={order.promisedDate?.slice(0, 10) ?? null}
         orderId={order.id}
         expectedRevision={order.revision}

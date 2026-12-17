@@ -9,6 +9,7 @@ import {
   useTransition,
 } from 'react';
 import type { FormEvent } from 'react';
+import Link from 'next/link';
 import type { OrderItemPricingRoute } from '@/generated/prisma/enums';
 import { createOrderChangeRequestAction } from '@/actions/order';
 import type { CreateOrderChangeRequestMutationResult } from '@/actions/order.types';
@@ -57,30 +58,18 @@ type EditableItem = {
   backFoilColors: string;
 };
 
-type OrderItemChangePayload =
-  | {
-      operation: 'UPDATE';
-      itemId: string;
-      pack?: number;
-      name: string;
-      quantity: number;
-      targetProductId?: string;
-      targetBlankIdentity?: { paperType: string; paperWeightGsm: number; specification: string };
-      specification?: string;
-      frontFoilColors?: string[];
-      backFoilColors?: string[];
-    }
-  | {
-      operation: 'ADD';
-      templateItemId: string;
-      name: string;
-      quantity: number;
-      targetProductId?: string;
-      targetBlankIdentity?: { paperType: string; paperWeightGsm: number; specification: string };
-      specification?: string;
-      frontFoilColors: string[];
-      backFoilColors: string[];
-    };
+type OrderItemChangePayload = {
+  operation: 'UPDATE';
+  itemId: string;
+  pack?: number;
+  name: string;
+  quantity: number;
+  targetProductId?: string;
+  targetBlankIdentity?: { paperType: string; paperWeightGsm: number; specification: string };
+  specification?: string;
+  frontFoilColors?: string[];
+  backFoilColors?: string[];
+};
 
 type Props = {
   orderId: string;
@@ -89,7 +78,6 @@ type Props = {
   items: ItemOption[];
   catalogProducts: OrderChangeCatalogProduct[];
   promisedDate?: string | null;
-  hasPackagingGroups?: boolean;
   /** Catalog foil names; protects typed catalog names from the display-label reverse map. */
   foilColorNames?: readonly string[];
   /** 已有地址发货：只能申请修改交期，不提供款式 / 数量修改（服务端同样拒绝）。 */
@@ -103,7 +91,6 @@ export function orderChangeRequestDraftIdentity({
   items,
   catalogProducts,
   promisedDate = null,
-  hasPackagingGroups = false,
   dueDateOnly = false,
 }: Pick<
   Props,
@@ -113,7 +100,6 @@ export function orderChangeRequestDraftIdentity({
   | 'items'
   | 'catalogProducts'
   | 'promisedDate'
-  | 'hasPackagingGroups'
   | 'dueDateOnly'
 >): string {
   const catalogFacts = catalogProducts
@@ -143,7 +129,6 @@ export function orderChangeRequestDraftIdentity({
     expectedRevision,
     expectedWorkOrderVersion,
     promisedDate,
-    hasPackagingGroups,
     dueDateOnly,
     items: items.map((item) => ({
       id: item.id,
@@ -227,11 +212,6 @@ export function knownOrderFoilColors(
     ...foilColorNames,
     ...items.flatMap((entry) => [...(entry.frontFoilColors ?? []), ...(entry.backFoilColors ?? []), ...entry.foilColors]),
   ])];
-}
-
-/** An added item has no saved colors, so typed display names resolve to catalog names. */
-export function addedItemFoilColors(text: string, known: readonly string[]): string[] {
-  return splitColors(restoreFoilColorInput(text, [], known));
 }
 
 function hasSameColorSet(left: readonly string[], right: readonly string[]) {
@@ -615,7 +595,7 @@ function OrderChangeRequestDraftForm({
   items,
   catalogProducts,
   promisedDate = null,
-  hasPackagingGroups = false, dueDateOnly = false,
+  dueDateOnly = false,
 }: Props) {
   const [state, action] = useActionState<
     CreateOrderChangeRequestMutationResult | null,
@@ -635,20 +615,6 @@ function OrderChangeRequestDraftForm({
       ]),
     ),
   );
-  const [addEnabled, setAddEnabled] = useState(false);
-  const [templateItemId, setTemplateItemId] = useState(items[0]?.id ?? '');
-  const [newName, setNewName] = useState('');
-  const [newQuantity, setNewQuantity] = useState(1);
-  const [newSpecificationSelectionKey, setNewSpecificationSelectionKey] =
-    useState('');
-  const [newTargetProductId, setNewTargetProductId] = useState<string | null>(
-    null,
-  );
-  const [newSpecification, setNewSpecification] = useState<string | null>(
-    null,
-  );
-  const [newFrontFoilColors, setNewFrontFoilColors] = useState('');
-  const [newBackFoilColors, setNewBackFoilColors] = useState('');
 
   const selectedCount = Object.values(editable).filter(
     (item) => item.selected,
@@ -657,32 +623,8 @@ function OrderChangeRequestDraftForm({
     () => buildSelectedOrderItemChanges(items, editable),
     [editable, items],
   );
-  const selectedTemplate = items.find((item) => item.id === templateItemId);
-  const newSpecificationOptions = selectedTemplate
-    ? listOrderChangeSpecificationOptions({
-        sourceItem: selectedTemplate,
-        products: catalogProducts,
-      })
-    : [];
   const unchangedSelectedCount = selectedCount - selectedChanges.length;
-  const hasValidAddedItem =
-    addEnabled &&
-    Boolean(templateItemId) &&
-    newName.trim().length > 0 &&
-    newQuantity > 0;
-  const canSubmit = useMemo(
-    () =>
-      reason.trim().length > 0 &&
-      (selectedChanges.length > 0 || hasValidAddedItem || dueDateChanged) &&
-      (!addEnabled || hasValidAddedItem),
-    [
-      addEnabled,
-      hasValidAddedItem,
-      reason,
-      dueDateChanged,
-      selectedChanges.length,
-    ],
-  );
+  const canSubmit = reason.trim().length > 0 && (selectedChanges.length > 0 || dueDateChanged);
 
   function updateItem(itemId: string, patch: Partial<EditableItem>) {
     setEditable((current) => ({
@@ -694,25 +636,6 @@ function OrderChangeRequestDraftForm({
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending || !canSubmit) return;
-    const changes = buildSelectedOrderItemChanges(items, editable);
-    const knownFoilColors = knownOrderFoilColors(foilColorNames ?? [], items);
-    if (addEnabled) {
-      changes.push({
-        operation: 'ADD',
-        templateItemId,
-        name: newName,
-        quantity: newQuantity,
-        ...(newSpecification && selectedTemplate?.pricingRoute === 'STOCK_BLANK'
-          ? { targetBlankIdentity: { paperType: selectedTemplate.paperType ?? '', paperWeightGsm: selectedTemplate.paperWeightGsm ?? 0, specification: newSpecification } }
-          : newTargetProductId && newSpecification ? {
-              targetProductId: newTargetProductId,
-              specification: newSpecification,
-            }
-          : {}),
-        frontFoilColors: addedItemFoilColors(newFrontFoilColors, knownFoilColors),
-        backFoilColors: addedItemFoilColors(newBackFoilColors, knownFoilColors),
-      });
-    }
     startTransition(() =>
       action(buildOrderChangeRequestPayload({
         orderId,
@@ -720,7 +643,7 @@ function OrderChangeRequestDraftForm({
         expectedWorkOrderVersion,
         modifyKind,
         reason,
-        items: changes,
+        items: selectedChanges,
         ...(dueDateChanged ? { promisedDate: dueDate || null } : {}),
       })),
     );
@@ -756,132 +679,28 @@ function OrderChangeRequestDraftForm({
       /> : null}
       {unchangedSelectedCount > 0 ? (
         <p
-          role={
-            selectedChanges.length === 0 && !hasValidAddedItem
-              ? 'alert'
-              : 'status'
-          }
+          role={selectedChanges.length === 0 ? 'alert' : 'status'}
           className={
-            selectedChanges.length === 0 && !hasValidAddedItem
+            selectedChanges.length === 0
               ? 'text-sm text-destructive'
               : 'text-sm text-muted-foreground'
           }
         >
-          {selectedChanges.length === 0 && !hasValidAddedItem
+          {selectedChanges.length === 0
             ? '已勾选的款式内容未发生变化，请修改名称、数量、目录规格或正反面烫金颜色。'
             : `${unchangedSelectedCount} 款内容未发生变化，本次不会提交。`}
         </p>
       ) : null}
 
-      {hasItems && !hasPackagingGroups ? <fieldset className="min-w-0 rounded-lg border p-3">
-        <legend className="px-1 text-sm font-medium">增加款式</legend>
-        <label className="flex min-h-11 cursor-pointer items-center gap-1 has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:text-muted-foreground">
-          <Checkbox className="-ml-3"
-            checked={addEnabled}
-            disabled={pending}
-            aria-label="本次申请需要添加一款"
-            onCheckedChange={setAddEnabled}
-          />
-          <span className="text-sm">本次申请需要添加一款</span>
-        </label>
-        {addEnabled ? (
-          <div className="grid min-w-0 grid-cols-1 gap-3 border-t pt-3 lg:grid-cols-2">
-            <label className="min-w-0 space-y-1 text-sm">
-              <span>参考现有款式（沿用纸张和工艺）</span>
-              <NativeSelect
-                value={templateItemId}
-                disabled={pending}
-                onChange={(event) => {
-                  setTemplateItemId(event.target.value);
-                  setNewSpecificationSelectionKey('');
-                  setNewTargetProductId(null);
-                  setNewSpecification(null);
-                }}
-                className="w-full min-w-0"
-              >
-                {items.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    #{item.sequence} · {externalPriceBusinessText(item.name)}
-                  </option>
-                ))}
-              </NativeSelect>
-            </label>
-            <label className="min-w-0 space-y-1 text-sm">
-              <span>新款式名称</span>
-              <Input
-                value={newName}
-                maxLength={64}
-                required
-                disabled={pending}
-                onChange={(event) => setNewName(event.target.value)}
-              />
-            </label>
-            <label className="min-w-0 space-y-1 text-sm">
-              <span>数量</span>
-              <Input
-                type="number"
-                min={1}
-                step={1}
-                value={newQuantity}
-                required
-                disabled={pending}
-                onChange={(event) => setNewQuantity(Number(event.target.value))}
-              />
-            </label>
-            <label className="min-w-0 space-y-1 text-sm">
-              <span>规格</span>
-              <NativeSelect
-                value={newSpecificationSelectionKey}
-                disabled={pending || !selectedTemplate}
-                onChange={(event) => {
-                  const selected = newSpecificationOptions.find(
-                    (option) => option.selectionKey === event.target.value,
-                  );
-                  setNewSpecificationSelectionKey(
-                    selected?.selectionKey ?? '',
-                  );
-                  setNewTargetProductId(selected?.productId ?? null);
-                  setNewSpecification(selected?.specification ?? null);
-                }}
-                className="w-full min-w-0"
-              >
-                <option value="">
-                  继承参考款式规格
-                  {selectedTemplate?.specification
-                    ? `：${externalPriceBusinessText(selectedTemplate.specification)}`
-                    : ''}
-                </option>
-                {newSpecificationOptions.map((option) => (
-                  <option
-                    key={option.selectionKey}
-                    value={option.selectionKey}
-                  >
-                    {externalPriceBusinessText(option.specification)}
-                  </option>
-                ))}
-              </NativeSelect>
-            </label>
-            <label className="min-w-0 space-y-1 text-sm lg:col-span-2">
-              <span>正面烫金颜色（可多色）</span>
-              <Input
-                value={newFrontFoilColors}
-                maxLength={200}
-                disabled={pending}
-                onChange={(event) => setNewFrontFoilColors(event.target.value)}
-              />
-            </label>
-            <label className="min-w-0 space-y-1 text-sm lg:col-span-2">
-              <span>反面烫金颜色（可多色）</span>
-              <Input
-                value={newBackFoilColors}
-                maxLength={200}
-                disabled={pending}
-                onChange={(event) => setNewBackFoilColors(event.target.value)}
-              />
-            </label>
-          </div>
-        ) : null}
-      </fieldset> : null}
+      {hasItems ? (
+        <p className="text-xs text-muted-foreground">
+          修改申请不能增加款式，需要增加时请
+          <Link href="/orders/new" className="mx-1 underline underline-offset-2">
+            新建工单
+          </Link>
+          录入新款式及其包装。
+        </p>
+      ) : null}
 
       <OrderChangeReasonFields
         hasItems={hasItems}

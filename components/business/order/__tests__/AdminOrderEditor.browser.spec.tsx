@@ -101,7 +101,6 @@ function mount(
         items={[item]}
         products={[]}
         canModify
-        canAdd={false}
         productionLocked={false}
         canEditDesigns={false}
         fees={<p>当前金额 ¥180.00</p>}
@@ -408,9 +407,8 @@ describe('administrator edit design', () => {
       ],
     });
   });
-  it('retains a different specification on an added style using the same product', async () => {
+  it('retains a different specification using the same product', async () => {
     mount({
-      canAdd: true,
       status: 'DRAFT',
       items: [
         { ...item, productId: 'product-1', specification: '大号封90×165' },
@@ -427,53 +425,45 @@ describe('administrator edit design', () => {
       ],
     });
     await page
-      .getByRole('button', { name: '添加款式（沿用第 1 款工艺和纸张）' })
-      .click();
-    await page
-      .getByRole('textbox', { name: '第 2 款名称', exact: true })
+      .getByRole('textbox', { name: '第 1 款名称', exact: true })
       .fill('中号红包');
     await page
       .getByRole('combobox', { name: '规格', exact: true })
-      .nth(1)
       .selectOptions(
         page
           .getByRole('combobox', { name: '规格', exact: true })
-          .nth(1)
           .getByRole('option', { name: '中号封80×115', exact: true }),
       );
     await page.getByRole('button', { name: '保存修改…', exact: true }).click();
     await expect.poll(() => mocks.preview.mock.calls.length).toBe(1);
     expect(mocks.preview.mock.calls[0][0].items).toEqual([
       expect.objectContaining({
-        operation: 'ADD',
-        templateItemId: 'item-1',
+        operation: 'UPDATE',
+        itemId: 'item-1',
         targetBlankIdentity: { paperType: '珠光艳闪', paperWeightGsm: 160, specification: '中号封80×115' },
         name: '中号红包',
       }),
     ]);
   });
   for (const productId of [null, 'legacy-blank']) {
-    for (const operation of ['ADD', 'UPDATE'] as const) {
-      it(`${operation} sends blank identity with source product ${productId}`, async () => {
-        mount({
-          canAdd: true, status: 'DRAFT',
-          items: [{ ...item, productId, specification: '大号封90×165' }],
-          products: [{ id: null, source: 'BLANK_PRICE', selectionKey: 'blank:paper:mid',
-            category: 'BLANK_STOCK', specification: '中号封80×115', paperType: '160g珠光艳闪', weight: 160, isActive: true }],
-        });
-        if (operation === 'ADD') await page.getByRole('button', { name: '添加款式（沿用第 1 款工艺和纸张）' }).click();
-        const select = page.getByRole('combobox', { name: '规格', exact: true }).nth(operation === 'ADD' ? 1 : 0);
-        await select.selectOptions(select.getByRole('option', { name: '中号封80×115', exact: true }));
-        await page.getByRole('button', { name: '保存修改…', exact: true }).click();
-        await expect.poll(() => mocks.preview.mock.calls.length).toBe(1);
-        const change = mocks.preview.mock.calls[0][0].items[0];
-        expect(change).toMatchObject({ operation, targetBlankIdentity: {
-          paperType: '珠光艳闪', paperWeightGsm: 160, specification: '中号封80×115',
-        } });
-        expect(change).not.toHaveProperty('targetProductId');
-        expect(change).not.toHaveProperty('specification');
+    it(`sends blank identity with source product ${productId}`, async () => {
+      mount({
+        status: 'DRAFT',
+        items: [{ ...item, productId, specification: '大号封90×165' }],
+        products: [{ id: null, source: 'BLANK_PRICE', selectionKey: 'blank:paper:mid',
+          category: 'BLANK_STOCK', specification: '中号封80×115', paperType: '160g珠光艳闪', weight: 160, isActive: true }],
       });
-    }
+      const select = page.getByRole('combobox', { name: '规格', exact: true });
+      await select.selectOptions(select.getByRole('option', { name: '中号封80×115', exact: true }));
+      await page.getByRole('button', { name: '保存修改…', exact: true }).click();
+      await expect.poll(() => mocks.preview.mock.calls.length).toBe(1);
+      const change = mocks.preview.mock.calls[0][0].items[0];
+      expect(change).toMatchObject({ operation: 'UPDATE', targetBlankIdentity: {
+        paperType: '珠光艳闪', paperWeightGsm: 160, specification: '中号封80×115',
+      } });
+      expect(change).not.toHaveProperty('targetProductId');
+      expect(change).not.toHaveProperty('specification');
+    });
   }
   it('asks before discarding a changed draft', async () => {
     mount();
@@ -506,19 +496,8 @@ describe('administrator edit design', () => {
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
-  it('removes an unsaved added style without deleting the existing order style', async () => {
-    mount({ canAdd: true, status: 'DRAFT' });
-    await page.getByRole('button', { name: '添加款式（沿用第 1 款工艺和纸张）' }).click();
-    await page.getByRole('textbox', { name: '第 2 款名称', exact: true }).fill('新增红包');
-    await page.getByRole('button', { name: '移除添加的款式', exact: true }).click();
-    await expect.element(page.getByRole('region', { name: '第 2 款', exact: true })).not.toBeInTheDocument();
-    await expect.element(page.getByRole('textbox', { name: '第 1 款名称', exact: true })).toHaveValue('迎春红包');
-    await expect.element(page.getByRole('button', { name: '保存修改…', exact: true })).toBeDisabled();
-    expect(mocks.save).not.toHaveBeenCalled();
-  });
-
   describe('待补运费与当前内容保持一致', () => {
-    const editable = { canAdd: true, status: 'DRAFT' as const };
+    const editable = { status: 'DRAFT' as const };
     async function openPendingFreight() {
       mocks.preview.mockResolvedValueOnce({
         status: 'preview',
@@ -538,32 +517,18 @@ describe('administrator edit design', () => {
     }
     const pricing = () => page.getByRole('region', { name: '核价结果', exact: true });
 
-    for (const [label, action] of [
-      ['还原款式', '还原第 1 款'],
-      ['添加款式', '添加款式（沿用第 1 款工艺和纸张）'],
-      ['移除添加的款式', '移除添加的款式'],
-    ] as const) {
-      it(`${label}后撤销待补运费，再次核价时重新填写`, async () => {
-        mount(editable);
-        if (action === '移除添加的款式') {
-          await page.getByRole('button', { name: '添加款式（沿用第 1 款工艺和纸张）' }).click();
-          await page.getByRole('textbox', { name: '第 2 款名称', exact: true }).fill('新增红包');
-        }
-        await page.getByRole('spinbutton', { name: '数量（个）', exact: true }).first().fill('2000');
-        await openPendingFreight();
-        await page.getByRole('button', { name: action, exact: true }).click();
-        await expect.element(pricing()).not.toBeInTheDocument();
-        await page.getByRole('textbox', { name: '第 1 款名称', exact: true }).fill('调整后的名称');
-        mocks.preview.mockClear();
-        await openPendingFreight();
-        expect(mocks.preview.mock.calls[0][0].items[0]).toEqual({
-          operation: 'UPDATE', itemId: 'item-1', name: '调整后的名称',
-          ...(action === '还原第 1 款' ? {} : { quantity: 2000 }),
-        });
-        expect(mocks.preview.mock.calls[0][0].items).toHaveLength(action.startsWith('添加款式') ? 2 : 1);
-        expect(mocks.preview.mock.calls[0][0].pendingChargeResolutions).toBeUndefined();
-      });
-    }
+    it('还原款式后撤销待补运费，再次核价时重新填写', async () => {
+      mount(editable);
+      await page.getByRole('spinbutton', { name: '数量（个）', exact: true }).fill('2000');
+      await openPendingFreight();
+      await page.getByRole('button', { name: '还原第 1 款', exact: true }).click();
+      await expect.element(pricing()).not.toBeInTheDocument();
+      await page.getByRole('textbox', { name: '第 1 款名称', exact: true }).fill('调整后的名称');
+      mocks.preview.mockClear();
+      await openPendingFreight();
+      expect(mocks.preview.mock.calls[0][0].items).toEqual([{ operation: 'UPDATE', itemId: 'item-1', name: '调整后的名称' }]);
+      expect(mocks.preview.mock.calls[0][0].pendingChargeResolutions).toBeUndefined();
+    });
 
     it('重新核价和保存前发现工单内容已变化时，要求重新核对', async () => {
       mount();
@@ -797,7 +762,6 @@ describe('administrator edit design', () => {
 
   it('allows renaming a manual-quote style without offering unsupported production edits', async () => {
     mount({
-      canAdd: true,
       status: 'DRAFT',
       foilColors: ['亚金', '红色'],
       items: [{ ...item, pricingRoute: 'MANUAL_QUOTE' }],
@@ -808,7 +772,6 @@ describe('administrator edit design', () => {
     await expect.element(page.getByRole('combobox', { name: '规格', exact: true })).toBeDisabled();
     const foil = page.getByRole('group', { name: '第 1 款正面烫金', exact: true });
     await expect.element(foil.getByRole('button', { name: '红金', exact: true })).toBeDisabled();
-    await expect.element(page.getByRole('button', { name: /添加款式（沿用第/ })).not.toBeInTheDocument();
     await page.getByRole('textbox', { name: '第 1 款名称', exact: true }).fill('人工核价旧款');
     await page.getByRole('button', { name: '保存修改…', exact: true }).click();
     await expect.poll(() => mocks.preview.mock.calls.length).toBe(1);
@@ -878,28 +841,11 @@ describe('administrator edit design', () => {
     expect(mocks.preview.mock.calls[0][0].items[0]).toMatchObject({ frontFoilColors: ['亚金'], backFoilColors: [] });
   });
 
-  it('uses a supported style as the new-style template when the first style uses manual pricing', async () => {
-    mount({
-      canAdd: true,
-      status: 'DRAFT',
-      items: [
-        { ...item, id: 'manual-item', name: '旧版人工款', pricingRoute: 'MANUAL_QUOTE' },
-        { ...item, sequence: 2 },
-      ],
-    });
-    await page.getByRole('button', { name: /添加款式（沿用第/ }).click();
-    await page.getByRole('textbox', { name: '第 3 款名称', exact: true }).fill('新增自动计价款');
-    await page.getByRole('button', { name: '保存修改…', exact: true }).click();
-    await expect.poll(() => mocks.preview.mock.calls.length).toBe(1);
-    expect(mocks.preview.mock.calls[0][0].items).toEqual([
-      expect.objectContaining({ operation: 'ADD', templateItemId: 'item-1', name: '新增自动计价款' }),
-    ]);
-  });
-
-  for (const status of ['SUBMITTED', 'CONFIRMED'] as const) {
-    it(`${status}: does not offer a new style whose design files cannot be uploaded at this stage`, async () => {
-      mount({ status, canAdd: true });
-      await expect.element(page.getByRole('button', { name: /添加款式（沿用第/ })).not.toBeInTheDocument();
+  for (const status of ['DRAFT', 'SUBMITTED', 'CONFIRMED'] as const) {
+    it(`${status}：不提供增加款式的入口，说明改为新建工单`, async () => {
+      mount({ status });
+      await expect.element(page.getByRole('link', { name: '新建完整工单', exact: true })).toHaveAttribute('href', '/orders/new');
+      await expect.element(page.getByRole('button', { name: /添加款式/ })).not.toBeInTheDocument();
       await expect.element(page.getByRole('spinbutton', { name: '数量（个）', exact: true })).toBeEnabled();
       expect(mocks.preview).not.toHaveBeenCalled();
     });
