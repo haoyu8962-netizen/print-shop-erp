@@ -554,19 +554,52 @@ test('产品、产品结构分类和工艺编辑页填写未保存内容后启�
   expect(errors).toEqual([]);
 });
 
-async function pasteReceiverText(page: Page, text: string) {
+/** 粘贴并替换框内全部文字；给出 after 时接在框内已有的这段文字末尾。 */
+async function pasteReceiverText(page: Page, text: string, after = '') {
   const box = page.getByRole('textbox', { name: /粘贴收货信息/ });
+  if (after) await expect(box).toHaveValue(after);
   await box.focus();
-  await box.evaluate((element, value) => {
+  await box.evaluate((element, { value, start }) => {
     const textarea = element as HTMLTextAreaElement;
-    textarea.select();
+    textarea.setSelectionRange(start, textarea.value.length);
     const clipboardData = new DataTransfer();
     clipboardData.setData('text/plain', value);
     textarea.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
     document.execCommand('insertText', false, value);
-  }, text);
-  await expect(box).toHaveValue(text);
+  }, { value: text, start: after.length });
+  await expect(box).toHaveValue(`${after}${text}`);
 }
+
+test('往来方默认收货地址：先粘贴省份再补粘贴其余地址，保存的省份与详细地址一致', async ({ page }) => {
+  test.setTimeout(90_000);
+  const actor = await seedMasterDataAdmin();
+  await login(page, { username: actor.username, password: E2E_PASSWORD, from: '/owner/parties/new' });
+  await page.getByLabel('类型', { exact: true }).selectOption('CUSTOMER');
+  await page.getByLabel('名称', { exact: true }).fill(`分次粘贴客户${actor.suffix}`);
+  const address = { 省份: '广东', 城市: '广州市', 区县: '越秀区', 详细地址: '旧街1号' };
+  for (const [label, value] of Object.entries(address)) await page.getByLabel(label, { exact: true }).fill(value);
+  const expectAddress = async (expected: Record<string, string>) => {
+    for (const [label, value] of Object.entries(expected)) {
+      await expect(page.getByLabel(label, { exact: true })).toHaveValue(value);
+    }
+  };
+  const notice = page.getByText('只识别到省份“浙江”', { exact: false });
+  await pasteReceiverText(page, '王五 13800138000 浙江');
+  await expect(notice).toBeVisible();
+  await expectAddress({ ...address, 收货人: '王五', 收货电话: '13800138000' });
+  await pasteReceiverText(page, '浙江省');
+  await expect(notice).toBeVisible();
+  await expectAddress(address);
+  await pasteReceiverText(page, '杭州市西湖区新路9号', '浙江省');
+  await expect(notice).toHaveCount(0);
+  await expectAddress({ 省份: '浙江', 城市: '', 区县: '', 详细地址: '杭州市西湖区新路9号' });
+  await page.getByRole('button', { name: '创建客户/供应商', exact: true }).click();
+  const id = await createdId(page, '/owner/parties');
+  const { addresses } = await readPartyState(id);
+  expect(addresses).toMatchObject([{ province: '浙江', detail: '杭州市西湖区新路9号' }]);
+  expect(addresses[0]!.city || null).toBeNull();
+  expect(addresses[0]!.district || null).toBeNull();
+});
 
 test('往来方默认收货地址：粘贴只有省份或街道名的文字，不改写已填的省市区和详细地址', async ({ page }) => {
   test.setTimeout(90_000);

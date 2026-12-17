@@ -228,6 +228,21 @@ export function parseDestinationProvince(segments: readonly string[]): string | 
   return agreed && !found.some((item) => contradicts(item, places)) ? found[0]!.province : null;
 }
 
+/**
+ * 除标注、标点和收货人以外只写了省份，如“浙江”“地址：浙江省”“王五 浙江省”。
+ * text 不含电话和平台码；contact 为已确认的收货人。
+ */
+export function namesOnlyProvince(text: string, province: string, contact: string | null): boolean {
+  const provinceAtEnd = new RegExp(
+    `^(\\p{Script=Han}*?)(?:中国)?(?:${province}(?:省|市|(?:壮族|回族|维吾尔)?自治区)?)+$`, 'u',
+  );
+  return splitWords(text).words.every((word) => {
+    const before = word.match(provinceAtEnd)?.[1];
+    if (before === undefined) return word === contact;
+    return !before || before === contact || isContactName(before);
+  });
+}
+
 /** 以省名开头的地区文字不作为收货人姓名，“江西平”这类姓名除外。 */
 export function startsWithProvinceName(word: string): boolean {
   return provinceAt(word, 0) !== null && !PERSON_NAME.test(word);

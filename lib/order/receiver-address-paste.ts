@@ -1,6 +1,8 @@
 import type { ClipboardEvent } from 'react';
 import { normalizeZtoProvince } from '../price/external-order-charges';
-import { parseDestinationProvince, startsWithProvinceName } from './destination-province';
+import { namesOnlyProvince, parseDestinationProvince, startsWithProvinceName } from './destination-province';
+
+const PHONE = /(?<!\d)(1[3-9](?:[-\s]?\d){9}|0\d{2,3}[-\s]?\d{7,8})(?!\d)/;
 
 /**
  * Pasted receiver strings ("张三，138…，浙江省杭州市…[平台码]") are parsed once,
@@ -28,9 +30,7 @@ export function parsePastedReceiverAddress(value: string): PastedReceiverFacts {
     .trim()
     .replace(/[\r\n\t,，|]+/g, ' ')
     .replace(/\s+/g, ' ');
-  const phoneMatch = normalized.match(
-    /(?<!\d)(1[3-9](?:[-\s]?\d){9}|0\d{2,3}[-\s]?\d{7,8})(?!\d)/,
-  );
+  const phoneMatch = normalized.match(PHONE);
   const receiverPhone = phoneMatch?.[1]?.replace(/\s/g, '') ?? null;
   const province = parseDestinationProvince(
     phoneMatch ? normalized.split(phoneMatch[0]) : [normalized],
@@ -40,7 +40,7 @@ export function parsePastedReceiverAddress(value: string): PastedReceiverFacts {
   )?.[1];
   const nameCandidates = normalized
     .replace(phoneMatch?.[0] ?? '', ' ')
-    .replace(/(?:收货人|联系人|姓名|电话|手机|地址)\s*[:：]?/g, ' ')
+    .replace(/(?:收货人|联系人|姓名|电话|手机|(?:收货|收件|详细)?地址)\s*[:：]?/g, ' ')
     .split(/\s+/)
     .map((candidate) => candidate.trim())
     .filter(
@@ -110,9 +110,10 @@ export function parseExternalReceiverDisplay(raw: string): ReceiverAddressDispla
 export function parseReceiverAddressInput(value: string): ParsedReceiverAddress {
   const facts = parsePastedReceiverAddress(value);
   const display = parseExternalReceiverDisplay(value);
+  const displayName = display.receiverName === facts.province ? null : display.receiverName;
   return {
     // 没有电话时，逗号前的文字也可能是楼栋或门店，不作为收货人。
-    receiverName: facts.receiverName ?? (facts.receiverPhone ? display.receiverName : null),
+    receiverName: facts.receiverName ?? (facts.receiverPhone ? displayName : null),
     receiverPhone: facts.receiverPhone ?? display.receiverPhone,
     province: facts.province,
     address: display.address,
@@ -165,15 +166,18 @@ export type ReceiverRecognition = {
 };
 
 export function recognizeReceiver(text: string): ReceiverRecognition {
-  return { text, facts: receiverFacts(parseReceiverAddressInput(text)) };
+  return { text, facts: receiverFacts(text, parseReceiverAddressInput(text)) };
 }
 
-function receiverFacts(parsed: ParsedReceiverAddress): ReceiverFacts {
+function receiverFacts(text: string, parsed: ParsedReceiverAddress): ReceiverFacts {
+  const contact = confirmsReceiverName(text, parsed) ? parsed.receiverName : null;
+  const rest = text.replace(PHONE, ' ').replace(parsed.platformCode ?? '', '');
+  const provinceOnly = parsed.province !== null && namesOnlyProvince(rest, parsed.province, contact);
   return {
     receiverName: parsed.receiverName,
     receiverPhone: parsed.receiverPhone,
     province: parsed.province,
-    addressDetail: stripProvincePrefix(parsed.address, parsed.province) || null,
+    addressDetail: provinceOnly ? null : stripProvincePrefix(parsed.address, parsed.province) || null,
   };
 }
 
@@ -188,7 +192,7 @@ export function receiverAddressChange(
 ): ReceiverAddressChange {
   const previous = before.facts;
   const parsed = parseReceiverAddressInput(next);
-  const facts = receiverFacts(parsed);
+  const facts = receiverFacts(next, parsed);
   const supplied = pasted === null ? null : {
     ...suppliedReceiverFacts(pasted),
     addressDetail: facts.addressDetail,
@@ -255,11 +259,12 @@ export function applyPartyReceiverChange(
       notice: `只识别到省份“${pastedProvince}”，没有改动已填的地址。请粘贴包含省、市和详细地址的完整地址。`,
     };
   }
-  const replacing = Boolean(pastedProvince) && detailGiven;
+  // 省份可能来自粘贴框里原有的文字，整组替换时以整段文字的省份为准。
+  const replacing = pastedProvince !== null && detailGiven;
   return {
     next: {
       ...contacts,
-      province: change.resolve('province', current.province),
+      province: replacing ? pastedProvince : change.resolve('province', current.province),
       city: replacing ? '' : current.city,
       district: replacing ? '' : current.district,
       detail: change.resolve('addressDetail', current.detail),
