@@ -10,8 +10,13 @@ const { dbMock } = vi.hoisted(() => ({
     $queryRaw: vi.fn(),
   },
 }));
+vi.mock('server-only', () => ({}));
 vi.mock('@/lib/db', () => ({ db: dbMock }));
 
+import { analyticsCsv } from '../analytics/export';
+import { parseAnalyticsFilters } from '../analytics/filters';
+import { inventoryReport } from '../analytics/inventory';
+import type { AnalyticsTx } from '../analytics/queries';
 import { getMaterialInventoryDashboard } from '../material-inventory';
 
 beforeEach(() => {
@@ -156,6 +161,31 @@ describe('getMaterialInventoryDashboard', () => {
 
     const { totals } = await getMaterialInventoryDashboard(new Date('2026-06-28T06:00:00Z'));
     expect(totals).toMatchObject({ stockValue, missingCostCount });
+  });
+
+  it('每行先取到分再合计，合计等于所列各行之和，与经营分析的明细、合计和导出相同', async () => {
+    const stocks = [['1.00', '0.0050'], ['1.00', '0.0050'], ['3.33', '0.0150'], ['0.01', '0.4900'], ['2.00', '1.2500']]
+      .map(([currentStock, averageCost], index) => ({
+        id: `m${index}`, code: `M-${index}`, name: `物料${index}`, category: MaterialCategory.OTHER, specification: null, unit: '个',
+        currentStock: new Decimal(currentStock!), safetyStock: null, averageCost: new Decimal(averageCost!), isActive: true,
+      }));
+    dbMock.material.findMany.mockResolvedValue(stocks);
+    dbMock.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    const { rows, totals } = await getMaterialInventoryDashboard(new Date('2026-06-28T06:00:00Z'));
+    const values = rows.map((row) => row.stockValue);
+    expect(values).toEqual(['0.01', '0.01', '0.05', '0.00', '2.50']);
+    expect(totals.stockValue).toBe('2.57');
+
+    const empty = { count: vi.fn().mockResolvedValue(0), findMany: vi.fn().mockResolvedValue([]) };
+    const client = {
+      purchaseOrderItem: empty, purchaseReceiptItem: empty,
+      material: { count: vi.fn().mockResolvedValue(stocks.length), findMany: vi.fn().mockResolvedValue(stocks) },
+    } as unknown as AnalyticsTx;
+    const filters = parseAnalyticsFilters({ view: 'inventory', inventoryKind: 'stock' });
+    const report = await inventoryReport(client, filters);
+    expect(report.details.rows.map((row) => row[6]!.value)).toEqual(values);
+    expect(report.metrics.find((metric) => metric.label === '当前库存参考金额')!.value).toBe(totals.stockValue);
+    expect(analyticsCsv(report, filters)).toContain(`"当前库存参考金额","${totals.stockValue}"`);
   });
 
   it('filters material facts by q across code, name, specification, unit, and pinyin', async () => {

@@ -5,6 +5,7 @@ import {
 } from '../generated/prisma/client';
 import { db } from './db';
 import { todayShanghai } from './dashboard/shanghai-clock';
+import { materialStockValue } from './material-stock-value';
 import { sortBySearchRelevance } from './search-ranking';
 
 type MaterialRow = {
@@ -176,11 +177,11 @@ export async function getMaterialInventoryDashboard(
       material.safetyStock == null ? null : decimal(material.safetyStock);
     const averageCost =
       material.averageCost == null ? null : decimal(material.averageCost);
-    const stockValue = averageCost == null ? null : currentStock.times(averageCost);
+    const stockValue = materialStockValue(currentStock, averageCost);
     const todayIn = decimal(today?.totalIn);
     const todayOut = decimal(today?.totalOut);
 
-    if (stockValue) stockValueTotal = stockValueTotal.plus(stockValue);
+    if (stockValue !== null) stockValueTotal = stockValueTotal.plus(stockValue);
     if (!currentStock.isZero()) {
       stockedCount += 1;
       if (averageCost == null) missingCostCount += 1;
@@ -201,7 +202,7 @@ export async function getMaterialInventoryDashboard(
       currentStock: currentStock.toFixed(2),
       safetyStock: safetyStock?.toFixed(2) ?? null,
       averageCost: averageCost?.toFixed(4) ?? null,
-      stockValue: stockValue?.toFixed(2) ?? null,
+      stockValue,
       isBelowSafetyStock: safetyStock != null && currentStock.lte(safetyStock),
       transactionCount: count(movement?.transactionCount),
       totalIn: fixed(movement?.totalIn),
