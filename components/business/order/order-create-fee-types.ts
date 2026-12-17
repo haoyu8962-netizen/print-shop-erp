@@ -23,6 +23,15 @@ export type OrderFormBRailLogistics = {
   shippingAmount: string | null;
   packagingAmount: string | null;
   totalAmount: string | null;
+  /** 只有部分地址待核时，其余地址的运费之和。 */
+  knownShippingAmount?: string | null;
+  /** 多个地址寄付时逐个地址的运费。 */
+  addresses?: Array<{
+    key: string;
+    label: string;
+    status: OrderFormBQuoteStatus;
+    amount: string | null;
+  }>;
   shippingLabel?: string;
   packagingLabel?: string;
   message?: string | null;
@@ -31,6 +40,8 @@ export type OrderFormBRailLogistics = {
 export type ExternalSalesPackagingQuote = {
   status: OrderFormBQuoteStatus;
   amount: string | null;
+  /** 只有部分包装组待核时，其余包装组的金额之和。 */
+  knownAmount?: string | null;
   label?: string;
   message?: string | null;
   pricingSource?: 'AUTO' | 'ADMIN' | 'MIXED';

@@ -28,14 +28,42 @@ const STORED_PAPER_TERMS: ReadonlyArray<readonly [string, readonly string[]]> = 
   ['杂色珠光纸', ['杂色珠光']],
 ];
 
-/** The typed text plus the stored spellings it may refer to, for contains-matching. */
-export function paperSearchValues(query: string): string[] {
-  const values = new Set([query]);
-  for (const [display, stored] of STORED_PAPER_TERMS) {
-    if (!query.includes(display)) continue;
-    for (const name of stored) values.add(query.replaceAll(display, name));
+/**
+ * Stored spellings that display as text containing `value` around one term: the
+ * whole term, a fragment inside it, or text that runs into its start or out of its end.
+ */
+function storedTermVariants(value: string, display: string, stored: readonly string[]): string[] {
+  if (!value) return [];
+  if (value.includes(display)) return stored.map((name) => value.replaceAll(display, name));
+  if (display.includes(value)) return [...stored];
+  const variants: string[] = [];
+  for (let size = Math.min(value.length, display.length) - 1; size > 0; size -= 1) {
+    if (value.endsWith(display.slice(0, size))) {
+      const before = value.slice(0, value.length - size);
+      variants.push(...stored.map((name) => before + name));
+    }
+    if (value.startsWith(display.slice(display.length - size))) {
+      const after = value.slice(size);
+      variants.push(...stored.map((name) => name + after));
+    }
   }
-  return [...values];
+  return variants;
+}
+
+/**
+ * The typed text plus the stored spellings it may refer to, for contains-matching.
+ * Users may type any part of a displayed name, so a fragment such as 艳红 also
+ * reaches 珠光艳闪. Values already covered by a shorter value are dropped.
+ */
+export function paperSearchValues(query: string): string[] {
+  let values = [query];
+  for (const [display, stored] of STORED_PAPER_TERMS) {
+    values = [...values, ...values.flatMap((value) => storedTermVariants(value, display, stored))];
+  }
+  const unique = [...new Set(values)];
+  return unique.filter(
+    (value) => value === query || !unique.some((other) => other !== value && value.includes(other)),
+  );
 }
 
 /**

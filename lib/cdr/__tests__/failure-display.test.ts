@@ -9,6 +9,7 @@ describe('cdrBundleFailureDisplay', () => {
     expect(cdrBundleFailureDisplay('WorkerLeaseExpired').title).toBe(
       '后台处理超时',
     );
+    expect(cdrBundleFailureDisplay('CdrBundleOutOfScopeError').title).toBe('工单已不在待生产范围');
     expect(cdrBundleFailureDisplay('CdrZipError').title).toBe(
       '文件或存储处理失败',
     );

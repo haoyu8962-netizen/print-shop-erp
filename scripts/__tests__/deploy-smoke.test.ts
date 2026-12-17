@@ -1,5 +1,8 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer, type Server, type ServerResponse } from 'node:http';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 describe('production deploy smoke jobs gate', () => {
@@ -123,6 +126,51 @@ describe('production deploy smoke jobs gate', () => {
     expect(result.code).toBe(1);
     expect(result.stderr).toContain('DISCONNECTED');
     expect(result.stdout).not.toContain('[deploy-smoke] completed');
+  });
+});
+
+describe('发布后检查的数据库目标（F175）', () => {
+  const BASE = 'postgresql://app@127.0.0.1:5432/erp_base';
+  const LIVE = 'postgresql://app@127.0.0.1:5432/erp_live';
+
+  it.each([
+    { name: '生产检查读取运行进程使用的数据库', environment: 'production', shell: undefined, expected: LIVE },
+    { name: '命令行传入的地址优先', environment: 'production', shell: 'postgresql://app@127.0.0.1:5432/erp_shell',
+      expected: 'postgresql://app@127.0.0.1:5432/erp_shell' },
+    { name: '非生产检查仍读取 .env', environment: 'development', shell: undefined, expected: BASE },
+  ])('$name', async ({ environment, shell, expected }) => {
+    const root = await mkdtemp(resolve(tmpdir(), 'erp-deploy-smoke-'));
+    try {
+      for (const file of ['scripts/deploy-smoke.mjs', 'scripts/deploy-jobs-gate.mjs',
+        'lib/background-jobs/heartbeat-timing.mjs']) {
+        await cp(resolve(file), resolve(root, file), { recursive: true });
+      }
+      await writeFile(resolve(root, '.env'), `DATABASE_URL="${BASE}"\n`);
+      await writeFile(resolve(root, '.env.production'), `DATABASE_URL="${LIVE}"\n`);
+      await mkdir(resolve(root, 'node_modules/.bin'), { recursive: true });
+      await mkdir(resolve(root, 'node_modules/pg'));
+      for (const name of ['@next', 'dotenv']) {
+        await symlink(resolve('node_modules', name), resolve(root, 'node_modules', name));
+      }
+      // 只记录收到的连接串，不连接数据库；index 检查记录后即结束。
+      await writeFile(resolve(root, 'node_modules/.bin/prisma'), [
+        `#!${process.execPath}`,
+        `require('${resolve('node_modules/dotenv')}').config({ quiet: true });`,
+        "console.log('prisma=' + process.argv.slice(2).join(' ') + '=' + process.env.DATABASE_URL);",
+      ].join('\n'), { mode: 0o755 });
+      await writeFile(resolve(root, 'node_modules/pg/index.js'),
+        'exports.Client = class { constructor(options) { console.log("index=" + options.connectionString); process.exit(0); } };\n');
+
+      const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, NODE_ENV: environment as 'production' };
+      if (shell) env.DATABASE_URL = shell;
+      const output = execFileSync(process.execPath, ['scripts/deploy-smoke.mjs', '--skip-build', '--skip-pdf-browser'],
+        { cwd: root, env, encoding: 'utf8' });
+
+      expect(output).toContain(`prisma=migrate status=${expected}`);
+      expect(output).toContain(`index=${expected}`);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
 

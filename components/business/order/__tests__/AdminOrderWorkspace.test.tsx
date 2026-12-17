@@ -69,6 +69,15 @@ describe('AdminOrderWorkspace', () => {
     expect(html).toContain('富行列表');
   });
 
+  it('筛选选项读取失败时仍保留已应用的业务员和工艺线，可选「全部」清除', () => {
+    const query = parseAdminOrderWorkspaceQuery({ queue: 'all', submitterId: 'sales-9', craftId: 'craft-9' }).query;
+    const html = renderWorkspace(query, { submitters: [], workers: [], crafts: [] });
+    expect(html).toContain('<option value="sales-9" selected="">当前所选业务员</option>');
+    expect(html).toContain('<option value="craft-9" selected="">当前所选工艺线</option>');
+    expect(html).toContain('<option value="">全部业务员</option>');
+    expect(html).toContain('<option value="">全部工艺线</option>');
+  });
+
   it('renders an old customer-filter bookmark exactly like the unfiltered workspace', () => {
     const bookmarked = parseAdminOrderWorkspaceQuery({
       queue: 'all',
@@ -89,16 +98,19 @@ describe('AdminOrderWorkspace', () => {
   });
 });
 
-function renderWorkspace(query: AdminOrderWorkspaceQuery) {
+function renderWorkspace(
+  query: AdminOrderWorkspaceQuery,
+  options = {
+    submitters: [{ id: 'sales-1', label: '业务员甲' }],
+    workers: [],
+    crafts: [{ id: 'craft-1', label: '局部烫金' }],
+  },
+) {
   return renderToStaticMarkup(
     <AdminOrderWorkspace
       query={query}
       issues={[]}
-      options={{
-        submitters: [{ id: 'sales-1', label: '业务员甲' }],
-        workers: [],
-        crafts: [{ id: 'craft-1', label: '局部烫金' }],
-      }}
+      options={options}
       billingStats={{
         receivableAmount: '998.50',
         receivableBillCount: 2,

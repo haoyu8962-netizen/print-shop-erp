@@ -23,6 +23,18 @@ beforeEach(() => {
 });
 
 describe('prepareDesignFile', () => {
+  it.each([
+    [150 * 1024 * 1024, true],
+    [200 * 1024 * 1024, true],
+    [200 * 1024 * 1024 + 1, false],
+  ])('CDR 文件 %s 字节按 200 MB 上限判断（可选择：%s）', (size, accepted) => {
+    const file = new File(['cdr'], 'source.cdr', { type: 'application/octet-stream' });
+    Object.defineProperty(file, 'size', { value: size });
+    const result = prepareDesignFile(file);
+    expect(result.ok).toBe(accepted);
+    if (!result.ok) expect(result.message).toBe('文件过大，上限 200 MB');
+  });
+
   it('normalizes an unnamed clipboard PNG to an extension-bound file name', () => {
     const clipboardFile = new File(['png'], '', { type: 'image/png' });
     const result = prepareDesignFile(clipboardFile, {

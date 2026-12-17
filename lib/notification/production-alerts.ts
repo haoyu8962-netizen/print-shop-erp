@@ -1,4 +1,5 @@
 import Decimal from 'decimal.js';
+import { orderLinkPath } from '../order/order-link';
 import { assertExecutionFence, type ExecutionFence } from '../execution-fence';
 import { isPackingAhead } from '../production/stage-progress';
 import type { dispatchNotification } from './dispatch';
@@ -312,7 +313,7 @@ export async function runProductionAlertNotificationTask(
           orderId: candidate.orderId,
           orderNo: candidate.orderNo,
           summary: `打包进度 ${candidate.packingProgress}，烫金进度 ${candidate.foilingProgress}，请核对漏报`,
-          deepLink: `/orders#wo=${encodeURIComponent(candidate.orderNo)}`,
+          deepLink: orderLinkPath(candidate.orderNo),
         },
         {
           dedupeKey: `notification:PRODUCTION_PROGRESS_ANOMALY:${candidate.orderId}:${candidate.triggerProgressId}`,
@@ -330,7 +331,7 @@ export async function runProductionAlertNotificationTask(
           orderId: candidate.orderId,
           orderNo: candidate.orderNo,
           summary: `下发后已满 ${configuration.stagnationDays} 天仍无有效扫码认领`,
-          deepLink: `/orders#wo=${encodeURIComponent(candidate.orderNo)}`,
+          deepLink: orderLinkPath(candidate.orderNo),
         },
         {
           dedupeKey: `notification:PRODUCTION_STAGNANT:${candidate.orderId}:${candidate.releaseKey}`,

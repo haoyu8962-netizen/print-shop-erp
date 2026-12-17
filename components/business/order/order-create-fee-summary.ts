@@ -70,7 +70,9 @@ export function orderCreateFeeSummary(input: SummaryInput) {
     ...(pending(packaging.status) ? ['待核包装费'] : []),
     ...(plateFee ? ['制版费'] : []),
     ...(logistics?.packagingAmount == null ? ['待核纸箱费'] : []),
-    ...(logistics?.shippingAmount == null ? ['快递费'] : []),
+    ...(logistics?.shippingAmount == null
+      ? [logistics?.knownShippingAmount == null ? '快递费' : '部分地址的快递费']
+      : []),
   ];
   if (totalSemantics === 'EXCLUDES_MANUAL_ITEMS' && excludedLabels.length === 0)
     excludedLabels.push('待核费用');

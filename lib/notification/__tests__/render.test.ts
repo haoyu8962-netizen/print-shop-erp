@@ -5,6 +5,14 @@ beforeEach(() => vi.stubEnv('APP_PUBLIC_URL', ''));
 afterEach(() => vi.unstubAllEnvs());
 
 describe('renderTemplate', () => {
+  it('现行的工单地址同样转成完整链接', () => {
+    vi.stubEnv('APP_PUBLIC_URL', 'https://erp.example.com/');
+
+    expect(
+      renderTemplate('[查看工单]({deepLink})', { deepLink: '/orders?wo=GD%20001%2F02' }),
+    ).toBe('[查看工单](https://erp.example.com/orders?wo=GD%20001%2F02)');
+  });
+
   it('resolves a work-order deep link against the configured public origin', () => {
     vi.stubEnv('APP_PUBLIC_URL', 'https://erp.example.com/');
 

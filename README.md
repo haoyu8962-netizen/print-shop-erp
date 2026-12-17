@@ -356,7 +356,7 @@ fc-list :lang=zh | head
 
 ### 7. 更新部署与上线验收
 
-现有生产使用候选目录切换，禁止直接照抄通用 `deploy/update.sh` 在应用机原地构建。
+现有生产使用候选目录切换，禁止直接照抄通用 `deploy/update.sh`，它会在运行的机器上构建。
 可执行步骤统一看 [部署指南](docs/部署指南.md)，候选前置看
 [上线前置操作清单](docs/上线前置操作清单.md)，自动检查范围看
 [smoke 清单](docs/deployment-smoke-checklist.md)。先核对目标 SHA 与实际待迁移差异；

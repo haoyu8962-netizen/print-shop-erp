@@ -182,7 +182,7 @@ describe('runProductionAlertNotificationTask', () => {
         orderId: 'order-1',
         orderNo: 'GD-260902-001',
         summary: '打包进度 5，烫金进度 0，请核对漏报',
-        deepLink: '/orders#wo=GD-260902-001',
+        deepLink: '/orders?wo=GD-260902-001',
       },
       {
         dedupeKey:
@@ -197,7 +197,7 @@ describe('runProductionAlertNotificationTask', () => {
         orderId: 'order-2',
         orderNo: 'GD-260831-002',
         summary: '下发后已满 2 天仍无有效扫码认领',
-        deepLink: '/orders#wo=GD-260831-002',
+        deepLink: '/orders?wo=GD-260831-002',
       },
       {
         dedupeKey:

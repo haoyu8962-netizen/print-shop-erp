@@ -2,7 +2,7 @@
 // 由 lib/auth/schemas.ts 按域拆出（2026-09-14）；对外仍通过 lib/auth/schemas.ts 统一导出。
 import { z } from 'zod';
 import { ReworkCause, OrderPackagingMode, OrderCraft } from '../../../generated/prisma/enums';
-import { MAX_ORDER_ITEMS_PER_ORDER } from '../../order/limits';
+import { MAX_ORDER_ITEMS_PER_ORDER, MAX_ORDER_PACKAGING_GROUPS, ORDER_PACKAGING_GROUP_LIMIT_MESSAGE } from '../../order/limits';
 import { persistedOrderItemFoilSideColorsField } from '@/lib/auth/schemas/shared';
 import { craftIdSchema, formBoolean, moneyOptionalField, optionalDateFieldPartial, optionalFormBoolean, optionalShipmentText, optionalTrimmedText, orderItemFoilColorsField, orderItemFoilSideColorsField, orderItemMoneyOptionalField, orderItemQuantityField, requiredFormBoolean, requiredTrimmedText, shipmentBillableWeightField, shipmentChargeMoneyField } from './shared';
 
@@ -546,7 +546,7 @@ export const finalizeOrderPricingSchema = z
           reason: optionalTrimmedText('包装组定价依据', 500),
         }),
       )
-      .max(20, '单工单包装组不超过 20 组')
+      .max(MAX_ORDER_PACKAGING_GROUPS, ORDER_PACKAGING_GROUP_LIMIT_MESSAGE)
       .default([]),
     orderCharges: z
       .array(

@@ -413,7 +413,7 @@ describe('createReworkOrder', () => {
       expect.objectContaining({
         orderId: 'rework-1',
         summary: '重做工单已提交，已下发生产',
-        deepLink: '/orders#wo=GD-260731-001',
+        deepLink: '/orders?wo=GD-260731-001',
       }),
       { dedupeKey: 'notification:ORDER_SUBMITTED:rework-1' },
     );

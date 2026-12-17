@@ -1,6 +1,7 @@
 import { assertProductionFactsReadyForChange, productionFactsToken } from '@/lib/production/fact-guards';
 import { preserveCarriedCompletionInTx, reconcileProductionOrderInTx } from '@/lib/production/order-state';
 import { productionMinimumByItem } from '@/lib/production/cancellation-production';
+import { orderLinkPath } from '@/lib/order/order-link';
 import { canConfirmHistoricalBlankPrice } from './historical-blank-price-input';
 import { sameHistoricalBlankIdentity } from './historical-blank-price';
 import { assertBlankPriceAdmissionInTx, BlankPriceAdmissionError } from './blank-price-admission';
@@ -750,7 +751,7 @@ export async function createOrderChangeRequest(
           // Deliberately do not forward the free-text reason: it may contain a
           // customer name, price, phone number, or other sensitive detail.
           summary: `${actor.role === Role.ADMIN ? '管理员' : '销售'}已提交${requestKind}申请，待工厂确认`,
-          deepLink: `/orders#wo=${encodeURIComponent(order.orderNo)}`,
+          deepLink: orderLinkPath(order.orderNo),
         };
         const queued = await enqueueNotificationInTransaction(
           tx as unknown as EnqueueClient,

@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import nextEnv from '@next/env';
 import {
   assessDeployJobsGate,
   deployJobsGateFailureMessage,
@@ -15,6 +16,7 @@ const dryRun = args.has('--dry-run');
 const skipBuild = args.has('--skip-build');
 const skipPdfBrowser = args.has('--skip-pdf-browser');
 const requireBaseUrl = args.has('--require-base-url');
+const ROUTE_TIMEOUT_MS = 30_000;
 const runSeed = process.env.DEPLOY_SMOKE_RUN_SEED === 'true';
 const baseUrl =
   process.env.DEPLOY_SMOKE_BASE_URL ||
@@ -87,6 +89,8 @@ async function request(path, init = {}) {
   const url = new URL(path, baseUrl);
   return fetch(url, {
     redirect: 'manual',
+    // 连接后一直不返回的探针按失败处理，不无限等待。
+    signal: AbortSignal.timeout(ROUTE_TIMEOUT_MS),
     ...init,
   });
 }
@@ -210,6 +214,10 @@ async function checkDatabaseIndexes() {
 
 async function main() {
   ensureNodeModules();
+  // 生产检查与 Web、worker 使用同一组环境文件；命令行传入的变量仍优先。
+  if (process.env.NODE_ENV === 'production') {
+    nextEnv.loadEnvConfig(root, false, { info() {}, error: console.error });
+  }
   run('prisma validate', localBin('prisma'), ['validate']);
   run('prisma migrate status', localBin('prisma'), ['migrate', 'status']);
   await checkDatabaseIndexes();

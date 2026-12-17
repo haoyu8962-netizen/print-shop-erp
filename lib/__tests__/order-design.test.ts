@@ -245,6 +245,14 @@ describe('recordOrderItemDesign', () => {
     expect(txMock.orderItemDesign.create).not.toHaveBeenCalled();
   });
 
+  it('CDR 实际大小超过 200 MB 一个字节 → 拒绝并说明上限', async () => {
+    headMock.mockResolvedValue(headOk(String(200 * 1024 * 1024 + 1)));
+    await expect(
+      recordOrderItemDesign({ ...baseInput, fileType: DesignFileType.CDR, fileName: 'art.cdr', objectKey: `upload-tmp/o1/i1/cdr-${UUID}.cdr` }, salesActor, configuredEnv),
+    ).rejects.toThrow('已上传文件超过大小上限（200 MB）');
+    expect(txMock.orderItemDesign.create).not.toHaveBeenCalled();
+  });
+
   it('HEAD 缺 Content-Length → 拒绝', async () => {
     headMock.mockResolvedValue({ res: { status: 200, headers: {} } });
     await expect(

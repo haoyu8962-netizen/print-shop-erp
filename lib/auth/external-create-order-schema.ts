@@ -1,7 +1,7 @@
 import { OrderPackagingMode } from '@/generated/prisma/enums';
 import { MAX_CREATE_ORDER_UNITS_PER_BAG } from '@/lib/order/create-order-packaging';
 import { hasDuplicateFoilColors } from '@/lib/order/foil-color-identity';
-import { MAX_PAPER_LABEL_LENGTH } from '@/lib/order/limits';
+import { MAX_ORDER_ITEMS_PER_ORDER, MAX_PAPER_LABEL_LENGTH, ORDER_ITEM_LIMIT_MESSAGE } from '@/lib/order/limits';
 import { z } from 'zod';
 import { orderDimensionMm } from './schemas/shared';
 
@@ -123,7 +123,7 @@ const externalCreateOrderFactsObject = z
     isSfCollect: z.boolean().default(false),
     packRaw: optionalTrimmed(500),
     remark: optionalTrimmed(1_000),
-    styles: z.array(externalCreateOrderStyleSchema).min(1).max(20),
+    styles: z.array(externalCreateOrderStyleSchema).min(1).max(MAX_ORDER_ITEMS_PER_ORDER, ORDER_ITEM_LIMIT_MESSAGE),
   })
   .strict();
 

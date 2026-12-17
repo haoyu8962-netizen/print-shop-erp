@@ -5,7 +5,7 @@ import {
   signDesignUploadAction,
 } from '@/actions/design-upload';
 import { DesignFileType } from '@/generated/prisma/enums';
-import { FILE_SIZE_LIMITS } from '@/lib/oss/types';
+import { FILE_SIZE_LIMITS, fileSizeLimitLabel } from '@/lib/oss/types';
 
 type DesignFileDescriptor = {
   fileType: typeof DesignFileType.IMAGE | typeof DesignFileType.CDR;
@@ -101,7 +101,7 @@ export function prepareDesignFile(
   if (file.size > sizeLimit) {
     return {
       ok: false,
-      message: `文件过大，上限 ${Math.round(sizeLimit / (1024 * 1024))} MiB`,
+      message: `文件过大，上限 ${fileSizeLimitLabel(descriptor.fileType)}`,
     };
   }
 

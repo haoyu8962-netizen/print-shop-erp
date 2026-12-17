@@ -1,5 +1,6 @@
 import { assertExecutionFence, type ExecutionFence } from '../execution-fence';
 import type { dispatchNotification } from '../notification/dispatch';
+import { orderLinkPath } from '../order/order-link';
 import {
   scanPendingFactoryBacklog,
   type PendingFactoryBacklogCandidate,
@@ -62,7 +63,7 @@ export async function runPendingFactoryBacklogTask(
       orderId: candidate.representativeOrder.id,
       orderNo: candidate.representativeOrder.orderNo,
       summary: `当前待工厂确认 ${candidate.count} 单，已达到提醒阈值 ${candidate.threshold} 单`,
-      deepLink: `/orders#wo=${encodeURIComponent(candidate.representativeOrder.orderNo)}`,
+      deepLink: orderLinkPath(candidate.representativeOrder.orderNo),
     },
     {
       // One aggregate occurrence per Shanghai day. Count/anchor changes during

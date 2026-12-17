@@ -4,7 +4,7 @@ import {
   appendCreatePackagingGroup, applyOrderPackagingMixing, applyOrderPackagingType, applySpecPackagingType,
   createPackagingGroupIndex, createPackagingRows, orderPackagingSelection, summarizeCreatePackaging,
 } from '@/lib/order/create-packaging-selection';
-import type { OrderPackagingView } from './order-form-b/OrderPackagingSection';
+import { PACKAGING_GROUPS_FIELD_ID, type OrderPackagingView } from './order-form-b/OrderPackagingSection';
 import { parsePastedReceiverAddress } from '@/lib/order/receiver-address-paste';
 import { ReceiverAddressPasteField } from './ReceiverAddressPasteField';
 // Tests and older callers import the parser from here.
@@ -22,7 +22,7 @@ import {
   hasOnlyDesignNameErrors,
   unifyDesignNames,
 } from './order-form-design-names';
-import { MAX_ORDER_ITEMS_PER_ORDER } from '@/lib/order/limits';
+import { MAX_ORDER_ITEMS_PER_ORDER, packagingGroupLimitIssue } from '@/lib/order/limits';
 import { OrderSampleEntry, prepareSampleOrderEntry, useSampleOrderEntry } from './OrderSampleEntry';
 import { OrderCreateFeeDetails } from './OrderCreateFeeDetails';
 import { orderCreateFeeSummary } from './order-create-fee-summary';
@@ -36,7 +36,8 @@ import {
   type PackagingType,
 } from '@/lib/order/packaging-mode';
 import { AdminCreatePriceFields } from './AdminCreatePriceFields';
-import { adminCreatePriceFactsKey, calculateAdminCreatePrice, sumCreateKnownAmounts, adminPackagingPriceFactsKey, calculateAdminPackagingPrice } from '@/lib/order/admin-create-price';
+import { adminCreatePriceFactsKey, calculateAdminCreatePrice, replaceCreateKnownAmounts, sumCreateKnownAmounts, adminPackagingPriceFactsKey, calculateAdminPackagingPrice } from '@/lib/order/admin-create-price';
+import { partlyKnownAmount, shippingFeesByAddress } from './order-create-known-fees';
 import { WorkbenchOrderTransfer } from './WorkbenchOrderTransfer';
 import { LocalOrderDrafts } from './LocalOrderDrafts';
 import { ActionNotice } from '@/components/ui-business';
@@ -2525,7 +2526,9 @@ function readOrderQuotePresentation({
       shipments: shipmentGapInputs,
     },
   });
+  const packagingLimitIssue = packagingGroupLimitIssue(watchedPackagingGroups.length);
   const adminPriceGaps: Array<{ label: string; fieldId: string; itemIndex?: number }> = [
+    ...(packagingLimitIssue ? [{ label: packagingLimitIssue, fieldId: PACKAGING_GROUPS_FIELD_ID }] : []),
     ...adminPrices.flatMap((value, index) => value?.error ? [{ label: `款式 #${index + 1}：${value.error}`, fieldId: `items.${index}.adminPrice.amount`, itemIndex: index }] : []),
     ...adminPackagingPrices.flatMap((value, index) => value?.error ? [{ label: `包装组 ${index + 1}：${value.error}`, fieldId: `packagingGroups.${index}.adminPrice.amount`, itemIndex: watchedItems.findIndex((_, item) => createPackagingGroupIndex(watchedPackagingGroups, item) === index) }] : []),
   ];
@@ -2607,6 +2610,7 @@ function readOrderQuotePresentation({
         packagingAmount:
           currentLogisticsResult?.suggestedPackagingTotal ?? null,
         totalAmount: currentLogisticsResult?.suggestedTotal ?? null,
+        ...shippingFeesByAddress(currentLogisticsResult),
         shippingLabel: watchedIsSfCollect
           ? '快递费 · 顺丰到付'
           : watchedShipments.length > 0
@@ -2624,7 +2628,12 @@ function readOrderQuotePresentation({
   const currentPackagingResult = packagingQuoteStale
     ? undefined
     : packagingQuote?.result;
+  const packagingGroupAmounts = watchedPackagingGroups.map((_, index) =>
+    (adminPackagingPrices[index]
+      ? adminPackagingPrices[index]?.price?.subtotal
+      : currentPackagingResult?.groups[index]?.suggestedSubtotal) ?? null);
   const railPackaging: ExternalSalesPackagingQuote = {
+    knownAmount: partlyKnownAmount(packagingGroupAmounts),
     status: externalQuoteQuoting
       ? 'loading'
       : !packagingQuote
@@ -2645,9 +2654,8 @@ function readOrderQuotePresentation({
       null,
   };
   if (adminPackagingPrices.some(Boolean)) {
-    const groups = watchedPackagingGroups.map((_, index) => adminPackagingPrices[index]?.price?.subtotal ?? currentPackagingResult?.groups[index]?.suggestedSubtotal ?? null);
-    railPackaging.amount = sumCreateKnownAmounts(groups);
-    railPackaging.status = groups.every((amount) => amount !== null) && !adminPackagingPrices.some((price) => price?.error) ? 'complete' : 'incomplete';
+    railPackaging.amount = sumCreateKnownAmounts(packagingGroupAmounts);
+    railPackaging.status = packagingGroupAmounts.every((amount) => amount !== null) ? 'complete' : 'incomplete';
     railPackaging.pricingSource = watchedPackagingGroups.every((_, index) => adminPackagingPrices[index]?.price) ? 'ADMIN' : 'MIXED';
     railPackaging.message = railPackaging.status === 'complete' ? null : '请核对包装价格';
   }
@@ -2656,13 +2664,13 @@ function readOrderQuotePresentation({
       ? externalOrderQuote.result
       : undefined;
   const currentCreateOrderQuote = currentExternalOrderQuote;
-  const displayedKnownTotal = hasAdminPrices ? sumCreateKnownAmounts([
-    ...railQuoteItems.map((item) => item.status === 'complete' ? item.amount : null),
-    ...watchedPackagingGroups.map((_, index) => adminPackagingPrices[index]
-      ? adminPackagingPrices[index]?.price?.subtotal
-      : currentPackagingResult?.groups[index]?.suggestedSubtotal),
-    railLogistics?.shippingAmount, railLogistics?.packagingAmount,
-  ]) : currentCreateOrderQuote?.knownTotal;
+  // 部分地址或包装组待核时，分类汇总为空；在整单已知合计上换入人工价，才不会漏掉已核出的部分。
+  const displayedKnownTotal = currentCreateOrderQuote && replaceCreateKnownAmounts(currentCreateOrderQuote.knownTotal, [
+    ...adminPrices.flatMap((value, index) => value
+      ? [{ automatic: currentCreateOrderQuote.items[index]?.suggestedSubtotal, agreed: value.price?.subtotal }] : []),
+    ...adminPackagingPrices.flatMap((value, index) => value
+      ? [{ automatic: currentCreateOrderQuote.packaging.groups[index]?.suggestedSubtotal, agreed: value.price?.subtotal }] : []),
+  ]);
   const displayedTotalSemantics = resolveCreatePriceTotalSemantics(hasAdminPrices, railQuoteItems, railPackaging.status, railLogistics.status, currentCreateOrderQuote);
 
   const externalRequiresManualQuote =
@@ -2961,6 +2969,13 @@ function createOrderSubmission({
     setPendingSubmission(null);
     const submitter = (event?.nativeEvent as SubmitEvent | undefined)
       ?.submitter as HTMLButtonElement | null | undefined;
+    // 包装组超过上限时草稿也无法保存，先引导到包装设置。
+    const packagingLimitGap = adminPriceGaps.find((gap) => gap.fieldId === PACKAGING_GROUPS_FIELD_ID);
+    if (packagingLimitGap) {
+      if (submitter?.value !== 'draft') setSubmissionValidationVisible(true);
+      setErrorFocusMessage(packagingLimitGap.label);
+      return;
+    }
     if (submitter?.value === 'draft' && hasOnlyDesignNameErrors(invalid)) {
       // 与草稿的外部销售拦截一致：只提示外部销售与设计款名称，不亮出提交阶段校验。
       setDesignNameValidationVisible(true);
@@ -3229,6 +3244,7 @@ function readOrderFormPresentation({
       error: row.error,
     })),
     selection: orderPackagingSelection(watchedPackagingGroups, watchedItems.length),
+    limitIssue: packagingGroupLimitIssue(watchedPackagingGroups.length),
     summary: summarizeCreatePackaging({
       rows: packagingRows,
       itemQuantities: watchedItems.map((item) => item.quantity),

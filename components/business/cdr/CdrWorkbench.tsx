@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Download, FolderDown } from 'lucide-react';
 import { createWorkbenchBundleAction, getWorkbenchBundleProgressAction } from '@/actions/cdr-workbench';
 import type { CreateBundleResult } from '@/actions/foreman-cdr.types';
-import type { CdrWorkbenchOrder } from '@/lib/cdr/workbench-model';
+import type { CdrWorkbenchOrder, CdrWorkbenchScope } from '@/lib/cdr/workbench-model';
 import { cdrClientProgress, shouldAutoDownload, cdrPollExpired, CDR_POLL_INTERVAL_MS } from '@/lib/cdr/client-progress';
 import type { CdrHistoryRow } from '@/lib/cdr/history';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
@@ -18,8 +18,8 @@ import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components
 import { ActionNotice, EmptyState, EnvNotice, LongTaskReceipt, PendingButton, StatusBadge, useCopyToClipboard } from '@/components/ui-business';
 import { RevokeBundleForm } from './RevokeBundleForm';
 
-export function CdrWorkbench({ orders, bundles, mock, now }: {
-  orders: CdrWorkbenchOrder[]; bundles: CdrHistoryRow[]; mock: boolean; now: string;
+export function CdrWorkbench({ scope, orders, bundles, mock, now }: {
+  scope: CdrWorkbenchScope; orders: CdrWorkbenchOrder[]; bundles: CdrHistoryRow[]; mock: boolean; now: string;
 }) {
   const router = useRouter();
   const [clientNow, setClientNow] = useState(now);
@@ -101,6 +101,7 @@ export function CdrWorkbench({ orders, bundles, mock, now }: {
 
     {mock && <EnvNotice>文件存储尚未启用，当前可查看工单和生成记录，暂不能下载文件。</EnvNotice>}
     <form action={action} aria-busy={pending} className="space-y-3">
+      <input type="hidden" name="scope" value={scope} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <label className="flex min-h-11 items-center gap-2 text-sm">
           <Checkbox checked={available.length > 0 && chosen.length === available.length} indeterminate={chosen.length > 0 && chosen.length < available.length}

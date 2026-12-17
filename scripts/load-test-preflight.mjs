@@ -5,6 +5,7 @@ import pg from 'pg';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { orderPdfMode } from '../lib/pdf/mode.mjs';
 
 const { Client } = pg;
 const DEFAULT_DENIED_OSS_BUCKETS = new Set(['hongbaowebdb']);
@@ -355,6 +356,7 @@ function buildChecks(snapshotData, limits, prefix, databaseTarget) {
     check('production-build', '生产运行模式', config.nodeEnv, config.nodeEnv === 'production'),
     check('app-version', '非 dev 应用版本', config.appVersion, Boolean(config.appVersion && config.appVersion !== 'dev' && config.appVersion !== '(unset)')),
     check('durable-mode', '持久任务模式', config.backgroundJobsMode, config.backgroundJobsMode === 'durable'),
+    check('pdf-queued-mode', '单张 PDF 经队列生成', config.pdfOrderMode, config.pdfOrderMode === 'queued'),
     check('notification-mock', '企微通知 mock', config.notificationMockMode, config.notificationMockMode === 'true'),
     check('cdr-mock', 'CDR 打包 mock', config.cdrBundleMockMode, config.cdrBundleMockMode === 'true'),
     check('oss-ack', '独立测试 OSS 确认', process.env.LOAD_TEST_OSS_ACK ?? '(missing)', process.env.LOAD_TEST_OSS_ACK === expectedOssAck),
@@ -400,6 +402,7 @@ function configurationSnapshot() {
     nodeEnv: process.env.NODE_ENV ?? '(unset)',
     appVersion: process.env.APP_VERSION ?? '(unset)',
     backgroundJobsMode: process.env.BACKGROUND_JOBS_MODE ?? '(unset)',
+    pdfOrderMode: orderPdfMode(process.env) ?? '(invalid)',
     notificationMockMode: process.env.NOTIFICATION_MOCK_MODE ?? '(unset)',
     cdrBundleMockMode: process.env.CDR_BUNDLE_MOCK_MODE ?? '(unset)',
     ossBucket,

@@ -156,7 +156,7 @@ describe('dispatchNotification', () => {
     expect(queuedPayload).toMatchObject({
       orderNo: 'GD-260902-001',
       summary: '工单已提交，请打开工单查看当前进度',
-      deepLink: '/orders#wo=GD-260902-001',
+      deepLink: '/orders?wo=GD-260902-001',
     });
     expect(JSON.stringify(queuedPayload)).not.toContain('苹果福');
     expect(JSON.stringify(queuedPayload)).not.toContain('张三');

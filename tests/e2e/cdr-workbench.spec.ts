@@ -50,6 +50,62 @@ test.describe('管理工作台 CDR 下载', () => {
     await expect(section.getByRole('heading', { name: /暂无可下载/ })).toHaveCount(0);
   });
 
+  test('待生产范围拒绝打开页面后才暂停的工单，已下发工单和全部范围照常打包', async ({ page }) => {
+    test.setTimeout(120000);
+    const setStatus = (status: 'CONFIRMED' | 'RELEASED' | 'ON_HOLD') => withDb((db) => db.query(
+      `UPDATE "Order" SET status = $1::"OrderStatus" WHERE id = 'e2e-cdr-1'`, [status],
+    ));
+    const bundles = () => withDb(async (db) => (await db.query<{ scope: string | null }>(
+      `SELECT manifest->>'scope' AS scope FROM "DesignBundle" WHERE "orderIds" @> ARRAY['e2e-cdr-1'] ORDER BY "createdAt"`,
+    )).rows.map((row) => row.scope));
+    const section = page.locator('#cdr-download');
+    const refused = section.getByText(/^以下工单已不在待生产范围：E2E-CDR-1。/);
+    const download = section.getByRole('button', { name: '一键下载本页', exact: true });
+    await login(page, { from: '/owner?cdrQ=E2E-CDR-1', username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+    await expect(download).toBeEnabled();
+
+    // 打开页面后，其他管理员因设计错误暂停了工单。
+    await setStatus('ON_HOLD');
+    await download.click();
+    await expect(refused).toBeVisible();
+    await expect(download).toBeDisabled();
+    expect(await bundles()).toEqual([]);
+
+    // 打开页面后正常下发不影响打包。
+    await setStatus('CONFIRMED');
+    await page.reload();
+    await expect(download).toBeEnabled();
+    await setStatus('RELEASED');
+    await download.click();
+    await expect(section.getByText('打包记录已生成', { exact: true })).toBeVisible();
+    expect(await bundles()).toEqual(['pending']);
+
+    // 待生产范围的旧记录重新生成时，同样不能带出已暂停的工单。
+    await setStatus('ON_HOLD');
+    await section.locator('summary').filter({ hasText: '下载记录' }).click();
+    await section.getByRole('button', { name: '按原工单重新生成' }).click();
+    await expect(refused).toBeVisible();
+    await withDb((db) => db.query(`UPDATE "DesignBundle" SET "revokedAt" = now() WHERE "orderIds" @> ARRAY['e2e-cdr-1']`));
+    await page.goto('/foreman/cdr');
+    const history = page.getByRole('region', { name: 'CDR 下载包历史' });
+    await history.getByRole('button', { name: '按同条件重新生成' }).click();
+    await expect(history.getByRole('alert')).toContainText('以下工单已不在待生产范围：E2E-CDR-1。');
+    expect(await bundles()).toEqual(['pending']);
+
+    // 主动切换到全部范围时，可以下载已暂停的工单，也可以按原范围重新生成。
+    await page.goto('/owner?cdrQ=E2E-CDR-1');
+    await section.getByRole('combobox', { name: '工单范围' }).selectOption('all');
+    await section.getByRole('button', { name: '筛选', exact: true }).click();
+    await expect(page).toHaveURL(/cdrScope=all/);
+    await expect(download).toBeEnabled();
+    await download.click();
+    await expect(section.getByText('打包记录已生成', { exact: true })).toBeVisible();
+    await expect.poll(bundles).toEqual(['pending', 'all']);
+    await section.locator('summary').filter({ hasText: '下载记录' }).click();
+    await section.getByRole('button', { name: '按原工单重新生成' }).first().click();
+    await expect.poll(bundles).toEqual(['pending', 'all', 'all']);
+  });
+
   test('六视口、明暗、键盘、触控目标和 axe', async ({ page }, info) => {
     test.setTimeout(180000);
     await login(page, { from: '/owner?cdrQ=E2E-CDR-1', username: E2E_USERS.owner.username, password: E2E_PASSWORD });

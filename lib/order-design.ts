@@ -5,7 +5,7 @@ import { readOssConfig } from './oss/config';
 import { createOssClient } from './oss/client';
 import { designFileNameIssue } from './oss/design-file-name';
 import { signDesignReadUrl } from './oss/read-url';
-import { ALLOWED_EXTENSIONS, FILE_SIZE_LIMITS } from './oss/types';
+import { ALLOWED_EXTENSIONS, FILE_SIZE_LIMITS, fileSizeLimitLabel } from './oss/types';
 import { orderCascadeLockKey } from './order/locks';
 
 // 设计图记录层（A06 延伸：上传 UI 接线）。
@@ -268,7 +268,7 @@ export async function recordOrderItemDesign(
   }
   if (actualSize > FILE_SIZE_LIMITS[input.fileType]) {
     throw new OrderDesignError(
-      `已上传文件超过大小上限（${Math.round(FILE_SIZE_LIMITS[input.fileType] / (1024 * 1024))} MiB）`,
+      `已上传文件超过大小上限（${fileSizeLimitLabel(input.fileType)}）`,
     );
   }
 

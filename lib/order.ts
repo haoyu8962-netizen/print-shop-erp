@@ -1,6 +1,7 @@
 import { ProductionOperationMaterializationError } from './production/operation-materialization-service';
 import { OrderItemPricingRoute } from '../generated/prisma/enums';
 import { assertBlankPriceAdmissionInTx, BlankPriceAdmissionError } from './order/blank-price-admission';
+import { orderLinkPath } from './order/order-link';
 import { findUnavailableFoilColorSummary } from './order/foil-color-availability';
 import {
   acceptedCreateOrderRequestFingerprints,
@@ -1659,7 +1660,7 @@ export async function submitOrder(
               customerRef: payload.customerRef,
               urgentMark: payload.isUrgent ? '🚨 急单' : '',
               summary: orderSubmittedSummary('order', prepared.status),
-              deepLink: `/orders#wo=${encodeURIComponent(payload.orderNo)}`,
+              deepLink: orderLinkPath(payload.orderNo),
             },
             { dedupeKey: `notification:ORDER_SUBMITTED:${submissionNotificationKey}` },
           );
@@ -1714,7 +1715,7 @@ export async function submitOrder(
           customerRef: payload.customerRef,
           urgentMark,
           summary: orderSubmittedSummary('order', result.status),
-          deepLink: `/orders#wo=${encodeURIComponent(payload.orderNo)}`,
+          deepLink: orderLinkPath(payload.orderNo),
         },
         { dedupeKey: `notification:ORDER_SUBMITTED:${submissionNotificationKey}` },
       );

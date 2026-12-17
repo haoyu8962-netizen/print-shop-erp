@@ -1,6 +1,6 @@
 const MAX_SUMMARY_CHARACTERS = 160;
 /** 只有一个地址的行：系统工单链接，或以 http 开头的网址。 */
-const LINK_ONLY_LINE = /^(?:https?:\/\/|\/orders#)\S*$/;
+const LINK_ONLY_LINE = /^(?:https?:\/\/|\/orders[?#])\S*$/;
 
 /**
  * 推送记录的识别文字，供管理员与群里的消息逐条对照：取实际发送的正文，

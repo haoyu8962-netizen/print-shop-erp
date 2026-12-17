@@ -222,3 +222,141 @@ test('队列切换仅延迟显示按钮图标，连续点击只采用最后选�
     await page.unrouteAll({ behavior: 'wait' });
   }
 });
+
+test('较早提交、仍在生成或有效期内的导出不会被更新的导出挤出列表', async ({ page }) => {
+  const suffix = randomBytes(6).toString('hex');
+  // 最早的两份：一份已生成仍有效，一份仍在生成；之后又有 5 份新的导出。
+  const rows = [
+    { name: `较早已生成-${suffix}.xlsx`, status: 'READY', minutesAgo: 120 },
+    { name: `较早生成中-${suffix}.xlsx`, status: 'PENDING', minutesAgo: 110 },
+    ...Array.from({ length: 5 }, (_, index) => ({ name: `新导出${index + 1}-${suffix}.xlsx`, status: 'READY', minutesAgo: 60 - index })),
+  ];
+  await withDb(async (db) => {
+    for (const row of rows) {
+      await db.query(
+        `INSERT INTO "OrderExport" (id, "requestKey", "createdById", filters, "snapshotAt", status, "matchedOrderCount",
+           "fileName", "expiresAt", "completedAt", "createdAt", "updatedAt")
+         SELECT $1, $1, u.id, '{}'::jsonb, now() AT TIME ZONE 'UTC', $2::"OrderExportStatus", 1, $3,
+           (now() AT TIME ZONE 'UTC') + interval '20 hours',
+           CASE WHEN $2::text = 'READY' THEN now() AT TIME ZONE 'UTC' ELSE NULL END,
+           (now() AT TIME ZONE 'UTC') - make_interval(mins => $4), now() AT TIME ZONE 'UTC'
+         FROM "User" u WHERE u.username = $5`,
+        [`e2e-export-${suffix}-${row.minutesAgo}`, row.status, row.name, row.minutesAgo, E2E_USERS.owner.username],
+      );
+    }
+  });
+  try {
+    await login(page, { from: '/orders', username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+    await page.getByRole('button', { name: /导出工单/ }).click();
+    const records = page.getByRole('dialog', { name: '导出工单', exact: true }).getByRole('list', { name: '最近导出记录' });
+    for (const row of rows) await expect(records.getByText(row.name, { exact: true })).toBeVisible();
+    const oldest = records.getByRole('listitem').filter({ hasText: rows[0].name });
+    await expect(oldest.getByRole('link', { name: '下载' }).or(oldest.getByRole('button', { name: '下载' }))).toBeVisible();
+  } finally {
+    await withDb((db) => db.query(`DELETE FROM "OrderExport" WHERE id LIKE $1`, [`e2e-export-${suffix}-%`]));
+  }
+});
+
+test('按纸张显示名称的片段搜索或筛选，列表与筛选导出都能找到原名存储的工单', async ({ page }) => {
+  test.setTimeout(120_000);
+  const suffix = randomBytes(6).toString('hex');
+  const orderNoPrefix = `E2E-PAPER-${suffix}`;
+  const papers = [['bright', '160g珠光艳闪'], ['dark', '160g珠光闪红']] as const;
+  const exportKeys: string[] = [];
+  await withDb(async (db) => {
+    for (const [key, paperType] of papers) {
+      const id = `e2e-paper-${suffix}-${key}`;
+      await db.query(
+        `INSERT INTO "Order" (id, "orderNo", "submitterId", "submitterRole", "createdById", "settlementType", "customName", status, "createdAt", "updatedAt")
+         SELECT $1, $2, u.id, 'SALES', u.id, 'EXTERNAL_SALES', $3, 'CONFIRMED',
+           (now() AT TIME ZONE 'UTC') - interval '1 minute', now() AT TIME ZONE 'UTC'
+         FROM "User" u WHERE u.username = $4`,
+        [id, `${orderNoPrefix}-${key}`, `纸张搜索 ${key}`, E2E_USERS.sales.username],
+      );
+      await db.query(
+        `INSERT INTO "OrderItem" (
+           id, "orderId", sequence, name, "pricingRoute", "productStructure", specification,
+           "paperType", "paperWeightGsm", quantity, "foilColors", "frontFoilColors", "foilTechnique", crafts, "createdAt", "updatedAt"
+         ) VALUES ($1, $2, 1, '红包测试款', 'CUSTOM_SINGLE_FLAT_FOIL', 'STANDARD_ENVELOPE', '大号封 90×165',
+           $3, 160, 1000, ARRAY['亚金'], ARRAY['亚金'], 'FLAT', ARRAY[]::text[], NOW(), NOW())`,
+        [`${id}-item`, id, paperType],
+      );
+    }
+  });
+  const expectMatches = async (params: Record<string, string>, keys: string[]) => {
+    const response = await page.goto(`/orders?${new URLSearchParams({ queue: 'all', orderNo: orderNoPrefix, ...params })}`);
+    expect(response?.status()).toBe(200);
+    await expect(page.getByRole('region', { name: '当前筛选合计' })).toContainText(`当前筛选 ${keys.length} 单`);
+    const list = page.getByRole('list', { name: '管理端工单列表', exact: true });
+    for (const key of keys) await expect(list.getByText(`纸张搜索 ${key}`, { exact: true })).toBeVisible();
+  };
+  try {
+    await login(page, { from: '/orders', username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+    await expectMatches({ q: '艳红' }, ['bright']);
+    await expectMatches({ q: '暗红' }, ['dark']);
+    await expectMatches({ paperType: '艳红' }, ['bright']);
+    await expectMatches({ paperType: '暗红' }, ['dark']);
+    await expectMatches({ paperType: '红珠光' }, ['bright', 'dark']);
+    await expectMatches({ paperType: '暗红珠光纸' }, ['dark']);
+    await expectMatches({ paperType: '珠光艳闪' }, ['bright']);
+
+    await expectMatches({ q: '暗红' }, ['dark']);
+    await page.getByRole('button', { name: /导出工单/ }).click();
+    const dialog = page.getByRole('dialog', { name: '导出工单', exact: true });
+    const requestKey = await dialog.locator('form:has(button:text-is("导出筛选结果（1 条）")) input[name="requestKey"]').inputValue();
+    exportKeys.push(requestKey);
+    await dialog.getByRole('button', { name: '导出筛选结果（1 条）', exact: true }).click();
+    await expect(dialog.getByRole('status').filter({ hasText: /导出已生成|已排队/ })).toBeVisible();
+    await expect.poll(async () => {
+      const exported = await withDb((db) => db.query<{ status: string; matchedOrderCount: number }>(
+        `SELECT status, "matchedOrderCount" FROM "OrderExport" WHERE "requestKey" = $1`,
+        [requestKey],
+      ));
+      return exported.rows[0] ?? null;
+    }).toEqual({ status: 'READY', matchedOrderCount: 1 });
+  } finally {
+    await withDb(async (db) => {
+      await db.query(`DELETE FROM "OrderExport" WHERE "requestKey" = ANY($1::text[])`, [exportKeys]);
+      await db.query(`DELETE FROM "OrderItem" WHERE "orderId" LIKE $1`, [`e2e-paper-${suffix}-%`]);
+      await db.query(`DELETE FROM "Order" WHERE id LIKE $1`, [`e2e-paper-${suffix}-%`]);
+    });
+  }
+});
+
+test('按已转为师傅的历史业务员筛选后再搜索，仍只显示该业务员的工单', async ({ page }) => {
+  const suffix = randomBytes(6).toString('hex');
+  const formerSalesId = `e2e-former-sales-${suffix}`;
+  const name = `同名工单 ${suffix}`;
+  await withDb(async (db) => {
+    await db.query(
+      `INSERT INTO "User" (id, username, password, role, "displayName", "updatedAt")
+       SELECT $1::text, $1::text, password, 'SALES', $2, now() AT TIME ZONE 'UTC' FROM "User" WHERE username = $3`,
+      [formerSalesId, `转岗业务员${suffix}`, E2E_USERS.sales.username],
+    );
+    for (const [id, submitter] of [[`e2e-former-a-${suffix}`, formerSalesId], [`e2e-former-b-${suffix}`, null]] as const) {
+      await db.query(
+        `INSERT INTO "Order" (id, "orderNo", "submitterId", "submitterRole", "createdById", "settlementType", "customName", status, "updatedAt")
+         SELECT $1, $1, u.id, 'SALES', u.id, 'EXTERNAL_SALES', $2, 'DRAFT', now() AT TIME ZONE 'UTC'
+         FROM "User" u WHERE u.id = COALESCE($3, (SELECT id FROM "User" WHERE username = $4))`,
+        [id, name, submitter, E2E_USERS.sales.username],
+      );
+    }
+    await db.query(`UPDATE "User" SET role = 'WORKER', "workerType" = 'MACHINE' WHERE id = $1`, [formerSalesId]);
+  });
+  try {
+    await login(page, { from: `/orders?queue=all&submitterId=${formerSalesId}`, username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+    const submitter = page.getByRole('combobox', { name: '按业务员筛选', exact: true });
+    await expect(submitter).toHaveValue(formerSalesId);
+    await expect(submitter.locator('option:checked')).toHaveText(`转岗业务员${suffix}`);
+    await page.getByRole('textbox', { name: '搜索工单', exact: true }).fill(name);
+    await page.getByRole('button', { name: '应用筛选', exact: true }).click();
+    await expect(page).toHaveURL((url) => url.searchParams.get('q') === name);
+    expect(new URL(page.url()).searchParams.get('submitterId')).toBe(formerSalesId);
+    await expect(page.getByRole('region', { name: '当前筛选合计' })).toContainText('当前筛选 1 单');
+  } finally {
+    await withDb(async (db) => {
+      await db.query(`DELETE FROM "Order" WHERE id = ANY($1)`, [[`e2e-former-a-${suffix}`, `e2e-former-b-${suffix}`]]);
+      await db.query(`DELETE FROM "User" WHERE id = $1`, [formerSalesId]);
+    });
+  }
+});

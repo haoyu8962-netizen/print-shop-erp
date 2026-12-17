@@ -2,7 +2,7 @@ import { cdrPackingDiagnostic } from './diagnostics';
 import { CdrBundleError, CdrBundleStaleError } from './errors';
 export { CdrBundleError } from './errors';
 import { collectWorkbenchSelection, validateWorkbenchManifest } from './workbench';
-import { cdrManifestSchema, type CdrManifest } from './workbench-model';
+import { cdrManifestSchema, type CdrManifest, type CdrWorkbenchScope } from './workbench-model';
 import { db } from '../db';
 import { createBundleAccessToken, decryptBundleDownloadUrl, encryptBundleDownloadUrl, hashBundleAccessToken, isBundleAccessToken } from './access-token';
 import { uploadBundleZip, type ZipUploadResult } from './zip';
@@ -119,6 +119,8 @@ export type CreateBundleInput = {
   from: string;
   to?: string;
   workbenchSelection?: unknown;
+  // 与 workbenchSelection 一起传；未传时按待生产复核。
+  workbenchScope?: CdrWorkbenchScope;
   // 拼绝对 URL 用 base（含 protocol，无尾斜线，如
   // 'https://erp.example.com'）。action 层从请求 headers 推导
   // （host + x-forwarded-proto），保证 split-origin 部署也得到对的
@@ -163,7 +165,7 @@ type CollectedBundle = {
 };
 
 async function collectBundle(input: CreateBundleInput): Promise<CollectedBundle> {
-  if (input.workbenchSelection !== undefined) return collectWorkbenchSelection(input.workbenchSelection);
+  if (input.workbenchSelection !== undefined) return collectWorkbenchSelection(input.workbenchSelection, input.workbenchScope ?? 'pending');
   if (input.orderIds.length === 0) {
     throw new CdrBundleError('至少勾选 1 个工单');
   }
@@ -204,8 +206,13 @@ async function collectBundle(input: CreateBundleInput): Promise<CollectedBundle>
       }
     }
   }
-  if (files.length === 0) {
-    throw new CdrBundleError('所选工单没有 CDR 设计文件');
+  // 逐单核对：只看整批文件数，会把没有文件的工单也记作已包含。
+  const missing = orders.filter((order) => order.items.every((item) => item.designs.length === 0));
+  if (missing.length > 0) {
+    const shown = missing.slice(0, 10).map((order) => order.orderNo).join('、');
+    throw new CdrBundleError(
+      `以下工单没有 CDR 文件：${shown}${missing.length > 10 ? ` 等 ${missing.length} 单` : ''}。请刷新候选工单后重新选择`,
+    );
   }
 
   return {
@@ -369,7 +376,7 @@ export async function processQueuedBundle(
 }> {
   const bundle = await db.designBundle.findUnique({
     where: { id: bundleId },
-    select: { id: true, designIds: true, downloadUrl: true, status: true, manifest: true },
+    select: { id: true, orderIds: true, designIds: true, status: true, manifest: true },
   });
   if (!bundle) throw new CdrBundleError('CDR 下载包不存在');
   if (bundle.status === DesignBundleStatus.FAILED) throw new CdrBundleError('下载包已失败，请重新生成');
@@ -383,12 +390,16 @@ export async function processQueuedBundle(
       id: true,
       fileName: true,
       fileUrl: true,
-      orderItem: { select: { order: { select: { orderNo: true } } } },
+      orderItem: { select: { order: { select: { id: true, orderNo: true } } } },
     },
   });
   if (designs.length !== bundle.designIds.length) {
     if (bundle.manifest) throw new CdrBundleStaleError();
     throw new CdrBundleError('CDR 设计文件已变更，请重新生成下载包');
+  }
+  if (!bundle.manifest) {
+    const covered = new Set(designs.map((design) => design.orderItem.order.id));
+    if (bundle.orderIds.some((orderId) => !covered.has(orderId))) throw new CdrBundleStaleError();
   }
 
   const parsedManifest = bundle.manifest ? cdrManifestSchema.safeParse(bundle.manifest) : null;

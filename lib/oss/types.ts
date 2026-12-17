@@ -9,11 +9,18 @@ export { DesignFileType };
 
 // Limits are enforced at the sign layer so a misbehaving client can't get
 // a token for an outsized file. The UI layer mirrors them as an early
-// client-side block.
+// client-side block. 页面显示的文件大小按 1024 进位记作 MB，上限沿用同一单位。
+// CDR 按 SPEC §H.4 单文件 200 MB；设计图另限 10 MB。
+const MEGABYTE = 1024 * 1024;
 export const FILE_SIZE_LIMITS: Record<DesignFileType, number> = {
-  [DesignFileType.IMAGE]: 10 * 1024 * 1024, // 10 MiB for JPG/PNG
-  [DesignFileType.CDR]: 100 * 1024 * 1024, // 100 MiB for CDR source files
+  [DesignFileType.IMAGE]: 10 * MEGABYTE,
+  [DesignFileType.CDR]: 200 * MEGABYTE,
 };
+
+/** 上限的显示文字，例如「200 MB」。 */
+export function fileSizeLimitLabel(fileType: DesignFileType): string {
+  return `${FILE_SIZE_LIMITS[fileType] / MEGABYTE} MB`;
+}
 
 export const ALLOWED_MIME: Record<DesignFileType, readonly string[]> = {
   [DesignFileType.IMAGE]: [

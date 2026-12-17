@@ -255,6 +255,13 @@ it('does not accept an old ready worker as the current release capability', asyn
   expect(response.status).toBe(503); expect(body.pdf.ready).toBe(false);
   expect(body.alerts).toContain('pdf-worker-unavailable');
 });
+it.each([['queued', 'queued'], ['direct', 'direct'], ['typo', null]])('reports the single PDF mode %s so load tests can confirm the queue path', async (configured, expected) => {
+  vi.stubEnv('PDF_ORDER_MODE', configured);
+  vi.stubEnv('BACKGROUND_JOBS_MODE', 'durable');
+  getBackgroundJobHealthMock.mockResolvedValue(fixture());
+  expect((await (await GET()).json()).pdf.orderMode).toBe(expected);
+  vi.unstubAllEnvs();
+});
 it('does not require a PDF worker in inline mode', async () => {
   mode.mockReturnValue('inline'); const health = fixture(); health.activeWorkers = [];
   getBackgroundJobHealthMock.mockResolvedValue(health);

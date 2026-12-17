@@ -181,6 +181,7 @@ async function CdrRecentBundlesSection({
                 const expired = bundle.expiresAt.getTime() < nowMs;
                 const isMock = bundle.zipFileUrl.startsWith('mock://');
                 const regenerateProps = {
+                  bundleId: bundle.id,
                   from: formatDateInputShanghai(bundle.dateRangeFrom),
                   to: formatDateInputShanghai(
                     new Date(bundle.dateRangeTo.getTime() - 1),

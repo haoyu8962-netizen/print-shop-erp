@@ -8,6 +8,7 @@ import {
   enqueueBundle,
   revokeBundleAccess,
 } from '@/lib/cdr/bundle';
+import { savedWorkbenchSelection } from '@/lib/cdr/workbench';
 import { backgroundJobsMode } from '@/lib/background-jobs/mode';
 import { derivePublicBaseUrl } from '@/lib/public-base-url';
 import { parseStrictYmd } from '@/lib/auth/schemas';
@@ -54,12 +55,22 @@ export async function createBundleAction(
   // 在 dev (127.0.0.1 / ngrok) 会回退到 localhost:3000 死链。
   const baseUrl = await derivePublicBaseUrl();
 
+  // 重新生成时带上来源包；来自管理工作台的包沿用原工单范围和归档规则。
+  const sourceBundleId = formData.get('bundleId');
+
   try {
+    const saved = typeof sourceBundleId === 'string' && sourceBundleId
+      ? await savedWorkbenchSelection(sourceBundleId)
+      : null;
+    const input = {
+      from,
+      to,
+      orderIds,
+      baseUrl,
+      ...(saved ? { workbenchSelection: saved.selection, workbenchScope: saved.scope } : {}),
+    };
     if (backgroundJobsMode() === 'durable') {
-      const queued = await enqueueBundle(
-        { from, to, orderIds, baseUrl },
-        { id: actor.id },
-      );
+      const queued = await enqueueBundle(input, { id: actor.id });
       revalidatePath('/foreman/cdr');
       revalidatePath('/owner');
       return {
@@ -70,10 +81,7 @@ export async function createBundleAction(
       };
     }
 
-    const result = await createBundle(
-      { from, to, orderIds, baseUrl },
-      { id: actor.id },
-    );
+    const result = await createBundle(input, { id: actor.id });
     revalidatePath('/foreman/cdr');
     revalidatePath('/owner');
     return {

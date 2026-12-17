@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const db = vi.hoisted(() => ({ order: { findMany: vi.fn(), count: vi.fn() }, designBundle: { findMany: vi.fn() }, $queryRaw: vi.fn() }));
+const db = vi.hoisted(() => ({ order: { findMany: vi.fn(), count: vi.fn() }, designBundle: { findMany: vi.fn(), findUnique: vi.fn() }, $queryRaw: vi.fn() }));
 vi.mock('@/lib/db', () => ({ db }));
-import { collectWorkbenchSelection, listWorkbenchOrders, validateWorkbenchManifest, workbenchOrderFacts, workbenchWhere, cdrWorkbenchSelect } from '../workbench';
+import { collectWorkbenchSelection, listWorkbenchOrders, savedWorkbenchSelection, workbenchRegenerationSelection, validateWorkbenchManifest, workbenchOrderFacts, workbenchWhere, cdrWorkbenchSelect } from '../workbench';
 import { cdrWorkbenchFilterSchema, cdrSelectionSchema } from '../workbench-model';
 import type { Prisma } from '@/generated/prisma/client';
 function order(id = 'o1', username = 'sales1'): Prisma.OrderGetPayload<{ select: typeof cdrWorkbenchSelect }> {
-  return { id, orderNo: id, customName: null, status: 'CONFIRMED', submitterRole: 'SALES', settlementType: 'EXTERNAL_SALES', submittedAt: new Date('2026-09-01T00:00:00Z'),
+  return { id, orderNo: id, customName: null, status: 'CONFIRMED', purpose: 'STANDARD', submitterRole: 'SALES', settlementType: 'EXTERNAL_SALES', submittedAt: new Date('2026-09-01T00:00:00Z'),
     submitter: { id: username, username, displayName: '同名销售' }, sourceOrder: null,
     items: [{ id: `${id}-item`, sequence: 1, name: '信封', designs: [{ id: `${id}-cdr`, fileName: 'file.cdr', fileUrl: 'https://example.com/design/file.cdr', fileSize: BigInt(123), uploadedAt: new Date('2026-09-01T00:00:00Z') }] }] };
 }
@@ -41,21 +41,55 @@ describe('CDR workbench', () => {
   it('revalidates current selection and catches edits, additions, deletion and missing orders', async () => {
     const row = order(); const selected = [{ id: row.id, version: workbenchOrderFacts(row).version }];
     db.order.findMany.mockResolvedValue([row]);
-    const collected = await collectWorkbenchSelection(selected);
+    const collected = await collectWorkbenchSelection(selected, 'pending');
     expect(collected.designIds).toEqual(['o1-cdr']);
     expect(collected.manifest.files[0].folders[0]).toMatch(/^同名销售_[a-f0-9]{8}$/);
     row.items[0].designs[0].fileUrl = 'https://example.com/design/changed.cdr';
-    await expect(collectWorkbenchSelection(selected)).rejects.toThrow('已更新');
+    await expect(collectWorkbenchSelection(selected, 'pending')).rejects.toThrow('已更新');
     await expect(validateWorkbenchManifest(collected.manifest)).rejects.toThrow('已更新');
     db.order.findMany.mockResolvedValue([]);
-    await expect(collectWorkbenchSelection(selected)).rejects.toThrow('已变更');
+    await expect(collectWorkbenchSelection(selected, 'pending')).rejects.toThrow('已变更');
   });
   it('refuses a queued workbench package when the owning salesperson changes', async () => {
     const row = order();
     db.order.findMany.mockResolvedValue([row]);
-    const { manifest } = await collectWorkbenchSelection([{ id: row.id, version: workbenchOrderFacts(row).version }]);
+    const { manifest } = await collectWorkbenchSelection([{ id: row.id, version: workbenchOrderFacts(row).version }], 'pending');
     row.submitter = { ...row.submitter, id: 'different-sales' };
     await expect(validateWorkbenchManifest(manifest)).rejects.toThrow('已更新');
+  });
+  it('待生产范围在提交和生成时都复核资格，全部范围和旧清单不受影响', async () => {
+    const row = order();
+    const selected = [{ id: row.id, version: workbenchOrderFacts(row).version }];
+    db.order.findMany.mockResolvedValue([row]);
+    const { manifest } = await collectWorkbenchSelection(selected, 'pending');
+    expect(manifest.scope).toBe('pending');
+    for (const status of ['RELEASED', 'SCHEDULING'] as const) {
+      row.status = status;
+      await expect(collectWorkbenchSelection(selected, 'pending')).resolves.toBeDefined();
+      await expect(validateWorkbenchManifest(manifest)).resolves.toBeUndefined();
+    }
+    const outside = { name: 'CdrBundleOutOfScopeError', message: expect.stringContaining('以下工单已不在待生产范围：o1。') };
+    for (const change of [{ status: 'ON_HOLD' }, { status: 'CANCELLED' }, { status: 'FOILING' }, { status: 'CONFIRMED', purpose: 'SAMPLE_SHIPMENT' }] as const) {
+      Object.assign(row, { purpose: 'STANDARD' }, change);
+      await expect(collectWorkbenchSelection(selected, 'pending')).rejects.toMatchObject(outside);
+      await expect(validateWorkbenchManifest(manifest)).rejects.toMatchObject(outside);
+      const all = await collectWorkbenchSelection(selected, 'all');
+      await expect(validateWorkbenchManifest(all.manifest)).resolves.toBeUndefined();
+      await expect(validateWorkbenchManifest({ ...manifest, scope: undefined })).resolves.toBeUndefined();
+    }
+  });
+  it('重新生成沿用原包的工单范围，没有清单的日期包不套用工作台规则', async () => {
+    db.order.findMany.mockResolvedValue([order()]);
+    const saved = (manifest: unknown) => db.designBundle.findUnique.mockResolvedValue({ orderIds: ['o1'], manifest });
+    for (const scope of ['pending', 'all'] as const) {
+      saved({ version: 1, scope, orders: [], files: [] });
+      expect(await savedWorkbenchSelection('b1')).toMatchObject({ selection: [{ id: 'o1' }], scope });
+    }
+    saved({ version: 1, orders: [], files: [] });
+    expect((await workbenchRegenerationSelection('b1')).scope).toBe('all');
+    saved(null);
+    expect(await savedWorkbenchSelection('b1')).toBeNull();
+    expect((await workbenchRegenerationSelection('b1')).scope).toBe('all');
   });
   it('旧版排队清单沿用登记的归属和目录，拒绝重复或多出的文件', async () => {
     const row = order();

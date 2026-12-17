@@ -6,6 +6,7 @@ import type { CreateBundleResult } from '@/actions/foreman-cdr.types';
 import { PendingButton } from '@/components/ui-business';
 
 type RegenerateBundleFormProps = {
+  bundleId: string;
   from: string;
   to: string;
   orderIds: readonly string[];
@@ -18,6 +19,7 @@ type RegenerateBundleFormProps = {
  * 以便追溯当时实际发送给外协的链接。
  */
 export function RegenerateBundleForm({
+  bundleId,
   from,
   to,
   orderIds,
@@ -40,6 +42,7 @@ export function RegenerateBundleForm({
 
   return (
     <form action={formAction} className="mt-2 space-y-1" aria-busy={pending}>
+      <input type="hidden" name="bundleId" value={bundleId} />
       <input type="hidden" name="from" value={from} />
       <input type="hidden" name="to" value={to} />
       {orderIds.map((orderId) => (

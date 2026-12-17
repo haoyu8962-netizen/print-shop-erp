@@ -412,7 +412,7 @@ export async function failBackgroundJob(
     lastErrorCode: initialErrorCode,
   });
   let exhausted =
-    (job.type === BACKGROUND_JOB_TYPES.CDR_BUNDLE && initialErrorCode === 'CdrBundleStaleError') || job.attempts >= job.maxAttempts || terminalNotificationFailure;
+    (job.type === BACKGROUND_JOB_TYPES.CDR_BUNDLE && ['CdrBundleStaleError', 'CdrBundleOutOfScopeError'].includes(initialErrorCode)) || job.attempts >= job.maxAttempts || terminalNotificationFailure;
 
   await db.$transaction(async (tx) => {
     // availableAt 之后要被 claim 拿 `availableAt <= now()` 比较，所以退避
@@ -713,8 +713,10 @@ export async function retryDeadBackgroundJob(jobId: string): Promise<boolean> {
     });
     if (updated.count !== 1) return false;
     if (job.type === 'CDR_BUNDLE') {
+      // 最后一次执行可能在写入可用下载包之后才中断；已就绪的包继续可下载，
+      // 处理器会直接沿用它结束任务。
       await tx.designBundle.updateMany({
-        where: { backgroundJobId: jobId },
+        where: { backgroundJobId: jobId, status: 'FAILED' },
         data: { status: 'PENDING', lastErrorCode: null },
       });
     }

@@ -15,6 +15,7 @@ describe('notificationMessageSummary', () => {
   it('正文没有工单号时补上关联工单', () => {
     expect(summary('请尽快安排', 'GD-2')).toBe('工单 GD-2 · 请尽快安排');
     expect(summary('/orders#wo=GD-2', 'GD-2')).toBe('工单 GD-2');
+    expect(summary('/orders?wo=GD-2', 'GD-2')).toBe('工单 GD-2');
     expect(summary('请尽快安排')).toBe('请尽快安排');
   });
 

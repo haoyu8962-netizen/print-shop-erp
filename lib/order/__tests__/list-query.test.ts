@@ -576,6 +576,26 @@ describe('buildOrderWhere', () => {
     });
   });
 
+  it('matches a fragment of a displayed paper name against the stored name (F186)', () => {
+    const { query } = parseOrderListQuery({ paperType: '艳红' });
+
+    expect(buildOrderWhere(salesActor, query.filters)).toEqual({
+      AND: [
+        { submitterId: 'sales-1' },
+        {
+          items: {
+            some: {
+              OR: [
+                { paperType: { contains: '艳红', mode: 'insensitive' } },
+                { paperType: { contains: '珠光艳闪', mode: 'insensitive' } },
+              ],
+            },
+          },
+        },
+      ],
+    });
+  });
+
   it('ANDs role scope with filters and keeps shipment/item/task predicates on the same child', () => {
     const { query } = parseOrderListQuery({
       receiverName: '张',
@@ -607,7 +627,11 @@ describe('buildOrderWhere', () => {
           items: {
             some: {
               name: { contains: '礼盒', mode: 'insensitive' },
-              OR: [{ paperType: { contains: '珠光', mode: 'insensitive' } }],
+              // 冰白纸 is shown as 冰白珠光纸, so the fragment 珠光 reaches it too.
+              OR: [
+                { paperType: { contains: '珠光', mode: 'insensitive' } },
+                { paperType: { contains: '冰白纸', mode: 'insensitive' } },
+              ],
               crafts: { hasSome: ['craft-1'] },
               tasks: {
                 some: {
@@ -736,6 +760,7 @@ describe('order list URL and options', () => {
         displayName: '管理员',
         role: Role.ADMIN,
         isActive: true,
+        submittedOrders: [],
       },
       {
         id: 's1',
@@ -743,6 +768,7 @@ describe('order list URL and options', () => {
         displayName: '张师傅',
         role: Role.SALES,
         isActive: false,
+        submittedOrders: [],
       },
       {
         id: 'w1',
@@ -750,13 +776,16 @@ describe('order list URL and options', () => {
         displayName: '张师傅',
         role: Role.WORKER,
         isActive: true,
+        submittedOrders: [],
       },
       {
+        // 由业务员转为师傅，仍有当年提交的工单。
         id: 'w2',
         username: 'worker-retired',
         displayName: '老师傅',
         role: Role.WORKER,
         isActive: false,
+        submittedOrders: [{ id: 'order-1' }],
       },
     ]);
 
@@ -764,6 +793,7 @@ describe('order list URL and options', () => {
       submitters: [
         { id: 'a1', label: '管理员' },
         { id: 's1', label: '张师傅（sales-retired）（已停用）' },
+        { id: 'w2', label: '老师傅（已停用）' },
       ],
       workers: [
         { id: 'w1', label: '张师傅（worker-active）' },
@@ -791,6 +821,7 @@ describe('order list URL and options', () => {
         displayName: true,
         role: true,
         isActive: true,
+        submittedOrders: { select: { id: true }, take: 1 },
       },
     });
 
