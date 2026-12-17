@@ -5,8 +5,9 @@ import { E2E_PASSWORD, E2E_USERS, login, uniqueSuffix, withDb } from './_helpers
 /**
  * 两款局部烫金工单：甲款图 1、丙款图 3（删除过中间款，图号不连续），各 1,000 个，
  * 分给两位师傅；甲款分两票发货 300 与 700，丙款全部发第一票。
+ * revised 为改版后的工单：另有丁款图 4，一项局部烫金覆盖三款并带各款新增数量，每款另有覆膜和模切各一项。
  */
-async function seedScopedOrder() {
+async function seedScopedOrder({ revised = false } = {}) {
   const suffix = uniqueSuffix();
   const orderId = `e2e-print-scope-${suffix}`;
   const image = await sharp({ create: { width: 64, height: 64, channels: 3, background: 'white' } }).png().toBuffer();
@@ -31,18 +32,23 @@ async function seedScopedOrder() {
         [orderId, `E2E-SCOPE-${suffix.toUpperCase()}`, owner, sales],
       );
       const items = [
-        { id: `${orderId}-a`, sequence: 1, fig: 1, name: '甲款', worker: E2E_USERS.workerHandPress, workerName: '甲师傅' },
-        { id: `${orderId}-c`, sequence: 2, fig: 3, name: '丙款', worker: E2E_USERS.workerWindmill, workerName: '乙师傅' },
+        { id: `${orderId}-a`, sequence: 1, fig: 1, name: '甲款', quantity: revised ? 1200 : 1000, worker: E2E_USERS.workerHandPress, workerName: '甲师傅' },
+        { id: `${orderId}-c`, sequence: 2, fig: 3, name: '丙款', quantity: revised ? 1310 : 1000, worker: E2E_USERS.workerWindmill, workerName: '乙师傅' },
+        ...(revised ? [{ id: `${orderId}-d`, sequence: 3, fig: 4, name: '丁款', quantity: 1000, worker: E2E_USERS.workerHandPress, workerName: '甲师傅' }] : []),
       ];
+      if (revised) {
+        await db.query('UPDATE "Order" SET "isUrgent" = TRUE, remark = $2 WHERE id = $1',
+          [orderId, '正反面按最终设计图对版。\n出货前核对款号、数量和收货电话。']);
+      }
       for (const item of items) {
         await db.query(
           `INSERT INTO "OrderItem" (id, "orderId", sequence, fig, name, "pricingRoute", "productStructure", specification,
              "paperType", quantity, "foilColors", "frontFoilColors", "foilTechnique", "hasLocalFoil", "isDoubleSided", "isDoubleColor",
              crafts, "createdAt", "updatedAt")
            VALUES ($1, $2, $3, $4, $5, 'CUSTOM_SINGLE_FLAT_FOIL'::"OrderItemPricingRoute", 'STANDARD_ENVELOPE'::"OrderProductStructure",
-             '9cm × 17cm', '珠光纸', 1000, ARRAY['哑金']::text[], ARRAY['哑金']::text[], 'FLAT'::"OrderFoilTechnique", TRUE, FALSE, FALSE,
+             '9cm × 17cm', '珠光纸', $6, ARRAY['哑金']::text[], ARRAY['哑金']::text[], 'FLAT'::"OrderFoilTechnique", TRUE, FALSE, FALSE,
              ARRAY[]::text[], now(), now())`,
-          [item.id, orderId, item.sequence, item.fig, item.name],
+          [item.id, orderId, item.sequence, item.fig, item.name, item.quantity],
         );
         await db.query(
           `INSERT INTO "OrderItemDesign" (id, "orderItemId", "fileType", "fileUrl", "fileName", "fileSize", "uploadedBy")
@@ -59,6 +65,7 @@ async function seedScopedOrder() {
            VALUES ($1, $2, $3, $4, 100)`,
           [`${item.id}-pack-line`, orderId, `${item.id}-pack`, item.id],
         );
+        if (revised) continue;
         await db.query(
           `INSERT INTO "ProductionOperation" (id, "orderId", "workOrderVersion", "operationType", unit, status, "plannedQty", "createdAt", "updatedAt")
            VALUES ($1, $2, 1, 'PARTIAL'::"PieceworkOperationType", 'PER_PASS'::"PieceworkRateUnit", 'PENDING', 1000, now(), now())`,
@@ -78,10 +85,35 @@ async function seedScopedOrder() {
             `${item.id}-operation`],
         );
       }
-      const shipments = [
-        { id: `${orderId}-s1`, sequence: 1, receiver: '甲收货人', lines: [[items[0]!.id, 300], [items[1]!.id, 1000]] },
-        { id: `${orderId}-s2`, sequence: 2, receiver: '乙收货人', lines: [[items[0]!.id, 700]] },
-      ] as const;
+      if (revised) {
+        const added = (item: typeof items[number]) => item.quantity - 1000;
+        const jobs = [
+          { label: '局部烫金', owned: items },
+          ...['覆膜', '模切'].flatMap((label) => items.map((item) => ({ label, owned: [item] }))),
+        ];
+        for (const [index, { label, owned }] of jobs.entries()) {
+          const planned = owned.reduce((sum, item) => sum + added(item), 0);
+          await db.query(
+            `INSERT INTO "ProductionOperation" (id, "orderId", "workOrderVersion", "operationType", unit, status, "plannedQty", "createdAt", "updatedAt")
+             VALUES ($1, $2, 1, 'PARTIAL'::"PieceworkOperationType", 'PER_PASS'::"PieceworkRateUnit", 'PENDING', 1000, now(), now())`,
+            [`${orderId}-job-${index}`, orderId],
+          );
+          await db.query(
+            `INSERT INTO "ProductionJob" (id, "orderId", "workOrderVersion", "operationId", "workerId", "workerName", label, "sourceKey",
+               "plannedQty", status, snapshot, "createdAt", "updatedAt")
+             VALUES ($1, $2, 1, $1, $3, '欧阳师傅', $4, $1, $5, $6, $7::jsonb, now() + $8 * interval '1 second', now())`,
+            [`${orderId}-job-${index}`, orderId, userId(E2E_USERS.workerHandPress.username), label, planned, planned ? 'PENDING' : 'CARRIED',
+              JSON.stringify({
+                schemaVersion: 1, items: owned.map(({ id, name, quantity }) => ({ id, name, quantity })),
+                productionQuantities: Object.fromEntries(owned.map((item) => [item.id, String(added(item))])),
+              }), index],
+          );
+        }
+      }
+      const shipments: Array<{ id: string; sequence: number; receiver: string; lines: Array<[string, number]> }> = [
+        { id: `${orderId}-s1`, sequence: 1, receiver: '甲收货人', lines: revised ? items.map((item) => [item.id, 300]) : [[items[0]!.id, 300], [items[1]!.id, 1000]] },
+        { id: `${orderId}-s2`, sequence: 2, receiver: '乙收货人', lines: revised ? items.map((item) => [item.id, item.quantity - 300]) : [[items[0]!.id, 700]] },
+      ];
       for (const shipment of shipments) {
         await db.query(
           `INSERT INTO "OrderShipment" (id, "orderId", sequence, "receiverName", "receiverPhone", "receiverAddress",
@@ -129,6 +161,23 @@ test.describe('工单打印件的图号、负责款式与分货', () => {
     expect(pdf.status()).toBe(200);
     expect((await pdf.body()).subarray(0, 5).toString()).toBe('%PDF-');
     expect(errors).toEqual([]);
+  });
+
+  test('改版工单一项烫金覆盖三款、每款另有两道工艺时，逐款新增数量不使打印多出一页', async ({ page }) => {
+    const orderId = await seedScopedOrder({ revised: true });
+    await openPrint(page, orderId);
+    const rows = page.locator('table.flow tbody tr');
+    await expect(rows).toHaveCount(7);
+    await expect(rows.first()).toContainText('生产师傅：欧阳师傅 · 本次新增 图 1：200；3：310 · 其余图号无新增');
+    await expect(rows.first()).toContainText('510 个');
+    await expect(rows.filter({ hasText: '沿用已产，无新增生产' })).toHaveCount(2);
+    // 只印师傅姓名时是 2 页；各浏览器字高略有不同，可能更少，但不得更多。
+    const sheets = await page.locator('.work-order-document > .sheet').count();
+    expect(sheets).toBeLessThanOrEqual(2);
+    await expect(page.locator('.ft span:last-child')).toHaveText(Array.from({ length: sheets }, (_, index) => `${index + 1} / ${sheets}`));
+    const pdf = await page.request.get(`/api/orders/${orderId}/pdf`);
+    expect(pdf.status()).toBe(200);
+    expect((await pdf.body()).toString('latin1').match(/\/Type\s*\/Page\b/g)?.length).toBeLessThanOrEqual(2);
   });
 
   test('图号不连续时，款式表、图稿和工序使用与详情一致的已保存图号', async ({ page }) => {

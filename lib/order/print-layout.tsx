@@ -321,7 +321,7 @@ export function OrderPrintLayout({ order, factoryName, fontCss = printFontCss() 
   return (
     <>
       <style>{fontCss + PRINT_CSS}</style>
-      <main className="work-order-document order-document" data-print-fonts="required" data-print-mode="order">
+      <main className="work-order-document order-document" data-print-fonts="required" data-print-mode="order" data-merge-flow={order.simpleProduction || flowRows.some((row) => isWideFlowLabel(formatFlowItemLabel(row) ?? '')) || undefined}>
         <WorkOrderSheet
           order={order}
           page={1}
@@ -1637,6 +1637,9 @@ body{
 .order-document .sheet.dense .item-size-note,
 .order-document .sheet.dense .item-material{ font-size:6.8pt; margin-top:.4mm; }
 .order-document .sheet.dense .thumb .box{ max-height:42mm; }
+.order-document .sheet.tight > .sec{ padding-top:1.4mm; padding-bottom:1.4mm; }
+.order-document .sheet.tight .flow tbody td{ padding-top:.7mm; padding-bottom:.7mm; }
+.order-document .sheet.tight-art .thumb .box{ max-height:36mm; }
 .sec:first-of-type{ border-top:none; }
 .grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:5mm 6mm; align-items:start; }
 .fact{ min-width:0; }

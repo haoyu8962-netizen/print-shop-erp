@@ -5,7 +5,7 @@ import type { PrintOrder } from '../order/print-types';
 /** Signing timestamps rotate without changing the underlying design object. */
 export function orderPdfSnapshotKey(order: PrintOrder, factoryName: string): string {
   const snapshot = {
-    templateVersion: 12, // 多地址工单逐票印分货数量；旧模板生成的 PDF 失效。
+    templateVersion: 13, // 工序行按实际高度合并分页；旧模板生成的 PDF 失效。
     order: {
       ...order,
       items: order.items.map((item) => ({
@@ -75,7 +75,7 @@ export function orderPrintInstructionKey(order: PrintOrder, factoryName: string)
       plannedQty: step.plannedQty,
     })),
   };
-  return createHash('sha256').update(JSON.stringify({ templateVersion: 11, instructions, factoryName })).digest('hex');
+  return createHash('sha256').update(JSON.stringify({ templateVersion: 12, instructions, factoryName })).digest('hex');
 }
 
 function stableDesignUrl(value: string): string {
