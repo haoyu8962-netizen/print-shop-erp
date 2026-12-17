@@ -38,9 +38,17 @@ export function paperSearchValues(query: string): string[] {
   return [...values];
 }
 
-/** 精确筛选纸张时可接受的全部写法：输入的名称、对应的库内旧名称和现行展示名。 */
+/**
+ * 精确筛选纸张时可接受的全部写法：只含现行展示名与输入相同的名称，
+ * 这样筛选结果与按展示名分组的统计一致。
+ */
 export function paperFilterValues(query: string): string[] {
-  return [...new Set([...paperSearchValues(query), ...paperSearchValues(paperDisplayLabel(query))])];
+  const display = paperDisplayLabel(query);
+  let values = [display];
+  for (const [term, stored] of STORED_PAPER_TERMS) {
+    values = values.flatMap(value => value.includes(term) ? [value, ...stored.map(name => value.replaceAll(term, name))] : [value]);
+  }
+  return [...new Set([query, ...values])].filter(value => paperDisplayLabel(value) === display);
 }
 
 /**

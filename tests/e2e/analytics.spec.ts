@@ -79,6 +79,42 @@ test('待核加工费在总览、订单与收费和导出中说明一致，只�
   await expectNoNextErrorOverlay(page);
 });
 
+test('纸张分布按现行名称合并，点开后的单数、数量和导出与该行一致', async ({ page }) => {
+  test.setTimeout(150_000);
+  const data = prepareAssignedProduction<{ salesId: string }>(`
+    const { createExternalDraft, submitWithLatestQuote } = require('./lib/order/__tests__/fixtures/external-order.ts');
+    for (const [quantity, paperType] of [[1000, '160g杂色珠光'], [2000, '160g杂色珠光纸'], [3000, '160g冰白纸']]) {
+      const orderId = await createExternalDraft(facts.sales, { quantity, unitsPerBag: 1 });
+      await submitWithLatestQuote(orderId, facts.sales);
+      await db.order.update({ where: { id: orderId }, data: { submittedAt: new Date('2026-05-22T04:00:00Z') } });
+      await db.orderItem.updateMany({ where: { orderId }, data: { paperType } });
+    }
+    return { salesId: facts.sales.id };
+  `);
+  const query = `view=structure&from=2026-05-22&to=2026-05-22&sales=${data.salesId}`;
+  await login(page, { from: `/owner/analytics?${query}`, username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+  const papers = page.getByRole('region', { name: '纸张分布', exact: true });
+  const details = page.getByRole('region', { name: '款式明细', exact: true });
+  const cells = (name: string) => papers.getByRole('row').filter({ hasText: name }).getByRole('cell');
+  await expect(cells('160g杂色珠光纸')).toHaveText(['160g杂色珠光纸', '2', '3000']);
+  await expect(cells('160g冰白珠光纸')).toHaveText(['160g冰白珠光纸', '1', '3000']);
+  await expect(details.getByText('160g冰白珠光纸', { exact: true })).toBeVisible();
+
+  await papers.getByRole('link', { name: '160g杂色珠光纸', exact: true }).click();
+  await expect(page.getByLabel('纸张全称', { exact: true })).toHaveValue('160g杂色珠光纸');
+  await expect(cells('160g冰白珠光纸')).toHaveCount(0);
+  await expect(cells('160g杂色珠光纸')).toHaveText(['160g杂色珠光纸', '2', '3000']);
+  await expect(details.getByText('160g杂色珠光纸', { exact: true })).toHaveCount(2);
+
+  const response = await page.request.get(`/api/owner/analytics/export?${query}&paper=${encodeURIComponent('160g冰白纸')}`);
+  expect(response.status()).toBe(200);
+  const csv = await response.text();
+  expect(csv).toContain('"纸张","160g冰白珠光纸"');
+  expect(csv).toContain('"160g冰白珠光纸","1","3000"');
+  expect(csv).not.toContain('冰白纸');
+  await expectNoNextErrorOverlay(page);
+});
+
 test('analytics rejects invalid ranges and unauthorized CSV sessions', async ({ page }) => {
   const anonymous = await page.request.get('/api/owner/analytics/export');
   expect(anonymous.status()).toBe(401);

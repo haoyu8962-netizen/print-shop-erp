@@ -98,11 +98,40 @@ describe('analytics money and reporting', () => {
     for (const paper of ['160g冰白珠光纸', '160g冰白纸']) {
       const report = structureReport([order({ items })], { ...filters, view: 'structure', paper }, new Map());
       expect(report.metrics[1].value).toBe('1');
-      expect(report.details.rows.map(row => row[2].value)).toEqual(['160g冰白纸']);
+      expect(report.details.rows.map(row => row[2].value)).toEqual(['160g冰白珠光纸']);
     }
     const where = orderWhere({ ...filters, paper: '160g冰白珠光纸' }) as { items: { some: { paperType: { in: string[] } } } };
     expect(where.items.some.paperType.in).toEqual(expect.arrayContaining(['160g冰白珠光纸', '160g冰白纸']));
     const stored = orderWhere({ ...filters, paper: '160g冰白纸' }) as { items: { some: { paperType: { in: string[] } } } };
     expect(stored.items.some.paperType.in).toEqual(expect.arrayContaining(['160g冰白珠光纸', '160g冰白纸']));
+  });
+  it('纸张分布按现行名称合并，每行的单数和数量等于点开后的结果', () => {
+    const papers: Array<[string | null, number]> = [
+      ['160g杂色珠光', 100], ['160g杂色珠光纸', 50], ['160g珠光闪红', 30], ['160g珠光暗红', 20],
+      ['160g冰白纸', 10], ['230g金葱/红卡', 8], ['230g金葱纸/红卡纸', 4], ['红卡盒', 3], ['红卡纸盒', 2], [null, 1],
+    ];
+    const orders = papers.map(([paperType, quantity], i) => order({ id: `p${i}`, items: [{ id: `i${i}`, craft: null, crafts: [], paperType, specification: 'A', quantity }] as unknown as AnalyticsOrder['items'] }));
+    const all = { ...filters, view: 'structure' as const };
+    const rows = structureReport(orders, all, new Map(), true).tables[1].rows;
+    expect(rows.map(row => row.map(cell => cell.value))).toEqual([
+      ['160g杂色珠光纸', '2', '150'], ['160g暗红珠光纸', '2', '50'], ['230g金葱纸/红卡纸', '2', '12'],
+      ['160g冰白珠光纸', '1', '10'], ['红卡盒', '1', '3'], ['红卡纸盒', '1', '2'], ['未填写', '1', '1'],
+    ]);
+    for (const [paper, count, quantity] of rows) {
+      if (!paper.href) continue;
+      const opened = parseAnalyticsFilters(Object.fromEntries(new URL(paper.href, 'https://test').searchParams), date);
+      const accepted = (orderWhere(opened) as { items: { some: { paperType: { in: string[] } } } }).items.some.paperType.in;
+      const report = structureReport(orders.filter(row => row.items.some(item => accepted.includes(item.paperType ?? ''))), opened, new Map(), true);
+      expect([report.metrics[0].value, report.metrics[2].value]).toEqual([count.value, quantity.value]);
+      expect(report.tables[1].rows.map(row => row.map(cell => cell.value))).toEqual([[paper.value, count.value, quantity.value]]);
+      expect(new Set(report.details.rows.map(row => row[2].value))).toEqual(new Set([paper.value]));
+    }
+  });
+  it('按旧名称筛选时，导出的筛选条件、纸张分布和款式明细都写现行名称', () => {
+    const items = [{ id: '1', craft: null, crafts: [], paperType: '160g冰白纸', specification: 'A', quantity: 5 }] as unknown as AnalyticsOrder['items'];
+    const opened = parseAnalyticsFilters({ view: 'structure', paper: '160g冰白纸' }, date);
+    const csv = analyticsCsv(structureReport([order({ items })], opened, new Map(), true), opened);
+    expect(csv).not.toContain('冰白纸');
+    expect(csv.split('160g冰白珠光纸')).toHaveLength(4);
   });
 });
