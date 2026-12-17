@@ -5,6 +5,7 @@ import {
   lockPieceworkSettlementAction,
   lockPieceworkSettlementDayAction,
   markPieceworkSettlementPaidAction,
+  type PieceworkSettlementBatchMutationResult,
   type PieceworkSettlementMutationResult,
 } from '@/actions/owner-piecework-settlement';
 import { Button } from '@/components/ui/button';
@@ -12,7 +13,7 @@ import { ActionNotice, ConfirmActionController, ConfirmActionDialog } from '@/co
 import { formatMoney } from '@/lib/dashboard/format';
 
 function actionError(
-  state: PieceworkSettlementMutationResult | null,
+  state: PieceworkSettlementBatchMutationResult | null,
 ): string | null {
   if (state?.status === 'error') return state.message;
   if (state?.status === 'invalid') {
@@ -27,6 +28,7 @@ export function LockPieceworkSettlementForm({
   workDate,
   reportCount,
   amount,
+  previewBasis,
   returnTo,
 }: {
   reporterId: string;
@@ -34,6 +36,7 @@ export function LockPieceworkSettlementForm({
   workDate: string;
   reportCount: number;
   amount: string;
+  previewBasis: string;
   returnTo: string;
 }) {
   const formId = useId();
@@ -51,6 +54,8 @@ export function LockPieceworkSettlementForm({
     <div className="space-y-2">
       <form id={formId} action={action} aria-busy={pending}>
         <input type="hidden" name="returnTo" value={returnTo} />
+        <input type="hidden" name="previewAmount" value={amount} />
+        <input type="hidden" name="previewBasis" value={previewBasis} />
       </form>
       <ConfirmActionController level="L2"
         trigger={
@@ -82,10 +87,11 @@ export function LockPieceworkSettlementDayForm({
 }) {
   const formId = useId();
   const [state, action, pending] = useActionState<
-    PieceworkSettlementMutationResult | null,
+    PieceworkSettlementBatchMutationResult | null,
     FormData
   >(lockPieceworkSettlementDayAction, null);
   const error = pending ? null : actionError(state);
+  const partial = !pending && state?.status === 'partial' ? state : null;
   return (
     <div className="space-y-2">
       <form id={formId} action={action} aria-busy={pending}>
@@ -107,6 +113,16 @@ export function LockPieceworkSettlementDayForm({
       </ConfirmActionController>
       {error ? (
         <ActionNotice tone="error" title="批量锁定失败" description={error} />
+      ) : null}
+      {partial ? (
+        <ActionNotice tone="warning" title="部分师傅未锁定" description={
+          <ul className="space-y-1">
+            {partial.locked.length ? <li>本次已锁定 {partial.locked.length} 人：{partial.locked.join('、')}</li> : null}
+            {partial.alreadyLocked.length ? <li>此前已锁定 {partial.alreadyLocked.length} 人：{partial.alreadyLocked.join('、')}</li> : null}
+            <li>未锁定 {partial.failures.length} 人，处理后可再次锁定：</li>
+            {partial.failures.map((failure, index) => <li key={index}>{failure}</li>)}
+          </ul>
+        } />
       ) : null}
     </div>
   );

@@ -398,6 +398,29 @@ export async function assertActivePieceworkAdmin(
   };
 }
 
+/** 包装工价按单位选填：补上草稿缺少的单位，去掉本次不发布且未填金额的占位。 */
+async function alignDraftPackingRules(
+  tx: Prisma.TransactionClient,
+  priceBookId: string,
+  draftRules: StoredPieceworkRule[],
+  publishedRules: PieceworkPriceBookManifestRule[],
+): Promise<StoredPieceworkRule[]> {
+  const aligned: StoredPieceworkRule[] = [];
+  for (const rule of draftRules) {
+    const unused = rule.operationType === 'PACKING' && rule.amount === null &&
+      !publishedRules.some((published) => published.operationType === 'PACKING' && published.unit === rule.unit);
+    if (unused) await tx.pieceworkPriceRule.delete({ where: { id: rule.id } });
+    else aligned.push(rule);
+  }
+  for (const published of publishedRules) {
+    if (published.operationType !== 'PACKING' || aligned.some((rule) => rule.operationType === 'PACKING' && rule.unit === published.unit)) continue;
+    aligned.push(await tx.pieceworkPriceRule.create({ data: {
+      priceBookId, operationType: 'PACKING', unit: published.unit, amount: null,
+    } }));
+  }
+  return aligned;
+}
+
 export async function publishPieceworkPriceBook(
   input: PublishPieceworkPriceBookInput,
   now?: Date,
@@ -505,15 +528,10 @@ export async function publishPieceworkPriceBook(
     if (book.updatedAt.getTime() !== input.expectedDraftUpdatedAt.getTime()) {
       throw new PieceworkPriceBookAdminError('计件工价草稿已变更，请重新加载后核对');
     }
-    if (book.rules.length === 3 && normalizedRules.some((rule) => rule.unit === 'PER_BOX')) {
-      const added = await tx.pieceworkPriceRule.create({ data: {
-        priceBookId: book.id, operationType: 'PACKING', unit: 'PER_BOX', amount: null,
-      } });
-      book.rules.push(added);
-    }
-    if (book.rules.length !== normalizedRules.length) throw new PieceworkPriceBookAdminError('草稿工价与发布规则不一致');
+    const draftRules = await alignDraftPackingRules(tx, book.id, book.rules as StoredPieceworkRule[], normalizedRules);
+    if (draftRules.length !== normalizedRules.length) throw new PieceworkPriceBookAdminError('草稿工价与发布规则不一致');
     const existingByType = new Map(
-      (book.rules as StoredPieceworkRule[]).map((rule) => [
+      draftRules.map((rule) => [
         `${rule.operationType}:${rule.unit}`,
         rule,
       ]),

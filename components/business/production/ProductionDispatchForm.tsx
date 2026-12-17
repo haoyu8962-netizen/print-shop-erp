@@ -7,11 +7,13 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { ActionNotice, DisabledReason, PendingLink } from '@/components/ui-business';
 import { publishProductionDispatchAction } from '@/actions/production-dispatch';
+import { ProductionTaskStyles } from './ProductionTaskStyles';
 
 type OrderRow = {
   id: string; name: string; revision: number; version: number;
   tasks: Array<{
     key: string; label: string; quantity: string; workerId: string; locked: boolean;
+    styles: Array<{ id: string; text: string }>;
     options: Array<{ id: string; name: string }>;
   }>;
 };
@@ -21,7 +23,7 @@ export function ProductionDispatchForm({ orders, actorId }: { orders: OrderRow[]
   const [requestKey] = useState(() => globalThis.crypto.randomUUID());
   const [state, action, pending] = useActionState(publishProductionDispatchAction, null);
   const [reviewing, setReviewing] = useState(false);
-  const [draftNotice, setDraftNotice] = useState('');
+  const [draftNotice, setDraftNotice] = useState<{ title: string; description?: string } | null>(null);
   const submittedDraftKey = useRef<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -44,25 +46,25 @@ export function ProductionDispatchForm({ orders, actorId }: { orders: OrderRow[]
     try {
       const draft: unknown = JSON.parse(localStorage.getItem(draftKey) ?? 'null');
       if (!draft || typeof draft !== 'object') {
-        setDraftNotice('本机没有这批工单的草稿');
+        setDraftNotice({ title: '本机没有这批工单的草稿' });
         return;
       }
-      const next = { ...assignments };
-      for (const order of orders) {
-        const row = (draft as Record<string, unknown>)[order.id];
-        if (!row || typeof row !== 'object') continue;
-        next[order.id] = { ...next[order.id] };
-        for (const task of order.tasks) {
-          const value = (row as Record<string, unknown>)[task.key];
-          if (!task.locked && typeof value === 'string' && task.options.some(option => option.id === value)) {
-            next[order.id][task.key] = value;
-          }
-        }
-      }
-      setAssignments(next);
-      setDraftNotice('已恢复草稿，请核对师傅');
+      const unavailable: string[] = [];
+      setAssignments(Object.fromEntries(orders.map(order => {
+        const row = (draft as Record<string, Record<string, unknown> | undefined>)[order.id];
+        return [order.id, Object.fromEntries(order.tasks.map(task => {
+          if (task.locked) return [task.key, task.workerId];
+          const value = row?.[task.key];
+          if (task.options.some(option => option.id === value)) return [task.key, value as string];
+          if (value) unavailable.push(`${order.name}的${task.label}`);
+          return [task.key, ''];
+        }))];
+      })));
+      setDraftNotice(unavailable.length
+        ? { title: `已恢复草稿，有 ${unavailable.length} 项任务原来选择的师傅已不能安排，请重新选择`, description: unavailable.join('、') }
+        : { title: '已恢复草稿，请核对师傅' });
     } catch {
-      setDraftNotice('草稿无法读取，请重新选择师傅');
+      setDraftNotice({ title: '草稿无法读取，请重新选择师傅' });
     }
   }
 
@@ -97,11 +99,14 @@ export function ProductionDispatchForm({ orders, actorId }: { orders: OrderRow[]
       <input type="hidden" name="payload" value={JSON.stringify({ requestKey, orders: orders.map(order => ({ id: order.id, revision: order.revision, version: order.version, assignments: assignments[order.id] })) })} />
       {orders.map(order => (
         <fieldset key={order.id} disabled={pending || reviewing} className="min-w-0 space-y-3 rounded-xl border bg-card p-4">
-          <legend className="px-1 font-semibold">{order.name} · v{order.version}</legend>
+          <legend className="admin-wrap-anywhere max-w-full px-1 font-semibold">{order.name} · v{order.version}</legend>
           {order.tasks.map((task, index) => (
             <div key={task.key} className="grid min-w-0 items-center gap-2 sm:grid-cols-2">
-              <label htmlFor={`${order.id}-${index}`} className="break-words">{task.label} · {task.quantity} 个</label>
-              <NativeSelect id={`${order.id}-${index}`} disabled={task.locked}
+              <div className="min-w-0 space-y-1">
+                <label htmlFor={`${order.id}-${index}`} className="break-words">{task.label} · {task.quantity} 个</label>
+                <ProductionTaskStyles id={`${order.id}-${index}-styles`} styles={task.styles} />
+              </div>
+              <NativeSelect id={`${order.id}-${index}`} disabled={task.locked} aria-describedby={`${order.id}-${index}-styles`}
                 value={assignments[order.id]?.[task.key] ?? ''}
                 onChange={event => setAssignments(current => ({ ...current, [order.id]: { ...current[order.id], [task.key]: event.target.value } }))}
                 required>
@@ -131,12 +136,13 @@ export function ProductionDispatchForm({ orders, actorId }: { orders: OrderRow[]
           </DisabledReason> : <Button type="button" className="min-h-11" disabled={pending} onClick={() => setReviewing(true)}>核对排单</Button>}
           <Button type="button" variant="outline" className="min-h-11" disabled={pending} onClick={() => {
             localStorage.setItem(draftKey, JSON.stringify(assignments));
-            setDraftNotice('草稿已保存到本机');
+            setDraftNotice({ title: '草稿已保存到本机' });
           }}>保存草稿</Button>
           <Button type="button" variant="outline" className="min-h-11" disabled={pending} onClick={restoreDraft}>恢复草稿</Button>
         </div>
       )}
-      {state?.message || draftNotice ? <ActionNotice tone={state && !state.ok ? 'error' : 'info'} title={state?.message ?? draftNotice} /> : null}
+      {state?.message ? <ActionNotice tone="error" title={state.message} /> : null}
+      {draftNotice ? <ActionNotice tone={draftNotice.description ? 'warning' : 'info'} title={draftNotice.title} description={draftNotice.description && <span className="admin-wrap-anywhere">{draftNotice.description}</span>} /> : null}
       <PendingLink pending={pending} href="/orders?queue=production"
         className={buttonVariants({ variant: 'outline', className: 'min-h-11' })}>
         返回工单列表

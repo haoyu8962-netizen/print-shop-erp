@@ -2,10 +2,7 @@ import Decimal from 'decimal.js';
 import Form from 'next/form';
 import Link from 'next/link';
 import { Calculator, Download, FileText } from 'lucide-react';
-import {
-  PieceworkOperationType,
-  PieceworkSettlementStatus,
-} from '@/generated/prisma/enums';
+import { PieceworkSettlementStatus } from '@/generated/prisma/enums';
 import { requirePermission } from '@/lib/auth/permissions';
 import { parseStrictYmd } from '@/lib/auth/schemas';
 import { yesterdayShanghai } from '@/lib/cron/schedule';
@@ -25,12 +22,6 @@ import {
 import { NativeSelect } from '@/components/ui/native-select';
 
 export const metadata = { title: '工序计件结算' };
-
-const OPERATION_LABELS: Record<PieceworkOperationType, string> = {
-  PARTIAL: '局部烫金',
-  FULL: '专版烫金',
-  PACKING: '打包入袋',
-};
 
 type PageProps = {
   searchParams: Promise<{
@@ -141,6 +132,7 @@ export default async function PieceworkSettlementPage({
               <p className="text-sm text-muted-foreground">含出勤日薪，以及只完成浮雕、激凸等非计件工艺的日薪。当天提成与日薪保底合并结算；全天请假且当天只有管理员代登记的，只计提成、不计日薪保底。</p>
             </div>
             <LockPieceworkSettlementDayForm
+              key={workDate}
               workDate={workDate}
               candidateCount={data.candidates.length}
               returnTo={returnTo}
@@ -174,10 +166,7 @@ export default async function PieceworkSettlementPage({
                       </td>
                       <td className="px-4 py-3 text-xs">
                         {Object.entries(row.operationCounts)
-                          .map(
-                            ([type, count]) =>
-                              `${OPERATION_LABELS[type as PieceworkOperationType] ?? type} ${count}`,
-                          )
+                          .map(([label, count]) => `${label} ${count}`)
                           .join(' · ')}
                       </td>
                       <td className="px-4 py-3 text-center font-sans tabular-nums">
@@ -197,6 +186,7 @@ export default async function PieceworkSettlementPage({
                           workDate={workDate}
                           reportCount={row.reportCount}
                           amount={row.payableAmount}
+                          previewBasis={row.previewBasis}
                           returnTo={returnTo}
                         />}
                       </td>

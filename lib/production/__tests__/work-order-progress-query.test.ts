@@ -10,6 +10,7 @@ const { dbMock, databaseClockNowMock } = vi.hoisted(() => ({
       groupBy: vi.fn(),
       findMany: vi.fn(),
     },
+    productionOperation: { findMany: vi.fn() },
     productionScanClaim: { findMany: vi.fn() },
     order: { findMany: vi.fn() },
     $queryRaw: vi.fn(),
@@ -41,16 +42,25 @@ beforeEach(() => {
   dbMock.orderItem.groupBy.mockResolvedValue([]);
   dbMock.productionWorkOrderProgress.groupBy.mockResolvedValue([]);
   dbMock.productionWorkOrderProgress.findMany.mockResolvedValue([]);
+  dbMock.productionOperation.findMany.mockResolvedValue([]);
   dbMock.productionScanClaim.findMany.mockResolvedValue([]);
   dbMock.order.findMany.mockResolvedValue([]);
   dbMock.$queryRaw.mockResolvedValue([]);
 });
 
+/** 100 个款式的局部烫金工序。 */
+const foilOperation = (workOrderVersion: number, carried = 0) => ({
+  workOrderVersion,
+  operationType: 'PARTIAL',
+  carriedWorkOrderProgressQty: new Decimal(carried),
+  sources: [{ orderItem: { quantity: 100 } }],
+});
+
 describe('getWorkOrderProgressByOrderIds', () => {
   it('当前代次承接量与新增报工合并，旧代承接量不再重复加入', async () => {
     dbMock.order.findMany.mockResolvedValue([{ id: 'order-1', workOrderVersion: 3, scheduledAt: null, productionOperations: [
-      { workOrderVersion: 2, operationType: 'PARTIAL', carriedWorkOrderProgressQty: new Decimal(60) },
-      { workOrderVersion: 3, operationType: 'PARTIAL', carriedWorkOrderProgressQty: new Decimal(70) },
+      foilOperation(2, 60),
+      foilOperation(3, 70),
     ] }]);
     dbMock.orderItem.groupBy.mockResolvedValue([{ orderId: 'order-1', _sum: { quantity: 100 } }]);
     dbMock.productionWorkOrderProgress.groupBy.mockResolvedValue([{ orderId: 'order-1', workOrderVersion: 3, stage: ProductionWorkOrderStage.FOILING, _sum: { workOrderProgressQuantity: new Decimal(10) } }]);
@@ -63,6 +73,7 @@ describe('getWorkOrderProgressByOrderIds', () => {
         id: 'order-1',
         workOrderVersion: 2,
         scheduledAt: new Date('2026-09-01T00:00:00.000Z'),
+        productionOperations: [foilOperation(2)],
       },
     ]);
     dbMock.orderItem.groupBy.mockResolvedValue([
@@ -133,7 +144,7 @@ describe('getWorkOrderProgressByOrderIds', () => {
 
   it('坏数据超单量与打包超前是两个独立派生标记', async () => {
     dbMock.order.findMany.mockResolvedValue([
-      { id: 'order-1', workOrderVersion: 1, scheduledAt: null },
+      { id: 'order-1', workOrderVersion: 1, scheduledAt: null, productionOperations: [foilOperation(1)] },
     ]);
     dbMock.orderItem.groupBy.mockResolvedValue([
       { orderId: 'order-1', _sum: { quantity: 100 } },
@@ -221,6 +232,14 @@ describe('loadProductionAlertFacts', () => {
         productionProgressSteps: [],
       },
     ]);
+    // 150 个中 100 个有当前版本的烫金工序；旧版本与其他工单的工序不参与。
+    dbMock.orderItem.groupBy.mockResolvedValue([{ orderId: 'order-1', _sum: { quantity: 150 } }]);
+    dbMock.productionOperation.findMany.mockResolvedValue([
+      { orderId: 'order-1', ...foilOperation(1, 60) },
+      { orderId: 'order-1', ...foilOperation(2, 70) },
+      { orderId: 'order-2', ...foilOperation(2, 80) },
+      { orderId: 'order-1', ...foilOperation(2, 15), operationType: 'PACKING', sources: [{ orderItem: null }] },
+    ]);
     dbMock.productionWorkOrderProgress.findMany.mockResolvedValue([
       {
         id: 'progress-old',
@@ -271,6 +290,7 @@ describe('loadProductionAlertFacts', () => {
           reportedAt: new Date('2026-09-01T08:00:00.000Z'),
         },
       ],
+      stages: [{ orderId: 'order-1', foilFreeQty: '50', carriedFoilingQty: '70', carriedPackingQty: '15' }],
       releasedOrders: [
         {
           orderId: 'order-1',

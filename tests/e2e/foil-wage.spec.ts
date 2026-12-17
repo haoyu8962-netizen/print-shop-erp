@@ -46,10 +46,10 @@ test('分档工资、多人转人工核定、不可变差额和页面响应式',
     for (const [i, id] of workers.entries()) await publish(page, id, i === 2);
     const pages = await Promise.all(contexts.map((context) => context.newPage()));
     for (const [i, p] of pages.entries()) await login(p, { username: workers[i]!, password: E2E_PASSWORD, from: '/worker/tasks' });
-    async function fixture(qty: number, full = false, colors = 2) {
+    async function fixture(qty: number, full = false, colors = 2, front = ['金', '银', '红'].slice(0, colors), back: string[] = []) {
       const order = randomUUID(), item = randomUUID(), op = randomUUID();
       await c.query(`INSERT INTO "Order" (id,"orderNo","submitterId","submitterRole","settlementType","createdById",status,"pricingStatus","pricingConfirmedById","pricingConfirmedAt","customName","createdAt","updatedAt") SELECT $1,$2,"submitterId","submitterRole","settlementType","createdById",'SCHEDULING',"pricingStatus","pricingConfirmedById",now(),'分档工资验收',now(),now() FROM "Order" WHERE id=$3`, [order, `FOIL-${order.slice(0, 12)}`, sourceFixture.orderId]);
-      await c.query(`INSERT INTO "OrderItem" (id,"orderId",sequence,fig,name,"pricingRoute",craft,"productStructure",specification,"actualWidthMm","actualHeightMm","paperType","paperWeightGsm",quantity,pack,crafts,"frontFoilColors","backFoilColors","foilColors","foilTechnique","hasLocalFoil","createdAt","updatedAt") SELECT $1,$2,1,1,'验收款',"pricingRoute",$4::"OrderCraft","productStructure",specification,"actualWidthMm","actualHeightMm","paperType","paperWeightGsm",$3,pack,crafts,$5::text[],ARRAY[]::text[],$5::text[],"foilTechnique",$6,now(),now() FROM "OrderItem" WHERE id=$7`, [item, order, qty, full ? 'FULL' : 'PARTIAL', ['金', '银', '红'].slice(0, colors), !full, sourceFixture.orderItemId]);
+      await c.query(`INSERT INTO "OrderItem" (id,"orderId",sequence,fig,name,"pricingRoute",craft,"productStructure",specification,"actualWidthMm","actualHeightMm","paperType","paperWeightGsm",quantity,pack,crafts,"frontFoilColors","backFoilColors","foilColors","foilTechnique","hasLocalFoil","createdAt","updatedAt") SELECT $1,$2,1,1,'验收款',"pricingRoute",$4::"OrderCraft","productStructure",specification,"actualWidthMm","actualHeightMm","paperType","paperWeightGsm",$3,pack,crafts,$5::text[],$8::text[],$5::text[],"foilTechnique",$6,now(),now() FROM "OrderItem" WHERE id=$7`, [item, order, qty, full ? 'FULL' : 'PARTIAL', front, !full, sourceFixture.orderItemId, back]);
       await c.query(`INSERT INTO "ProductionOperation" (id,"orderId","operationType",unit,status,"plannedQty","createdAt","updatedAt") VALUES ($1,$2,$3::"PieceworkOperationType",$4::"PieceworkRateUnit",'PENDING',$5,now(),now())`, [op, order, full ? 'FULL' : 'PARTIAL', full ? 'PER_PIECE' : 'PER_PASS', qty * (full ? 1 : colors)]);
       await c.query(`INSERT INTO "ProductionOperationSource" (id,"operationId","sourceType","orderItemId","sourceQty") VALUES ($1,$2,'ORDER_ITEM',$3,$4)`, [randomUUID(), op, item, qty * (full ? 1 : colors)]);
       return { order, op };
@@ -58,6 +58,9 @@ test('分档工资、多人转人工核定、不可变差额和页面响应式',
       const f = await fixture(qty, full, colors); await report(pages[full ? 2 : 0]!, f.op, qty, c);
       expect((await c.query('SELECT amount::text FROM "ProductionReport" WHERE "operationId"=$1', [f.op])).rows[0].amount).toBe(expected);
     }
+    // 哑金与亚金是同一种颜色，正反面各写一种名称时按一色计薪。
+    const alias = await fixture(800, true, 1, ['哑金'], ['亚金']); await report(pages[2]!, alias.op, 800, c);
+    expect((await c.query('SELECT amount::text FROM "ProductionReport" WHERE "operationId"=$1', [alias.op])).rows[0].amount).toBe('20.00');
     const f = await fixture(2000); await report(pages[0]!, f.op, 1000, c);
     // Simulate the next closed day through the domain clock seam; never rewrite reports.
     const probe = execFileSync(process.execPath, ['--conditions=react-server', '--import', 'tsx', '-e', `

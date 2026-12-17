@@ -35,9 +35,10 @@ export async function correctProductionRegistration(raw: z.infer<typeof correcti
     const orderJobs = await tx.productionJob.findMany({ where: { orderId: job.orderId }, select: { workOrderVersion: true, factReview: { select: { status: true, evidence: true } } } });
     const included = listIncludedHistory(job.id, orderJobs);
     if (included.length) throw new ProductionInputError(`本次登记已包含${included.map(row => `工单 v${row.version} 核实的旧产量 ${row.quantity} 个`).join('、')}，不能按没有实际生产更正；请保留登记，提成有误时重新核定金额`);
-    const wages = [...job.wages].sort((a, b) => a.workerId.localeCompare(b.workerId));
-    for (const workerId of [...new Set([job.workerId, ...wages.map(wage => wage.workerId)])].sort()) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${salaryIdentityLockKey(workerId)}))`;
     if (!job.workDate) throw new ProductionInputError('原生产日期缺失，请核对历史记录');
+    // 只冲回本次登记当天的提成；更早日期的登记已各自更正，可能已经结算。
+    const wages = job.wages.filter(wage => wage.workDate.getTime() === job.workDate!.getTime()).sort((a, b) => a.workerId.localeCompare(b.workerId));
+    for (const workerId of [...new Set([job.workerId, ...wages.map(wage => wage.workerId)])].sort()) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${salaryIdentityLockKey(workerId)}))`;
     await lockProductionWageDay(tx, job.workerId, job.workDate.toISOString().slice(0, 10));
     for (const wage of wages) await lockProductionWageDay(tx, wage.workerId, wage.workDate.toISOString().slice(0, 10));
     const changedFields = { jobId: job.id, correctionRevision: job.revision + 1, requestKey: input.requestKey,

@@ -2,6 +2,7 @@ import { PageHeader } from '@/components/ui-business';
 import { settlementAdjustmentLabel, settlementMinimumNote } from '@/lib/salary/daily-minimum';
 import { SettledProductionWages } from '@/components/business/salary/ProductionWageRecords';
 import { formatRate } from '@/lib/format/unit-price';
+import { operationLabel } from '@/lib/production/operation-label';
 import { reportWageLines } from '@/lib/salary/report-display';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -10,7 +11,6 @@ import { cache } from 'react';
 import {
   Role,
   SalaryAdjustmentType,
-  PieceworkOperationType,
   ProductionReportEntryType,
   PieceworkSettlementStatus,
   WorkerType,
@@ -252,12 +252,6 @@ type OperationSettlementDetailData = NonNullable<
   Awaited<ReturnType<typeof getWorkerPieceworkSettlementDetail>>
 >;
 
-const OPERATION_LABELS: Record<PieceworkOperationType, string> = {
-  PARTIAL: '局部烫金',
-  FULL: '专版烫金',
-  PACKING: '打包入袋',
-};
-
 function OperationSettlementDetail({
   settlement,
 }: {
@@ -300,7 +294,7 @@ function OperationSettlementDetail({
                     {report.operation.order.orderNo}
                   </Link>
                   <p className="worker-wrap-anywhere mt-1">
-                    {OPERATION_LABELS[report.operation.operationType]}
+                    {operationLabel(report.operation.operationType, report.unit)}
                     {report.entryType === ProductionReportEntryType.ADJUSTMENT ? ' · 人工调整' : report.entryType === ProductionReportEntryType.REVERSAL
                       ? ' · 冲正'
                       : ''}

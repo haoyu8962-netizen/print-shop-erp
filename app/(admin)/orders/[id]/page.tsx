@@ -9,6 +9,7 @@ import { listOrderReportDisputes } from '@/lib/production/report-dispute';
 import { ReportDisputeAdminPanel } from '@/components/business/production/ReportDisputeAdminPanel';
 import { OrderWagePanel } from '@/components/business/salary/OrderWagePanel';
 import { PayrollPassForm } from '@/components/business/production/PayrollPassForm';
+import { operationLabel } from '@/lib/production/operation-label';
 import { productionOperationPassCount } from '@/lib/production/operation-quantity';
 import { canEditAllOrderFees } from '@/lib/order/admin-fee-policy';
 import { AdminOrderFeeEditor } from '@/components/business/order/AdminOrderFeeEditor';
@@ -43,7 +44,6 @@ import {
   OrderSettlementType,
   OrderStatus,
   OutsourceStatus,
-  PieceworkOperationType,
   ProductionOperationStatus,
   Role,
 } from '../../../../generated/prisma/enums';
@@ -1156,7 +1156,7 @@ function renderAdminDetailItems(context: AdminDetailContext) {
                       ? (operationsByOrderItemId.get(item.id) ?? [])
                           .map(
                             (operation) =>
-                              `${PRODUCTION_OPERATION_LABELS[operation.operationType]}：${productionOperationStatusLabel(operation.status)}`,
+                              `${operationLabel(operation.operationType, operation.unit)}：${productionOperationStatusLabel(operation.status)}`,
                           )
                           .join('；')
                       : item.tasks
@@ -1725,7 +1725,7 @@ function OrderBasicSummarySection({
             value={productionOperations
               .map(
                 (operation) =>
-                  `${PRODUCTION_OPERATION_LABELS[operation.operationType]}（${productionOperationStatusLabel(operation.status)}）`,
+                  `${operationLabel(operation.operationType, operation.unit)}（${productionOperationStatusLabel(operation.status)}）`,
               )
               .join('；')}
           />
@@ -1947,12 +1947,6 @@ const FOIL_TECHNIQUE_LABELS: Record<OrderFoilTechnique, string> = {
 };
 
 
-
-const PRODUCTION_OPERATION_LABELS: Record<PieceworkOperationType, string> = {
-  [PieceworkOperationType.PARTIAL]: '局部烫金',
-  [PieceworkOperationType.FULL]: '专版烫金',
-  [PieceworkOperationType.PACKING]: '打包入袋',
-};
 
 function productionOperationStatusLabel(
   status: ProductionOperationStatus,

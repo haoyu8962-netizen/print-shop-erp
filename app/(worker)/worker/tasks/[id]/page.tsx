@@ -22,8 +22,10 @@ import {
   getProductionOperationForReporter,
   getProductionProgressForReporter,
 } from '@/lib/production/operation-portal';
+import { operationLabel, operationQuantityUnit } from '@/lib/production/operation-label';
 import { getLegacyProductionTaskDetail } from '@/lib/production/legacy-task-reader';
 import { defaultReportBatch } from '@/lib/production/report-batch';
+import { reportingClosedNotice } from '@/lib/production/reportable-order';
 import { OperationReportingError } from '@/lib/production/operation-reporting';
 import {
   OperationReportForm,
@@ -43,12 +45,6 @@ import { PRODUCTION_OPERATION_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 type PageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ reportBatch?: string | string[] }> };
 
 export const metadata = { title: '生产工序' };
-
-const OPERATION_LABELS: Record<PieceworkOperationType, string> = {
-  [PieceworkOperationType.PARTIAL]: '局部烫金',
-  [PieceworkOperationType.FULL]: '专版烫金',
-  [PieceworkOperationType.PACKING]: '打包入袋',
-};
 
 async function readWorkerRate(workerId: string, operation: NonNullable<Awaited<ReturnType<typeof getProductionOperationForReporter>>>) {
   try {
@@ -82,8 +78,12 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
     }
   }
   if (operation) {
-    const reportBatch = await pinnedReportBatch(id, requestedBatch, 'operation', operation.status, user.id);
+    const closedNotice = reportingClosedNotice(operation.orderStatus);
+    const reportable = closedNotice === null && isUnfinished(operation.status);
+    const reportBatch = reportable ? await pinnedReportBatch(id, requestedBatch, 'operation', user.id) : '0';
     const { currentRate, rateError } = await readWorkerRate(user.id, operation);
+    const label = operationLabel(operation.operationType, operation.unit);
+    const quantityUnit = operationQuantityUnit(operation.unit);
     const remainingQty = Decimal.max(
       new Decimal(operation.plannedCompletedQty).minus(operation.completedQty),
       0,
@@ -102,7 +102,7 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
           back={{ href: `/worker/orders/${operation.orderId}`, label: '返回工序工单' }}
           eyebrow={<span className="font-sans tabular-nums">{operation.orderNo}</span>}
           status={<>{operation.isUrgent ? <UrgentBadge /> : null}<OperationStatusBadge status={operation.status} /></>}
-          title={`${OPERATION_LABELS[operation.operationType]}${operation.operationType === PieceworkOperationType.PACKING
+          title={`${label}${operation.operationType === PieceworkOperationType.PACKING
             ? operation.sources.flatMap((source) => source.packagingGroup
               ? [` · 包装组 #${source.packagingGroup.sequence}`]
               : []).join('')
@@ -110,17 +110,16 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
           subtitle={<>
             {operation.customName ? <span className="block text-sm font-semibold text-foreground">{operation.customName}</span> : null}
             <span className="block">
-              计划 {operation.plannedCompletedQty}
-              {operation.operationType === PieceworkOperationType.PACKING ? ' 袋' : ' 个'}
+              计划 {operation.plannedCompletedQty} {quantityUnit}
               {operation.promisedDate ? ` · 交期 ${formatDateShanghai(operation.promisedDate)}` : ''}
             </span>
           </>}
         />
 
-        <WorkerOperationSources sources={operation.sources} />
+        <ClosedNotice text={closedNotice} />
+        <WorkerOperationSources sources={operation.sources} packageUnit={quantityUnit} />
 
-        {operation.status === ProductionOperationStatus.PENDING ||
-        operation.status === ProductionOperationStatus.IN_PROGRESS ? (
+        {reportable ? (
           <section className="rounded-xl border bg-card p-4 shadow-sm">
             <h2 className="mb-1 text-sm font-semibold">扫码报工</h2>
             <p className="mb-3 text-sm text-muted-foreground">
@@ -128,14 +127,14 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
 
             </p>
             {operation.operationType === PieceworkOperationType.PACKING ? (
-              <p className="mb-3 text-sm">剩余 {remainingQty} 袋</p>
+              <p className="mb-3 text-sm">剩余 {remainingQty} {quantityUnit}</p>
             ) : null}
             {operation.operationType === PieceworkOperationType.PARTIAL && <p className="mb-3 text-sm">计薪过版次数：{operation.payrollPassCount} 次</p>}
-            {currentRate ? <><p className="mb-3 text-sm">本人适用工价：{formatUnitPrice(currentRate.rule.amount.toString())}/{operation.unit === 'PER_PASS' ? '下' : operation.unit === 'PER_PIECE' ? '个' : operation.unit === 'PER_BOX' ? '盒' : '袋'} · {currentRate.source === 'PERSONAL' ? '个人工价' : '统一工价'} · 第 {currentRate.book.version} 版</p>
+            {currentRate ? <><p className="mb-3 text-sm">本人适用工价：{formatUnitPrice(currentRate.rule.amount.toString())}/{operation.unit === 'PER_PASS' ? '下' : quantityUnit} ·{currentRate.source === 'PERSONAL' ? '个人工价' : '统一工价'} · 第 {currentRate.book.version} 版</p>
             {currentRate.rule.smallOrderAmount != null && currentRate.rule.setupAmount != null && <p className="mb-3 text-sm">小单（≤1000 个，含装版）：{formatUnitPrice(currentRate.rule.smallOrderAmount.toString())}/{operation.operationType === 'FULL' ? '色' : '次'}；大单装版费：{formatUnitPrice(currentRate.rule.setupAmount.toString())}/{operation.operationType === 'FULL' ? '色' : '次'}</p>}
             <OperationReportForm
-              quantityUnit={operation.operationType === 'PACKING' ? '袋' : '个'}
-              context={[`${operation.orderNo} · ${OPERATION_LABELS[operation.operationType]}`, ...operation.sources.flatMap((source) => source.item ? [`${source.item.name} · ${source.item.specification ?? ''} · ${formatFoilColors([...new Set([...source.item.frontFoilColors, ...source.item.backFoilColors])])}`] : []), ...(operation.operationType === 'PARTIAL' ? [`计薪过版 ${operation.payrollPassCount} 次`] : [])]}
+              quantityUnit={quantityUnit}
+              context={[`${operation.orderNo} · ${label}`, ...operation.sources.flatMap((source) => source.item ? [`${source.item.name} · ${source.item.specification ?? ''} · ${formatFoilColors([...new Set([...source.item.frontFoilColors, ...source.item.backFoilColors])])}`] : []), ...(operation.operationType === 'PARTIAL' ? [`计薪过版 ${operation.payrollPassCount} 次`] : [])]}
               operationId={operation.id}
               payrollRevision={operation.payrollRevision}
               rateKey={currentRate.key}
@@ -191,7 +190,9 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
 
   const progress = await getProductionProgressForReporter(id, actor);
   if (progress) {
-    const reportBatch = await pinnedReportBatch(id, requestedBatch, 'progress', progress.status, user.id);
+    const closedNotice = reportingClosedNotice(progress.orderStatus);
+    const reportable = closedNotice === null && isUnfinished(progress.status);
+    const reportBatch = reportable ? await pinnedReportBatch(id, requestedBatch, 'progress', user.id) : '0';
     const remainingQty = Decimal.max(
       new Decimal(progress.plannedQty).minus(progress.completedQty),
       0,
@@ -214,8 +215,8 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
           </>}
         />
 
-        {progress.status === ProductionOperationStatus.PENDING ||
-        progress.status === ProductionOperationStatus.IN_PROGRESS ? (
+        <ClosedNotice text={closedNotice} />
+        {reportable ? (
           <section className="rounded-xl border bg-card p-4 shadow-sm">
             <h2 className="mb-1 text-sm font-semibold">扫码报进度</h2>
             <p className="mb-3 text-sm text-muted-foreground">
@@ -303,10 +304,8 @@ async function pinnedReportBatch(
   id: string,
   requested: string | string[] | undefined,
   kind: 'operation' | 'progress',
-  status: ProductionOperationStatus,
   reporterId: string,
 ): Promise<string> {
-  if (status !== ProductionOperationStatus.PENDING && status !== ProductionOperationStatus.IN_PROGRESS) return '0';
   const derived = await defaultReportBatch(kind, id, reporterId);
   if (typeof requested === 'string' && /^(0|[1-9]\d{0,8})$/.test(requested) && Number(requested) <= derived) return requested;
   redirect(`/worker/tasks/${encodeURIComponent(id)}?reportBatch=${derived}`);
@@ -320,6 +319,14 @@ async function renderLegacyTaskDetail(
   const legacyTask = await getLegacyProductionTaskDetail(id, actor);
   if (!legacyTask) notFound();
   return <LegacyTaskDetail task={legacyTask} disputes={await listWorkerTaskDisputes(id, actor)} />;
+}
+
+function isUnfinished(status: ProductionOperationStatus): boolean {
+  return status === ProductionOperationStatus.PENDING || status === ProductionOperationStatus.IN_PROGRESS;
+}
+
+function ClosedNotice({ text }: { text: string | null }) {
+  return text ? <p className="rounded-xl border bg-muted/30 p-4 text-sm">{text}</p> : null;
 }
 
 function OperationStatusBadge({

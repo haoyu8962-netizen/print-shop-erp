@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  OrderStatus,
   PieceworkOperationType,
   ProductionOperationStatus,
   Role,
@@ -33,6 +34,7 @@ describe('resolveWorkerWorkOrderScan', () => {
   it('只把当前代次且匹配师傅固定 lane 的新工序作为扫码目标', async () => {
     dbMock.order.findUnique.mockResolvedValue({
       id: 'order-1',
+      status: OrderStatus.RELEASED,
       workOrderVersion: 3,
       productionOperations: [
         { id: 'operation-v2', workOrderVersion: 2 },
@@ -68,6 +70,7 @@ describe('resolveWorkerWorkOrderScan', () => {
   it('旧代次 task id 不能在当前版本下打开，但保留当前目标供版本作废页判定', async () => {
     dbMock.order.findUnique.mockResolvedValue({
       id: 'order-1',
+      status: OrderStatus.RELEASED,
       workOrderVersion: 3,
       productionOperations: [
         { id: 'operation-v2', workOrderVersion: 2 },
@@ -88,6 +91,7 @@ describe('resolveWorkerWorkOrderScan', () => {
     operationTypeMock.mockResolvedValue(null);
     dbMock.order.findUnique.mockResolvedValue({
       id: 'order-2',
+      status: OrderStatus.RELEASED,
       workOrderVersion: 5,
       productionOperations: [],
       productionProgressSteps: [
@@ -111,7 +115,7 @@ describe('resolveWorkerWorkOrderScan', () => {
   it('打包账号按固定岗位查询，多组打包不再默选首组', async () => {
     operationTypeMock.mockResolvedValue(PieceworkOperationType.PACKING);
     dbMock.order.findUnique.mockResolvedValue({
-      id: 'order-1', workOrderVersion: 3,
+      id: 'order-1', status: OrderStatus.RELEASED, workOrderVersion: 3,
       productionOperations: [
         { id: 'pack-1', workOrderVersion: 3, status: ProductionOperationStatus.IN_PROGRESS },
         { id: 'pack-2', workOrderVersion: 3, status: ProductionOperationStatus.PENDING },
@@ -124,7 +128,7 @@ describe('resolveWorkerWorkOrderScan', () => {
 
   it('已完成任务保留旧码查看能力，但不抢占唯一未完成任务直达', async () => {
     dbMock.order.findUnique.mockResolvedValue({
-      id: 'order-1', workOrderVersion: 3,
+      id: 'order-1', status: OrderStatus.RELEASED, workOrderVersion: 3,
       productionOperations: [
         { id: 'pack-done', workOrderVersion: 3, status: ProductionOperationStatus.COMPLETED },
         { id: 'pack-open', workOrderVersion: 3, status: ProductionOperationStatus.PENDING },
@@ -135,16 +139,26 @@ describe('resolveWorkerWorkOrderScan', () => {
 
   it('全部任务完成时返回选择页目标，仍可展示完成进度', async () => {
     dbMock.order.findUnique.mockResolvedValue({
-      id: 'order-1', workOrderVersion: 3,
+      id: 'order-1', status: OrderStatus.RELEASED, workOrderVersion: 3,
       productionOperations: [{ id: 'pack-done', workOrderVersion: 3, status: ProductionOperationStatus.COMPLETED }],
       productionProgressSteps: [],
     });
     await expect(resolveWorkerWorkOrderScan('GD-001', actor)).resolves.toMatchObject({ orderId: 'order-1', defaultTaskId: null });
   });
 
+  it.each([OrderStatus.ON_HOLD, OrderStatus.SETTLED, OrderStatus.SHIPPED, OrderStatus.CANCELLED])('工单为 %s 时扫码先到工单页，指定本岗位工序仍可查看进度', async (status) => {
+    dbMock.order.findUnique.mockResolvedValue({
+      id: 'order-1', status, workOrderVersion: 3,
+      productionOperations: [{ id: 'foil-open', workOrderVersion: 3, status: ProductionOperationStatus.IN_PROGRESS }],
+      productionProgressSteps: [],
+    });
+    await expect(resolveWorkerWorkOrderScan('GD-001', actor)).resolves.toMatchObject({ orderId: 'order-1', defaultTaskId: null, requestedTaskAllowed: true });
+    await expect(resolveWorkerWorkOrderScan('GD-001', actor, 'foil-open')).resolves.toMatchObject({ requestedTaskAllowed: true });
+  });
+
   it('付费工序和本车道进度同时待报工时进入选择页', async () => {
     dbMock.order.findUnique.mockResolvedValue({
-      id: 'order-1', workOrderVersion: 3,
+      id: 'order-1', status: OrderStatus.RELEASED, workOrderVersion: 3,
       productionOperations: [{ id: 'foil', workOrderVersion: 3, status: ProductionOperationStatus.PENDING }],
       productionProgressSteps: [{ id: 'emboss', workOrderVersion: 3, craftId: 'craft-emboss', status: ProductionOperationStatus.PENDING }],
     });
@@ -154,6 +168,7 @@ describe('resolveWorkerWorkOrderScan', () => {
   it('只有历史代次记录时拒绝访问', async () => {
     dbMock.order.findUnique.mockResolvedValue({
       id: 'order-1',
+      status: OrderStatus.RELEASED,
       workOrderVersion: 3,
       productionOperations: [{ id: 'operation-v2', workOrderVersion: 2 }],
       productionProgressSteps: [],
@@ -168,7 +183,7 @@ describe('resolveWorkerWorkOrderScan', () => {
   // 他车道步骤；工单页本身的可见范围不变。
   it('他车道进度不作为直达目标，也不接受 task 参数，但工单仍可进入选择页', async () => {
     dbMock.order.findUnique.mockResolvedValue({
-      id: 'order-3', workOrderVersion: 2,
+      id: 'order-3', status: OrderStatus.RELEASED, workOrderVersion: 2,
       productionOperations: [{ id: 'foil-done', workOrderVersion: 2, status: ProductionOperationStatus.COMPLETED }],
       productionProgressSteps: [
         { id: 'glue-open', workOrderVersion: 2, craftId: 'craft-glue', status: ProductionOperationStatus.PENDING },
@@ -184,7 +199,7 @@ describe('resolveWorkerWorkOrderScan', () => {
 
   it('本车道进度与他车道进度并存时，只按本车道未完成项决定直达', async () => {
     dbMock.order.findUnique.mockResolvedValue({
-      id: 'order-4', workOrderVersion: 1,
+      id: 'order-4', status: OrderStatus.RELEASED, workOrderVersion: 1,
       productionOperations: [],
       productionProgressSteps: [
         { id: 'emboss-open', workOrderVersion: 1, craftId: 'craft-emboss', status: ProductionOperationStatus.IN_PROGRESS },

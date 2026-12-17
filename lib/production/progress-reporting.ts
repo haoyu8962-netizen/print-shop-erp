@@ -16,6 +16,7 @@ import {
   type ProductionCompletionNotification,
   type ProductionCompletionTx,
 } from '../production-completion';
+import { reportingClosedNotice } from './reportable-order';
 import {
   ensureFirstProductionScanClaimInTx,
   WorkOrderProgressError,
@@ -283,18 +284,8 @@ async function reportProductionProgressInTx(
         '该生产进度已终态，不能再追加报工',
       );
     }
-    if (
-      step.order.status !== OrderStatus.SCHEDULING &&
-      step.order.status !== OrderStatus.IN_PRODUCTION &&
-      step.order.status !== OrderStatus.RELEASED &&
-      step.order.status !== OrderStatus.FOILING &&
-      step.order.status !== OrderStatus.PACKING
-    ) {
-      throw new ProgressReportingError(
-        'ORDER_NOT_REPORTABLE',
-        `工单状态 ${step.order.status} 不允许报工`,
-      );
-    }
+    const closedNotice = reportingClosedNotice(step.order.status);
+    if (closedNotice) throw new ProgressReportingError('ORDER_NOT_REPORTABLE', closedNotice);
 
     const aggregate = await tx.productionProgressReport.aggregate({
       where: { progressStepId: step.id },

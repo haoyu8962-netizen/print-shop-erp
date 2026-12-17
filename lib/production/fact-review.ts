@@ -12,7 +12,7 @@ import { reconcileResolvedHistoryInTx } from './recovery-projection';
 import { reconcileProductionOrderInTx } from './order-state';
 import { dispatchProductionCompletionNotification } from '@/lib/production-completion';
 import { includeHistoricalProductionInTx } from './conflict-resolution';
-import { findLaterQuantityRequest } from './production-scope';
+import { findLaterQuantityRequest, productionStartedAt } from './production-scope';
 
 export const factReviewSchema = z.object({
   jobId: z.string().min(1), jobRevision: z.number().int().nonnegative(), reviewRevision: z.number().int().min(-1),
@@ -50,7 +50,7 @@ export async function reviewProductionFact(raw: z.infer<typeof factReviewSchema>
       const requested = findLaterQuantityRequest(job, jobs);
       if (requested) throw new ProductionInputError(`请先核定工单 v${requested.workOrderVersion} 中${requested.workerName}的${requested.label}数量申请，再核对旧产量`);
     }
-    const releasedAt = job.operation?.createdAt ?? job.progressStep?.createdAt;
+    const releasedAt = productionStartedAt(job);
     if (!releasedAt) throw new ProductionInputError('原生产任务资料缺失，请核对历史记录');
     if (input.mode === 'UNPRODUCED' && (!['PENDING', 'CANCELLED'].includes(job.status) || input.notActuallyProduced !== true || job.requestedQty)) throw new ProductionInputError('请先处理数量申请，并核实确实没有生产；已生产请补登记');
     if (input.mode === 'OPEN' && !['PENDING', 'CANCELLED', 'REQUESTED'].includes(job.status)) throw new ProductionInputError('已登记完成的真实生产不能再次建立漏登记');

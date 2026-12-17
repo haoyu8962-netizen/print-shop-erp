@@ -24,7 +24,8 @@ export async function WorkerProductionWages({ actor, from, to, page }: { actor: 
 
 type WageRow = {
   id: string; workerId: string; workDate: Date; amount: { toString(): string } | null;
-  job: { orderId: string; workerId: string; workOrderVersion: number; label: string; completedQty: { toString(): string } | null; order: { orderNo: string; workOrderVersion: number } };
+  corrected: boolean; completedQty: string | null;
+  job: { orderId: string; workerId: string; workOrderVersion: number; label: string; order: { orderNo: string; workOrderVersion: number } };
   entries: { id: string; amount: { toString(): string }; createdAt: Date }[];
 };
 export function SettledProductionWages({ wages, admin = false }: { wages: WageRow[]; admin?: boolean }) {
@@ -43,7 +44,7 @@ export function SettledProductionWages({ wages, admin = false }: { wages: WageRo
           <div className="space-y-1 py-2 text-sm">
             <p className="break-all">工单 {job.order.orderNo} · v{job.workOrderVersion}</p>
             <p>生产日期 {formatDateShanghai(wage.workDate)}</p>
-            {job.completedQty !== null && <p>工序完工数量 {job.completedQty.toString()} 个</p>}
+            {wage.corrected ? <p>该日登记已更正，没有实际生产</p> : wage.completedQty !== null && <p>工序完工数量 {wage.completedQty} 个</p>}
             {wage.entries.map(entry => <p key={entry.id} className="tabular-nums">{formatDateTimeShanghai(entry.createdAt)} · 提成变动 {formatMoney(entry.amount.toString())}</p>)}
             {canViewOrder && <Link className="inline-flex min-h-11 items-center underline" href={`${admin ? '/orders' : '/worker/orders'}/${job.orderId}`}>查看工单</Link>}
           </div>

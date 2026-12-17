@@ -13,7 +13,7 @@ export function ProductionFactReviewForm({ jobId, jobRevision, reviewRevision, m
 }) {
   const [state, action, pending] = useActionState(reviewProductionFactAction, null);
   const prefix = `${jobId}-${mode}`;
-  return <form action={action} aria-busy={pending} className="space-y-3 rounded-lg border p-3">
+  return <form action={action} onReset={event => event.preventDefault()} aria-busy={pending} className="space-y-3 rounded-lg border p-3">
     <input type="hidden" name="jobId" value={jobId} /><input type="hidden" name="jobRevision" value={jobRevision} />
     <input type="hidden" name="reviewRevision" value={reviewRevision} /><input type="hidden" name="mode" value={mode} />
     <p className="text-sm">{mode === 'UNPRODUCED' ? '修改实物或取消前，请核实原任务是否已生产。尚在生产时不可勾选未生产，也不可把部分产量登记为任务完成。' : mode === 'OPEN' ? '保留待核对记录，核实原生产日期、数量及工资后处理。' : mode === 'INCLUDED_LATER' ? '仅用于旧产量已经包含在后续同一师傅、同一日期的登记中，不新增产量或工资。只包含部分或登记日期不同，请保留核对，不能当作额外生产。' : '仅关闭有证据证明无需补发的工资义务；原生产事实和冲突证据继续保留。'}</p>

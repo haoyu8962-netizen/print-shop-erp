@@ -135,6 +135,38 @@ function sumAmounts(rows: Array<{ amount: unknown }>): string {
     .toFixed(2);
 }
 
+/**
+ * 本人在一张单负责人工单中的提成，含改版前已完成的生产。待核定、待补发和已关闭补发的金额不混入合计；
+ * 只有这些记录而没有已确认金额时，合计为 null，不显示成零元。
+ */
+function ownOrderCommission(
+  workerId: string,
+  jobs: ReadonlyArray<{
+    workerId: string;
+    wages: Array<{ amount: unknown }>;
+    wageSupplements: Array<{ status: string }>;
+    factReview: { status: string } | null;
+  }>,
+) {
+  const wages = jobs.flatMap((job) => job.wages);
+  const priced = wages.filter((wage) => wage.amount !== null);
+  // 原日已结算后补登记的义务记在任务的核对记录上，只属于任务负责人。
+  const lateWages = jobs.flatMap((job) => [
+    ...job.wageSupplements,
+    ...(job.workerId === workerId && job.factReview ? [job.factReview] : []),
+  ]);
+  const pendingPricingCount = wages.length - priced.length;
+  const wagesDueCount = lateWages.filter((row) => row.status === 'DUE' || row.status === 'WAGES_DUE').length;
+  const closedWagesCount = lateWages.filter((row) => row.status === 'DISMISSED').length;
+  const unpriced = pendingPricingCount + wagesDueCount + closedWagesCount > 0;
+  return {
+    pieceworkAmount: priced.length || !unpriced ? sumAmounts(priced) : null,
+    pendingPricingCount,
+    wagesDueCount,
+    closedWagesCount,
+  };
+}
+
 export async function listWorkerOrders(
   actor: WorkerActor,
   options?: { page?: number; q?: string },
@@ -196,16 +228,26 @@ export async function listWorkerOrders(
           ...ORDER_EXTERNAL_SALES_SELECT,
           // 单负责人工单（simpleProduction）的完工提成写在 ProductionWage，不写
           // ProductionReport（DECISIONS 2026-09-28「新旧账本按 simpleProduction 隔离」）。
-          // 只取本人任务与本人工资行。
+          // 步骤数只算本人任务；提成还包括本人在他人任务中的协作部分。金额一律只取本人的行。
           productionJobs: {
-            where: { workerId: actor.id },
+            where: { OR: [
+              { workerId: actor.id },
+              { wages: { some: { workerId: actor.id } } },
+              { wageSupplements: { some: { workerId: actor.id } } },
+            ] },
             select: {
+              workerId: true,
               workOrderVersion: true,
               status: true,
               wages: {
                 where: { workerId: actor.id },
                 select: { amount: true },
               },
+              wageSupplements: {
+                where: { workerId: actor.id },
+                select: { status: true },
+              },
+              factReview: { select: { status: true } },
             },
           },
           productionOperations: {
@@ -244,6 +286,7 @@ export async function listWorkerOrders(
             if (order.simpleProduction) {
               const currentJobs = order.productionJobs.filter(
                 (job) =>
+                  job.workerId === actor.id &&
                   job.workOrderVersion === order.workOrderVersion &&
                   job.status !== 'CANCELLED',
               );
@@ -254,11 +297,7 @@ export async function listWorkerOrders(
                 completedOperationCount: currentJobs.filter(
                   (job) => job.status === 'COMPLETED' || job.status === 'CARRIED',
                 ).length,
-                // 改版淘汰的真实生产仍保留提成，故汇总本人在该单的全部代次工资；
-                // amount 为 NULL 是待管理员补价，不计入。
-                pieceworkAmount: sumAmounts(
-                  order.productionJobs.flatMap((job) => job.wages),
-                ),
+                ...ownOrderCommission(actor.id, order.productionJobs),
               };
             }
             const operations = order.productionOperations.filter(
@@ -283,6 +322,9 @@ export async function listWorkerOrders(
               pieceworkAmount: sumAmounts(
                 operations.flatMap((operation) => operation.reports),
               ),
+              pendingPricingCount: 0,
+              wagesDueCount: 0,
+              closedWagesCount: 0,
             };
           }),
         total,

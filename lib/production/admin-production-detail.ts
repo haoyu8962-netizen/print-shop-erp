@@ -6,6 +6,7 @@ import { ProductionInputError } from './input-error';
 import { listIncludedHistory } from './conflict-resolution';
 import { findLaterQuantityRequest } from './production-scope';
 import { readProductionRouting } from './routing';
+import { productionTaskStyles } from './task-styles';
 import { inspectOrderProductionReadinessInTx } from '@/lib/order/production-readiness';
 import { correctedCollaboratorIds, settledAllocationBaseline } from '@/lib/salary/settled-day-allocation';
 
@@ -29,7 +30,7 @@ function displayLaterRequest(...args: Parameters<typeof findLaterQuantityRequest
 export async function getAdminProductionDetail(orderId: string, actor: ProductionActor) {
   return db.$transaction(async tx => {
     await assertProductionAdmin(tx, actor);
-    const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true, workOrderVersion: true, simpleProduction: true } });
+    const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true, workOrderVersion: true, simpleProduction: true, items: { select: { id: true, sequence: true } } } });
     const jobs = await tx.productionJob.findMany({ where: { orderId }, orderBy: [{ workOrderVersion: 'desc' }, { createdAt: 'asc' }],
       include: { factReview: true, wages: { include: { worker: { select: { displayName: true } } } },
         wageSupplements: { orderBy: { createdAt: 'asc' }, include: { worker: { select: { displayName: true } } } } } });
@@ -46,6 +47,7 @@ export async function getAdminProductionDetail(orderId: string, actor: Productio
     const currentJobs = jobs.filter(job => job.workOrderVersion === order.workOrderVersion);
     const canAssign = routing?.kind === 'ASSIGN' && !legacyHistory && (pendingReady || (active && (!currentJobs.length || currentJobs.some(job => job.status === 'PENDING'))));
     return { order, workers, canAssign, jobs: jobs.map(job => ({ ...job,
+      styles: productionTaskStyles(job.snapshot, order.items),
       historical: job.workOrderVersion !== order.workOrderVersion || ['CANCELLED', 'SHIPPED', 'SETTLED', 'FINISHED'].includes(order.status),
       settledWorkDates: settlements.filter(row => row.reporterId === job.workerId).map(row => row.workDate.toISOString().slice(0, 10)),
       ...settledAllocation(job, settlements),

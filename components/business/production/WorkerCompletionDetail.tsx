@@ -6,7 +6,9 @@ import { assertWorkerPortalActor } from '@/lib/production/worker-report-portal';
 import { getWorkerCompletionJob } from '@/lib/production/worker-completion-detail';
 import { todayShanghai } from '@/lib/dashboard/shanghai-clock';
 import { PageHeader } from '@/components/ui-business';
+import { productionTaskStyles } from '@/lib/production/task-styles';
 import { CompletionRegistrationForm } from './CompletionRegistrationForm';
+import { ProductionTaskStyles } from './ProductionTaskStyles';
 
 export async function WorkerCompletionDetail({ id, actor }: { id: string; actor: { id: string; role: Role } }) {
   await assertWorkerPortalActor(actor);
@@ -17,6 +19,7 @@ export async function WorkerCompletionDetail({ id, actor }: { id: string; actor:
     <PageHeader size="worker" back={{ href: '/worker/tasks', label: '返回工序工单' }}
       title={job.order.customName || job.order.orderNo}
       subtitle={`${job.label} · 第 ${job.workOrderVersion} 版`} />
+    <ProductionTaskStyles styles={productionTaskStyles(job.snapshot, job.order.items)} />
     <Link className="inline-flex min-h-11 items-center underline" href={`/worker/orders/${job.orderId}`}>查看工单与设计资料</Link>
     {job.order.remark && <p className="break-words">{job.order.remark}</p>}
     {current ? <CompletionRegistrationForm key={`${job.id}:${job.revision}`} job={{ id: job.id, revision: job.revision, workerName: job.workerName, quantity: job.plannedQty.toString(), requestedQty: job.requestedQty?.toString() ?? null, requestReason: job.requestReason, status: job.status }} admin={false} today={todayShanghai()} /> : <p>工单已改版，请打开当前生产任务。</p>}

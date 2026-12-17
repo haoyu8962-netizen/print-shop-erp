@@ -17,6 +17,7 @@ applies_to: repository source at last_verified
 
 - `20261217000500_allow_request_decision_during_history_review` 更新 `guard_production_fact_write()`：旧版核对未决时，当前版本已有的 `REQUESTED` 记录可以转为 `COMPLETED` 或 `PENDING`，原日期、申请量和未生产驳回依据的校验保留；新的登记和数量申请仍须等旧版核对完成。
 - `20261217001500_protect_included_history_registration` 新增触发器 `ProductionJob_included_history_guard`：已被旧版核对以 `INCLUDED_LATER` 关联的完成登记不能改回未完成。
+- `20261217034400_correct_registration_by_work_date` 更新 `check_production_job_target()`：更正误登记时，已结算检查只针对本次登记日期的工资，更早日期已冲回为零并已结算的工资不再阻止更正；任何日期仍有未冲回或待核定的金额时继续拒绝。
 
 ## 2026-12-04 锁定日提成待补发（ProductionWageSupplement）
 
@@ -68,7 +69,7 @@ applies_to: repository source at last_verified
 
 本任务追加 `20260928120000`、`20260928121000`、`20260928122000`、`20260928123000` 四个前向迁移，完整链增至 **175 项**。没有修改既有 171 项迁移。`Order.simpleProduction` 默认为 false；已有生产、包装、工资和物流均保持原状，新排单发布才切换。关联新流程的重做单在物化时继承策略。
 
-新增表：`ProductionDispatchBatch` 保存请求哈希/操作者/结果，生产安排每批一行，批量完成生产每张工单一行（id 以 `admin-order-batch:` 开头）；`ProductionJob` 保存版本、单一负责人、任务来源、物理生产快照、数量申请、实际完成与来源；`ProductionWage` 是按任务/受益人/实际工作日唯一的净金额投影（NULL 表示待补价）；`ProductionWageEntry` 是不可改删的差额流水。`PieceworkSettlement` 关联新工资事实，旧报告关系保留。
+新增表：`ProductionDispatchBatch` 保存请求哈希/操作者/结果，生产安排每批一行，批量完成生产每张工单一行（id 以 `admin-order-batch:` 开头）；`ProductionJob` 保存版本、单一负责人、任务来源、物理生产快照、数量申请、实际完成与来源；`ProductionWage` 是按任务/受益人/实际工作日唯一的净金额投影（NULL 表示待补价）；`ProductionWageEntry` 是不可改删的差额流水。`PieceworkSettlement` 关联新工资事实，旧报告关系保留；锁定时在 `snapshot.productionWages` 逐条保存提成金额、流水编号、完工数量、完工时间和是否已更正（`corrected`），结算明细与导出读取这些值。2026-12-17 以前的结算没有后三项：按提成行的更正标记，以及生产日期相同的登记显示，不回填。
 
 任务与对应工序/进度的 orderId、workOrderVersion 一致，排除 PACKING；任务来源键与目标唯一。完成事实禁止普通改写，任务禁止删除；只有对应原因审计、同一负责人和未结算零净额条件齐全时允许误登记重新开放。工资身份、已结算记录和流水不可改删；延迟约束核对净额与流水合计。零余额历史仍保留，更正后新日期工资另立记录。
 
@@ -118,7 +119,7 @@ applies_to: repository source at last_verified
 
 不包装约束：`actualBagCount=0`、`unitPrice=0`、`subtotal=0`，建议小计为 0 或空；其余模式实际包装数量必须为正。常规装盒只含一款，混装至少两款。已有数据库列名 `actualBagCount` / `unitsPerBag` 保留兼容，新类型按袋/盒语义解释。
 
-打包生产工序支持 `PER_BAG` / `PER_BOX`；不包装不物化打包工序。工资规则唯一键变为 `(priceBookId, operationType, unit)`；原发布约束要求三条基础规则；`20260917190000_optional_unified_packing_rates` 将统一工价调整为必需局部、专版两条规则，入袋和装盒各自选填。缺少对应包装工价时暂停该类计件报工，不按零元计算。个人包装工价的入袋必填约束、已发布规则及历史快照保护保持不变。没有装盒工价时不套用入袋工价。客户报价与工资本仍独立。
+打包生产工序支持 `PER_BAG` / `PER_BOX`；不包装不物化打包工序。工资规则唯一键变为 `(priceBookId, operationType, unit)`；原发布约束要求三条基础规则；`20260917190000_optional_unified_packing_rates` 将统一工价调整为必需局部、专版两条规则，入袋和装盒各自选填。发布草稿按工序和单位核对：补上草稿缺少的包装单位，去掉未填金额且本次不发布的占位，已填金额与发布内容不一致时拒绝发布。重新运行 seed 时，首版草稿只补缺少的烫金规则，已保存的包装选择保持不变。缺少对应包装工价时暂停该类计件报工，不按零元计算。个人包装工价的入袋必填约束、已发布规则及历史快照保护保持不变。没有装盒工价时不套用入袋工价。客户报价与工资本仍独立。
 
 空盒及装盒费写入新加工费价目版本，不修改已发布规则或旧工单快照。安装步骤见 [包装类型实施记录](./docs/包装类型实施-20260913.md)。
 
@@ -377,6 +378,7 @@ pnpm db:studio
 - `ProductionReport.wageSupplement` 是保持原 rate／chargeableQty 快照的计价差额，总额约束为 `round(chargeableQty × rate, 2) + wageSupplement`。数据库重新验证分档、倍率与首次固定费，不能任意填差额绕过自动计价。
 - `ADJUSTMENT` 仅以有效原报工为锚点，由有效管理员追加，零产量、同一未结算工作日，保留原工价身份和调整原因。原记录不可修改，已结算工资不能更改。
 - `ProductionOperation.payrollReviewRequired` 标识多人接手、合并款式颜色数不一致、继承进度或计价条件变化；人工核定后解除结算阻挡。分档报工冲正也需要复核。
+- 增量迁移 `20261217044500_foil_color_identity_wage` 增加函数 `foil_color_identity`，专版报工校验按颜色身份计算颜色种数，与 `lib/order/foil-color-identity.ts` 一致（例如哑金与亚金计一色）。局部报工仍按正反面实际过版次数。已有报工不重算。
 
 ### 2026-09-18：建单设计分组
 

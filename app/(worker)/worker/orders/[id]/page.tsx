@@ -4,10 +4,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import Decimal from 'decimal.js';
-import {
-  PieceworkOperationType,
-  Role,
-} from '@/generated/prisma/enums';
+import { Role } from '@/generated/prisma/enums';
 import { requirePermission } from '@/lib/auth/permissions';
 import { getSession } from '@/lib/auth/session';
 import { getWorkerOrderDetail } from '@/lib/worker-portal';
@@ -22,15 +19,11 @@ import { formatFoilColors } from '@/lib/order/foil-colors';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { formatMoney } from '@/lib/dashboard/format';
 import { WorkerOrderTaskList } from '@/components/business/production/WorkerOrderTaskList';
+import { operationLabel, operationQuantityUnit } from '@/lib/production/operation-label';
 import { productionOperationPassCount } from '@/lib/production/operation-quantity';
+import { reportingClosedNotice } from '@/lib/production/reportable-order';
 
 type PageProps = { params: Promise<{ id: string }>; searchParams?: Promise<{ productionPage?: string }> };
-
-const OPERATION_LABELS: Record<PieceworkOperationType, string> = {
-  [PieceworkOperationType.PARTIAL]: '局部烫金',
-  [PieceworkOperationType.FULL]: '专版烫金',
-  [PieceworkOperationType.PACKING]: '打包入袋',
-};
 
 const getWorkerOrderPageData = cache(
   (id: string, actorId: string, actorRole: Role) =>
@@ -86,9 +79,9 @@ export default async function WorkerOrderDetailPage({ params, searchParams }: Pa
 
       {order.simpleProduction ? <WorkerProductionJobs actor={user} orderId={id} page={query?.productionPage} /> : <WorkerOrderTaskList
         reporterName={user.displayName}
-        laneLabel={order.productionOperations[0]
-          ? OPERATION_LABELS[order.productionOperations[0].operationType]
-          : '共享进度报工'}
+        closedNotice={reportingClosedNotice(order.status)}
+        laneLabel={[...new Set(order.productionOperations.map((operation) =>
+          operationLabel(operation.operationType, operation.unit)))].join('、') || '共享进度报工'}
         operations={order.productionOperations.map((operation) => {
           const completed = operation.reports.reduce(
             (sum, report) => sum.plus(report.reportedCompletedQty),
@@ -102,6 +95,7 @@ export default async function WorkerOrderDetailPage({ params, searchParams }: Pa
           const myAmount = operation.reports
             .filter((report) => report.reporterId === user.id)
             .reduce((sum, report) => sum.plus(report.amount), new Decimal(0));
+          const unit = operationQuantityUnit(operation.unit);
           const groups = operation.sources.flatMap((source) =>
             source.packagingGroup ? [source.packagingGroup] : [],
           );
@@ -111,11 +105,11 @@ export default async function WorkerOrderDetailPage({ params, searchParams }: Pa
               ? groups.map((group) =>
                 `包装组 #${group.sequence}${group.name ? ` · ${group.name}` : ''}`,
               ).join('、')
-              : OPERATION_LABELS[operation.operationType],
+              : operationLabel(operation.operationType, operation.unit),
             sources: operation.sources.flatMap((source) => {
               if (source.packagingGroup) {
                 return source.packagingGroup.lines.map((line) =>
-                  `#${line.orderItem.sequence} · ${line.orderItem.name} · 每袋 ${line.unitsPerBag} 个`,
+                  `#${line.orderItem.sequence} · ${line.orderItem.name} · 每${unit} ${line.unitsPerBag} 个`,
                 );
               }
               return source.orderItem
@@ -126,7 +120,7 @@ export default async function WorkerOrderDetailPage({ params, searchParams }: Pa
             planned: planned.toString(),
             completed: completed.toString(),
             remaining: Decimal.max(planned.minus(completed), 0).toString(),
-            unit: operation.unit === 'PER_BOX' ? '盒' : operation.operationType === PieceworkOperationType.PACKING ? '袋' : '个',
+            unit,
             myAmount: formatMoney(myAmount),
           };
         })}

@@ -1,6 +1,6 @@
 import { ProductionConflictError, ProductionInputError } from '@/lib/production/input-error';
 import Decimal from 'decimal.js';
-import { productionScopesOverlap } from './production-scope';
+import { productionScopesOverlap, productionStartedAt } from './production-scope';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Prisma } from '@/generated/prisma/client';
@@ -129,7 +129,7 @@ export async function registerProductionCompletionInTx(tx: Prisma.TransactionCli
   if (input.mode !== 'COMPLETE' && !input.reason) throw new ProductionInputError('请填写核定或补登记说明');
   const now = await databaseClockNow(tx);
   const day = input.mode === 'COMPLETE' ? todayShanghai(now) : job.workDate?.toISOString().slice(0, 10) ?? input.workDate;
-  const releasedAt = typeof snapshot.productionStartedAt === 'string' ? new Date(snapshot.productionStartedAt) : job.operation?.createdAt ?? job.progressStep?.createdAt;
+  const releasedAt = productionStartedAt(job);
   if (!day || !releasedAt || day > todayShanghai(now) || day < todayShanghai(releasedAt)) throw new ProductionInputError('生产日期须在原任务下发至今天之间，请核对日期');
   await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('print-shop-erp:piecework-price-book:publish'))`;
   const { workDate, settlement } = await lockProductionFactDay(tx, job.workerId, day);

@@ -56,11 +56,11 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 
 - `publishProductionDispatchAction(previous, form)`：`production:manage`（仅 ADMIN）。payload 为 requestKey、1–20 个订单的 id/revision/version/assignments（任务来源键→师傅）；最多 100 项。同事务复核、准备工序、生成打印待办和记录单一归属。接收满足校验的已确认／有效生产中订单，以及可自动准备的 `PENDING_FACTORY / SUBMITTED` 存量单；旧版或已有历史报工不能静默转入新流程。完全相同批次可重放。转派前需在生产记录核实原师傅未生产；已打印的任务更换负责人时追加待重印任务；已有待打印任务复用，不重复创建。
 - `registerProductionCompletionAction(previous, form)`：jobId/revision/quantity/mode/reason/workDate，另支持 itemQuantities、notActuallyProduced、confirmedSettledDay、reviewRevision。COMPLETE 用 `task:report`，且为当前启用的归属师傅；BACKFILL/APPROVE/REJECT/RECOVER 必须当前启用 ADMIN。数量非默认值产生申请并冻结计价依据；APPROVE 可据证核定正确数量，保留原申请量、师傅及工作日。旧版核对未决时，已提交的申请仍可 APPROVE 或 REJECT，新的 COMPLETE / BACKFILL 须等核对完成。REJECT 仅用于明确确认未实际生产，需理由及 notActuallyProduced=true；已生产不能用驳回取消工资。声明与操作矛盾时整次拒绝且不写入：notActuallyProduced=true 只接受 REJECT，REJECT 不能同时带 confirmedAdditionalProduction=true。补登记在暂停/待审期间可处理，但交付等待恢复/最后一条申请关闭。旧版或关闭工单使用 RECOVER 并校验核对修订，不能恢复旧扫码入口；后续生产冲突持久标记，生产及工资不写入。原日已结算时管理员明确确认后仅登记生产事实及待补工资，不改原账；普通提成及更正仍禁止写原日。
-- `reviewProductionFactAction(previous, form)`：ADMIN；jobId/jobRevision/reviewRevision（首次 -1）/mode/reason。UNPRODUCED 须 notActuallyProduced=true 且无待审批数量；OPEN 保留原任务下发以来的待核对期间，后续版本同工序同款有待审数量申请时拒绝，须先核定或驳回该申请；DISMISS_WAGE 仅据证关闭待补发义务，保留已完成生产和审计；同工单仍有旧核对时，恢复的产量在其余核对完成后照常从新版余量中扣除。INCLUDED_LATER 须原师傅/原日/相同实物/数量已含在后续完成，提交 relatedJobId、quantity、workDate、confirmedIncluded=true，旧申请量必须全部包含，关联累计量不能超出后续完成量；计件工序的后续完成须有原师傅原日工资行，原日已结算的须有待补证据（含已据证关闭的）且与该日结算单一致；关闭旧义务但不新增产量工资。核对均检查工单/任务/核对修订；内部证据不进入销售 DTO。
+- `reviewProductionFactAction(previous, form)`：ADMIN；jobId/jobRevision/reviewRevision（首次 -1）/mode/reason。UNPRODUCED 须 notActuallyProduced=true 且无待审批数量；核对期间与补登记日期共用任务的起始日，只改资料后由新版承接的任务从首次下发日起算；OPEN 保留原任务下发以来的待核对期间，后续版本同工序同款有待审数量申请时拒绝，须先核定或驳回该申请；DISMISS_WAGE 仅据证关闭待补发义务，保留已完成生产和审计；同工单仍有旧核对时，恢复的产量在其余核对完成后照常从新版余量中扣除。INCLUDED_LATER 须原师傅/原日/相同实物/数量已含在后续完成，提交 relatedJobId、quantity、workDate、confirmedIncluded=true，旧申请量必须全部包含，关联累计量不能超出后续完成量；计件工序的后续完成须有原师傅原日工资行，原日已结算的须有待补证据（含已据证关闭的）且与该日结算单一致；关闭旧义务但不新增产量工资。核对均检查工单/任务/核对修订；内部证据不进入销售 DTO。
 
-- `allocateProductionWagesAction(previous, form)`：ADMIN；jobId/requestKey/reason/allocations，每项 workerId/最终金额字符串/expectedRevision（新增 -1）。包含原生产师傅及本工作日全部既有参与人（已更正为未实际生产且未确认重新参加的人员除外）；按净额追加差额流水，不伪造报工。仅已实际完成且工作日未结算可发布。页面核对前后金额后提交。
+- `allocateProductionWagesAction(previous, form)`：ADMIN；jobId/requestKey/reason/allocations，每项 workerId/最终金额字符串/expectedRevision（新增 -1）。包含原生产师傅及本工作日全部既有参与人（已更正为未实际生产且未确认重新参加的人员除外）；原生产师傅和既有参与人调岗或修改任职日期后仍可核定，新增参与人须为当时任职的师傅账号；按净额追加差额流水，不伪造报工。仅已实际完成且工作日未结算可发布。页面核对前后金额后提交。
 - `runAdminOrderBatchAction(raw)` 的 `COMPLETE_PRODUCTION`：`order:change:review` 与 `production:manage`。每张工单除 expectedRevision/expectedWorkOrderVersion 外，须提交确认时的待完成任务 `expectedProductionJobs: [{id, revision}]`，缺少时该单返回 `INVALID_INPUT`。仍待完成的任务中有一项不在其中或版本不同（已更正误登记、驳回数量申请、改派），该单返回 `PRODUCTION_CHANGED`，不登记也不计薪。登记结果按 requestId 与工单存入 `ProductionDispatchBatch`：原样重试返回原结果，登记已被更正则返回 `PRODUCTION_CHANGED`，操作人或内容不同返回 `IDEMPOTENCY_CONFLICT`。
-- `correctProductionRegistrationAction(input)`：ADMIN；jobId/revision/requestKey/reason/notActuallyProduced=true。仅当前代次、未发货/暂停/关闭、无待审批改动且所有相关工资未结算可更正误登记；已包含旧版核实产量（INCLUDED_LATER）的登记不能更正，包含的产量和工资只由该次登记保存。追加反向金额与完整审计，重新开放登记；真实生产后改版不走此入口。
+- `correctProductionRegistrationAction(input)`：ADMIN；jobId/revision/requestKey/reason/notActuallyProduced=true。仅当前代次、未发货/暂停/关闭、无待审批改动且本次登记日期的相关工资未结算可更正误登记，只冲回该日提成；更早日期已更正的记录保持不变，是否结算不影响本次更正；已包含旧版核实产量（INCLUDED_LATER）的登记不能更正，包含的产量和工资只由该次登记保存。追加反向金额与完整审计，重新开放登记；真实生产后改版不走此入口。
 
 切换 `simpleProduction` 后，旧认领/逐批报工入口与数据库旧报告写入口均拒绝该单，不能同时累计。金额待补录不阻止发货；数量待审批或金额待补录会阻止对应师傅实际生产日结算。正常缺工价明确报错，绝不按零价登记。
 
@@ -215,7 +215,7 @@ Proxy 对已纳入拦截的 API 匿名请求返回 JSON `401`，不重定向到�
 
 打印工序只读取当前 `workOrderVersion` 的 `ProductionOperation` / `ProductionProgressStep`，排除已取消工序；缺记录时显示空态，不生成旧任务或推测进度。状态来自当前工单，待审批标记只来自真实的 PENDING 修改申请。后台渲染后、下载响应前继续复核账号、范围及生产版本；撤权不返回产物，响应前发现升版返回 `409` 并要求重新生成。
 
-工单主码 `/wo/:orderNo?v=:version` 只读取并分流，不写报工或工资。师傅/打包账号仅进入当前岗位的当前版工序；唯一未完成工序直接进入，多个或全部完成时显示选择页。旧 `task` 参数仍精确校验工单、版本和岗位，禁止越权跳转。
+工单主码 `/wo/:orderNo?v=:version` 只读取并分流，不写报工或工资。师傅/打包账号仅进入当前岗位的当前版工序；唯一未完成工序直接进入，多个或全部完成时显示选择页。旧扫码流程的工单暂停或结束后进入工单页说明原因，工序详情只读显示进度，写入返回 ORDER_NOT_REPORTABLE。旧 `task` 参数仍精确校验工单、版本和岗位，禁止越权跳转。
 
 管理端单笔工单响应的 `order.inlineOperations` 提供核价类型、逐票发货字段和四个提交版本，金额/重量序列化为十进制字符串。只在单笔读取附加，列表 DTO 不携带地址及可编辑收费。准备表单时再次匹配工单修订、编辑版本、生产版本、状态与无待审变更；信息已变化时返回 `null`，不把新表单附在旧抽屉快照。写入继续使用既有核价、物流确认和发货 Action 的授权、版本及幂等校验。
 
