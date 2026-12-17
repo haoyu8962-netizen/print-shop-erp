@@ -10,10 +10,8 @@ import {
   DesignFileType,
   OrderChangeRequestStatus,
   OrderCustomerChargeStatus,
-  OrderItemQuoteDisposition,
   OrderPricingStatus,
   OrderPrintJobState,
-  OrderQuotedFeeCompleteness,
   OrderStatus,
   OutsourceStatus,
   Prisma,
@@ -28,7 +26,7 @@ import {
   getWorkOrderProgressByOrderIds,
   type WorkOrderProgressProjection,
 } from '../production/work-order-progress-query';
-import { selectOrderCustomerFee } from './customer-fee';
+import { currentCustomerFee, hasIncompleteCustomerFee, type CurrentCustomerFee } from './current-customer-fee';
 import { isFulfillmentPricingPending } from './fulfillment-pricing-policy';
 import { buildOrderWhere } from './list-query';
 import { applyOutsourceScope, collectOutsourceCraftIds, outsourceCoverageApplies, findUndercoveredOutsourceItems } from '../outsource/coverage';
@@ -124,17 +122,7 @@ export type AdminOrderWorkspaceRow = {
     crafts: string[];
     thumbnail: { url: string; fileName: string } | null;
   }>;
-  fee: {
-    amount: string | null;
-    source:
-      | 'SETTLED'
-      | 'CONFIRMED'
-      | 'QUOTED'
-      | 'LEGACY'
-      | 'PENDING'
-      | 'INCOMPLETE';
-    estimated: boolean;
-  };
+  fee: CurrentCustomerFee;
   feeStages: {
     quoted: string | null;
     confirmed: string | null;
@@ -796,9 +784,7 @@ function mapAdminOrderRow(
   now: Date,
   stagnationDays: number,
 ): AdminOrderWorkspaceRow {
-  const incompleteCustomerFee = isIncompleteCustomerFeeRecord(row);
-  const manualPricing = isManualPricingRecord(row, incompleteCustomerFee);
-  const fulfillmentPricingPending = isFulfillmentPricingPending(row);
+  const manualPricing = isAwaitingFactoryConfirmation(row.status) && hasIncompleteCustomerFee(row);
   const items = row.items.map((item) => {
     const design = item.designs[0];
     return {
@@ -827,29 +813,7 @@ function mapAdminOrderRow(
     requests: row.printJobs,
   });
   const { printPending, pendingPrintJobId } = printFacts;
-  const unquotedDraft = row.status === OrderStatus.DRAFT && row.quotedFee === null && row.confirmedFee === null && row.settledFee === null;
-  const fee = manualPricing || fulfillmentPricingPending || unquotedDraft
-    ? {
-        amount: null,
-        source: 'PENDING' as const,
-        estimated: false,
-      }
-    : incompleteCustomerFee
-      ? {
-          amount: null,
-          source: 'INCOMPLETE' as const,
-          estimated: false,
-        }
-      : selectOrderCustomerFee(row);
-  // A confirmed total may still include estimated shipping or other charges.
-  // Keep its persisted amount/source and the immutable settled snapshot intact.
-  if (
-    fee.amount !== null &&
-    fee.source !== 'SETTLED' &&
-    row.customerCharges.some((charge) => charge.status === OrderCustomerChargeStatus.ESTIMATED)
-  ) {
-    fee.estimated = true;
-  }
+  const fee = currentCustomerFee(row);
   const daysLeft = row.promisedDate
     ? promisedDaysLeft(row.promisedDate, now)
     : null;
@@ -1089,30 +1053,6 @@ export function summarizeAdminOrderChange(
   facts.push(...packagingCountSummaries(proposedChanges));
   if (facts.length === 0) return null;
   return `${facts.slice(0, 2).join('；')}${facts.length > 2 ? `；另 ${facts.length - 2} 项变更` : ''}`;
-}
-
-function isManualPricingRecord(
-  row: AdminOrderRecord,
-  incompleteCustomerFee = isIncompleteCustomerFeeRecord(row),
-): boolean {
-  if (!isAwaitingFactoryConfirmation(row.status)) {
-    return false;
-  }
-  return incompleteCustomerFee;
-}
-
-function isIncompleteCustomerFeeRecord(row: AdminOrderRecord): boolean {
-  if (row.confirmedFee !== null || row.settledFee !== null) return false;
-  return (
-    row.quotedFeeCompleteness ===
-      OrderQuotedFeeCompleteness.EXCLUDES_MANUAL_ITEMS ||
-    row.items.some(
-      (item) =>
-        item.quoteDisposition ===
-        OrderItemQuoteDisposition.MANUAL_PRICING_REQUIRED,
-    ) ||
-    row.customerCharges.some((charge) => charge.status === OrderCustomerChargeStatus.PENDING_AMOUNT)
-  );
 }
 
 function currentHold(row: AdminOrderRecord): AdminOrderWorkspaceRow['currentHold'] {

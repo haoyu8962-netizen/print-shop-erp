@@ -44,3 +44,27 @@ test('待补录提成的筛选结果可以导出，文件内工单与列表一�
     'SELECT status::text, "matchedOrderCount", filters FROM "OrderExport" ORDER BY "createdAt" DESC LIMIT 1'));
   expect(saved.rows[0]).toMatchObject({ status: 'READY', matchedOrderCount: 1, filters: { scope: 'filtered' } });
 });
+
+test('待核价工单导出时总额与待核款式的价格留空，与列表一样不计入合计', async ({ page }) => {
+  test.setTimeout(150_000);
+  const order = prepareAssignedProduction<{ orderId: string; orderNo: string; known: string }>(`
+    const { createExternalDraft, submitWithLatestQuote } = require('./lib/order/__tests__/fixtures/external-order.ts');
+    const orderId = await createExternalDraft(facts.sales, { quantity: 1000, unitsPerBag: 1, mixedSecondStyle: true, customSizeSecondStyle: true, isSfCollect: true });
+    const { offered } = await submitWithLatestQuote(orderId, facts.sales);
+    return { orderId, orderNo: (await db.order.findUniqueOrThrow({ where: { id: orderId } })).orderNo, known: offered.total };
+  `);
+  await login(page, { from: `/orders?queue=all&orderNo=${order.orderNo}`, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+  const row = page.getByRole('list', { name: '管理端工单列表', exact: true }).locator(':scope > li');
+  await expect(row).toHaveCount(1);
+  await expect(row).toHaveAttribute('data-order-id', order.orderId);
+  await expect(row).toContainText('未计入合计');
+
+  const sheets = await exportFiltered(page, 1);
+  expect(sheets['工单']![0]).toMatchObject({ 工单号: order.orderNo, 工单总额: null, 当前金额: null, 金额依据: null, 已知金额: order.known, 核价状态: '待核价' });
+  expect(sheets['款式']!.map((item) => item['核价状态'])).toEqual(['已定价', '待核价']);
+  expect(sheets['款式']![1]).toMatchObject({ 成交单价: null, 一次性费用: null, 成交小计: null });
+  const saved = await withDb((db) => db.query<{ quotedFeeCompleteness: string; quoteDisposition: string }>(
+    `SELECT o."quotedFeeCompleteness"::text, i."quoteDisposition"::text FROM "Order" o JOIN "OrderItem" i ON i."orderId" = o.id
+      WHERE o.id = $1 AND i.sequence = 2`, [order.orderId]));
+  expect(saved.rows[0]).toEqual({ quotedFeeCompleteness: 'EXCLUDES_MANUAL_ITEMS', quoteDisposition: 'MANUAL_PRICING_REQUIRED' });
+});

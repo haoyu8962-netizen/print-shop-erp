@@ -8,10 +8,13 @@ import { assignedProduction, isolatedDatabase } from '@/lib/production/__tests__
 import { lockPieceworkSettlement } from '@/lib/salary/piecework-settlement';
 import { allocateProductionWages } from '@/lib/salary/production-wages';
 import { readWorkbookSheets } from '@/tests/durable/_xlsx';
+import { feeEditorCommand } from '../admin-fee-draft';
 import { loadAdminOrderWorkspace } from '../admin-workspace';
 import { adminOrderExportParamsFromQuery, parseAdminOrderWorkspaceQuery } from '../admin-workspace-query';
 import { processQueuedOrderExport, requestOrderExport } from '../export';
 import { orderExportArtifactPath } from '../export-artifact';
+import { finalizeOrderPricing, previewOrderPricingReview } from '../pricing-review';
+import { createExternalDraft, submitWithLatestQuote } from './fixtures/external-order';
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/notification/dispatch', () => ({ dispatchNotification: vi.fn(), enqueueNotificationInTransaction: vi.fn() }));
@@ -25,6 +28,12 @@ async function readExport(exportId: string) {
   const ready = await db.orderExport.findUniqueOrThrow({ where: { id: exportId } });
   expect(ready.status).toBe('READY');
   return readWorkbookSheets(await readFile(orderExportArtifactPath(ready.artifactName!)));
+}
+
+async function exportOrders(selectedOrderIds: string[]) {
+  const created = await requestOrderExport({ actor: facts.admin, requestKey: randomUUID(), scope: 'selected', params: {}, selectedOrderIds, durable: false });
+  await processQueuedOrderExport(created.id);
+  return readExport(created.id);
 }
 
 pg.sequential('工单导出文件内容 · 真实数据库', { timeout: 120_000 }, () => {
@@ -82,6 +91,51 @@ pg.sequential('工单导出文件内容 · 真实数据库', { timeout: 120_000 
       const sheets = await readExport(created.id);
       expect(sheets['工单']!.map((row) => row['工单号']).sort()).toEqual(listed);
       expect(listed).not.toContain(orders.paid);
+    });
+  });
+
+  describe('金额与核价状态', () => {
+    async function listedFee(orderId: string) {
+      const { orderNo } = await db.order.findUniqueOrThrow({ where: { id: orderId } });
+      const { query } = parseAdminOrderWorkspaceQuery({ queue: 'all', orderNo });
+      return (await loadAdminOrderWorkspace(facts.admin, query)).rows[0]!.fee;
+    }
+
+    /** 两款混装，第二款是改尺寸的专版，须由管理员核价。 */
+    async function manualPricingDraft() {
+      const orderId = await createExternalDraft(facts.sales, { quantity: 1000, unitsPerBag: 1, mixedSecondStyle: true, customSizeSecondStyle: true, isSfCollect: true });
+      const items = await db.orderItem.findMany({ where: { orderId }, orderBy: { sequence: 'asc' } });
+      return { orderId, manualItemId: items[1]!.id };
+    }
+
+    it('草稿未报价、提交后待核价时总额和成交价留空并列出已知金额，核定为零后导出 0.00', async () => {
+      const { orderId, manualItemId } = await manualPricingDraft();
+      const draft = await exportOrders([orderId]);
+      expect(draft['工单']![0]).toMatchObject({ 工单总额: null, 当前金额: null, 金额依据: null, 已知金额: null, 核价状态: '未报价' });
+      expect(draft['款式']!.map((row) => [row['成交单价'], row['成交小计'], row['核价状态']])).toEqual([[null, null, '未报价'], [null, null, '未报价']]);
+      expect(draft['包装组及组成']![0]).toMatchObject({ '每袋/盒单价': null, 小计: null, 核价状态: '未报价' });
+
+      const { offered } = await submitWithLatestQuote(orderId, facts.sales);
+      expect(offered.completeness).toBe('EXCLUDES_MANUAL_ITEMS');
+      expect(await listedFee(orderId)).toMatchObject({ amount: null, source: 'PENDING' });
+      const pending = await exportOrders([orderId]);
+      expect(pending['工单']![0]).toMatchObject({ 工单总额: null, 当前金额: null, 金额依据: null, 已知金额: offered.total, 核价状态: '待核价' });
+      expect(pending['款式']![0]!['核价状态']).toBe('已定价');
+      expect(Number(pending['款式']![0]!['成交小计'])).toBeGreaterThan(0);
+      expect(pending['款式']![1]).toMatchObject({ 成交单价: null, 一次性费用: null, 成交小计: null, 系统建议小计: null, 核价状态: '待核价' });
+      // 混装组含待核价的款式，包装费同样待核价。
+      expect(pending['包装组及组成']![0]).toMatchObject({ '每袋/盒单价': null, 小计: null, 核价状态: '待核价' });
+
+      const review = await previewOrderPricingReview(orderId, facts.admin, new Date(), true);
+      const groupId = review.packagingGroups[0]!.packagingGroupId;
+      await finalizeOrderPricing(feeEditorCommand(review, { [`${manualItemId}:unit`]: '0', [`${manualItemId}:fixed`]: '0', [`${groupId}:unit`]: '0' }, '本款免费'), facts.admin);
+      const fee = await listedFee(orderId);
+      // 列表在金额旁标“估”，导出在依据里写明。
+      expect(fee).toMatchObject({ source: 'CONFIRMED', estimated: true });
+      const confirmed = await exportOrders([orderId]);
+      expect(confirmed['工单']![0]).toMatchObject({ 工单总额: fee.amount, 当前金额: fee.amount, 金额依据: '确认金额（含暂估费用）', 已知金额: null, 核价状态: '管理员终价已确认' });
+      expect(confirmed['款式']![1]).toMatchObject({ 成交单价: '0.0000', 一次性费用: '0.00', 成交小计: '0.00', 核价状态: '已定价' });
+      expect(confirmed['包装组及组成']![0]).toMatchObject({ '每袋/盒单价': '0.0000', 小计: '0.00', 核价状态: '已定价' });
     });
   });
 });

@@ -666,6 +666,13 @@ describe('processQueuedOrderExport', () => {
       expressCode: 'SF',
       trackingNo: 'SF123',
       totalAmount: new Prisma.Decimal('1234.56'),
+      pricingStatus: 'PENDING_ADMIN_CONFIRMATION',
+      quotedFee: new Prisma.Decimal('1234.56'),
+      confirmedFee: null,
+      settledFee: null,
+      quotedFeeCompleteness: 'COMPLETE',
+      items: [{ quoteDisposition: 'PRICED' }],
+      customerCharges: [{ status: 'FINAL' }],
       revision: 2,
       workOrderVersion: 3,
       promisedDate: new Date('2026-08-10T00:00:00.000Z'),
@@ -937,8 +944,8 @@ describe('processQueuedOrderExport', () => {
       '主收件人',
     ]);
     expect(consumed.get('工单')?.[1]?.slice(11, 14)).toEqual(['否', '销售甲', '张三']);
-    expect(consumed.get('工单')?.[0]).toHaveLength(35);
-    expect(consumed.get('工单')?.[0]?.slice(24, 26)).toEqual(['提交人', '提交人角色']);
+    expect(consumed.get('工单')?.[0]).toHaveLength(39);
+    expect(consumed.get('工单')?.[0]?.slice(28, 30)).toEqual(['提交人', '提交人角色']);
     expect(JSON.stringify(consumed.get('工单'))).not.toMatch(/客户甲|客户名称/);
     const orderSheetSelect = dbMock.order.findMany.mock.calls
       .map(([args]) => args.select as Record<string, unknown>)
@@ -951,14 +958,15 @@ describe('processQueuedOrderExport', () => {
         select: { orderNo: true, submitter: { select: { displayName: true } } },
       },
     });
-    expect(consumed.get('工单')?.[1]?.[18]).toEqual(
-      xlsxDecimal('1234.56'),
-    );
-    expect(consumed.get('工单')?.[0]?.slice(19, 21)).toEqual([
+    expect(consumed.get('工单')?.[0]?.slice(18, 23)).toEqual(['工单总额', '当前金额', '金额依据', '已知金额', '核价状态']);
+    expect(consumed.get('工单')?.[1]?.slice(18, 23)).toEqual([
+      xlsxDecimal('1234.56'), xlsxDecimal('1234.56'), '提交报价', null, '待管理员终审',
+    ]);
+    expect(consumed.get('工单')?.[0]?.slice(23, 25)).toEqual([
       '数据修订版本',
       '工单版本',
     ]);
-    expect(consumed.get('工单')?.[1]?.slice(19, 21)).toEqual([2, 3]);
+    expect(consumed.get('工单')?.[1]?.slice(23, 25)).toEqual([2, 3]);
     expect(consumed.get('款式')).toHaveLength(3);
     expect(consumed.get('款式')?.[0]?.slice(6, 11)).toEqual([
       '规格',
@@ -994,11 +1002,12 @@ describe('processQueuedOrderExport', () => {
       null,
       '局部烫金（通版现货）',
     ]);
-    expect(consumed.get('款式')?.[1]?.slice(15, 20)).toEqual([
+    expect(consumed.get('款式')?.[1]?.slice(15, 21)).toEqual([
       xlsxDecimal('0.1234'),
       xlsxDecimal('12.00'),
       xlsxDecimal('135.40'),
       xlsxDecimal('150.00'),
+      '已定价',
       '客户协议价',
     ]);
     expect(consumed.get('包装组及组成')).toEqual([
@@ -1010,6 +1019,7 @@ describe('processQueuedOrderExport', () => {
         '实际包装数量',
         '每袋/盒单价',
         '小计',
+        '核价状态',
         '每袋/盒各款组成',
       ],
       [
@@ -1020,6 +1030,7 @@ describe('processQueuedOrderExport', () => {
         500,
         xlsxDecimal('0.2000'),
         xlsxDecimal('100.00'),
+        '已定价',
         '#1 款式 A × 2',
       ],
     ]);
@@ -1487,6 +1498,13 @@ describe('客户名称/简称停用（业主 2026-09-27）', () => {
       expressCode: null,
       trackingNo: null,
       totalAmount: new Prisma.Decimal('0'),
+      pricingStatus: 'LEGACY_CONFIRMED',
+      quotedFee: null,
+      confirmedFee: null,
+      settledFee: null,
+      quotedFeeCompleteness: null,
+      items: [],
+      customerCharges: [],
       revision: 1,
       workOrderVersion: 1,
       promisedDate: null,
@@ -1525,7 +1543,7 @@ describe('客户名称/简称停用（业主 2026-09-27）', () => {
     expect(orderSheet[0]?.[12]).toBe('外部销售');
     expect(orderSheet[1]?.[6]).toBe('GD-260801-001');
     expect(orderSheet[1]?.[12]).toBe('桂林');
-    expect(orderSheet[1]?.[24]).toBe('管理员');
+    expect(orderSheet[1]?.[28]).toBe('管理员');
   });
 });
 

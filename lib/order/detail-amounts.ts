@@ -6,7 +6,10 @@ import {
   isTrustedAdminItemPricingSnapshot,
   isTrustedAdminPackagingPricingSnapshot,
   isTrustedAdminPricingSnapshot,
+  type AdminItemPricingSnapshotFacts,
+  type AdminPackagingPricingSnapshotFacts,
 } from './admin-pricing-snapshot';
+import { isUnquotedDraft } from './current-customer-fee';
 import { selectOrderCustomerFee } from './customer-fee';
 import { isAwaitingFactoryConfirmation } from './factory-confirmation-preflight';
 
@@ -25,7 +28,17 @@ function decimal(value: unknown): Decimal | null {
   } catch { return null; }
 }
 
-function hasTrustedManualItemPrice(item: DetailOrder['items'][number]): boolean {
+type ItemFacts = Omit<AdminItemPricingSnapshotFacts, 'unitPrice' | 'fixedFee' | 'subtotal' | 'manualQuoteReason' | 'priceOverrideReason'>;
+type PackagingFacts = Pick<AdminPackagingPricingSnapshotFacts, 'id' | 'mode' | 'actualBagCount'> & {
+  lines: ReadonlyArray<{ unitsPerBag: number; orderItem: { id: string } }>;
+};
+
+/** 须由管理员核价、尚未核定的款式；保存的单价和小计只是默认值。 */
+export function isItemAmountUnknown(item: ItemFacts): boolean {
+  return item.quoteDisposition === 'MANUAL_PRICING_REQUIRED' && !hasTrustedManualItemPrice(item);
+}
+
+function hasTrustedManualItemPrice(item: ItemFacts): boolean {
   const fields = record(item);
   const unitPrice = decimal(fields.unitPrice);
   const fixedFee = decimal(fields.fixedFee);
@@ -38,19 +51,19 @@ function hasTrustedManualItemPrice(item: DetailOrder['items'][number]): boolean 
   });
 }
 
-function hasTrustedPackagingPrice(order: DetailOrder, group: DetailOrder['packagingGroups'][number]): boolean {
+function hasTrustedPackagingPrice(orderId: string, group: PackagingFacts): boolean {
   const fields = record(group);
   const unitPrice = decimal(fields.unitPrice);
   const subtotal = decimal(fields.subtotal);
   return Boolean(unitPrice && subtotal && isTrustedAdminPackagingPricingSnapshot(fields.pricingSnapshot, {
-    ...group, orderId: order.id, unitPrice: unitPrice.toString(), subtotal: subtotal.toString(),
+    ...group, orderId, unitPrice: unitPrice.toString(), subtotal: subtotal.toString(),
     priceOverrideReason: typeof fields.priceOverrideReason === 'string' ? fields.priceOverrideReason : null,
     lines: group.lines.map((line) => ({ orderItemId: line.orderItem.id, unitsPerBag: line.unitsPerBag })),
   }));
 }
 
-function packagingHasUnknownAmount(order: DetailOrder, group: DetailOrder['packagingGroups'][number]): boolean {
-  if (hasTrustedPackagingPrice(order, group)) return false;
+export function packagingHasUnknownAmount(orderId: string, group: PackagingFacts): boolean {
+  if (hasTrustedPackagingPrice(orderId, group)) return false;
   const snapshot = record(group).pricingSnapshot;
   if (isTrustedAdminPricingSnapshot(snapshot) || hasAdminPricingConfirmationMarker(snapshot)) return true;
   const data = record(snapshot);
@@ -70,15 +83,15 @@ export function orderDetailAmounts(order: DetailOrder) {
   const pricingStatus = Object.values(OrderPricingStatus).find((value) => value === fields.pricingStatus);
   const hasConfirmedFee = fields.confirmedFee != null || fields.settledFee != null;
   const pendingProcessing = fields.pricingStatus === 'PENDING_ADMIN_CONFIRMATION' && !hasConfirmedFee;
-  const unquotedDraft = order.status === 'DRAFT' && fields.quotedFee === null && fields.confirmedFee === null && fields.settledFee === null;
+  const unquotedDraft = isUnquotedDraft({ status: order.status, quotedFee: fields.quotedFee, confirmedFee: fields.confirmedFee, settledFee: fields.settledFee });
   const itemAmounts = new Map(order.items.map((item) => [item.id,
-    unquotedDraft || (item.quoteDisposition === 'MANUAL_PRICING_REQUIRED' && !hasTrustedManualItemPrice(item))
+    unquotedDraft || isItemAmountUnknown(item)
       ? null : decimal(record(item).subtotal)?.toFixed(2) ?? null,
   ]));
   const itemEstimated = new Map(order.items.map((item) => [item.id,
     itemAmounts.get(item.id) !== null && pendingProcessing && !hasTrustedManualItemPrice(item),
   ]));
-  const packagingAmount = unquotedDraft || order.packagingGroups.some((group) => packagingHasUnknownAmount(order, group))
+  const packagingAmount = unquotedDraft || order.packagingGroups.some((group) => packagingHasUnknownAmount(order.id, group))
     ? null : decimal(fields.packagingAmount)?.toFixed(2) ?? null;
   const processing = decimal(fields.processingAmount);
   const packaging = decimal(fields.packagingAmount);
@@ -99,7 +112,7 @@ export function orderDetailAmounts(order: DetailOrder) {
     // the settled amount is an immutable final amount.
     processingEstimated: pendingProcessing && [...itemEstimated.values()].some(Boolean),
     packagingEstimated: pendingProcessing && packagingAmount !== null &&
-      order.packagingGroups.some((group) => !hasTrustedPackagingPrice(order, group)),
+      order.packagingGroups.some((group) => !hasTrustedPackagingPrice(order.id, group)),
     estimated: selectedFee?.source !== 'SETTLED' && (Boolean(selectedFee?.estimated) ||
       order.customerCharges.some((charge) => charge.status === 'ESTIMATED')),
     incomplete,

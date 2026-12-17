@@ -53,6 +53,15 @@ import {
   parseAdminOrderWorkspaceQuery,
 } from './admin-workspace-query';
 import {
+  loadUnknownItemAmountIds,
+  loadUnknownPackagingAmountIds,
+  loadUnquotedDraftIds,
+  ORDER_FEE_SELECT,
+  orderAmountCells,
+  pricedCellState,
+  PRICING_STATUS_LABELS,
+} from './export-amounts';
+import {
   cleanupUntrackedOrderExportArtifacts,
   deleteOrderExportArtifact,
   ensureOrderExportArtifactDir,
@@ -706,8 +715,8 @@ async function clearDeletedOrderExportArtifact(
 
 function buildWorkbookSheets(membershipPath: string, rowCounts: RowCounts, tx: Prisma.TransactionClient): XlsxSheet[] {
   return [
-    trackedSheet('工单', orderRows(membershipPath, tx), rowCounts, [18, 22, 12, 12, 12, 18, 12, 12, 12, 18, 18, 18, 18, 18, 18, 18, 18, 14, 12, 14, 18, 22, 20, 20, 20, 20, 20, 20]),
-    trackedSheet('款式', itemRows(membershipPath, tx), rowCounts, [18, 8, 20, 16, 16, 14, 16, 14, 8, 18, 12, 24, 20, 10, 10, 14, 14, 14, 28, 20]),
+    trackedSheet('工单', orderRows(membershipPath, tx), rowCounts, [18, 22, 12, 12, 12, 18, 12, 12, 12, 18, 18, 18, 18, 18, 18, 18, 18, 14, 12, 12, 12, 12, 16, 14, 18, 22, 20, 20, 20, 20, 20, 20]),
+    trackedSheet('款式', itemRows(membershipPath, tx), rowCounts, [18, 8, 20, 16, 16, 14, 16, 14, 8, 18, 12, 24, 20, 10, 10, 14, 14, 14, 14, 10, 28, 20]),
     trackedSheet('包装组及组成', packagingGroupRows(membershipPath, tx), rowCounts),
     trackedSheet('制版明细', plateDetailRows(membershipPath, tx), rowCounts),
     trackedSheet('对客收费', customerChargeRows(membershipPath, tx), rowCounts),
@@ -746,7 +755,8 @@ async function* orderRows(membershipPath: string, tx: Prisma.TransactionClient):
   yield [
     '工单号', '工单名称', '状态', '类型', '计费方式', '结算路径', '来源重做单', '重做原因',
     '重做说明', '需外协', '急单', '顺丰到付', '外部销售', '主收件人', '收件电话',
-    '主收货地址', '快递代码', '快递单号', '工单总额', '数据修订版本', '工单版本', '承诺交期', '包装要求',
+    '主收货地址', '快递代码', '快递单号', '工单总额', '当前金额', '金额依据', '已知金额', '核价状态',
+    '数据修订版本', '工单版本', '承诺交期', '包装要求',
     '工单备注', '提交人', '提交人角色', '代建人', '代建人角色', '提交时间', '排产时间', '完工时间', '发货时间',
     '结束时间', '创建时间', '更新时间',
   ];
@@ -759,10 +769,8 @@ async function* orderRows(membershipPath: string, tx: Prisma.TransactionClient):
         id: true,
         orderNo: true,
         customName: true,
-        status: true,
         kind: true,
         billingMode: true,
-        settlementType: true,
         reworkCause: true,
         reworkReason: true,
         requiresOutsource: true,
@@ -773,7 +781,8 @@ async function* orderRows(membershipPath: string, tx: Prisma.TransactionClient):
         receiverAddress: true,
         expressCode: true,
         trackingNo: true,
-        totalAmount: true,
+        // 状态、结算路径、总额及判断当前金额的字段。
+        ...ORDER_FEE_SELECT,
         revision: true,
         workOrderVersion: true,
         promisedDate: true,
@@ -821,7 +830,7 @@ async function* orderRows(membershipPath: string, tx: Prisma.TransactionClient):
         row.receiverAddress,
         row.expressCode,
         row.trackingNo,
-        decimal(row.totalAmount, 2),
+        ...orderAmountCells(row),
         row.revision,
         row.workOrderVersion,
         date(row.promisedDate),
@@ -847,16 +856,20 @@ async function* itemRows(membershipPath: string, tx: Prisma.TransactionClient): 
   yield [
     '工单号', '款式序号', '款式名称', '产品编码', '产品名称', '产品分类', '规格',
     '纸张', '克重', '类型', '数量', '工艺', '烫金颜色', '双面', '双色', '成交单价', '一次性费用', '成交小计', '系统建议小计',
-    '人工改价说明', '款式备注', '创建时间',
+    '核价状态', '人工改价说明', '款式备注', '创建时间',
   ];
   const crafts = await tx.craft.findMany({ select: { id: true, name: true } });
   const craftNames = new Map(crafts.map((craft) => [craft.id, craft.name]));
   for await (const keys of membershipBatches(membershipPath)) {
-    // pricingSnapshot 是每款一份的报价规则大 JSON，导出一列都不用。
+    const orderIds = keys.map((key) => key.id);
+    const drafts = await loadUnquotedDraftIds(tx, orderIds);
+    const unknown = await loadUnknownItemAmountIds(tx, orderIds);
+    // pricingSnapshot 是每款一份的报价规则大 JSON，只有待核价的款式才读取。
     // 这里必须是 select 而不是 include，否则 15 万款式会把它整表拉回来。
     const rows = await tx.orderItem.findMany({
-      where: { orderId: { in: keys.map((key) => key.id) } },
+      where: { orderId: { in: orderIds } },
       select: {
+        id: true,
         orderId: true,
         sequence: true,
         name: true,
@@ -883,6 +896,8 @@ async function* itemRows(membershipPath: string, tx: Prisma.TransactionClient): 
     const grouped = groupBy(rows, (row) => row.orderId);
     for (const key of keys) {
       for (const row of grouped.get(key.id) ?? []) {
+        const state = pricedCellState(drafts.has(key.id), unknown.has(row.id));
+        const priced = state === '已定价';
         yield [
           key.orderNo,
           row.sequence,
@@ -899,10 +914,11 @@ async function* itemRows(membershipPath: string, tx: Prisma.TransactionClient): 
           row.foilColors.map(foilColorLabel).join('、'),
           yesNo(row.isDoubleSided),
           yesNo(row.isDoubleColor),
-          decimal(row.unitPrice, 4),
-          row.fixedFee ? decimal(row.fixedFee, 2) : xlsxDecimal('0.00'),
-          decimal(row.subtotal, 2),
-          row.suggestedSubtotal ? decimal(row.suggestedSubtotal, 2) : null,
+          priced ? decimal(row.unitPrice, 4) : null,
+          !priced ? null : row.fixedFee ? decimal(row.fixedFee, 2) : xlsxDecimal('0.00'),
+          priced ? decimal(row.subtotal, 2) : null,
+          priced && row.suggestedSubtotal ? decimal(row.suggestedSubtotal, 2) : null,
+          state,
           row.priceOverrideReason,
           row.remark,
           dateTime(row.createdAt),
@@ -924,12 +940,17 @@ async function* packagingGroupRows(
     '实际包装数量',
     '每袋/盒单价',
     '小计',
+    '核价状态',
     '每袋/盒各款组成',
   ];
   for await (const keys of membershipBatches(membershipPath)) {
+    const orderIds = keys.map((key) => key.id);
+    const drafts = await loadUnquotedDraftIds(tx, orderIds);
+    const unknown = await loadUnknownPackagingAmountIds(tx, orderIds);
     const rows = await tx.orderPackagingGroup.findMany({
-      where: { orderId: { in: keys.map((key) => key.id) } },
+      where: { orderId: { in: orderIds } },
       select: {
+        id: true,
         orderId: true,
         sequence: true,
         name: true,
@@ -950,14 +971,16 @@ async function* packagingGroupRows(
     const grouped = groupBy(rows, (row) => row.orderId);
     for (const key of keys) {
       for (const row of grouped.get(key.id) ?? []) {
+        const state = pricedCellState(drafts.has(key.id), unknown.has(row.id));
         yield [
           key.orderNo,
           row.sequence,
           row.name,
           PACKAGING_MODE_LABELS[row.mode] ?? row.mode,
           row.actualBagCount,
-          decimal(row.unitPrice, 4),
-          decimal(row.subtotal, 2),
+          state === '已定价' ? decimal(row.unitPrice, 4) : null,
+          state === '已定价' ? decimal(row.subtotal, 2) : null,
+          state,
           row.lines
             .map(
               (line) =>
@@ -2160,12 +2183,6 @@ const CUSTOMER_CHARGE_STATUS_LABELS: Record<string, string> = {
   PENDING_AMOUNT: '金额待定',
   FINAL: '已终审',
   WAIVED: '免收',
-};
-const PRICING_STATUS_LABELS: Record<string, string> = {
-  LEGACY_CONFIRMED: '历史已确认',
-  AUTO_CONFIRMED: '自动价已确认',
-  PENDING_ADMIN_CONFIRMATION: '待管理员终审',
-  ADMIN_CONFIRMED: '管理员终价已确认',
 };
 const PRICE_BOOK_SCOPE_LABELS: Record<string, string> = {
   processing: '加工',
