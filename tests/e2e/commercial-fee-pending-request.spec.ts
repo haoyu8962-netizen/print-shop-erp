@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { addDesignToOrder, createStandardDraftFromPage } from './_order-draft';
+import { addDesignToOrder, createStandardDraftFromPage, saveSampleDraftFromPage } from './_order-draft';
 import { E2E_PASSWORD, E2E_USERS, login, submitDraftOrderAndWait, withDb } from './_helpers';
 import { expectReadableAcrossThemes } from './_viewport-themes';
 
@@ -36,7 +36,112 @@ async function fillOrderCharge(page: Page) {
   return fees;
 }
 
-test('待审核修改申请期间不能修改整单费用，处理申请后再添加', async ({ page, browser }) => {
+/** 销售在工单详情提交延期申请，等页面显示为待审核。 */
+async function requestLaterDueDate(page: Page) {
+  const section = page.locator('#change-request');
+  await section.getByLabel(/^修改类别/).selectOption('DUE_DATE');
+  await section.getByLabel(/^新的承诺交期/).fill('2027-03-03');
+  await section.getByLabel('修改原因', { exact: true }).fill('客户推迟收货');
+  await section.getByRole('button', { name: /^提交修改申请/ }).click();
+  await expect(page.getByRole('button', { name: '撤回申请', exact: true })).toBeVisible();
+}
+
+async function approveRequest(admin: Page) {
+  await admin.getByRole('button', { name: '批准变更', exact: true }).click();
+  await admin.getByRole('alertdialog').getByRole('button', { name: '批准', exact: true }).click();
+}
+
+/** 入口可能在收起的分区内，所以按节点数量核对，不按可见性。 */
+async function expectFreightEntries(admin: Page, count: 0 | 1) {
+  await expect(admin.locator('#fulfillment-pricing')).toHaveCount(count);
+  await expect(admin.locator('a[href="#fulfillment-pricing"]')).toHaveCount(count);
+  // 已确认的工单通过物流费用更正切换到付，详情不另给切换按钮。
+  await expect(admin.locator('button').filter({ hasText: /^(标记|取消)顺丰到付$/ })).toHaveCount(0);
+}
+
+test('寄样工单有待审核修改申请时不能更正物流费用，处理申请后恢复', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await login(page, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: '/orders/new' });
+  const id = await saveSampleDraftFromPage(page, '寄样品', `待审寄样 ${randomUUID().slice(0, 8)}`);
+  const status = () => withDb(async db => (await db.query<{ status: string }>('SELECT status::text FROM "Order" WHERE id=$1', [id])).rows[0]!.status);
+  await page.getByRole('button', { name: '提交工单', exact: true }).click();
+  await page.getByRole('button', { name: '确认最新报价并提交', exact: true }).click();
+  await expect.poll(status, { timeout: 30_000 }).toBe('PACKING');
+
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const admin = await context.newPage();
+    admin.on('pageerror', error => errors.push(error.message));
+    await login(admin, { username: E2E_USERS.owner.username, password: E2E_PASSWORD, from: `/orders/${id}` });
+    await openPricingTools(admin);
+    await expectFreightEntries(admin, 1);
+
+    await page.reload();
+    await requestLaterDueDate(page);
+    const before = await facts(id);
+    expect(before).toMatchObject({ due: null, request: 'PENDING' });
+
+    await admin.reload();
+    await openPricingTools(admin);
+    await expect(admin.getByRole('status').filter({ hasText: NOTICE })).toBeVisible();
+    await expectFreightEntries(admin, 0);
+    await expectReadableAcrossThemes(admin, '#detail-pricing-tools', 'pending-request-sample-fees');
+
+    await approveRequest(admin);
+    await expect.poll(() => facts(id)).toMatchObject({ due: '2027-03-03', total: before.total, request: 'APPROVED' });
+    await admin.reload();
+    await openPricingTools(admin);
+    await expect(admin.getByText(NOTICE, { exact: true })).toHaveCount(0);
+    await expectFreightEntries(admin, 1);
+  } finally { await context.close(); }
+  expect(errors).toEqual([]);
+});
+
+test('待工厂处理的工单有待审核修改申请时不能切换顺丰到付，处理申请后恢复', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await login(page, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: '/orders/new' });
+  const id = await createStandardDraftFromPage(page, `待审到付 ${randomUUID().slice(0, 8)}`, 2200);
+  await addDesignToOrder(id);
+  await page.goto(`/orders/${id}`);
+  await submitDraftOrderAndWait(page);
+  const delivery = () => withDb(async db => (await db.query<{ status: string; collect: boolean }>(
+    'SELECT status::text, "isSfCollect" AS collect FROM "Order" WHERE id=$1', [id])).rows[0]!);
+  // 2,200 件的快递费需要管理员核价，提交后停在待工厂处理。
+  expect(await delivery()).toEqual({ status: 'PENDING_FACTORY', collect: false });
+
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const admin = await context.newPage();
+    admin.on('pageerror', error => errors.push(error.message));
+    await login(admin, { username: E2E_USERS.owner.username, password: E2E_PASSWORD, from: `/orders/${id}` });
+    const toggle = admin.locator('button').filter({ hasText: /^标记顺丰到付$/ });
+    await expect(toggle).toHaveCount(1);
+
+    await page.reload();
+    await requestLaterDueDate(page);
+    expect(await facts(id)).toMatchObject({ due: null, request: 'PENDING' });
+
+    await admin.reload();
+    await openPricingTools(admin);
+    await expect(admin.getByRole('status').filter({ hasText: NOTICE })).toBeVisible();
+    await expect(toggle).toHaveCount(0);
+
+    await approveRequest(admin);
+    await expect.poll(() => facts(id)).toMatchObject({ due: '2027-03-03', request: 'APPROVED' });
+    await admin.reload();
+    await expect(toggle).toHaveCount(1);
+    await openPricingTools(admin);
+    await expect(admin.getByText(NOTICE, { exact: true })).toHaveCount(0);
+    expect(await delivery()).toEqual({ status: 'PENDING_FACTORY', collect: false });
+  } finally { await context.close(); }
+  expect(errors).toEqual([]);
+});
+
+test('待审核修改申请期间不能修改整单费用和物流费用，处理申请后再添加', async ({ page, browser }) => {
   test.setTimeout(240_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -54,14 +159,10 @@ test('待审核修改申请期间不能修改整单费用，处理申请后再�
     await login(admin, { username: E2E_USERS.owner.username, password: E2E_PASSWORD, from: `/orders/${id}` });
     await openPricingTools(admin);
     const fees = await fillOrderCharge(admin);
+    await expectFreightEntries(admin, 1);
 
     await page.reload();
-    const section = page.locator('#change-request');
-    await section.getByLabel(/^修改类别/).selectOption('DUE_DATE');
-    await section.getByLabel(/^新的承诺交期/).fill('2027-03-03');
-    await section.getByLabel('修改原因', { exact: true }).fill('客户推迟收货');
-    await section.getByRole('button', { name: /^提交修改申请/ }).click();
-    await expect(page.getByRole('button', { name: '撤回申请', exact: true })).toBeVisible();
+    await requestLaterDueDate(page);
     const before = await facts(id);
     expect(before).toMatchObject({ due: null, charges: 0, request: 'PENDING' });
 
@@ -73,15 +174,16 @@ test('待审核修改申请期间不能修改整单费用，处理申请后再�
     await openPricingTools(admin);
     await expect(admin.getByRole('status').filter({ hasText: NOTICE })).toBeVisible();
     await expect(admin.locator('#commercial-fees')).toHaveCount(0);
+    await expectFreightEntries(admin, 0);
     await expectReadableAcrossThemes(admin, '#detail-pricing-tools', 'pending-request-fees');
 
-    await admin.getByRole('button', { name: '批准变更', exact: true }).click();
-    await admin.getByRole('alertdialog').getByRole('button', { name: '批准', exact: true }).click();
+    await approveRequest(admin);
     await expect.poll(() => facts(id)).toMatchObject({ due: '2027-03-03', charges: 0, request: 'APPROVED' });
 
     await admin.reload();
     await openPricingTools(admin);
     await expect(admin.getByText(NOTICE, { exact: true })).toHaveCount(0);
+    await expectFreightEntries(admin, 1);
     const reopened = await fillOrderCharge(admin);
     await reopened.getByRole('button', { name: '添加费用', exact: true }).click();
     await expect.poll(() => facts(id)).toMatchObject({ charges: 1, request: 'APPROVED' });

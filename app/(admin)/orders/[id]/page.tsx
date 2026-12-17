@@ -248,12 +248,18 @@ async function readAdminDetailContext(
   // 待审申请期间不开放收费修改：保存会推进业务版本，使申请无法批准（与编辑页、全部收费编辑一致）。
   const canAdminManageCommercialDetails = feeEntries.commercialDetails && !pendingChangeRequest;
   const canShowPricingReviewForm = feeEntries.pricingReview && !pendingChangeRequest;
+  const canReviewFulfillmentPricing = feeEntries.fulfillmentReview && !pendingChangeRequest;
+  // 打样配送费用包含在整单总价中，不提供配送方式切换。
+  const supportsSfCollect = order.purpose !== 'PROOF' && canEditOrderSfCollect(order.status);
+  const canToggleSfCollect = supportsSfCollect && !pendingChangeRequest;
   const feeChangesPausedByRequest = Boolean(pendingChangeRequest) &&
-    (feeEntries.commercialDetails || feeEntries.pricingReview);
-  const canReviewFulfillmentPricing = feeEntries.fulfillmentReview;
+    (feeEntries.commercialDetails || feeEntries.pricingReview || feeEntries.fulfillmentReview || supportsSfCollect);
   // 添加过地址或修改过内容的待核价需核对整单收费，不能只确认物流费用。
-  const needsFullFeeReview = canReviewFulfillmentPricing && isPricingPending &&
+  const needsFullFeeReview = feeEntries.fulfillmentReview && isPricingPending &&
     'settlementType' in order && canEditAllOrderFees(order) && !isFreightOnlyPricingPending(order.pricingRevisions);
+  const pricingStatusMessage = orderPricingStatusMessage({
+    isPricingPending, needsFullFeeReview, fulfillmentReview: feeEntries.fulfillmentReview, paused: feeChangesPausedByRequest,
+  });
   // 业主 2026-10-01：发货即结算后，月账单确认前仍可更正结算金额。
   const settledCorrection = order.status === OrderStatus.SETTLED
     ? await readSettledOrderCorrectionAvailability(order.id)
@@ -266,9 +272,6 @@ async function readAdminDetailContext(
       .reduce((sum, charge) => sum.plus(String(charge.amount)), new Decimal(0));
     return total.isZero() ? null : formatMoney(total);
   })();
-  const canToggleSfCollect =
-    order.purpose !== 'PROOF' &&
-    canEditOrderSfCollect(order.status);
   // 设计图增删仅 DRAFT（提交后的增删属于 A05，等业主拍板）；所有权
   // 与编辑一致。lib/order-design.ts 是真闸口，这里 UI-only。
   const canEditDesigns = order.status === OrderStatus.DRAFT && canEdit;
@@ -415,6 +418,7 @@ async function readAdminDetailContext(
     canAdminManageCommercialDetails,
     canShowPricingReviewForm,
     feeChangesPausedByRequest,
+    pricingStatusMessage,
     canReviewFulfillmentPricing,
     needsFullFeeReview,
     settledCorrection,
@@ -460,6 +464,7 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
     canAdminManageCommercialDetails,
     canShowPricingReviewForm,
     feeChangesPausedByRequest,
+    pricingStatusMessage,
     canReviewFulfillmentPricing,
     needsFullFeeReview,
     settledCorrection,
@@ -481,13 +486,7 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
             <div>
               <h3 className="text-base font-semibold">工单价格状态</h3>
               <p className="mt-1 text-sm text-muted-foreground">
-                {isPricingPending
-                  ? needsFullFeeReview
-                    ? '新增地址或修改内容后费用待核对，请在“编辑全部收费”中核对并保存；核对前不能发货或结算。'
-                    : canReviewFulfillmentPricing
-                    ? '物流费用待核对，核对前不能发货或结算。'
-                    : '价格待管理员确认，确认前不可排产。'
-                  : '价格已确认。'}
+                {pricingStatusMessage}
               </p>
             </div>
             {/* 待工厂核价 = 主强调（§4.3），不是失败。 */}
@@ -1958,6 +1957,16 @@ const FOIL_TECHNIQUE_LABELS: Record<OrderFoilTechnique, string> = {
 };
 
 
+
+function orderPricingStatusMessage({ isPricingPending, needsFullFeeReview, fulfillmentReview, paused }: {
+  isPricingPending: boolean; needsFullFeeReview: boolean; fulfillmentReview: boolean; paused: boolean;
+}): string {
+  if (!isPricingPending) return '价格已确认。';
+  if (needsFullFeeReview) return paused
+    ? '新增地址或修改内容后费用待核对，核对前不能发货或结算。'
+    : '新增地址或修改内容后费用待核对，请在“编辑全部收费”中核对并保存；核对前不能发货或结算。';
+  return fulfillmentReview ? '物流费用待核对，核对前不能发货或结算。' : '价格待管理员确认，确认前不可排产。';
+}
 
 function productionOperationStatusLabel(
   status: ProductionOperationStatus,
