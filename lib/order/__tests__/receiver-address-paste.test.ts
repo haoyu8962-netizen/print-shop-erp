@@ -4,6 +4,7 @@ import { ZTO_PROVINCE_OPTIONS } from '../../price/external-order-charges';
 import { PREFECTURE_CITIES } from '../province-cities';
 import {
   applyParsedReceiverFact,
+  applyPartyReceiverChange,
   parseExternalReceiverDisplay,
   parsePastedReceiverAddress,
   parseReceiverAddressInput,
@@ -354,5 +355,37 @@ describe('pastedTextareaValue', () => {
   it('inserts at the caret, replacing the selection', () => {
     expect(pastedTextareaValue(pasteEvent('X', 'abcd', 1, 3))).toBe('aXd');
     expect(pastedTextareaValue(pasteEvent('Y', 'ab', 2))).toBe('abY');
+  });
+});
+
+describe('applyPartyReceiverChange', () => {
+  const existing = { name: '王先生', phone: '', province: '广东', city: '广州市', district: '越秀区', detail: '旧街1号' };
+  const paste = (text: string, current = existing) =>
+    applyPartyReceiverChange(current, receiverAddressChange(text, text, recognizeReceiver('')));
+
+  it('街道名含省名时不改省份和已填地址', () => {
+    expect(paste('北京路88号')).toEqual({ next: { ...existing, detail: '北京路88号' }, notice: null });
+  });
+
+  it('只粘贴其他省份时保留已填地址并提示补充', () => {
+    const result = paste('浙江省');
+    expect(result.next).toEqual(existing);
+    expect(result.notice).toContain('浙江');
+  });
+
+  it('地址为空时只粘贴省份直接填入省份，不提示', () => {
+    const blank = { ...existing, province: '', city: '', district: '', detail: '' };
+    expect(paste('浙江省', blank)).toEqual({ next: { ...blank, province: '浙江' }, notice: null });
+  });
+
+  it('粘贴完整地址时整组替换并清空原市区', () => {
+    const result = paste('浙江省杭州市西湖区测试路1号');
+    expect(result.next).toMatchObject({ province: '浙江', city: '', district: '' });
+    expect(result.next.detail).toContain('测试路1号');
+    expect(result.notice).toBeNull();
+  });
+
+  it('与当前相同的省份重复粘贴不提示、不清空市区', () => {
+    expect(paste('广东省')).toEqual({ next: existing, notice: null });
   });
 });

@@ -553,3 +553,46 @@ test('产品、产品结构分类和工艺编辑页填写未保存内容后启�
   });
   expect(errors).toEqual([]);
 });
+
+async function pasteReceiverText(page: Page, text: string) {
+  const box = page.getByRole('textbox', { name: /粘贴收货信息/ });
+  await box.focus();
+  await box.evaluate((element, value) => {
+    const textarea = element as HTMLTextAreaElement;
+    textarea.select();
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', value);
+    textarea.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    document.execCommand('insertText', false, value);
+  }, text);
+  await expect(box).toHaveValue(text);
+}
+
+test('往来方默认收货地址：粘贴只有省份或街道名的文字，不改写已填的省市区和详细地址', async ({ page }) => {
+  test.setTimeout(90_000);
+  const actor = await seedMasterDataAdmin();
+  await login(page, { username: actor.username, password: E2E_PASSWORD, from: '/owner/parties/new' });
+  await page.getByLabel('类型', { exact: true }).selectOption('CUSTOMER');
+  await page.getByLabel('名称', { exact: true }).fill(`粘贴地址客户${actor.suffix}`);
+  await page.getByLabel('省份', { exact: true }).fill('广东');
+  await page.getByLabel('城市', { exact: true }).fill('广州市');
+  await page.getByLabel('区县', { exact: true }).fill('越秀区');
+  await page.getByLabel('详细地址', { exact: true }).fill('旧街1号');
+  await page.getByLabel('收货人', { exact: true }).fill('验收收货人');
+  await pasteReceiverText(page, '北京路88号');
+  await expect(page.getByLabel('省份', { exact: true })).toHaveValue('广东');
+  await expect(page.getByLabel('城市', { exact: true })).toHaveValue('广州市');
+  await expect(page.getByLabel('区县', { exact: true })).toHaveValue('越秀区');
+  await expect(page.getByLabel('详细地址', { exact: true })).toHaveValue('北京路88号');
+  await pasteReceiverText(page, '浙江省');
+  await expect(page.getByLabel('省份', { exact: true })).toHaveValue('广东');
+  await expect(page.getByLabel('城市', { exact: true })).toHaveValue('广州市');
+  await expect(page.getByLabel('区县', { exact: true })).toHaveValue('越秀区');
+  await expect(page.getByLabel('详细地址', { exact: true })).toHaveValue('北京路88号');
+  await expect(page.getByText('只识别到省份“浙江”', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: '创建客户/供应商', exact: true }).click();
+  const id = await createdId(page, '/owner/parties');
+  expect((await readPartyState(id)).addresses).toMatchObject([
+    { province: '广东', city: '广州市', district: '越秀区', detail: '北京路88号' },
+  ]);
+});

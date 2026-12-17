@@ -225,6 +225,49 @@ export function receiverAddressChange(
   };
 }
 
+export type PartyReceiverDefaults = {
+  name: string;
+  phone: string;
+  province: string;
+  city: string;
+  district: string;
+  detail: string;
+};
+
+/**
+ * 往来方默认收货地址的粘贴规则：粘贴内容写明省份和详细地址时，整组替换省市区与详细地址；
+ * 只写省份而地址已有内容时，不改动已填地址，提示补充完整地址；其余按字段各自的规则更新。
+ */
+export function applyPartyReceiverChange(
+  current: PartyReceiverDefaults,
+  change: ReceiverAddressChange,
+): { next: PartyReceiverDefaults; notice: string | null } {
+  const pastedProvince = change.source === 'paste' ? change.parsed.province : null;
+  const detailGiven = change.resolve('addressDetail', '') !== '';
+  const contacts = {
+    name: change.resolve('receiverName', current.name),
+    phone: change.resolve('receiverPhone', current.phone),
+  };
+  const hasAddress = [current.city, current.district, current.detail].some((part) => part.trim());
+  if (pastedProvince && !detailGiven && hasAddress && pastedProvince !== current.province) {
+    return {
+      next: { ...current, ...contacts },
+      notice: `只识别到省份“${pastedProvince}”，没有改动已填的地址。请粘贴包含省、市和详细地址的完整地址。`,
+    };
+  }
+  const replacing = Boolean(pastedProvince) && detailGiven;
+  return {
+    next: {
+      ...contacts,
+      province: change.resolve('province', current.province),
+      city: replacing ? '' : current.city,
+      district: replacing ? '' : current.district,
+      detail: change.resolve('addressDetail', current.detail),
+    },
+    notice: null,
+  };
+}
+
 export type BillingProvinceCheck = { kind: 'missing' | 'conflict'; message: string };
 
 /** 报价前核对计费省份；尚未填写地址或省份与地址一致时返回 null。 */
