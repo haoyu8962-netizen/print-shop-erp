@@ -3,10 +3,10 @@ import { PDFDocument } from 'pdf-lib';
 import type { ClaimedBackgroundJob } from '@/lib/background-jobs/types';
 const m = vi.hoisted(() => ({
   active: vi.fn(), user: vi.fn(), find: vi.fn(), update: vi.fn(), worker: vi.fn(), order: vi.fn(),
-  enqueue: vi.fn(), blocker: vi.fn(), html: vi.fn(), render: vi.fn(), write: vi.fn(), read: vi.fn(), available: vi.fn(), recordInTx: vi.fn(), transaction: vi.fn(), booked: vi.fn(), lock: vi.fn(), versions: vi.fn(),
+  enqueue: vi.fn(), blocker: vi.fn(), html: vi.fn(), render: vi.fn(), write: vi.fn(), read: vi.fn(), available: vi.fn(), recordInTx: vi.fn(), transaction: vi.fn(), booked: vi.fn(), lock: vi.fn(), versions: vi.fn(), succeeded: vi.fn(),
 }));
-const tx = { $executeRaw: m.lock, orderPrintAttempt: { findMany: m.booked }, user: { findUnique: m.user }, order: { findMany: m.versions } };
-vi.mock('@/lib/db', () => ({ db: { $transaction: m.transaction, orderPrintAttempt: { findMany: m.booked }, user: { findUnique: m.user }, backgroundJob: { findFirst: m.active, findUnique: m.find, updateMany: m.update }, backgroundWorkerHeartbeat: { findFirst: m.worker } } }));
+const tx = { $executeRaw: m.lock, orderPrintAttempt: { findMany: m.booked }, user: { findUnique: m.user }, order: { findMany: m.versions }, backgroundJob: { findFirst: m.active, findUnique: m.find } };
+vi.mock('@/lib/db', () => ({ db: { $transaction: m.transaction, orderPrintAttempt: { findMany: m.booked }, user: { findUnique: m.user }, backgroundJob: { findFirst: m.active, findMany: m.succeeded, findUnique: m.find, updateMany: m.update }, backgroundWorkerHeartbeat: { findFirst: m.worker } } }));
 vi.mock('@/lib/background-jobs/repository', () => ({ enqueueBackgroundJob: m.enqueue, BackgroundJobLeaseLostError: class extends Error {} }));
 vi.mock('@/lib/background-jobs/clock', () => ({ databaseNow: async () => new Date('2026-09-13') }));
 vi.mock('@/lib/order/print-view', () => ({ getOrderForPrint: m.order }));
@@ -25,6 +25,7 @@ const job = { id: 'j', type: 'ORDER_BATCH_PDF', payload, workerId: 'worker', att
 beforeEach(() => {
   vi.resetAllMocks();
   m.active.mockResolvedValue(null);
+  m.succeeded.mockResolvedValue([]);
   m.user.mockResolvedValue({ isActive: true, role: 'ADMIN' });
   m.order.mockImplementation(async (id: string) => ({ id, version: 1, workOrderVersion: 1 }));
   m.available.mockResolvedValue(undefined);
@@ -155,15 +156,37 @@ it('distinguishes queueing from merging', async () => {
 });
 
 it('reuses a completed valid batch without another job', async () => {
-  m.find.mockResolvedValue({ id: 'done', status: 'SUCCEEDED', result: { completed: 1, issues: [], artifactName: 'done.pdf' } });
+  m.succeeded.mockResolvedValue([{ id: 'done', result: { completed: 1, issues: [], artifactName: 'done.pdf' } }]);
   expect(await requestBatchPrint('admin', { requestId: crypto.randomUUID(), orderIds: ['a'] }, payload.baseUrl)).toBe('done');
+  expect(m.enqueue).not.toHaveBeenCalled();
+  expect(m.transaction).not.toHaveBeenCalled();
+});
+it('同一时间窗内跳过带问题与文件已失效的结果，复用其后仍可读的成功文件', async () => {
+  m.succeeded.mockResolvedValue([
+    { id: 'expired', result: { completed: 1, issues: [], artifactName: 'expired.pdf' } },
+    { id: 'failed', result: { completed: 0, issues: [{ position: 1, message: 'failed' }] } },
+    { id: 'retry', result: { completed: 1, issues: [], artifactName: 'retry.pdf' } },
+  ]);
+  m.available.mockImplementation(async (name: string) => { if (name === 'expired.pdf') throw new Error('expired'); });
+  expect(await requestBatchPrint('admin', { requestId: crypto.randomUUID(), orderIds: ['a'] }, payload.baseUrl)).toBe('retry');
+  expect(m.succeeded.mock.calls[0][0].where).toMatchObject({ status: 'SUCCEEDED', dedupeKey: { startsWith: expect.stringMatching(/^batch-pdf:v2:/) } });
   expect(m.enqueue).not.toHaveBeenCalled();
 });
 it('regenerates an expired completed batch', async () => {
-  m.find.mockResolvedValue({ id: 'done', status: 'SUCCEEDED', result: { completed: 1, issues: [], artifactName: 'done.pdf' } });
-  m.read.mockRejectedValue(new Error('expired'));
-  expect(await requestBatchPrint('admin', { requestId: crypto.randomUUID(), orderIds: ['a'] }, payload.baseUrl)).toBe('j');
+  m.succeeded.mockResolvedValue([{ id: 'done', result: { completed: 1, issues: [], artifactName: 'done.pdf' } }]);
+  m.available.mockRejectedValue(new Error('expired'));
+  m.find.mockResolvedValue({ status: 'SUCCEEDED' });
+  const requestId = crypto.randomUUID();
+  expect(await requestBatchPrint('admin', { requestId, orderIds: ['a'] }, payload.baseUrl)).toBe('j');
   expect(m.enqueue).toHaveBeenCalledOnce();
+  expect(m.enqueue.mock.calls[0][0].dedupeKey).toMatch(new RegExp(`:${requestId}$`));
+  expect(m.enqueue.mock.calls[0][1]).toBe(tx);
+});
+it('在按内容加锁的事务里查在途任务并入队', async () => {
+  await requestBatchPrint('admin', { requestId: crypto.randomUUID(), orderIds: ['a'] }, payload.baseUrl);
+  expect(m.lock).toHaveBeenCalledOnce();
+  expect(m.lock.mock.invocationCallOrder[0]).toBeLessThan(m.active.mock.invocationCallOrder[0]);
+  expect(m.enqueue.mock.calls[0][1]).toBe(tx);
 });
 
 it('does not cache or publish a PDF whose uploaded artwork failed', async () => {

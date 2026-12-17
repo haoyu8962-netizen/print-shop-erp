@@ -503,7 +503,8 @@ PDF 生成接口仍执行认证、角色和资源所有权校验；页面下载�
 `GET /api/orders/batch-print/:jobId` 返回私有、不缓存的进度 JSON：
 `status`（pending/ready/failed/unavailable）、`completed`、`total`、`issues`；
 pending/unavailable 另有 `phase`（queued/rendering/merging）。
-同账号同有序内容的进行中任务复用；同一十五分钟时间窗内完整有效结果复用，不依赖客户端 requestId 相同。
+同账号同有序内容的进行中任务复用；同一十五分钟时间窗内任一完整有效且文件仍可读的结果复用（含首次失败后的重试结果），不依赖客户端 requestId 相同。
+该范围的在途检查与入队在同一事务内先取 `pg_advisory_xact_lock`，并发申请只排一个任务。
 仅创建者可读；账号权限每次复核。`view=download` 下载合并 PDF，`view=inline` 内联打开。
 下载返回 200；未登录 401；无权限或任务不存在 404；未就绪或工单内容变化 409；
 文件过期或读取失败 503；非法 view/id 400。所有响应 `Cache-Control: private, no-store`。

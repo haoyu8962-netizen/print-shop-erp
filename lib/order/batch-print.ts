@@ -92,29 +92,40 @@ export async function requestBatchPrint(actorId: string, input: unknown, baseUrl
   const payload: Payload = { actorId, baseUrl, orders };
   const digest = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
   const scope = `batch-pdf:v2:${digest}:`;
-  const existing = await db.backgroundJob.findFirst({
+  const windowMs = 15 * 60_000;
+  const window = Math.floor((await databaseNow()).getTime() / windowMs);
+  // 同一时间窗内任何一次完整成功（含首次失败后的重试）都可复用；文件探测放在锁外，
+  // 不让存储慢请求占住事务与连接。
+  const reusable = await db.backgroundJob.findMany({
     where: { type: BACKGROUND_JOB_TYPES.ORDER_BATCH_PDF, dedupeKey: { startsWith: scope },
-      status: { in: [BackgroundJobStatus.PENDING, BackgroundJobStatus.RUNNING] } },
-    orderBy: { createdAt: 'desc' }, select: { id: true },
+      status: BackgroundJobStatus.SUCCEEDED, createdAt: { gte: new Date(window * windowMs) } },
+    orderBy: { createdAt: 'desc' }, select: { id: true, result: true },
   });
-  if (existing) return existing.id;
-  const window = Math.floor((await databaseNow()).getTime() / (15 * 60_000));
-  const dedupeKey = `${scope}${window}`;
-  const previous = await db.backgroundJob.findUnique({ where: { dedupeKey } });
-  if (previous?.status === BackgroundJobStatus.SUCCEEDED) {
-    const result = resultSchema.safeParse(previous.result);
-    if (result.success && !result.data.issues.length && result.data.artifactName) {
-      try { await readPdfArtifact(result.data.artifactName); return previous.id; }
-      catch { /* Expired/missing files must be regenerated. */ }
-    }
+  for (const candidate of reusable) {
+    const result = resultSchema.safeParse(candidate.result);
+    if (!result.success || result.data.issues.length || !result.data.artifactName) continue;
+    try { await assertPdfArtifactAvailable(result.data.artifactName); return candidate.id; }
+    catch { /* Expired/missing files must be regenerated. */ }
   }
-  const terminal = previous && ['SUCCEEDED', 'CANCELLED'].includes(previous.status);
-  const { job } = await enqueueBackgroundJob({
-    type: BACKGROUND_JOB_TYPES.ORDER_BATCH_PDF, queue: BackgroundJobQueue.HEAVY,
-    dedupeKey: terminal ? `${scope}${request.requestId}` : dedupeKey,
-    payload, maxAttempts: 2,
+  // 同账号同有序内容的检查与入队串行：并发申请不会各自判断没有在途任务、分别入队。
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`batch-print-request:${digest}`}))`;
+    const active = await tx.backgroundJob.findFirst({
+      where: { type: BACKGROUND_JOB_TYPES.ORDER_BATCH_PDF, dedupeKey: { startsWith: scope },
+        status: { in: [BackgroundJobStatus.PENDING, BackgroundJobStatus.RUNNING] } },
+      orderBy: { createdAt: 'desc' }, select: { id: true },
+    });
+    if (active) return active.id;
+    const dedupeKey = `${scope}${window}`;
+    const previous = await tx.backgroundJob.findUnique({ where: { dedupeKey }, select: { status: true } });
+    const terminal = previous && ['SUCCEEDED', 'CANCELLED'].includes(previous.status);
+    const { job } = await enqueueBackgroundJob({
+      type: BACKGROUND_JOB_TYPES.ORDER_BATCH_PDF, queue: BackgroundJobQueue.HEAVY,
+      dedupeKey: terminal ? `${scope}${request.requestId}` : dedupeKey,
+      payload, maxAttempts: 2,
+    }, tx);
+    return job.id;
   });
-  return job.id;
 }
 
 async function progress(job: ClaimedBackgroundJob, completed: number) {
