@@ -736,6 +736,7 @@ describe('order list URL and options', () => {
         displayName: '管理员',
         role: Role.ADMIN,
         isActive: true,
+        submittedOrders: [],
       },
       {
         id: 's1',
@@ -743,6 +744,7 @@ describe('order list URL and options', () => {
         displayName: '张师傅',
         role: Role.SALES,
         isActive: false,
+        submittedOrders: [],
       },
       {
         id: 'w1',
@@ -750,13 +752,16 @@ describe('order list URL and options', () => {
         displayName: '张师傅',
         role: Role.WORKER,
         isActive: true,
+        submittedOrders: [],
       },
       {
+        // 由业务员转为师傅，仍有当年提交的工单。
         id: 'w2',
         username: 'worker-retired',
         displayName: '老师傅',
         role: Role.WORKER,
         isActive: false,
+        submittedOrders: [{ id: 'order-1' }],
       },
     ]);
 
@@ -764,6 +769,7 @@ describe('order list URL and options', () => {
       submitters: [
         { id: 'a1', label: '管理员' },
         { id: 's1', label: '张师傅（sales-retired）（已停用）' },
+        { id: 'w2', label: '老师傅（已停用）' },
       ],
       workers: [
         { id: 'w1', label: '张师傅（worker-active）' },
@@ -791,6 +797,7 @@ describe('order list URL and options', () => {
         displayName: true,
         role: true,
         isActive: true,
+        submittedOrders: { select: { id: true }, take: 1 },
       },
     });
 

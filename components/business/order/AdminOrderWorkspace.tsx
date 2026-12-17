@@ -90,6 +90,11 @@ export function AdminOrderWorkspace({
     queue: query.queue === 'todo' ? undefined : query.queue,
   });
   const excludedFees = excludedFeeSummary(data.summary);
+  const appliedSubmitterId = query.list.filters.submitterId ?? '';
+  const appliedCraftId = query.list.filters.craftIds[0] ?? '';
+  const submitterOptions = withAppliedOption(options.submitters, appliedSubmitterId,
+    data.rows.find((row) => row.submitter.id === appliedSubmitterId)?.submitter.name ?? '当前所选业务员');
+  const craftOptions = withAppliedOption(options.crafts, appliedCraftId, '当前所选工艺线');
 
   return (
     <div data-slot="admin-order-workspace" style={{ backgroundColor: 'transparent' }} className={cn(styles.surface, "w-full min-w-0 max-w-none space-y-3.5")}>
@@ -120,12 +125,12 @@ export function AdminOrderWorkspace({
 
           <NativeSelect
             name="submitterId"
-            defaultValue={query.list.filters.submitterId ?? ''}
+            defaultValue={appliedSubmitterId}
             aria-label="按业务员筛选"
             className="w-auto max-w-40 grow sm:grow-0"
           >
             <option value="">全部业务员</option>
-            {options.submitters.map((option) => (
+            {submitterOptions.map((option) => (
               <option key={option.id} value={option.id}>
                 {option.label}
               </option>
@@ -133,12 +138,12 @@ export function AdminOrderWorkspace({
           </NativeSelect>
           <NativeSelect
             name="craftId"
-            defaultValue={query.list.filters.craftIds[0] ?? ''}
+            defaultValue={appliedCraftId}
             aria-label="按工艺线筛选"
             className="w-auto max-w-40 grow sm:grow-0"
           >
             <option value="">全部工艺线</option>
-            {options.crafts.map((option) => (
+            {craftOptions.map((option) => (
               <option key={option.id} value={option.id}>
                 {option.label}
               </option>
@@ -480,6 +485,16 @@ function signalCountClassName(signal: AdminOrderSignal): string | undefined {
   if (signal === 'pending-pricing') return 'text-primary';
   if (['pending-change', 'on-hold', 'due-today'].includes(signal)) return 'text-warning-foreground';
   return undefined;
+}
+
+/** 已应用的筛选值不在选项中（选项读取失败、账号已转岗）时补一项，再次搜索不会丢掉该条件。 */
+function withAppliedOption(
+  options: readonly { id: string; label: string }[],
+  appliedId: string,
+  fallbackLabel: string,
+): readonly { id: string; label: string }[] {
+  if (!appliedId || options.some((option) => option.id === appliedId)) return options;
+  return [...options, { id: appliedId, label: fallbackLabel }];
 }
 
 /** 表单只在「已应用的可见筛选值」变化时重挂载，见上方 #38 注释。 */

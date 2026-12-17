@@ -256,3 +256,41 @@ test('较早提交、仍在生成或有效期内的导出不会被更新的导�
     await withDb((db) => db.query(`DELETE FROM "OrderExport" WHERE id LIKE $1`, [`e2e-export-${suffix}-%`]));
   }
 });
+
+test('按已转为师傅的历史业务员筛选后再搜索，仍只显示该业务员的工单', async ({ page }) => {
+  const suffix = randomBytes(6).toString('hex');
+  const formerSalesId = `e2e-former-sales-${suffix}`;
+  const name = `同名工单 ${suffix}`;
+  await withDb(async (db) => {
+    await db.query(
+      `INSERT INTO "User" (id, username, password, role, "displayName", "updatedAt")
+       SELECT $1::text, $1::text, password, 'SALES', $2, now() AT TIME ZONE 'UTC' FROM "User" WHERE username = $3`,
+      [formerSalesId, `转岗业务员${suffix}`, E2E_USERS.sales.username],
+    );
+    for (const [id, submitter] of [[`e2e-former-a-${suffix}`, formerSalesId], [`e2e-former-b-${suffix}`, null]] as const) {
+      await db.query(
+        `INSERT INTO "Order" (id, "orderNo", "submitterId", "submitterRole", "createdById", "settlementType", "customName", status, "updatedAt")
+         SELECT $1, $1, u.id, 'SALES', u.id, 'EXTERNAL_SALES', $2, 'DRAFT', now() AT TIME ZONE 'UTC'
+         FROM "User" u WHERE u.id = COALESCE($3, (SELECT id FROM "User" WHERE username = $4))`,
+        [id, name, submitter, E2E_USERS.sales.username],
+      );
+    }
+    await db.query(`UPDATE "User" SET role = 'WORKER', "workerType" = 'MACHINE' WHERE id = $1`, [formerSalesId]);
+  });
+  try {
+    await login(page, { from: `/orders?queue=all&submitterId=${formerSalesId}`, username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+    const submitter = page.getByRole('combobox', { name: '按业务员筛选', exact: true });
+    await expect(submitter).toHaveValue(formerSalesId);
+    await expect(submitter.locator('option:checked')).toHaveText(`转岗业务员${suffix}`);
+    await page.getByRole('textbox', { name: '搜索工单', exact: true }).fill(name);
+    await page.getByRole('button', { name: '应用筛选', exact: true }).click();
+    await expect(page).toHaveURL((url) => url.searchParams.get('q') === name);
+    expect(new URL(page.url()).searchParams.get('submitterId')).toBe(formerSalesId);
+    await expect(page.getByRole('region', { name: '当前筛选合计' })).toContainText('当前筛选 1 单');
+  } finally {
+    await withDb(async (db) => {
+      await db.query(`DELETE FROM "Order" WHERE id = ANY($1)`, [[`e2e-former-a-${suffix}`, `e2e-former-b-${suffix}`]]);
+      await db.query(`DELETE FROM "User" WHERE id = $1`, [formerSalesId]);
+    });
+  }
+});
