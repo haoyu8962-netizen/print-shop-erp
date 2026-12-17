@@ -82,7 +82,8 @@ import { CancelOrderForm } from '@/components/business/order/CancelOrderForm';
 import { UrgentToggleForm } from '@/components/business/order/UrgentToggleForm';
 import { SfCollectToggleForm } from '@/components/business/order/SfCollectToggleForm';
 import { FulfillmentPricingReviewForm } from '@/components/business/order/FulfillmentPricingReviewForm';
-import { isFreightOnlyPricingPending, isFulfillmentPricingStatus } from '@/lib/order/fulfillment-pricing-policy';
+import { isFreightOnlyPricingPending } from '@/lib/order/fulfillment-pricing-policy';
+import { adminOrderFeeEntries } from '@/lib/order/admin-fee-entries';
 import { DesignUploadPanel } from '@/components/business/order/DesignUploadPanel';
 import { signDesignReadUrl } from '@/lib/oss/read-url';
 import { OrderMaterialUsageEstimate } from '@/components/business/bom/OrderMaterialUsageEstimate';
@@ -94,7 +95,7 @@ import { getOrderPieceworkSummary } from '@/lib/salary/daily';
 import { HighlightedRemark } from '@/components/business/order/HighlightedRemark';
 import { formatFoilColors } from '@/lib/order/foil-colors';
 import { listExternalCreateOrderFoilOptions } from '@/lib/material';
-import { hasLogisticsChargeRows, orderBillsLogistics } from '@/lib/order/settlement';
+import { hasLogisticsChargeRows } from '@/lib/order/settlement';
 import {
   getReworkCraftOptions,
   reworkItemRequiresUnitsPerBagInput,
@@ -111,7 +112,6 @@ import { formatMoney, formatMoneyPlain } from '@/lib/dashboard/format';
 import { formatUnitPrice } from '@/lib/format/unit-price';
 import { ORDER_SETTLEMENT_LABELS } from '@/lib/order/settlement';
 import {
-  isOrderPricingReviewAllowedStatus,
   ORDER_PRICING_STATUS,
   orderPricingStatusLabel,
 } from '@/lib/order/pricing-status';
@@ -204,19 +204,6 @@ async function readAdminDetailContext(
   const canShipOrSettle = true;
   const canRepairProductionFacts = order.purpose !== 'SAMPLE_SHIPMENT';
   const repairFacts = canRepairProductionFacts ? getLegacyProductionFactsRepair(order) : null;
-  const isExternalSalesOrder =
-    'settlementType' in order &&
-    order.settlementType === OrderSettlementType.EXTERNAL_SALES;
-  // Delivery billed through logistics rows (external sales; internal orders
-  // submitted since 2026-09-18): ship-time confirmation, fulfilment
-  // corrections and the 顺丰到付 toggle behave the same for all of them.
-  const billsLogistics =
-    'settlementType' in order &&
-    orderBillsLogistics({
-      settlementType: order.settlementType as OrderSettlementType,
-      purpose: order.purpose,
-      hasLogisticsRows: hasLogisticsChargeRows(order.customerCharges),
-    });
   const isChargeableOrder =
     'settlementType' in order &&
     order.settlementType !== OrderSettlementType.NO_CHARGE;
@@ -232,8 +219,17 @@ async function readAdminDetailContext(
       : null;
   const showSavedPricingReadiness = canRepairProductionFacts && pricingStatus === ORDER_PRICING_STATUS.ADMIN_CONFIRMED && (order.status === OrderStatus.SUBMITTED || order.status === OrderStatus.PENDING_FACTORY);
   const savedPricingReadiness = showSavedPricingReadiness ? await getOrderProductionReadiness(order.id) : undefined;
-  const isPricingPending =
-    pricingStatus === ORDER_PRICING_STATUS.PENDING_ADMIN_CONFIRMATION;
+  // 与编辑页共用：按用途和状态开放收费入口。计物流的工单（外部销售与寄样）在发货确认、
+  // 物流费用更正和顺丰到付切换上行为一致。
+  const feeEntries = adminOrderFeeEntries({
+    status: order.status,
+    purpose: order.purpose,
+    settlementType: 'settlementType' in order ? String(order.settlementType) : null,
+    pricingStatus,
+    hasLogisticsRows: hasLogisticsChargeRows(order.customerCharges),
+  });
+  const billsLogistics = feeEntries.billsLogistics;
+  const isPricingPending = feeEntries.pricingPending;
   const hasLiveOutsource = order.outsourceOrders.some(
     (row) =>
       row.status === OutsourceStatus.SENT ||
@@ -249,23 +245,12 @@ async function readAdminDetailContext(
     isOrderEditable(order.status);
   // 急单 toggle lives in the FULL fieldset only (DRAFT/SUBMITTED).
   const canToggleUrgent = editableFieldsetForStatus(order.status) === 'FULL' && canEdit;
-  // Mirrors the gate in lib/order/commercial-details.ts.
-  const canAdminManageCommercialDetails =
-    (order.purpose ?? 'STANDARD') === 'STANDARD' &&
-    isExternalSalesOrder &&
-    order.status !== OrderStatus.SETTLED &&
-    order.status !== OrderStatus.FINISHED &&
-    order.status !== OrderStatus.CANCELLED;
-  const canShowPricingReviewForm =
-    isChargeableOrder &&
-    (isPricingPending || order.purpose === 'PROOF') &&
-    isOrderPricingReviewAllowedStatus(order.status, order.purpose);
-  const canReviewFulfillmentPricing =
-    billsLogistics &&
-    isFulfillmentPricingStatus(order.status);
+  const canAdminManageCommercialDetails = feeEntries.commercialDetails;
+  const canShowPricingReviewForm = feeEntries.pricingReview;
+  const canReviewFulfillmentPricing = feeEntries.fulfillmentReview;
   // 添加过地址或修改过内容的待核价需核对整单收费，不能只确认物流费用。
   const needsFullFeeReview = canReviewFulfillmentPricing && isPricingPending &&
-    canEditAllOrderFees(order) && !isFreightOnlyPricingPending(order.pricingRevisions);
+    'settlementType' in order && canEditAllOrderFees(order) && !isFreightOnlyPricingPending(order.pricingRevisions);
   // 业主 2026-10-01：发货即结算后，月账单确认前仍可更正结算金额。
   const settledCorrection = order.status === OrderStatus.SETTLED
     ? await readSettledOrderCorrectionAvailability(order.id)
