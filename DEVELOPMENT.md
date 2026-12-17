@@ -334,7 +334,7 @@ PDF 补强验证：`node --import tsx scripts/pdf-lifecycle-check.ts` 在本机�
 
 基线 `21a90b4c`，独立工作树 `codex/order-leave-recovery`，起始干净；主目录已有未跟踪文件未处理。来源为本机 `历史订单` 的两份大表哥工作簿及已经提取的 JSON，原文件只读。输入不进 Git；708 行原总费用逐行核对工作簿无差异。
 
-`node --conditions=react-server --import tsx scripts/seed-sales-history-preview.ts /绝对路径/已核对源数据.json --generate-bills` 要求先按本文件 E2E 前置准备测试库与测试用户，显式配置 `E2E_DATABASE_URL`、`E2E_DATABASE_CONFIRM_DATABASE`；普通 `DATABASE_URL` 必须是不同的参考库，并限制 localhost。源字段契约见 `scripts/lib/sales-history-preview.ts`。事务仅追加独立 `history-dabiaoge-<输入哈希>` 测试账号和 `HIST-` 工单；相同输入再次运行只复用完整批次，部分批次拒绝，修改转换规则需使用新的隔离库。`--generate-bills` 调用原按月全账号生成命令，因此会处理该隔离库同月份其他测试账号的合资格工单；不用于生产导入。
+`node --conditions=react-server --import tsx scripts/seed-sales-history-preview.ts /绝对路径/已核对源数据.json --generate-bills` 要求先按本文件 E2E 前置准备测试库与测试用户，显式配置 `E2E_DATABASE_URL`、`E2E_DATABASE_CONFIRM_DATABASE`；普通 `DATABASE_URL` 必须是不同的参考库，并限制 localhost。源字段契约见 `scripts/lib/sales-history-preview.ts`。总费用未填或与分项合计不一致的记录保持草稿，工单金额暂按分项合计写入，原总费用（含未填）、各分项和差额记在备注中待核对。事务仅追加独立 `history-dabiaoge-<输入哈希>` 测试账号和 `HIST-` 工单；相同输入再次运行只复用完整批次，部分批次拒绝，修改转换规则需使用新的隔离库。`--generate-bills` 调用原按月全账号生成命令，因此会处理该隔离库同月份其他测试账号的合资格工单；不用于生产导入。
 
 本次最终验收库 `erp_e2e_dabiaoge_final_0930` 从已准备的隔离模板复制，708 行中 638 行分项合计与总费用一致，模拟结算金额 197402.60 元；69 行缺总额、1 行总额与分项相差 60 元，共 70 行保持草稿。已结束的 11 个月覆盖 636 行，生成草稿 197275.80 元；2026-09 的两行不提前出账。最多一个月 303 条。源日期含 2025 与 2026 年，按原值保留，没有根据工作簿名修改年份。
 

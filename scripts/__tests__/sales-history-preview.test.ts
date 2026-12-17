@@ -19,6 +19,11 @@ it('rejects duplicate identity, invalid dates, amounts and quantities', () => {
   }
 });
 
+it('分项合计单独给出，超出金额范围时拒绝', () => {
+  expect(parseSalesHistoryPreview([{ ...row, amount: null }])[0]).toMatchObject({ processing: '16.00', componentTotal: '18.10' });
+  expect(() => parseSalesHistoryPreview([{ ...row, amount: null, components: ['9999999999.99', null, null, '0.01', null, null] }])).toThrow('Component total');
+});
+
 it('does not guess a total when the two original totals disagree', () => {
   expect(parseSalesHistoryPreview([{ ...row, g: 200, h: 300 }])[0]).toMatchObject({ conflictingTotals: true, quantity: null });
 });
