@@ -1,5 +1,5 @@
 import { foilColorLabel } from '@/lib/order/foil-colors';
-import { paperDisplayLabel } from '@/lib/rules/paper-label';
+import { orderItemPaperLabel } from '@/lib/rules/paper-label';
 import 'server-only';
 
 import { canChangeOrderPackaging } from './editable-fields';
@@ -353,7 +353,7 @@ function mapSalesOrderDetail(
       specification: item.specification,
       paperType: item.paperType,
       paperWeightGsm: item.paperWeightGsm,
-      paper: formatPaper(item.paperType, item.paperWeightGsm),
+      paper: orderItemPaperLabel(item.paperType, item.paperWeightGsm),
       frontFoilColors: [...item.frontFoilColors],
       backFoilColors: [...item.backFoilColors],
       foilColors: [...item.foilColors],
@@ -420,13 +420,6 @@ function mapSalesOrderDetail(
   };
 }
 
-function formatPaper(rawType: string | null, weight: number | null): string | null {
-  if (!rawType) return null;
-  const type = paperDisplayLabel(rawType);
-  if (weight && new RegExp(`(?:^|\\D)${weight}\\s*g\\b`, 'i').test(type)) return type;
-  return weight ? `${type} ${weight}g` : type;
-}
-
 // Customer-visible, persisted configuration only. No catalog defaults, cost
 // records, price-rule snapshots or production identifiers cross this boundary.
 function salesItemDetails(item: SalesOrderDetailRecord['items'][number], legacyPackaging: boolean) {
@@ -440,7 +433,7 @@ function salesItemDetails(item: SalesOrderDetailRecord['items'][number], legacyP
   if (item.actualWidthMm != null && item.actualHeightMm != null) {
     add('实际尺寸', `${item.actualWidthMm.toString()} × ${item.actualHeightMm.toString()} mm`);
   }
-  add('纸张', formatPaper(item.paperType, item.paperWeightGsm));
+  add('纸张', orderItemPaperLabel(item.paperType, item.paperWeightGsm));
   add('稿件版本', item.artworkVersion);
   add('烫金方式', { UNSPECIFIED: '', NONE: '不烫金', FLAT: '平烫', RELIEF: '浮雕', RAISED: '激凸' }[item.foilTechnique]);
   const foil = resolveOrderItemFoilSides(item);

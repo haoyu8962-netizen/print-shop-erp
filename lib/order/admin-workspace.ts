@@ -23,6 +23,7 @@ import { isUnbilledOrder } from '../agent-monthly-billing/eligibility';
 import { orderChangeRequestItemsSchema } from '../auth/schemas';
 import { db } from '../db';
 import { signDesignReadUrl } from '../oss/read-url';
+import { orderItemPaperLabel } from '../rules/paper-label';
 import {
   getWorkOrderProgressByOrderIds,
   type WorkOrderProgressProjection,
@@ -799,7 +800,7 @@ function mapAdminOrderRow(
       name: item.name,
       quantity: item.quantity,
       specification: item.specification,
-      paper: formatPaper(item.paperType, item.paperWeightGsm),
+      paper: orderItemPaperLabel(item.paperType, item.paperWeightGsm),
       crafts: item.crafts
         .map((id) => craftNames.get(id)?.name)
         .filter((name): name is string => Boolean(name)),
@@ -1140,9 +1141,4 @@ function formatProgressQuantity(value: string): string {
   return Number.isFinite(quantity)
     ? quantity.toLocaleString('zh-CN', { maximumFractionDigits: 3 })
     : value;
-}
-
-function formatPaper(type: string | null, weight: number | null): string | null {
-  const parts = [type, weight ? `${weight}g` : null].filter(Boolean);
-  return parts.length > 0 ? parts.join(' ') : null;
 }

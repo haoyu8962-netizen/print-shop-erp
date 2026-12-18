@@ -17,6 +17,7 @@ import {
 } from '../admin/table';
 import { getOrderScopeFilter } from '../auth/order-scope';
 import { db } from '../db';
+import { orderItemPaperLabel } from '../rules/paper-label';
 import { promisedDateAlert } from './promised-date';
 import { signDesignReadUrl } from '../oss/read-url';
 import {
@@ -548,7 +549,7 @@ function mapSalesOrderRow(
       name: item.name,
       quantity: item.quantity,
       specification: item.specification,
-      paper: formatPaper(item.paperType, item.paperWeightGsm),
+      paper: orderItemPaperLabel(item.paperType, item.paperWeightGsm),
       crafts: item.crafts
         .map((craftId) => craftNameById.get(craftId))
         .filter((name): name is string => Boolean(name)),
@@ -646,11 +647,6 @@ function summarizeCrafts(items: SalesOrderListRow['items']): string {
   if (values.length === 0) return '工艺待补充';
   const shown = values.slice(0, 3).join(' · ');
   return values.length > 3 ? `${shown} 等 ${values.length} 项` : shown;
-}
-
-function formatPaper(type: string | null, weight: number | null): string | null {
-  if (!type) return null;
-  return weight ? `${type} ${weight}g` : type;
 }
 
 function carrierLabel(shipment: { carrierCode: string | null; carrierName: string | null; expressCode: string | null }): string {

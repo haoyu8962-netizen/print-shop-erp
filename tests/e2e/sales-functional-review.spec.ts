@@ -163,6 +163,26 @@ test('销售默认列表按建单时间从新到旧分页，暂停的旧工单�
   expect(errors).toEqual([]);
 });
 
+test('销售快速预览与详情的纸张名称一致，名称已含克重时不重复', async ({ page }) => {
+  const id = await seed('SUBMITTED');
+  await fixtureSql((db) => db.query(`UPDATE "OrderItem" SET "paperType"='160g珠光艳闪' WHERE "orderId"=$1`, [id]));
+  const errors = trackErrors(page);
+  await salesLogin(page, `/orders?q=${id}`);
+  const card = page.locator(`[data-order-id="${id}"]:visible`);
+  await expect(card).toContainText('160g艳红珠光纸');
+  await card.getByRole('button', { name: /销售回归工单/ }).click();
+  const drawer = page.getByRole('dialog');
+  await expect(drawer).toContainText('160g艳红珠光纸');
+  await expect(drawer).not.toContainText('珠光艳闪');
+  await expect(drawer).not.toContainText('160g 160g');
+  await page.goto(`/orders/${id}`);
+  const detail = page.locator('[data-slot="sales-order-detail"]');
+  await expect(detail).toContainText('160g艳红珠光纸');
+  await expect(detail).not.toContainText('珠光艳闪');
+  await healthy(page);
+  expect(errors).toEqual([]);
+});
+
 test('管理员保存后，已打开的销售详情可刷新看到名称、备注、包装及收件人', async ({ page, browser }) => {
   test.setTimeout(60_000);
   const id = await seed('DRAFT');

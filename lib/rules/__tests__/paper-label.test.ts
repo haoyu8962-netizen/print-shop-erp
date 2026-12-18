@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { blankPriceIdentity } from '@/lib/price/blank-price-identity';
-import { PAPER_DISPLAY_ORDER, paperDisplayLabel, paperDisplayRank, paperSearchValues } from '../paper-label';
+import { orderItemPaperLabel, PAPER_DISPLAY_ORDER, paperDisplayLabel, paperDisplayRank, paperSearchValues } from '../paper-label';
 
 // Display-only: persisted catalog facts keep their stored names; every render site
 // must go through this so the create form, order detail, print view, export and
@@ -17,6 +17,14 @@ describe('paperDisplayLabel', () => {
     expect(paperDisplayLabel('160g杂色珠光')).toBe('160g杂色珠光纸');
     expect(paperDisplayLabel('杂色珠光 160g · 大号封')).toBe('杂色珠光纸 160g · 大号封');
     expect(paperDisplayLabel('160g杂色珠光 / 红卡')).toBe('160g杂色珠光纸 / 红卡纸');
+  });
+
+  it('款式纸张展示名加克重，名称已含同一克重时不重复', () => {
+    expect(orderItemPaperLabel('160g珠光艳闪', 160)).toBe('160g艳红珠光纸');
+    expect(orderItemPaperLabel('珠光艳闪', 160)).toBe('艳红珠光纸 160g');
+    expect(orderItemPaperLabel('160g珠光艳闪', 180)).toBe('160g艳红珠光纸 180g');
+    expect(orderItemPaperLabel('触感纸', null)).toBe('触感纸');
+    expect(orderItemPaperLabel(null, 160)).toBeNull();
   });
 
   it('is idempotent and leaves other papers and box names untouched', () => {

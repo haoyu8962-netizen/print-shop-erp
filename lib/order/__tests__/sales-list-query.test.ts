@@ -422,6 +422,21 @@ describe('sales list query boundary', () => {
     );
   });
 
+  it('预览与工艺摘要用现行纸张叫法，名称已含克重时不再重复', async () => {
+    const base = (orderRecord().items as Array<Record<string, unknown>>)[0]!;
+    dbMock.order.findFirst.mockResolvedValue(orderRecord({
+      items: [
+        { ...base, id: 'item-1', paperType: '160g珠光艳闪', paperWeightGsm: 160, crafts: [] },
+        { ...base, id: 'item-2', sequence: 2, paperType: '珠光闪红', paperWeightGsm: 150, crafts: [] },
+      ],
+    }));
+
+    const result = await getSalesOrderByOrderNo(actor, 'GD-260827-001');
+
+    expect(result!.items.map((item) => item.paper)).toEqual(['160g艳红珠光纸', '暗红珠光纸 150g']);
+    expect(result!.craftSummary).toBe('160g艳红珠光纸 · 暗红珠光纸');
+  });
+
   it('summarizes sales views and the current Shanghai shipping month', async () => {
     dbMock.order.groupBy.mockResolvedValue([
       { status: OrderStatus.DRAFT, _count: { _all: 2 } },

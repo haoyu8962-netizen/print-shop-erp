@@ -18,6 +18,14 @@ export function paperDisplayLabel(label: string): string {
   return PAPER_TERMS.reduce((text, [pattern, term]) => text.replace(pattern, term), label);
 }
 
+/** 款式纸张的展示名：现行叫法加克重；名称里已写同一克重时不再追加。 */
+export function orderItemPaperLabel(rawType: string | null, weight: number | null): string | null {
+  if (!rawType) return null;
+  const type = paperDisplayLabel(rawType);
+  if (weight && new RegExp(`(?:^|\\D)${weight}\\s*g\\b`, 'i').test(type)) return type;
+  return weight ? `${type} ${weight}g` : type;
+}
+
 // Search runs against stored names, but users type what the screen shows.
 const STORED_PAPER_TERMS: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['暗红珠光纸', ['珠光闪红', '珠光暗红']],
