@@ -16,8 +16,11 @@ type Props = {
   items: Array<{ id: string; label: string; unitPrice: string | null }>;
 };
 
+// base 记录开始填写时已保存的单价，用来发现填写期间被其他操作改过的款式。
+type Draft = { value: string; base: string | null };
+
 export function HistoricalBlankPriceEditor(props: Props) {
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const operationResult = useOrderOperationResult();
@@ -25,12 +28,21 @@ export function HistoricalBlankPriceEditor(props: Props) {
     <DisclosureSummary className="min-h-11 cursor-pointer gap-2 py-3 text-sm font-medium">历史材料单价<DisclosureIndicator /></DisclosureSummary>
     {message ? <p role="status" className="text-sm">{message}</p> : null}
     {props.items.map((item) => {
-      const value = drafts[item.id] ?? item.unitPrice ?? '';
+      const draft = drafts[item.id];
+      const value = draft?.value ?? item.unitPrice ?? '';
+      const savedChanged = draft !== undefined && draft.base !== item.unitPrice;
       return <div key={item.id} className="flex min-w-0 flex-wrap items-end gap-3 rounded-md border p-3">
         <label className="min-w-0 flex-1 space-y-1 text-sm">
           <span className="admin-wrap-anywhere">{item.label} · 材料单价（元 / 个，最多四位小数）</span>
           <Input inputMode="decimal" value={value} placeholder="待核价" disabled={pending}
-            onChange={(event) => setDrafts((previous) => ({ ...previous, [item.id]: event.target.value }))} />
+            onChange={(event) => {
+              const next = event.target.value;
+              setDrafts((previous) => ({ ...previous,
+                [item.id]: { value: next, base: previous[item.id]?.base ?? item.unitPrice } }));
+            }} />
+          {savedChanged ? <span role="status" className="block text-warning">
+            已保存的材料单价已更新为 {item.unitPrice ? `${item.unitPrice} 元 / 个` : '待核价'}，请核对后再确认。
+          </span> : null}
         </label>
         {!value.trim() && !pending ? <DisabledReason cause="prerequisite" reason="先填写材料单价。">
           <Button variant="outline" disabled>确认材料单价</Button>
@@ -41,8 +53,11 @@ export function HistoricalBlankPriceEditor(props: Props) {
             const result = await confirmHistoricalBlankPriceAction({ orderId: props.orderId, itemId: item.id,
               expectedOrderRevision: props.orderRevision, expectedPriceRevision: props.priceRevision,
               unitPrice: value, reason });
+            if (result.status === 'success') {
+              // 只清除已确认这一款的输入，其他款式继续保留。
+              setDrafts((previous) => Object.fromEntries(Object.entries(previous).filter(([id]) => id !== item.id)));
+            }
             if (result.status === 'success' && operationResult) {
-              // 确认后单价区随新价格版本重建，结果交给外层保留。
               operationResult.report({ title: '材料单价已确认', priceRevision: props.priceRevision + 1 });
               setMessage(null);
             } else setMessage(result.status === 'success' ? '材料单价已确认' : result.message);

@@ -527,7 +527,8 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
           {/* 结果层只按工单挂载：下面的表单随工单和价格版本重建，保存结果由这一层保留。 */}
           <OrderOperationResult key={`pricing-result-${order.id}`} priceRevision={priceRevision}>
           {historicalBlankPrices ? <HistoricalBlankPriceEditor
-            key={`material-${historicalBlankPrices.orderRevision}-${historicalBlankPrices.priceRevision}`}
+            // 按工单挂载：确认一款后价格修订变化，其他款式已填写的单价不能随重建丢失。
+            key={`material-${order.id}`}
             {...historicalBlankPrices} /> : null}
           {feeChangesPausedByRequest ? (
             <p role="status" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">

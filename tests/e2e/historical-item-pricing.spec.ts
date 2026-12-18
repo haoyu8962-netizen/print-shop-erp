@@ -15,6 +15,72 @@ async function openPricingTools(page: Page) {
   await expect(pricing).toHaveAttribute('open', '');
 }
 
+const materialPrices = (id: string) => withDb(async db => (await db.query<{ sequence: number; unitPrice: string | null }>(
+  `SELECT sequence, "pricingSnapshot"->'blankMaterialConfirmation'->>'unitPrice' AS "unitPrice"
+     FROM "OrderItem" WHERE "orderId"=$1 ORDER BY sequence`, [id])).rows);
+
+/** 确认一行材料单价，并等页面换成新的价格修订后再返回。 */
+async function confirmMaterialRow(page: Page, id: string, row: number, reason: string) {
+  const before = await withDb(async db => (await db.query<{ priceRevision: number }>(
+    'SELECT "priceRevision" FROM "Order" WHERE id=$1', [id])).rows[0]!.priceRevision);
+  const material = page.getByRole('main').locator('summary:visible').filter({ hasText: /^历史材料单价/ }).locator('..');
+  await material.getByRole('button', { name: '确认材料单价', exact: true }).nth(row).click();
+  const dialog = page.getByRole('alertdialog', { name: '确认材料单价', exact: true });
+  await dialog.getByRole('textbox', { name: '定价依据' }).fill(reason);
+  await dialog.getByRole('button', { name: '确认材料单价', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('#pricing-review').getByText(`第 ${before + 1} 版`, { exact: true })).toBeVisible({ timeout: 30_000 });
+}
+
+test('确认一款历史材料单价后，其他款式已填写的单价仍保留', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await login(page, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: '/orders/new' });
+  const id = await createStandardDraftFromPage(page, `历史两款 ${randomUUID().slice(0, 8)}`, 1000);
+  await addDesignToOrder(id);
+  await page.goto(`/orders/${id}`);
+  await submitDraftOrderAndWait(page);
+  // 早期工单的两款空白封都没有计价快照。
+  await withDb(async db => {
+    await db.query('UPDATE "OrderItem" SET "pricingSnapshot"=NULL, "suggestedSubtotal"=NULL WHERE "orderId"=$1', [id]);
+    await db.query(`INSERT INTO "OrderItem" SELECT (jsonb_populate_record(NULL::"OrderItem",
+        to_jsonb(i) || jsonb_build_object('id', i.id || '-second', 'sequence', 2, 'fig', i.fig + 1))).*
+      FROM "OrderItem" i WHERE i."orderId"=$1 AND i.sequence=1`, [id]);
+  });
+  expect(await materialPrices(id)).toEqual([{ sequence: 1, unitPrice: null }, { sequence: 2, unitPrice: null }]);
+
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const admin = await context.newPage();
+    admin.on('pageerror', error => errors.push(error.message));
+    await login(admin, { username: E2E_USERS.owner.username, password: E2E_PASSWORD, from: `/orders/${id}` });
+    await openPricingTools(admin);
+    const summary = admin.getByRole('main').locator('summary:visible').filter({ hasText: /^历史材料单价/ });
+    await summary.click();
+    const material = summary.locator('..');
+    const inputs = material.getByRole('textbox');
+    await expect(inputs).toHaveCount(2);
+    await inputs.nth(0).fill('0.1234');
+    await inputs.nth(1).fill('0.2345');
+    await confirmMaterialRow(admin, id, 0, '采购单核实');
+    await expect.poll(() => materialPrices(id)).toEqual([{ sequence: 1, unitPrice: '0.1234' }, { sequence: 2, unitPrice: null }]);
+    await expect(admin.locator('#detail-pricing-tools').getByRole('status').filter({ hasText: '材料单价已确认' })).toBeVisible();
+    await expect(inputs.nth(1)).toHaveValue('0.2345');
+    await expect(inputs.nth(0)).toHaveValue('0.1234');
+    await expect(material).toHaveAttribute('open', '');
+
+    await expectReadableAcrossThemes(admin, '#detail-pricing-tools', 'historical-material-kept');
+
+    // 接着确认第二款，两款都按各自填写的单价保存。
+    await confirmMaterialRow(admin, id, 1, '供应商报价');
+    await expect.poll(() => materialPrices(id)).toEqual([{ sequence: 1, unitPrice: '0.1234' }, { sequence: 2, unitPrice: '0.2345' }]);
+    await expect(inputs.nth(0)).toHaveValue('0.1234');
+    await expect(inputs.nth(1)).toHaveValue('0.2345');
+  } finally { await context.close(); }
+  expect(errors).toEqual([]);
+});
+
 test('没有计价快照的历史款式，管理员可以确认材料单价并修改加工单价', async ({ page, browser }) => {
   test.setTimeout(240_000);
   const errors: string[] = [];
@@ -44,8 +110,10 @@ test('没有计价快照的历史款式，管理员可以确认材料单价并�
     await dialog.getByRole('textbox', { name: '定价依据' }).fill('采购单核实');
     await dialog.getByRole('button', { name: '确认材料单价', exact: true }).click();
     const pricingTools = admin.locator('#detail-pricing-tools');
-    // 页面换成新价格版本后，单价区收起，结果仍要看得到。
-    await expect(material).not.toHaveAttribute('open', { timeout: 30_000 });
+    // 页面换成新价格版本后，单价区保持展开并显示已确认的单价，结果仍要看得到。
+    await expect(pricingTools.locator('#pricing-review').getByText(`第 ${before.priceRevision + 1} 版`, { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(material).toHaveAttribute('open', '');
+    await expect(material.getByRole('textbox')).toHaveValue('0.1450');
     const materialResult = pricingTools.getByRole('status').filter({ hasText: '材料单价已确认' });
     await expect(materialResult).toBeInViewport();
     const confirmed = await facts(id);
