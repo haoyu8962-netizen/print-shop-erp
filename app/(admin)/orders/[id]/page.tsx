@@ -1629,10 +1629,10 @@ export default async function OrderDetailPage({ params, searchParams }: PageProp
   if (user.role !== Role.ADMIN) notFound();
   const order = await getOrderDetail(id, { id: user.id, role: user.role });
   // 打印网格是按款式排的，所以阈值也按「单个款式的设计图数」判定，
-  // 不是整单累加。
+  // 不是整单累加；与打印模板一致，只计会印出的图片，不计 CDR 文件。
   const maxDesignsPerItem = Math.max(
     0,
-    ...(order?.items ?? []).map((item) => item.designs.length),
+    ...(order?.items ?? []).map((item) => item.designs.filter((design) => design.fileType === 'IMAGE').length),
   );
   if (!order) notFound();
   const context = await readAdminDetailContext(order, user);
