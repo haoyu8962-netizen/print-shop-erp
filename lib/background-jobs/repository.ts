@@ -10,7 +10,10 @@ import {
   type BackgroundJobQueue,
 } from '../../generated/prisma/client';
 import { db } from '../db';
-import { isNotificationEvent } from '../notification/events';
+import {
+  isNotificationEvent,
+  NOTIFICATION_JOB_CANCELLED_ERROR,
+} from '../notification/events';
 import { scrubAgentMonthlyBillExportFiltersForBackgroundJob } from '../agent-monthly-billing/export-retention';
 import { scrubOrderExportFiltersForBackgroundJob } from '../order/export-retention';
 import {
@@ -770,6 +773,34 @@ function addUnresolvedUnknowns(
   };
 }
 
+/**
+ * 取消通知任务后不会再发送：明确未送达、等待重试的群结束为失败。
+ * 送达结果不明的群仍留在人工核对流程里。
+ */
+async function closeCancelledNotificationDeliveries(
+  tx: Prisma.TransactionClient,
+  jobId: string,
+  at: Date,
+): Promise<void> {
+  const job = await tx.backgroundJob.findUnique({
+    where: { id: jobId },
+    select: { type: true, dedupeKey: true },
+  });
+  if (job?.type !== BACKGROUND_JOB_TYPES.NOTIFICATION) return;
+  await tx.notificationLog.updateMany({
+    where: { deliveryKey: job.dedupeKey, status: NotificationStatus.RETRYING },
+    data: {
+      status: NotificationStatus.FAILED,
+      errorMessage: NOTIFICATION_JOB_CANCELLED_ERROR,
+      deliveryAttemptId: null,
+      deliveryJobAttempt: null,
+      deliveryStateVersion: { increment: 1 },
+      lastAttemptAt: at,
+      updatedAt: at,
+    },
+  });
+}
+
 export async function cancelPendingBackgroundJob(jobId: string): Promise<boolean> {
   return db.$transaction(async (tx) => {
     const at = await databaseNow(tx);
@@ -785,6 +816,7 @@ export async function cancelPendingBackgroundJob(jobId: string): Promise<boolean
       },
     });
     if (updated.count !== 1) return false;
+    await closeCancelledNotificationDeliveries(tx, jobId, at);
     await tx.designBundle.updateMany({
       where: { backgroundJobId: jobId, status: 'PENDING' },
       data: { status: 'FAILED', lastErrorCode: 'CancelledByOperator' },

@@ -286,3 +286,7 @@ export const DELIVERY_NOT_STARTED_ERROR = 'delivery not started';
 /** 重试前规则已停用，或该群已不在规则的收件范围内，不再发送。 */
 export const TARGET_REMOVED_BEFORE_SEND_ERROR =
   'notification target removed before send';
+
+/** 等待重试时管理员取消了任务，不再发送。 */
+export const NOTIFICATION_JOB_CANCELLED_ERROR =
+  'notification job cancelled before send';

@@ -1,6 +1,7 @@
 import {
   DELIVERY_NOT_STARTED_ERROR,
   NOTIFICATION_EVENTS,
+  NOTIFICATION_JOB_CANCELLED_ERROR,
   SUPERSEDED_BEFORE_SEND_ERROR,
   TARGET_REMOVED_BEFORE_SEND_ERROR,
   TEST_EVENT_TYPE,
@@ -42,6 +43,9 @@ export function notificationDeliveryMessage(
   if (message === DELIVERY_NOT_STARTED_ERROR) return '尚未发送';
   if (message === TARGET_REMOVED_BEFORE_SEND_ERROR) {
     return '推送规则已停用或不再包含该群，未发送';
+  }
+  if (message === NOTIFICATION_JOB_CANCELLED_ERROR) {
+    return '发送任务已取消，未发送';
   }
   if (message.startsWith('人工')) return message;
   if (message === 'channel inactive') return '群已停用';

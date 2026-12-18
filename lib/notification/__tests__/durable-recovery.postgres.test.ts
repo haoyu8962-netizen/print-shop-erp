@@ -4,8 +4,9 @@ import { BackgroundJobQueue, BackgroundJobStatus, NotificationStatus, Role } fro
 import type { AuditActor } from '@/lib/audit-log';
 import { reconcileExpiredBackgroundJobLeases } from '@/lib/background-jobs/lease-reaper';
 import { enqueueNotificationJob, handleNotificationJob } from '@/lib/background-jobs/notification';
-import { failBackgroundJob, retryDeadBackgroundJob } from '@/lib/background-jobs/repository';
+import { cancelPendingBackgroundJob, failBackgroundJob, retryDeadBackgroundJob } from '@/lib/background-jobs/repository';
 import { db } from '@/lib/db';
+import { NOTIFICATION_JOB_CANCELLED_ERROR } from '../events';
 import { createExternalDraft, createFixtureUser, disposableDatabase, submitWithLatestQuote } from '@/lib/order/__tests__/fixtures/external-order';
 import { closeUndeliveredNotification, resolveUnknownNotification } from '../resolve';
 import type { WebhookResult } from '../webhook';
@@ -332,6 +333,58 @@ postgres('通知投递中断后的恢复', () => {
       expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
       expect(sent()).toEqual([{ url: first.webhookUrl, content: '库存预警 珠光纸' }]);
       expect(await deliveryLogs(job.dedupeKey)).toMatchObject([{ channelId: first.id, status: NotificationStatus.SUCCESS }]);
+    });
+  });
+
+  describe('等待重试期间不再发送', () => {
+    it('取消任务后，未送达的群结束为失败并写明任务已取消，已送达的群不变', async () => {
+      const { first, second, job } = await twoGroups();
+      transport.send.mockResolvedValueOnce(ok).mockResolvedValueOnce(limited);
+      expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.PENDING });
+      const waiting = await deliveryLog(job.dedupeKey, second.id);
+      expect(waiting.status).toBe(NotificationStatus.RETRYING);
+
+      expect(await cancelPendingBackgroundJob(job.id)).toBe(true);
+
+      expect(await db.backgroundJob.findUniqueOrThrow({ where: { id: job.id } })).toMatchObject({ status: BackgroundJobStatus.CANCELLED });
+      expect(await deliveryLog(job.dedupeKey, first.id)).toMatchObject({ status: NotificationStatus.SUCCESS });
+      expect(await deliveryLog(job.dedupeKey, second.id)).toMatchObject({
+        status: NotificationStatus.FAILED,
+        errorMessage: NOTIFICATION_JOB_CANCELLED_ERROR,
+        deliveryStateVersion: waiting.deliveryStateVersion + 1,
+      });
+      expect(sent()).toHaveLength(2);
+    });
+
+    it('取消任务不改动送达结果不明、仍待核对的群', async () => {
+      const { first, second, job } = await twoGroups();
+      transport.send.mockResolvedValueOnce(unknown).mockResolvedValueOnce(limited);
+      await runJobOnce(job.id);
+      await resolve(job.dedupeKey, first.id, 'NOT_DELIVERED_RETRY');
+      await db.notificationLog.update({
+        where: { deliveryKey_channelId: { deliveryKey: job.dedupeKey, channelId: second.id } },
+        data: { status: NotificationStatus.UNKNOWN, errorMessage: 'response lost after send' },
+      });
+
+      expect(await cancelPendingBackgroundJob(job.id)).toBe(true);
+
+      expect(await deliveryLog(job.dedupeKey, first.id)).toMatchObject({ status: NotificationStatus.FAILED, errorMessage: NOTIFICATION_JOB_CANCELLED_ERROR });
+      expect(await deliveryLog(job.dedupeKey, second.id)).toMatchObject({ status: NotificationStatus.UNKNOWN });
+    });
+
+    it('规则停用后下一轮不发送，全部未送达的群结束为失败', async () => {
+      const { first, second, job } = await twoGroups();
+      transport.send.mockResolvedValue(limited);
+      expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.PENDING });
+
+      await db.notificationRule.update({ where: { eventType: 'STOCK_ALERT' }, data: { isActive: false } });
+      expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
+
+      expect(sent()).toHaveLength(2);
+      for (const group of [first, second]) {
+        expect(await deliveryLog(job.dedupeKey, group.id)).toMatchObject({
+          status: NotificationStatus.FAILED, errorMessage: 'notification target removed before send' });
+      }
     });
   });
 

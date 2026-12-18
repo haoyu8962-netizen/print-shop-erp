@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DELIVERY_NOT_STARTED_ERROR,
   NOTIFICATION_EVENTS,
+  NOTIFICATION_JOB_CANCELLED_ERROR,
   SUPERSEDED_BEFORE_SEND_ERROR,
   TARGET_REMOVED_BEFORE_SEND_ERROR,
   TEST_EVENT_TYPE,
@@ -35,6 +36,9 @@ describe('notification event business labels', () => {
     expect(notificationDeliveryMessage(DELIVERY_NOT_STARTED_ERROR)).toBe('尚未发送');
     expect(notificationDeliveryMessage(TARGET_REMOVED_BEFORE_SEND_ERROR)).toBe(
       '推送规则已停用或不再包含该群，未发送',
+    );
+    expect(notificationDeliveryMessage(NOTIFICATION_JOB_CANCELLED_ERROR)).toBe(
+      '发送任务已取消，未发送',
     );
     expect(notificationDeliveryMessage('http 429')).toBe('推送频率受限');
     expect(notificationDeliveryMessage('wecom errcode=45009')).toBe(
