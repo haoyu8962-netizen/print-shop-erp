@@ -416,9 +416,15 @@ describe('admin order decisions require review before mutation', () => {
     const order = baseOrder();
     order.status = OrderStatus.PACKING;
     order.shipDisabledReason = '仍有生产工序未完成';
+    order.shipRecoveryHref = '/orders/order-1#detail-business-records';
     renderOrder(order);
     expect(host.textContent).toContain('暂不能发货：仍有生产工序未完成');
-    expect(host.querySelector('a[href="/orders/order-1#ship-order"]')).not.toBeNull();
+    expect(host.querySelector('a[href="/orders/order-1#detail-business-records"]')?.textContent).toContain('查看发货前置条件');
+
+    // 没有可定位的处理位置时只说明原因，不给无法到达的链接。
+    renderOrder({ ...order, shipRecoveryHref: null });
+    expect(host.textContent).toContain('暂不能发货：仍有生产工序未完成');
+    expect(host.textContent).not.toContain('查看发货前置条件');
   });
 
   it.each(['pricing', 'shipping'] as const)('keeps the %s receipt when the refreshed version removes inline operations', async (kind) => {

@@ -74,3 +74,23 @@ test('勾选没有实际生产后按回车不会核准数量，明确驳回回�
   await expect.poll(async () => (await jobFacts(approvedId)).status).toBe('COMPLETED');
   expect(await jobFacts(approvedId)).toMatchObject({ completedQty: 999, wages: [{ quantity: '999', entries: 1 }], actions: ['PRODUCTION_REGISTERED'] });
 });
+
+test('数量待审批时，发货前置条件链接直接定位到生产数量审批', async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await login(page, { from: '/orders' });
+  const orderId = await requestQuantity(page, browser);
+  expect(await jobFacts(orderId)).toMatchObject({ status: 'REQUESTED', orderStatus: 'RELEASED' });
+
+  await page.goto(`/orders/${orderId}`);
+  const panel = page.locator('[data-slot="admin-order-decision-panel"]');
+  await expect(panel.getByText('暂不能发货：有生产数量待审批')).toBeVisible();
+  const link = panel.getByRole('link', { name: '查看发货前置条件' });
+  const target = new URL(await link.getAttribute('href') ?? '', page.url()).hash;
+  await expect(page.locator(target)).toHaveCount(1);
+  await link.click();
+  await expect(page).toHaveURL(new RegExp(`/orders/${orderId}${target}$`));
+  await expect(page.getByRole('button', { name: '核定并登记完成' })).toBeInViewport();
+  expect(errors).toEqual([]);
+});

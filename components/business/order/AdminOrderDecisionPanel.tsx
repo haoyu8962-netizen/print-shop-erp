@@ -1043,8 +1043,7 @@ function DecisionPanelSection({
           <DisabledReason
             cause="prerequisite"
             reason={`暂不能发货：${order.shipDisabledReason}`}
-            fixHref={`/orders/${order.id}#ship-order`}
-            fixLabel="查看发货前置条件"
+            {...(order.shipRecoveryHref ? { fixHref: order.shipRecoveryHref, fixLabel: '查看发货前置条件' } : {})}
             className="mt-3"
           />
         ) : null}

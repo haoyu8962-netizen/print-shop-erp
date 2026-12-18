@@ -600,6 +600,7 @@ describe('admin order workspace predicates', () => {
 
     expect(detail?.capabilities.ship).toBe(false);
     expect(detail?.shipDisabledReason).toBe('生产工序尚未完成，请先核对报工');
+    expect(detail?.shipRecoveryHref).toBe(`/orders/${row.id}#detail-business-records`);
   });
 
   it.each([
@@ -679,6 +680,7 @@ describe('admin order workspace predicates', () => {
 
     expect(detail?.capabilities.ship).toBe(false);
     expect(detail?.shipDisabledReason).toBe('缺少发货地址，无法发货');
+    expect(detail?.shipRecoveryHref).toBe('/orders/order-1#shipment-registration');
   });
 
   it('resolves print-export membership from unresolved current-version requests', async () => {

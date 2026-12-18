@@ -1,4 +1,4 @@
-import { orderShippingAvailability } from './shipping-availability';
+import { orderShippingAvailability, orderShippingRecoveryHref } from './shipping-availability';
 import { readProductionRouting, type ProductionRouting } from '../production/routing';
 import { inspectOrderProductionReadinessInTx } from './production-readiness';
 import 'server-only';
@@ -106,6 +106,8 @@ export type AdminOrderWorkspaceRow = {
   dueAlert: { kind: 'overdue' | 'due-soon'; days: number } | null;
   promisedDaysLeft?: number | null;
   shipDisabledReason?: string | null;
+  /** 发货受阻时可处理该原因的位置；没有可定位的位置时为空。 */
+  shipRecoveryHref?: string | null;
   itemCount: number;
   totalQuantity: number;
   craftSummary: string;
@@ -472,15 +474,25 @@ function plannedCompletionFacts(row: {
   };
 }
 
-export function resolveAdminOrderShipDisabledReason(
-  input: Pick<AdminOrderCapabilityFacts, 'status' | 'pricingPending' | 'hasShipment' | 'hasLiveOutsource' | 'hasOutsourceGap' | 'hasIncompleteProduction' | 'hasPendingChange' | 'plannedCompletion'>,
-): string | null {
-  return orderShippingAvailability({
+type AdminOrderShippingFacts = Pick<AdminOrderCapabilityFacts, 'status' | 'pricingPending' | 'hasShipment' | 'hasLiveOutsource' | 'hasOutsourceGap' | 'hasIncompleteProduction' | 'hasPendingChange' | 'plannedCompletion'>;
+
+function adminShippingInput(input: AdminOrderShippingFacts) {
+  return {
     ...input,
     isAdministrator: true,
     isPricingPending: input.pricingPending,
     incompleteProductionCount: input.hasIncompleteProduction ? 1 : 0,
-  }).disabledReason;
+  };
+}
+
+export function resolveAdminOrderShipDisabledReason(input: AdminOrderShippingFacts): string | null {
+  return orderShippingAvailability(adminShippingInput(input)).disabledReason;
+}
+
+/** 发货受阻时按原因定位到详情页上已渲染的处理位置；外协等跨页入口原样返回。 */
+function resolveAdminOrderShipRecoveryHref(orderId: string, input: AdminOrderShippingFacts): string | null {
+  const href = orderShippingRecoveryHref(adminShippingInput(input));
+  return href?.startsWith('#') ? `/orders/${orderId}${href}` : href;
 }
 
 export function resolveAdminOrderCapabilities(input: AdminOrderCapabilityFacts): AdminOrderWorkspaceRow['capabilities'] {
@@ -744,6 +756,7 @@ function withProductionRouting(row: AdminOrderWorkspaceRow, routing?: Production
   return { ...row, productionRouting: routing, canAssignProduction,
     ...(routing?.kind === 'BLOCKED' ? { confirmationPreflight: { ok: false, issues: routing.issues } } : {}),
     shipDisabledReason: sampleReady ? null : row.shipDisabledReason,
+    shipRecoveryHref: sampleReady ? null : row.shipRecoveryHref,
     capabilities: { ...row.capabilities, release: false, ship: sampleReady || row.capabilities.ship } };
 }
 
@@ -901,7 +914,10 @@ function mapAdminOrderRow(
     ...(row.simpleProduction ? { plannedCompletion: plannedCompletionFacts(row) } : {}),
   };
   const samplePending = row.purpose === 'SAMPLE_SHIPMENT' && ['CONFIRMED', 'PENDING_FACTORY', 'SUBMITTED'].includes(row.status);
-  const sampleShipReason = samplePending ? resolveAdminOrderShipDisabledReason({ ...capabilityFacts, status: OrderStatus.PACKING }) : null;
+  const shipFacts = samplePending ? { ...capabilityFacts, status: OrderStatus.PACKING } : capabilityFacts;
+  const shipChecked = samplePending || row.status === OrderStatus.PACKING || row.status === OrderStatus.COMPLETED
+    || (row.simpleProduction && (row.status === OrderStatus.RELEASED || row.status === OrderStatus.FOILING));
+  const shipDisabledReason = shipChecked ? resolveAdminOrderShipDisabledReason(shipFacts) : null;
   const currentJobs = (row.productionJobs ?? []).filter(job => job.workOrderVersion === row.workOrderVersion);
   const hasLegacyReports = !row.simpleProduction && ((row._count.productionOperations ?? 0) > 0 || (row._count.productionProgressSteps ?? 0) > 0 || row.items.some(item => item.tasks.some(task => task.status === 'COMPLETED' || task.status === 'IN_PROGRESS' || task.completedQty > 0 || Number(task.pieceworkAmount) > 0)));
   const canAssignProduction = !hasLegacyReports && (row.status !== 'CONFIRMED' || ['AUTO_CONFIRMED', 'ADMIN_CONFIRMED'].includes(row.pricingStatus)) && (['PENDING_FACTORY', 'SUBMITTED', 'CONFIRMED'].includes(row.status)
@@ -944,10 +960,8 @@ function mapAdminOrderRow(
     promisedDaysLeft: ACTIVE_PROMISE_STATUSES.includes(
       row.status as (typeof ACTIVE_PROMISE_STATUSES)[number],
     ) || row.status === OrderStatus.REJECTED ? daysLeft : null,
-    shipDisabledReason: samplePending ? sampleShipReason : row.status === OrderStatus.PACKING || row.status === OrderStatus.COMPLETED
-      || (row.simpleProduction && (row.status === OrderStatus.RELEASED || row.status === OrderStatus.FOILING))
-      ? resolveAdminOrderShipDisabledReason(capabilityFacts)
-      : null,
+    shipDisabledReason,
+    shipRecoveryHref: shipDisabledReason ? resolveAdminOrderShipRecoveryHref(row.id, shipFacts) : null,
     itemCount: items.length,
     totalQuantity: row.items.reduce((sum, item) => sum + item.quantity, 0),
     craftTags: adminOrderCraftTags(row.items.map((item) => item.craft)),
