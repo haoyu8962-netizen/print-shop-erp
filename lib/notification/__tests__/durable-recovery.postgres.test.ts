@@ -6,6 +6,7 @@ import { reconcileExpiredBackgroundJobLeases } from '@/lib/background-jobs/lease
 import { enqueueNotificationJob, handleNotificationJob } from '@/lib/background-jobs/notification';
 import { cancelPendingBackgroundJob, failBackgroundJob, retryDeadBackgroundJob } from '@/lib/background-jobs/repository';
 import { db } from '@/lib/db';
+import { countUnresolvedNotifications, listUnresolvedNotificationLogs } from '../admin';
 import { NOTIFICATION_JOB_CANCELLED_ERROR } from '../events';
 import { createExternalDraft, createFixtureUser, disposableDatabase, submitWithLatestQuote } from '@/lib/order/__tests__/fixtures/external-order';
 import { closeUndeliveredNotification, resolveUnknownNotification } from '../resolve';
@@ -385,6 +386,47 @@ postgres('通知投递中断后的恢复', () => {
         expect(await deliveryLog(job.dedupeKey, group.id)).toMatchObject({
           status: NotificationStatus.FAILED, errorMessage: 'notification target removed before send' });
       }
+    });
+  });
+
+  describe('已停用事件的自动重试已耗尽', () => {
+    it('留在待处理列表中，填写理由后可以结束并移出列表', async () => {
+      round += 1;
+      const group = await createGroup(prefix, `retired_${round}`);
+      const deliveryKey = `notification:CS_PERIOD_ENDING:${randomUUID()}`;
+      await db.backgroundJob.create({
+        data: {
+          type: 'NOTIFICATION',
+          queue: BackgroundJobQueue.LIGHT,
+          dedupeKey: deliveryKey,
+          payload: { event: 'CS_PERIOD_ENDING', payload: { periodId: 'retired-period' } },
+          status: BackgroundJobStatus.DEAD,
+          attempts: 4,
+          maxAttempts: 4,
+          lastErrorCode: 'UnknownNotificationEventError',
+        },
+      });
+      const stuck = await db.notificationLog.create({
+        data: {
+          eventType: 'CS_PERIOD_ENDING',
+          channelId: group.id,
+          deliveryKey,
+          destinationFingerprint: 'retired-fingerprint',
+          messageContent: '客服周期即将结束',
+          status: NotificationStatus.RETRYING,
+          errorMessage: 'http 429',
+          lastAttemptAt: new Date(),
+        },
+      });
+      const listed = async () => (await listUnresolvedNotificationLogs({ limit: 200 })).some((row) => row.id === stuck.id);
+
+      expect(await listed()).toBe(true);
+      const before = await countUnresolvedNotifications();
+      await closeUndeliveredNotification(stuck.id, owner, stuck.deliveryStateVersion, '客服周期已删除');
+
+      expect(await listed()).toBe(false);
+      expect(await countUnresolvedNotifications()).toBe(before - 1);
+      expect(await deliveryLog(deliveryKey, group.id)).toMatchObject({ status: NotificationStatus.FAILED, errorMessage: '人工关闭：客服周期已删除' });
     });
   });
 
