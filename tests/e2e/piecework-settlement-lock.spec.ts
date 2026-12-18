@@ -122,6 +122,9 @@ test('批量锁定中途系统出错时留在当前页面，列出已锁定的�
   const lockAll = async (count: number) => {
     await page.getByRole('button', { name: `锁定当日全部（${count} 人）`, exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: '确认批量锁定', exact: true }).click();
+    // 等确认框完全关闭再继续：后面的明暗主题检查会切换“减少动态效果”，
+    // 若此时关闭过渡还没结束，过渡被取消，遮罩会一直留着挡住下一次点击。
+    await expect(page.locator('[data-slot="alert-dialog-overlay"]')).toHaveCount(0, { timeout: 30_000 });
   };
   const notice = page.locator('main [data-slot="action-notice"]');
 
