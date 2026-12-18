@@ -57,6 +57,68 @@ const papersNamed = (name: string) => withDb(async (db) => (await db.query<{ spe
   'SELECT specification,"isActive","safetyStock"::text FROM "Material" WHERE name=$1 ORDER BY specification', [name],
 )).rows);
 
+/** 两种纸张各有中号封用料清单，都含一种共用辅料和一种专用辅料；工单两款各用一种纸张。 */
+async function seedTwoBlankItemsSharingMaterial() {
+  const id = suffix();
+  const salesId = await getUserIdByUsername(E2E_USERS.sales.username);
+  const fixture = { orderId: `e2e-usage-order-${id}`, sharedName: `共用辅料${id}`, exclusiveIds: [] as string[], exclusiveNames: [] as string[] };
+  await withDb(async (db) => {
+    const material = (materialId: string, name: string, category: string, specification: string | null) => db.query(
+      `INSERT INTO "Material" (id,code,name,category,specification,unit,"updatedAt") VALUES ($1,$2,$3,$4::"MaterialCategory",$5,'张',NOW())`,
+      [materialId, `E2E-${materialId}`, name, category, specification]);
+    await material(`e2e-shared-${id}`, fixture.sharedName, 'OTHER', null);
+    await db.query(`INSERT INTO "Order" (id,"orderNo","customName","settlementType","submitterId","submitterRole","createdById","updatedAt")
+      VALUES ($1,$2,$3,'EXTERNAL_SALES',$4,'SALES',$4,NOW())`, [fixture.orderId, `E2E-USAGE-${id}`, `用料汇总${id}`, salesId]);
+    for (const sequence of [1, 2]) {
+      const key = `${id}-${sequence}`;
+      const paperType = `汇总纸${key}`;
+      const exclusiveId = `e2e-exclusive-${key}`;
+      fixture.exclusiveIds.push(exclusiveId);
+      fixture.exclusiveNames.push(`专用辅料${key}`);
+      await material(`e2e-paper-${key}`, `160g${paperType}`, 'PAPER', '160g');
+      await material(exclusiveId, `专用辅料${key}`, 'OTHER', null);
+      await db.query(`INSERT INTO "BillOfMaterial" (id,name,"baseQuantity","blankPaperMaterialId","blankSpecificationKey","updatedAt") VALUES ($1,$2,1000,$3,'mid',NOW())`,
+        [`e2e-bom-${key}`, `汇总用料${key}`, `e2e-paper-${key}`]);
+      await db.query(`INSERT INTO "BillOfMaterialItem" (id,"bomId","materialId",quantity,"updatedAt") VALUES ($1,$2,$3,500,NOW()),($4,$2,$5,10,NOW())`,
+        [`e2e-bom-shared-${key}`, `e2e-bom-${key}`, `e2e-shared-${id}`, `e2e-bom-exclusive-${key}`, exclusiveId]);
+      await db.query(`INSERT INTO "OrderItem" (id,"orderId",sequence,name,quantity,"foilTechnique","pricingRoute","productStructure","paperType","paperWeightGsm",specification,"updatedAt")
+        VALUES ($1,$2,$3,$4,2000,'NONE','STOCK_BLANK','STANDARD_ENVELOPE',$5,160,'中号封80×115',NOW())`,
+        [`e2e-usage-item-${key}`, fixture.orderId, sequence, `中号封${sequence}`, paperType]);
+    }
+  });
+  return fixture;
+}
+
+test('有款式的用料清单含停用物料时，用料汇总注明只含已估算款式和未估算原因', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const fixture = await seedTwoBlankItemsSharingMaterial();
+  const summary = page.getByRole('heading', { level: 3, name: /汇总$/ });
+  const summaryBox = summary.locator('xpath=..');
+  const sharedTotal = (quantity: string) => new RegExp(`${fixture.sharedName}\\s*${quantity} 张`);
+
+  await loginAsAdmin(page, `/orders/${fixture.orderId}`);
+  await expect(summary).toHaveText('汇总');
+  await expect(summaryBox).toContainText(sharedTotal('2,000'));
+  await expect(page.getByText(/未计入汇总/)).toHaveCount(0);
+
+  await withDb((db) => db.query('UPDATE "Material" SET "isActive"=false WHERE id=$1', [fixture.exclusiveIds[1]]));
+  expect(await withDb(async (db) => (await db.query<{ isActive: boolean }>('SELECT "isActive" FROM "Material" WHERE id=$1', [fixture.exclusiveIds[1]])).rows[0]!.isActive)).toBe(false);
+  await page.reload();
+  await expect(summary).toHaveText('已估算款式汇总');
+  await expect(summaryBox).toContainText(sharedTotal('1,000'));
+  const notice = summaryBox.getByRole('status').filter({ hasText: '另有 1 款未估算，未计入汇总' });
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText(`#2 用料清单包含已停用的物料“${fixture.exclusiveNames[1]}”`);
+
+  // 手机宽度下说明完整换行，不撑出横向滚动。
+  await page.setViewportSize({ width: 375, height: 667 });
+  await expect(notice).toBeVisible();
+  expect(await notice.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(errors).toEqual([]);
+});
+
 test('车间用料不能新建或改成 120g 纸张，已有的 120g 纸张仍可维护其他资料', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
