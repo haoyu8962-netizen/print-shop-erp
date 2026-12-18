@@ -239,6 +239,7 @@ gates:
 | L3 | 金额、薪资、发布、取消、批量、跨记录 | `ConfirmActionController level="L3"`（强制理由） |
 
 - 只有服务端已接受并保存理由时才能要求填写理由；影响清单为空时确认按钮不可用。
+- 服务端对理由有最少字数时，用 `reasonMinLength` 传同一数值，确认按钮在达到前不可用。提交可能被拒、需要保留理由的操作由调用方传 `reason` / `onReasonChange` 保存理由：确认后关闭保留，主动放弃时清空，成功后由调用方清空（价格计划取消与改期即此用法）。
 - 薪资发放 / 出账 / 批量操作保持 L2（DECISIONS 2026-09-09：对应 action 不保存理由，不得空要理由）；如需审计理由，先补服务端字段再升 L3。
 - 禁止 `window.alert` / `window.confirm`（eslint）；禁止 Dialog 套 Dialog、Sheet 上叠编辑 Dialog、用 Sheet 或普通 Dialog 充当确认层。
 

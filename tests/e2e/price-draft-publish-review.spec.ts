@@ -176,6 +176,69 @@ test.describe('价目草稿发布前的确认', () => {
     }
   });
 
+  test('取消和改期计划的原因至少两个字，提交被拒后重新打开仍保留原因', async ({ page }) => {
+    const drafts = await resetPriceDrafts(true);
+    const history = page.getByRole('region', { name: '物流费', exact: true });
+    const confirm = page.getByRole('alertdialog');
+    await login(page, { from: EDIT_ROUTE, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+    await saveDraftPrice(page, /首重费用/, '6.6');
+    await page.goto(`/owner/rules/price-versions?draft=${drafts.LOGISTICS}`);
+    await fillPublishForm(page, '2090-03-10T09:00', '物流费按新价执行');
+    await publishForm(page).getByRole('button', { name: '确认预约发布', exact: true }).click();
+    await expect.poll(async () => (await storedBook(drafts.LOGISTICS))?.scheduled).toBe(true);
+    await page.goto('/owner/rules/price-versions?purpose=logistics');
+
+    // 改期：单字原因不能确认；时间不合法被拒后，重新打开仍是原来的原因。
+    const openReschedule = async (time: string) => {
+      await expect(async () => {
+        if (await confirm.isVisible()) await page.keyboard.press('Escape');
+        await history.getByLabel('新生效时间（上海时间）').fill('');
+        await history.getByLabel('新生效时间（上海时间）').fill(time);
+        await history.getByRole('button', { name: '调整生效时间', exact: true }).click();
+        await expect(confirm).toContainText(time.replace('T', ' '), { timeout: 1_000 });
+      }).toPass();
+    };
+    await openReschedule('2020-01-10T09:00');
+    const rescheduleReason = confirm.getByRole('textbox', { name: /改期原因/ });
+    await rescheduleReason.fill('缓');
+    await expect(confirm.getByRole('button', { name: '确认改期', exact: true })).toBeDisabled();
+    await rescheduleReason.fill('等待快递公司确认');
+    await confirm.getByRole('button', { name: '确认改期', exact: true }).click();
+    await expect(history.getByRole('alert')).toBeVisible();
+    await history.getByRole('button', { name: '调整生效时间', exact: true }).click();
+    await expect(rescheduleReason).toHaveValue('等待快递公司确认');
+    await confirm.getByRole('button', { name: '保持原时间', exact: true }).click();
+    await expect(confirm).toBeHidden();
+    await history.getByRole('button', { name: '调整生效时间', exact: true }).click();
+    await expect(rescheduleReason).toHaveValue('');
+    await page.keyboard.press('Escape');
+    await expect(confirm).toBeHidden();
+
+    // 改期成功后原因清空，下次改期重新填写。
+    await openReschedule('2090-04-10T09:00');
+    await rescheduleReason.fill('等待快递公司确认');
+    await confirm.getByRole('button', { name: '确认改期', exact: true }).click();
+    await expect(history.getByText(/等待快递公司确认/)).toBeVisible();
+    await history.getByRole('button', { name: '调整生效时间', exact: true }).click();
+    await expect(rescheduleReason).toHaveValue('');
+    await page.keyboard.press('Escape');
+    await expect(confirm).toBeHidden();
+
+    // 取消：单字原因不能确认；他人先改过计划被拒后，重新打开仍是原来的原因。
+    await history.getByRole('button', { name: '取消计划', exact: true }).click();
+    const cancelReason = confirm.getByRole('textbox', { name: /取消原因/ });
+    await cancelReason.fill('缓');
+    await expect(confirm.getByRole('button', { name: '取消计划', exact: true })).toBeDisabled();
+    await cancelReason.fill('价格复核未完成');
+    await withDb((client) => client.query(
+      `UPDATE "CustomerPriceBook" SET "updatedAt" = "updatedAt" + interval '1 second' WHERE id = $1`, [drafts.LOGISTICS]));
+    await confirm.getByRole('button', { name: '取消计划', exact: true }).click();
+    await expect(history.getByRole('alert')).toBeVisible();
+    expect((await storedBook(drafts.LOGISTICS))?.scheduled).toBe(true);
+    await history.getByRole('button', { name: '取消计划', exact: true }).click();
+    await expect(cancelReason).toHaveValue('价格复核未完成');
+  });
+
   test('入袋和物流两份草稿的审阅变更分别打开各自草稿的修改明细', async ({ page }) => {
     const drafts = await resetPriceDrafts(true);
     const bagRoute = '/owner/rules/customer-pricing?section=ship';

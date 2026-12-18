@@ -944,6 +944,20 @@ export function DiscardCustomerPriceBookDraftForm({
   );
 }
 
+/** 与 actions/customer-price-books.ts 中取消和改期原因的最少字数一致。 */
+const SCHEDULE_REASON_MIN_LENGTH = 2;
+
+/** 提交被拒时保留已填原因，重新打开确认框可直接修改；提交成功后清空。 */
+function useScheduleReason(state: MutationState) {
+  const [reason, setReason] = useState('');
+  const [seenState, setSeenState] = useState(state);
+  if (state !== seenState) {
+    setSeenState(state);
+    if (state?.status === 'success') setReason('');
+  }
+  return { reason, onReasonChange: setReason };
+}
+
 export function CancelScheduledCustomerPriceBookForm({
   priceBookId,
   expectedUpdatedAt,
@@ -958,6 +972,7 @@ export function CancelScheduledCustomerPriceBookForm({
     cancelScheduledFromForm,
     null,
   );
+  const reason = useScheduleReason(state);
   const formId = useId();
   // Success revalidates the price-book paths; no extra router.refresh()
   // (DECISIONS 2026-08-27).
@@ -976,6 +991,8 @@ export function CancelScheduledCustomerPriceBookForm({
         formId={formId}
         disabled={pending}
         reasonLabel="取消原因"
+        reasonMinLength={SCHEDULE_REASON_MIN_LENGTH}
+        {...reason}
         reasonPlaceholder="例如：价格复核未完成，取消本次计划"
         trigger={
           <Button type="button" variant="destructive" className="min-h-11">
@@ -1015,6 +1032,7 @@ export function RescheduleCustomerPriceBookForm({
   const formId = useId();
   const inputId = useId();
   const [effectiveFrom, setEffectiveFrom] = useState(defaultEffectiveFrom);
+  const reason = useScheduleReason(state);
   const errorId = `${inputId}-error`;
   const errors = mutationFieldErrors(state);
   // Success revalidates the price-book paths; no extra router.refresh()
@@ -1050,6 +1068,8 @@ export function RescheduleCustomerPriceBookForm({
         formId={formId}
         disabled={pending}
         reasonLabel="改期原因"
+        reasonMinLength={SCHEDULE_REASON_MIN_LENGTH}
+        {...reason}
         reasonPlaceholder="例如：延后至下月统一切换"
         trigger={
           <Button type="button" variant="outline" className="min-h-11">

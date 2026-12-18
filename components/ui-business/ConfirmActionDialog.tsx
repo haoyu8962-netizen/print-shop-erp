@@ -1,6 +1,6 @@
 'use client';
 
-import { Children, isValidElement, createContext, useContext, useId, useState, type ReactElement, type RefObject } from 'react';
+import { Children, isValidElement, createContext, useContext, useId, useRef, useState, type ReactElement, type RefObject } from 'react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,6 +31,14 @@ export type ConfirmActionControlProps = {
   reasonLabel?: string;
   reasonName?: string;
   reasonPlaceholder?: string;
+  /** L3 理由的最少字数，与对应操作的提交校验一致；默认 1。 */
+  reasonMinLength?: number;
+  /**
+   * 由调用方保存理由时传入。确认提交后关闭不清空，提交失败重新打开仍能看到；
+   * 选择取消或按 Escape 放弃时清空。提交成功后由调用方清空。
+   */
+  reason?: string;
+  onReasonChange?: (reason: string) => void;
   onConfirm?: (reason: string | null) => void;
   className?: string;
   /** 用于 showcase / 契约测试；正常业务入口保持 false。 */
@@ -75,8 +83,9 @@ export function confirmationCanSubmit(
   level: ConfirmActionLevel,
   reason: string,
   acknowledged = true,
+  minLength = 1,
 ): boolean {
-  return acknowledged && (level === 'L2' || reason.trim().length > 0);
+  return acknowledged && (level === 'L2' || reason.trim().length >= Math.max(1, minLength));
 }
 
 /** 确认按钮配色只看 danger（ui 审查 #9）。 */
@@ -103,13 +112,21 @@ export function ConfirmActionDialog({ action, changes, consequences, confirmText
   const {
     level, trigger, cancelLabel, formId, disabled = false,
     reasonLabel = '操作理由', reasonName = 'reason', reasonPlaceholder = '填写理由（最多 500 字）',
+    reasonMinLength = 1, reason: keptReason, onReasonChange,
     onConfirm, className, defaultOpen = false, open, onOpenChange, focusReturnRef,
   } = control;
   const reasonId = useId();
-  const [reason, setReason] = useState('');
+  const [ownReason, setOwnReason] = useState('');
+  const keepsReason = keptReason !== undefined && onReasonChange !== undefined;
+  const reason = keepsReason ? keptReason : ownReason;
+  const setReason = keepsReason ? onReasonChange : setOwnReason;
+  // 外部表单只在确认层打开期间带上理由，关闭后提交（如在时间框按回车）不复用。
+  const [reasonArmed, setReasonArmed] = useState(defaultOpen || open === true);
+  const confirmedRef = useRef(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const reasonRequired = level === 'L3';
-  const canSubmit = confirmationCanSubmit(level, reason, !acknowledgement || acknowledged) && !disabled;
+  const minLength = Math.max(1, reasonMinLength);
+  const canSubmit = confirmationCanSubmit(level, reason, !acknowledgement || acknowledged, minLength) && !disabled;
 
   return (
     <>
@@ -118,15 +135,20 @@ export function ConfirmActionDialog({ action, changes, consequences, confirmText
         onOpenChange={(nextOpen) => {
           // 打开时立即清空；关闭时等当前 click/submit 默认动作完成后再清。
           // 这样外部 form 仍能读取本次理由，同时 Escape/取消不会留下可被
-          // 后续 Enter 提交复用的陈旧 hidden value。
+          // 后续 Enter 提交复用的陈旧 hidden value。由调用方保存的理由在打开时
+          // 保留，确认后关闭也保留，放弃时清空。
           if (nextOpen) {
-            setReason('');
+            confirmedRef.current = false;
+            setReasonArmed(true);
+            if (!keepsReason) setReason('');
             setAcknowledged(false);
           }
           onOpenChange?.(nextOpen);
           if (!nextOpen) {
+            const keep = keepsReason && confirmedRef.current;
             window.requestAnimationFrame(() => {
-              setReason('');
+              setReasonArmed(false);
+              if (!keep) setReason('');
               setAcknowledged(false);
               focusReturnRef?.current?.focus();
             });
@@ -166,12 +188,15 @@ export function ConfirmActionDialog({ action, changes, consequences, confirmText
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
                 placeholder={reasonPlaceholder}
+                minLength={minLength}
                 maxLength={500}
                 required
                 {...formMessageA11yProps(reasonId, 'hint')}
               />
               <FormMessage fieldId={reasonId}>
-                必填，最多 500 个字符。
+                {minLength > 1
+                  ? `必填，至少 ${minLength} 个字符，最多 500 个字符。`
+                  : '必填，最多 500 个字符。'}
               </FormMessage>
             </div>
           ) : null}
@@ -195,7 +220,10 @@ export function ConfirmActionDialog({ action, changes, consequences, confirmText
               form={formId}
               variant={confirmationActionVariant(danger)}
               disabled={!canSubmit || (changes.length === 0 && consequences.length === 0)}
-              onClick={() => onConfirm?.(reason.trim() || null)}
+              onClick={() => {
+                confirmedRef.current = true;
+                onConfirm?.(reason.trim() || null);
+              }}
             >
               {confirmText}
             </AlertDialogAction>
@@ -207,7 +235,7 @@ export function ConfirmActionDialog({ action, changes, consequences, confirmText
           type="hidden"
           name={reasonName}
           form={formId}
-          value={reason.trim()}
+          value={!keepsReason || reasonArmed || open === true ? reason.trim() : ''}
         />
       ) : null}
     </>
