@@ -7,6 +7,7 @@ import { db } from './db';
 import { todayShanghai } from './dashboard/shanghai-clock';
 import { materialStockValue } from './material-stock-value';
 import { sortBySearchRelevance } from './search-ranking';
+import { sumQuantitiesByUnit, type UnitQuantity } from './unit-quantity-totals';
 
 type MaterialRow = {
   id: string;
@@ -72,8 +73,9 @@ export type MaterialInventoryDashboard = {
     stockValue: string | null;
     /** 有库存但缺参考成本、没有计入合计的物料种数。 */
     missingCostCount: number;
-    todayIn: string;
-    todayOut: string;
+    /** 今日入库、出库按计量单位分别合计，不同单位不相加。 */
+    todayIn: UnitQuantity[];
+    todayOut: UnitQuantity[];
   };
 };
 
@@ -166,8 +168,6 @@ export async function getMaterialInventoryDashboard(
   let stockValueTotal = new Decimal(0);
   let stockedCount = 0;
   let missingCostCount = 0;
-  let todayInTotal = new Decimal(0);
-  let todayOutTotal = new Decimal(0);
 
   const rows = materials.map((material) => {
     const movement = movementByMaterial.get(material.id);
@@ -186,8 +186,6 @@ export async function getMaterialInventoryDashboard(
       stockedCount += 1;
       if (averageCost == null) missingCostCount += 1;
     }
-    todayInTotal = todayInTotal.plus(todayIn);
-    todayOutTotal = todayOutTotal.plus(todayOut);
 
     return {
       id: material.id,
@@ -234,8 +232,12 @@ export async function getMaterialInventoryDashboard(
         ? null
         : stockValueTotal.toFixed(2),
       missingCostCount,
-      todayIn: todayInTotal.toFixed(2),
-      todayOut: todayOutTotal.toFixed(2),
+      todayIn: sumQuantitiesByUnit(
+        rankedRows.map((row) => ({ unit: row.unit, quantity: row.todayIn })),
+      ),
+      todayOut: sumQuantitiesByUnit(
+        rankedRows.map((row) => ({ unit: row.unit, quantity: row.todayOut })),
+      ),
     },
   };
 }

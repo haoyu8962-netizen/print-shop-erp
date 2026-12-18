@@ -95,8 +95,8 @@ describe('getMaterialInventoryDashboard', () => {
       lowStockCount: 1,
       stockValue: '12.50',
       missingCostCount: 0,
-      todayIn: '8.00',
-      todayOut: '1.50',
+      todayIn: [{ unit: '张', quantity: '8.00' }],
+      todayOut: [{ unit: '张', quantity: '1.50' }],
     });
   });
 
@@ -142,8 +142,8 @@ describe('getMaterialInventoryDashboard', () => {
       lowStockCount: 0,
       stockValue: null,
       missingCostCount: 1,
-      todayIn: '0.00',
-      todayOut: '0.00',
+      todayIn: [],
+      todayOut: [],
     });
   });
 
@@ -213,6 +213,26 @@ describe('getMaterialInventoryDashboard', () => {
     } as unknown as AnalyticsTx;
     const report = await inventoryReport(client, parseAnalyticsFilters({ view: 'inventory', inventoryKind: 'stock' }));
     expect(report.metrics.find((metric) => metric.label === '低于安全库存')!.value).toBe(String(result.totals.lowStockCount));
+  });
+
+  it('今日入库和出库按计量单位分别合计，不同单位不相加', async () => {
+    const units = ['个', '箱', '个'];
+    dbMock.material.findMany.mockResolvedValue(units.map((unit, index) => ({
+      id: `m${index}`, code: `M-${index}`, name: `物料${index}`, category: MaterialCategory.OTHER, specification: null, unit,
+      currentStock: new Decimal('5.00'), safetyStock: null, averageCost: null, isActive: true,
+    })));
+    dbMock.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      { materialId: 'm0', shanghaiDate: '2026-06-28', transactionCount: 1, totalIn: new Decimal('1.00'), totalOut: new Decimal('0.00'), netQuantity: new Decimal('1.00') },
+      { materialId: 'm1', shanghaiDate: '2026-06-28', transactionCount: 2, totalIn: new Decimal('1.00'), totalOut: new Decimal('0.50'), netQuantity: new Decimal('0.50') },
+      { materialId: 'm2', shanghaiDate: '2026-06-28', transactionCount: 1, totalIn: new Decimal('2.00'), totalOut: new Decimal('0.00'), netQuantity: new Decimal('2.00') },
+    ]);
+
+    const { totals } = await getMaterialInventoryDashboard(new Date('2026-06-28T06:00:00Z'));
+    expect(totals.todayIn).toEqual([
+      { unit: '个', quantity: '3.00' },
+      { unit: '箱', quantity: '1.00' },
+    ]);
+    expect(totals.todayOut).toEqual([{ unit: '箱', quantity: '0.50' }]);
   });
 
   it('filters material facts by q across code, name, specification, unit, and pinyin', async () => {
