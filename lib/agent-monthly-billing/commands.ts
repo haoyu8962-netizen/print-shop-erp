@@ -11,6 +11,7 @@ import {
   AgentMonthlyBillAllocationUnfinishedError,
   AgentMonthlyBillingError,
   AgentMonthlyBillNotFoundError,
+  AgentMonthlyBillReceiptConflictError,
   AgentMonthlyBillReviewRequiredError,
   InvalidAgentMonthlyBillTransitionError,
 } from './errors';
@@ -258,12 +259,21 @@ export async function markAgentMonthlyBillPaid(
         status: true,
         totalAmount: true,
         receipt: {
-          select: { amount: true, receivedAt: true },
+          select: { amount: true, receivedAt: true, paymentMethod: true, referenceNo: true },
         },
       },
     });
     if (!bill) throw new AgentMonthlyBillNotFoundError();
     if (bill.status === AgentMonthlyBillStatus.PAID && bill.receipt) {
+      // 资料相同属于重复提交，照常返回；不同说明本次资料没有保存，须告知已登记的内容。
+      if (bill.receipt.paymentMethod !== paymentMethod || bill.receipt.referenceNo !== referenceNo) {
+        throw new AgentMonthlyBillReceiptConflictError({
+          amount: new Decimal(bill.receipt.amount).toFixed(2),
+          receivedAt: bill.receipt.receivedAt,
+          paymentMethod: bill.receipt.paymentMethod,
+          referenceNo: bill.receipt.referenceNo,
+        });
+      }
       return {
         billId: input.billId,
         status: AgentMonthlyBillStatus.PAID,

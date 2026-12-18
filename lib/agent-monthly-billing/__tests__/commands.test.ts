@@ -49,6 +49,7 @@ import {
   createAgentMonthlyBillCredit,
   markAgentMonthlyBillPaid,
 } from '../commands';
+import { AgentMonthlyBillReceiptConflictError } from '../errors';
 import { agentBillReviewToken } from '../review-token';
 
 const DB_NOW = new Date('2026-06-01T01:02:03.000Z');
@@ -207,12 +208,12 @@ describe('agent monthly bill commands', () => {
       .mockResolvedValueOnce({
         status: AgentMonthlyBillStatus.PAID,
         totalAmount: '123.45',
-        receipt: { amount: '123.45', receivedAt: DB_NOW },
+        receipt: { amount: '123.45', receivedAt: DB_NOW, paymentMethod: '银行转账', referenceNo: 'R-1' },
       });
 
     await expect(
       markAgentMonthlyBillPaid(
-        { billId: 'bill-1', idempotencyKey: 'receipt-replay' },
+        { billId: 'bill-1', idempotencyKey: 'receipt-replay', paymentMethod: ' 银行转账 ', referenceNo: 'R-1' },
         { id: 'admin-1', role: Role.ADMIN },
       ),
     ).resolves.toEqual({
@@ -221,6 +222,28 @@ describe('agent monthly bill commands', () => {
       amount: '123.45',
       receivedAt: DB_NOW,
     });
+    expect(tx.agentMonthlyBillReceipt.create).not.toHaveBeenCalled();
+    expect(tx.agentMonthlyBill.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['different method and reference', { paymentMethod: '微信', referenceNo: 'R-2' }],
+    ['missing reference', { paymentMethod: '银行转账' }],
+  ])('rejects a paid bill submitted with %s and names the recorded receipt', async (_name, submitted) => {
+    tx.agentMonthlyBill.findUnique
+      .mockResolvedValueOnce({ id: 'bill-1', agentUserId: 'agent-1', period: '2026-05' })
+      .mockResolvedValueOnce({
+        status: AgentMonthlyBillStatus.PAID,
+        totalAmount: '123.45',
+        receipt: { amount: '123.45', receivedAt: DB_NOW, paymentMethod: '银行转账', referenceNo: 'R-1' },
+      });
+
+    const attempt = markAgentMonthlyBillPaid(
+      { billId: 'bill-1', idempotencyKey: 'receipt-other-page', ...submitted },
+      { id: 'admin-1', role: Role.ADMIN },
+    );
+    await expect(attempt).rejects.toBeInstanceOf(AgentMonthlyBillReceiptConflictError);
+    await expect(attempt).rejects.toThrow(/已登记收款 ¥ 123\.45.*收款方式：银行转账，流水号：R-1.*本次填写的收款方式和流水号未保存/);
     expect(tx.agentMonthlyBillReceipt.create).not.toHaveBeenCalled();
     expect(tx.agentMonthlyBill.update).not.toHaveBeenCalled();
   });

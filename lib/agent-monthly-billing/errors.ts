@@ -1,4 +1,5 @@
 import { formatMoney } from '../dashboard/format';
+import { formatDateTimeShanghai } from '../format/dates';
 
 export class AgentMonthlyBillingError extends Error {
   constructor(message: string) {
@@ -31,6 +32,23 @@ export class AgentMonthlyBillFrozenError extends AgentMonthlyBillingError {
   constructor(message = '账单已确认，不可修改') {
     super(message);
     this.name = 'AgentMonthlyBillFrozenError';
+  }
+}
+
+/** 账单已登记收款，本次提交的收款方式或流水号与已登记的不同，未保存。 */
+export class AgentMonthlyBillReceiptConflictError extends AgentMonthlyBillingError {
+  constructor(receipt: {
+    amount: string;
+    receivedAt: Date;
+    paymentMethod: string | null;
+    referenceNo: string | null;
+  }) {
+    super(
+      `该账单已登记收款 ${formatMoney(receipt.amount)}（${formatDateTimeShanghai(receipt.receivedAt)}，` +
+        `收款方式：${receipt.paymentMethod ?? '未填写'}，流水号：${receipt.referenceNo ?? '未填写'}）。` +
+        '本次填写的收款方式和流水号未保存，请刷新页面核对收款记录',
+    );
+    this.name = 'AgentMonthlyBillReceiptConflictError';
   }
 }
 

@@ -462,3 +462,46 @@ test('草稿生成后又有工单结算，脚本未就绪时确认也先补入�
   await expect(page.getByRole('button', { name: '标记已收', exact: true })).toBeVisible();
   expect(await readTargetBill(bills)).toEqual({ status: 'CONFIRMED', total: '25.00', orders: 2, receipts: [] });
 });
+
+async function submitReceipt(page: Page, method: string, referenceNo: string) {
+  await page.getByLabel('收款方式', { exact: true }).fill(method);
+  await page.getByLabel('流水号', { exact: true }).fill(referenceNo);
+  await page.getByRole('button', { name: '标记已收', exact: true }).click();
+}
+
+test('两个页面先后登记不同的收款资料，后提交的页面说明已登记的收款且本次资料未保存', async ({ page, context }) => {
+  test.setTimeout(150_000);
+  const bills = await prepareBills(page);
+  const readReceipts = () => withDb(async (db) => (await db.query<{ status: string; amount: string; paymentMethod: string | null; referenceNo: string | null }>(
+    `SELECT bill.status::text AS status, receipt.amount::text AS amount, receipt."paymentMethod", receipt."referenceNo"
+       FROM "AgentMonthlyBillReceipt" receipt JOIN "AgentMonthlyBill" bill ON bill.id=receipt."billId"
+      WHERE receipt."billId"=$1`, [bills.sourceBillId],
+  )).rows);
+  const billPath = `/owner/agent-bills/${bills.sourceBillId}`;
+  const second = await context.newPage();
+  const third = await context.newPage();
+  for (const tab of [page, second, third]) {
+    await tab.goto(billPath);
+    await expect(tab.getByRole('button', { name: '标记已收', exact: true })).toBeVisible();
+  }
+
+  await submitReceipt(page, '银行转账', 'F232-BANK-001');
+  await expect(page.getByRole('heading', { name: '收款记录', exact: true })).toBeVisible();
+  expect(await readReceipts()).toEqual([{ status: 'PAID', amount: '100.00', paymentMethod: '银行转账', referenceNo: 'F232-BANK-001' }]);
+
+  await submitReceipt(second, '微信', 'F232-WX-002');
+  const conflict = second.getByRole('main').getByRole('alert');
+  await expect(conflict).toContainText('该账单已登记收款 ¥ 100.00');
+  await expect(conflict).toContainText('收款方式：银行转账');
+  await expect(conflict).toContainText('流水号：F232-BANK-001');
+  await expect(conflict).toContainText('本次填写的收款方式和流水号未保存');
+  await expect(second.getByLabel('收款方式', { exact: true })).toHaveValue('微信');
+  await expect(second.getByLabel('流水号', { exact: true })).toHaveValue('F232-WX-002');
+  expect(await readReceipts()).toEqual([{ status: 'PAID', amount: '100.00', paymentMethod: '银行转账', referenceNo: 'F232-BANK-001' }]);
+
+  // 另一页面填写的资料与已登记的一致，只是重复提交，照常显示已收款。
+  await submitReceipt(third, '银行转账', 'F232-BANK-001');
+  await expect(third.getByRole('heading', { name: '收款记录', exact: true })).toBeVisible();
+  await expect(third.getByRole('main').getByRole('alert')).toHaveCount(0);
+  expect(await readReceipts()).toEqual([{ status: 'PAID', amount: '100.00', paymentMethod: '银行转账', referenceNo: 'F232-BANK-001' }]);
+});

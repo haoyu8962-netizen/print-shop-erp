@@ -480,6 +480,8 @@ Proxy 仅将包含非空 `user.id`、合法且未过期 `expires` 的 session �
 
 `confirmAgentMonthlyBillAction(billId, previous, form)`（ADMIN，`bill:manage`）必须提交 `reviewToken`，即账单详情页显示的金额、工单明细与跨月调整的标识（`lib/agent-monthly-billing/review-token.ts`）。确认时在账单锁内按最新结算更新草稿并重新计算标识；不一致时保存更新后的草稿、不确认、不生成零元收款记录，返回 `error` 并刷新页面供重新核对。已确认账单以相同标识重复提交返回原结果，标识不同则提示刷新。
 
+`markAgentMonthlyBillPaidAction(billId, previous, form)`（ADMIN，`bill:mark-paid`）只按账单锁定金额登记一张收款记录。账单已收款时，提交的收款方式和流水号与已登记的相同视为重复提交，返回原结果；不同则不写入、不刷新页面，返回 `error`，提示中列出已登记的金额、时间、方式和流水号，并说明本次资料未保存。
+
 `createAgentMonthlyBillCreditAction(billId, previous, form)`（ADMIN，`bill:manage`）先保存抵扣或补收，再计入后续草稿账单。未保存的 `invalid` / `error` 结果带 `entry`（提交的类型、金额和原因），供重新载入的页面保留输入。保存成功而计入失败时返回 `{ status: 'error', adjustmentSaved: true }`，页面改为提供 `resumeAgentMonthlyBillCreditAction(billId, previous, form)`（同权限，仅接受 `creditId`，校验记录属于该账单），只重新计入原记录。来源工单存在已保存、可计入却未计入的记录时，新的录入被拒绝；完成计入后可继续登记，金额与原因相同的独立记录不受限制。
 
 部署 jobs gate 仅在明确的 development/test inline 模式与完整健康摘要一致时接受 optional/null 机器人状态；production 仍拒绝 null、必需 worker 缺失或版本不符。production smoke 对无效 cron token 只接受 401，缺配置的 503 失败。
