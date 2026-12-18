@@ -463,6 +463,17 @@ test('草稿生成后又有工单结算，脚本未就绪时确认也先补入�
   expect(await readTargetBill(bills)).toEqual({ status: 'CONFIRMED', total: '25.00', orders: 2, receipts: [] });
 });
 
+test('抵扣超过次月账单金额时，提示已计入的金额与剩余待计入的金额', async ({ page }) => {
+  test.setTimeout(150_000);
+  const bills = await prepareBills(page);
+  await page.goto(bills.entryPath);
+  await amountInput(page, '抵扣').fill('30');
+  await page.getByLabel('原因', { exact: true }).fill('质量调整');
+  await page.getByRole('button', { name: '录入抵扣', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('抵扣已记录，已计入后续账单 ¥ 20.00，剩余 ¥ 10.00 待计入之后的账单');
+  expect(await readLedger(bills)).toEqual({ credits: ['-30.00'], allocations: ['-20.00'], targetTotal: '0.00' });
+});
+
 async function submitReceipt(page: Page, method: string, referenceNo: string) {
   await page.getByLabel('收款方式', { exact: true }).fill(method);
   await page.getByLabel('流水号', { exact: true }).fill(referenceNo);

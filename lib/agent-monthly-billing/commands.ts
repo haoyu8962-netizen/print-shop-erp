@@ -26,7 +26,7 @@ import {
   lockAgentPeriod,
   lockAgentSurcharges,
 } from './locks';
-import { billAdjustmentKind } from './presentation';
+import { billAdjustmentKind, creditAllocationSummary, type CreditAllocationSummary } from './presentation';
 import { readAgentBillReviewToken } from './review-token';
 import type { AgentMonthlyBillActor } from './types';
 import { findUnfinishedAdjustments } from './unfinished-adjustments';
@@ -333,7 +333,7 @@ async function allocateCreditsAcrossOpenDrafts(
   agentUserId: string,
   afterPeriod: string,
   creditId: string,
-): Promise<{ billIds: string[]; creditAllocated: boolean }> {
+): Promise<{ billIds: string[]; allocation: CreditAllocationSummary }> {
   return db.$transaction(async (tx) => {
     await lockSettlementCutoffShared(tx);
     const drafts = await tx.agentMonthlyBill.findMany({
@@ -346,10 +346,16 @@ async function allocateCreditsAcrossOpenDrafts(
       orderBy: [{ period: 'asc' }, { id: 'asc' }],
     });
     await reflowDraftCreditsInTx(tx, agentUserId, drafts);
-    // 重算的草稿不等于本笔已入账：补收可能因更早草稿或金额上限留待之后。
-    // 也不能只看草稿：中断后重试时，本笔可能已随账单确认计入。
-    const creditAllocations = await tx.agentMonthlyBillAdjustment.count({ where: { creditId } });
-    return { billIds: drafts.map((bill) => bill.id), creditAllocated: creditAllocations > 0 };
+    // 重算的草稿不等于本笔已入账：补收可能因更早草稿或金额上限留待之后，抵扣可能只计入一部分。
+    // 也不能只看草稿：中断后重试时，本笔可能已随账单确认计入。与来源明细共用同一合计口径。
+    const credit = await tx.agentMonthlyBillCredit.findUniqueOrThrow({
+      where: { id: creditId },
+      select: {
+        requestedAmount: true,
+        allocations: { select: { amount: true, bill: { select: { status: true } } } },
+      },
+    });
+    return { billIds: drafts.map((bill) => bill.id), allocation: creditAllocationSummary(credit) };
   });
 }
 
@@ -368,8 +374,10 @@ export async function createAgentMonthlyBillCredit(
   requestedAmount: string;
   /** 本次重排过的草稿账单（用于刷新页面），不代表本笔都已计入。 */
   allocatedBillIds: string[];
-  /** 本笔抵扣 / 补收是否已有分摊落在草稿账单上。 */
+  /** 本笔抵扣 / 补收是否已有金额计入后续账单（含已确认账单）。 */
   creditAllocated: boolean;
+  /** 本笔金额分为已计入已确认账单、草稿暂计与待计入三部分。 */
+  allocation: CreditAllocationSummary;
 }> {
   assertAdmin(actor);
   const amount = positiveMoney(input.amount);
@@ -544,7 +552,8 @@ async function allocateSavedCredit(saved: {
       creditId: saved.creditId,
       requestedAmount: saved.requestedAmount,
       allocatedBillIds: allocation.billIds,
-      creditAllocated: allocation.creditAllocated,
+      creditAllocated: new Decimal(allocation.allocation.remaining).lt(allocation.allocation.requested),
+      allocation: allocation.allocation,
     };
   } catch (cause) {
     throw new AgentMonthlyBillAllocationUnfinishedError(

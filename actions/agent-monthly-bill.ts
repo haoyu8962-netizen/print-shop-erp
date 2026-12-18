@@ -15,7 +15,9 @@ import {
   AgentMonthlyBillingError,
   AgentMonthlyBillReviewRequiredError,
 } from '@/lib/agent-monthly-billing/errors';
-import { billAdjustmentKind } from '@/lib/agent-monthly-billing/presentation';
+import Decimal from 'decimal.js';
+import { billAdjustmentKind, type CreditAllocationSummary } from '@/lib/agent-monthly-billing/presentation';
+import { formatMoney } from '@/lib/dashboard/format';
 import { generateAgentMonthlyBillsForPeriod } from '@/lib/agent-monthly-billing/generation';
 import type { AgentMonthlyBillActionResult, AgentMonthlyBillCreditEntry } from './agent-monthly-bill.types';
 
@@ -208,21 +210,25 @@ export async function markAgentMonthlyBillPaidAction(
   }
 }
 
+/** 按本笔全部计入记录（含已确认账单）说明已计入与剩余待计入的金额。 */
+function allocationMessage(kind: '抵扣' | '补收', allocation: CreditAllocationSummary): string {
+  const remaining = new Decimal(allocation.remaining);
+  const allocated = new Decimal(allocation.requested).minus(remaining);
+  if (allocated.lte(0)) return `${kind}已记录，待计入后续账单`;
+  if (remaining.lte(0)) return `${kind}已记录，已计入后续账单`;
+  return `${kind}已记录，已计入后续账单 ${formatMoney(allocated)}，剩余 ${formatMoney(remaining)} 待计入之后的账单`;
+}
+
 function allocatedCreditReceipt(
   billId: string,
   kind: '抵扣' | '补收',
-  result: { allocatedBillIds: string[]; creditAllocated: boolean },
+  result: { allocatedBillIds: string[]; allocation: CreditAllocationSummary },
 ): AgentMonthlyBillActionResult {
   refreshBillPages(billId);
   for (const allocatedBillId of result.allocatedBillIds) {
     revalidatePath(`/owner/agent-bills/${allocatedBillId}`);
   }
-  return {
-    status: 'success',
-    message: result.creditAllocated
-      ? `${kind}已记录，已计入后续账单`
-      : `${kind}已记录，待计入后续账单`,
-  };
+  return { status: 'success', message: allocationMessage(kind, result.allocation) };
 }
 
 function unfinishedAllocation(billId: string, error: unknown): AgentMonthlyBillActionResult | null {

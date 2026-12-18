@@ -153,6 +153,24 @@ postgres.sequential('抵扣与补收计入中断后的恢复', { timeout: 30_000
     expect(await exhausted.ledger()).toEqual({ credits: ['-30.00', '-10.00'], allocations: ['-20.00'], total: '0.00' });
   });
 
+  it('抵扣只计入一部分时报告已计入与剩余金额，后月确认后重试仍计入原有分摊', async () => {
+    const scenario = await prepare('partial', '20.00');
+    const key = randomUUID();
+    await expect(scenario.record('CREDIT', '30.00', key)).resolves.toMatchObject({
+      creditAllocated: true,
+      allocation: { requested: '30.00', confirmed: '0.00', pending: '20.00', remaining: '10.00' },
+    });
+    expect(await scenario.ledger()).toEqual({ credits: ['-30.00'], allocations: ['-20.00'], total: '0.00' });
+
+    await confirmCurrentBill(scenario.nextBillId!, admin);
+    await expect(scenario.record('CREDIT', '30.00', key)).resolves.toMatchObject({
+      creditAllocated: true,
+      allocatedBillIds: [],
+      allocation: { requested: '30.00', confirmed: '20.00', pending: '0.00', remaining: '10.00' },
+    });
+    expect(await scenario.ledger()).toEqual({ credits: ['-30.00'], allocations: ['-20.00'], total: '0.00' });
+  });
+
   it('拒绝用其他账单或非管理员身份继续计入', async () => {
     const scenario = await prepare('ownership', '20.00');
     const { creditId } = await scenario.record('SURCHARGE', '10.00');

@@ -38,6 +38,8 @@ type CreditAllocationRow = { amount: Decimal.Value; bill: { status: string } };
  * Split a credit's allocations by target bill state: only frozen (non-DRAFT) bills count as
  * deducted; DRAFT allocations are provisional because regeneration may still move them.
  */
+export type CreditAllocationSummary = ReturnType<typeof creditAllocationSummary>;
+
 export function creditAllocationSummary(credit: { requestedAmount: Decimal.Value; allocations: ReadonlyArray<CreditAllocationRow> }) {
   const zero = new Decimal(0);
   const confirmed = credit.allocations.filter((row) => row.bill.status !== 'DRAFT').reduce((sum, row) => sum.plus(new Decimal(row.amount).abs()), zero);
