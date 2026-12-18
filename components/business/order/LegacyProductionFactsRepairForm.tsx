@@ -29,7 +29,8 @@ export function LegacyProductionFactsRepairForm({ facts, canRepair }: Props) {
     description="工单有待审核申请，补录后原申请不能再批准。请先批准或拒绝申请，再补录。" />;
   const errors = state?.status === 'invalid' ? state.fieldErrors : {};
   const fieldError = (path: string) => errors[path]?.length ? <p id={`${facts.orderId}-${path}-error`} className="text-sm text-destructive">{errors[path].join('；')}</p> : null;
-  return <form action={action} className="space-y-4 rounded-xl border p-4">
+  // 提交被拒绝时保留已选工艺、每包数量和包装方式；保存成功后工单版本变化，表单随新版本重新挂载。
+  return <form action={action} onReset={(event) => event.preventDefault()} className="space-y-4 rounded-xl border p-4">
     <h2 className="text-base font-semibold">补录生产资料</h2>
     <input type="hidden" name="orderId" value={facts.orderId} />
     <input type="hidden" name="expectedOrderRevision" value={facts.expectedOrderRevision} />
