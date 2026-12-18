@@ -987,7 +987,7 @@ async function handleBindingMessage(
   signal: AbortSignal,
 ): Promise<void> {
   signal.throwIfAborted();
-  const { botId, chatId } = message;
+  const { chatId } = message;
   let result: BindingOutcome;
   try {
     result = await bindTarget(message);
