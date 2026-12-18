@@ -16,6 +16,8 @@ export type PieceworkExportFilter = {
   from: string;
   to: string;
   workerId?: string;
+  /** 与历史日薪列表的发放状态筛选一致；不传则包含全部状态。 */
+  isPaid?: boolean;
 };
 
 export class PieceworkExportError extends Error {
@@ -47,6 +49,7 @@ export async function loadPieceworkExportData(filter: PieceworkExportFilter) {
   const where: Prisma.DailyWorkerSalaryWhereInput = {
     date: { gte: from, lt: nextYmd(to) },
     ...(filter.workerId ? { workerId: filter.workerId } : {}),
+    ...(filter.isPaid !== undefined ? { isPaid: filter.isPaid } : {}),
   };
   return db.dailyWorkerSalary.findMany({
     where,
