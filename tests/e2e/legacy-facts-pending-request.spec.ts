@@ -79,6 +79,20 @@ test('历史工单有待审核交期申请时先处理申请，再补录包装�
     await form.getByLabel(/^包装方式/).selectOption('SINGLE_STYLE');
     await form.getByRole('button', { name: '保存生产资料', exact: true }).click();
     await expect.poll(() => facts(id)).toMatchObject({ due: '2027-02-02', groups: 1, request: 'APPROVED' });
+    // 资料补齐后表单移除，编辑页和详情页都要保留保存结果。
+    const result = admin.getByRole('status').filter({ hasText: '生产资料已保存' });
+    await expect(form).toHaveCount(0, { timeout: 30_000 });
+    await expect(result).toBeInViewport();
+
+    await withDb(db => db.query('DELETE FROM "OrderPackagingGroup" WHERE "orderId"=$1', [id]));
+    await admin.goto(`/orders/${id}`);
+    const records = admin.locator('#detail-production-records');
+    if (await records.getAttribute('open') === null) await records.locator(':scope > summary').click();
+    await form.getByLabel(/^包装方式/).selectOption('SINGLE_STYLE');
+    await form.getByRole('button', { name: '保存生产资料', exact: true }).click();
+    await expect.poll(() => facts(id)).toMatchObject({ groups: 1 });
+    await expect(form).toHaveCount(0, { timeout: 30_000 });
+    await expect(result).toBeInViewport();
   } finally { await context.close(); }
   expect(errors).toEqual([]);
 });

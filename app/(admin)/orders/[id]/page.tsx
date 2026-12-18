@@ -4,6 +4,7 @@ import { ProductionJobPanel } from '@/components/business/production/ProductionJ
 import { CreateOrderOutsourceLink } from '@/components/business/outsource/CreateOrderOutsourceLink';
 import { hasPermission } from '@/lib/auth/permissions-dict';
 import { HistoricalBlankPriceEditor } from '@/components/business/order/HistoricalBlankPriceEditor';
+import { OrderOperationResult } from '@/components/business/order/OrderOperationResult';
 import { readHistoricalBlankPriceEditor } from '@/lib/order/confirm-historical-blank-price';
 import { listOrderReportDisputes } from '@/lib/production/report-dispute';
 import { ReportDisputeAdminPanel } from '@/components/business/production/ReportDisputeAdminPanel';
@@ -472,7 +473,9 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
     inlineOperations,
   } = context;
   return {
-    readiness: (<Fragment key="readiness"><ProductionReadinessWarning readiness={savedPricingReadiness} saved />{repairFacts ? <LegacyProductionFactsRepairForm canRepair={canRepairProductionFacts} key={`repair-${order.revision}`} facts={repairFacts} /> : null}</Fragment>),
+    readiness: (<Fragment key="readiness"><ProductionReadinessWarning readiness={savedPricingReadiness} saved />
+      {/* 结果层只按工单挂载：补录表单随版本重建，资料补齐后移除，保存结果仍要看得到。 */}
+      <OrderOperationResult key={`repair-result-${order.id}`}>{repairFacts ? <LegacyProductionFactsRepairForm canRepair={canRepairProductionFacts} key={`repair-${order.revision}`} facts={repairFacts} /> : null}</OrderOperationResult></Fragment>),
     pricing: (<Fragment key="pricing">{isChargeableOrder && pricingStatus ? (
         <section
           id="pricing-review"
@@ -516,6 +519,8 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
               </dd>
             </div>
           </dl>
+          {/* 结果层只按工单挂载：下面的表单随工单和价格版本重建，保存结果由这一层保留。 */}
+          <OrderOperationResult key={`pricing-result-${order.id}`} priceRevision={priceRevision}>
           {historicalBlankPrices ? <HistoricalBlankPriceEditor
             key={`material-${historicalBlankPrices.orderRevision}-${historicalBlankPrices.priceRevision}`}
             {...historicalBlankPrices} /> : null}
@@ -548,6 +553,7 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
               }))}
             />
           ) : null}
+          </OrderOperationResult>
           {settledCorrection?.allowed ? (
             <SettledOrderCorrectionForm
               // 按工单挂载：更正成功后页面刷新带来新修订号，表单不重建，成功回执与展开状态保留。
@@ -846,7 +852,7 @@ function renderAdminDetailActions(context: AdminDetailContext) {
     payrollPass: (<Fragment key="payrollPass">
       {['CONFIRMED', 'RELEASED', 'FOILING', 'PACKING', 'SCHEDULING', 'IN_PRODUCTION'].includes(order.status) && productionOperations.some((op) => op.operationType === 'PARTIAL' && ['PENDING', 'IN_PROGRESS'].includes(op.status)) && <section className="space-y-3 rounded-xl border bg-card p-4 sm:p-6">
         <h3 className="text-base font-semibold">师傅计薪次数</h3>
-        <div className="grid gap-3 sm:grid-cols-2">{productionOperations.filter((op) => op.operationType === 'PARTIAL' && ['PENDING', 'IN_PROGRESS'].includes(op.status)).map((op) => <PayrollPassForm key={`${op.id}:${op.payrollRevision}`} operationId={op.id} revision={op.payrollRevision} passCount={op.payrollPassCount ?? productionOperationPassCount(op.operationType, op.sources)} sequences={op.sources.flatMap((s) => s.orderItem ? [s.orderItem.sequence] : [])} />)}</div>
+        <div className="grid gap-3 sm:grid-cols-2">{productionOperations.filter((op) => op.operationType === 'PARTIAL' && ['PENDING', 'IN_PROGRESS'].includes(op.status)).map((op) => <div key={op.id} className="min-w-0 space-y-2"><OrderOperationResult key={`payroll-result-${op.id}`}><PayrollPassForm key={`${op.id}:${op.payrollRevision}`} operationId={op.id} revision={op.payrollRevision} passCount={op.payrollPassCount ?? productionOperationPassCount(op.operationType, op.sources)} sequences={op.sources.flatMap((s) => s.orderItem ? [s.orderItem.sequence] : [])} /></OrderOperationResult></div>)}</div>
       </section>}
     </Fragment>),
     packaging: (<Fragment key="packaging"><OrderPackagingGroupsSection
@@ -923,6 +929,8 @@ function renderAdminDetailDelivery(context: AdminDetailContext) {
                       运单号：{shipment.trackingNo}
                     </p>
                   ) : null}
+                  {/* 结果层按地址挂载：登记表单随登记版本重建，最后一票发货后整块移除，结果仍要看得到。 */}
+                  <OrderOperationResult key={`shipment-result-${shipment.id}`}>
                   {order.status !== OrderStatus.CANCELLED && order.status !== OrderStatus.FINISHED ? (
                     <ShipmentRegistrationForm key={`${shipment.id}:${shipment.registrationVersion}`}
                       orderId={order.id} shipmentId={shipment.id} version={shipment.registrationVersion}
@@ -935,6 +943,7 @@ function renderAdminDetailDelivery(context: AdminDetailContext) {
                       labels={shipment.labels.map((label) => ({ id: label.id, createdAt: label.createdAt.toISOString() }))}
                     />
                   ) : null}
+                  </OrderOperationResult>
                 </CardContent>
               </Card>
             </li>

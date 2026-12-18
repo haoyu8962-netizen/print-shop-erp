@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { ConfirmActionController, ConfirmActionDialog } from '@/components/ui-business';
 import { cn } from '@/lib/utils';
+import { useOrderOperationResult } from './OrderOperationResult';
 
 export type ShipmentRegistrationProps = {
   orderId: string; shipmentId: string; version: number;
@@ -48,6 +49,7 @@ export function ShipmentRegistrationForm(props: ShipmentRegistrationProps) {
   const [preview, setPreview] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [failed, setFailed] = useState(false);
+  const operationResult = useOrderOperationResult();
   const [processing, setProcessing] = useState(false);
   const [pending, startTransition] = useTransition();
   const [saved, setSaved] = useState(false);
@@ -72,10 +74,14 @@ export function ShipmentRegistrationForm(props: ShipmentRegistrationProps) {
       expectedPriceRevision: props.priceRevision, idempotencyKey: request.current.key,
       trackingNo: tracking, carrierCode: carrier, carrierName: name, confirm: String(confirm) })) form.set(key, String(value));
     if (photo) form.set('photo', photo);
+    operationResult?.clear();
     startTransition(async () => {
       try {
         const result = await registerShipmentAction(form);
-        setMessage(result.message); setFailed(!result.ok);
+        // 保存后表单随新登记版本重建，成功结果交给外层保留。
+        if (result.ok && operationResult) { operationResult.report({ title: result.message }); setMessage(''); }
+        else setMessage(result.message);
+        setFailed(!result.ok);
         // 没有变化时页面不会重新载入表单，保持可编辑。
         if (result.ok && !result.unchanged) setSaved(true);
       } catch { setFailed(true); setMessage('保存失败，请重试；若提示内容已更新，请刷新查看'); }

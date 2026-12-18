@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from 'react';
 import { updatePayrollPassAction } from '@/actions/production-payroll-pass';
+import { useOrderOperationResult } from '@/components/business/order/OrderOperationResult';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -10,7 +11,15 @@ import { DisabledReason, FormMessage } from '@/components/ui-business';
 export function PayrollPassForm({ operationId, revision, passCount, sequences }: {
   operationId: string; revision: number; passCount: number; sequences: number[];
 }) {
-  const [state, action, pending] = useActionState(updatePayrollPassAction, null);
+  const operationResult = useOrderOperationResult();
+  const [state, action, pending] = useActionState<Awaited<ReturnType<typeof updatePayrollPassAction>> | null, FormData>(async (previous, formData) => {
+    operationResult?.clear();
+    const next = await updatePayrollPassAction(previous, formData);
+    // 保存后表单随新版本重建，结果交给外层保留。
+    if (next.status === 'success') operationResult?.report({ title: next.message });
+    return next;
+  }, null);
+  const shownState = state?.status === 'success' && operationResult ? null : state;
   const [count, setCount] = useState(String(passCount));
   const [reason, setReason] = useState('');
   const [review, setReview] = useState(false);
@@ -34,6 +43,6 @@ export function PayrollPassForm({ operationId, revision, passCount, sequences }:
           : <Button type="button" variant="outline" onClick={() => setReview(true)}>核对调整</Button>;
       })()}
     </fieldset>
-    {state && <div role={state.status === 'error' ? 'alert' : 'status'}><FormMessage fieldId={`result-${operationId}`} tone={state.status}>{state.message}</FormMessage></div>}
+    {shownState && <div role={shownState.status === 'error' ? 'alert' : 'status'}><FormMessage fieldId={`result-${operationId}`} tone={shownState.status}>{shownState.message}</FormMessage></div>}
   </form>;
 }

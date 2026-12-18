@@ -482,7 +482,7 @@ PageHeader
 
 `/orders/[id]` 保留款式主栏与处理侧栏。每款、工单费用及当前待办各保留一层中性边框；规格字段、费用阶段和概览数值以对齐与间距分组，不嵌套装饰卡片。整单费用与当前金额共用费用区域，合计前保留细分隔线。历史、流水、版本、收货采用无外框分区，仅多条记录之间分隔；空态使用简短业务文字。补充资料从对应款式定位并展开，管理员不重复展示主栏已有规格；其他角色保留完整资料。审批输入、错误提示、按钮与键盘焦点继续保留必要边界；样式仅作用于详情页组合，不改变共享审批业务规则。
 
-详情侧栏通过 `AdminOrderDecisionPanel.hideHeading` 使用标准 `sr-only` 隐藏重复标题，保留区域的可访问名称；默认值为 false，独立面板和列表沿用可见标题。操作结果由该面板按工单编号保留，没有待办时面板也要挂载；只有内部的处理表单随工单版本重建。发货受限提示与恢复入口按 [UI 规范](docs/ui-规范.md#管理员工单详情布局2026-09-12)；`tests/visual/admin-responsive.spec.ts` 的 `shipping recovery exposes actual progress and respects address edit limits` 覆盖无计件进度、生产中禁发、历史完工单缺地址和可编辑单补地址的六视口明暗门禁。
+详情侧栏通过 `AdminOrderDecisionPanel.hideHeading` 使用标准 `sr-only` 隐藏重复标题，保留区域的可访问名称；默认值为 false，独立面板和列表沿用可见标题。操作结果由该面板按工单编号保留，没有待办时面板也要挂载；只有内部的处理表单随工单版本重建。详情页与编辑页的费用、补录生产资料、计薪次数和逐地址物流登记同样用 `OrderOperationResult` 按工单、工序或地址编号保留成功结果，内部表单仍随版本重建；开始下一次操作、价格再次变化或重新打开页面时不再显示。发货受限提示与恢复入口按 [UI 规范](docs/ui-规范.md#管理员工单详情布局2026-09-12)；`tests/visual/admin-responsive.spec.ts` 的 `shipping recovery exposes actual progress and respects address edit limits` 覆盖无计件进度、生产中禁发、历史完工单缺地址和可编辑单补地址的六视口明暗门禁。
 
 ### 制版明细填写字段
 

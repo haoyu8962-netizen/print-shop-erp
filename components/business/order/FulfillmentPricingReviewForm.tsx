@@ -17,6 +17,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Input } from '@/components/ui/input';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
 import { useOrderEditorAuxiliary } from './use-order-editor-auxiliary';
+import { useOrderOperationResult } from './OrderOperationResult';
 
 type Props = {
   orderId: string;
@@ -74,6 +75,7 @@ export function FulfillmentPricingReviewForm({ orderId, currentValue, isPricingP
   const [error, setError] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [formVersion, setFormVersion] = useState(0);
+  const operationResult = useOrderOperationResult();
   const dirty = !confirmed && (edited || target !== currentValue || accepted !== null);
   const auxiliary = useOrderEditorAuxiliary({ dirty, pending });
   function resetDraft() {
@@ -125,6 +127,7 @@ export function FulfillmentPricingReviewForm({ orderId, currentValue, isPricingP
     const { command, preview: quote, idempotencyKey } = accepted;
     busy.current = true;
     setError(null);
+    operationResult?.clear();
     startTransition(async () => {
       try {
         const result = await finalizeFulfillmentPricingAction(null, {
@@ -138,6 +141,8 @@ export function FulfillmentPricingReviewForm({ orderId, currentValue, isPricingP
         });
         if (result.status === 'success') {
           setConfirmed(true);
+          // 确认后表单随新价格版本重建，结果交给外层保留。
+          operationResult?.report({ title: '物流费用已确认。', priceRevision: quote.expectedPriceRevision + 1 });
           // The action revalidated; its response re-renders the page (DECISIONS 2026-08-27).
           onSuccess?.();
         } else {
@@ -158,7 +163,7 @@ export function FulfillmentPricingReviewForm({ orderId, currentValue, isPricingP
   const body = (
     <>
       {confirmed ? (
-        <p role="status" className="mt-3 text-sm">物流费用已确认。</p>
+        operationResult ? null : <p role="status" className="mt-3 text-sm">物流费用已确认。</p>
       ) : (
         <form key={formVersion} onSubmit={preview} onChange={invalidatePreview} aria-busy={pending} className="mt-4 min-w-0 space-y-4">
           <fieldset disabled={pending || auxiliary.blocked} className="min-w-0 space-y-4">

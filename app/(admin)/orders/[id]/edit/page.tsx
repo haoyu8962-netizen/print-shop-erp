@@ -2,6 +2,7 @@ import { getOrderProductionReadiness } from '@/lib/order/production-readiness-qu
 import { ProductionReadinessWarning } from '@/components/business/order/ProductionReadinessWarning';
 import { getLegacyProductionFactsRepair } from '@/lib/order/legacy-production-facts-presentation';
 import { LegacyProductionFactsRepairForm } from '@/components/business/order/LegacyProductionFactsRepairForm';
+import { OrderOperationResult } from '@/components/business/order/OrderOperationResult';
 import { OrderItemRemarkForm } from '@/components/business/order/OrderItemRemarkForm';
 import { SalesOrderEditor } from '@/components/business/order/SalesOrderEditor';
 import { AddOrderShipmentForm } from '@/components/business/order/AddOrderShipmentForm';
@@ -268,7 +269,10 @@ function AdministratorOrderEdit({order, external, pending, pricingPending, canPr
     return (
       <>
         <BreadcrumbEntity label={order.customName} />
-        {canRepairProductionFacts && repairFacts ? <LegacyProductionFactsRepairForm canRepair={canRepairProductionFacts} key={`repair-${order.revision}`} facts={repairFacts} /> : null}
+        {/* 结果层只按工单挂载：资料补齐后补录表单移除，保存结果仍要看得到。 */}
+        <OrderOperationResult key={`repair-result-${order.id}`}>{canRepairProductionFacts && repairFacts ? <LegacyProductionFactsRepairForm canRepair={canRepairProductionFacts} key={`repair-${order.revision}`} facts={repairFacts} /> : null}</OrderOperationResult>
+        {/* 编辑器随编辑版本重建，费用区的核价、收费和物流费用结果由外层按工单保留。 */}
+        <OrderOperationResult key={`editor-result-${order.id}`}>
         <AdminOrderEditor
           key={`${order.id}:${order.editVersion}`}
           orderId={order.id}
@@ -401,6 +405,7 @@ function AdministratorOrderEdit({order, external, pending, pricingPending, canPr
               canPrice, canCorrectFreight, commercialDetails, billsLogistics,
             }} />
         />
+        </OrderOperationResult>
       </>
     );
 

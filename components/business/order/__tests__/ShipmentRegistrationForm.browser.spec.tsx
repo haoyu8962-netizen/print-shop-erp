@@ -6,7 +6,10 @@ import '@/app/globals.css';
 const mocks = vi.hoisted(() => ({ save: vi.fn(), refresh: vi.fn() }));
 vi.mock('@/actions/shipment-registration', () => ({ registerShipmentAction: mocks.save }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
-vi.mock('@/components/ui-business', () => import('@/components/ui-business/ConfirmActionDialog'));
+vi.mock('@/components/ui-business', async () => ({
+  ...(await import('@/components/ui-business/ConfirmActionDialog')),
+  ...(await import('@/components/ui-business/ActionNotice')),
+}));
 import { ShipmentRegistrationForm, type ShipmentRegistrationProps } from '../ShipmentRegistrationForm';
 const props: ShipmentRegistrationProps = { orderId: 'order', shipmentId: 'shipment', version: 0, revision: 1, editVersion: 1, workOrderVersion: 1, priceRevision: 1, trackingNo: 'ZTO1', carrierCode: 'ZTO', carrierName: null, shipped: false, canConfirm: true, disabledReason: null, lastPending: true, amount: '25.00', labels: [] };
 let host: HTMLDivElement; let root: Root;

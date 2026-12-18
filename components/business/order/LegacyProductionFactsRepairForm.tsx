@@ -11,10 +11,19 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import type { getLegacyProductionFactsRepair } from '@/lib/order/legacy-production-facts-presentation';
 import { ProductionReadinessWarning } from './ProductionReadinessWarning';
+import { useOrderOperationResult } from './OrderOperationResult';
 
 type Props = { canRepair: boolean; facts: NonNullable<Awaited<ReturnType<typeof getLegacyProductionFactsRepair>>> };
 export function LegacyProductionFactsRepairForm({ facts, canRepair }: Props) {
-  const [state, action, pending] = useActionState(repairLegacyProductionFactsAction, null);
+  const operationResult = useOrderOperationResult();
+  const [state, action, pending] = useActionState<Awaited<ReturnType<typeof repairLegacyProductionFactsAction>> | null, FormData>(async (previous, formData) => {
+    operationResult?.clear();
+    const next = await repairLegacyProductionFactsAction(previous, formData);
+    // 保存后表单随新版本重建，资料补齐时整块移除，结果交给外层保留。
+    if (next?.status === 'success') operationResult?.report({ title: '生产资料已保存',
+      description: next.result.ready ? undefined : <ProductionReadinessWarning readiness={next.result} title="工单仍需补齐以下资料：" /> });
+    return next;
+  }, null);
   if (!canRepair) return null;
   if (facts.hasPendingRequest) return <ActionNotice tone="warning" title="暂不能补录生产资料"
     description="工单有待审核申请，补录后原申请不能再批准。请先批准或拒绝申请，再补录。" />;
@@ -49,6 +58,6 @@ export function LegacyProductionFactsRepairForm({ facts, canRepair }: Props) {
     </fieldset>
     {state?.status === 'error' ? <p role="alert" className="text-sm text-destructive">{state.message}</p> : null}
     {state?.status === 'invalid' ? <p role="alert" className="text-sm text-destructive">{Object.values(errors).flat().join('；')}</p> : null}
-    {state?.status === 'success' ? <><p role="status" className="text-sm">生产资料已保存</p><ProductionReadinessWarning readiness={state.result} title="工单仍需补齐以下资料：" /></> : null}
+    {state?.status === 'success' && !operationResult ? <><p role="status" className="text-sm">生产资料已保存</p><ProductionReadinessWarning readiness={state.result} title="工单仍需补齐以下资料：" /></> : null}
   </form>;
 }

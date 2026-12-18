@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
 import { ConfirmActionController, ConfirmActionDialog, DisabledReason } from '@/components/ui-business';
+import { useOrderOperationResult } from './OrderOperationResult';
 
 type Props = {
   orderId: string;
@@ -19,6 +20,7 @@ export function HistoricalBlankPriceEditor(props: Props) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const operationResult = useOrderOperationResult();
   return <Disclosure className="space-y-3 border-t pt-3">
     <DisclosureSummary className="min-h-11 cursor-pointer gap-2 py-3 text-sm font-medium">历史材料单价<DisclosureIndicator /></DisclosureSummary>
     {message ? <p role="status" className="text-sm">{message}</p> : null}
@@ -35,10 +37,15 @@ export function HistoricalBlankPriceEditor(props: Props) {
         </DisabledReason> : <ConfirmActionController level="L3" reasonLabel="定价依据" disabled={pending}
           trigger={<Button variant="outline">确认材料单价</Button>}
           onConfirm={(reason) => startTransition(async () => {
+            operationResult?.clear();
             const result = await confirmHistoricalBlankPriceAction({ orderId: props.orderId, itemId: item.id,
               expectedOrderRevision: props.orderRevision, expectedPriceRevision: props.priceRevision,
               unitPrice: value, reason });
-            setMessage(result.status === 'success' ? '材料单价已确认' : result.message);
+            if (result.status === 'success' && operationResult) {
+              // 确认后单价区随新价格版本重建，结果交给外层保留。
+              operationResult.report({ title: '材料单价已确认', priceRevision: props.priceRevision + 1 });
+              setMessage(null);
+            } else setMessage(result.status === 'success' ? '材料单价已确认' : result.message);
           })}>
           <ConfirmActionDialog action="确认材料单价"
             changes={[{ label: item.label, old: item.unitPrice ? `${item.unitPrice} 元 / 个` : '待核价', new: `${value} 元 / 个` }]}

@@ -59,6 +59,10 @@ test('待核价打样的编辑页只提供整单核价，确认后仍可调整�
   await saveProofTotal(page, '88', '打样整单价');
   await expect.poll(() => feeFacts(id)).toMatchObject({ status: 'CONFIRMED', pricing: 'ADMIN_CONFIRMED', total: '88.00', confirmed: '88.00',
     charges: [{ code: 'SAMPLE_FEE', amount: '88.00' }] });
+  // 编辑区随新版本重建后整单核价收起，上一次的结果仍要看得到。
+  await expect(page.locator('details').filter({ has: page.locator('summary', { hasText: '整单核价' }) })).not.toHaveAttribute('open', { timeout: 30_000 });
+  await expect(page.locator('#saved-fees')).toContainText('88.00');
+  await expect(page.getByRole('status').filter({ hasText: /费用已确认：.*工单总额 88\.00/ })).toBeInViewport();
 
   await page.goto(`/orders/${id}/edit`);
   await expect(page.locator('#saved-fees')).toContainText('88.00');
@@ -90,5 +94,15 @@ test('寄样单的编辑页不提供版费与附加费，保留物流费用确�
   await expect(page.getByRole('heading', { name: '物流费用确认', exact: true })).toBeVisible();
   await expect(page.locator('summary').filter({ hasText: '整单核价' })).toHaveCount(0);
   expect(await feeFacts(id)).toEqual(before);
+
+  const freight = page.locator('#fulfillment-pricing');
+  await freight.getByLabel('实际对客快递费（元，选填）').fill('9.50');
+  await freight.getByLabel('收费调整说明').fill('快递公司账单');
+  await freight.getByRole('button', { name: '预览费用差额', exact: true }).click();
+  await freight.getByRole('button', { name: '确认物流费用', exact: true }).click();
+  await expect.poll(async () => (await feeFacts(id)).charges.find(charge => charge.code === 'SHIPPING_FEE')?.amount).toBe('9.50');
+  // 表单换成新价格版本并清空后，结果仍要看得到。
+  await expect(freight.getByLabel('实际对客快递费（元，选填）')).toHaveValue('', { timeout: 30_000 });
+  await expect(page.getByRole('status').filter({ hasText: '物流费用已确认' })).toBeInViewport();
   expect(errors).toEqual([]);
 });
