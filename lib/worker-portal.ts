@@ -569,7 +569,7 @@ export async function getWorkerSalaryDetail(
   actor: WorkerSalaryActor,
 ) {
   requireOperationSalaryActor(actor);
-  return db.dailyWorkerSalary.findFirst({
+  const salary = await db.dailyWorkerSalary.findFirst({
     // The workerId predicate is deliberately in the database query rather
     // than checked after reading, so another worker's salary never enters
     // process memory or the React render tree.
@@ -590,6 +590,27 @@ export async function getWorkerSalaryDetail(
       },
     },
   });
+  if (!salary) return null;
+  // 只有旧生产任务的工单没有当前工序，师傅打不开工单详情；这类明细只显示单号，从任务链接查看。
+  const visible = await workerVisibleOrderIds(actor, salary.items.map((item) => item.orderId));
+  return {
+    ...salary,
+    items: salary.items.map((item) => ({ ...item, orderDetailVisible: visible.has(item.orderId) })),
+  };
+}
+
+/** 给定工单中，师傅工单列表与详情会显示的那些。 */
+async function workerVisibleOrderIds(actor: WorkerActor, orderIds: string[]): Promise<Set<string>> {
+  const ids = [...new Set(orderIds)];
+  if (ids.length === 0) return new Set();
+  const operationType = await getReporterOperationTypeOrNull(actor);
+  const rows = await db.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    SELECT current_order."id"
+      FROM "Order" AS current_order
+     WHERE current_order."id" IN (${Prisma.join(ids)})
+       AND (${currentVersionWorkerOrderPredicate(operationType, actor.id)})
+  `);
+  return new Set(rows.map((row) => row.id));
 }
 
 export async function listWorkerHourlyPayrolls(

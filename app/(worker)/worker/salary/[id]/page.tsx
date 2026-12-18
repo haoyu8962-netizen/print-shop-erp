@@ -205,12 +205,16 @@ export default async function WorkerSalaryDetailPage({ params }: PageProps) {
             <li key={item.id} className="py-3 text-sm">
               <div className="flex min-w-0 flex-wrap items-start gap-3 sm:flex-nowrap">
                 <div className="min-w-0 flex-1">
-                  <Link
-                    href={`/worker/orders/${item.orderId}`}
-                    className="worker-wrap-anywhere inline-flex min-h-11 min-w-11 items-center font-sans tabular-nums text-foreground underline decoration-primary"
-                  >
-                    {item.orderNo}
-                  </Link>
+                  {item.orderDetailVisible ? (
+                    <Link
+                      href={`/worker/orders/${item.orderId}`}
+                      className="worker-wrap-anywhere inline-flex min-h-11 min-w-11 items-center font-sans tabular-nums text-foreground underline decoration-primary"
+                    >
+                      {item.orderNo}
+                    </Link>
+                  ) : (
+                    <p className="worker-wrap-anywhere font-sans tabular-nums font-medium">{item.orderNo}</p>
+                  )}
                   <p className="worker-wrap-anywhere mt-1">
                     {item.orderItemName} · {item.craftName}
                   </p>

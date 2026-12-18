@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser } from '@playwright/test';
 import { prepareScanProduction } from './_assigned-production';
 import { E2E_PASSWORD, login, withDb } from './_helpers';
@@ -51,6 +52,31 @@ test('从历史日薪的旧任务返回时，打包工和开机师傅都回到�
     await page.getByRole('link', { name: '返回历史日薪档案' }).click();
     await page.waitForURL(/\/worker\/salary\?view=history[^/]*$/);
     await expect(page.getByRole('navigation', { name: '历史工资类型' }).getByRole('link', { name: '历史日薪' })).toHaveAttribute('aria-current', 'page');
+    expect(errors).toEqual([]);
+    await context.close();
+  }
+});
+
+test('历史日薪明细：只有旧任务的工单号不再链接到打不开的工单，仍在新流程中的工单可以打开', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const data = prepareLegacyDailySalaries();
+  for (const worker of [data.packer, data.machine]) {
+    const { context, page, errors } = await signIn(browser, worker.workerId, `/worker/salary/${worker.salaryId}`);
+    const tasks = page.locator('section').filter({ hasText: '计件任务（2）' });
+    await expect(tasks.getByText(worker.orderNo, { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: worker.orderNo, exact: true })).toHaveCount(0);
+    for (const [width, dark] of [[320, false], [1280, true]] as const) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.evaluate(value => document.documentElement.classList.toggle('dark', value), dark);
+      await expect.poll(() => page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' || a.pending).length)).toBe(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect((await new AxeBuilder({ page }).include('main').analyze()).violations).toEqual([]);
+      await page.screenshot({ path: test.info().outputPath(`${worker === data.packer ? 'packer' : 'machine'}-${width}.png`) });
+    }
+    // 新流程工单有烫金与打包工序，两个岗位都能打开。
+    await page.getByRole('link', { name: worker.currentOrderNo, exact: true }).click();
+    await page.waitForURL(new RegExp(`/worker/orders/${worker.currentOrderId}$`));
+    await expect(page.getByRole('heading', { level: 1, name: '工序工单' })).toBeVisible();
     expect(errors).toEqual([]);
     await context.close();
   }
