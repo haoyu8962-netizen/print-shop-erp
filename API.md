@@ -90,7 +90,7 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 
 `createPurchaseOrderAction`、`createBomAction` 新表单提交 `draftId` 与 `clientRequestId`（UUID，必须成对）。服务端从当前会话取得 actor，按 actor / 表单类型 / 请求键串行核对；取得请求锁后复核当前账号启用状态和对应创建权限（含重放与状态查询）；同键同规范化事实返回原实体并显示“该录入此前已创建”，同键异内容拒绝。旧表单两键均缺失时保留兼容，但不提供自动恢复去重承诺。BOM 行数明确限制为 1～20。
 
-`getFormCreationStatusAction({kind,draftId,clientRequestId,payload?})` 使用对应创建权限和同一事务锁，返回 `not-created` 或 `created`（授权实体详情地址、业务差异）。查询超时不意味着创建失败，客户端只允许沿用原键续填重试；明确“另建一单”才换键。详情回执 `createdDraft` / `creationRequest` 必须经服务器核对 actor、类型、draftId 和实体，才清理浏览器草稿。
+`getFormCreationStatusAction({kind,draftId,clientRequestId,payload?})` 使用对应创建权限和同一事务锁，返回 `not-created` 或 `created`（授权实体详情地址、业务差异）。业务差异的前后文字与录入选项写法一致：供应商、物料和产品带编码，分类写出完整上级，同名对象也能分辨。查询超时不意味着创建失败，客户端只允许沿用原键续填重试；明确“另建一单”才换键。详情回执 `createdDraft` / `creationRequest` 必须经服务器核对 actor、类型、draftId 和实体，才清理浏览器草稿。
 
 同键内容冲突的错误结果附 `creationConflict: true`，页面自动重新核对原请求；查询不可用时保留当前输入与“重新核对”，未知状态不提供另建。提交等待期间不能切换录入身份；明确另建后，旧请求的错误和字段提示不再显示。表单仍直接绑定原 Server Action，无 JavaScript 时可原生提交并通过返回列表重新新建。
 
