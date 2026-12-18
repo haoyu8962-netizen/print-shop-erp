@@ -58,8 +58,23 @@ log_format erp_redacted '$remote_addr - $remote_user [$time_local] '
                         '"$request_method $erp_log_uri $server_protocol" '
                         '$status $body_bytes_sent "$http_referer" "$http_user_agent"';
 
+# PDF 限流按是否带 jobId 分两个桶（空 key 不计数，同上）：
+#   不带 jobId → 可能新建任务或按需渲染，计入 erp_heavy（10r/m）
+#   带 jobId   → 只查询或取回已有任务的结果，不会渲染，计入 erp_pdf_job（60r/m）
+# 等待页每 3 秒查询一次（status=1&jobId=…），生成完成后再用同一 jobId 打开 PDF。
+# 若两者也计入 erp_heavy，排队半分钟后查询和打开都会收到 429，用户被带离等待页。
+map $arg_jobid $erp_pdf_render_key {
+    ""      $binary_remote_addr;
+    default "";
+}
+map $arg_jobid $erp_pdf_job_key {
+    ""      "";
+    default $binary_remote_addr;
+}
+
 limit_req_zone $erp_auth_limit_key zone=erp_auth:10m rate=10r/m;
-limit_req_zone $binary_remote_addr zone=erp_heavy:10m rate=10r/m;
+limit_req_zone $erp_pdf_render_key zone=erp_heavy:10m rate=10r/m;
+limit_req_zone $erp_pdf_job_key zone=erp_pdf_job:10m rate=60r/m;
 
 # ── HTTP → HTTPS 跳转 ──
 server {
@@ -146,8 +161,10 @@ server {
     }
 
     # PDF 仍是按需 Chromium 生成；限流避免同一来源并发压垮 Web。
+    # 两个桶各自只计入自己的请求（见上方 map）；等待页遇到 429 会放慢查询并保留原页。
     location ~ ^/api/orders/[^/]+/pdf$ {
         limit_req zone=erp_heavy burst=2 nodelay;
+        limit_req zone=erp_pdf_job burst=20 nodelay;
         limit_req_status 429;
         proxy_pass http://127.0.0.1:3000;
         proxy_http_version 1.1;

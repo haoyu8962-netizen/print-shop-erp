@@ -65,6 +65,13 @@ async function poll() {
    panel.removeAttribute('aria-busy');
    message.textContent = '登录已失效或无权查看，请返回工单重新登录。'; return;
   }
+  // 反向代理限流（429）只说明查询太密，任务仍在：放慢查询，不计入网络失败次数。
+  if (response.status === 429) {
+   if (Date.now() - started < 120000) { setTimeout(poll, 10000); return; }
+   panel.removeAttribute('aria-busy');
+   retry.textContent = '立即重试';
+   message.textContent = '查询过于频繁，已停止自动查询。请稍后手动查询或使用网页打印。'; return;
+  }
   const data = await response.json();
   if (stopped) return;
   if (!['ready', 'pending', 'failed'].includes(data.state)) throw new Error('status');
