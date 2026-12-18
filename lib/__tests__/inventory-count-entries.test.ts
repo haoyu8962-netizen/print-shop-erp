@@ -9,6 +9,7 @@ import {
   parseCountValue,
   pinDisplayedBookQuantities,
   sameBookQuantity,
+  summarizeCountDifferences,
   type CountEntry,
 } from '../inventory-count-entries';
 
@@ -177,5 +178,39 @@ describe('sameBookQuantity', () => {
 describe('countKey', () => {
   it('和服务端 staleKeys 的形状一致', () => {
     expect(countKey('mat1', 'loc1')).toBe('mat1:loc1');
+  });
+});
+
+describe('summarizeCountDifferences', () => {
+  const location = fixtureRow().locations[0]!;
+  const paper = fixtureRow({ id: 'paper', unit: '张', locations: [{ ...location, currentStock: '20.00' }] });
+  const film = fixtureRow({ id: 'film', unit: '卷', locations: [{ ...location, currentStock: '20.00' }] });
+  const card = fixtureRow({ id: 'card', unit: '张', locations: [{ ...location, currentStock: '0.10' }] });
+  const entry = (value: string, book = '20.00'): CountEntry => ({ value, book, material });
+
+  it('盘盈和盘亏按单位分别合计，不同单位不相加，相同单位按分精确相加', () => {
+    const rows = [paper, film, card];
+    const snapshots = pinDisplayedBookQuantities({}, rows);
+    expect(summarizeCountDifferences(rows, {
+      'paper:loc1': entry('10'),
+      'film:loc1': entry('18'),
+      'card:loc1': entry('0.3', '0.10'),
+    }, snapshots)).toEqual({
+      changed: 3,
+      surplus: [{ unit: '张', quantity: '0.20' }],
+      shortage: [{ unit: '卷', quantity: '2.00' }, { unit: '张', quantity: '10.00' }],
+    });
+  });
+
+  it('未填写、与账面相同或停用物料的行不计入差异，账面数以首次展示为准', () => {
+    const snapshots = pinDisplayedBookQuantities({}, [paper, film]);
+    const refreshed = [
+      { ...paper, locations: [{ ...location, currentStock: '25.00' }] },
+      { ...film, isActive: false },
+    ];
+    expect(summarizeCountDifferences(refreshed, {
+      'paper:loc1': entry('20'),
+      'film:loc1': entry('5'),
+    }, snapshots)).toEqual({ changed: 0, surplus: [], shortage: [] });
   });
 });

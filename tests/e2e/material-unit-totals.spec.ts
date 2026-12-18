@@ -26,6 +26,45 @@ async function seedUnitMaterials() {
   return { suffix, warehouseId, locationId, materials };
 }
 
+test('盘点页的盘盈和盘亏合计按计量单位分别显示，过账后各物料库存正确', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const { suffix, materials } = await seedUnitMaterials();
+  const [first, second] = materials;
+  await login(page, { username: E2E_USERS.owner.username, password: E2E_PASSWORD, from: '/owner/materials/count' });
+  await expect(page.getByRole('heading', { name: '库存盘点', exact: true })).toBeVisible();
+  await page.getByRole('textbox', { name: '搜索盘点物料' }).fill(suffix);
+  await page.locator('#inventory-count-search-form').getByRole('button', { name: '搜索', exact: true }).click();
+  const firstInput = page.getByRole('textbox', { name: `${first!.name} 实盘数`, exact: true });
+  const secondInput = page.getByRole('textbox', { name: `${second!.name} 实盘数`, exact: true });
+  await expect(firstInput).toBeVisible();
+  await expect(secondInput).toBeVisible();
+  await firstInput.fill('10');
+  await secondInput.fill('18');
+
+  const summaryValue = (label: string) => page.getByText(label, { exact: true }).locator('xpath=following-sibling::div');
+  await expect(summaryValue('盘亏合计')).toHaveText('10.00 个、2.00 箱');
+  await expect(summaryValue('盘盈合计')).toHaveText('0');
+
+  await firstInput.fill('30');
+  await secondInput.fill('22');
+  await expect(summaryValue('盘盈合计')).toHaveText('10.00 个、2.00 箱');
+  await expect(summaryValue('盘亏合计')).toHaveText('0');
+
+  await page.getByRole('button', { name: '核对并提交盘点过账（2 条）', exact: true }).click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText('盘盈 10.00 个、2.00 箱');
+  await expect(dialog).not.toContainText('12.00');
+  await dialog.getByRole('textbox', { name: '盘点过账原因', exact: true }).fill('按单位核对盘点合计');
+  await dialog.getByRole('button', { name: '确认过账', exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  await expect.poll(() => withSupplyChainDb(async (db) => (await db.query<{ id: string; stock: string }>(
+    'SELECT id, "currentStock"::text AS stock FROM "Material" WHERE id = ANY($1::text[]) ORDER BY id', [[first!.id, second!.id]],
+  )).rows.map((row) => row.stock))).toEqual(['30.00', '22.00']);
+  expect(errors).toEqual([]);
+});
+
 test('车间用料的今日入库和出库按计量单位分别显示，不把个和箱相加', async ({ page }) => {
   const { suffix, warehouseId, locationId, materials } = await seedUnitMaterials();
   await withSupplyChainDb(async (db) => {

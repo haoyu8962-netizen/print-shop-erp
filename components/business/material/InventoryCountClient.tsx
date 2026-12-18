@@ -27,8 +27,10 @@ import {
   parseCountValue,
   pinDisplayedBookQuantities,
   sameBookQuantity,
+  summarizeCountDifferences,
   type CountEntry,
 } from '@/lib/inventory-count-entries';
+import { unitQuantityText } from '@/lib/unit-quantity-totals';
 import { MATERIAL_CATEGORY_LABELS } from '@/lib/material-labels';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 
@@ -208,29 +210,11 @@ function useInventoryCountController({ action, initialIdempotencyKey, initialRow
     submittedItems.length > INVENTORY_COUNT_SUBMIT_LIMIT;
 
   const totals = useMemo(() => {
-    let changed = 0;
-    let surplus = 0;
-    let shortage = 0;
-    for (const row of rows) {
-      if (!row.isActive) continue;
-      for (const location of row.locations) {
-        const counted = parseCountValue(
-          counts[countKey(row.id, location.locationId)]?.value ?? '',
-        );
-        if (counted === null) continue;
-        const key = countKey(row.id, location.locationId);
-        const book = bookSnapshots[key] ?? location.currentStock;
-        const diff = counted - Number(book);
-        if (diff === 0) continue;
-        changed += 1;
-        if (diff > 0) surplus += diff;
-        else shortage += Math.abs(diff);
-      }
-    }
+    const summary = summarizeCountDifferences(rows, counts, bookSnapshots);
     return {
-      changed,
-      surplus: surplus.toFixed(2),
-      shortage: shortage.toFixed(2),
+      changed: summary.changed,
+      surplus: unitQuantityText(summary.surplus),
+      shortage: unitQuantityText(summary.shortage),
     };
   }, [bookSnapshots, counts, rows]);
 
@@ -657,7 +641,7 @@ export function InventoryCountClient(props: Parameters<typeof useInventoryCountC
                   ...(keptEntries.length > 0
                     ? [`其他搜索结果中已填写的 ${keptEntries.length} 个库位不在本次提交范围内，填写内容会保留。`]
                     : []),
-                  `页面数值汇总：盘盈 ${totals.surplus}、盘亏 ${totals.shortage}；不同物料单位不可合并比较，以表格逐行差异为准。`,
+                  `差异合计按计量单位分别统计：盘盈 ${totals.surplus}；盘亏 ${totals.shortage}。`,
                   '无冲突的行会更新库位库存并写入盘点流水；实盘数为 0 表示该库位全部盘亏。',
                   '若部分库位的账面数在盘点期间发生变化，那些行不会过账，但其他无冲突行仍可能成功。',
                 ]
