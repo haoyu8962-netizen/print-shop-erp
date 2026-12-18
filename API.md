@@ -636,6 +636,7 @@ pending/unavailable 另有 `phase`（queued/rendering/merging）。
 - 没有 `destinationFingerprint` 的历史日志无法核对原群，`NOT_DELIVERED_RETRY` 在写入前返回 `DESTINATION_UNVERIFIABLE`，通知页同时禁用按钮并说明原因；`DELIVERED` / `IGNORED` 照常可用。同组重新入队时，缺少该字段的 `RETRYING` 日志先关闭为 `FAILED`，其余群照常补发，返回值 `unverifiableClosedCount` 与审计 `after.unverifiableClosedLogs` 记录这些日志。
 - `closeUndeliveredNotificationAction`（`notification:config`）结束自动重试已经停止的消息：仅接受 `RETRYING` 且任务为 `DEAD` 的日志，按 `deliveryStateVersion` 校验并要求 1–500 字理由。日志改为 `FAILED`（“人工关闭：理由”），审计动作为 `CLOSE_UNDELIVERED_NOTIFICATION`，任务保持原状，不发送消息。
 - 完工通知人工重发前重新核对工单：已取消或已改版时不发送，重发目标的 `RETRYING` 日志关闭为 `FAILED` / `notification superseded before webhook send`，任务正常结束。
+- 交期逾期通知（`ORDER_OVERDUE`）在每次发送和人工重发前按 `scanOverdueOrders` 的口径重新核对工单：已不在需要催交的状态（如已发货、已取消）或交期已改到今天及以后时不发送，处理方式同上。仍逾期的首次发送和自动重试按工单当前的交期、逾期天数与状态重新生成内容；人工重发沿用原内容。
 - 带有 `manualReplay` 的通知任务耗尽次数后，同一 `dedupeKey` 的业务触发不会重新入队，也不覆盖原收件群和原内容（`enqueueBackgroundJob` 返回 `requeued: false`）。管理员可在后台任务页重试原任务，或在通知页选择“不再补发”。
 
 ### PDF 单张下载、状态查询与恢复（2026-09-30）

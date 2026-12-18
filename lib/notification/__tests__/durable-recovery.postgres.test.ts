@@ -244,6 +244,66 @@ postgres('通知投递中断后的恢复', () => {
     });
   });
 
+  describe('逾期通知排队期间工单有变化', () => {
+    async function queuedOverdueOrder() {
+      round += 1;
+      const group = await createGroup(prefix, `overdue_${round}`);
+      restoreRule = await replaceRule(
+        'ORDER_OVERDUE', [group.id], '{orderNo} 交期 {promisedDate} 状态 {status}');
+      const sales = await createFixtureUser(`${prefix}_overdue_${round}`, Role.SALES, '逾期销售');
+      const orderId = await createExternalDraft(sales, { quantity: 1000, unitsPerBag: 10 });
+      await submitWithLatestQuote(orderId, sales);
+      const order = await db.order.update({
+        where: { id: orderId },
+        data: { status: 'CONFIRMED', promisedDate: new Date('2026-10-01T00:00:00Z') },
+      });
+      const job = await createNotificationJob('ORDER_OVERDUE', {
+        orderId, orderNo: order.orderNo, externalSalesName: '逾期销售', customerRef: '未填',
+        promisedDate: '2026/10/01', daysOverdue: 1, status: '已确认' });
+      return { group, job, orderId, orderNo: order.orderNo };
+    }
+
+    it('已发货：不再发送逾期催单，也不留发送记录', async () => {
+      const { job, orderId } = await queuedOverdueOrder();
+      await db.order.update({ where: { id: orderId }, data: { status: 'SHIPPED' } });
+
+      expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
+
+      expect(sent()).toEqual([]);
+      expect(await deliveryLogs(job.dedupeKey)).toEqual([]);
+    });
+
+    it('回执未知后已发货：人工确认未送达也不再重发，消息结束为失败', async () => {
+      const { group, job, orderId } = await queuedOverdueOrder();
+      transport.send.mockResolvedValueOnce(unknown);
+      expect(await runJobOnce(job.id)).toMatchObject({
+        status: BackgroundJobStatus.DEAD, lastErrorCode: 'NotificationDeliveryUnknownError' });
+      transport.send.mockClear();
+      await db.order.update({ where: { id: orderId }, data: { status: 'SHIPPED' } });
+
+      expect(await resolve(job.dedupeKey, group.id, 'NOT_DELIVERED_RETRY')).toMatchObject({ rearmed: true });
+      expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
+
+      expect(sent()).toEqual([]);
+      expect(await deliveryLog(job.dedupeKey, group.id)).toMatchObject({
+        status: NotificationStatus.FAILED, errorMessage: 'notification superseded before webhook send' });
+    });
+
+    it('仍然逾期：按当前状态与交期发送', async () => {
+      const { group, job, orderId, orderNo } = await queuedOverdueOrder();
+      await db.order.update({
+        where: { id: orderId },
+        data: { status: 'PACKING', promisedDate: new Date('2026-10-02T00:00:00Z') },
+      });
+
+      expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
+
+      expect(sent()).toEqual([
+        { url: group.webhookUrl, content: `${orderNo} 交期 2026/10/02 状态 待打包发货` },
+      ]);
+    });
+  });
+
   describe('人工重发耗尽次数后再次触发同一通知', () => {
     it.each([
       ['持续限流', async () => { transport.send.mockResolvedValue(limited); }],
