@@ -94,7 +94,7 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 
 同键内容冲突的错误结果附 `creationConflict: true`，页面自动重新核对原请求；查询不可用时保留当前输入与“重新核对”，未知状态不提供另建。提交等待期间不能切换录入身份；明确另建后，旧请求的错误和字段提示不再显示。表单仍直接绑定原 Server Action，无 JavaScript 时可原生提交并通过返回列表重新新建。
 
-补资料只接收 `form_origin`、`form_draftId`、`form_nonce`、`form_entityType`、`form_target`；来源限定 `purchase-new` / `bom-new`，目的地由固定映射产生。成功额外返回 `form_entityId`。`resolveSupplementAction` 重新核对来源及资料权限、启用状态、供应商类型和分类适用性。采购补供应商不接受 CUSTOMER 类型。协议不接收任意返回 URL，身份标识不是授权凭证；供应商独立新建的原有受限 `returnTo` 保持兼容。
+补资料只接收 `form_origin`、`form_draftId`、`form_nonce`、`form_entityType`、`form_target`；来源限定 `purchase-new` / `bom-new`，目的地由固定映射产生。成功额外返回 `form_entityId`。`resolveSupplementAction` 重新核对来源及资料权限、启用状态、供应商类型和分类适用性。采购补供应商不接受 CUSTOMER 类型。协议不接收任意返回 URL，身份标识不是授权凭证；供应商独立新建的原有受限 `returnTo` 保持兼容；带 `returnTo=/owner/purchases/new` 新建时同样只提供并只接受 SUPPLIER / BOTH，提交 CUSTOMER 在保存前以类型字段错误拒绝。
 
 ## 2026-09-13 管理员建单人工定价与拆址修复
 

@@ -628,6 +628,39 @@ test('往来方早先把超过 64 字的名称写作联系人，原样打开编�
   });
 });
 
+test('从新建采购单链接新建往来方只能选供应商类型，提交客户会被拒绝且不创建', async ({ page }) => {
+  test.setTimeout(90_000);
+  const actor = await seedMasterDataAdmin();
+  const entry = '/owner/parties/new?type=SUPPLIER&returnTo=%2Fowner%2Fpurchases%2Fnew';
+  await login(page, { username: actor.username, password: E2E_PASSWORD, from: entry });
+  const typeSelect = page.getByLabel('类型', { exact: true });
+  await expect(typeSelect.locator('option')).toHaveText(['供应商', '客户/供应商']);
+  await expect(typeSelect).toHaveValue('SUPPLIER');
+
+  // 页面不给客户选项；直接提交客户类型时也要在保存前拒绝。
+  const customerName = `采购入口客户${actor.suffix}`;
+  await page.getByLabel('名称', { exact: true }).fill(customerName);
+  await typeSelect.evaluate((select: HTMLSelectElement) => {
+    select.add(new Option('客户', 'CUSTOMER'));
+    select.value = 'CUSTOMER';
+  });
+  await page.getByRole('button', { name: '创建客户/供应商', exact: true }).click();
+  await expect(page.getByText('采购只能使用供应商或客户/供应商，请调整类型').first()).toBeVisible();
+  await expect(page).toHaveURL((url) => url.pathname === '/owner/parties/new');
+  expect(await withLedgerDb(async (db) => (await db.query('SELECT count(*)::int AS n FROM "Party" WHERE name=$1', [customerName])).rows[0].n)).toBe(0);
+
+  const bothName = `采购入口两用${actor.suffix}`;
+  await page.goto(entry);
+  await page.getByLabel('名称', { exact: true }).fill(bothName);
+  await page.getByLabel('类型', { exact: true }).selectOption('BOTH');
+  await page.getByRole('button', { name: '创建客户/供应商', exact: true }).click();
+  await expect(page).toHaveURL((url) => url.pathname === '/owner/purchases/new' && Boolean(url.searchParams.get('supplierPartyId')));
+  const bothId = new URL(page.url()).searchParams.get('supplierPartyId')!;
+  expect((await readPartyState(bothId)).party).toMatchObject({ type: 'BOTH', name: bothName });
+  await expect(page.getByText('供应商已创建').first()).toBeVisible();
+  await expect(page.getByLabel('供应商', { exact: true })).toHaveValue(bothId);
+});
+
 test('往来方默认收货地址：先粘贴省份再补粘贴其余地址，保存的省份与详细地址一致', async ({ page }) => {
   test.setTimeout(90_000);
   const actor = await seedMasterDataAdmin();
