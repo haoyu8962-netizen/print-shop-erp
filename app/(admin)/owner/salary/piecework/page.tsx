@@ -90,9 +90,8 @@ export default async function PieceworkSettlementPage({
         actions={
           <div className="flex flex-wrap gap-2">
             <a
-              href={`/api/salary/piecework-settlements/export?from=${workDate}&to=${workDate}`}
+              href={`/api/salary/piecework-settlements/export?from=${workDate}&to=${workDate}${status ? `&status=${status}` : ''}`}
               className={buttonVariants({ variant: 'outline' })}
-
               download
             >
               <Download className="mr-2 size-4" />

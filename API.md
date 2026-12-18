@@ -205,7 +205,7 @@ v2 月账单入账前使用 Decimal 核对加工费＋对客收费明细＝工�
 | `GET /api/orders/:id/pdf` | Session + production print scope | path `id`；query `mode=order`（可省略）；durable 重试可带 `jobId` | PDF `200`；排队为就地查询进度的 HTML `202`；非法模式 `400`；未授权 `401`；不可见 `404`；升版 `409`；渲染或分页失败 `500`；生成服务不可用或任务等待达到两分钟 `503`（手动查询原任务，不自动刷新） |
 | `GET /api/orders/exports/:id` | Permission `order:export:all` | export id | XLSX `200`；生成中 `409`；失败或文件已丢失 `410`；不存在或过期 `404`；文件暂时无法读取 `503` + `Retry-After`，记录仍可下载 |
 | `GET /api/owner/agent-bills/exports/:id` | Permission `bill:view:all`，仅导出发起人 | export id | 同上 |
-| `GET /api/salary/piecework-settlements/export` | Permission `salary:view:all`，复核数据库账号状态 | query `from`/`to`，可选 `workerId` | XLSX `200`；输入错误 `400`；未授权 `401` |
+| `GET /api/salary/piecework-settlements/export` | Permission `salary:view:all`，复核数据库账号状态 | query `from`/`to`，可选 `workerId`、`status`（`LOCKED` 已锁定未发 / `PAID` 已发放，省略为全部，与计件结算列表筛选一致） | XLSX `200`；输入错误 `400`；未授权 `401` |
 | `GET /api/salary/piecework/export` | Permission `salary:view:all` | query `date` 或 `from`/`to`，可选 `workerId`、`paid`（`paid` 仅已发 / `unpaid` 仅未发，省略为全部，与历史日薪列表筛选一致） | XLSX `200`；输入错误 `400`；未授权 `401` |
 
 Proxy 对已纳入拦截的 API 匿名请求返回 JSON `401`，不重定向到登录 HTML；页面请求仍跳转登录。路由继续校验数据库账号状态、角色及资源所有权，不依赖 Proxy 作为最终授权。PDF 的内联渲染失败与后台任务失败只返回白名单错误码和恢复建议，不返回底层异常正文或部署路径；未知异常统一为 `PDF_GENERATION_FAILED`。

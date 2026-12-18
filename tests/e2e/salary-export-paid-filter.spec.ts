@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { readWorkbookSheets } from '../durable/_xlsx';
+import { prepareAssignedProduction } from './_assigned-production';
 import { login, withDb } from './_helpers';
 
 async function downloadSheets(page: Page, linkName: string) {
@@ -68,4 +69,48 @@ test('历史日薪与计件结算区间导出包含首尾最多 366 天', async 
     expect(tooLong.status()).toBe(400);
     expect(await tooLong.json()).toEqual({ error: '单次最多导出 366 天' });
   }
+});
+
+test('计件结算筛选已锁定未发后，导出不包含已发放的结算', async ({ page }) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const day = '2026-10-21';
+  const token = randomUUID().slice(0, 8);
+  type Row = { name: string; settlementId: string };
+  const [paid, locked] = prepareAssignedProduction<[Row, Row]>(`
+    const result = [];
+    for (const name of ['已发放${token}', '未发放${token}']) {
+      const worker = await facts.newWorker(name);
+      const { jobs: [job] } = await facts.releasedOrder([worker], '${day}');
+      await facts.register(job.id, 'BACKFILL', '${day}');
+      result.push({ name, settlementId: (await lockDay(worker.id, '${day}')).id });
+    }
+    return result;`);
+  await withDb((db) => db.query(
+    `UPDATE "PieceworkSettlement" SET status = 'PAID', "paidAt" = now() WHERE id = $1`,
+    [paid.settlementId],
+  ));
+
+  await login(page, { from: `/owner/salary/piecework?date=${day}` });
+  await page.getByRole('combobox', { name: '状态' }).selectOption('LOCKED');
+  await page.getByRole('button', { name: '筛选', exact: true }).click();
+  await expect(page).toHaveURL(/status=LOCKED/);
+  const table = page.getByRole('region', { name: '已锁定计件结算' });
+  await expect(table.getByText(locked.name)).toBeVisible();
+  await expect(table.getByText(paid.name)).toHaveCount(0);
+
+  const summary = Object.values(await downloadSheets(page, '导出计件结算'))[0]!;
+  expect(summary.filter((row) => row['报工人']?.endsWith(token)).map((row) => row['报工人'])).toEqual([locked.name]);
+  expect(summary.every((row) => row['状态'] === '已锁定')).toBe(true);
+
+  // 选“全部”时仍导出两种状态。
+  const all = await page.request.get(`/api/salary/piecework-settlements/export?from=${day}&to=${day}`);
+  expect(all.status()).toBe(200);
+  const allNames = Object.values(readWorkbookSheets(await all.body()))[0]!
+    .filter((row) => row['报工人']?.endsWith(token)).map((row) => row['报工人']).sort();
+  expect(allNames).toEqual([paid.name, locked.name].sort());
+  const invalid = await page.request.get(`/api/salary/piecework-settlements/export?from=${day}&to=${day}&status=DRAFT`);
+  expect(invalid.status()).toBe(400);
+  expect(errors).toEqual([]);
 });
