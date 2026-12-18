@@ -1,5 +1,6 @@
 vi.mock('@/lib/order/production-readiness', () => ({ inspectOrderProductionReadinessInTx: vi.fn().mockResolvedValue(null) }));
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { canTransitionOrder } from '../status-machine';
 import {
   OrderChangeRequestStatus,
   OrderCustomerChargeStatus,
@@ -530,7 +531,31 @@ describe('admin order workspace predicates', () => {
     });
 
     expect(capabilities.confirm).toBe(false);
-    expect(capabilities.reject).toBe(true);
+    // 历史 SUBMITTED 不能转为 REJECTED，不提供驳回入口。
+    expect(capabilities.reject).toBe(false);
+  });
+
+  it.each([
+    [OrderStatus.PENDING_FACTORY, false, true],
+    [OrderStatus.PENDING_FACTORY, true, false],
+    [OrderStatus.SUBMITTED, false, false],
+    [OrderStatus.CONFIRMED, false, false],
+  ])('驳回入口只对可转为已驳回的状态开放：%s，待审批申请 %s', (status, hasPendingChange, expected) => {
+    const capabilities = resolveAdminOrderCapabilities({
+      status,
+      hasPendingChange,
+      manualPricing: false,
+      confirmationPreflightOk: true,
+      currentPricePreviewFailed: false,
+      confirmedFeePresent: false,
+      pricingPending: false,
+      hasShipment: false,
+      hasLiveOutsource: false,
+      hasIncompleteProduction: false,
+      printFacts: { printPending: false, pendingPrintJobId: null, canCreatePrint: false, canMarkPrinted: false },
+    });
+    expect(capabilities.reject).toBe(expected);
+    expect(capabilities.reject).toBe(canTransitionOrder(status, OrderStatus.REJECTED) && !hasPendingChange);
   });
 
   // 审计 L-13：只有当前代次还有待开工/进行中的工序或进度步骤时，“下发后无人扫码”才算停滞。

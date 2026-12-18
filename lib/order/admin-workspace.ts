@@ -497,7 +497,8 @@ export function resolveAdminOrderCapabilities(input: AdminOrderCapabilityFacts):
       !input.manualPricing &&
       input.confirmationPreflightOk &&
       !input.currentPricePreviewFailed,
-    reject: awaitingFactory && !input.hasPendingChange,
+    // 状态机与决策约束只允许待工厂确认的工单驳回；历史 SUBMITTED 只能确认或取消。
+    reject: input.status === OrderStatus.PENDING_FACTORY && !input.hasPendingChange,
     hold: productionActive,
     resume:
       input.status === OrderStatus.ON_HOLD,

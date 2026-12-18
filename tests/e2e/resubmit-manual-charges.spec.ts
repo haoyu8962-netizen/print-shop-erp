@@ -135,3 +135,43 @@ for (const delivery of ['到付', '寄付'] as const) {
     } finally { await context.close(); }
   });
 }
+
+test('历史 SUBMITTED 工单不提供无法完成的驳回，待工厂确认的工单仍可驳回', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const sales = await context.newPage();
+    for (const current of [page, sales]) current.on('pageerror', error => errors.push(error.message));
+    await login(sales, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: '/orders/new' });
+    const ids: string[] = [];
+    for (const label of ['历史', '待确认']) {
+      // 寄付广东快递费待核，提交后停在待工厂确认。
+      if (ids.length) {
+        await sales.goto('/orders/new');
+        await sales.getByRole('button', { name: '开始新一批', exact: true }).click();
+      }
+      const id = await createStandardDraftFromPage(sales, `驳回入口${label} ${randomUUID().slice(0, 8)}`, 2200);
+      await addDesignToOrder(id);
+      await submitAtLatestQuote(sales, id, '403.00');
+      await expect.poll(async () => (await amounts(id)).status).toBe('PENDING_FACTORY');
+      ids.push(id);
+    }
+    const [legacy, pending] = ids as [string, string];
+    await withDb(db => db.query(`UPDATE "Order" SET status='SUBMITTED' WHERE id=$1`, [legacy]));
+
+    await login(page, { from: `/orders/${legacy}` });
+    const panel = page.locator('[data-slot="admin-order-decision-panel"]');
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole('button', { name: '驳回', exact: true })).toHaveCount(0);
+    expect((await amounts(legacy)).status).toBe('SUBMITTED');
+
+    await page.goto(`/orders/${pending}`);
+    await panel.getByRole('button', { name: '驳回', exact: true }).click();
+    await panel.getByRole('textbox', { name: '裁决说明', exact: true }).fill('设计图需重新确认');
+    await panel.getByRole('button', { name: '确认驳回工单', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '确认驳回工单', exact: true }).click();
+    await expect.poll(async () => (await amounts(pending)).status).toBe('REJECTED');
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
