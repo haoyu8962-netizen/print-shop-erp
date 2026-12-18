@@ -177,6 +177,41 @@ describe('piecework v1 manifest', () => {
     );
     expect(dbMock.$transaction).not.toHaveBeenCalled();
   });
+
+  it('dry-run reports a past effective time as not publishable, like the publication itself', async () => {
+    const yesterday = manifest({ effectiveFrom: new Date(now.getTime() - 86_400_000).toISOString() });
+    const tomorrow = manifest({ effectiveFrom: new Date(now.getTime() + 86_400_000).toISOString() });
+    dbMock.pieceworkPriceBook.findUnique.mockResolvedValue(draftBook());
+
+    const past = await previewPieceworkPriceBookV1Publication(yesterday, sourceSha256, now);
+    expect(past.readyToPublish).toBe(false);
+    expect(past.issues).toContain('计件工价簿不能追溯发布');
+    await expect(publishPieceworkPriceBookV1(
+      { manifest: yesterday, actor, sourceSha256, expectedDraftUpdatedAt: draftUpdatedAt }, now,
+    )).rejects.toThrow('计件工价簿不能追溯发布');
+
+    expect(await previewPieceworkPriceBookV1Publication(tomorrow, sourceSha256, now)).toMatchObject({
+      readyToPublish: true, issues: [],
+    });
+  });
+
+  it('dry-run reads the database clock when no time is supplied', async () => {
+    dbMock.pieceworkPriceBook.findUnique.mockResolvedValue(draftBook());
+    dbMock.$queryRaw.mockResolvedValue([{ now: new Date('2026-08-29T00:00:01.000Z') }]);
+    const preview = await previewPieceworkPriceBookV1Publication(manifest(), sourceSha256);
+    expect(preview.issues).toEqual(['计件工价簿不能追溯发布']);
+    expect(dbMock.$queryRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it('dry-run rejects a time not after the open-ended published version', async () => {
+    const previous = { ...draftBook(), status: 'PUBLISHED', effectiveFrom: new Date('2026-08-30T00:00:00.000Z') };
+    dbMock.pieceworkPriceBook.findUnique.mockResolvedValue(null);
+    dbMock.pieceworkPriceBook.findFirst.mockImplementation(({ where }) =>
+      Promise.resolve(where?.status === 'DRAFT' ? null : previous));
+    const preview = await previewPieceworkPriceBookV1Publication(manifest({ priceBookVersion: 2 }), sourceSha256, now);
+    expect(preview.readyToPublish).toBe(false);
+    expect(preview.issues).toEqual([expect.stringContaining('生效的调价计划，请查看该计划；新工价只能安排在其后')]);
+  });
 });
 
 describe('publishPieceworkPriceBookV1', () => {
@@ -335,7 +370,7 @@ describe('box wage publication and successor versions', () => {
   it('previews a new version without writing and binds the current published revision', async () => {
     dbMock.pieceworkPriceBook.findUnique.mockResolvedValue(null);
     dbMock.pieceworkPriceBook.findFirst.mockImplementation(({ where }) => Promise.resolve(where?.status === 'DRAFT' ? null : { ...draftBook(), status: 'PUBLISHED' }));
-    const preview = await previewPieceworkPriceBookV1Publication(boxed(), sourceSha256);
+    const preview = await previewPieceworkPriceBookV1Publication(boxed(), sourceSha256, now);
     expect(preview).toMatchObject({ readyToPublish: true, bookId: null, draftUpdatedAt: draftUpdatedAt.toISOString() });
     expect(dbMock.pieceworkPriceBook.create).not.toHaveBeenCalled();
   });
@@ -408,7 +443,7 @@ it('does not bypass an existing unified draft when a manifest requests another v
   dbMock.pieceworkPriceBook.findUnique.mockResolvedValue(null);
   dbMock.pieceworkPriceBook.findFirst.mockImplementation(({ where }) => Promise.resolve(where?.status === 'DRAFT' ? draftBook() : { ...draftBook(), status: 'PUBLISHED' }));
   const next = manifest({ priceBookVersion: 2 });
-  expect((await previewPieceworkPriceBookV1Publication(next, sourceSha256)).issues).toContain('已有调价草稿，请先处理该草稿');
+  expect((await previewPieceworkPriceBookV1Publication(next, sourceSha256, now)).issues).toContain('已有调价草稿，请先处理该草稿');
   await expect(publishPieceworkPriceBookV1({ manifest: next, actor, sourceSha256, expectedDraftUpdatedAt: draftUpdatedAt }, now)).rejects.toThrow('已有调价草稿');
   expect(dbMock.pieceworkPriceBook.create).not.toHaveBeenCalled();
 });
@@ -418,7 +453,7 @@ it('directs CLI recovery to the price page when all unified publications were ca
   dbMock.pieceworkPriceBook.findFirst.mockImplementation(({ where }) => Promise.resolve(where ? null : { ...draftBook(), status: 'CANCELLED' }));
   const next = manifest({ priceBookVersion: 2 });
   const message = '当前没有已发布统一工价，请在工价页新建草稿发布';
-  const preview = await previewPieceworkPriceBookV1Publication(next, sourceSha256);
+  const preview = await previewPieceworkPriceBookV1Publication(next, sourceSha256, now);
   expect(preview.readyToPublish).toBe(false);
   expect(preview.issues).toContain(message);
   await expect(publishPieceworkPriceBookV1({ manifest: next, actor, sourceSha256, expectedDraftUpdatedAt: draftUpdatedAt }, now)).rejects.toThrow(message);
