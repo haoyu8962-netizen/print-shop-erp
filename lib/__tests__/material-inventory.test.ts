@@ -188,6 +188,33 @@ describe('getMaterialInventoryDashboard', () => {
     expect(analyticsCsv(report, filters)).toContain(`"当前库存参考金额","${totals.stockValue}"`);
   });
 
+  it('库存等于安全库存（含两者都为 0）不算低库存，与经营分析和出库提醒的严格小于一致', async () => {
+    const stocks = [
+      ['1.00', '1.00'],
+      ['0.00', '0.00'],
+      ['0.99', '1.00'],
+      ['2.00', null],
+    ].map(([currentStock, safetyStock], index) => ({
+      id: `m${index}`, code: `M-${index}`, name: `物料${index}`, category: MaterialCategory.OTHER, specification: null, unit: '个',
+      currentStock: new Decimal(currentStock!), safetyStock: safetyStock === null ? null : new Decimal(safetyStock!), averageCost: null, isActive: true,
+    }));
+    dbMock.material.findMany.mockResolvedValue(stocks);
+    dbMock.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+
+    const result = await getMaterialInventoryDashboard(new Date('2026-06-28T06:00:00Z'));
+    expect(result.rows.map((row) => row.isBelowSafetyStock)).toEqual([false, false, true, false]);
+    expect(result.lowStockRows.map((row) => row.id)).toEqual(['m2']);
+    expect(result.totals.lowStockCount).toBe(1);
+
+    const empty = { count: vi.fn().mockResolvedValue(0), findMany: vi.fn().mockResolvedValue([]) };
+    const client = {
+      purchaseOrderItem: empty, purchaseReceiptItem: empty,
+      material: { count: vi.fn().mockResolvedValue(stocks.length), findMany: vi.fn().mockResolvedValue(stocks) },
+    } as unknown as AnalyticsTx;
+    const report = await inventoryReport(client, parseAnalyticsFilters({ view: 'inventory', inventoryKind: 'stock' }));
+    expect(report.metrics.find((metric) => metric.label === '低于安全库存')!.value).toBe(String(result.totals.lowStockCount));
+  });
+
   it('filters material facts by q across code, name, specification, unit, and pinyin', async () => {
     dbMock.material.findMany.mockResolvedValue([]);
     dbMock.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]);

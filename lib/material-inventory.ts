@@ -203,7 +203,8 @@ export async function getMaterialInventoryDashboard(
       safetyStock: safetyStock?.toFixed(2) ?? null,
       averageCost: averageCost?.toFixed(4) ?? null,
       stockValue,
-      isBelowSafetyStock: safetyStock != null && currentStock.lte(safetyStock),
+      // 与出库提醒、经营分析相同：严格低于安全库存才算低库存
+      isBelowSafetyStock: safetyStock != null && currentStock.lt(safetyStock),
       transactionCount: count(movement?.transactionCount),
       totalIn: fixed(movement?.totalIn),
       totalOut: fixed(movement?.totalOut),
