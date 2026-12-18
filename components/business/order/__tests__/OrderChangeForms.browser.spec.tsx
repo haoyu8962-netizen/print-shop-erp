@@ -58,6 +58,7 @@ vi.mock('@/components/business/order/AdminOrderInlineOperations', () => ({ Admin
 import { OrderChangeRequestForm } from '../OrderChangeRequestForm';
 import { OrderChangeReviewForm } from '../OrderChangeReviewForm';
 import { AdminOrderDecisionPanel } from '../AdminOrderDecisionPanel';
+import { AdminOrderDetailDecision } from '../AdminOrderDetailDecision';
 
 const requestItem = {
   id: 'item-1',
@@ -564,6 +565,56 @@ it.each([false, true])('逐票运费重新预览与审批门禁（精简视图�
     expect(host.textContent).toContain(
       '运费录入发生变化，须重新预览成功后才能批准',
     );
+  } finally {
+    flushSync(() => root.unmount());
+    host.remove();
+  }
+});
+
+it.each([
+  { decision: '批准', requestStatus: 'APPROVED', message: '修改申请已批准。', tone: 'success' },
+  { decision: '拒绝', requestStatus: 'DENIED', message: '申请已拒绝，工单内容未发生变化。', tone: 'success' },
+  { decision: '批准', requestStatus: 'STALE', message: '申请未执行：工单版本已变化，该申请已标记为失效，请基于最新工单重新发起。', tone: 'warning' },
+] as const)('$decision修改申请得到 $requestStatus 后，工单更新为无待办时仍显示结果', async ({ decision, requestStatus, message, tone }) => {
+  previewActionMock.mockResolvedValue({ status: 'success', preview: pricingPreview() });
+  reviewActionMock.mockResolvedValue({ status: 'success', requestStatus, orderId: 'order-1' });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const pending = decisionOrder();
+  pending.pendingChangeRequest = { ...pending.pendingChangeRequest!, id: 'request-1', type: 'MODIFY', reason: '客户加量' };
+  const render = (order: AdminOrderWorkspaceRow) => flushSync(() => root.render(
+    <AdminOrderDetailDecision order={order} requiresPaperRecall={false} />,
+  ));
+  try {
+    render(pending);
+    const approve = page.getByRole('button', { name: '批准变更', exact: true });
+    await expect.element(approve).toBeEnabled();
+    if (decision === '批准') {
+      await approve.click();
+      await page.getByRole('button', { name: '批准', exact: true }).click();
+    } else {
+      await page.getByText('填写拒绝原因 / 审核备注', { exact: true }).click();
+      await page.getByRole('textbox', { name: /审核备注/ }).fill('客户已撤回加量');
+      await page.getByRole('button', { name: '拒绝申请', exact: true }).click();
+      await page.getByRole('button', { name: '确认拒绝申请', exact: true }).click();
+    }
+    await expect.poll(() => reviewActionMock.mock.calls.length).toBe(1);
+    const result = page.getByRole('status').filter({ hasText: message });
+    await expect.element(result).toBeVisible();
+    expect(host.textContent!.split(message)).toHaveLength(2);
+    expect(host.querySelector('[data-slot="action-notice"]')?.getAttribute('data-tone')).toBe(tone);
+
+    const capabilities = Object.fromEntries(
+      Object.keys(pending.capabilities).map((key) => [key, false]),
+    ) as AdminOrderWorkspaceRow['capabilities'];
+    const updated = { ...pending, revision: pending.revision + 1, pendingChangeRequest: null, capabilities };
+    render(updated);
+    expect(host.querySelector('[data-slot="admin-order-decision-panel"]')).toBeNull();
+    expect(host.textContent).toContain('暂无待办');
+    await expect.element(result).toBeVisible();
+    render({ ...updated, id: 'order-2' });
+    expect(host.textContent).not.toContain(message);
   } finally {
     flushSync(() => root.unmount());
     host.remove();

@@ -231,6 +231,9 @@ test('2,200 件分两票更正重量时，留空快递费不能确认，填写�
     expect(after.shipments.map(row => row.carton)).toEqual(before.shipments.map(row => row.carton));
     expect(after.total).toBe(after.details);
     expect(Number(after.total) - Number(before.total)).toBeCloseTo(5.5, 2);
+    // 物流费用区换成新价格版本后收起，结果仍要看得到。
+    await expect(panel).not.toHaveAttribute('open', { timeout: 30_000 });
+    await expect(page.locator('#detail-pricing-tools').getByRole('status').filter({ hasText: '物流费用已确认' })).toBeInViewport();
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });

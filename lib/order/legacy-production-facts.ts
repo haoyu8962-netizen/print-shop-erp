@@ -2,7 +2,7 @@ import { ProductionOperationMaterializationError } from '../production/operation
 import { workflowOrderSelect } from './factory-confirmation-facts';
 import { buildTrustedAdminItemPricingSnapshot, isTrustedAdminItemPricingSnapshot } from './admin-pricing-snapshot';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
-import { isLegacyProductionFactsRepairAllowedStatus, legacyPackagingMode } from './legacy-production-facts-presentation';
+import { isLegacyProductionFactsRepairAllowedStatus, legacyPackagingMode, purposeNeedsProductionFacts } from './legacy-production-facts-presentation';
 import Decimal from 'decimal.js';
 import { OrderPackagingMode, Role } from '@/generated/prisma/enums';
 import type { Prisma } from '@/generated/prisma/client';
@@ -34,7 +34,7 @@ export async function repairLegacyProductionFacts(input: RepairLegacyProductionF
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orderCascadeLockKey(input.orderId)}))`;
     const order = await tx.order.findUnique({ where: { id: input.orderId }, select: repairSelect });
     if (!order) throw new LegacyProductionFactsError('工单不存在');
-    if (order.purpose === 'SAMPLE_SHIPMENT') throw new LegacyProductionFactsError('寄样品无需补录生产资料');
+    if (!purposeNeedsProductionFacts(order.purpose)) throw new LegacyProductionFactsError('寄样品无需补录生产资料');
     if (!isLegacyProductionFactsRepairAllowedStatus(order.status)) throw new LegacyProductionFactsError('工单已下发或当前状态不允许补录，请刷新工单');
     // 补录会更新工单版本，按原版本提交的申请随后只能作废。
     if (order._count.changeRequests) throw new LegacyProductionFactsError('工单有待审核申请，请先处理申请，再补录生产资料');

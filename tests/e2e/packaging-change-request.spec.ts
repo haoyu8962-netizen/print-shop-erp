@@ -66,6 +66,8 @@ test('销售只改每袋数量，管理员在待办、审批、确认和变更�
     await approve.click();
     await admin.getByRole('alertdialog').getByRole('button', { name: '批准', exact: true }).click();
     await expect.poll(() => facts(id)).toEqual({ status: 'APPROVED', bags: 200, units: 5 });
+    await expect(approve).toHaveCount(0);
+    await expect(admin.getByText('修改申请已批准。', { exact: true })).toBeVisible();
 
     await admin.goto(`/orders/${id}`);
     const history = admin.locator('[data-slot="order-change-field-diff"]');

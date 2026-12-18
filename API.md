@@ -287,6 +287,7 @@ Server Actions 位于 [`actions/`](./actions/)，不是稳定的外部 HTTP API�
 - `previewOrderChangeRequestPricingAction` 接受 `requestId`、可选的 `expectedPriceRevision` 与 `pendingChargeResolutions`。人工物流决议只适用于本次预览实际待核的收费，需携带收费业务键、发货记录、预览数量、省份、金额和依据。
 - 批准修改须提交 `expectedPriceRevision`；涉及重新计价时，还须将预览返回的 `quoteToken` 作为 `expectedQuoteToken` 提交（`order-change-approval-v1:` 前缀）。服务端持有订单锁后重新核对报价、版本及人工收费内容，变化时拒绝写入并要求刷新预览。无需重新计价的修改不提交报价令牌；拒绝申请不依赖价格版本。
 - 取消参考结算预览返回原参考金额、明细及价目依据，并附 `priceRevision`、`quoteToken`。批准取消必须提交对应的 `expectedPriceRevision` 与 `expectedQuoteToken`；服务端持订单锁重算，核对材料补核、产量、发布价目与参考金额是否变化。过期预览拒绝批准；人工调整结算额仍保留原有依据要求。打样工单按已确认的整单价给出参考价，不重算加工、装袋、纸箱：全部完工时 `calculation=PROOF_ORDER_TOTAL_V1`；部分完工时 `calculation=PROOF_PARTIAL_MANUAL_V1`，批准必须同时提交 `settleFee` 与 `settleFeeAdjustmentReason`，缺一即拒绝。普通工单的混装组若只有一款已产，或各款已产数量对应的袋数、盒数不同，返回 `calculation=MIXED_PACKAGING_MANUAL_V1`：加工、纸箱和其他包装组照常计算，该组包装费不计入参考价，批准同样必须提交金额与依据。预览与批准都可选填 `producedItems`（每款一行 `orderItemId`、`producedQty`）：须覆盖全部款式、合计等于 `producedQty`、不少于已登记的逐款实际数量。预览返回 `allocationBasis`：`RECORDED` 为已全部登记或分配没有歧义，`COUNTED` 为采用逐款填写的数量，`ESTIMATED` 为按计划数量推算；`COUNTED` 批准时必须填写 `reviewRemark` 作为清点依据。
+- 简易生产工单已派工但尚未核实是否生产、数量申请待核定或历史生产待核对时，改款预览、取消参考价预览、审批修改或取消，以及管理员直接编辑的预览与保存，都返回 `{ status: 'error', message }`，`message` 写明师傅、工序和核对步骤（来自 `ProductionInputError`），不写入任何数据。
 - `confirmFactoryOrderAction` 的 `expectedQuoteToken` 仅保留旧请求解析兼容；自动准备使用已保存费用，不要求最新目录报价令牌。工单修订号、生产版本及其他守卫保留，详见下文「工单准备与生产安排」。
 - 以上令牌是预览一致性证据，不授予权限，也不替代资源范围、状态机及服务端金额校验。
 - `finalizeOrderPricingAction` 成功结果包含 `productionReadiness`：终价可以先保存，资料不齐时返回 `ready: false` 与具体问题，并记录 `PRICING_CONFIRMED_NOT_READY`；不能把核价成功等同于已经可生产。若实际工序物化抛出预期异常，则事务整体回滚并返回 `{ status: 'error', message }`，不暴露内部 `detail`。未知异常仍交给错误边界处理。
@@ -537,7 +538,7 @@ pending/unavailable 另有 `phase`（queued/rendering/merging）。
 - 特殊用途先存无价格草稿，再复用 `submitOrderAction(orderId,quoteToken)` 事务、所有权校验及报价变化响应。寄样保留真实数量，不要求生产工艺或设计图；打样须真实工艺与设计图片。寄样包装取当前已发布的最小数量档或指定有效规则。2026-09-30 起，寄付样品按收件省份与物流价目首重默认计费并自动确认；缺少有效价目或必要依据时仍须处理，超重由管理员在履约费用调整，不能套用到顺丰到付。
 - 打样复用 `previewOrderPricingReviewAction` / `finalizeOrderPricingAction`，仅管理员填写单一「整单总价」。账本唯一收费键 `ORDER:PROOF:TOTAL`（SAMPLE_FEE）；款式、入袋加工均含在整单价内，保持零分项。空值、负数、超限、额外加工费及过期版本拒绝；明确 0 元须有定价依据。确认后的打样在下发/生产/打包阶段可沿此入口调整整单价，已结算禁止调整。普通工单核价状态范围保持原样。
 - 寄样在费用与资料校验通过后自动进入 PACKING，直接登记发货，不需下发或安排师傅，也不生成加工工序或计件工资；打样沿正常生产流程。打样发货不重算物流应收，附加收费/顺丰到付金额更正入口不适用。寄样沿原价目版本补录实际重量与运费，包装规格保持选中档位。
-- 首版样品用途的生产款式修改申请暂不开放；收件信息、备注、交期和取消沿原权限路径。变更生产款式应新建工单，保留原单历史。
+- 首版样品用途的生产款式修改申请暂不开放，销售申请表单和管理员编辑页都不提供改款，写入时同样拒绝；收件信息、备注、交期和取消沿原权限路径。变更生产款式应新建工单，保留原单历史。
 
 实现、测试及本地操作见 [寄样与打样开发任务](./docs/寄样与打样开发任务.md)。
 

@@ -421,8 +421,15 @@ describe('finalizeExternalOrderQuoteInTx', () => {
     expect(await currentQuoteToken(order)).not.toBe(token);
   });
 
-  it('预览与提交使用同一组 canonical 事实时 token 可直接验证', async () => {
+  it.each([
+    { title: '未提供编号时按顺序编号', figs: [undefined, undefined] as const },
+    { title: '删除前面的款式后保留原编号', figs: [2, 5] as const },
+  ])('预览与提交使用同一组 canonical 事实时 token 可直接验证：$title', async ({ figs }) => {
     const order = draftOrder({
+      items: [
+        item({ fig: figs[0] ?? 1 }),
+        item({ id: 'item-2', sequence: 2, fig: figs[1] ?? 2, name: '款式 2', productId: 'product-stock-large-2', quantity: 500 }),
+      ],
       shipments: [
         {
           id: 'shipment-1',
@@ -454,6 +461,7 @@ describe('finalizeExternalOrderQuoteInTx', () => {
         settlementType: OrderSettlementType.EXTERNAL_SALES,
         items: [
           {
+            fig: figs[0],
             productId: 'product-stock-large-1',
             pricingRoute: OrderItemPricingRoute.STOCK_BLANK,
             productStructure: OrderProductStructure.STANDARD_ENVELOPE,
@@ -478,6 +486,7 @@ describe('finalizeExternalOrderQuoteInTx', () => {
             isDoubleColor: false,
           },
           {
+            fig: figs[1],
             productId: 'product-stock-large-2',
             pricingRoute: OrderItemPricingRoute.STOCK_BLANK,
             productStructure: OrderProductStructure.STANDARD_ENVELOPE,

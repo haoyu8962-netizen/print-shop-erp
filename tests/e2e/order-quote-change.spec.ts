@@ -43,12 +43,13 @@ async function serveOldPreview(page: Page) {
   });
 }
 
-async function openReview(page: Page, actor: 'owner' | 'sales', name: string) {
+async function openReview(page: Page, actor: 'owner' | 'sales', name: string, changeItems?: (form: Locator) => Promise<void>) {
   await login(page, { username: E2E_USERS[actor].username, password: E2E_PASSWORD, from: '/orders/new' });
   if (actor === 'owner') await selectExternalSalesForAdminOrder(page);
   const form = page.locator('[data-slot="order-form-b"]');
   await form.getByRole('textbox', { name: '工单名称', exact: true }).fill(name);
   await form.getByRole('spinbutton', { name: '数量', exact: true }).fill('1000');
+  await changeItems?.(form);
   await form.getByRole('textbox', { name: '收货地址', exact: true }).fill('张三 13800138000 广东省佛山市南海区测试路1号');
   await form.locator('input[type="file"]').first().setInputFiles({ name: 'design.png', mimeType: 'image/png',
     buffer: await sharp({ create: { width: 64, height: 64, channels: 3, background: 'white' } }).png().toBuffer() });
@@ -56,6 +57,41 @@ async function openReview(page: Page, actor: 'owner' | 'sales', name: string) {
   const review = page.getByRole('dialog');
   await expect(review.getByText('提交前复核', { exact: true })).toBeVisible({ timeout: 30_000 });
   return review;
+}
+
+for (const removal of ['删除前一个设计款', '移除前一个规格'] as const) {
+  test(`${removal}后价格没有变化，提交时不再要求确认最新报价`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const name = `删除后提交 ${randomUUID()}`;
+    await serveDesignUploads(page);
+    const review = await openReview(page, 'sales', name, async (form) => {
+      const designs = removal === '删除前一个设计款';
+      await form.getByRole('button', { name: designs ? '＋ 添加设计款' : '＋ 添加规格', exact: true }).click();
+      const tabs = form.getByRole('tablist', { name: designs ? '设计款' : '规格明细', exact: true }).getByRole('tab');
+      await expect(tabs).toHaveCount(2);
+      await form.getByRole('spinbutton', { name: '数量', exact: true }).fill('2000');
+      await tabs.first().click();
+      await expect(form.getByRole('spinbutton', { name: '数量', exact: true })).toHaveValue('1000');
+      await form.getByRole('button', { name: designs ? '删除设计款' : '移除当前规格', exact: true }).click();
+      await expect(form.getByRole('spinbutton', { name: '数量', exact: true })).toHaveValue('2000');
+    });
+    const shown = await fees(review);
+    await review.getByRole('button', { name: '确认无误，提交', exact: true }).click();
+    const done = page.getByRole('button', { name: '再建一单', exact: true });
+    const confirm = review.getByRole('button', { name: '确认最新报价并提交', exact: true });
+    await expect(done.or(confirm)).toBeVisible({ timeout: 45_000 });
+    await expect(confirm).toHaveCount(0);
+    const [saved, ...others] = await orders(name);
+    expect(others).toEqual([]);
+    expect(saved.status).not.toBe('DRAFT');
+    expect(cents(saved.quotedFee!)).toBe(cents(shown.total));
+    expect((await withDb((db) => db.query(
+      'SELECT fig,sequence,quantity FROM "OrderItem" WHERE "orderId"=$1', [saved.id]))).rows)
+      .toEqual([{ fig: 2, sequence: 1, quantity: 2000 }]);
+    expect(errors).toEqual([]);
+  });
 }
 
 const cents = (text: string) => Math.round(Number(text.replace(/[^\d.-]/g, '')) * 100);

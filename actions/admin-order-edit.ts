@@ -9,6 +9,7 @@ import {
 import { editAdminOrder } from '@/lib/order/admin-edit';
 import { OrderInvariantError } from '@/lib/order';
 import { OrderChangeRequestError } from '@/lib/order/change-request-error';
+import { ProductionInputError } from '@/lib/production/input-error';
 
 async function runEdit(
   payload: unknown,
@@ -31,7 +32,8 @@ async function runEdit(
   } catch (error) {
     if (
       error instanceof OrderInvariantError ||
-      error instanceof OrderChangeRequestError
+      error instanceof OrderChangeRequestError ||
+      error instanceof ProductionInputError
     ) {
       return { status: 'error', message: error.message };
     }

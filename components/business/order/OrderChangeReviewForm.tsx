@@ -37,6 +37,9 @@ type Props = {
   requestId: string;
   currentItems?: CurrentOrderItem[];
   compact?: boolean;
+  onReviewStart?: () => void;
+  /** 审批完成后表单会随申请一起移除，由外层接收并保留结果；提供时表单内不再重复显示。 */
+  onReviewed?: (message: string, tone: 'success' | 'warning') => void;
 };
 
 type CurrentOrderItem = {
@@ -248,6 +251,22 @@ export async function reviewOrderChangeRequestWithRecovery(
       message: '审核请求未完成，请刷新工单后重试。',
     };
   }
+}
+
+async function reviewAndReport(
+  previousState: ReviewOrderChangeRequestMutationResult | null,
+  raw: unknown,
+  { onReviewStart, onReviewed }: Pick<Props, 'onReviewStart' | 'onReviewed'>,
+): Promise<ReviewOrderChangeRequestMutationResult> {
+  onReviewStart?.();
+  const result = await reviewOrderChangeRequestWithRecovery(previousState, raw);
+  if (result.status === 'success') {
+    onReviewed?.(
+      orderChangeReviewResultMessage(result.requestStatus),
+      result.requestStatus === 'STALE' ? 'warning' : 'success',
+    );
+  }
+  return result;
 }
 
 export async function previewOrderChangeRequestPricingWithRecovery(
@@ -632,9 +651,10 @@ export function OrderChangePendingChargeEditor({
 }
 
 function OrderChangeReviewDecisionFields({
-  requestId, compact, reviewRemark, setReviewRemark, error, state, approveDisabled,
+  requestId, compact, reviewRemark, setReviewRemark, error, state, showResult, approveDisabled,
   rejectDisabled, approvalDisabledReason, preview, submit,
 }: {
+  showResult: boolean;
   requestId: string;
   compact: boolean;
   reviewRemark: string;
@@ -678,7 +698,7 @@ function OrderChangeReviewDecisionFields({
           {error}
         </p>
       ) : null}
-      {state?.status === 'success' ? (
+      {showResult && state?.status === 'success' ? (
         <p
           role={state.requestStatus === 'STALE' ? 'alert' : 'status'}
           className={
@@ -762,11 +782,13 @@ export function OrderChangeReviewForm({
   requestId,
   compact = false,
   currentItems = [],
+  onReviewStart,
+  onReviewed,
 }: Props) {
   const [state, action] = useActionState<
     ReviewOrderChangeRequestMutationResult | null,
     unknown
-  >(reviewOrderChangeRequestWithRecovery, null);
+  >((previous, raw) => reviewAndReport(previous, raw, { onReviewStart, onReviewed }), null);
   const [previewState, setPreviewState] =
     useState<PreviewOrderChangeRequestPricingResult | null>(null);
   const [pending, startTransition] = useTransition();
@@ -1041,6 +1063,7 @@ export function OrderChangeReviewForm({
         setReviewRemark={setReviewRemark}
         error={error}
         state={state}
+        showResult={!onReviewed}
         approveDisabled={approveDisabled}
         rejectDisabled={rejectDisabled}
         approvalDisabledReason={approvalDisabledReason}

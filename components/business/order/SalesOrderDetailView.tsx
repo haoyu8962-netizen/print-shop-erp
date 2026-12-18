@@ -37,6 +37,7 @@ import { SfCollectToggleForm } from './SfCollectToggleForm';
 import { SalesOrderFeeBreakdown } from './SalesOrderFeeBreakdown';
 import { SalesOrderStatusBadge } from './SalesOrderStatusBadge';
 import { ShipmentStatusBadge } from './ShipmentStatusBadge';
+import { isSampleOrder } from '@/lib/order/purpose';
 import { SalesTextEditForm } from './SalesTextEditForm';
 import { UrgentBadge } from './UrgentBadge';
 import { CancelOrderForm } from './CancelOrderForm';
@@ -71,6 +72,7 @@ function SalesOrderChangeRequestSection({
       </div>
       <OrderChangeRequestForm
         dueDateOnly={!options.allowItemChanges}
+        sampleOrder={isSampleOrder(order.purpose)}
         foilColorNames={foilColorNames}
         promisedDate={order.promisedDate?.slice(0, 10) ?? null}
         orderId={order.id}
@@ -222,6 +224,7 @@ export function SalesOrderDetailView({
   const canEditDesigns =
     !pendingChangeRequest && (order.status === OrderStatus.DRAFT || order.status === OrderStatus.REJECTED);
   const changeOptions = resolveOrderChangeRequestOptions({
+    purpose: order.purpose,
     status: order.status,
     hasPendingChange: Boolean(pendingChangeRequest),
     shipments: order.shipments,

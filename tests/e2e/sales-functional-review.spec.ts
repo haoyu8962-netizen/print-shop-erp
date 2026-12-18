@@ -157,6 +157,7 @@ test('管理员保存后，已打开的销售详情可刷新看到名称、备�
     const confirm = adminPage.getByRole('button', { name: '保存修改', exact: true });
     await expect(confirm).toBeVisible();
     await confirm.click();
+    await expect(adminPage.getByRole('status').filter({ hasText: '工单已保存' })).toBeVisible({ timeout: 30_000 });
     await expect(adminPage).toHaveURL(`/orders/${id}`);
     await page.getByRole('button', { name: '刷新工单详情', exact: true }).click();
     await expect(page.getByRole('heading', { name: '管理员更新可见工单', exact: true })).toBeVisible();
@@ -516,6 +517,52 @@ test('销售编辑新增地址先分货复核费用，保存后地址与总价�
   expect(Number(saved.quotedFee)).toBe(Number(saved.snapshotFee));
   await page.goto(`/orders/${id}`);
   await expect(page.getByText('地址二收件人', { exact: false })).toBeVisible();
+  await healthy(page);
+  expect(errors).toEqual([]);
+});
+
+test('只多空格的名称和备注保存后恢复原值，可以继续编辑其他内容，保存失败时保留填写内容', async ({ page }) => {
+  const id = await seed('CONFIRMED');
+  await fixtureSql(async (db) => {
+    await db.query(`INSERT INTO "OrderPackagingGroup" (id,"orderId",sequence,name,mode,"actualBagCount","updatedAt") VALUES ($1,$2,1,'原包装组','SINGLE_STYLE',100,NOW())`, [`${id}-group`, id]);
+    await db.query(`INSERT INTO "OrderPackagingGroupLine" (id,"orderId","packagingGroupId","orderItemId","unitsPerBag") VALUES ($1,$2,$3,$4,10)`, [`${id}-packline`, id, `${id}-group`, `${id}-item`]);
+  });
+  const errors = trackErrors(page);
+  await salesLogin(page, `/orders/${id}/edit`);
+  const form = (label: string) => page.getByRole('form', { name: label, exact: true });
+  const blocked = page.getByRole('alertdialog');
+  const before = await readOrder(id);
+  for (const [label, saved, typed] of [
+    ['款式名称', '销售回归测试款', '销售回归测试款 '],
+    ['款式备注', '', '  '],
+    ['包装组名称', '原包装组', ' 原包装组'],
+  ] as const) {
+    await form(label).getByRole('textbox').fill(typed);
+    await form(label).getByRole('button', { name: `保存${label}`, exact: true }).click();
+    await expect(form(label).getByText(`${label}没有变化，未保存`, { exact: true })).toBeVisible();
+    await expect(form(label).getByRole('textbox')).toHaveValue(saved);
+  }
+  expect((await readOrder(id)).revision).toBe(before.revision);
+
+  await form('款式备注').getByRole('textbox').fill('继续填写的备注');
+  await expect(blocked).toHaveCount(0);
+  await form('款式备注').getByRole('button', { name: '保存款式备注', exact: true }).click();
+  await expect(form('款式名称').locator('input[name=expectedEditVersion]')).toHaveValue('1');
+  await expect(form('款式备注').getByRole('textbox')).toHaveValue('继续填写的备注');
+
+  await form('款式名称').getByRole('textbox').fill('冲突时填写的名称');
+  await fixtureSql((db) => db.query('UPDATE "Order" SET "editVersion"="editVersion"+1 WHERE id=$1', [id]));
+  await form('款式名称').getByRole('button', { name: '保存款式名称', exact: true }).click();
+  await expect(form('款式名称').getByRole('alert')).toContainText('工单已更新，请刷新后重试');
+  await expect(form('款式名称').getByRole('textbox')).toHaveValue('冲突时填写的名称');
+  await form('款式备注').getByRole('textbox').click();
+  await expect(blocked).toContainText('请先保存当前修改');
+  await page.getByRole('button', { name: '继续编辑', exact: true }).click();
+  await expect(form('款式名称').getByRole('textbox')).toHaveValue('冲突时填写的名称');
+  expect(await fixtureSql(async (db) => (await db.query('SELECT name,remark FROM "OrderItem" WHERE "orderId"=$1', [id])).rows))
+    .toEqual([{ name: '销售回归测试款', remark: '继续填写的备注' }]);
+  expect(await fixtureSql(async (db) => (await db.query('SELECT name FROM "OrderPackagingGroup" WHERE "orderId"=$1', [id])).rows))
+    .toEqual([{ name: '原包装组' }]);
   await healthy(page);
   expect(errors).toEqual([]);
 });

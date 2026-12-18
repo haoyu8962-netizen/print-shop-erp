@@ -4,6 +4,7 @@ import { ProductionJobPanel } from '@/components/business/production/ProductionJ
 import { CreateOrderOutsourceLink } from '@/components/business/outsource/CreateOrderOutsourceLink';
 import { hasPermission } from '@/lib/auth/permissions-dict';
 import { HistoricalBlankPriceEditor } from '@/components/business/order/HistoricalBlankPriceEditor';
+import { OrderOperationResult } from '@/components/business/order/OrderOperationResult';
 import { readHistoricalBlankPriceEditor } from '@/lib/order/confirm-historical-blank-price';
 import { listOrderReportDisputes } from '@/lib/production/report-dispute';
 import { ReportDisputeAdminPanel } from '@/components/business/production/ReportDisputeAdminPanel';
@@ -15,7 +16,7 @@ import { canEditAllOrderFees } from '@/lib/order/admin-fee-policy';
 import { AdminOrderFeeEditor } from '@/components/business/order/AdminOrderFeeEditor';
 import { getOrderProductionReadiness } from '@/lib/order/production-readiness-query';
 import { ProductionReadinessWarning } from '@/components/business/order/ProductionReadinessWarning';
-import { getLegacyProductionFactsRepair } from '@/lib/order/legacy-production-facts-presentation';
+import { getLegacyProductionFactsRepair, purposeNeedsProductionFacts } from '@/lib/order/legacy-production-facts-presentation';
 import { LegacyProductionFactsRepairForm } from '@/components/business/order/LegacyProductionFactsRepairForm';
 import { PACKAGING_MODE_LABELS, packagingUnit } from '@/lib/order/packaging-mode';
 import { OrderActivity } from '@/components/business/order/OrderActivity';
@@ -103,6 +104,7 @@ import {
 import { ReworkOrderForm } from '@/components/business/order/ReworkOrderForm';
 import { OrderPricingReviewForm } from '@/components/business/order/OrderPricingReviewForm';
 import { OrderCommercialDetailsManager } from '@/components/business/order/OrderCommercialDetailsManager';
+import { CommercialFeesAfterSubmitNotice } from '@/components/business/order/CommercialFeesAfterSubmitNotice';
 import { SettledOrderCorrectionForm } from '@/components/business/order/SettledOrderCorrectionForm';
 import { readSettledOrderCorrectionAvailability } from '@/lib/order/settled-correction';
 import { OrderChangeFieldDiff } from '@/components/business/order/OrderChangeFieldDiff';
@@ -202,8 +204,8 @@ async function readAdminDetailContext(
   // 发货与结算权限：order:ship = ADMIN（见 permissions.ts）。
   // action 层仍会重新校验，这里只控制界面入口。
   const canShipOrSettle = true;
-  const canRepairProductionFacts = order.purpose !== 'SAMPLE_SHIPMENT';
-  const repairFacts = canRepairProductionFacts ? getLegacyProductionFactsRepair(order) : null;
+  const canRepairProductionFacts = purposeNeedsProductionFacts(order.purpose);
+  const repairFacts = getLegacyProductionFactsRepair(order);
   const isChargeableOrder =
     'settlementType' in order &&
     order.settlementType !== OrderSettlementType.NO_CHARGE;
@@ -226,6 +228,7 @@ async function readAdminDetailContext(
     purpose: order.purpose,
     settlementType: 'settlementType' in order ? String(order.settlementType) : null,
     pricingStatus,
+    priceRevision,
     hasLogisticsRows: hasLogisticsChargeRows(order.customerCharges),
   });
   const billsLogistics = feeEntries.billsLogistics;
@@ -247,6 +250,7 @@ async function readAdminDetailContext(
   const canToggleUrgent = editableFieldsetForStatus(order.status) === 'FULL' && canEdit;
   // 待审申请期间不开放收费修改：保存会推进业务版本，使申请无法批准（与编辑页、全部收费编辑一致）。
   const canAdminManageCommercialDetails = feeEntries.commercialDetails && !pendingChangeRequest;
+  const commercialDetailsAfterSubmit = feeEntries.commercialDetailsAfterSubmit && !pendingChangeRequest;
   const canShowPricingReviewForm = feeEntries.pricingReview && !pendingChangeRequest;
   const canReviewFulfillmentPricing = feeEntries.fulfillmentReview && !pendingChangeRequest;
   // 打样配送费用包含在整单总价中，不提供配送方式切换。
@@ -381,7 +385,7 @@ async function readAdminDetailContext(
     order.customerCharges.some((charge) => charge.status === 'PENDING_AMOUNT') ||
     Boolean(historicalBlankPrices?.items.some((item) => item.unitPrice === null));
   const hasPricingDetails = Boolean(isChargeableOrder && pricingStatus) ||
-    (canAdminManageCommercialDetails && priceRevision !== null) ||
+    (canAdminManageCommercialDetails && priceRevision !== null) || commercialDetailsAfterSubmit ||
     (canViewCommercialAmounts && order.customerCharges.length > 0);
 
   return {
@@ -416,6 +420,7 @@ async function readAdminDetailContext(
     canEdit,
     canToggleUrgent,
     canAdminManageCommercialDetails,
+    commercialDetailsAfterSubmit,
     canShowPricingReviewForm,
     feeChangesPausedByRequest,
     pricingStatusMessage,
@@ -462,6 +467,7 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
     isPricingPending,
     pendingChangeRequest,
     canAdminManageCommercialDetails,
+    commercialDetailsAfterSubmit,
     canShowPricingReviewForm,
     feeChangesPausedByRequest,
     pricingStatusMessage,
@@ -472,7 +478,9 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
     inlineOperations,
   } = context;
   return {
-    readiness: (<Fragment key="readiness"><ProductionReadinessWarning readiness={savedPricingReadiness} saved />{repairFacts ? <LegacyProductionFactsRepairForm canRepair={canRepairProductionFacts} key={`repair-${order.revision}`} facts={repairFacts} /> : null}</Fragment>),
+    readiness: (<Fragment key="readiness"><ProductionReadinessWarning readiness={savedPricingReadiness} saved />
+      {/* 结果层只按工单挂载：补录表单随版本重建，资料补齐后移除，保存结果仍要看得到。 */}
+      <OrderOperationResult key={`repair-result-${order.id}`}>{repairFacts ? <LegacyProductionFactsRepairForm canRepair={canRepairProductionFacts} key={`repair-${order.revision}`} facts={repairFacts} /> : null}</OrderOperationResult></Fragment>),
     pricing: (<Fragment key="pricing">{isChargeableOrder && pricingStatus ? (
         <section
           id="pricing-review"
@@ -516,8 +524,11 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
               </dd>
             </div>
           </dl>
+          {/* 结果层只按工单挂载：下面的表单随工单和价格版本重建，保存结果由这一层保留。 */}
+          <OrderOperationResult key={`pricing-result-${order.id}`} priceRevision={priceRevision}>
           {historicalBlankPrices ? <HistoricalBlankPriceEditor
-            key={`material-${historicalBlankPrices.orderRevision}-${historicalBlankPrices.priceRevision}`}
+            // 按工单挂载：确认一款后价格修订变化，其他款式已填写的单价不能随重建丢失。
+            key={`material-${order.id}`}
             {...historicalBlankPrices} /> : null}
           {feeChangesPausedByRequest ? (
             <p role="status" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
@@ -548,6 +559,7 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
               }))}
             />
           ) : null}
+          </OrderOperationResult>
           {settledCorrection?.allowed ? (
             <SettledOrderCorrectionForm
               // 按工单挂载：更正成功后页面刷新带来新修订号，表单不重建，成功回执与展开状态保留。
@@ -609,7 +621,7 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
             };
           })}
         />
-      ) : null}</Fragment>),
+      ) : commercialDetailsAfterSubmit ? <CommercialFeesAfterSubmitNotice /> : null}</Fragment>),
     customerCharges: (<Fragment key="customerCharges">{canViewCommercialAmounts && order.customerCharges.length > 0 ? (
         <section className="space-y-3 rounded-xl border bg-card p-4 shadow-sm sm:p-6">
           <h3 className="text-base font-semibold">对客收费明细</h3>
@@ -846,7 +858,7 @@ function renderAdminDetailActions(context: AdminDetailContext) {
     payrollPass: (<Fragment key="payrollPass">
       {['CONFIRMED', 'RELEASED', 'FOILING', 'PACKING', 'SCHEDULING', 'IN_PRODUCTION'].includes(order.status) && productionOperations.some((op) => op.operationType === 'PARTIAL' && ['PENDING', 'IN_PROGRESS'].includes(op.status)) && <section className="space-y-3 rounded-xl border bg-card p-4 sm:p-6">
         <h3 className="text-base font-semibold">师傅计薪次数</h3>
-        <div className="grid gap-3 sm:grid-cols-2">{productionOperations.filter((op) => op.operationType === 'PARTIAL' && ['PENDING', 'IN_PROGRESS'].includes(op.status)).map((op) => <PayrollPassForm key={`${op.id}:${op.payrollRevision}`} operationId={op.id} revision={op.payrollRevision} passCount={op.payrollPassCount ?? productionOperationPassCount(op.operationType, op.sources)} sequences={op.sources.flatMap((s) => s.orderItem ? [s.orderItem.sequence] : [])} />)}</div>
+        <div className="grid gap-3 sm:grid-cols-2">{productionOperations.filter((op) => op.operationType === 'PARTIAL' && ['PENDING', 'IN_PROGRESS'].includes(op.status)).map((op) => <div key={op.id} className="min-w-0 space-y-2"><OrderOperationResult key={`payroll-result-${op.id}`}><PayrollPassForm key={`${op.id}:${op.payrollRevision}`} operationId={op.id} revision={op.payrollRevision} passCount={op.payrollPassCount ?? productionOperationPassCount(op.operationType, op.sources)} sequences={op.sources.flatMap((s) => s.orderItem ? [s.orderItem.sequence] : [])} /></OrderOperationResult></div>)}</div>
       </section>}
     </Fragment>),
     packaging: (<Fragment key="packaging"><OrderPackagingGroupsSection
@@ -923,6 +935,8 @@ function renderAdminDetailDelivery(context: AdminDetailContext) {
                       运单号：{shipment.trackingNo}
                     </p>
                   ) : null}
+                  {/* 结果层按地址挂载：登记表单随登记版本重建，最后一票发货后整块移除，结果仍要看得到。 */}
+                  <OrderOperationResult key={`shipment-result-${shipment.id}`}>
                   {order.status !== OrderStatus.CANCELLED && order.status !== OrderStatus.FINISHED ? (
                     <ShipmentRegistrationForm key={`${shipment.id}:${shipment.registrationVersion}`}
                       orderId={order.id} shipmentId={shipment.id} version={shipment.registrationVersion}
@@ -935,6 +949,7 @@ function renderAdminDetailDelivery(context: AdminDetailContext) {
                       labels={shipment.labels.map((label) => ({ id: label.id, createdAt: label.createdAt.toISOString() }))}
                     />
                   ) : null}
+                  </OrderOperationResult>
                 </CardContent>
               </Card>
             </li>
@@ -1668,7 +1683,7 @@ export default async function OrderDetailPage({ params, searchParams }: PageProp
     <AdminOrderDetailView simpleProduction={order.simpleProduction} productionOwners={presentation.workspace.productionOwners} model={model} canEdit={canEdit} prints={presentation.prints}
       printHint={maxDesignsPerItem >= DESIGN_GRID_WARN_THRESHOLD
         ? `有款式含 ${maxDesignsPerItem} 张设计图，建议分款式打印以保证清晰度` : undefined}
-      decision={<AdminOrderDetailDecision key={`${order.revision}:${order.workOrderVersion}:${presentation.workspace.pendingPrintJobId}`} order={presentation.workspace}
+      decision={<AdminOrderDetailDecision key={order.id} order={presentation.workspace}
         requiresPaperRecall={presentation.prints.some((print) => print.version < order.workOrderVersion || print.state === 'PRINTED')} />}
       packaging={detailSections.packaging}
       itemDetails={detailSections.itemDetails}

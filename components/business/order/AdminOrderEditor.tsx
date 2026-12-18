@@ -57,6 +57,7 @@ import {
   type OrderChangePendingChargeDrafts,
 } from './OrderChangeReviewForm';
 import { DesignUploadPanel } from './DesignUploadPanel';
+import { appendReceipt } from '@/lib/admin/receipt';
 import { ORDER_PRICING_ROUTE_LABELS } from '@/lib/order/pricing-route';
 import {
   listOrderChangeSpecificationOptions,
@@ -128,6 +129,8 @@ type Props = {
   canModify: boolean;
   canEditDesigns: boolean;
   productionLocked: boolean;
+  /** 寄样品或打样：款式只能查看，改款须新建工单（服务端同样拒绝）。 */
+  sampleOrder?: boolean;
   fees: ReactNode;
   deliveries?: ReactNode;
   itemRemarks?: ReactNode;
@@ -304,7 +307,7 @@ export function AdminOrderEditor(props: Props) {
         if (result.status === 'saved') {
           allowNavigation();
           // The save action revalidated /orders/[id]; push alone renders it fresh.
-          router.push(`/orders/${props.orderId}`);
+          router.push(appendReceipt(`/orders/${props.orderId}`, { updated: '1' }));
         }
       } catch {
         setError('保存结果未确认，请刷新核对工单后再操作。');
@@ -1022,7 +1025,15 @@ function DraftItemsSection({
         </span>
       </CardHeader>
       <CardContent className="space-y-3">
-        {props.productionLocked ? (
+        {props.sampleOrder ? (
+          <p className="text-sm text-muted-foreground">
+            寄样品和打样的款式不能在这里修改。需要更换名称、数量、规格或颜色时，请
+            <Link href="/orders/new" className="mx-1 underline underline-offset-2">
+              新建工单
+            </Link>
+            。
+          </p>
+        ) : props.productionLocked ? (
           <p className="text-sm text-muted-foreground">
             已有生产记录的款式保持锁定。生产变更请通过工单详情的修改申请处理。
           </p>
@@ -1036,7 +1047,7 @@ function DraftItemsSection({
         ) : null}
         {drafts.map((draft, index) => {
           const source = props.items.find((item) => item.id === draft.id)!;
-          const stylesLocked = locked || !props.canModify || props.productionLocked;
+          const stylesLocked = locked || !props.canModify || props.productionLocked || Boolean(props.sampleOrder);
           const factsLocked = stylesLocked || source.pricingRoute === 'MANUAL_QUOTE';
           const original = initialDraft(source);
           const changed = JSON.stringify(draft) !== JSON.stringify(original);
@@ -1052,7 +1063,7 @@ function DraftItemsSection({
             setDetailsFor,
           }} />;
         })}
-        {props.canModify ? (
+        {props.canModify && !props.sampleOrder ? (
           <p className="text-xs text-muted-foreground">
             {props.status === 'DRAFT'
               ? '增加款式需要同时安排包装与设计文件，请'
@@ -1063,7 +1074,7 @@ function DraftItemsSection({
             。
           </p>
         ) : null}
-        {props.items.length > 0 && !props.productionLocked ? (
+        {props.items.length > 0 && !props.productionLocked && !props.sampleOrder ? (
           <p className="text-xs text-muted-foreground">
             修改工艺、纸张或删除已有款式，请新建工单。
           </p>
@@ -1229,17 +1240,17 @@ function DraftItemSection({
           />
         </EditorField>
       </div>
-      {isPlainColorPrint(source.pricingRoute, savedFoil) ? (
+      {!props.sampleOrder && isPlainColorPrint(source.pricingRoute, savedFoil) ? (
         <p className="mt-2 text-xs text-muted-foreground">
           纯彩印不含烫金；如需新增烫金工艺，请新建对应工单。
         </p>
       ) : null}
-      {!source.packagingEditable ? (
+      {!props.sampleOrder && !source.packagingEditable ? (
         <p className="mt-2 text-xs text-muted-foreground">
           分袋记录缺失或存在多组分货，当前不能直接修改每包数量。
         </p>
       ) : null}
-      {source.pricingRoute === 'MANUAL_QUOTE' ? (
+      {!props.sampleOrder && source.pricingRoute === 'MANUAL_QUOTE' ? (
         <p className="mt-2 text-xs text-muted-foreground">
           历史人工报价款仅可修改名称；其他生产参数请核对后新建完整工单。
         </p>

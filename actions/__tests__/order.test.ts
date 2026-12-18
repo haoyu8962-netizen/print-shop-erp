@@ -43,6 +43,7 @@ const {
   changeRequestMock: {
     createOrderChangeRequest: vi.fn(),
     previewOrderChangeRequestPricing: vi.fn(),
+    previewOrderCancellationSettlement: vi.fn(),
     reviewOrderChangeRequest: vi.fn(),
   },
   pricingReviewMock: {
@@ -155,6 +156,8 @@ vi.mock('@/lib/order/change-request', () => ({
   createOrderChangeRequest: changeRequestMock.createOrderChangeRequest,
   previewOrderChangeRequestPricing:
     changeRequestMock.previewOrderChangeRequestPricing,
+  previewOrderCancellationSettlement:
+    changeRequestMock.previewOrderCancellationSettlement,
   reviewOrderChangeRequest: changeRequestMock.reviewOrderChangeRequest,
   OrderChangeRequestError: MockOrderChangeRequestError,
 }));
@@ -185,6 +188,7 @@ import {
   shipOrderAction,
   finishOrderAction,
   previewOrderChangeRequestPricingAction,
+  previewOrderCancellationSettlementAction,
   reviewOrderChangeRequestAction,
   previewOrderPricingReviewAction,
   finalizeOrderPricingAction,
@@ -1756,6 +1760,38 @@ describe('previewOrderChangeRequestPricingAction', () => {
         requestId: 'request-1',
       }),
     ).resolves.toEqual({ status: 'error', message: '工单版本已过期' });
+  });
+});
+
+describe('生产情况待核实时的修改与取消入口', () => {
+  const pending = '请先核实张师傅的局部烫金是否已生产；已做请补登记，未做请记录核对依据';
+  beforeEach(() => {
+    permissionsMock.requirePermission.mockResolvedValue({ ...salesActor, role: Role.ADMIN });
+  });
+
+  it('改款预览返回具体师傅与工序的核对提示', async () => {
+    changeRequestMock.previewOrderChangeRequestPricing.mockRejectedValue(new ProductionInputError(pending));
+    await expect(previewOrderChangeRequestPricingAction(null, { requestId: 'request-1' }))
+      .resolves.toEqual({ status: 'error', message: pending });
+  });
+
+  it('取消参考价预览返回核对提示', async () => {
+    changeRequestMock.previewOrderCancellationSettlement.mockRejectedValue(new ProductionInputError(pending));
+    await expect(previewOrderCancellationSettlementAction(null, { requestId: 'request-1', producedQty: 0 }))
+      .resolves.toEqual({ status: 'error', message: pending });
+  });
+
+  it('审批修改或取消时返回核对提示且不刷新页面', async () => {
+    changeRequestMock.reviewOrderChangeRequest.mockRejectedValue(new ProductionInputError(pending));
+    await expect(reviewOrderChangeRequestAction(null, { requestId: 'request-1', decision: 'APPROVE', reviewRemark: '核对后批准' }))
+      .resolves.toEqual({ status: 'error', message: pending });
+    expect(revalidatePathMock).not.toHaveBeenCalled();
+  });
+
+  it('其他未知错误仍继续抛出', async () => {
+    changeRequestMock.previewOrderCancellationSettlement.mockRejectedValue(new Error('连接中断'));
+    await expect(previewOrderCancellationSettlementAction(null, { requestId: 'request-1', producedQty: 0 }))
+      .rejects.toThrow('连接中断');
   });
 });
 

@@ -27,6 +27,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { externalPriceBusinessText } from "@/lib/price/external-price-display";
 import { useOrderEditorAuxiliary } from './use-order-editor-auxiliary';
+import { useOrderOperationResult } from './OrderOperationResult';
 
 type Props = { orderId: string; variant?: 'page' | 'drawer'; onSuccess?: () => void };
 
@@ -309,15 +310,28 @@ function PricingReviewShipmentFields({ preview, shipmentDrafts, setShipmentDraft
   );
 }
 
+function pricingConfirmedText(result: Extract<FinalizeOrderPricingMutationResult, { status: 'success' }>) {
+  return `费用已确认：包装费 ${result.packagingAmount}，加工费合计 ${result.processingAmount}，工单总额 ${result.totalAmount}。`;
+}
+
 function useOrderPricingReview({ orderId, variant = 'page', onSuccess }: Props) {
   const [previewState, previewAction] = useActionState<
     PreviewOrderPricingReviewResult | null,
     unknown
   >(previewOrderPricingReviewAction, null);
+  const operationResult = useOrderOperationResult();
   const [finalizeState, finalizeAction] = useActionState<
     FinalizeOrderPricingMutationResult | null,
     unknown
-  >(finalizeOrderPricingAction, null);
+  >(async (previous, command) => {
+    operationResult?.clear();
+    const next = await finalizeOrderPricingAction(previous, command);
+    // 确认后核价表单随新版本重建或移除，结果交给外层保留。
+    if (next.status === "success") {
+      operationResult?.report({ title: pricingConfirmedText(next), priceRevision: next.priceRevision });
+    }
+    return next;
+  }, null);
   const [previewPending, startPreviewTransition] = useTransition();
   const [finalizePending, startFinalizeTransition] = useTransition();
   const [itemDrafts, setItemDrafts] = useState<Record<string, ItemDraft>>({});
@@ -501,6 +515,7 @@ function useOrderPricingReview({ orderId, variant = 'page', onSuccess }: Props) 
   return {
     variant,
     finalizeState,
+    showsOperationResultOutside: operationResult !== null,
     previewPending,
     finalizePending,
     itemDrafts,
@@ -825,6 +840,7 @@ export function OrderPricingReviewForm(props: Parameters<typeof useOrderPricingR
   const {
     variant,
     finalizeState,
+    showsOperationResultOutside,
     previewPending,
     finalizePending,
     shipmentDrafts,
@@ -1053,11 +1069,9 @@ export function OrderPricingReviewForm(props: Parameters<typeof useOrderPricingR
               {finalizeError}
             </p>
           ) : null}
-          {finalizeState?.status === "success" ? (
+          {finalizeState?.status === "success" && !showsOperationResultOutside ? (
             <p role="status" className="text-sm text-success-foreground">
-              费用已确认：包装费 {finalizeState.packagingAmount}，加工费合计{" "}
-              {finalizeState.processingAmount}，工单总额{" "}
-              {finalizeState.totalAmount}。
+              {pricingConfirmedText(finalizeState)}
             </p>
           ) : null}
 

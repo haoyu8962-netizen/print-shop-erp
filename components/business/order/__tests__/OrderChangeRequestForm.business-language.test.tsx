@@ -265,6 +265,15 @@ it('does not submit an unchanged packaging value or erase missing legacy packagi
   expect(buildSelectedOrderItemChanges([item], { [item.id]: editable })[0]).not.toHaveProperty('pack');
 });
 
+it('寄样品和打样只提供交期修改，并说明改款须新建工单', () => {
+  const html = renderToStaticMarkup(<OrderChangeRequestForm orderId="order-1" expectedRevision={4} expectedWorkOrderVersion={2}
+    items={[sourceItem]} catalogProducts={catalogProducts} dueDateOnly sampleOrder />);
+  expect(html).not.toContain('选择款式 1');
+  expect(html).not.toContain('已有地址发货');
+  expect(html).toContain('寄样品和打样不能申请修改款式，这里只能申请调整交期。');
+  expect(html).toContain('href="/orders/new"');
+});
+
 it('已有地址发货时只提供交期修改：不渲染款式勾选、增加款式说明与数量类别', () => {
   const props = { orderId: 'order-1', expectedRevision: 4, expectedWorkOrderVersion: 2, items: [sourceItem], catalogProducts };
   const full = renderToStaticMarkup(<OrderChangeRequestForm {...props} />);

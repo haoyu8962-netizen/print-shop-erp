@@ -96,6 +96,8 @@ it('lets a released single-owner order ship when confirming shipment completes i
   expect(orderShippingAvailability({ ...input, plannedCompletion: null })).toEqual({ canShip: false, disabledReason: '生产完工后才可发货' });
   expect(orderShippingAvailability({ ...input, status: OrderStatus.ON_HOLD }).canShip).toBe(false);
   expect(orderShippingAvailability({ ...input, hasOutsourceGap: true }).disabledReason).toBe('外协单缺失或数量未覆盖工单，请先补齐外协');
-  expect(orderShippingRecoveryHref({ ...input, plannedCompletion: { pendingJobs: 1, requestedJobs: 1, unassignedUnits: 0 } })).toBe('#detail-business-records');
+  // 数量待审批直接定位生产记录区的审批面板。
+  expect(orderShippingRecoveryHref({ ...input, plannedCompletion: { pendingJobs: 1, requestedJobs: 1, unassignedUnits: 0 } })).toBe('#detail-production-records');
+  expect(orderShippingRecoveryHref({ ...input, plannedCompletion: { pendingJobs: 1, requestedJobs: 0, unassignedUnits: 1 } })).toBe('#detail-business-records');
   expect(shipmentCompletesPlannedProduction({ status: OrderStatus.PACKING, plannedCompletion: { pendingJobs: 0, requestedJobs: 0, unassignedUnits: 0 } })).toBe(false);
 });

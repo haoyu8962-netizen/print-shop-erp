@@ -221,6 +221,57 @@ test('sales: 工作台缓存的打样款式无法恢复时说明原因，原内�
   expect(errors).toEqual([]);
 });
 
+for (const [actor, entry] of [['sales', '/workbench'], ['owner', '/orders/new']] as const) {
+  test(`${actor}: ${entry} 选了更大的寄样包装后刷新，仍显示原选择并可改回最小包装`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const errors = await openEntry(page, actor, entry);
+    const receiverName = `包装${randomUUID().slice(0, 8)}`;
+    await fillSample(page, actor, '寄样品', receiverName);
+    const packing = page.getByLabel('包装规格', { exact: true });
+    const shown = () => packing.evaluate((select: HTMLSelectElement) => select.selectedOptions[0]!.textContent);
+    const packagingFee = page.locator('dl > div').filter({ hasText: '包装费' }).getByRole('definition');
+    const quote = async () => {
+      await button(page, '核对费用').click();
+      await expect(button(page, '保存工单')).toBeEnabled({ timeout: 30_000 });
+    };
+    await quote();
+    const smallestFee = await packagingFee.textContent();
+    const larger = await packing.locator('option').last().evaluate((option: HTMLOptionElement) => ({ code: option.value, label: option.text }));
+    await packing.selectOption(larger.code);
+    await quote();
+    const largerFee = await packagingFee.textContent();
+    expect(largerFee).not.toBe(smallestFee);
+    expect(larger.label).toContain(largerFee!);
+
+    // 刷新后还没有包装列表，也不能显示成另一种包装。
+    await page.reload();
+    await expect(page.getByLabel('收货人', { exact: true })).toHaveValue(receiverName);
+    await expect.poll(shown).toBe('原来选的包装，核对费用后显示规格');
+    await expect(packing).toHaveValue(larger.code);
+    await quote();
+    expect(await shown()).toBe(larger.label);
+    await expect(packagingFee).toHaveText(largerFee!);
+
+    // 不核对原包装，直接改回最小包装。
+    await page.reload();
+    await expect.poll(shown).toBe('原来选的包装，核对费用后显示规格');
+    await packing.selectOption({ label: '最小包装' });
+    await expect(packing.locator('option')).toHaveText(['最小包装']);
+    await quote();
+    await expect(packagingFee).toHaveText(smallestFee!);
+
+    await packing.selectOption(larger.code);
+    await page.reload();
+    await expect.poll(shown).toBe('原来选的包装，核对费用后显示规格');
+    await quote();
+    await button(page, '保存工单').click();
+    await expect(button(page, '提交工单')).toBeEnabled({ timeout: 30_000 });
+    expect(await withDb(async (db) => (await db.query<{ code: string | null }>(
+      'SELECT "samplePackagingRuleCode" AS code FROM "Order" WHERE "receiverName"=$1', [receiverName])).rows)).toEqual([{ code: larger.code }]);
+    expect(errors).toEqual([]);
+  });
+}
+
 async function checkNotice(page: Page) {
   const viewport = page.viewportSize()!;
   for (const [width, height] of [[375, 667], [1280, 800]]) {

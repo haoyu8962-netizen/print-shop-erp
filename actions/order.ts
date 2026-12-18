@@ -697,7 +697,8 @@ export async function reviewOrderChangeRequestAction(
     revalidatePath('/worker/orders');
     return { status: 'success', requestStatus: request.status };
   } catch (error) {
-    if (error instanceof OrderChangeRequestError) {
+    // 生产情况待核实属于可处理的业务提示，需带回具体师傅、工序和核对步骤。
+    if (error instanceof OrderChangeRequestError || error instanceof ProductionInputError) {
       return { status: 'error', message: error.message };
     }
     throw error;
@@ -753,7 +754,7 @@ export async function previewOrderCancellationSettlementAction(
       preview: await previewOrderCancellationSettlement(parsed.data, actor),
     };
   } catch (error) {
-    if (error instanceof OrderChangeRequestError) {
+    if (error instanceof OrderChangeRequestError || error instanceof ProductionInputError) {
       return { status: 'error', message: error.message };
     }
     throw error;
@@ -784,7 +785,7 @@ export async function previewOrderChangeRequestPricingAction(
     );
     return { status: 'success', preview };
   } catch (error) {
-    if (error instanceof OrderChangeRequestError) {
+    if (error instanceof OrderChangeRequestError || error instanceof ProductionInputError) {
       return { status: 'error', message: error.message };
     }
     throw error;

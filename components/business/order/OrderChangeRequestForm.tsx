@@ -81,9 +81,25 @@ type Props = {
   promisedDate?: string | null;
   /** 目录中可选的烫金颜色。 */
   foilColorNames?: readonly string[];
-  /** 已有地址发货：只能申请修改交期，不提供款式 / 数量修改（服务端同样拒绝）。 */
+  /** 已有地址发货，或寄样品、打样：只能申请修改交期，不提供款式 / 数量修改（服务端同样拒绝）。 */
   dueDateOnly?: boolean;
+  /** 寄样品或打样：说明改款须新建工单。 */
+  sampleOrder?: boolean;
 };
+
+function ChangeScopeHint({ hasItems, dueDateOnly, sampleOrder }: { hasItems: boolean; dueDateOnly: boolean; sampleOrder: boolean }) {
+  if (hasItems) return '选择要修改的款式';
+  if (sampleOrder) return <>寄样品和打样不能申请修改款式，这里只能申请调整交期。需要更换数量、规格或颜色时，请<NewOrderLink />。</>;
+  return dueDateOnly ? '工单已有地址发货，本次只能申请调整交期。' : '未记录款式，本次可申请调整交期。';
+}
+
+function NewOrderLink() {
+  return (
+    <Link href="/orders/new" className="mx-1 underline underline-offset-2">
+      新建工单
+    </Link>
+  );
+}
 
 export function orderChangeRequestDraftIdentity({
   orderId,
@@ -582,6 +598,7 @@ function OrderChangeRequestDraftForm({
   catalogProducts,
   promisedDate = null,
   dueDateOnly = false,
+  sampleOrder = false,
 }: Props) {
   const [state, action] = useActionState<
     CreateOrderChangeRequestMutationResult | null,
@@ -653,7 +670,7 @@ function OrderChangeRequestDraftForm({
       className="min-w-0 space-y-4"
     >
       <p className="text-xs text-muted-foreground">
-        {hasItems ? '选择要修改的款式' : dueDateOnly ? '工单已有地址发货，本次只能申请调整交期。' : '未记录款式，本次可申请调整交期。'}
+        <ChangeScopeHint hasItems={hasItems} dueDateOnly={dueDateOnly} sampleOrder={sampleOrder} />
       </p>
       {hasItems ? <ExistingOrderItemChanges
         catalogProducts={catalogProducts}
@@ -681,9 +698,7 @@ function OrderChangeRequestDraftForm({
       {hasItems ? (
         <p className="text-xs text-muted-foreground">
           修改申请不能增加款式，需要增加时请
-          <Link href="/orders/new" className="mx-1 underline underline-offset-2">
-            新建工单
-          </Link>
+          <NewOrderLink />
           录入新款式及其包装。
         </p>
       ) : null}
