@@ -1621,6 +1621,8 @@ model AgentMonthlyBillExport {
   requestKey       String                       @unique
   createdById      String
   filters          Json
+  // 以 AUTH_SECRET 派生密钥、混入请求标识计算的筛选摘要；终态擦除 filters 后仍用于核对同一请求的重试。
+  filterDigest     String?
   snapshotAt       DateTime                     @db.Timestamptz(3)
   schemaVersion    Int                          @default(1)
   status           AgentMonthlyBillExportStatus @default(PENDING)
