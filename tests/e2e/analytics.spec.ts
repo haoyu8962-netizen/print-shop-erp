@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 import { prepareAssignedProduction } from './_assigned-production';
-import { E2E_USERS, E2E_PASSWORD, getUserIdByUsername, login, seedDashboardSnapshot, expectNoNextErrorOverlay } from './_helpers';
+import { E2E_USERS, E2E_PASSWORD, getUserIdByUsername, login, seedDashboardSnapshot, expectNoNextErrorOverlay, withDb } from './_helpers';
 
 test('analytics filters, detail links, five read-only views and CSV exports work together', async ({ page }) => {
   test.setTimeout(120_000);
@@ -112,6 +113,40 @@ test('纸张分布按现行名称合并，点开后的单数、数量和导出�
   expect(csv).toContain('"纸张","160g冰白珠光纸"');
   expect(csv).toContain('"160g冰白珠光纸","1","3000"');
   expect(csv).not.toContain('冰白纸');
+  await expectNoNextErrorOverlay(page);
+});
+
+test('采购汇总里超过 120 字的供应商全称，点开链接和按名称导出都能筛出该供应商', async ({ page }) => {
+  test.setTimeout(90_000);
+  const suffix = randomUUID().slice(0, 8);
+  const supplierName = `长名称供应商${suffix}`.padEnd(125, '丙');
+  await withDb(async (db) => {
+    const material = (await db.query<{ id: string }>('SELECT id FROM "Material" ORDER BY "createdAt" LIMIT 1')).rows[0];
+    if (!material) throw new Error('隔离库缺少物料');
+    await db.query(
+      `INSERT INTO "PurchaseOrder" (id,"purchaseNo","supplierCode","supplierName",status,"createdAt","updatedAt")
+       VALUES ($1,$2,$3,$4,'ORDERED','2026-04-14T04:00:00Z',now() AT TIME ZONE 'UTC')`,
+      [`e2e-long-supplier-${suffix}`, `PO-LONG-${suffix}`, `LONG-${suffix}`, supplierName],
+    );
+    await db.query(
+      `INSERT INTO "PurchaseOrderItem" (id,"purchaseOrderId","materialId",quantity,"unitCost","updatedAt")
+       VALUES ($1,$2,$3,7,1,now() AT TIME ZONE 'UTC')`,
+      [`e2e-long-supplier-item-${suffix}`, `e2e-long-supplier-${suffix}`, material.id],
+    );
+  });
+  const query = 'view=inventory&from=2026-04-14&to=2026-04-14';
+  await login(page, { from: `/owner/analytics?${query}`, username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+  await page.getByRole('region', { name: '供应商采购', exact: true }).getByRole('link', { name: supplierName, exact: true }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get('supplier') === supplierName);
+  await expect(page.getByLabel('供应商全称', { exact: true })).toHaveValue(supplierName);
+  await expect(page.getByRole('alert').filter({ hasText: '筛选条件无效' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: '采购下单明细', exact: true }).getByText(`PO-LONG-${suffix}`, { exact: true })).toBeVisible();
+
+  const response = await page.request.get(`/api/owner/analytics/export?${query}&supplier=${encodeURIComponent(supplierName)}`);
+  expect(response.status()).toBe(200);
+  expect(await response.text()).toContain(`PO-LONG-${suffix}`);
+  const tooLong = await page.request.get(`/api/owner/analytics/export?${query}&supplier=${encodeURIComponent(supplierName.padEnd(129, '丙'))}`);
+  expect(tooLong.status()).toBe(400);
   await expectNoNextErrorOverlay(page);
 });
 

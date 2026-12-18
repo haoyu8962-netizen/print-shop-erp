@@ -18,6 +18,15 @@ describe('analytics filters and scope', () => {
     expect(analyticsPeriod('previous', new Date('2026-01-01T01:00Z'))).toEqual({ from: '2025-12-01', to: '2025-12-31' });
   });
   it.each([{ from: '2026-02-30' }, { from: '2026-10-04', to: '2026-10-03' }, { from: '2025-01-01', to: '2026-01-02' }, { view: 'x' }, { sales: ['a', 'b'] }, { page: '0' }, { inventoryKind: 'x' }])('rejects invalid input %j', params => expect(() => parseAnalyticsFilters(params, date)).toThrow());
+  it('供应商全称与往来方名称共用 128 字上限，采购汇总生成的链接能原样打开', () => {
+    const inventory = parseAnalyticsFilters({ view: 'inventory' }, date);
+    for (const length of [121, 128]) {
+      const supplier = '供'.repeat(length);
+      const opened = parseAnalyticsFilters(Object.fromEntries(new URL(analyticsUrl(inventory, { supplier }), 'https://test').searchParams), date);
+      expect(opened.supplier).toBe(supplier);
+    }
+    expect(() => parseAnalyticsFilters({ view: 'inventory', supplier: '供'.repeat(129) }, date)).toThrow('筛选条件无效');
+  });
   it('drops unsupported dimensions and preserves only meaningful view transitions', () => {
     expect(parseAnalyticsFilters({ view: 'inventory', sales: 's', customer: 'c' }, date)).toMatchObject({ sales: '', customer: '' });
     const url = new URL(analyticsUrl({ ...filters, customer: '甲', page: 3 }, { view: 'costs' }), 'https://test');

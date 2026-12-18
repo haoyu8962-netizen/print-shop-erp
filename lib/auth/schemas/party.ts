@@ -18,11 +18,14 @@ const optionalPartyCodeField = z
   )
   .transform((value) => (value === '' ? null : value));
 
+/** 客户/供应商名称上限；按名称筛选的入口（如经营分析的供应商全称）共用同一上限。 */
+export const PARTY_NAME_MAX = 128;
+
 const partyNameField = z
   .string()
   .trim()
   .min(1, '请填写客户/供应商名称')
-  .max(128, '名称过长（最多 128 个字符）');
+  .max(PARTY_NAME_MAX, `名称过长（最多 ${PARTY_NAME_MAX} 个字符）`);
 
 const CONTACT_NAME_MAX = 64;
 
