@@ -836,6 +836,18 @@ describe('maybeCompleteProductionOrder — 款式级覆盖闸口', () => {
     });
   });
 
+  it('所有任务都是 CANCELLED 且不需要外协 → 完工日志不写外协收货', async () => {
+    const h = makeTx({
+      order: { id: 'order-1', status: OrderStatus.SCHEDULING, requiresOutsource: false },
+      tasks: [{ id: 'task-1', status: TaskStatus.CANCELLED }],
+    });
+    const out = await maybeCompleteProductionOrder(h.tx, 'order-1', 'user-1', NOW);
+    expect(out.completed).toBe(true);
+    expect(h.logCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: 'STATUS_CHANGE', remark: '没有需要登记的生产步骤，工单完工' }),
+    });
+  });
+
   it('款式一个工艺都没有 → 不发 craft 查询，覆盖判定天然通过', async () => {
     const h = makeTx({
       ...baseOpts,

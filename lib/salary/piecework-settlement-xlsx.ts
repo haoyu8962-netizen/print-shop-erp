@@ -3,6 +3,7 @@ import { operationLabel } from '../production/operation-label';
 import { REPORT_UNIT_LABELS } from './report-display';
 import { PassThrough } from 'node:stream';
 import type { Prisma } from '../../generated/prisma/client';
+import type { PieceworkSettlementStatus } from '../../generated/prisma/enums';
 import { parseStrictYmd } from '../auth/schemas';
 import { db } from '../db';
 import { xlsxCellXml, type XlsxCellValue } from '../export/xlsx-cell';
@@ -13,6 +14,8 @@ export type PieceworkSettlementExportFilter = {
   from: string;
   to: string;
   workerId?: string;
+  /** 与计件结算列表的状态筛选一致；不传则包含全部状态。 */
+  status?: PieceworkSettlementStatus;
 };
 
 export class PieceworkSettlementExportError extends Error {
@@ -40,6 +43,7 @@ export async function loadPieceworkSettlementExportData(
   const where: Prisma.PieceworkSettlementWhereInput = {
     workDate: { gte: from, lt: nextYmd(to) },
     ...(filter.workerId ? { reporterId: filter.workerId } : {}),
+    ...(filter.status ? { status: filter.status } : {}),
   };
   return db.pieceworkSettlement.findMany({
     where,

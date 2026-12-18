@@ -23,9 +23,14 @@ export async function handlePieceworkExportGet(request: NextAuthRequest) {
   const from = params.get('from') ?? date ?? '';
   const to = params.get('to') ?? date ?? from;
   const workerId = params.get('workerId')?.trim() || undefined;
+  const paid = params.get('paid') || '';
+  if (paid !== '' && paid !== 'paid' && paid !== 'unpaid') {
+    return NextResponse.json({ error: '发放状态只能选全部、仅未发或仅已发' }, { status: 400 });
+  }
+  const isPaid = paid === 'paid' ? true : paid === 'unpaid' ? false : undefined;
 
   try {
-    const rows = await loadPieceworkExportData({ from, to, workerId });
+    const rows = await loadPieceworkExportData({ from, to, workerId, isPaid });
     const workbook = await buildPieceworkWorkbook(rows);
     const filename = `piecework-${from}-${to}.xlsx`;
     return new Response(new Uint8Array(workbook), {

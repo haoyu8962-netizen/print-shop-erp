@@ -81,6 +81,23 @@ it('保存等待期间所有录入入口都不可用，收到回执时面板与�
   expect(mocks.record.mock.calls[0]![1]).toMatchObject({ workUnits: '0', leaveUnits: '1' });
 });
 
+it('请假改成 0 天后清空请假类型，重新选择请假时不带回', async () => {
+  mocks.record.mockResolvedValue({ status: 'success' });
+  renderWithQuickFill();
+  const leave = page.getByRole('combobox', { name: '请假', exact: true });
+  const leaveType = page.getByRole('textbox', { name: '请假类型', exact: true });
+  await expect.element(leaveType).toHaveValue('请假');
+  await leave.selectOptions('0.5');
+  await expect.element(leaveType).toHaveValue('请假');
+  await leave.selectOptions('0');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await vi.waitFor(() => expect(mocks.record).toHaveBeenCalledTimes(1));
+  expect(mocks.record.mock.calls[0]![1]).toMatchObject({ leaveUnits: '0', leaveType: null });
+  await expect.element(leave).toBeEnabled();
+  await leave.selectOptions('0.5');
+  await expect.element(leaveType).toHaveValue('');
+});
+
 it('保存成功后继续修改，旧的已保存提示随即消失', async () => {
   mocks.record.mockResolvedValue({ status: 'success' });
   renderWithQuickFill();

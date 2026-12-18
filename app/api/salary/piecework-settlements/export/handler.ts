@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextAuthRequest } from 'next-auth';
 import { requireSessionPermission } from '@/lib/auth/permissions';
 import { UnauthorizedError } from '@/lib/auth/errors';
+import { PieceworkSettlementStatus } from '@/generated/prisma/enums';
 import {
   buildPieceworkSettlementWorkbook,
   loadPieceworkSettlementExportData,
@@ -25,11 +26,16 @@ export async function handlePieceworkSettlementExportGet(request: NextAuthReques
   const from = url.searchParams.get('from') ?? '';
   const to = url.searchParams.get('to') ?? from;
   const workerId = url.searchParams.get('workerId')?.trim() || undefined;
+  const status = url.searchParams.get('status') || undefined;
+  if (status !== undefined && status !== PieceworkSettlementStatus.LOCKED && status !== PieceworkSettlementStatus.PAID) {
+    return NextResponse.json({ error: '状态只能选全部、已锁定未发或已发放' }, { status: 400 });
+  }
   try {
     const rows = await loadPieceworkSettlementExportData({
       from,
       to,
       workerId,
+      ...(status ? { status } : {}),
     });
     const workbook = await buildPieceworkSettlementWorkbook(rows);
     const filename = `piecework-settlements-${from}-${to}.xlsx`;

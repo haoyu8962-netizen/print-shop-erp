@@ -97,8 +97,12 @@ pg.sequential('工单导出文件内容 · 真实数据库', { timeout: 120_000 
       const orders = await pendingWageOrders();
       const { query, issues } = parseAdminOrderWorkspaceQuery({ queue: 'all', pendingWages: 'yes', submitterId: facts.sales.id });
       expect(issues).toEqual([]);
-      const listed = (await loadAdminOrderWorkspace(facts.admin, query)).rows.map((row) => row.orderNo).sort();
+      const { rows } = await loadAdminOrderWorkspace(facts.admin, query);
+      const listed = rows.map((row) => row.orderNo).sort();
       expect(listed).toEqual([orders.unpriced, orders.late, orders.supplement].sort());
+      // 每张工单都写明列出的原因：待补录，或哪一位师傅待补发。
+      const reasons = Object.fromEntries(rows.map((row) => [row.orderNo, [row.pendingProductionWages, row.wagesDue?.map((due) => [due.version, due.workerName])]]));
+      expect(reasons).toEqual({ [orders.unpriced]: [true, []], [orders.late]: [false, [[1, '生产师傅']]], [orders.supplement]: [false, [[1, '生产师傅']]] });
 
       const request = { actor: facts.admin, requestKey: randomUUID(), scope: 'filtered' as const, params: adminOrderExportParamsFromQuery(query), durable: false };
       const created = await requestOrderExport(request);

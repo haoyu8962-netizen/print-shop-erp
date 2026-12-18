@@ -26,10 +26,11 @@ export function assignedProduction(name: string) {
     await db.user.create({ data: { id: sales.id, username: sales.id, displayName: '验收销售', role: 'SALES', password: 'not-a-login-hash' } });
   }
 
-  async function newWorker(displayName = '生产师傅'): Promise<Worker> {
+  /** partialRate 改写这位师傅的局部烫金工价，省略时沿用统一工价。 */
+  async function newWorker(displayName = '生产师傅', partialRate: Partial<Pick<PriceRule, 'amount' | 'smallOrderAmount' | 'setupAmount'>> = {}): Promise<Worker> {
     const id = `worker-${randomUUID()}`;
     await db.user.create({ data: { id, username: id, password: 'not-a-login-hash', displayName, role: 'WORKER', workerType: 'MACHINE', machineType: 'HAND_PRESS', employmentType: 'FULL_TIME' } });
-    await publishPersonalRates(id, rules => rules.filter(rule => rule.operationType === 'PARTIAL'));
+    await publishPersonalRates(id, rules => rules.filter(rule => rule.operationType === 'PARTIAL').map(rule => ({ ...rule, ...partialRate })));
     return { id, role: 'WORKER' };
   }
   /** 打包师傅：入袋每袋 0.10 元，装盒每盒 0.50 元。 */

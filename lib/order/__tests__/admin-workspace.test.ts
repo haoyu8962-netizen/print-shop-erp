@@ -664,13 +664,29 @@ describe('admin order workspace predicates', () => {
 
   it('只把当前版本待完成的生产任务及其版本交给批量完成确认', async () => {
     const job = (id: string, status: string, revision: number, workOrderVersion = 2) => ({ id, revision, label: '烫金', status, factReview: null,
-      workerName: '王师傅', workOrderVersion, operationId: null, progressStepId: null, wages: [] });
+      workerName: '王师傅', workOrderVersion, operationId: null, progressStepId: null, wages: [], wageSupplements: [] });
     dbMock.order.findFirst.mockResolvedValue(adminOrderRecord({ status: OrderStatus.RELEASED, workOrderVersion: 2, simpleProduction: true,
       productionJobs: [job('pending', 'PENDING', 3), job('done', 'COMPLETED', 1), job('requested', 'REQUESTED', 1), job('cancelled', 'CANCELLED', 1), job('old', 'PENDING', 0, 1)] }));
 
     const detail = await getAdminOrderByOrderNo(actor, 'GD-260902-001');
 
     expect(detail?.pendingProductionJobs).toEqual([{ id: 'pending', revision: 3 }]);
+  });
+
+  it('待补发提成按任务和师傅列出，同一人的补登记与上调只列一次，旧版任务也包含', async () => {
+    const job = (id: string, workOrderVersion: number, review: string | null, due: string[]) => ({ id, revision: 1, label: '烫金', status: 'COMPLETED', factReview: review ? { status: review } : null,
+      workerId: 'wang', workerName: '王师傅', workOrderVersion, operationId: null, progressStepId: null, wages: [], wageSupplements: due.map(workerId => ({ workerId, worker: { displayName: workerId === 'wang' ? '王师傅' : '李师傅' } })) });
+    dbMock.order.findFirst.mockResolvedValue(adminOrderRecord({ status: OrderStatus.SETTLED, workOrderVersion: 2, simpleProduction: true,
+      productionJobs: [job('current', 2, 'WAGES_DUE', ['wang', 'li', 'li']), job('old', 1, 'WAGES_DUE', []), job('closed', 1, 'DISMISSED', [])] }));
+
+    const detail = await getAdminOrderByOrderNo(actor, 'GD-260902-001');
+
+    expect(detail?.wagesDue).toEqual([
+      { jobId: 'current', workerId: 'wang', workerName: '王师傅', label: '烫金', version: 2 },
+      { jobId: 'current', workerId: 'li', workerName: '李师傅', label: '烫金', version: 2 },
+      { jobId: 'old', workerId: 'wang', workerName: '王师傅', label: '烫金', version: 1 },
+    ]);
+    expect(detail?.pendingProductionWages).toBe(false);
   });
 
   it('keeps missing-delivery guidance actionable in packing', async () => {

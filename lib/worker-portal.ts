@@ -82,6 +82,7 @@ function currentVersionWorkerOrderPredicate(
          WHERE operation."orderId" = current_order."id"
            AND operation."workOrderVersion" = current_order."workOrderVersion"
            AND operation."operationType" = ${operationType}::"PieceworkOperationType"
+           AND operation."status" <> ${ProductionOperationStatus.CANCELLED}::"ProductionOperationStatus"
       )`
     : Prisma.sql`FALSE`;
   return Prisma.sql`
@@ -93,6 +94,7 @@ function currentVersionWorkerOrderPredicate(
           FROM "ProductionProgressStep" AS progress
          WHERE progress."orderId" = current_order."id"
            AND progress."workOrderVersion" = current_order."workOrderVersion"
+           AND progress."status" <> ${ProductionOperationStatus.CANCELLED}::"ProductionOperationStatus"
       )
     )))
   `;
@@ -300,12 +302,18 @@ export async function listWorkerOrders(
                 ...ownOrderCommission(actor.id, order.productionJobs),
               };
             }
-            const operations = order.productionOperations.filter(
+            const currentOperations = order.productionOperations.filter(
               (operation) =>
                 operation.workOrderVersion === order.workOrderVersion,
             );
+            // 与详情页相同：已取消的工序不计入步数；本人报工金额仍按当前版本全部工序汇总。
+            const operations = currentOperations.filter(
+              (operation) =>
+                operation.status !== ProductionOperationStatus.CANCELLED,
+            );
             const progressSteps = order.productionProgressSteps.filter(
-              (step) => step.workOrderVersion === order.workOrderVersion,
+              (step) => step.workOrderVersion === order.workOrderVersion &&
+                step.status !== ProductionOperationStatus.CANCELLED,
             );
             return {
               ...workerOrderCard(order),
@@ -320,7 +328,7 @@ export async function listWorkerOrders(
                     step.status === ProductionOperationStatus.COMPLETED,
                 ).length,
               pieceworkAmount: sumAmounts(
-                operations.flatMap((operation) => operation.reports),
+                currentOperations.flatMap((operation) => operation.reports),
               ),
               pendingPricingCount: 0,
               wagesDueCount: 0,
@@ -561,7 +569,7 @@ export async function getWorkerSalaryDetail(
   actor: WorkerSalaryActor,
 ) {
   requireOperationSalaryActor(actor);
-  return db.dailyWorkerSalary.findFirst({
+  const salary = await db.dailyWorkerSalary.findFirst({
     // The workerId predicate is deliberately in the database query rather
     // than checked after reading, so another worker's salary never enters
     // process memory or the React render tree.
@@ -582,6 +590,27 @@ export async function getWorkerSalaryDetail(
       },
     },
   });
+  if (!salary) return null;
+  // 只有旧生产任务的工单没有当前工序，师傅打不开工单详情；这类明细只显示单号，从任务链接查看。
+  const visible = await workerVisibleOrderIds(actor, salary.items.map((item) => item.orderId));
+  return {
+    ...salary,
+    items: salary.items.map((item) => ({ ...item, orderDetailVisible: visible.has(item.orderId) })),
+  };
+}
+
+/** 给定工单中，师傅工单列表与详情会显示的那些。 */
+async function workerVisibleOrderIds(actor: WorkerActor, orderIds: string[]): Promise<Set<string>> {
+  const ids = [...new Set(orderIds)];
+  if (ids.length === 0) return new Set();
+  const operationType = await getReporterOperationTypeOrNull(actor);
+  const rows = await db.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    SELECT current_order."id"
+      FROM "Order" AS current_order
+     WHERE current_order."id" IN (${Prisma.join(ids)})
+       AND (${currentVersionWorkerOrderPredicate(operationType, actor.id)})
+  `);
+  return new Set(rows.map((row) => row.id));
 }
 
 export async function listWorkerHourlyPayrolls(

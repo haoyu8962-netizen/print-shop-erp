@@ -161,7 +161,8 @@ export async function recordAttendance(
   ) {
     throw new AttendanceError('上班和请假只支持半天单位，合计不能超过 1 天');
   }
-  const leaveType = input.leaveType?.trim() || null;
+  // 没有请假就没有请假类型，覆盖旧记录时一并清空。
+  const leaveType = leaveUnits.isZero() ? null : input.leaveType?.trim() || null;
   const remark = input.remark ?? null;
   const month = date.slice(0, 7);
 

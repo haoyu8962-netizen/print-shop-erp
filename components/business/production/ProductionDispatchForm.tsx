@@ -42,6 +42,7 @@ export function ProductionDispatchForm({ orders, actorId }: { orders: OrderRow[]
   const [state, action, pending] = useActionState(publishProductionDispatchAction, null);
   const [reviewing, setReviewing] = useState(false);
   const [draftNotice, setDraftNotice] = useState<{ title: string; description?: string } | null>(null);
+  const [draftCleanupFailed, setDraftCleanupFailed] = useState(false);
   const submittedDraftKey = useRef<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -50,7 +51,15 @@ export function ProductionDispatchForm({ orders, actorId }: { orders: OrderRow[]
   const draftKey = `production-dispatch:${actorId}:${orders.map(order => `${order.id}:${order.version}:${order.revision}`).join(',')}`;
   useEffect(() => {
     // Revalidation can advance the props to a new revision before the receipt arrives.
-    if (state?.ok && submittedDraftKey.current) localStorage.removeItem(submittedDraftKey.current);
+    if (state?.ok && submittedDraftKey.current) {
+      try {
+        localStorage.removeItem(submittedDraftKey.current);
+      } catch {
+        // 排单已发布；本机存储失败只单独提示，不影响结果页。每次发布只记录一次外部存储的结果。
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setDraftCleanupFailed(true);
+      }
+    }
     if (state?.ok) resultRef.current?.focus();
   }, [state]);
   useEffect(() => {
@@ -90,6 +99,8 @@ export function ProductionDispatchForm({ orders, actorId }: { orders: OrderRow[]
     return (
       <section ref={resultRef} tabIndex={-1} aria-label="排单结果" className="min-w-0 space-y-4">
         <ActionNotice tone="success" title={state.message} />
+        {draftCleanupFailed ? <ActionNotice tone="warning" title="本机草稿没有清除"
+          description="这台设备的浏览器不能修改本机存储。排单已按上面的结果发布，不需要重新发布；以后在这里恢复草稿时，请以排单结果为准。" /> : null}
         <ul className="min-w-0 divide-y">
           {orders.map(order => (
             <li key={order.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3">
@@ -153,8 +164,12 @@ export function ProductionDispatchForm({ orders, actorId }: { orders: OrderRow[]
             <Button type="button" className="min-h-11" disabled>核对排单</Button>
           </DisabledReason> : <Button type="button" className="min-h-11" disabled={pending} onClick={() => setReviewing(true)}>核对排单</Button>}
           <Button type="button" variant="outline" className="min-h-11" disabled={pending} onClick={() => {
-            localStorage.setItem(draftKey, JSON.stringify(assignments));
-            setDraftNotice({ title: '草稿已保存到本机' });
+            try {
+              localStorage.setItem(draftKey, JSON.stringify(assignments));
+              setDraftNotice({ title: '草稿已保存到本机' });
+            } catch {
+              setDraftNotice({ title: '草稿没有保存', description: '这台设备的浏览器不能写入本机存储，可能已关闭存储或空间已满。已选的师傅仍在页面上，可以直接核对排单并发布。' });
+            }
           }}>保存草稿</Button>
           <Button type="button" variant="outline" className="min-h-11" disabled={pending} onClick={restoreDraft}>恢复草稿</Button>
         </div>

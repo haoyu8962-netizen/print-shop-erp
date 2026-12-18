@@ -241,6 +241,7 @@ function AdminOrderRow({
         {!!order.productionOwners?.length && <p className="mt-1 text-xs">生产师傅：{order.productionOwners.join('、')}</p>}
         {!!order.productionReviews?.length && <div className="mt-1 flex flex-wrap gap-2">{order.productionReviews.map(job => <Link key={job.id} href={`/orders/${order.id}#production-job-${job.id}`} className="inline-flex min-h-11 items-center text-xs underline">核对 v{job.version} · {job.workerName} · {job.label}</Link>)}</div>}
         {order.pendingProductionWages && <Link href={`/orders/${order.id}#detail-production-records`} className="inline-flex min-h-11 items-center text-xs underline">待补录提成</Link>}
+        {!!order.wagesDue?.length && <div className="mt-1 flex flex-wrap gap-2">{order.wagesDue.map(due => <Link key={`${due.jobId}:${due.workerId}`} href={`/orders/${order.id}#production-job-${due.jobId}`} className="inline-flex min-h-11 items-center text-xs underline">待补发 v{due.version} · {due.workerName} · {due.label}</Link>)}</div>}
         {order.pendingChangeRequest ? (
           <p className="mt-1 text-xs font-semibold">
             <span className="mr-1 rounded-md border border-foreground px-1 text-xs">{order.pendingChangeRequest.type === 'CANCEL' ? '取消申请' : '变更申请'}</span>

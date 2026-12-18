@@ -29,19 +29,20 @@ export default async function WorkerTasksPage({ searchParams }: { searchParams: 
     <div className="min-w-0 space-y-3">
       <PageHeader size="worker" title="生产工序" className="worker-wrap-anywhere" />
 
+      {/* 两张列表各翻各的页：链接只替换本列表页码，保留搜索、任务范围和另一列表的页码。 */}
       <Suspense key={`jobs|${query}|${sp.productionPage ?? ''}`} fallback={<SectionLoading label="已安排的生产" />}>
-        <WorkerProductionJobs actor={actor} query={query} page={sp.productionPage} />
+        <WorkerProductionJobs actor={actor} query={query} page={sp.productionPage} otherParams={{ view: sp.view === 'progress' ? 'progress' : undefined, page: sp.page }} />
       </Suspense>
       <h2 className="font-semibold">其他可报工工序</h2>
-      <WorkerTaskFilters query={query} view={view} />
+      <WorkerTaskFilters query={query} view={view} productionPage={sp.productionPage} />
       <Suspense key={`ops|${view}|${query}|${sp.page ?? ''}`} fallback={<SectionLoading label="工序" />}>
-        <OtherOperations actor={actor} view={view} query={query} page={sp.page} />
+        <OtherOperations actor={actor} view={view} query={query} page={sp.page} productionPage={sp.productionPage} />
       </Suspense>
     </div>
   );
 }
 
-async function OtherOperations({ actor, view, query, page: pageParam }: { actor: Parameters<typeof listWorkerTaskPage>[0]; view: 'paid' | 'progress'; query: string; page?: string }) {
+async function OtherOperations({ actor, view, query, page: pageParam, productionPage }: { actor: Parameters<typeof listWorkerTaskPage>[0]; view: 'paid' | 'progress'; query: string; page?: string; productionPage?: string }) {
   const page = await listWorkerTaskPage(actor, { view, q: query, page: pageParam });
   const { operations, progressSteps } = page;
 
@@ -138,7 +139,7 @@ async function OtherOperations({ actor, view, query, page: pageParam }: { actor:
           })}
         </ul>
       )}
-      {page.pageCount > 1 && <AdminPagination basePath="/worker/tasks" {...page} queryParams={{ q: query, view }} />}
+      {page.pageCount > 1 && <AdminPagination basePath="/worker/tasks" {...page} queryParams={{ q: query, view, productionPage }} />}
     </>
   );
 }

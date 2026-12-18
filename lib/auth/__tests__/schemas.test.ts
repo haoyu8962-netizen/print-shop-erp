@@ -64,6 +64,13 @@ describe('attendance schema', () => {
       recordAttendanceSchema.safeParse({ ...attendance, otHours: 9 }).success,
     ).toBe(false);
   });
+
+  it.each(['7.833333333333334', '-1', '八小时'])('工时 %s 的提示写明字段和可填范围', (value) => {
+    for (const [field, label] of [['normalHours', '正常工时'], ['otHours', '加班工时']] as const) {
+      const parsed = recordAttendanceSchema.safeParse({ ...attendance, normalHours: '0', otHours: '0', [field]: value });
+      expect(parsed.error?.issues.map(({ path, message }) => [path, message])).toEqual([[[field], `${label}请填 0 到 24 之间的数字，最多两位小数`]]);
+    }
+  });
 });
 
 describe('production task dispute schemas', () => {

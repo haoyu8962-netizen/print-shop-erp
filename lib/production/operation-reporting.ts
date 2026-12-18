@@ -23,7 +23,7 @@ import {
   type ProductionCompletionTx,
 } from '../production-completion';
 import { resolveReporterPieceworkRate } from '../salary/piecework-rate-selection';
-import { PieceworkPricingError, calculatePieceworkAmount } from '../salary/piecework-pricing';
+import { PieceworkPricingError, assertPieceworkAmountInRange, calculatePieceworkAmount } from '../salary/piecework-pricing';
 import {
   pieceworkReportingDayGateLockKey,
   pieceworkSettlementLockKey,
@@ -692,26 +692,36 @@ async function appendPricedProductionReport(
     throw new OperationReportingError('PIECEWORK_RATE_UNAVAILABLE', '适用工价已调整，请刷新核对后重新报工');
   }
 
-  const priced = calculatePieceworkAmount(
-    {
-      operationType: operation.operationType,
-      unit: operation.unit,
-      completedQty: parsed.completed.toString(),
-      defectQty: parsed.defect.toString(),
-      reworkQty: parsed.rework.toString(),
-      ...(operation.operationType === PieceworkOperationType.PARTIAL
-        ? { passCount: operation.payrollPassCount ?? plan.passCount }
-        : {}),
-    },
-    {
-      operationType: rule.operationType,
-      unit: rule.unit,
-      amount: rule.amount.toString(),
-    },
-  );
-  const foil = await priceFoilReport(tx, { operation, reporterId: account.id, priceBookId: book.id,
-    completedQty: priced.completedQty, baseAmount: priced.amount, passCount: operation.payrollPassCount ?? plan.passCount, rule });
-  if (foil) priced.amount = foil.amount;
+  let priced;
+  let foil;
+  try {
+    priced = calculatePieceworkAmount(
+      {
+        operationType: operation.operationType,
+        unit: operation.unit,
+        completedQty: parsed.completed.toString(),
+        defectQty: parsed.defect.toString(),
+        reworkQty: parsed.rework.toString(),
+        ...(operation.operationType === PieceworkOperationType.PARTIAL
+          ? { passCount: operation.payrollPassCount ?? plan.passCount }
+          : {}),
+      },
+      {
+        operationType: rule.operationType,
+        unit: rule.unit,
+        amount: rule.amount.toString(),
+      },
+    );
+    foil = await priceFoilReport(tx, { operation, reporterId: account.id, priceBookId: book.id,
+      completedQty: priced.completedQty, baseAmount: priced.amount, passCount: operation.payrollPassCount ?? plan.passCount, rule });
+    if (foil) {
+      assertPieceworkAmountInRange(foil.amount);
+      priced.amount = foil.amount;
+    }
+  } catch (error) {
+    if (error instanceof PieceworkPricingError) throw new OperationReportingError('INVALID_INPUT', error.message);
+    throw error;
+  }
   if (foil?.reviewRequired) await tx.productionOperation.update({ where: { id: operation.id }, data: { payrollReviewRequired: true } });
   const report = await tx.productionReport.create({
     data: {

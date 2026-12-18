@@ -54,6 +54,17 @@ it('exports only after database authorization and preserves filters and private 
   expect(response.headers.get('content-type')).toContain('spreadsheetml');
   expect(await response.text()).toBe('xlsx');
 });
+it('passes the list status filter to the export query and rejects unknown statuses', async () => {
+  const withStatus = (status: string) => Object.assign(
+    new NextRequest(`https://erp.example/api/salary/piecework-settlements/export?from=2026-09-01&to=2026-09-01&status=${status}`),
+    { auth: { user: { id: 'user-1', role: Role.ADMIN }, expires: '2099-01-01' } },
+  ) as NextAuthRequest;
+  expect((await handlePieceworkSettlementExportGet(withStatus('LOCKED'))).status).toBe(200);
+  expect(mocks.load).toHaveBeenCalledWith({ from: '2026-09-01', to: '2026-09-01', workerId: undefined, status: 'LOCKED' });
+  mocks.load.mockClear();
+  expect((await handlePieceworkSettlementExportGet(withStatus('DRAFT'))).status).toBe(400);
+  expect(mocks.load).not.toHaveBeenCalled();
+});
 it('preserves input validation failures', async () => {
   mocks.load.mockRejectedValue(new PieceworkSettlementExportError('日期范围无效'));
   expect((await handlePieceworkSettlementExportGet(request())).status).toBe(400);

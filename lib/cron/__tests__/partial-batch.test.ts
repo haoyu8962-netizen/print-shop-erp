@@ -6,6 +6,7 @@ const {
   readPieceworkDayMock,
   dispatchMock,
   MockBillGenerationUnexpectedError,
+  MockInterruptedError,
 } = vi.hoisted(() => {
   class PartialResultError extends Error {
     readonly partialResult: unknown;
@@ -22,6 +23,7 @@ const {
     lockPieceworkMock: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     readPieceworkDayMock: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     dispatchMock: vi.fn<(...args: unknown[]) => Promise<void>>(),
+    MockInterruptedError: PartialResultError,
     MockBillGenerationUnexpectedError: class extends PartialResultError {
       constructor(partialResult: unknown) {
         super('BillGenerationUnexpectedError', partialResult);
@@ -37,6 +39,7 @@ vi.mock('@/lib/bill', () => ({
 vi.mock('@/lib/salary/piecework-settlement', () => ({
   lockPieceworkSettlementsForDate: lockPieceworkMock,
   getPieceworkSettlementDay: readPieceworkDayMock,
+  PieceworkSettlementBatchInterruptedError: MockInterruptedError,
 }));
 vi.mock('@/lib/db', () => ({
   db: { user: { findMany: vi.fn() } },
@@ -133,6 +136,34 @@ describe('cron task partial batch failures', () => {
           'notification:DAILY_WORKER_SALARY:piecework-v1:2026-07-31',
       },
     );
+  });
+
+  it('锁定中途的系统异常原样交给任务重试，日志只记人数', async () => {
+    const error = new MockInterruptedError('PieceworkSettlementBatchInterruptedError', {
+      settled: [{ reporterId: 'w1' }], alreadyLocked: [], errors: [{ reporterId: 'w2', reporterName: '师傅二', message: '报工损坏' }],
+    });
+    lockPieceworkMock.mockRejectedValue(error);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    await expect(runDailySalaryTask('2026-07-31')).rejects.toBe(error);
+    expect(consoleError).toHaveBeenCalledExactlyOnceWith(
+      '[cron:daily-salary] unexpected failure after partial progress:',
+      { committedCount: 1, businessErrorCount: 1 },
+    );
+    expect(dispatchMock).not.toHaveBeenCalled();
+  });
+
+  it('汇总读取失败时携带本轮锁定结果和原异常', async () => {
+    const result = { settled: [{ reporterId: 'w1' }], alreadyLocked: [], errors: [] };
+    const cause = new TypeError('读取失败');
+    lockPieceworkMock.mockResolvedValue(result);
+    readPieceworkDayMock.mockRejectedValue(cause);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    await expect(runDailySalaryTask('2026-07-31')).rejects.toMatchObject({
+      name: 'DailySalarySummaryError', cause, partialResult: { ...result, errorCodes: ['TypeError'] },
+    });
+    expect(dispatchMock).not.toHaveBeenCalled();
   });
 
   it('reports generated bill counts and rethrows for durable retry', async () => {

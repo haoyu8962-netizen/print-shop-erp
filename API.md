@@ -62,7 +62,7 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 - `runAdminOrderBatchAction(raw)` 的 `COMPLETE_PRODUCTION`：`order:change:review` 与 `production:manage`。每张工单除 expectedRevision/expectedWorkOrderVersion 外，须提交确认时的待完成任务 `expectedProductionJobs: [{id, revision}]`，缺少时该单返回 `INVALID_INPUT`。仍待完成的任务中有一项不在其中或版本不同（已更正误登记、驳回数量申请、改派），该单返回 `PRODUCTION_CHANGED`，不登记也不计薪。登记结果按 requestId 与工单存入 `ProductionDispatchBatch`：原样重试返回原结果，登记已被更正则返回 `PRODUCTION_CHANGED`，操作人或内容不同返回 `IDEMPOTENCY_CONFLICT`。
 - `correctProductionRegistrationAction(input)`：ADMIN；jobId/revision/requestKey/reason/notActuallyProduced=true。仅当前代次、未发货/暂停/关闭、无待审批改动且本次登记日期的相关工资未结算可更正误登记，只冲回该日提成；更早日期已更正的记录保持不变，是否结算不影响本次更正；已包含旧版核实产量（INCLUDED_LATER）的登记不能更正，包含的产量和工资只由该次登记保存。追加反向金额与完整审计，重新开放登记；真实生产后改版不走此入口。
 
-切换 `simpleProduction` 后，旧认领/逐批报工入口与数据库旧报告写入口均拒绝该单，不能同时累计。金额待补录不阻止发货；数量待审批或金额待补录会阻止对应师傅实际生产日结算。正常缺工价明确报错，绝不按零价登记。
+切换 `simpleProduction` 后，旧认领/逐批报工入口与数据库旧报告写入口均拒绝该单，不能同时累计。金额待补录不阻止发货；数量待审批或金额待补录会阻止对应师傅实际生产日结算。正常缺工价明确报错，绝不按零价登记。单笔提成超过 999,999,999,999.99 元时，完成登记、数量申请、代登记和扫码报工都会拒绝并提示核对件数与工价，任务保持原状态。
 
 改单/取消预览新增 productionFactsToken，提交时回传 expectedProductionFactsToken。令牌绑定真实数量、任务修订与未生产核对证据；期间补登/核定后旧预览必须失效。待审数量与未核清事实先处理，不能随改版自动取消。管理员使用 `/orders?signal=pending-quantity` 查全部状态和版本，链接定位 `#production-job-<id>`；工资汇总包括只有申请、还没有工资的人员日。
 
@@ -186,7 +186,7 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 
 工资和账单的定时入口在无请求正文或正文为 `{}` 时采用默认日期。手工补跑只接受相应的 `date` 或 `period` 字符串。正文损坏、显式空值、错误类型或多余字段返回 400，不创建任务。
 
-`daily-salary` 锁定的日结在 `BusinessAuditLog` 中以定时任务为来源：`actorId`、`actorRole`、`actorUsername` 为空，`actorDisplayName` 为“系统日结”，`requestMetadata.trigger` 为 `CRON_DAILY_SALARY`。管理员手工锁定记录真实操作者。队列重试遇到已锁定的日结直接沿用，不新增结算或审计。逐人锁定前和汇总通知入队前都复核任务执行权；失效后立即停止，已锁定的日结保留，由重新领取的执行补齐其余师傅并发送汇总。
+`daily-salary` 锁定的日结在 `BusinessAuditLog` 中以定时任务为来源：`actorId`、`actorRole`、`actorUsername` 为空，`actorDisplayName` 为“系统日结”，`requestMetadata.trigger` 为 `CRON_DAILY_SALARY`。管理员手工锁定记录真实操作者。队列重试遇到已锁定的日结直接沿用，不新增结算或审计。逐人锁定前和汇总通知入队前都复核任务执行权；失效后立即停止，已锁定的日结保留，由重新领取的执行补齐其余师傅并发送汇总。逐人锁定中途遇到系统异常时停止处理后续师傅，失败任务的 `BackgroundJob.result` 保存本轮 `settled`、`alreadyLocked`、`errors`、`interrupted`（出错的师傅，是否锁定以结算记录为准）、`notAttemptedCount` 与原异常名称 `errorCodes`，错误码为 `PieceworkSettlementBatchInterruptedError`；全部锁定后汇总或通知失败时同样保存本轮锁定结果，错误码为 `DailySalarySummaryError`。两种情况都由队列重试，`inline` 模式仍返回 `500`。
 
 月账单生成结果把新建或更新的草稿（`generated`）与核对后原样保留的已确认、已收款账单（`unchanged`）分开：`generate-bills` 的 `generatedCount` 只计前者；手动生成的提示分别写明新建张数、更新草稿张数和未改动的已确认张数。
 
@@ -207,8 +207,8 @@ v2 月账单入账前使用 Decimal 核对加工费＋对客收费明细＝工�
 | `GET /api/orders/:id/pdf` | Session + production print scope | path `id`；query `mode=order`（可省略）；durable 重试可带 `jobId` | PDF `200`；排队为就地查询进度的 HTML `202`；非法模式 `400`；未授权 `401`；不可见 `404`；升版 `409`；渲染或分页失败 `500`；生成服务不可用或任务等待达到两分钟 `503`（手动查询原任务，不自动刷新） |
 | `GET /api/orders/exports/:id` | Permission `order:export:all` | export id | XLSX `200`；生成中 `409`；失败或文件已丢失 `410`；不存在或过期 `404`；文件暂时无法读取 `503` + `Retry-After`，记录仍可下载 |
 | `GET /api/owner/agent-bills/exports/:id` | Permission `bill:view:all`，仅导出发起人 | export id | 同上 |
-| `GET /api/salary/piecework-settlements/export` | Permission `salary:view:all`，复核数据库账号状态 | query `from`/`to`，可选 `workerId` | XLSX `200`；输入错误 `400`；未授权 `401` |
-| `GET /api/salary/piecework/export` | Permission `salary:view:all` | query `date` 或 `from`/`to`，可选 `workerId` | XLSX `200`；输入错误 `400`；未授权 `401` |
+| `GET /api/salary/piecework-settlements/export` | Permission `salary:view:all`，复核数据库账号状态 | query `from`/`to`，可选 `workerId`、`status`（`LOCKED` 已锁定未发 / `PAID` 已发放，省略为全部，与计件结算列表筛选一致） | XLSX `200`；输入错误 `400`；未授权 `401` |
+| `GET /api/salary/piecework/export` | Permission `salary:view:all` | query `date` 或 `from`/`to`，可选 `workerId`、`paid`（`paid` 仅已发 / `unpaid` 仅未发，省略为全部，与历史日薪列表筛选一致） | XLSX `200`；输入错误 `400`；未授权 `401` |
 
 Proxy 对已纳入拦截的 API 匿名请求返回 JSON `401`，不重定向到登录 HTML；页面请求仍跳转登录。路由继续校验数据库账号状态、角色及资源所有权，不依赖 Proxy 作为最终授权。PDF 的内联渲染失败与后台任务失败只返回白名单错误码和恢复建议，不返回底层异常正文或部署路径；未知异常统一为 `PDF_GENERATION_FAILED`。
 
@@ -646,11 +646,11 @@ pending/unavailable 另有 `phase`（queued/rendering/merging）。
 
 开发单张下载默认 `PDF_ORDER_MODE=direct`；生产必须显式配置 direct 或 queued，缺少/非法配置返回 503 `PDF_CONFIGURATION_INVALID`。direct 模式：在 Web Node 进程生成，不入队、不要求 HEAVY 心跳或产物存储。相同账号/角色/工单/完整打印内容/base URL 合并并发请求，最多缓存五分钟（每进程 32 MiB、16 份；超大文件只返回不缓存）。每进程最多四个不同请求在途，Chromium 串行执行，每次独立上下文；包含等待在内上限 45 秒。超过容量返回恢复页 503 `PDF_BUSY`；客户端断开只结束自己的等待（499 空响应），不取消其他订阅者。每次下载仍复核当前身份、资源所有权和完整内容（包括未升版修改），内容改变返回 409。`regenerate=1` 绕过完成缓存，但仍合并同内容的在途请求。HTTP 始终 `private, no-store`，与服务内部短时复用不同。
 
-`PDF_ORDER_MODE=queued` 使用原 durable 队列路径；后台模式为 inline 时返回 503 `PDF_CONFIGURATION_INVALID`，不静默改用 direct。已有 `jobId` 在 durable 模式下继续走原授权任务，不会误生成新任务；重复、空或非法 jobId 返回 400。旧任务内容标识与当前内容不同或缺失时拒绝返回产物，提示重新生成。批量打印接口始终沿用原队列。单张 PDF 的 `view=inline` 协议保留，页面“打印”入口使用 `/print/orders/:id?autoprint=1`，减少对浏览器 PDF 插件的依赖。
+`PDF_ORDER_MODE=queued` 使用原 durable 队列路径；后台模式为 inline 时返回 503 `PDF_CONFIGURATION_INVALID`，不静默改用 direct。已有 `jobId` 在 durable 模式下继续走原授权任务，不会误生成新任务；重复、空或非法 jobId 返回 400；参数名只认区分大小写的 `jobId`，`JOBID`、`jobid` 等只差大小写的写法也返回 400，不按新渲染处理。旧任务内容标识与当前内容不同或缺失时拒绝返回产物，提示重新生成。任务、工单和账号都匹配，但工单在排队或生成期间已升版或打印内容已变化时，用原 jobId 下载或查询返回 409 `PDF_VERSION_CHANGED`（标题“工单内容已更新”），重试入口改为重新生成当前内容；属于其他账号、角色或工单的 jobId 仍按任务不存在处理。批量打印接口始终沿用原队列。单张 PDF 的 `view=inline` 协议保留，页面“打印”入口使用 `/print/orders/:id?autoprint=1`，减少对浏览器 PDF 插件的依赖。
 
 `GET /api/orders/:id/pdf?jobId=...&status=1` 仅用于 durable 已有任务，不创建新任务。重复或非法 status、缺 jobId、inline 模式下查询状态均返回 400。仍先验证账号、工单范围及任务绑定；200 JSON `{state:"ready"}` 仅在读取产物并完成生成后权限/版本复核后返回，不包含 PDF 字节或存储位置。202 JSON 返回 `{state:"pending", title, message, retryUrl}`；失败响应返回 `{state:"failed", title, message, retryUrl, code?}`，沿用 409/500/503。所有响应不允许公共缓存；401/404 沿用认证及资源拒绝协议。
 
-202 HTML 每次查询结束后等待 3 秒再查询，单次网络查询上限 15 秒、页面自动查询上限两分钟；不刷新整页、不自动抢焦点。就绪后再次通过授权下载路由打开 PDF；短暂网络异常每 10 秒重试，连续三次失败后停止；401/403 和业务终态立即停止。绑定 jobId 的 PDF_WORKER_UNAVAILABLE（503）页面及查询响应保留原任务，每 10 秒重试，仍受两分钟页面上限约束，HTTP/JSON 状态契约不变。批量打印对连续不可用或网络异常限制 120 秒，正常生成中的任务继续查询，手动刷新重启异常等待窗口。禁用 JS 时仍可手动查询。HTML 提供网页打印、返回工单，以及仅对 `ops:jobs:manage` 角色显示的后台任务入口；跳转目标仍独立授权。
+202 HTML 每次查询结束后等待 3 秒再查询，单次网络查询上限 15 秒、页面自动查询上限两分钟；不刷新整页、不自动抢焦点。就绪后再次通过授权下载路由打开 PDF；短暂网络异常每 10 秒重试，连续三次失败后停止；反向代理限流返回 429 时保留原页，每 10 秒再查，不计入网络失败次数，仍受两分钟上限约束（部署示例中带 jobId 的状态查询与完成后的打开各自单独限流，不占渲染额度；查询额度用满时打开仍可通过）；401/403 和业务终态立即停止。绑定 jobId 的 PDF_WORKER_UNAVAILABLE（503）页面及查询响应保留原任务，每 10 秒重试，仍受两分钟页面上限约束，HTTP/JSON 状态契约不变。批量打印对连续不可用或网络异常限制 120 秒，正常生成中的任务继续查询，手动刷新重启异常等待窗口。禁用 JS 时仍可手动查询。HTML 提供网页打印（与工单“打印”同一入口 `/print/orders/:id?autoprint=1`，就绪后调起浏览器打印，管理员关闭打印框后记一次已打印）、返回工单，以及仅对 `ops:jobs:manage` 角色显示的后台任务入口；跳转目标仍独立授权。
 
 已知错误包括 PDF_WORKER_UNAVAILABLE、PDF_QUEUE_DELAYED、PDF_FONT_UNAVAILABLE、PDF_BROWSER_VERSION_MISMATCH、PDF_LAYOUT_OVERFLOW、PDF_ARTWORK_UNAVAILABLE、PDF_STORAGE_UNAVAILABLE、PDF_VERSION_CHANGED、PDF_RENDER_TIMEOUT；未知错误只显示 PDF_GENERATION_FAILED。inline 渲染失败现在与 durable 一致返回可恢复 HTML，而非只有 JSON 错误。
 

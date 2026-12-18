@@ -99,6 +99,8 @@ export type AdminOrderWorkspaceRow = {
   pendingProductionJobs?: Array<{ id: string; revision: number }>;
   productionReviews?: Array<{ id: string; label: string; workerName: string; version: number }>;
   pendingProductionWages?: boolean;
+  /** 原日工资已结算、仍待补发的提成，每个任务的每位师傅一条。 */
+  wagesDue?: Array<{ jobId: string; workerId: string; label: string; workerName: string; version: number }>;
   simpleProduction?: boolean;
   isUrgent: boolean;
   isStarred: boolean;
@@ -415,7 +417,8 @@ const adminOrderSelect = {
   requiresOutsource: true,
   outsourceCraftIds: true,
   outsourceScopeVersion: true,
-  productionJobs: { select: { id: true, revision: true, label: true, status: true, factReview: { select: { status: true } }, workerName: true, workOrderVersion: true, operationId: true, progressStepId: true, wages: { select: { amount: true } } } },
+  productionJobs: { select: { id: true, revision: true, label: true, status: true, factReview: { select: { status: true } }, workerId: true, workerName: true, workOrderVersion: true, operationId: true, progressStepId: true, wages: { select: { amount: true } },
+    wageSupplements: { where: { status: 'DUE' }, orderBy: { createdAt: 'asc' }, select: { workerId: true, worker: { select: { displayName: true } } } } } },
   productionOperations: {
     select: { id: true, workOrderVersion: true, status: true, operationType: true },
   },
@@ -460,6 +463,17 @@ type AdminOrderCapabilityFacts = {
   /** Single-owner production jobs of the current version (planned completion, DECISIONS 2026-10-01). */
   plannedCompletion?: { pendingJobs: number; requestedJobs: number; unassignedUnits: number };
 };
+
+/** 补登记的负责人提成记在核对记录中，补登或上调的提成记在待补发记录中；同一人只列一次。 */
+function jobWagesDue(job: {
+  id: string; label: string; workerId: string; workerName: string; workOrderVersion: number;
+  factReview: { status: string } | null;
+  wageSupplements: Array<{ workerId: string; worker: { displayName: string } }>;
+}) {
+  const names = new Map(job.factReview?.status === 'WAGES_DUE' ? [[job.workerId, job.workerName]] : []);
+  for (const due of job.wageSupplements) if (!names.has(due.workerId)) names.set(due.workerId, due.worker.displayName);
+  return [...names].map(([workerId, workerName]) => ({ jobId: job.id, workerId, workerName, label: job.label, version: job.workOrderVersion }));
+}
 
 /** Same current-version rule as lib/production/planned-completion loadPlannedCompletion. */
 function plannedCompletionFacts(row: {
@@ -937,6 +951,7 @@ function mapAdminOrderRow(
     productionReviews: (row.productionJobs ?? []).filter(job => job.status === 'REQUESTED' || (job.factReview && ['OPEN', 'CONFLICT'].includes(job.factReview.status)))
       .map(job => ({ id: job.id, label: job.label, workerName: job.workerName, version: job.workOrderVersion })),
     pendingProductionWages: (row.productionJobs ?? []).some(job => job.wages.some(wage => wage.amount === null)),
+    wagesDue: (row.productionJobs ?? []).flatMap(jobWagesDue),
     id: row.id,
     orderNo: row.orderNo,
     purpose: row.purpose,

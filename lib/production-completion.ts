@@ -242,6 +242,14 @@ export async function findRequiredOutsourceBlocker(
   return null;
 }
 
+// 只有适用外协覆盖时才写外协收货；走到这里时外协闸口已确认全部收货。
+// 单人生产只剩打包的工单既没有外协也没有需要登记的步骤，按真实情况记录。
+function completionRemark(coverageApplies: boolean, internalWorkCount: number, done: '工单完工' | '生产完成'): string {
+  if (coverageApplies) return internalWorkCount === 0 ? `外协全部收货，${done}` : '内部生产步骤与外协全部完成';
+  if (internalWorkCount === 0) return done === '工单完工' ? '没有需要登记的生产步骤，工单完工' : '没有需要登记的生产步骤，转入打包';
+  return done === '工单完工' ? '全部生产步骤完工' : '全部生产步骤完成';
+}
+
 export async function maybeCompleteProductionOrder(
   tx: ProductionCompletionTx,
   orderId: string,
@@ -381,12 +389,7 @@ export async function maybeCompleteProductionOrder(
         changedFields: {
           status: { before: order.status, after: OrderStatus.COMPLETED },
         },
-        remark:
-          internalWorkCount === 0
-            ? '外协全部收货，工单完工'
-            : coverageApplies
-              ? '内部生产步骤与外协全部完成'
-              : '全部生产步骤完工',
+        remark: completionRemark(coverageApplies, internalWorkCount, '工单完工'),
       },
     });
   } else {
@@ -420,12 +423,7 @@ export async function maybeCompleteProductionOrder(
             after: order.workOrderVersion,
           },
         },
-        remark:
-          internalWorkCount === 0
-            ? '外协全部收货，生产完成'
-            : coverageApplies
-              ? '内部生产步骤与外协全部完成'
-              : '全部生产步骤完成',
+        remark: completionRemark(coverageApplies, internalWorkCount, '生产完成'),
       },
     });
   }

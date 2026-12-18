@@ -5,11 +5,13 @@ import { formatMoney } from '@/lib/dashboard/format';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
 import { Badge } from '@/components/ui/badge';
 import { AdminPagination } from '@/components/business/admin/AdminDataTable';
+import type { TableHrefParams } from '@/lib/admin/table';
 
 const operations = { PARTIAL: '局部烫金', FULL: '专版烫金', PACKING: '包装' };
 const entries = { REPORT: '报工', REVERSAL: '冲正', ADJUSTMENT: '人工调整' };
-export async function WorkerPendingReports({ actor, from, to, page }: {
-  actor: WorkerSalaryActor; from?: string; to?: string; page?: string | string[];
+/** otherParams：同页其他列表的筛选与页码，翻页时原样带上。 */
+export async function WorkerPendingReports({ actor, from, to, page, otherParams }: {
+  actor: WorkerSalaryActor; from?: string; to?: string; page?: string | string[]; otherParams?: TableHrefParams;
 }) {
   const result = await listWorkerPendingReports(actor, { from, to, page });
   return <section aria-labelledby="pending-reports-heading" className="min-w-0 space-y-3">
@@ -25,7 +27,7 @@ export async function WorkerPendingReports({ actor, from, to, page }: {
         <p className="worker-wrap-anywhere">{row.entryType === 'ADJUSTMENT' ? '调整金额' : '暂计提成'}：{formatMoney(row.amount)}</p>
         <Link href={`/worker/reports/${row.id}`} className="inline-flex min-h-11 items-center underline">查看明细与反馈</Link>
       </li>)}</ul>
-      <AdminPagination basePath="/worker/salary" {...result} pageParam="pendingPage" queryParams={{ from, to }} />
+      <AdminPagination basePath="/worker/salary" {...result} pageParam="pendingPage" queryParams={{ ...otherParams, from, to }} />
     </>}
   </section>;
 }

@@ -193,6 +193,36 @@ test.describe('工单打印件的图号、负责款式与分货', () => {
     await expect(page.locator('table.flow tbody tr').filter({ hasText: '乙师傅' })).toContainText('图 3');
   });
 
+  test('详情的分款打印提醒只按会印出的图片计数，不计 CDR 文件', async ({ page }) => {
+    const orderId = await seedScopedOrder();
+    const itemId = `${orderId}-a`;
+    const addDesigns = (fileType: 'IMAGE' | 'CDR', count: number, from: number) => withDb(async (db) => {
+      for (let index = from; index < from + count; index += 1) {
+        await db.query(
+          `INSERT INTO "OrderItemDesign" (id, "orderItemId", "fileType", "fileUrl", "fileName", "fileSize", "uploadedBy")
+           SELECT $1, $2, $3::"DesignFileType", d."fileUrl", $4, 200, d."uploadedBy" FROM "OrderItemDesign" d WHERE d.id = $5`,
+          [`${itemId}-${fileType.toLowerCase()}-${index}`, itemId, fileType, fileType === 'CDR' ? `fixture-${index}.cdr` : `fixture-${index}.png`, `${itemId}-design`],
+        );
+      }
+    });
+    await addDesigns('CDR', 10, 1);
+    const counts = await withDb(async (db) => (await db.query<{ fileType: string; count: number }>(
+      'SELECT "fileType"::text AS "fileType", count(*)::int AS count FROM "OrderItemDesign" WHERE "orderItemId" = $1 GROUP BY 1 ORDER BY 1',
+      [itemId],
+    )).rows);
+    expect(counts).toEqual([{ fileType: 'CDR', count: 10 }, { fileType: 'IMAGE', count: 1 }]);
+    await login(page, { from: `/orders/${orderId}`, username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+    await expect(page.getByRole('heading', { level: 1, name: '图号与分货打印核对', exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/有款式含 \d+ 张设计图/)).toHaveCount(0);
+    await page.goto(`/print/orders/${orderId}`);
+    await expect(page.locator('html')).toHaveAttribute('data-print-ready', 'true');
+    await expect(page.locator('figure.thumb').filter({ hasText: '甲款' })).toHaveCount(1);
+    // 同一款再补到 10 张图片，提醒按图片数量出现。
+    await addDesigns('IMAGE', 9, 1);
+    await page.goto(`/orders/${orderId}`);
+    await expect(page.getByText('有款式含 10 张设计图，建议分款式打印以保证清晰度', { exact: true })).toBeVisible({ timeout: 30_000 });
+  });
+
   test('多地址工单在各收货地址下印出每款分货数量', async ({ page }) => {
     const orderId = await seedScopedOrder();
     const lines = await withDb(async (db) => (await db.query<{ receiver: string; fig: number; quantity: number }>(

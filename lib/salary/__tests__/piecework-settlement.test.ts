@@ -178,7 +178,7 @@ describe('lockPieceworkSettlementsForDate', () => {
         actor: ACTOR,
         now: NOW,
       }),
-    ).resolves.toEqual({ settled: [], errors: [] });
+    ).resolves.toEqual({ settled: [], alreadyLocked: [], errors: [] });
 
     expect(dbMock.$executeRaw.mock.calls[0]?.[1]).toBe(
       'print-shop-erp:piecework-reporting-day:2026-08-27',

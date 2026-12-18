@@ -1165,7 +1165,7 @@ function renderAdminDetailItems(context: AdminDetailContext) {
                       ? (operationsByOrderItemId.get(item.id) ?? [])
                           .map(
                             (operation) =>
-                              `${operationLabel(operation.operationType, operation.unit)}：${productionOperationStatusLabel(operation.status)}`,
+                              `${operationLabel(operation.operationType, operation.unit)}：${orderOperationStatusLabel(order.simpleProduction, operation)}`,
                           )
                           .join('；')
                       : item.tasks
@@ -1644,10 +1644,10 @@ export default async function OrderDetailPage({ params, searchParams }: PageProp
   if (user.role !== Role.ADMIN) notFound();
   const order = await getOrderDetail(id, { id: user.id, role: user.role });
   // 打印网格是按款式排的，所以阈值也按「单个款式的设计图数」判定，
-  // 不是整单累加。
+  // 不是整单累加；与打印模板一致，只计会印出的图片，不计 CDR 文件。
   const maxDesignsPerItem = Math.max(
     0,
-    ...(order?.items ?? []).map((item) => item.designs.length),
+    ...(order?.items ?? []).map((item) => item.designs.filter((design) => design.fileType === 'IMAGE').length),
   );
   if (!order) notFound();
   const context = await readAdminDetailContext(order, user);
@@ -1734,7 +1734,7 @@ function OrderBasicSummarySection({
             value={productionOperations
               .map(
                 (operation) =>
-                  `${operationLabel(operation.operationType, operation.unit)}（${productionOperationStatusLabel(operation.status)}）`,
+                  `${operationLabel(operation.operationType, operation.unit)}（${orderOperationStatusLabel(order.simpleProduction, operation)}）`,
               )
               .join('；')}
           />
@@ -1981,6 +1981,17 @@ function orderPricingStatusMessage({ isPricingPending, needsFullFeeReview, fulfi
     ? '新增地址或修改内容后费用待核对，核对前不能发货或结算。'
     : '新增地址或修改内容后费用待核对，请在“编辑全部收费”中核对并保存；核对前不能发货或结算。';
   return fulfillmentReview ? '物流费用待核对，核对前不能发货或结算。' : '价格待管理员确认，确认前不可排产。';
+}
+
+// 单人生产的打包不安排师傅、不登记，完工后工序仍保留待处理状态。
+function orderOperationStatusLabel(
+  simpleProduction: boolean,
+  operation: { operationType: string; status: ProductionOperationStatus },
+): string {
+  if (simpleProduction && operation.operationType === 'PACKING' && operation.status === ProductionOperationStatus.PENDING) {
+    return '无需登记';
+  }
+  return productionOperationStatusLabel(operation.status);
 }
 
 function productionOperationStatusLabel(

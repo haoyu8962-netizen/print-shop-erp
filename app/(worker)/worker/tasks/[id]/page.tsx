@@ -354,7 +354,7 @@ function LegacyTaskDetail({
       <PageHeader
         size="worker"
         className="worker-wrap-anywhere"
-        back={{ href: '/worker/salary?view=history', label: '返回历史日薪档案' }}
+        back={{ href: '/worker/salary?view=history-daily', label: '返回历史日薪档案' }}
         eyebrow={<span className="font-sans tabular-nums">{task.orderItem.order.orderNo}</span>}
         status={<>{task.orderItem.order.isUrgent ? <UrgentBadge /> : null}<StatusBadge tone="neutral">历史任务</StatusBadge></>}
         title={`#${task.orderItem.sequence} · ${task.orderItem.name}`}

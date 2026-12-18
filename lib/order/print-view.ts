@@ -226,7 +226,8 @@ export async function getOrderForPrint(
           },
         },
       },
-      productionJobs: { orderBy: { createdAt: 'asc' }, select: { id: true, workOrderVersion: true, operationId: true, progressStepId: true, label: true, workerName: true, plannedQty: true, completedQty: true, completedAt: true, status: true, snapshot: true } },
+      // 同一时刻创建的任务按编号定序，纸面内容摘要不随数据库读取次序变化。
+      productionJobs: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, workOrderVersion: true, operationId: true, progressStepId: true, label: true, workerName: true, plannedQty: true, completedQty: true, completedAt: true, status: true, snapshot: true } },
       productionOperations: {
         where: { status: { not: ProductionOperationStatus.CANCELLED } },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
