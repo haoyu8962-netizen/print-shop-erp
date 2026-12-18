@@ -121,6 +121,9 @@ export type AddBlankPaperResult =
   | { status: 'success'; paperId: string; priceBookId: string }
   | { status: 'error'; message: string };
 
+/** 一次保存最多写入的单价数，只计有改动的格子，与可定价纸张的数量无关。 */
+export const MAX_BLANK_PRICE_CHANGES = 1200;
+
 export const blankPriceMatrixSchema = z.object({
   priceBookId: safeId,
   expectedUpdatedAt: z.iso.datetime(),
@@ -129,6 +132,6 @@ export const blankPriceMatrixSchema = z.object({
     paperLabel: displayedPaperLabel,
     specificationKey: z.enum(BLANK_SPECIFICATIONS.map((spec) => spec.key)),
     amount: z.string().trim().regex(/^(?:0|[1-9]\d{0,9})(?:\.\d{1,4})?$/, '单价须为非负数字，最多四位小数').nullable(),
-  }).strict()).max(1200),
+  }).strict()).max(MAX_BLANK_PRICE_CHANGES),
 }).strict();
 export type BlankPriceMatrixInput = z.infer<typeof blankPriceMatrixSchema>;

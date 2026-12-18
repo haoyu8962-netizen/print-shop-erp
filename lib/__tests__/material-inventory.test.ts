@@ -10,8 +10,13 @@ const { dbMock } = vi.hoisted(() => ({
     $queryRaw: vi.fn(),
   },
 }));
+vi.mock('server-only', () => ({}));
 vi.mock('@/lib/db', () => ({ db: dbMock }));
 
+import { analyticsCsv } from '../analytics/export';
+import { parseAnalyticsFilters } from '../analytics/filters';
+import { inventoryReport } from '../analytics/inventory';
+import type { AnalyticsTx } from '../analytics/queries';
 import { getMaterialInventoryDashboard } from '../material-inventory';
 
 beforeEach(() => {
@@ -90,8 +95,8 @@ describe('getMaterialInventoryDashboard', () => {
       lowStockCount: 1,
       stockValue: '12.50',
       missingCostCount: 0,
-      todayIn: '8.00',
-      todayOut: '1.50',
+      todayIn: [{ unit: '张', quantity: '8.00' }],
+      todayOut: [{ unit: '张', quantity: '1.50' }],
     });
   });
 
@@ -137,8 +142,8 @@ describe('getMaterialInventoryDashboard', () => {
       lowStockCount: 0,
       stockValue: null,
       missingCostCount: 1,
-      todayIn: '0.00',
-      todayOut: '0.00',
+      todayIn: [],
+      todayOut: [],
     });
   });
 
@@ -156,6 +161,78 @@ describe('getMaterialInventoryDashboard', () => {
 
     const { totals } = await getMaterialInventoryDashboard(new Date('2026-06-28T06:00:00Z'));
     expect(totals).toMatchObject({ stockValue, missingCostCount });
+  });
+
+  it('每行先取到分再合计，合计等于所列各行之和，与经营分析的明细、合计和导出相同', async () => {
+    const stocks = [['1.00', '0.0050'], ['1.00', '0.0050'], ['3.33', '0.0150'], ['0.01', '0.4900'], ['2.00', '1.2500']]
+      .map(([currentStock, averageCost], index) => ({
+        id: `m${index}`, code: `M-${index}`, name: `物料${index}`, category: MaterialCategory.OTHER, specification: null, unit: '个',
+        currentStock: new Decimal(currentStock!), safetyStock: null, averageCost: new Decimal(averageCost!), isActive: true,
+      }));
+    dbMock.material.findMany.mockResolvedValue(stocks);
+    dbMock.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    const { rows, totals } = await getMaterialInventoryDashboard(new Date('2026-06-28T06:00:00Z'));
+    const values = rows.map((row) => row.stockValue);
+    expect(values).toEqual(['0.01', '0.01', '0.05', '0.00', '2.50']);
+    expect(totals.stockValue).toBe('2.57');
+
+    const empty = { count: vi.fn().mockResolvedValue(0), findMany: vi.fn().mockResolvedValue([]) };
+    const client = {
+      purchaseOrderItem: empty, purchaseReceiptItem: empty,
+      material: { count: vi.fn().mockResolvedValue(stocks.length), findMany: vi.fn().mockResolvedValue(stocks) },
+    } as unknown as AnalyticsTx;
+    const filters = parseAnalyticsFilters({ view: 'inventory', inventoryKind: 'stock' });
+    const report = await inventoryReport(client, filters);
+    expect(report.details.rows.map((row) => row[6]!.value)).toEqual(values);
+    expect(report.metrics.find((metric) => metric.label === '当前库存参考金额')!.value).toBe(totals.stockValue);
+    expect(analyticsCsv(report, filters)).toContain(`"当前库存参考金额","${totals.stockValue}"`);
+  });
+
+  it('库存等于安全库存（含两者都为 0）不算低库存，与经营分析和出库提醒的严格小于一致', async () => {
+    const stocks = [
+      ['1.00', '1.00'],
+      ['0.00', '0.00'],
+      ['0.99', '1.00'],
+      ['2.00', null],
+    ].map(([currentStock, safetyStock], index) => ({
+      id: `m${index}`, code: `M-${index}`, name: `物料${index}`, category: MaterialCategory.OTHER, specification: null, unit: '个',
+      currentStock: new Decimal(currentStock!), safetyStock: safetyStock === null ? null : new Decimal(safetyStock!), averageCost: null, isActive: true,
+    }));
+    dbMock.material.findMany.mockResolvedValue(stocks);
+    dbMock.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+
+    const result = await getMaterialInventoryDashboard(new Date('2026-06-28T06:00:00Z'));
+    expect(result.rows.map((row) => row.isBelowSafetyStock)).toEqual([false, false, true, false]);
+    expect(result.lowStockRows.map((row) => row.id)).toEqual(['m2']);
+    expect(result.totals.lowStockCount).toBe(1);
+
+    const empty = { count: vi.fn().mockResolvedValue(0), findMany: vi.fn().mockResolvedValue([]) };
+    const client = {
+      purchaseOrderItem: empty, purchaseReceiptItem: empty,
+      material: { count: vi.fn().mockResolvedValue(stocks.length), findMany: vi.fn().mockResolvedValue(stocks) },
+    } as unknown as AnalyticsTx;
+    const report = await inventoryReport(client, parseAnalyticsFilters({ view: 'inventory', inventoryKind: 'stock' }));
+    expect(report.metrics.find((metric) => metric.label === '低于安全库存')!.value).toBe(String(result.totals.lowStockCount));
+  });
+
+  it('今日入库和出库按计量单位分别合计，不同单位不相加', async () => {
+    const units = ['个', '箱', '个'];
+    dbMock.material.findMany.mockResolvedValue(units.map((unit, index) => ({
+      id: `m${index}`, code: `M-${index}`, name: `物料${index}`, category: MaterialCategory.OTHER, specification: null, unit,
+      currentStock: new Decimal('5.00'), safetyStock: null, averageCost: null, isActive: true,
+    })));
+    dbMock.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      { materialId: 'm0', shanghaiDate: '2026-06-28', transactionCount: 1, totalIn: new Decimal('1.00'), totalOut: new Decimal('0.00'), netQuantity: new Decimal('1.00') },
+      { materialId: 'm1', shanghaiDate: '2026-06-28', transactionCount: 2, totalIn: new Decimal('1.00'), totalOut: new Decimal('0.50'), netQuantity: new Decimal('0.50') },
+      { materialId: 'm2', shanghaiDate: '2026-06-28', transactionCount: 1, totalIn: new Decimal('2.00'), totalOut: new Decimal('0.00'), netQuantity: new Decimal('2.00') },
+    ]);
+
+    const { totals } = await getMaterialInventoryDashboard(new Date('2026-06-28T06:00:00Z'));
+    expect(totals.todayIn).toEqual([
+      { unit: '个', quantity: '3.00' },
+      { unit: '箱', quantity: '1.00' },
+    ]);
+    expect(totals.todayOut).toEqual([{ unit: '箱', quantity: '0.50' }]);
   });
 
   it('filters material facts by q across code, name, specification, unit, and pinyin', async () => {

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { OrderMaterialUsageEstimate as Estimate } from '@/lib/bom';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
-import { TableScrollArea } from '@/components/ui-business';
+import { ActionNotice, TableScrollArea } from '@/components/ui-business';
 import { formatDecimalQuantity } from '@/lib/format/quantity';
 
 function sourceLabel(source: Estimate['items'][number]['source']): string {
@@ -21,6 +21,8 @@ export function OrderMaterialUsageEstimate({
   headingLevel?: 2 | 3;
 }) {
   const Heading = headingLevel === 3 ? 'h3' : 'h2';
+  // 没有可用物料清单的款式（未匹配、停用物料、资料问题）都不计入汇总。
+  const unestimated = estimate.items.filter((item) => !item.bom);
   return (
     <section className="rounded-xl border bg-card p-6 shadow-sm space-y-4">
       <div>
@@ -98,8 +100,18 @@ export function OrderMaterialUsageEstimate({
           {estimate.totals.length > 0 ? (
             <div className="rounded-lg border p-4">
               <h3 className="mb-3 text-sm font-medium">
-                {estimate.items.some((item) => item.source === 'NONE') ? '已估算款式汇总' : '汇总'}
+                {unestimated.length > 0 ? '已估算款式汇总' : '汇总'}
               </h3>
+              {unestimated.length > 0 ? (
+                <ActionNotice
+                  tone="warning"
+                  className="mb-3"
+                  title={`另有 ${unestimated.length} 款未估算，未计入汇总`}
+                  description={`${unestimated
+                    .map((item) => `#${item.sequence} ${item.issue ?? '尚未配置物料清单'}`)
+                    .join('；')}。按上表原因处理后，汇总才包含全部款式。`}
+                />
+              ) : null}
               <div className="grid gap-2 md:grid-cols-2">
                 {estimate.totals.map((material) => (
                   <div

@@ -616,6 +616,7 @@ export async function createPurchaseReceipt(
       unitCost: normalizedUnitCost,
       remark: `采购入库 ${receiptNo}`,
       purchaseReceiptItemId: receiptItem.id,
+      occurredAt: now,
     });
     await tx.purchaseOrderItem.update({
       where: { id: item.id },
@@ -772,6 +773,7 @@ export async function cancelPurchaseReceipt(
         unitCost: item.unitCost ? String(item.unitCost) : null,
         remark: `取消采购入库 ${receipt.receiptNo}${reason ? `：${reason}` : ''}`,
         purchaseReceiptItemId: item.id,
+        occurredAt: now,
       });
       if (movement.stockAlert) {
         stockAlerts.push({

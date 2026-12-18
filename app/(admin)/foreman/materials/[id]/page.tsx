@@ -13,8 +13,8 @@ import { FormPage } from '@/app/_components/FormPage';
 import { readReceipt } from '@/lib/admin/receipt';
 import { requirePermission } from '@/lib/auth/permissions';
 import {
+  getMaterialStockDetail,
   getMaterialSummary,
-  listMaterialLocationStocks,
   listActiveBomsUsingMaterial,
   MATERIAL_CATEGORY_LABELS,
 } from '@/lib/material';
@@ -49,13 +49,13 @@ export async function generateMetadata({ params }: PageProps) {
 export default async function EditForemanMaterialPage({ params, searchParams }: PageProps) {
   await requirePermission('material:manage');
   const { id } = await params;
-  const [material, locationOptions, locationStocks, activeBoms] = await Promise.all([
-    getMaterialSummary(id),
+  const [detail, locationOptions, activeBoms] = await Promise.all([
+    getMaterialStockDetail(id),
     listActiveWarehouseLocationOptions(),
-    listMaterialLocationStocks(id),
     listActiveBomsUsingMaterial(id),
   ]);
-  if (!material) notFound();
+  if (!detail) notFound();
+  const { material, locationStocks } = detail;
 
   const boundUpdate = updateMaterialAction.bind(null, id);
   const boundTransaction = createMaterialTransactionAction.bind(null, id);

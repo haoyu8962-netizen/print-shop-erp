@@ -118,7 +118,7 @@ function arrangeSingleRowPosting() {
   txMock.inventoryCount.create.mockResolvedValue({ id: 'count1' });
   txMock.$queryRaw
     .mockResolvedValueOnce([
-      { id: 'mat1', code: 'M-001', name: '白卡纸', isActive: true },
+      { id: 'mat1', code: 'M-001', name: '白卡纸', isActive: true, currentStock: '5.00' },
     ])
     .mockResolvedValueOnce([
       {
@@ -317,6 +317,7 @@ describe('postInventoryCount', () => {
           code: item.materialId,
           name: item.materialId,
           isActive: true,
+          currentStock: '5.00',
         })),
       )
       .mockResolvedValueOnce(
@@ -375,6 +376,7 @@ describe('postInventoryCount 账面回声守卫', () => {
           code: `M-00${index + 1}`,
           name: `物料${index + 1}`,
           isActive: true,
+          currentStock: stocks[`${id}:loc${index + 1}`]!,
         })),
       )
       .mockResolvedValueOnce(

@@ -105,11 +105,15 @@ export function PartyForm(props: Props) {
     onChange: (event: ChangeEvent<HTMLInputElement>) =>
       setReceiverDefaults((current) => ({ ...current, [key]: event.target.value })),
   });
-  const initialType =
+  const supplement = props.supplement;
+  // 补资料与新建采购单两个入口要回到采购，新建时只能选带供应商的类型。
+  const supplierOnly = props.mode === 'create' && Boolean(supplement || props.returnTo);
+  const requestedType =
     props.mode === 'create'
       ? (props.initialType ?? PartyType.CUSTOMER)
       : props.initial.type;
-  const supplement = props.supplement;
+  const initialType =
+    supplierOnly && requestedType === PartyType.CUSTOMER ? PartyType.SUPPLIER : requestedType;
   const visibleState = pending ? null : state;
   const errs = visibleState?.status === 'invalid' ? visibleState.fieldErrors : {};
   const generalError = visibleState?.status === 'error' ? visibleState.message : null;
@@ -144,7 +148,7 @@ export function PartyForm(props: Props) {
               defaultValue={initialType}
               disabled={pending}
             >
-              {PARTY_TYPE_OPTIONS.filter((option) => !supplement || props.mode === 'edit' || option.value !== 'CUSTOMER').map((option) => (
+              {PARTY_TYPE_OPTIONS.filter((option) => !supplierOnly || option.value !== PartyType.CUSTOMER).map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
                 </option>

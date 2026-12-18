@@ -8,6 +8,7 @@ import {
   nextDailyDocumentNumber,
 } from './daily-document-number';
 import { materialStockAlertForCrossing } from './material-stock-alert';
+import { exceedsStockQuantityMax, STOCK_QUANTITY_MAX } from './stock-quantity-limit';
 import { dispatchNotification } from './notification/dispatch';
 import { enqueueNotificationInTransaction } from './notification/transactional-outbox';
 import type { NotificationPayloadFor } from './notification/events';
@@ -99,6 +100,41 @@ function assertCountMaterialsActive(
   );
 }
 
+/** 按物料汇总各行差异。 */
+function sumDifferenceByMaterial(
+  rows: readonly { materialId: string; difference: Decimal }[],
+): Map<string, Decimal> {
+  const totals = new Map<string, Decimal>();
+  for (const row of rows) {
+    totals.set(row.materialId, (totals.get(row.materialId) ?? new Decimal(0)).plus(row.difference));
+  }
+  return totals;
+}
+
+/**
+ * 未盘点的库位也计入合计，所以用过账前的物料合计加上全部可过账行的差异。
+ * 有行因账面变动不能过账时，合计可能正是因为少算了这些行才超限，先请操作员重新盘点。
+ */
+function assertCountedTotalsWithinLimit(
+  countRows: readonly { materialId: string; difference: Decimal }[],
+  materialById: ReadonlyMap<string, { code: string; name: string; currentStock: Prisma.Decimal }>,
+  conflicts: readonly SnapshotConflict[],
+): void {
+  const exceeded = [...sumDifferenceByMaterial(countRows)].flatMap(([materialId, difference]) => {
+    const material = materialById.get(materialId)!;
+    const total = difference.plus(material.currentStock);
+    return exceedsStockQuantityMax(total)
+      ? [`${material.name}（${material.code}）合计 ${total.toFixed(2)}`]
+      : [];
+  });
+  if (exceeded.length === 0) return;
+  if (conflicts.length > 0) throw staleSnapshotError(conflicts);
+  const more = exceeded.length > SNAPSHOT_CONFLICT_SAMPLE ? `等 ${exceeded.length} 种` : '';
+  throw new InventoryCountInvariantError(
+    `盘点后库存合计超过可保存的上限 ${STOCK_QUANTITY_MAX}：${exceeded.slice(0, SNAPSHOT_CONFLICT_SAMPLE).join('、')}${more}。本次未过账，请核对实盘数后重新提交`,
+  );
+}
+
 function bookChangedReason(expected: Decimal, actual: Decimal): string {
   return `账面数已从 ${expected.toFixed(2)} 变为 ${actual.toFixed(2)}`;
 }
@@ -174,15 +210,7 @@ async function enqueueInventoryCountStockAlerts(
   // accepted location adjustments, then compare the final global balance
   // with the locked pre-count balance. This emits one crossing per material
   // and ignores temporary dips that another counted location offsets.
-  const differenceByMaterial = new Map<string, Decimal>();
-  for (const row of changedRows) {
-    differenceByMaterial.set(
-      row.materialId,
-      (differenceByMaterial.get(row.materialId) ?? new Decimal(0)).plus(
-        row.difference,
-      ),
-    );
-  }
+  const differenceByMaterial = sumDifferenceByMaterial(changedRows);
   const postCommitNotifications: InventoryCountStockNotification[] = [];
   let spreadIndex = 0;
   for (const [materialId, difference] of differenceByMaterial) {
@@ -465,6 +493,19 @@ export async function postInventoryCount(
         throw staleSnapshotError(conflicts);
       }
 
+      const countRows = acceptedItems.map((item) => {
+        const stock = stockByKey.get(item.key)!;
+        const book = new Decimal(stock.currentStock);
+        const difference = item.counted.minus(book);
+        return {
+          ...item,
+          book,
+          difference,
+          warehouseId: locationById.get(item.locationId)!.warehouseId,
+        };
+      });
+      assertCountedTotalsWithinLimit(countRows, materialById, conflicts);
+
       // 取号与幂等锁放在同一事务：并发的同 key 请求必须先看到
       // 第一次的持久化 outcome，而不是在事务外 CAS 预检中被误判 stale。
       let countNo: string;
@@ -492,17 +533,6 @@ export async function postInventoryCount(
         select: { id: true },
       });
 
-      const countRows = acceptedItems.map((item) => {
-        const stock = stockByKey.get(item.key)!;
-        const book = new Decimal(stock.currentStock);
-        const difference = item.counted.minus(book);
-        return {
-          ...item,
-          book,
-          difference,
-          warehouseId: locationById.get(item.locationId)!.warehouseId,
-        };
-      });
       const createdItems = await tx.inventoryCountItem.createManyAndReturn({
         data: countRows.map((item) => ({
           inventoryCountId: inventoryCount.id,

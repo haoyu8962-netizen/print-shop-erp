@@ -19,7 +19,7 @@ import {
   type SortDirection,
 } from './admin/table';
 import { db } from './db';
-import { resolveBusinessCode } from './business-code';
+import { reserveCustomBusinessCode, resolveBusinessCode } from './business-code';
 import { dispatchNotification } from './notification/dispatch';
 import { enqueueNotificationInTransaction } from './notification/transactional-outbox';
 import type { EnqueueClient } from './background-jobs/repository';
@@ -28,6 +28,7 @@ import { parseCatalogPaperWeight } from './order/catalog-pricing-facts';
 import { hasPaperNameSeparator } from './price/blank-paper';
 import { acquirePriceRuleSnapshotWriteLock } from './price/rule-snapshot-lock';
 import { materialStockAlertForCrossing } from './material-stock-alert';
+import { exceedsStockQuantityMax, STOCK_QUANTITY_MAX } from './stock-quantity-limit';
 import { activePaperNameConflict, paperIdentityMutationError } from './material-paper-identity';
 
 export { MATERIAL_CATEGORY_LABELS } from './material-labels';
@@ -348,27 +349,36 @@ export async function getMaterialSummary(
   return db.material.findUnique({ where: { id }, select: MATERIAL_SELECT });
 }
 
-export async function listMaterialLocationStocks(
-  materialId: string,
-): Promise<MaterialLocationStockSummary[]> {
-  return db.materialLocationStock.findMany({
-    where: { materialId },
-    select: {
-      id: true,
-      materialId: true,
-      warehouseId: true,
-      locationId: true,
-      currentStock: true,
-      warehouse: { select: { code: true, name: true } },
-      location: { select: { code: true, name: true } },
-    },
-    orderBy: [
-      { warehouse: { isDefault: 'desc' } },
-      { warehouse: { code: 'asc' } },
-      { location: { isDefault: 'desc' } },
-      { location: { code: 'asc' } },
-    ],
-  });
+/**
+ * 物料详情页同时显示的总库存和库位明细。两次查询用同一个可重复读事务，
+ * 期间提交的出入库不会只反映在其中一处。
+ */
+export async function getMaterialStockDetail(
+  id: string,
+): Promise<{ material: MaterialSummary; locationStocks: MaterialLocationStockSummary[] } | null> {
+  return db.$transaction(async (tx) => {
+    const material = await tx.material.findUnique({ where: { id }, select: MATERIAL_SELECT });
+    if (!material) return null;
+    const locationStocks = await tx.materialLocationStock.findMany({
+      where: { materialId: id },
+      select: {
+        id: true,
+        materialId: true,
+        warehouseId: true,
+        locationId: true,
+        currentStock: true,
+        warehouse: { select: { code: true, name: true } },
+        location: { select: { code: true, name: true } },
+      },
+      orderBy: [
+        { warehouse: { isDefault: 'desc' } },
+        { warehouse: { code: 'asc' } },
+        { location: { isDefault: 'desc' } },
+        { location: { code: 'asc' } },
+      ],
+    });
+    return { material, locationStocks };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
 export type CreateMaterialData = {
@@ -483,6 +493,7 @@ export async function updateMaterial(
     ) {
       await assertActivePaperNameAvailable(tx, data.name, id);
     }
+    if (target.code !== data.code) await reserveCustomBusinessCode('MATERIAL', data.code, tx);
 
     return tx.material.update({
       where: { id },
@@ -551,6 +562,8 @@ export type CreateMaterialTransactionData = {
   unitCost: string | null;
   remark: string | null;
   operatorId: string;
+  /** 所属单据的业务时间；收货、取消收货和调拨传入单据时间，流水与单据计入同一业务日。缺省为写入时间。 */
+  occurredAt?: Date;
 };
 
 // STOCK_ALERT（SPEC §8.1）payload。跨越检测：仅当本次变动把库存从
@@ -705,6 +718,11 @@ export async function applyMaterialStockMovement(
   if (next.lt(0) || nextLocation.lt(0)) {
     throw new LocationStockShortageError(locationCurrent.toFixed(2));
   }
+  if (data.direction === TxDirection.IN && exceedsStockQuantityMax(next)) {
+    throw new MaterialInvariantError(
+      `入库后该物料库存合计为 ${next.toFixed(2)}，超过可保存的上限 ${STOCK_QUANTITY_MAX}，本次未入库。请核对数量后重试`,
+    );
+  }
 
   // Location stock is authoritative. Its database trigger synchronizes the
   // Material.currentStock summary before the guarded summary update below.
@@ -738,6 +756,7 @@ export async function applyMaterialStockMovement(
         unitCost: data.unitCost,
         remark: data.remark,
         operatorId: data.operatorId,
+        ...(data.occurredAt ? { occurredAt: data.occurredAt } : {}),
       },
       select: {
         id: true,

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { E2E_PASSWORD, E2E_USERS, login, withDb } from './_helpers';
 import { resetPriceDrafts } from './_price-drafts';
@@ -137,6 +138,52 @@ test.describe('调价分区未保存的输入', () => {
         await expect(valid).toHaveValue('0.3301');
         await expect(invalid).toHaveValue('0.4802');
       });
+    }
+  });
+
+  test('可定价纸张超过 200 种时，填一格和清空一格都能保存，其余单价不变', async ({ page }) => {
+    const marker = `E2E${randomUUID().slice(0, 6)}`;
+    const paperName = `${marker}甲001`;
+    await withDb((client) => client.query(
+      `INSERT INTO "Material" (id, code, name, category, specification, unit, "updatedAt")
+       SELECT $1 || '-' || n, $1 || '-' || n, '160g' || $1 || '甲' || lpad(n::text, 3, '0'), 'PAPER', '160g', '张',
+         now() AT TIME ZONE 'UTC' FROM generate_series(1, 201) n`, [marker]));
+    const storedRules = () => withDb(async (client) => (await client.query<{ name: string; amount: string; updatedAt: string }>(
+      `SELECT name, trim_scale(amount)::text AS amount, "updatedAt"::text FROM "CustomerPriceRule"
+       WHERE "priceBookId" = $1 AND "exclusiveGroup" = 'STOCK_BASE' ORDER BY name`, [drafts.PROCESSING])).rows);
+    const before = await storedRules();
+    const others = async () => (await storedRules()).filter(({ name }) => !name.includes(marker));
+    const added = async () => (await storedRules()).filter(({ name }) => name.includes(marker))
+      .map(({ name, amount }) => ({ name, amount }));
+    try {
+      await login(page, { from: '/owner/rules', username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+      await page.goto('/owner/rules/customer-pricing?section=blank');
+      const price = priceInput(page, new RegExp(`^${paperName}.*中号封单价`));
+      await expect(price).toHaveCount(1);
+      expect(await page.locator('main input[type="number"]:enabled').count()).toBeGreaterThan(1_200);
+
+      const save = async () => {
+        const submitted = page.waitForResponse((response) => response.request().method() === 'POST');
+        await saveButton(page).click();
+        await submitted;
+        // 保存被拒时按钮仍可点击；开发模式重新显示一千多个输入框较慢。
+        await expect(saveButton(page)).toBeDisabled({ timeout: 30_000 });
+        await expect(page.getByText('调价草稿已保存。', { exact: true })).toBeVisible();
+      };
+      await fillWhenReady(page, price, '0.1234');
+      await save();
+      await expect(price).toHaveValue('0.1234');
+      expect(await added()).toEqual([{ name: `160g${paperName} 中号封空白封单价`, amount: '0.1234' }]);
+      expect(await others()).toEqual(before);
+
+      await price.fill('');
+      await expect(saveButton(page)).toBeEnabled();
+      await save();
+      await expect(price).toHaveValue('');
+      expect(await added()).toEqual([{ name: `160g${paperName} 中号封空白封单价`, amount: '0' }]);
+      expect(await others()).toEqual(before);
+    } finally {
+      await withDb((client) => client.query('DELETE FROM "Material" WHERE code LIKE $1', [`${marker}-%`]));
     }
   });
 

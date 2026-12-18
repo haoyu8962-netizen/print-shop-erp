@@ -14,7 +14,6 @@ import {
   type CustomerPriceSection,
 } from './customer-price-section-membership';
 import {
-  CustomerPriceBookWorkspaceError,
   getCustomerPriceRuleTechnicalMeta,
   getCustomerPriceRuleGroupWorkspacePage,
   type CustomerPriceBookWorkspaceDraftSummaryDto,
@@ -325,47 +324,6 @@ function workspaceState(
   };
 }
 
-function workspaceStateKey(
-  workspace: CustomerPriceRuleGroupWorkspacePageDto,
-): string {
-  return JSON.stringify({
-    purpose: workspace.purpose,
-    current: workspace.currentBook?.id ?? null,
-    scheduled: workspace.scheduledBook?.id ?? null,
-    draft: workspace.draft?.id ?? null,
-  });
-}
-
-async function readAllWorkspaceGroups(
-  purpose: CustomerPriceBookPurpose,
-  now: Date,
-): Promise<CustomerPriceRuleGroupWorkspacePageDto> {
-  const first = await getCustomerPriceRuleGroupWorkspacePage(
-    { purpose, page: 1, pageSize: 100 },
-    now,
-  );
-  if (first.pageCount <= 1) return first;
-
-  const pages = await Promise.all(
-    Array.from({ length: first.pageCount - 1 }, (_, index) =>
-      getCustomerPriceRuleGroupWorkspacePage(
-        { purpose, page: index + 2, pageSize: 100 },
-        now,
-      ),
-    ),
-  );
-  const expectedState = workspaceStateKey(first);
-  if (pages.some((page) => workspaceStateKey(page) !== expectedState)) {
-    throw new CustomerPriceBookWorkspaceError(
-      '价格版本在分页读取期间发生变化，请重试',
-    );
-  }
-  return {
-    ...first,
-    groups: [first, ...pages].flatMap((page) => page.groups),
-  };
-}
-
 async function readShippingWeightPolicies(
   workspace: CustomerPriceRuleGroupWorkspacePageDto,
 ): Promise<CustomerPriceShippingWeightPolicyDto> {
@@ -416,8 +374,8 @@ export async function getCustomerPriceSectionWorkspace(
   now: Date = new Date(),
 ): Promise<CustomerPriceSectionWorkspaceDto> {
   if (section !== 'ship') {
-    const processing = await readAllWorkspaceGroups(
-      CustomerPriceBookPurpose.PROCESSING,
+    const processing = await getCustomerPriceRuleGroupWorkspacePage(
+      { purpose: CustomerPriceBookPurpose.PROCESSING, pageSize: 'all' },
       now,
     );
     return {
@@ -434,8 +392,8 @@ export async function getCustomerPriceSectionWorkspace(
   }
 
   const [logistics, processing] = await Promise.all([
-    readAllWorkspaceGroups(CustomerPriceBookPurpose.LOGISTICS, now),
-    readAllWorkspaceGroups(CustomerPriceBookPurpose.PROCESSING, now),
+    getCustomerPriceRuleGroupWorkspacePage({ purpose: CustomerPriceBookPurpose.LOGISTICS, pageSize: 'all' }, now),
+    getCustomerPriceRuleGroupWorkspacePage({ purpose: CustomerPriceBookPurpose.PROCESSING, pageSize: 'all' }, now),
   ]);
   return {
     section,

@@ -233,9 +233,12 @@ export async function getWarehouseDashboard(now: Date = new Date()) {
     metrics: {
       warehouseCount: warehouses.filter((warehouse) => warehouse.isActive).length,
       activeLocationCount: locations.length,
-      stockPositionCount: locationStocks.filter((stock) =>
-        new Decimal(stock.currentStock).gt(0),
-      ).length,
+      // 同一库位可存放多种物料，按库位去重计数
+      stockPositionCount: new Set(
+        locationStocks
+          .filter((stock) => new Decimal(stock.currentStock).gt(0))
+          .map((stock) => stock.locationId),
+      ).size,
       pendingReceiptLineCount: allPendingReceipts.length,
       todayReceiptCount,
       integrityMismatchCount: Number(integrityRows[0]?.mismatchCount ?? 0),

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { E2E_PASSWORD, E2E_USERS, login, withDb } from './_helpers';
 import { resetPriceDrafts } from './_price-drafts';
+import { expectA11yGate, expectViewportGate } from '../visual/ui-gates';
 
 const EDIT_ROUTE = '/owner/rules/customer-pricing?section=ship&purpose=logistics';
 const HIGH_RISK = '我已逐条核对高风险变更，确认按当前新规则发布';
@@ -113,6 +114,157 @@ test.describe('价目草稿发布前的确认', () => {
     await expect(page.getByText('-20% 〜 +25%', { exact: true })).toBeVisible();
   });
 
+  test('上一版改期生效后发起新的调价，草稿不显示上一版的改期原因', async ({ page }) => {
+    const drafts = await resetPriceDrafts(true);
+    const source = await withDb(async (client) => (await client.query<{ id: string }>(
+      `SELECT notes #>> '{workflow,basedOn,id}' AS id FROM "CustomerPriceBook" WHERE id = $1`, [drafts.LOGISTICS],
+    )).rows[0]!.id);
+    const history = page.getByRole('region', { name: '物流费', exact: true });
+    const versionsRoute = '/owner/rules/price-versions?purpose=logistics';
+    await login(page, { from: EDIT_ROUTE, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+    await saveDraftPrice(page, /首重费用/, '6.6');
+    try {
+      await page.goto(`/owner/rules/price-versions?draft=${drafts.LOGISTICS}`);
+      await fillPublishForm(page, '2090-03-10T09:00', '物流费按新价执行');
+      await publishForm(page).getByRole('button', { name: '确认预约发布', exact: true }).click();
+      await expect.poll(async () => (await storedBook(drafts.LOGISTICS))?.scheduled).toBe(true);
+
+      await page.goto(versionsRoute);
+      const confirm = page.getByRole('alertdialog');
+      await expect(async () => {
+        if (await confirm.isVisible()) await page.keyboard.press('Escape');
+        // 页面可交互之前填写的时间不会被采用，清空后重新填写。
+        await history.getByLabel('新生效时间（上海时间）').fill('');
+        await history.getByLabel('新生效时间（上海时间）').fill('2090-04-10T09:00');
+        await history.getByRole('button', { name: '调整生效时间', exact: true }).click();
+        await expect(confirm).toContainText('2090-04-10 09:00', { timeout: 1_000 });
+      }).toPass();
+      await confirm.getByRole('textbox', { name: /改期原因/ }).fill('等待快递公司确认');
+      await confirm.getByRole('button', { name: '确认改期', exact: true }).click();
+      await expect(history.getByText('最近改期原因', { exact: true })).toBeVisible();
+      await expect(history.getByText(/等待快递公司确认/)).toBeVisible();
+
+      // 相当于等到预约时间到达，这一版成为在用价格。
+      await withDb(async (client) => {
+        await client.query(`WITH boundary AS (SELECT (now() AT TIME ZONE 'UTC')::timestamp(3) - interval '1 second' AS at),
+            closed AS (UPDATE "CustomerPriceBook" SET "isActive" = false WHERE id = $1)
+          UPDATE "CustomerPriceBook" SET "effectiveTo" = boundary.at FROM boundary WHERE id = $2`, [drafts.LOGISTICS, source]);
+        await client.query(`UPDATE "CustomerPriceBook" SET "isActive" = true,
+            "effectiveFrom" = (SELECT "effectiveTo" FROM "CustomerPriceBook" WHERE id = $2) WHERE id = $1`, [drafts.LOGISTICS, source]);
+      });
+      await page.goto(versionsRoute);
+      await expect(history.getByText(/等待快递公司确认/)).toHaveCount(1);
+      await history.getByRole('textbox', { name: /调价原因/ }).fill('下一次调价');
+      await history.getByRole('button', { name: '开始调价', exact: true }).click();
+      const nextDrafts = () => withDb(async (client) => (await client.query<{ control: unknown }>(
+        `SELECT notes->'scheduleControl' AS control FROM "CustomerPriceBook"
+          WHERE notes #>> '{workflow,basedOn,id}' = $1 AND notes #>> '{workflow,status}' = 'DRAFT'`, [drafts.LOGISTICS],
+      )).rows);
+      await expect.poll(async () => (await nextDrafts()).length).toBe(1);
+
+      await page.goto(versionsRoute);
+      const draftEntry = history.getByRole('listitem').filter({ hasText: '下一次调价' });
+      await expect(draftEntry.getByRole('link', { name: '准备发布', exact: true })).toBeVisible();
+      await expect(draftEntry.getByText('最近改期原因', { exact: true })).toHaveCount(0);
+      await expect(history.getByText(/等待快递公司确认/)).toHaveCount(1);
+      expect(await nextDrafts()).toEqual([{ control: null }]);
+    } finally {
+      await withDb(async (client) => {
+        await client.query(`UPDATE "CustomerPriceBook" SET "isActive" = false WHERE id = $1`, [drafts.LOGISTICS]);
+        await client.query(`UPDATE "CustomerPriceBook" SET "effectiveTo" = NULL WHERE id = $1`, [source]);
+      });
+    }
+  });
+
+  test('取消和改期计划的原因至少两个字，提交被拒后重新打开仍保留原因', async ({ page }) => {
+    const drafts = await resetPriceDrafts(true);
+    const history = page.getByRole('region', { name: '物流费', exact: true });
+    const confirm = page.getByRole('alertdialog');
+    await login(page, { from: EDIT_ROUTE, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+    await saveDraftPrice(page, /首重费用/, '6.6');
+    await page.goto(`/owner/rules/price-versions?draft=${drafts.LOGISTICS}`);
+    await fillPublishForm(page, '2090-03-10T09:00', '物流费按新价执行');
+    await publishForm(page).getByRole('button', { name: '确认预约发布', exact: true }).click();
+    await expect.poll(async () => (await storedBook(drafts.LOGISTICS))?.scheduled).toBe(true);
+    await page.goto('/owner/rules/price-versions?purpose=logistics');
+
+    // 改期：单字原因不能确认；时间不合法被拒后，重新打开仍是原来的原因。
+    const openReschedule = async (time: string) => {
+      await expect(async () => {
+        if (await confirm.isVisible()) await page.keyboard.press('Escape');
+        await history.getByLabel('新生效时间（上海时间）').fill('');
+        await history.getByLabel('新生效时间（上海时间）').fill(time);
+        await history.getByRole('button', { name: '调整生效时间', exact: true }).click();
+        await expect(confirm).toContainText(time.replace('T', ' '), { timeout: 1_000 });
+      }).toPass();
+    };
+    await openReschedule('2020-01-10T09:00');
+    const rescheduleReason = confirm.getByRole('textbox', { name: /改期原因/ });
+    await rescheduleReason.fill('缓');
+    await expect(confirm.getByRole('button', { name: '确认改期', exact: true })).toBeDisabled();
+    await rescheduleReason.fill('等待快递公司确认');
+    await confirm.getByRole('button', { name: '确认改期', exact: true }).click();
+    await expect(history.getByRole('alert')).toBeVisible();
+    await history.getByRole('button', { name: '调整生效时间', exact: true }).click();
+    await expect(rescheduleReason).toHaveValue('等待快递公司确认');
+    await confirm.getByRole('button', { name: '保持原时间', exact: true }).click();
+    await expect(confirm).toBeHidden();
+    await history.getByRole('button', { name: '调整生效时间', exact: true }).click();
+    await expect(rescheduleReason).toHaveValue('');
+    await page.keyboard.press('Escape');
+    await expect(confirm).toBeHidden();
+
+    // 改期成功后原因清空，下次改期重新填写。
+    await openReschedule('2090-04-10T09:00');
+    await rescheduleReason.fill('等待快递公司确认');
+    await confirm.getByRole('button', { name: '确认改期', exact: true }).click();
+    await expect(history.getByText(/等待快递公司确认/)).toBeVisible();
+    await history.getByRole('button', { name: '调整生效时间', exact: true }).click();
+    await expect(rescheduleReason).toHaveValue('');
+    await page.keyboard.press('Escape');
+    await expect(confirm).toBeHidden();
+
+    // 取消：单字原因不能确认；他人先改过计划被拒后，重新打开仍是原来的原因。
+    await history.getByRole('button', { name: '取消计划', exact: true }).click();
+    const cancelReason = confirm.getByRole('textbox', { name: /取消原因/ });
+    await cancelReason.fill('缓');
+    await expect(confirm.getByRole('button', { name: '取消计划', exact: true })).toBeDisabled();
+    await cancelReason.fill('价格复核未完成');
+    await withDb((client) => client.query(
+      `UPDATE "CustomerPriceBook" SET "updatedAt" = "updatedAt" + interval '1 second' WHERE id = $1`, [drafts.LOGISTICS]));
+    await confirm.getByRole('button', { name: '取消计划', exact: true }).click();
+    await expect(history.getByRole('alert')).toBeVisible();
+    expect((await storedBook(drafts.LOGISTICS))?.scheduled).toBe(true);
+    await history.getByRole('button', { name: '取消计划', exact: true }).click();
+    await expect(cancelReason).toHaveValue('价格复核未完成');
+  });
+
+  test('入袋和物流两份草稿的审阅变更分别打开各自草稿的修改明细', async ({ page }) => {
+    const drafts = await resetPriceDrafts(true);
+    const bagRoute = '/owner/rules/customer-pricing?section=ship';
+    await login(page, { from: bagRoute, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+    await page.goto(bagRoute);
+    const single = page.getByRole('spinbutton', { name: /^单款入袋/ });
+    const save = page.getByRole('button', { name: '保存调价草稿', exact: true });
+    await expect(async () => {
+      await single.fill('');
+      await single.fill('0.15');
+      await expect(save).toBeEnabled({ timeout: 1_000 });
+    }).toPass();
+    await save.click();
+    await expect(page.getByText('调价草稿已保存。', { exact: true })).toBeVisible();
+
+    const review = (label: string) => page
+      .getByRole('region', { name: `${label}调价草稿状态` })
+      .getByRole('link', { name: '审阅变更', exact: true });
+    await expect(review('物流费')).toHaveAttribute('href', new RegExp(`draft=${drafts.LOGISTICS}`));
+    await review('入袋费').click();
+    await expect(page).toHaveURL(new RegExp(`/owner/rules/price-versions\\?draft=${drafts.PROCESSING}#price-draft-changes$`));
+    const changes = page.getByRole('region', { name: '本次修改' });
+    await expect(changes).toBeVisible();
+    await expect(changes.getByRole('table', { name: '草稿价格变更明细' })).toContainText('0.15');
+  });
+
   test('单款和混装入袋费可以保存四位小数，重新打开后保持不变', async ({ page }) => {
     const drafts = await resetPriceDrafts(true);
     const bagRoute = '/owner/rules/customer-pricing?section=ship';
@@ -141,6 +293,119 @@ test.describe('价目草稿发布前的确认', () => {
     await page.goto(bagRoute);
     await expect(single).toHaveValue('0.12');
     await expect(mixed).toHaveValue('0.1234');
+  });
+
+  test('空盒价和装盒加工费合计超过单价上限时不能保存，调低后可以保存和发布', async ({ page }) => {
+    const drafts = await resetPriceDrafts(true);
+    const route = '/owner/rules/customer-pricing?section=ship';
+    const boxFees = () => withDb(async (client) => (await client.query<{ code: string; amount: string }>(
+      `SELECT code, trim_scale(amount)::text AS amount FROM "CustomerPriceRule"
+        WHERE "priceBookId" = $1 AND code LIKE 'BOX_%' ORDER BY code`, [drafts.PROCESSING],
+    )).rows);
+    const before = await boxFees();
+    await login(page, { from: route, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+    await page.goto(route);
+    const redCard = page.getByRole('spinbutton', { name: /^红卡盒子 230g 空盒/ });
+    const labor = page.getByRole('spinbutton', { name: /^红包装盒加工费/ });
+    const save = page.getByRole('button', { name: '保存调价草稿', exact: true });
+    await expect(async () => {
+      await redCard.fill('');
+      await redCard.fill('999999.5');
+      await expect(save).toBeEnabled({ timeout: 1_000 });
+    }).toPass();
+    await labor.fill('0.5');
+    await save.click();
+    await expect(page.getByRole('alert').getByText(
+      '红卡盒子 230g 空盒 999999.5 元加上红包装盒加工费 0.5 元，超过每盒单价上限 999999.9999 元，请调低其中一项', { exact: true },
+    )).toBeVisible();
+    expect(await boxFees()).toEqual(before);
+    await expect(redCard).toHaveValue('999999.5');
+    await expect(labor).toHaveValue('0.5');
+
+    await redCard.fill('999999.4999');
+    await save.click();
+    await expect(page.getByText('调价草稿已保存。', { exact: true })).toBeVisible();
+    expect(await boxFees()).toEqual(before.map((fee) => ({
+      ...fee,
+      amount: { BOX_RED_CARD_EMPTY: '999999.4999', BOX_PACKING_LABOR: '0.5' }[fee.code] ?? fee.amount,
+    })));
+    await page.goto(`/owner/rules/price-versions?draft=${drafts.PROCESSING}`);
+    await expect(publishForm(page).getByRole('checkbox', { name: HIGH_RISK })).toBeVisible();
+  });
+
+  test('固定的人工核价档和纸箱末档上限只读，相邻档位可以调整并保存', async ({ page }, testInfo) => {
+    const checkLayout = async (name: string) => {
+      for (const [width, height] of [[375, 667], [1280, 800]] as const) {
+        await page.setViewportSize({ width, height });
+        for (const theme of ['light', 'dark'] as const) {
+          await page.evaluate((value) => {
+            document.documentElement.dataset.theme = value;
+            document.documentElement.classList.toggle('dark', value === 'dark');
+          }, theme);
+          await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+          await expectViewportGate(page, {
+            ...testInfo, project: { ...testInfo.project, use: { ...testInfo.project.use, viewport: { width, height } } },
+          });
+          await expectA11yGate(page);
+          await page.screenshot({ path: testInfo.outputPath(`${name}-${width}-${theme}.png`), fullPage: true });
+        }
+      }
+    };
+    const drafts = await resetPriceDrafts(true);
+    const printRoute = '/owner/rules/customer-pricing?section=print';
+    const shipRoute = '/owner/rules/customer-pricing?section=ship';
+    const save = page.getByRole('button', { name: '保存调价草稿', exact: true });
+    const input = (name: RegExp) => page.getByRole('spinbutton', { name });
+    const fillWhenReady = async (name: RegExp, value: string) => {
+      await expect(async () => {
+        await input(name).fill('');
+        await input(name).fill(value);
+        await expect(save).toBeEnabled({ timeout: 1_000 });
+      }).toPass();
+    };
+    await login(page, { from: printRoute, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+
+    await page.goto(printRoute);
+    await expect(input(/^冰白160g 中号1千档整单总价/)).toBeVisible();
+    await expect(input(/^冰白160g 中号2千档整单总价/)).toHaveCount(0);
+    await expect(page.getByText('人工核价', { exact: true })).toBeVisible();
+    await fillWhenReady(/^冰白160g 中号1千档整单总价/, '325.5');
+    await input(/^冰白160g 大号2千档整单总价/).fill('511');
+    await save.click();
+    await expect(page.getByText('调价草稿已保存。', { exact: true })).toBeVisible();
+    expect(await withDb(async (client) => (await client.query<{ code: string; amount: string | null }>(
+      `SELECT code, trim_scale(amount)::text AS amount FROM "CustomerPriceRule" WHERE "priceBookId" = $1 AND code IN (
+        'BASE_COLOR-ICE-WHITE-160-MID_Q1000', 'BASE_COLOR-ICE-WHITE-160-MID_Q2000', 'BASE_COLOR-ICE-WHITE-160-LARGE_Q2000'
+      ) ORDER BY code`, [drafts.PROCESSING],
+    )).rows)).toEqual([
+      { code: 'BASE_COLOR-ICE-WHITE-160-LARGE_Q2000', amount: '511' },
+      { code: 'BASE_COLOR-ICE-WHITE-160-MID_Q1000', amount: '325.5' },
+      { code: 'BASE_COLOR-ICE-WHITE-160-MID_Q2000', amount: null },
+    ]);
+    await checkLayout('print');
+
+    await page.goto(shipRoute);
+    await expect(input(/^第4档上界/)).toBeVisible();
+    await expect(input(/^第5档上界/)).toHaveCount(0);
+    await expect(input(/^第5档纸箱费用/)).toBeVisible();
+    await fillWhenReady(/^第4档上界/, '3500');
+    await input(/^第5档纸箱费用/).fill('8.5');
+    await save.click();
+    await expect(page.getByText('调价草稿已保存。', { exact: true })).toBeVisible();
+    expect(await withDb(async (client) => (await client.query<{ minQty: number; maxQty: number; amount: string }>(
+      `SELECT "minQty", "maxQty", trim_scale(amount)::text AS amount FROM "CustomerPriceRule"
+        WHERE "priceBookId" = $1 AND "exclusiveGroup" = 'CARTON_ORDER_QUANTITY_TIER'
+        ORDER BY "minQty" DESC LIMIT 2`, [drafts.LOGISTICS],
+    )).rows)).toEqual([
+      { minQty: 3501, maxQty: 5000, amount: '8.5' },
+      { minQty: 2001, maxQty: 3500, amount: '7' },
+    ]);
+    // 上限没有变，只标出改过的费用。
+    const lastTier = page.getByRole('row').filter({ hasText: '3,501 ~ 5,000' });
+    await expect(lastTier.getByText('5000', { exact: true })).toBeVisible();
+    await expect(lastTier.getByText('第5档上界，当前值：', { exact: true })).toHaveCount(1);
+    await expect(input(/^第5档纸箱费用（有未发布改动）/)).toHaveValue('8.5');
+    await checkLayout('ship');
   });
 
   const PRECISE_AMOUNTS: {

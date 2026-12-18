@@ -95,7 +95,7 @@ describe('read-only transaction and explicit connection selection', () => {
     expect(sql[0]).toBe('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     expect(sql.at(-1)).toBe('ROLLBACK');
     expect(sql.slice(1, -1).every((sql) => sql.startsWith('SELECT'))).toBe(true);
-    expect(sql.find((sql) => sql.includes('JOIN "CustomerPriceBook"'))).toContain('b."effectiveTo" > CURRENT_TIMESTAMP');
+    expect(sql.find((sql) => sql.includes('JOIN "CustomerPriceBook"'))).toContain(`b."effectiveTo" > (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')`);
     expect(sql.find((sql) => sql.includes('FROM "Material"'))).not.toContain('"isActive"');
     expect(sql.find((sql) => sql.includes('FROM "Product"'))).not.toContain('WHERE');
   });

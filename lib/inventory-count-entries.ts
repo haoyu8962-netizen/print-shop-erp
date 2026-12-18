@@ -1,4 +1,6 @@
+import Decimal from 'decimal.js';
 import type { InventoryCountMaterialRow } from './inventory-count';
+import { sumQuantitiesByUnit, type UnitQuantity } from './unit-quantity-totals';
 
 // 盘点页录入状态的纯逻辑层。刻意独立成文件（而不是塞进 lib/inventory-count.ts）：
 // 那个文件 import 了 db，客户端组件一旦按值 import 就会把 Prisma client 拖进
@@ -78,6 +80,43 @@ export function sameBookQuantity(a: string, b: string): boolean {
   const right = Number(b);
   if (!Number.isFinite(left) || !Number.isFinite(right)) return a === b;
   return left === right;
+}
+
+type CountDifferenceSummary = {
+  /** 实盘数与账面数不同的库位数 */
+  changed: number;
+  /** 盘盈、盘亏按物料计量单位分别合计，不同单位不相加 */
+  surplus: UnitQuantity[];
+  shortage: UnitQuantity[];
+};
+
+/** 页面顶部与确认框的盘点差异汇总；只统计启用物料中已填写的库位。 */
+export function summarizeCountDifferences(
+  rows: readonly InventoryCountMaterialRow[],
+  counts: Readonly<Record<string, CountEntry>>,
+  bookSnapshots: BookQuantitySnapshots,
+): CountDifferenceSummary {
+  let changed = 0;
+  const surplus: Array<{ unit: string; quantity: Decimal }> = [];
+  const shortage: Array<{ unit: string; quantity: Decimal }> = [];
+  for (const row of rows) {
+    if (!row.isActive) continue;
+    for (const location of row.locations) {
+      const key = countKey(row.id, location.locationId);
+      const counted = parseCountValue(counts[key]?.value ?? '');
+      if (counted === null) continue;
+      const book = bookSnapshots[key] ?? location.currentStock;
+      const diff = new Decimal(counted).minus(book);
+      if (diff.isZero()) continue;
+      changed += 1;
+      (diff.gt(0) ? surplus : shortage).push({ unit: row.unit, quantity: diff.abs() });
+    }
+  }
+  return {
+    changed,
+    surplus: sumQuantitiesByUnit(surplus),
+    shortage: sumQuantitiesByUnit(shortage),
+  };
 }
 
 /** 只去掉指定的行，其余录入和账面数保持原样。 */

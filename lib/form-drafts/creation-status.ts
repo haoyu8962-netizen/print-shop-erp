@@ -4,6 +4,8 @@ import { bomDraftSchema, purchaseDraftSchema, type FormKind } from './model';
 import { bomCreationFacts, purchaseCreationFacts } from './creation-facts';
 import { creationPayloadHash } from './creation-request';
 import { BLANK_SPECIFICATIONS } from '@/lib/price/blank-paper';
+import { externalPriceBusinessText } from '@/lib/price/external-price-display';
+import { categoryChainLabelMap } from '@/lib/product';
 
 function draftCreationFacts(kind: FormKind, raw: unknown) {
   if (kind === 'purchase-new') {
@@ -26,6 +28,38 @@ const labels: Record<string, string> = {
 const targetLabels: Record<string, string> = { BLANK: '空白封纸张与规格', PRODUCT: '其他产品', CATEGORY: '产品结构分类' };
 type CreationDifference = { label: string; before: string; after: string };
 
+// 与录入页选项的写法一致，同名对象靠编码区分，分类写出完整上级。
+async function supplierText(id: string): Promise<string> {
+  const party = await db.party.findUnique({ where: { id }, select: { code: true, name: true, shortName: true } });
+  return party ? `${party.code} · ${party.shortName ?? party.name}` : '原供应商已不可用';
+}
+
+async function materialText(id: string): Promise<string> {
+  const material = await db.material.findUnique({ where: { id }, select: { code: true, name: true, unit: true } });
+  return material ? `${material.code} · ${externalPriceBusinessText(material.name)}（${material.unit}）` : '原物料已不可用';
+}
+
+async function paperText(id: string): Promise<string> {
+  const paper = await db.material.findUnique({ where: { id }, select: { code: true, name: true, specification: true } });
+  if (!paper) return '原物料已不可用';
+  return `${paper.code} · ${[externalPriceBusinessText(paper.name), externalPriceBusinessText(paper.specification ?? '')].filter(Boolean).join(' ')}`;
+}
+
+async function productText(id: string): Promise<string> {
+  const product = await db.product.findUnique({ where: { id }, select: { code: true, name: true, categoryNode: { select: { name: true } } } });
+  if (!product) return '原产品已不可用';
+  return `${product.code ? `${product.code} · ` : ''}${externalPriceBusinessText(product.name)}（${externalPriceBusinessText(product.categoryNode.name)}）`;
+}
+
+async function categoryText(id: string): Promise<string> {
+  const node = await db.productCategoryNode.findUnique({ where: { id }, select: { id: true, path: true, name: true } });
+  if (!node) return '原分类已不可用';
+  const segments = node.path.split('.');
+  const ancestorPaths = segments.map((_, index) => segments.slice(0, index + 1).join('.'));
+  const chain = await db.productCategoryNode.findMany({ where: { path: { in: ancestorPaths } }, select: { id: true, path: true, name: true } });
+  return categoryChainLabelMap(chain).get(node.id) ?? node.name;
+}
+
 /** Authorized caller only. Resolve display names freshly, never include them in the hash. */
 export async function describeCreationDifferences(kind: FormKind, previous: unknown, payloadHash: string, raw: unknown): Promise<CreationDifference[]> {
   const next = draftCreationFacts(kind, raw);
@@ -38,10 +72,11 @@ export async function describeCreationDifferences(kind: FormKind, previous: unkn
     if (value === null || value === undefined || value === '') return '未填写';
     if (key === 'targetType') return targetLabels[String(value)] ?? '未填写';
     if (key === 'blankSpecificationKey') return BLANK_SPECIFICATIONS.find((spec) => spec.key === value)?.specification ?? '原规格已不可用';
-    if (key === 'supplierPartyId') return (await db.party.findUnique({ where: { id: String(value) }, select: { name: true } }))?.name ?? '原供应商已不可用';
-    if (key === 'materialId' || key === 'blankPaperMaterialId') return (await db.material.findUnique({ where: { id: String(value) }, select: { name: true } }))?.name ?? '原物料已不可用';
-    if (key === 'productId') return (await db.product.findUnique({ where: { id: String(value) }, select: { name: true } }))?.name ?? '原产品已不可用';
-    if (key === 'categoryNodeId') return (await db.productCategoryNode.findUnique({ where: { id: String(value) }, select: { name: true } }))?.name ?? '原分类已不可用';
+    if (key === 'supplierPartyId') return supplierText(String(value));
+    if (key === 'materialId') return materialText(String(value));
+    if (key === 'blankPaperMaterialId') return paperText(String(value));
+    if (key === 'productId') return productText(String(value));
+    if (key === 'categoryNodeId') return categoryText(String(value));
     if (key === 'items' && Array.isArray(value)) return (await Promise.all(value.map(async (row) => {
       if (!row || typeof row !== 'object') return '';
       return `${await describe('materialId', row.materialId)} × ${row.quantity}${row.remark ? `（${row.remark}）` : ''}`;

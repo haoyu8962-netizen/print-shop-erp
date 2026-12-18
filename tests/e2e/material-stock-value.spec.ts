@@ -22,6 +22,22 @@ async function seedMaterials(stocks: readonly { stock: number; cost: string | nu
   return { suffix, ids };
 }
 
+test('两种物料各 1 个、参考成本 0.0050 元时，车间用料、经营分析和导出的合计都等于两行之和', async ({ page }) => {
+  const { suffix } = await seedMaterials([{ stock: 1, cost: '0.0050' }, { stock: 1, cost: '0.0050' }]);
+  await login(page, { username: E2E_USERS.owner.username, password: E2E_PASSWORD, from: `/foreman/materials?q=${suffix}` });
+  const card = (label: string) => page.locator('[data-slot="dashboard-kpi"]').filter({ hasText: label });
+  await expect(page.getByRole('row').filter({ hasText: suffix }).getByText('¥ 0.01', { exact: true })).toHaveCount(2);
+  await expect(card('库存金额')).toContainText('¥ 0.02');
+
+  const query = `view=inventory&inventoryKind=stock&q=${suffix}`;
+  await page.goto(`/owner/analytics?${query}`);
+  await expect(page.getByRole('region', { name: '当前库存明细' }).getByText(/0\.01$/)).toHaveCount(2);
+  await expect(card('当前库存参考金额')).toContainText('0.02');
+  const csv = await page.request.get(`/api/owner/analytics/export?${query}`);
+  expect(csv.status()).toBe(200);
+  expect(await csv.text()).toContain('"当前库存参考金额","0.02"');
+});
+
 test('库存金额区分全部缺成本、部分缺成本和全部已知，补录参考成本后重新计算', async ({ page }) => {
   const { suffix, ids } = await seedMaterials([{ stock: 10, cost: null }, { stock: 4, cost: null }]);
   const setCost = (index: number, cost: string) => withSupplyChainDb((db) => db.query('UPDATE "Material" SET "averageCost"=$2,"updatedAt"=NOW() WHERE id=$1', [ids[index], cost]));

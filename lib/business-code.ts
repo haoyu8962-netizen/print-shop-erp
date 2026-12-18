@@ -56,22 +56,31 @@ export async function resolveBusinessCode(
   const customCode = requestedCode?.trim();
   if (!customCode) return nextBusinessCode(kind, client);
 
-  const serial = generatedCodeSerial(kind, customCode);
-  if (serial !== null) {
-    // A custom code may intentionally use the public automatic-code format.
-    // Advance the counter before the entity insert so future automatic codes
-    // never walk backwards into an already occupied value. Gaps are acceptable
-    // for human-readable identifiers; duplicate identifiers are not.
-    await client.$executeRaw`
-      INSERT INTO "BusinessCodeSequence" ("key", "value", "updatedAt")
-      VALUES (${kind}, ${serial}, NOW())
-      ON CONFLICT ("key") DO UPDATE
-         SET "value" = GREATEST("BusinessCodeSequence"."value", EXCLUDED."value"),
-             "updatedAt" = NOW()
-    `;
-  }
-
+  await reserveCustomBusinessCode(kind, customCode, client);
   return customCode;
+}
+
+/**
+ * 手动填写（新建或编辑）的编码若符合自动编码格式，把计数推进到该序号，
+ * 以后自动生成的编码不会再回到已占用的值。跳号可以接受，重复不可以。
+ * 编辑时应传入同一事务，保存失败时一并回滚。
+ */
+export async function reserveCustomBusinessCode(
+  kind: BusinessCodeKind,
+  code: string | null | undefined,
+  client: BusinessCodeClient = db,
+): Promise<void> {
+  const customCode = code?.trim();
+  if (!customCode) return;
+  const serial = generatedCodeSerial(kind, customCode);
+  if (serial === null) return;
+  await client.$executeRaw`
+    INSERT INTO "BusinessCodeSequence" ("key", "value", "updatedAt")
+    VALUES (${kind}, ${serial}, NOW())
+    ON CONFLICT ("key") DO UPDATE
+       SET "value" = GREATEST("BusinessCodeSequence"."value", EXCLUDED."value"),
+           "updatedAt" = NOW()
+  `;
 }
 
 function generatedCodeSerial(

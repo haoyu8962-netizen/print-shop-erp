@@ -340,6 +340,41 @@ test('创建已提交但响应丢失，恢复只指向原单据；修改过的�
   await expect(page.locator('input[name="clientRequestId"]')).not.toHaveValue(requestId);
 });
 
+test('创建结果核对时换成同名但编码不同的供应商和物料，差异写出前后编码', async ({ page }) => {
+  test.setTimeout(60_000);
+  const original = await seedPurchasePrerequisites();
+  const sameName = await seedPurchasePrerequisites();
+  await login(page, { ...owner, from: '/owner/purchases/new' });
+  await fillPurchase(page, original.supplierId, original.materialId);
+  const saved = await page.evaluate(() => Object.entries(sessionStorage).find(([key]) => key.startsWith('erp:form-draft:') && !key.endsWith(':complete'))!);
+  let responseCommitted!: () => void;
+  const committed = new Promise<void>((resolve) => { responseCommitted = resolve; });
+  let intercepted = false;
+  await page.route('**/owner/purchases/new**', async (route) => {
+    if (intercepted || route.request().method() !== 'POST') { await route.continue(); return; }
+    intercepted = true;
+    const result = await route.fetch({ headers: detachedActionHeaders(route.request()) });
+    expect(result.ok()).toBe(true);
+    await result.dispose();
+    await route.abort('connectionfailed');
+    await page.unroute('**/owner/purchases/new**');
+    responseCommitted();
+  });
+  await page.getByRole('button', { name: '创建采购单', exact: true }).click();
+  await committed;
+  await page.goto('/owner/purchases/new');
+  await expect(page.getByRole('link', { name: '查看已创建单据', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '创建采购单', exact: true })).toBeDisabled();
+  await expect.poll(() => page.evaluate((key) => sessionStorage.getItem(`${key}:complete`) !== null, saved[0])).toBe(true);
+  await page.evaluate(([key, raw, ids]) => {
+    const draft = JSON.parse(raw); draft.payload.supplierPartyId = ids.supplierId; draft.payload.materialId = ids.materialId;
+    sessionStorage.removeItem(`${key}:complete`); sessionStorage.setItem(key, JSON.stringify(draft));
+  }, [saved[0], saved[1], sameName] as const);
+  await page.reload();
+  await expect(page.getByText(`供应商：原单据为“${original.supplierId} · 采购回归供应商”，当前为“${sameName.supplierId} · 采购回归供应商”`, { exact: true })).toBeVisible();
+  await expect(page.getByText(`物料：原单据为“${original.materialId} · 采购回归物料（件）”，当前为“${sameName.materialId} · 采购回归物料（件）”`, { exact: true })).toBeVisible();
+});
+
 test('无 JS 原生提交带请求标识，补资料默认新标签页', async ({ browser, baseURL }) => {
   const context = await browser.newContext({ javaScriptEnabled: false, baseURL });
   const page = await context.newPage();

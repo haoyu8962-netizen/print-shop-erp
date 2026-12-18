@@ -315,9 +315,32 @@ function storedRulesMatch(
   });
 }
 
+/** 与发布事务相同的生效时间检查：不能早于数据库当前时间，且须晚于尚未截止的已发布版本。 */
+async function scheduleIssues(
+  manifest: PieceworkPriceBookManifest,
+  bookStatus: PieceworkPriceBookStatus | null,
+  now: Date | undefined,
+): Promise<string[]> {
+  const effectiveFrom = manifest.effectiveFrom ? new Date(manifest.effectiveFrom) : null;
+  if (bookStatus === PieceworkPriceBookStatus.PUBLISHED || !effectiveFrom || !Number.isFinite(effectiveFrom.getTime())) {
+    return [];
+  }
+  const issues: string[] = [];
+  if (effectiveFrom < (now ?? await databaseClockNow(db))) issues.push('计件工价簿不能追溯发布');
+  const previous = await db.pieceworkPriceBook.findFirst({
+    where: { workerId: null, status: 'PUBLISHED', effectiveTo: null }, orderBy: { version: 'desc' },
+  });
+  if (previous?.effectiveFrom && previous.effectiveFrom >= effectiveFrom) {
+    issues.push(`仍有 ${formatDateTimeShanghai(previous.effectiveFrom)} 生效的调价计划，请查看该计划；新工价只能安排在其后`);
+  }
+  return issues;
+}
+
 export async function previewPieceworkPriceBookPublication(
   manifest: PieceworkPriceBookManifest,
   sourceSha256: string,
+  /** 测试用时钟；不传时读取数据库当前时间，与发布事务一致。 */
+  now?: Date,
 ): Promise<PieceworkPublicationPreview> {
   const issues = validatePieceworkManifestForPublication(manifest);
   if (!SHA256.test(sourceSha256)) issues.push('manifest 原始文件 SHA-256 非法');
@@ -341,6 +364,7 @@ export async function previewPieceworkPriceBookPublication(
     issues.push('计件工价簿已发布；apply 只能做同 manifest 幂等复放');
   }
   if (book && ![2, 3, 4].includes(book.rules.length)) issues.push('草稿工价规则数量不正确');
+  issues.push(...await scheduleIssues(manifest, book?.status ?? null, now));
 
   return {
     bookId: book?.id ?? null,

@@ -36,6 +36,7 @@ import { cn } from '@/lib/utils';
 import {
   customerPricingHref,
   customerPricingRuleHref,
+  PRICE_DRAFT_CHANGES_ANCHOR,
   priceVersionsHref,
   type CustomerPricingPurpose,
 } from '@/lib/navigation/rule-center';
@@ -395,7 +396,7 @@ function DraftChanges({ preview, draft }: {
     grouped.set(key, group);
   }
   return (
-    <section aria-labelledby="draft-change-list-heading" className="min-w-0 overflow-hidden rounded-xl border bg-card">
+    <section id={PRICE_DRAFT_CHANGES_ANCHOR} aria-labelledby="draft-change-list-heading" className="min-w-0 scroll-mt-4 overflow-hidden rounded-xl border bg-card">
       <header className="flex min-w-0 flex-wrap items-center gap-2 border-b px-4 py-3">
         <h3 id="draft-change-list-heading" className="font-semibold">本次修改</h3>
         <Badge variant="secondary">{preview.changedItemCount} 项 · {preview.changedRuleCount} 档</Badge>

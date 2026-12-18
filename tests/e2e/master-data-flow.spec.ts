@@ -584,6 +584,83 @@ async function pasteReceiverText(page: Page, text: string, after = '') {
   await expect(box).toHaveValue(`${after}${text}`);
 }
 
+test('往来方名称超过 64 字时只填电话，要求填写联系人并保留已填内容', async ({ page }) => {
+  test.setTimeout(90_000);
+  const actor = await seedMasterDataAdmin();
+  const longName = `长名称单位${actor.suffix}`.padEnd(70, '甲');
+  await login(page, { username: actor.username, password: E2E_PASSWORD, from: '/owner/parties/new' });
+  await page.getByLabel('类型', { exact: true }).selectOption('CUSTOMER');
+  await page.getByLabel('名称', { exact: true }).fill(longName);
+  await page.getByLabel('联系电话', { exact: true }).fill('13800005678');
+  await page.getByRole('button', { name: '创建客户/供应商', exact: true }).click();
+  await expect(page.getByText('名称超过 64 个字，不能作为联系人，请填写联系人').first()).toBeVisible();
+  await expect(page).toHaveURL((url) => url.pathname === '/owner/parties/new');
+  expect(await withLedgerDb(async (db) => (await db.query('SELECT count(*)::int AS n FROM "Party" WHERE name=$1', [longName])).rows[0].n)).toBe(0);
+  await expect(page.getByLabel('联系电话', { exact: true })).toHaveValue('13800005678');
+  await page.getByLabel('联系人', { exact: true }).fill('长名称联系人');
+  await page.getByRole('button', { name: '创建客户/供应商', exact: true }).click();
+  const createdIdValue = await createdId(page, '/owner/parties');
+  expect((await readPartyState(createdIdValue)).contacts).toMatchObject([{ name: '长名称联系人', phone: '13800005678' }]);
+});
+
+test('往来方早先把超过 64 字的名称写作联系人，原样打开编辑页保存成功', async ({ page }) => {
+  test.setTimeout(90_000);
+  const actor = await seedMasterDataAdmin();
+  const legacyName = `旧长名称单位${actor.suffix}`.padEnd(70, '乙');
+  const legacyId = `e2e-long-contact-${actor.suffix}`;
+  await withLedgerDb(async (db) => {
+    await db.query(
+      `INSERT INTO "Party" (id,type,code,name,"updatedAt") VALUES ($1,'CUSTOMER',$2,$3,now() AT TIME ZONE 'UTC')`,
+      [legacyId, `LONG-${actor.suffix}`, legacyName],
+    );
+    await db.query(
+      `INSERT INTO "PartyContact" (id,"partyId",name,phone,"isPrimary","updatedAt") VALUES ($1,$2,$3,'13800006789',true,now() AT TIME ZONE 'UTC')`,
+      [`${legacyId}-c`, legacyId, legacyName],
+    );
+  });
+  await login(page, { username: actor.username, password: E2E_PASSWORD, from: `/owner/parties/${legacyId}` });
+  await expect(page.getByLabel('联系人', { exact: true })).toHaveValue(legacyName);
+  await page.getByLabel('简称（选填）', { exact: true }).fill(`长名称简称${actor.suffix}`);
+  await page.getByRole('button', { name: '保存修改', exact: true }).click();
+  await expect.poll(() => readPartyState(legacyId)).toMatchObject({
+    party: { shortName: `长名称简称${actor.suffix}` },
+    contacts: [{ name: legacyName, phone: '13800006789', isPrimary: true }],
+  });
+});
+
+test('从新建采购单链接新建往来方只能选供应商类型，提交客户会被拒绝且不创建', async ({ page }) => {
+  test.setTimeout(90_000);
+  const actor = await seedMasterDataAdmin();
+  const entry = '/owner/parties/new?type=SUPPLIER&returnTo=%2Fowner%2Fpurchases%2Fnew';
+  await login(page, { username: actor.username, password: E2E_PASSWORD, from: entry });
+  const typeSelect = page.getByLabel('类型', { exact: true });
+  await expect(typeSelect.locator('option')).toHaveText(['供应商', '客户/供应商']);
+  await expect(typeSelect).toHaveValue('SUPPLIER');
+
+  // 页面不给客户选项；直接提交客户类型时也要在保存前拒绝。
+  const customerName = `采购入口客户${actor.suffix}`;
+  await page.getByLabel('名称', { exact: true }).fill(customerName);
+  await typeSelect.evaluate((select: HTMLSelectElement) => {
+    select.add(new Option('客户', 'CUSTOMER'));
+    select.value = 'CUSTOMER';
+  });
+  await page.getByRole('button', { name: '创建客户/供应商', exact: true }).click();
+  await expect(page.getByText('采购只能使用供应商或客户/供应商，请调整类型').first()).toBeVisible();
+  await expect(page).toHaveURL((url) => url.pathname === '/owner/parties/new');
+  expect(await withLedgerDb(async (db) => (await db.query('SELECT count(*)::int AS n FROM "Party" WHERE name=$1', [customerName])).rows[0].n)).toBe(0);
+
+  const bothName = `采购入口两用${actor.suffix}`;
+  await page.goto(entry);
+  await page.getByLabel('名称', { exact: true }).fill(bothName);
+  await page.getByLabel('类型', { exact: true }).selectOption('BOTH');
+  await page.getByRole('button', { name: '创建客户/供应商', exact: true }).click();
+  await expect(page).toHaveURL((url) => url.pathname === '/owner/purchases/new' && Boolean(url.searchParams.get('supplierPartyId')));
+  const bothId = new URL(page.url()).searchParams.get('supplierPartyId')!;
+  expect((await readPartyState(bothId)).party).toMatchObject({ type: 'BOTH', name: bothName });
+  await expect(page.getByText('供应商已创建').first()).toBeVisible();
+  await expect(page.getByLabel('供应商', { exact: true })).toHaveValue(bothId);
+});
+
 test('往来方默认收货地址：先粘贴省份再补粘贴其余地址，保存的省份与详细地址一致', async ({ page }) => {
   test.setTimeout(90_000);
   const actor = await seedMasterDataAdmin();

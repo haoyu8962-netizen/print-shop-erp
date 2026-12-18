@@ -14,6 +14,7 @@ import { getMaterialInventoryDashboard } from '@/lib/material-inventory';
 import { MATERIAL_CATEGORY_LABELS } from '@/lib/material';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { formatMoney } from '@/lib/dashboard/format';
+import { unitQuantityText } from '@/lib/unit-quantity-totals';
 import {
   EmptyState,
   FilterClearLink,
@@ -94,14 +95,14 @@ export default async function ForemanMaterialsPage({ searchParams }: PageProps) 
         />
         <StatCard
           label="今日入库"
-          value={dashboard.totals.todayIn}
+          value={unitQuantityText(dashboard.totals.todayIn)}
           icon={TrendingUp}
           tone="neutral"
           hint={`上海日期 ${dashboard.date}`}
         />
         <StatCard
           label="今日出库"
-          value={dashboard.totals.todayOut}
+          value={unitQuantityText(dashboard.totals.todayOut)}
           icon={TrendingUp}
           tone="neutral"
           hint={`上海日期 ${dashboard.date}`}

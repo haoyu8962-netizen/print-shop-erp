@@ -109,6 +109,21 @@ test.describe('空白封价格表保存', () => {
     )).toBeVisible();
   });
 
+  test('从价格版本的本次修改返回时，空白封单价框获得焦点', async ({ page }) => {
+    const paper = `${marker}戊纸`;
+    await insertPaper(`160g${paper}`, '160g');
+    await login(page, { from: MATRIX_ROUTE, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+    const priceName = `${paper}160g大号封单价`;
+    await (await fillPrice(page, priceName, '0.215')).click();
+    await expect(page.getByText('调价草稿已保存。', { exact: true })).toBeVisible();
+
+    await page.goto(`/owner/rules/price-versions?draft=${draftId}`);
+    await page.getByRole('table', { name: '草稿价格变更明细' })
+      .getByRole('link', { name: new RegExp(paper) }).first().click();
+    await expect(page).toHaveURL(/section=blank&focus=/);
+    await expect(page.getByRole('spinbutton', { name: new RegExp(`^${priceName}`) })).toBeFocused();
+  });
+
   test('填价期间纸张改名换克重后，旧页面不能把单价记到新纸张', async ({ page, context }) => {
     const oldName = `${marker}甲纸`;
     const changed = `160g${oldName}的资料已变化，请刷新后重新填写`;

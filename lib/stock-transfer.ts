@@ -191,6 +191,7 @@ export async function createStockTransfer(
         operatorId: actor.id,
         unitCost: null,
         remark: `库存调拨 ${reservedTransferNo} 出库`,
+        occurredAt: now,
       });
       await applyMaterialStockMovement(tx, {
         materialId: input.materialId,
@@ -202,6 +203,7 @@ export async function createStockTransfer(
         operatorId: actor.id,
         unitCost: null,
         remark: `库存调拨 ${reservedTransferNo} 入库`,
+        occurredAt: now,
       });
     } catch (error) {
       if (error instanceof MaterialInvariantError) {

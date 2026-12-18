@@ -6,6 +6,7 @@ import { requirePermission } from '@/lib/auth/permissions';
 import {
   addBlankPaperSchema,
   blankPriceMatrixSchema,
+  MAX_BLANK_PRICE_CHANGES,
   type BlankPriceMatrixInput,
   type AddBlankPaperInput,
   type AddBlankPaperResult,
@@ -54,18 +55,24 @@ export async function addBlankPaperAction(
   }
 }
 
+/** 表单会提交整张价格表；只保存与页面原价不同的格子，原来有价、提交为空表示清空。 */
 export async function updateBlankPriceMatrixFormAction(
-  context: { priceBookId: string; expectedUpdatedAt: string; cells: Array<{ inputName: string; paperId: string; paperLabel: string; specificationKey: BlankPriceMatrixInput['cells'][number]['specificationKey'] }> },
+  context: { priceBookId: string; expectedUpdatedAt: string; cells: Array<{ inputName: string; paperId: string; paperLabel: string;
+    specificationKey: BlankPriceMatrixInput['cells'][number]['specificationKey']; shownAmount: string | null }> },
   _previous: CustomerPriceBookMutationResult | null,
   form: FormData,
 ): Promise<CustomerPriceBookMutationResult> {
   const actor = await requirePermission('dict:price:manage');
+  const cells = context.cells.filter((cell) => form.has(cell.inputName)).map((cell) => ({
+    paperId: cell.paperId, paperLabel: cell.paperLabel, specificationKey: cell.specificationKey, shownAmount: cell.shownAmount,
+    amount: typeof form.get(cell.inputName) === 'string' ? String(form.get(cell.inputName)).trim() || null : 'invalid',
+  })).filter(({ amount, shownAmount }) => amount !== shownAmount)
+    .map(({ paperId, paperLabel, specificationKey, amount }) => ({ paperId, paperLabel, specificationKey, amount }));
+  if (cells.length > MAX_BLANK_PRICE_CHANGES) {
+    return { status: 'error', message: `本次改了 ${cells.length} 个单价，一次最多保存 ${MAX_BLANK_PRICE_CHANGES} 个，请先恢复部分单价，分次保存` };
+  }
   const parsed = blankPriceMatrixSchema.safeParse({
-    priceBookId: context.priceBookId, expectedUpdatedAt: context.expectedUpdatedAt,
-    cells: context.cells.filter((cell) => form.has(cell.inputName)).map((cell) => ({
-      paperId: cell.paperId, paperLabel: cell.paperLabel, specificationKey: cell.specificationKey,
-      amount: typeof form.get(cell.inputName) === 'string' ? String(form.get(cell.inputName)).trim() || null : 'invalid',
-    })),
+    priceBookId: context.priceBookId, expectedUpdatedAt: context.expectedUpdatedAt, cells,
   });
   if (!parsed.success) return { status: 'error', message: '单价须为非负数字，最多四位小数，请检查后重试' };
   try {

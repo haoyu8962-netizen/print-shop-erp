@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import type { CdrHistoryRow } from '@/lib/cdr/history';
+import type { CdrWorkbenchOrder } from '@/lib/cdr/workbench-model';
 import '@/app/globals.css';
 
 const m = vi.hoisted(() => ({ create: vi.fn(), progress: vi.fn(), refresh: vi.fn(), router: { refresh: vi.fn() } }));
@@ -49,6 +50,36 @@ it('clears an old warning when manual retry successfully reads a pending bundle'
   await expect.element(page.getByText('进度读取失败，请刷新进度重试')).not.toBeInTheDocument();
   await expect.element(page.getByText('正在生成下载包', { exact: true })).toBeVisible();
   expect(download).not.toHaveBeenCalled();
+});
+it('上一轮打包时点过查看工单，下一轮打包不再弹出离开确认', async () => {
+  const order: CdrWorkbenchOrder = {
+    id: 'order-1', orderNo: 'WO-1', name: '福字款', salesId: 'sales-1', salesLabel: '张三', submittedAt: NOW,
+    status: 'CONFIRMED', fileCount: 1, version: 'v1', issue: null, packageState: 'new',
+  };
+  flushSync(() => root.render(<CdrWorkbench scope="pending" orders={[order]} bundles={[]} mock={false} now={NOW} />));
+  const rounds: Array<() => void> = [];
+  m.create.mockImplementation(() => new Promise((resolve) => {
+    rounds.push(() => resolve({ status: 'error', message: '工单已变化，请刷新后重试' }));
+  }));
+  const downloadPage = page.getByRole('button', { name: '一键下载本页' });
+  const leaveDialog = page.getByRole('alertdialog');
+
+  await downloadPage.click();
+  await expect.poll(() => rounds.length).toBe(1);
+  await page.getByText('工单明细').click();
+  await page.getByText('查看工单', { exact: true }).click();
+  await expect.element(leaveDialog).toBeVisible();
+  rounds[0]!();
+  await expect.element(page.getByText('工单已变化，请刷新后重试')).toBeVisible();
+  await expect.element(leaveDialog).not.toBeInTheDocument();
+
+  await downloadPage.click();
+  await expect.poll(() => rounds.length).toBe(2);
+  await expect.poll(() => host.querySelector('form')?.getAttribute('aria-busy')).toBe('true');
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  rounds[1]!();
+  await expect.element(downloadPage).toBeEnabled();
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
 });
 it('replaces a prior progress warning when a new history submission is accepted', async () => {
   m.progress.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ ...pendingRow, id: 'newer' });

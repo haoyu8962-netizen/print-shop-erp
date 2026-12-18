@@ -13,7 +13,7 @@ import {
   type PaginatedResult,
 } from './admin/table';
 import { productCategoryLabel } from './auth/role-labels';
-import { resolveBusinessCode } from './business-code';
+import { reserveCustomBusinessCode, resolveBusinessCode } from './business-code';
 import { acquirePriceRuleSnapshotWriteLock } from './price/rule-snapshot-lock';
 import {
   writeAuditLogInTx,
@@ -781,6 +781,7 @@ export async function updateProduct(
     if (categoryNode.legacyCategory === ProductCategory.BLANK_STOCK) {
       throw new ProductInvariantError('空白封请在空白封单价表管理，无需创建产品资料');
     }
+    if (target.code !== data.code) await reserveCustomBusinessCode('PRODUCT', data.code, tx);
 
     return tx.product.update({
       where: { id },

@@ -202,7 +202,7 @@ export type CustomerPriceRuleGroupWorkspaceDetailDto = {
   products: Array<{ id: string; name: string }>;
 };
 
-export class CustomerPriceBookWorkspaceError extends Error {
+class CustomerPriceBookWorkspaceError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'CustomerPriceBookWorkspaceError';
@@ -1094,16 +1094,21 @@ export async function getCustomerPriceRuleWorkspace(
  * Reads business price groups while keeping every tier as an independent rule.
  * Pagination is intentionally applied after grouping so a seven-tier product
  * counts as one result and is never split across pages.
+ *
+ * 各页分别读取时，期间新增的规则会让内容重复或遗漏；需要整本内容时传 `pageSize: 'all'`，
+ * 在同一事务内一次取得。
  */
 export async function getCustomerPriceRuleGroupWorkspacePage(
-  query: CustomerPriceRuleWorkspaceQuery,
+  { pageSize: requestedPageSize, ...query }: Omit<CustomerPriceRuleWorkspaceQuery, 'pageSize'> & {
+    pageSize?: number | 'all';
+  },
   now: Date = new Date(),
 ): Promise<CustomerPriceRuleGroupWorkspacePageDto> {
   return db.$transaction(async (tx) => {
     await acquirePriceRuleSnapshotReadLock(tx);
     const books = await resolveWorkspaceBooks(tx, query.purpose, now);
     const primaryBook = books.draft ?? books.current;
-    const normalized = normalizeQuery(query);
+    const normalized = normalizeQuery({ ...query, pageSize: requestedPageSize === 'all' ? undefined : requestedPageSize });
     if (!primaryBook) {
       return {
         purpose: query.purpose,
@@ -1189,12 +1194,10 @@ export async function getCustomerPriceRuleGroupWorkspacePage(
         ),
       );
     const total = aggregateFilteredGroups.length;
-    const pageCount = total === 0 ? 0 : Math.ceil(total / normalized.pageSize);
+    const pageSize = requestedPageSize === 'all' ? Math.max(total, 1) : normalized.pageSize;
+    const pageCount = Math.ceil(total / pageSize);
     const page = pageCount === 0 ? 1 : Math.min(normalized.page, pageCount);
-    const pageGroups = aggregateFilteredGroups.slice(
-      (page - 1) * normalized.pageSize,
-      page * normalized.pageSize,
-    );
+    const pageGroups = aggregateFilteredGroups.slice((page - 1) * pageSize, page * pageSize);
     const currentByCode = new Map(
       diff.baselineRules.map((rule) => [String(rule.code), rule]),
     );
@@ -1233,7 +1236,7 @@ export async function getCustomerPriceRuleGroupWorkspacePage(
       filters,
       total,
       page,
-      pageSize: normalized.pageSize,
+      pageSize,
       pageCount,
     };
   });

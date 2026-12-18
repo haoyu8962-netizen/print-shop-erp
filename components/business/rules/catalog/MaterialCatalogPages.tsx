@@ -45,9 +45,9 @@ import { requirePermission } from '@/lib/auth/permissions';
 import { hasPermission } from '@/lib/auth/permissions-dict';
 import { getSession } from '@/lib/auth/session';
 import {
+  getMaterialStockDetail,
   getMaterialSummary,
   listActiveBomsUsingMaterial,
-  listMaterialLocationStocks,
   listMaterialsPage,
   MATERIAL_CATEGORY_LABELS,
   MATERIAL_LIST_SORT_KEYS,
@@ -297,23 +297,25 @@ export async function EditMaterialCatalogItem({
   await requirePermission('material:manage');
   const { id } = await params;
   const receipt = readReceipt(await searchParams);
-  const material = await getMaterialSummary(id);
+  const summary = await getMaterialSummary(id);
   if (
-    material &&
+    summary &&
     redirectCategory &&
     redirectBase &&
-    material.category === redirectCategory
+    summary.category === redirectCategory
   ) {
     redirect(`${redirectBase}/${id}`);
   }
-  if (!material || (categoryScope && material.category !== categoryScope)) {
+  if (!summary || (categoryScope && summary.category !== categoryScope)) {
     notFound();
   }
-  const [locationOptions, locationStocks, activeBoms] = await Promise.all([
+  const [detail, locationOptions, activeBoms] = await Promise.all([
+    getMaterialStockDetail(id),
     listActiveWarehouseLocationOptions(),
-    listMaterialLocationStocks(id),
     listActiveBomsUsingMaterial(id),
   ]);
+  if (!detail) notFound();
+  const { material, locationStocks } = detail;
 
   const paperOnly = categoryScope === MaterialCategory.PAPER;
   const boundUpdate = (paperOnly ? updatePaperAction : updateMaterialAction).bind(
