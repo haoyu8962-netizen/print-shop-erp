@@ -413,6 +413,53 @@ describe('notify', () => {
     );
   });
 
+  it.each([
+    {
+      event: 'URGENT_ORDER',
+      payload: {
+        orderId: 'o1',
+        orderNo: 'O-1',
+        submitterName: '张三',
+        externalSalesName: '外销甲',
+        customerRef: null,
+      },
+    },
+    {
+      event: 'ORDER_COMPLETED',
+      payload: {
+        orderId: 'o1',
+        orderNo: 'O-1',
+        workOrderVersion: 1,
+        externalSalesName: '外销甲',
+        customerRef: null,
+      },
+    },
+  ] as const)(
+    '旧自定义模板引用客户占位符 → $event 写“未填”，不把占位符发到群里',
+    async ({ event, payload }) => {
+      dbMock.notificationRule.findUnique.mockResolvedValue({
+        eventType: event,
+        channelIds: ['c1'],
+        messageTemplate: '工单 {orderNo} 客户 {customerRef} 销售 {externalSalesName} {notAField}',
+        isActive: true,
+      });
+      dbMock.notificationChannel.findMany.mockResolvedValue([
+        { id: 'c1', webhookUrl: 'https://qy/x', isActive: true },
+      ]);
+      dbMock.order.findUnique.mockResolvedValue({
+        status: 'COMPLETED',
+        workOrderVersion: 1,
+        completedAt: new Date('2026-12-01T00:00:00Z'),
+      });
+
+      await notify(event, payload, { mockMode: true });
+
+      expect(dbMock.notificationLog.create.mock.calls[0][0].data.messageContent).toBe(
+        '工单 O-1 客户 未填 销售 外销甲 {notAField}',
+      );
+    },
+  );
+
   it('多 channel → 每 channel 一条 log', async () => {
     dbMock.notificationRule.findUnique.mockResolvedValue({
       eventType: 'URGENT_ORDER',
