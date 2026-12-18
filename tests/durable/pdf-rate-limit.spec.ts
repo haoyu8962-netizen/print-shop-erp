@@ -11,6 +11,29 @@ async function cancelPendingFixturePdfs(orderId: string) {
     WHERE type='ORDER_PDF' AND status='PENDING' AND "lockedBy" IS NULL AND payload->>'orderId'=$1`, [orderId]));
 }
 
+test('参数名大小写不同的任务编号不能当作任务查询，请求被拒绝且不新建 PDF 任务', async ({ page }) => {
+  test.setTimeout(90_000);
+  assertDurableEnvironment();
+  await cleanupPrintableOrderStressFixture();
+  const fixture = await seedPrintableOrder({ submitterId: await getUserIdByUsername(E2E_USERS.sales.username), designCount: 1 });
+  await cancelPendingFixturePdfs(fixture.orderId);
+  const countJobs = async () => (await withSupplyChainDb((db) => db.query<{ count: string }>(
+    `SELECT COUNT(*)::text AS count FROM "BackgroundJob" WHERE type='ORDER_PDF' AND payload->>'orderId'=$1`, [fixture.orderId]))).rows[0].count;
+  try {
+    await login(page, { from: `/orders/${fixture.orderId}`, username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+    const before = await countJobs();
+    for (const name of ['JOBID', 'jobid', 'JobId']) {
+      const response = await page.request.get(`/api/orders/${fixture.orderId}/pdf?${name}=e2e-job&regenerate=1`);
+      expect(response.status()).toBe(400);
+      expect(await response.json()).toEqual({ error: 'Invalid job id' });
+    }
+    expect(await countJobs()).toBe(before);
+  } finally {
+    await cancelPendingFixturePdfs(fixture.orderId);
+    await cleanupPrintableOrderStressFixture();
+  }
+});
+
 test('反向代理对状态查询返回 429 时，等待页放慢查询、保留原页并继续查询同一任务', async ({ page }) => {
   test.setTimeout(150_000);
   assertDurableEnvironment();

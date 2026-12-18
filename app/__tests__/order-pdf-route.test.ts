@@ -286,6 +286,20 @@ it.each(['?jobId=', '?jobId=a&jobId=b', '?jobId=../private'])('rejects ambiguous
   expect(mocks.wait).not.toHaveBeenCalled();
 });
 
+it.each([
+  ['queued', '?JOBID=job-1&regenerate=1'], ['queued', '?jobid=job-1&regenerate=1'],
+  ['direct', '?JobId=job-1&regenerate=1'], ['queued', '?jobId=job-1&JOBID=job-2&status=1'],
+])('%s 模式拒绝参数名大小写不同的任务编号 %s，不新建渲染', async (pdfMode, query) => {
+  vi.stubEnv('PDF_ORDER_MODE', pdfMode);
+  mocks.mode.mockReturnValue('durable');
+  const response = await request(query);
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({ error: 'Invalid job id' });
+  expect(mocks.enqueue).not.toHaveBeenCalled();
+  expect(mocks.direct).not.toHaveBeenCalled();
+  expect(mocks.wait).not.toHaveBeenCalled();
+});
+
 it('discards a direct or cached PDF if content changes without a version bump', async () => {
   vi.stubEnv('PDF_ORDER_MODE', 'direct');
   const order = { id: 'order-1', orderNo: 'GD-001', workOrderVersion: 3, items: [] };

@@ -44,6 +44,10 @@ export async function handleOrderPdfGet(_req: NextAuthRequest, ctx: Params): Pro
     throw error;
   }
   const requestUrl = new URL(_req.url);
+  // Nginx 的 $arg_jobid 不分参数名大小写；JOBID 之类写法若被当作渲染请求，就能借任务查询的额度反复渲染。
+  if ([...requestUrl.searchParams.keys()].some((name) => name !== 'jobId' && name.toLowerCase() === 'jobid')) {
+    return NextResponse.json({ error: 'Invalid job id' }, { status: 400 });
+  }
   const view = requestUrl.searchParams.get('view');
   const statuses = requestUrl.searchParams.getAll('status');
   if (statuses.length > 1 || (statuses.length === 1 && (statuses[0] !== '1' || !requestUrl.searchParams.get('jobId') || backgroundJobsMode() !== 'durable'))) {

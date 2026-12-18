@@ -119,16 +119,26 @@ function pdfRateLimiter() {
     if (!config) throw new Error(`缺少 ${zone} 的 limit_req_zone`);
     return { ...config, burst: Number(burst), excess: 0, last: null as number | null };
   });
-  // 只支持本文件用到的两种 key：客户端地址，或按查询参数取值的 map。
-  const keyFor = (variable: string, url: URL) => {
-    if (variable === 'binary_remote_addr') return 'client';
-    const map = conf.match(new RegExp(`map\\s+\\$arg_(\\w+)\\s+\\$${variable}\\s*\\{([^}]*)\\}`));
-    if (!map) throw new Error(`缺少 ${variable} 的 map`);
-    const value = [...url.searchParams].find(([name]) => name.toLowerCase() === map[1].toLowerCase())?.[1] ?? '';
-    const entries = new Map([...map[2].matchAll(/^\s*(""|default|\S+)\s+(\S+);/gm)].map(([, source, target]) => [source, target]));
-    const target = entries.get(value === '' ? '""' : value) ?? entries.get('default');
-    return target === '$binary_remote_addr' ? 'client' : '';
+  // 只支持本文件用到的变量：客户端地址、原始查询串 $args、$arg_名称（与 nginx 相同，参数名不分大小写），
+  // 以及由它们组成的 map（先比完全相同的值，再按顺序比 ~ 正则，最后取 default）。
+  const unquote = (value: string) => value.replace(/^"(.*)"$/, '$1');
+  const variableValue = (name: string, url: URL): string => {
+    if (name === 'binary_remote_addr') return 'client';
+    if (name === 'args') return url.search.slice(1);
+    const arg = name.match(/^arg_(\w+)$/);
+    if (arg) return url.search.slice(1).split('&').map((pair) => pair.split('='))
+      .find(([key]) => key.toLowerCase() === arg[1].toLowerCase())?.[1] ?? '';
+    const map = conf.match(new RegExp(`map\\s+("[^"]*"|\\S+)\\s+\\$${name}\\s*\\{([^}]*)\\}`));
+    if (!map) throw new Error(`缺少 ${name} 的 map`);
+    const source = interpolate(unquote(map[1]), url);
+    const entries = [...map[2].matchAll(/^\s*("[^"]*"|\S+)\s+("[^"]*"|\S+);/gm)].map(([, key, target]) => [unquote(key), target] as const);
+    const target = entries.find(([key]) => key === source)?.[1]
+      ?? entries.find(([key]) => key.startsWith('~') && new RegExp(key.slice(1)).test(source))?.[1]
+      ?? entries.find(([key]) => key === 'default')?.[1] ?? '';
+    return interpolate(unquote(target), url);
   };
+  const interpolate = (template: string, url: URL) => template.replace(/\$(\w+)/g, (_, name: string) => variableValue(name, url));
+  const keyFor = (variable: string, url: URL) => variableValue(variable, url);
   return (seconds: number, path: string) => {
     const url = new URL(path, 'https://erp.test');
     const counted = limits.filter((limit) => keyFor(limit.key, url) !== '');
@@ -165,6 +175,25 @@ describe('nginx.conf.example PDF 限流', () => {
     // 带 jobId 的请求只取回已有任务，不会渲染；它们单独计数，也不占渲染额度。
     expect(request(4, '/api/orders/o1/pdf?jobId=j1')).toBe(200);
     expect(request(5, '/api/orders/o1/pdf')).toBe(429);
+  });
+
+  it.each(['JOBID', 'jobid', 'JobId'])('参数名写成 %s 的重新生成请求仍按渲染请求计数', (name) => {
+    // 应用只认区分大小写的 jobId，这类请求在应用里会新建渲染，不能计入任务查询的额度。
+    const request = pdfRateLimiter();
+    const renders = Array.from({ length: 4 }, (_, index) => request(index, `/api/orders/o1/pdf?${name}=1&regenerate=1`));
+    expect(renders).toEqual([200, 200, 200, 429]);
+  });
+
+  it('同一来源五个等待页查询已被限流时，生成完成后的打开不受影响', () => {
+    const request = pdfRateLimiter();
+    const opens: number[] = [];
+    for (let second = 3; second <= 120; second += 3) {
+      for (let page = 0; page < 5; page += 1) request(second + page * 0.5, `/api/orders/o${page}/pdf?jobId=j${page}&status=1`);
+      // 每轮查询之后都有一页完成并立即打开。
+      opens.push(request(second + 2.6, `/api/orders/o${second % 5}/pdf?jobId=j${second % 5}`));
+    }
+    expect(request(121, '/api/orders/o1/pdf?jobId=j1&status=1')).toBe(429);
+    expect(opens.filter((status) => status === 429)).toEqual([]);
   });
 });
 
