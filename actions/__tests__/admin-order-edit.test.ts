@@ -14,6 +14,7 @@ vi.mock('@/lib/order/admin-edit', () => ({ editAdminOrder: mocks.edit }));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidate }));
 vi.mock('@/lib/order', () => ({ OrderInvariantError: class extends Error {} }));
 import { OrderInvariantError } from '@/lib/order';
+import { ProductionInputError } from '@/lib/production/input-error';
 import {
   previewAdminOrderEditAction,
   saveAdminOrderEditAction,
@@ -96,6 +97,13 @@ describe('administrator edit actions', () => {
       status: 'error',
       message: '只有管理员可以直接保存款式修改',
     });
+    expect(mocks.revalidate).not.toHaveBeenCalled();
+  });
+  it('生产情况待核实时，预览和保存都返回具体师傅与工序的核对提示', async () => {
+    const pending = '请先核实张师傅的局部烫金是否已生产；已做请补登记，未做请记录核对依据';
+    mocks.edit.mockRejectedValue(new ProductionInputError(pending));
+    expect(await previewAdminOrderEditAction(payload)).toEqual({ status: 'error', message: pending });
+    expect(await saveAdminOrderEditAction(payload)).toEqual({ status: 'error', message: pending });
     expect(mocks.revalidate).not.toHaveBeenCalled();
   });
 });

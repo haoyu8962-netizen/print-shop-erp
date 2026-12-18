@@ -128,6 +128,35 @@ test('混装只有一款已产时，管理员清点后核定金额并批准取�
   expect(errors).toEqual([]);
 });
 
+test('已派工尚未核实是否生产时，计算取消参考价提示先核实该师傅的生产情况', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await login(page, { from: '/orders/new' });
+  const id = await createMixedOrder(page, [1000, 1000], 1);
+  await expect.poll(async () => (await orderFacts(id)).status).toBe('CONFIRMED');
+  const workerId = await getUserIdByUsername(E2E_USERS.workerHandPress.username);
+  await page.goto(`/orders/production?ids=${id}`);
+  await page.getByRole('combobox', { name: '局部烫金 · 2000 个' }).selectOption(workerId);
+  await page.getByRole('button', { name: '核对排单' }).click();
+  await page.getByRole('button', { name: '发布排单', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('已安排 1 张工单');
+  await requestCancellation(browser, id, errors);
+
+  await page.goto(`/orders/${id}`);
+  const panel = page.locator('[data-slot="admin-order-decision-panel"]');
+  await panel.getByRole('button', { name: '批准取消', exact: true }).click();
+  await panel.getByRole('spinbutton', { name: '已产数量', exact: true }).fill('0');
+  await panel.getByRole('button', { name: '计算参考价', exact: true }).click();
+  await expect(panel.getByText(/请先核实.+的局部烫金是否已生产；已做请补登记，未做请记录核对依据/)).toBeVisible();
+  await expect(panel.getByText('参考结算价计算失败，请稍后重试。')).toHaveCount(0);
+  await expect(panel.getByRole('textbox', { name: '最终结算金额', exact: true })).toHaveValue('');
+  expect(await orderFacts(id)).toMatchObject({ status: 'RELEASED', settledFee: null });
+  expect(await withDb(async db => (await db.query<{ status: string }>(
+    `SELECT status::text FROM "OrderChangeRequest" WHERE "orderId"=$1`, [id])).rows.map(row => row.status))).toEqual(['PENDING']);
+  expect(errors).toEqual([]);
+});
+
 test('只登记合计数量的混装工单，管理员逐款填写清点数量后按参考价取消', async ({ page, browser }) => {
   test.setTimeout(240_000);
   const errors: string[] = [];
