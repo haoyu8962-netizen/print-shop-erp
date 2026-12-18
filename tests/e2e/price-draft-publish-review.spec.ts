@@ -176,6 +176,32 @@ test.describe('价目草稿发布前的确认', () => {
     }
   });
 
+  test('入袋和物流两份草稿的审阅变更分别打开各自草稿的修改明细', async ({ page }) => {
+    const drafts = await resetPriceDrafts(true);
+    const bagRoute = '/owner/rules/customer-pricing?section=ship';
+    await login(page, { from: bagRoute, username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
+    await page.goto(bagRoute);
+    const single = page.getByRole('spinbutton', { name: /^单款入袋/ });
+    const save = page.getByRole('button', { name: '保存调价草稿', exact: true });
+    await expect(async () => {
+      await single.fill('');
+      await single.fill('0.15');
+      await expect(save).toBeEnabled({ timeout: 1_000 });
+    }).toPass();
+    await save.click();
+    await expect(page.getByText('调价草稿已保存。', { exact: true })).toBeVisible();
+
+    const review = (label: string) => page
+      .getByRole('region', { name: `${label}调价草稿状态` })
+      .getByRole('link', { name: '审阅变更', exact: true });
+    await expect(review('物流费')).toHaveAttribute('href', new RegExp(`draft=${drafts.LOGISTICS}`));
+    await review('入袋费').click();
+    await expect(page).toHaveURL(new RegExp(`/owner/rules/price-versions\\?draft=${drafts.PROCESSING}#price-draft-changes$`));
+    const changes = page.getByRole('region', { name: '本次修改' });
+    await expect(changes).toBeVisible();
+    await expect(changes.getByRole('table', { name: '草稿价格变更明细' })).toContainText('0.15');
+  });
+
   test('单款和混装入袋费可以保存四位小数，重新打开后保持不变', async ({ page }) => {
     const drafts = await resetPriceDrafts(true);
     const bagRoute = '/owner/rules/customer-pricing?section=ship';

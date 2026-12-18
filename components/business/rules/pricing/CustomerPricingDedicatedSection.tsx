@@ -40,6 +40,7 @@ import type {
 } from '@/lib/price/customer-price-section-workspace';
 import {
   RULE_CENTER_HREFS,
+  priceDraftChangesHref,
   priceVersionsHref,
 } from '@/lib/navigation/rule-center';
 import { cn } from '@/lib/utils';
@@ -551,7 +552,7 @@ function draftSummary(
     changeReason: source.draft.changeReason,
     changedCount: source.draft.changedCount,
     lastSavedLabel: formatShanghaiDateTime(source.draft.updatedAt),
-    compareHref: sectionHref(section, { changed: 1 }),
+    compareHref: priceDraftChangesHref(source.draft.id),
     publishHref: priceVersionsHref(source.draft.id),
   };
 }

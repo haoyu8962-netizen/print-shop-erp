@@ -257,3 +257,11 @@ export function priceVersionsHref(draftId?: string): string {
   if (!draftId) return RULE_CENTER_HREFS.priceVersions;
   return `${RULE_CENTER_HREFS.priceVersions}?draft=${encodeURIComponent(draftId)}`;
 }
+
+/** 价格版本页上草稿修改明细的锚点。 */
+export const PRICE_DRAFT_CHANGES_ANCHOR = 'price-draft-changes';
+
+/** 打开指定草稿并定位到它的修改明细。 */
+export function priceDraftChangesHref(draftId: string): string {
+  return `${priceVersionsHref(draftId)}#${PRICE_DRAFT_CHANGES_ANCHOR}`;
+}
