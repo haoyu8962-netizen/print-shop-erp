@@ -19,6 +19,7 @@ import { notificationMessageSummary } from '@/lib/notification/message-summary';
 import { CloseUndeliveredNotificationAction } from '@/components/business/notification/CloseUndeliveredNotificationAction';
 import { DeleteChannelButton } from '@/components/business/notification/DeleteChannelButton';
 import { TestChannelButton } from '@/components/business/notification/TestChannelButton';
+import { NotificationResolutionReceipt } from '@/components/business/notification/NotificationResolutionReceipt';
 import { LegacyNotificationChannels } from '@/components/business/notification/LegacyNotificationChannels';
 import { UnknownNotificationActions } from '@/components/business/notification/UnknownNotificationActions';
 import { EnvNotice, ErrorState, PageHeader, StatusBadge as UiStatusBadge, TableEmptyState, TableScrollArea, ReceiptNotice } from '@/components/ui-business';
@@ -154,6 +155,7 @@ export default async function OwnerNotificationsPage({
             共 {unresolvedCount} 条 · 第 {unresolvedPage.page}/{unresolvedPage.pageCount} 页
           </span>
         </div>
+        <NotificationResolutionReceipt>
         {unresolvedLogs.length === 0 ? (
           <TableEmptyState
             variant="compact"
@@ -248,6 +250,7 @@ export default async function OwnerNotificationsPage({
             queryParams={{}}
           />
         ) : null}
+        </NotificationResolutionReceipt>
       </section>
 
       {/* ─── 最近推送日志 ─── */}
