@@ -1,5 +1,6 @@
 import { AdminPagination } from '@/components/business/admin/AdminDataTable';
 import { formatMoney } from '@/lib/dashboard/format';
+import type { TableHrefParams } from '@/lib/admin/table';
 import Link from 'next/link';
 import type { Role } from '@/generated/prisma/enums';
 import { listWorkerPendingWages } from '@/lib/salary/worker-pending-wages';
@@ -7,10 +8,11 @@ import { parseStrictYmd } from '@/lib/auth/schemas';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
 import { formatDateShanghai, formatDateTimeShanghai } from '@/lib/format/dates';
 
-export async function WorkerProductionWages({ actor, from, to, page }: { actor: { id: string; role: Role }; from?: string; to?: string; page?: string | string[] }) {
+/** otherParams：同页其他列表的筛选与页码，翻页时原样带上。 */
+export async function WorkerProductionWages({ actor, from, to, page, otherParams }: { actor: { id: string; role: Role }; from?: string; to?: string; page?: string | string[]; otherParams?: TableHrefParams }) {
   const { rows: wages, ...pagination } = await listWorkerPendingWages(actor, { from: from ? parseStrictYmd(from)! : undefined, to: to ? parseStrictYmd(to)! : undefined, page });
   if (!wages.length) return null;
-  return <section className="min-w-0 space-y-3 rounded-xl border bg-card p-4"><h2 className="font-semibold">完工提成 · 待结算</h2><ul className="divide-y">{wages.map(wage => <li className="space-y-1 py-3" key={wage.id}><p>{wage.workDate.toISOString().slice(0, 10)} · {wage.job.label}</p><p className="break-words">{wage.job.order.customName || wage.job.order.orderNo}</p><strong>{wage.amount === null ? '待管理员补录' : formatMoney(wage.amount)}</strong></li>)}</ul>{pagination.pageCount > 1 && <AdminPagination basePath="/worker/salary" {...pagination} pageParam="wagePage" queryParams={{ from, to }} />}</section>;
+  return <section className="min-w-0 space-y-3 rounded-xl border bg-card p-4"><h2 className="font-semibold">完工提成 · 待结算</h2><ul className="divide-y">{wages.map(wage => <li className="space-y-1 py-3" key={wage.id}><p>{wage.workDate.toISOString().slice(0, 10)} · {wage.job.label}</p><p className="break-words">{wage.job.order.customName || wage.job.order.orderNo}</p><strong>{wage.amount === null ? '待管理员补录' : formatMoney(wage.amount)}</strong></li>)}</ul>{pagination.pageCount > 1 && <AdminPagination basePath="/worker/salary" {...pagination} pageParam="wagePage" queryParams={{ ...otherParams, from, to }} />}</section>;
 }
 
 type WageRow = {
