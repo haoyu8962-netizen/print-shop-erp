@@ -76,12 +76,14 @@ async function historicalRate(workerId: string, effectiveFrom: Date) {
       sourceSha256: template.sourceSha256, manifestSha256: template.manifestSha256, ruleSetSha256: template.ruleSetSha256, publishNote: '仅隔离测试：原日已生效的独立个人工价' } });
   });
 }
-async function fixture(quantity = 1000) {
+async function fixture(quantity = 1000, itemCount = 1) {
   const craft = await db.craft.findUniqueOrThrow({ where: { code: 'FLAT_FOIL_PARTIAL' } });
   const order = await db.order.create({ data: { orderNo: `DISPATCH-${randomUUID()}`, customName: '排单验收工单', submitterId: `${prefix}_sales`, createdById: admin.id, submitterRole: 'SALES', settlementType: 'EXTERNAL_SALES',
     status: 'CONFIRMED', pricingStatus: 'ADMIN_CONFIRMED', pricingConfirmedAt: new Date(), pricingConfirmedById: admin.id, confirmedFee: '100', totalAmount: '100',
-    items: { create: { name: '验收款', sequence: 1, quantity, craft: 'PARTIAL', pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL', productStructure: 'STANDARD_ENVELOPE', foilTechnique: 'FLAT', frontFoilColors: ['亚金'], crafts: [craft.id], paperType: '珠光纸' } } }, include: { items: true } });
-  await db.orderPackagingGroup.create({ data: { orderId: order.id, sequence: 1, mode: 'SINGLE_STYLE', actualBagCount: quantity, lines: { create: { orderItemId: order.items[0].id, unitsPerBag: 1 } } } });
+    items: { create: Array.from({ length: itemCount }, (_, index) => ({ name: index === 0 ? '验收款' : `验收款 ${index + 1}`, sequence: index + 1, quantity, craft: 'PARTIAL' as const, pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL' as const, productStructure: 'STANDARD_ENVELOPE' as const, foilTechnique: 'FLAT' as const, frontFoilColors: index === 0 ? ['亚金'] : ['亚金', '红金'], crafts: [craft.id], paperType: '珠光纸' })) } }, include: { items: { orderBy: { sequence: 'asc' } } } });
+  for (const [index, item] of order.items.entries()) {
+    await db.orderPackagingGroup.create({ data: { orderId: order.id, sequence: index + 1, mode: 'SINGLE_STYLE', actualBagCount: quantity, lines: { create: { orderItemId: item.id, unitsPerBag: 1 } } } });
+  }
   const { targets } = await currentDispatchTargets(db, order.id);
   const request = { requestKey: randomUUID(), orders: [{ id: order.id, revision: order.revision, version: order.workOrderVersion, assignments: Object.fromEntries(targets.map(target => [target.key, worker.id])) }] };
   return { order, request };
@@ -713,6 +715,43 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     expect(await db.orderPrintJob.count({ where: { requestJobId: manual.jobId } })).toBe(0);
     await expect(recordPrintPage(await renderPage(), admin, baseUrl)).resolves.toBe('MARKED');
     expect(await db.orderPrintJob.count({ where: { requestJobId: manual.jobId, state: 'PRINTED' } })).toBe(1);
+  });
+
+  it('同一时刻创建的两项生产任务，完成其中一项后打印页仍可记为已打印', async () => {
+    const f = await fixture(1000, 2);
+    // 对调两款次序：先建的任务对应编号较大的款式，按来源索引读取与按存放次序读取得到相反次序。
+    const [firstItem, secondItem] = f.order.items;
+    await db.orderItem.update({ where: { id: firstItem.id }, data: { sequence: 99 } });
+    await db.orderItem.update({ where: { id: secondItem.id }, data: { sequence: 1 } });
+    await db.orderItem.update({ where: { id: firstItem.id }, data: { sequence: 2 } });
+    await publishProductionDispatch(f.request, admin);
+    const baseUrl = 'http://localhost:3000';
+    const jobIds = (await db.productionJob.findMany({ where: { orderId: f.order.id }, select: { id: true } })).map((job) => job.id).sort();
+    expect(jobIds).toHaveLength(2);
+    await db.productionJob.updateMany({ where: { orderId: f.order.id }, data: { createdAt: new Date('2026-12-02T02:00:00.000Z') } });
+    // 同一份数据分别按数据库默认方式和关闭索引扫描读取，读取方式不能影响纸面内容。
+    const readOrder = (indexScan: boolean) => db.$transaction(async (tx) => {
+      if (!indexScan) {
+        await tx.$executeRaw`SET LOCAL enable_indexscan = off`;
+        await tx.$executeRaw`SET LOCAL enable_bitmapscan = off`;
+      }
+      return (await getOrderForPrint(f.order.id, admin, baseUrl, tx))!;
+    });
+    const factoryName = (await getSetting('factory_name')).name;
+    const readBoth = async () => {
+      const pages = await Promise.all([true, false].map(async (indexScan) => readOrder(indexScan)));
+      expect(pages.map((page) => page.productionSteps.map((step) => step.id))).toEqual([jobIds, jobIds]);
+      return pages.map((page) => newPrintPageAttempt(page, factoryName));
+    };
+    const [before, beforeSeq] = await readBoth();
+    expect(beforeSeq.contentKey).toBe(before.contentKey);
+    // 逐项完成，只推进完成进度，纸面指令不变。
+    for (const id of jobIds) {
+      await registerProductionCompletion(completion(await db.productionJob.findUniqueOrThrow({ where: { id } })), worker);
+      expect((await db.productionJob.findUniqueOrThrow({ where: { id } })).status).toBe('COMPLETED');
+      expect((await readBoth()).map((page) => page.contentKey)).toEqual([before.contentKey, before.contentKey]);
+    }
+    await expect(recordPrintPage(beforeSeq, admin, baseUrl)).resolves.toBe('MARKED');
   });
 
   // 业主 2026-10-02 点打印即记已打印：批量打印文件按尝试整批记录，任一工单失败整批回滚（真实库事务）。
