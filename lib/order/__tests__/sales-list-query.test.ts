@@ -218,8 +218,7 @@ describe('sales list query boundary', () => {
     });
   });
 
-  it('puts attention rows ahead of normal rows before pagination and returns a sales-safe DTO', async () => {
-    dbMock.order.count.mockResolvedValueOnce(1);
+  it('reads one page in the requested order without moving attention rows forward, and returns a sales-safe DTO', async () => {
     dbMock.order.findMany
       .mockResolvedValueOnce([
         orderRecord({
@@ -238,8 +237,6 @@ describe('sales list query boundary', () => {
             },
           ],
         }),
-      ])
-      .mockResolvedValueOnce([
         orderRecord({
           id: 'normal',
           orderNo: 'GD-NORMAL',
@@ -266,6 +263,14 @@ describe('sales list query boundary', () => {
     );
 
     expect(result.rows.map((row) => row.id)).toEqual(['attention', 'normal']);
+    expect(dbMock.order.count).not.toHaveBeenCalled();
+    expect(dbMock.order.findMany).toHaveBeenCalledTimes(1);
+    expect(dbMock.order.findMany.mock.calls[0]![0]).toMatchObject({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: 0,
+      take: 20,
+    });
+    expect(JSON.stringify(dbMock.order.findMany.mock.calls[0]![0].where)).not.toContain('"NOT"');
     expect(result.rows[0]).toMatchObject({
       orderNo: 'GD-ATTENTION',
       itemCount: 1,
