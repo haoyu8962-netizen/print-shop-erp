@@ -87,6 +87,23 @@ async function stock(f: Fixture) {
   return { a: at(f.a.id), b: at(f.b.id), total: Number(material.currentStock), fromLedger };
 }
 
+// 上海 2026-08-23 23:59:59.950 开始的操作，写入在午夜后完成时，单据与流水都应算在 8 月 23 日。
+const BEFORE_MIDNIGHT = new Date('2026-08-23T15:59:59.950Z');
+const AFTER_MIDNIGHT = new Date('2026-08-23T16:00:00.020Z');
+
+const movements = (where: { purchaseReceiptItemId?: string; stockTransferId?: string }) => db.materialTransaction.findMany({
+  where, orderBy: { createdAt: 'asc' }, select: { direction: true, reasonType: true, occurredAt: true },
+});
+
+/** 库存日汇总里 2026 年 8 月的行；夹具当天的初始入库不在其中。 */
+async function augustSummary(f: Fixture) {
+  return db.$queryRaw<{ date: string; totalIn: string; totalOut: string }[]>`
+    SELECT shanghai_date::text AS date, total_in::text AS "totalIn", total_out::text AS "totalOut"
+      FROM material_inventory_daily_summary
+     WHERE material_id = ${f.material.id} AND shanghai_date BETWEEN '2026-08-01' AND '2026-08-31'
+     ORDER BY shanghai_date`;
+}
+
 postgres.sequential('同一物料的库存单据同时保存', () => {
   let releaseSuiteLock: (() => Promise<void>) | undefined;
   beforeAll(async () => {
@@ -157,5 +174,44 @@ postgres.sequential('同一物料的库存单据同时保存', () => {
       await other.query('ROLLBACK');
       await other.end();
     }
+  });
+
+  it('收货在午夜前开始时，入库单和入库流水都记在同一业务日；取消收货的扣回流水与取消时间一致', async () => {
+    const f = await fixture();
+    const order = await createPurchaseOrder({
+      supplierPartyId: f.supplier.id, materialId: f.material.id, quantity: '4', unitCost: null, expectedDate: null, remark: null,
+    }, BEFORE_MIDNIGHT);
+    const detail = await createPurchaseReceipt(order.id, {
+      idempotencyKey: randomUUID(), purchaseOrderItemId: order.items[0]!.id, locationId: f.a.id, quantity: '4', unitCost: null, remark: null,
+    }, actor, BEFORE_MIDNIGHT);
+    const receipt = detail.receipts[0]!;
+    expect(receipt.receivedAt.toISOString()).toBe(BEFORE_MIDNIGHT.toISOString());
+    expect(await movements({ purchaseReceiptItemId: receipt.items[0]!.id })).toEqual([
+      { direction: 'IN', reasonType: 'PURCHASE_RECEIPT', occurredAt: BEFORE_MIDNIGHT },
+    ]);
+    expect(await augustSummary(f)).toEqual([{ date: '2026-08-23', totalIn: '4.00', totalOut: '0' }]);
+
+    const cancelled = await cancelPurchaseReceipt(receipt.id, actor, '业务日核对', AFTER_MIDNIGHT);
+    expect(cancelled.receipts[0]!.cancelledAt?.toISOString()).toBe(AFTER_MIDNIGHT.toISOString());
+    expect((await movements({ purchaseReceiptItemId: receipt.items[0]!.id })).map((row) => row.occurredAt))
+      .toEqual([BEFORE_MIDNIGHT, AFTER_MIDNIGHT]);
+    expect(await augustSummary(f)).toEqual([
+      { date: '2026-08-23', totalIn: '4.00', totalOut: '0' },
+      { date: '2026-08-24', totalIn: '0', totalOut: '4.00' },
+    ]);
+  });
+
+  it('调拨在午夜前开始时，调拨单和出入两条流水都记在同一业务日', async () => {
+    const f = await fixture();
+    const transfer = await createStockTransfer({
+      idempotencyKey: randomUUID(), materialId: f.material.id, sourceLocationId: f.a.id, destinationLocationId: f.b.id, quantity: '3', remark: null,
+    }, actor, BEFORE_MIDNIGHT);
+    expect(transfer.occurredAt.toISOString()).toBe(BEFORE_MIDNIGHT.toISOString());
+    expect(await movements({ stockTransferId: transfer.id })).toEqual([
+      { direction: 'OUT', reasonType: 'TRANSFER_OUT', occurredAt: BEFORE_MIDNIGHT },
+      { direction: 'IN', reasonType: 'TRANSFER_IN', occurredAt: BEFORE_MIDNIGHT },
+    ]);
+    expect(await augustSummary(f)).toEqual([{ date: '2026-08-23', totalIn: '3.00', totalOut: '3.00' }]);
+    expect(await stock(f)).toMatchObject({ a: 7, b: 3, total: 10, fromLedger: 10 });
   });
 });

@@ -561,6 +561,8 @@ export type CreateMaterialTransactionData = {
   unitCost: string | null;
   remark: string | null;
   operatorId: string;
+  /** 所属单据的业务时间；收货、取消收货和调拨传入单据时间，流水与单据计入同一业务日。缺省为写入时间。 */
+  occurredAt?: Date;
 };
 
 // STOCK_ALERT（SPEC §8.1）payload。跨越检测：仅当本次变动把库存从
@@ -753,6 +755,7 @@ export async function applyMaterialStockMovement(
         unitCost: data.unitCost,
         remark: data.remark,
         operatorId: data.operatorId,
+        ...(data.occurredAt ? { occurredAt: data.occurredAt } : {}),
       },
       select: {
         id: true,
