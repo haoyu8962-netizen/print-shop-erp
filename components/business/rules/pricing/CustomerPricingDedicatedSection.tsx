@@ -91,6 +91,8 @@ type FieldTarget = {
 type FormAssembly = {
   rows: CustomerPriceSectionFormContext['rows'];
   blankCells: Parameters<typeof updateBlankPriceMatrixFormAction>[0]['cells'];
+  /** 空白封矩阵按纸张和规格生成输入框，这里记录草稿规则编号对应的单元格。 */
+  blankCellIdByRule: Map<string, string>;
   bindings: CustomerPriceSectionFormBinding[];
   rowIndexByRule: Map<CustomerPriceSectionRuleDto, number>;
   warnings: Set<string>;
@@ -336,6 +338,7 @@ function buildFormAssembly(
   const assembly: FormAssembly = {
     rows: [],
     blankCells: [],
+    blankCellIdByRule: new Map(),
     bindings: [],
     rowIndexByRule: new Map(),
     warnings: new Set(),
@@ -387,6 +390,8 @@ function focusedInputId(
   focusRuleId: string | null | undefined,
 ): string | null {
   if (!focusRuleId) return null;
+  const blankCellId = assembly.blankCellIdByRule.get(focusRuleId);
+  if (blankCellId) return blankCellId;
   const rowIndex = assembly.rows.findIndex((row) => row.ruleId === focusRuleId);
   if (rowIndex < 0) return null;
 
@@ -848,6 +853,7 @@ function renderBlank(
         const selected = matched ? effectiveRule(matched) : null;
         if (matches.length > 1) assembly.warnings.add(`${paper}${column.label}有重复价格，请先修复价格规则。`);
         const id = `blank.${material?.id ?? paper}.${column.key}`;
+        if (matched?.draft) assembly.blankCellIdByRule.set(matched.draft.id, id);
         const editable = Boolean(draft && material?.available && !issue && matches.length <= 1);
         const amount = selected?.isActive ? selected.amount : null;
         const value = amount !== null && Number(amount) > 0 ? amount : null;
