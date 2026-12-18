@@ -1660,17 +1660,18 @@ async function prepareSalesOrderDetailState(page: Page) {
     .locator('section')
     .filter({ has: page.getByRole('heading', { name: '申请修改工单', exact: true }) });
   await expect(formSection).toBeVisible();
+  // 夹具工单有两款；修改申请不再提供增加款式（F180），只列出已有款式。
   const styleCheckboxes = formSection.getByRole('checkbox');
-  expect(await styleCheckboxes.count()).toBeGreaterThanOrEqual(3);
+  expect(await styleCheckboxes.count()).toBeGreaterThanOrEqual(2);
   const firstStyleCheckbox = styleCheckboxes.first();
   await firstStyleCheckbox.click();
   await expect(firstStyleCheckbox).toBeChecked();
   const lastStyleCheckbox = styleCheckboxes.last();
   await lastStyleCheckbox.click();
   await expect(lastStyleCheckbox).toBeChecked();
-  await expect(
-    formSection.getByLabel('新款式名称', { exact: true }),
-  ).toBeVisible();
+  await expect(formSection.getByLabel('新款式名称', { exact: true })).toHaveCount(0);
+  // 改为说明并链接到新建工单，这段说明也要通过同一组响应式与无障碍检查。
+  await expect(formSection.getByText('修改申请不能增加款式', { exact: false })).toBeVisible();
 }
 
 async function prepareAttendanceState(page: Page) {
