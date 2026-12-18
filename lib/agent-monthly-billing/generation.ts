@@ -526,6 +526,7 @@ export async function generateAgentMonthlyBillsForPeriod(
     });
     const userById = new Map(users.map((user) => [user.id, user] as const));
     const generated: AgentMonthlyBillGenerationRow[] = [];
+    const unchanged: AgentMonthlyBillGenerationRow[] = [];
 
     // 全部销售共用一个事务，写入前先排除合计超限的销售，原有草稿保持不变。
     const subtotals = new Map<string, Decimal>();
@@ -587,7 +588,7 @@ export async function generateAgentMonthlyBillsForPeriod(
       await lockAgentBill(tx, bill.id);
 
       if (bill.status !== AgentMonthlyBillStatus.DRAFT) {
-        generated.push(await frozenBillResult(tx, bill));
+        unchanged.push(await frozenBillResult(tx, bill));
         continue;
       }
       const synchronized = await synchronizeDraftBillInTx(tx, {
@@ -608,6 +609,6 @@ export async function generateAgentMonthlyBillsForPeriod(
       });
     }
 
-    return { period, generated, errors };
+    return { period, generated, unchanged, errors };
   });
 }

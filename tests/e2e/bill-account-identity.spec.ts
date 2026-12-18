@@ -56,7 +56,7 @@ test('同名大表哥账号：未出账定位、排行、操作与销售隔离',
   await unbilled.getByRole('row').filter({ hasText: first.orderNo }).getByRole('link', { name: `处理 ${first.period} 未出账工单` }).click();
   await expect(page.getByRole('combobox', { name: '外部销售', exact: true })).toHaveValue(first.agentUserId);
   await page.getByRole('button', { name: '生成或更新草稿', exact: true }).click();
-  await expect(page.getByText(new RegExp(`^已生成或更新 \\d+ 张 ${first.period} 账单$`))).toBeVisible();
+  await expect(page.getByText(new RegExp(`^${first.period} 账单：新建 \\d+ 张，更新草稿 \\d+ 张(?:，已确认的 \\d+ 张未改动)?$`))).toBeVisible();
   const bills = await withDb(async (db) => (await db.query<{ id: string; agentUserId: string; total: string }>(
     'SELECT id, "agentUserId", "totalAmount"::text AS total FROM "AgentMonthlyBill" WHERE period=$1 AND "agentUserId"=ANY($2::text[])',
     [first.period, [first.agentUserId, second.agentUserId]],

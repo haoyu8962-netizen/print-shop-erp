@@ -99,7 +99,7 @@ test('月账单导出由真实worker读取请求时数据并生成可下载XLSX'
   await login(page, { from: '/owner/agent-bills', username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
   await page.getByLabel('结算发生月', { exact: true }).fill(fixture.period);
   await page.getByRole('button', { name: '生成或更新草稿', exact: true }).click();
-  await expect(page.getByText(new RegExp(`^已生成或更新 \\d+ 张 ${fixture.period} 账单$`))).toBeVisible();
+  await expect(page.getByText(new RegExp(`^${fixture.period} 账单：新建 \\d+ 张，更新草稿 \\d+ 张(?:，已确认的 \\d+ 张未改动)?$`))).toBeVisible();
   await page.goto(`/owner/agent-bills?period=${fixture.period}&agentUserId=${fixture.agentUserId}`);
   await page.getByRole('button', { name: '导出当前结果（1 张）', exact: true }).click();
   await expect(page.getByText('正在生成导出文件，完成后会显示下载按钮。', { exact: true })).toBeVisible();

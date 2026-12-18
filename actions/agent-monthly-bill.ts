@@ -129,13 +129,13 @@ export async function generateAgentMonthlyBillsAction(
       actor,
     );
     refreshBillPages();
+    const created = result.generated.filter((bill) => bill.created).length;
+    const counts = `${result.period} 账单：新建 ${created} 张，更新草稿 ${result.generated.length - created} 张` +
+      (result.unchanged.length > 0 ? `，已确认的 ${result.unchanged.length} 张未改动` : '');
     if (result.errors.length > 0) {
-      return { status: 'error', message: `已生成或更新 ${result.generated.length} 张账单；${result.errors.length} 处金额异常，所属销售当月账单未更新：${result.errors.map(error => error.message).join('；')}` };
+      return { status: 'error', message: `${counts}；${result.errors.length} 处金额异常，所属销售当月账单未更新：${result.errors.map(error => error.message).join('；')}` };
     }
-    return {
-      status: 'success',
-      message: `已生成或更新 ${result.generated.length} 张 ${result.period} 账单`,
-    };
+    return { status: 'success', message: counts };
   } catch (error) {
     const mapped = mappedError(error);
     if (mapped) return mapped;

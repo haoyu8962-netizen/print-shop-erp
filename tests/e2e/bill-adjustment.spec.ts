@@ -20,7 +20,7 @@ async function generateBill(page: Page, agentUserId: string, period: string): Pr
   await page.goto(`/owner/agent-bills?period=${period}&agentUserId=${agentUserId}`);
   await page.getByLabel('结算发生月', { exact: true }).fill(period);
   await page.getByRole('button', { name: '生成或更新草稿', exact: true }).click();
-  await expect(page.getByText(new RegExp(`^已生成或更新 \\d+ 张 ${period} 账单$`))).toBeVisible();
+  await expect(page.getByText(new RegExp(`^${period} 账单：新建 \\d+ 张，更新草稿 \\d+ 张(?:，已确认的 \\d+ 张未改动)?$`))).toBeVisible();
   const rows = await withDb(async (db) => (await db.query<{ id: string }>(
     'SELECT id FROM "AgentMonthlyBill" WHERE "agentUserId"=$1 AND period=$2', [agentUserId, period],
   )).rows);
@@ -472,6 +472,28 @@ test('抵扣超过次月账单金额时，提示已计入的金额与剩余待�
   await page.getByRole('button', { name: '录入抵扣', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText('抵扣已记录，已计入后续账单 ¥ 20.00，剩余 ¥ 10.00 待计入之后的账单');
   expect(await readLedger(bills)).toEqual({ credits: ['-30.00'], allocations: ['-20.00'], targetTotal: '0.00' });
+});
+
+test('重新生成已确认账单所在月份，提示已确认账单未改动，不算作生成或更新', async ({ page }) => {
+  test.setTimeout(150_000);
+  const bills = await prepareBills(page);
+  const readMonth = () => withDb(async (db) => {
+    const source = await db.query<{ period: string; status: string; total: string; updatedAt: Date }>(
+      'SELECT period, status::text AS status, "totalAmount"::text AS total, "updatedAt" FROM "AgentMonthlyBill" WHERE id=$1', [bills.sourceBillId]);
+    const frozen = await db.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM "AgentMonthlyBill" WHERE period=$1 AND status<>'DRAFT'`, [source.rows[0]!.period]);
+    return { source: source.rows[0]!, frozen: Number(frozen.rows[0]!.count) };
+  });
+  const before = await readMonth();
+  expect(before.source.status).toBe('CONFIRMED');
+  expect(before.frozen).toBeGreaterThan(0);
+  const { period } = before.source;
+
+  await page.goto(`/owner/agent-bills?period=${period}&agentUserId=${bills.agentUserId}`);
+  await page.getByLabel('结算发生月', { exact: true }).fill(period);
+  await page.getByRole('button', { name: '生成或更新草稿', exact: true }).click();
+  await expect(page.getByText(new RegExp(`^${period} 账单：新建 \\d+ 张，更新草稿 \\d+ 张，已确认的 ${before.frozen} 张未改动(?:；.+)?$`))).toBeVisible();
+  expect(await readMonth()).toEqual(before);
 });
 
 async function submitReceipt(page: Page, method: string, referenceNo: string) {

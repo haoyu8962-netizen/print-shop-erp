@@ -188,6 +188,8 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 
 `daily-salary` 锁定的日结在 `BusinessAuditLog` 中以定时任务为来源：`actorId`、`actorRole`、`actorUsername` 为空，`actorDisplayName` 为“系统日结”，`requestMetadata.trigger` 为 `CRON_DAILY_SALARY`。管理员手工锁定记录真实操作者。队列重试遇到已锁定的日结直接沿用，不新增结算或审计。逐人锁定前和汇总通知入队前都复核任务执行权；失效后立即停止，已锁定的日结保留，由重新领取的执行补齐其余师傅并发送汇总。
 
+月账单生成结果把新建或更新的草稿（`generated`）与核对后原样保留的已确认、已收款账单（`unchanged`）分开：`generate-bills` 的 `generatedCount` 只计前者；手动生成的提示分别写明新建张数、更新草稿张数和未改动的已确认张数。
+
 `generate-bills` 的执行结果保留 `errorCount`，
 并增加同值 `failed` 与去重字符串数组 `errorCodes`，供后台任务错误摘要展示。
 非空错误数组使用 `BillGenerationIncomplete` 类别码；不把人员、客户信息或逐行错误正文放入错误码。
