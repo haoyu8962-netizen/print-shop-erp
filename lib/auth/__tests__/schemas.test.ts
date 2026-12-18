@@ -1328,6 +1328,47 @@ describe('updatePartySchema', () => {
   });
 });
 
+describe('往来方默认联系人长度', () => {
+  const longName = '长'.repeat(70);
+  const contactIssues = (result: { success: boolean; error?: { issues: { path: PropertyKey[]; message: string }[] } }) =>
+    (result.error?.issues ?? []).filter((issue) => issue.path[0] === 'primaryContactName').map((issue) => issue.message);
+
+  it('名称超过 64 字、联系人留空但填了电话或微信时要求填写联系人', () => {
+    for (const extra of [{ primaryContactPhone: '13800000000' }, { primaryContactPhone: '', primaryContactWechat: 'wx-long' }]) {
+      for (const schema of [createPartySchema, updatePartySchema]) {
+        const r = schema.safeParse({ ...validParty, code: 'LONG-1', name: longName, primaryContactName: '', ...extra });
+        expect(r.success).toBe(false);
+        expect(contactIssues(r)).toEqual(['名称超过 64 个字，不能作为联系人，请填写联系人']);
+      }
+    }
+  });
+
+  it('名称正好 64 字、联系人留空时仍可用名称作联系人', () => {
+    const r = createPartySchema.safeParse({ ...validParty, name: '长'.repeat(64), primaryContactName: '' });
+    expect(r.success).toBe(true);
+  });
+
+  it('名称超过 64 字但没有任何联系方式时不要求联系人', () => {
+    expect(createPartySchema.safeParse({
+      ...validParty, name: longName, primaryContactName: '', primaryContactPhone: '', primaryContactWechat: '',
+    }).success).toBe(true);
+  });
+
+  it('早先把名称写作联系人的单位原样保存可以通过', () => {
+    const r = updatePartySchema.safeParse({
+      ...validParty, code: 'LONG-1', name: longName, primaryContactName: longName, primaryContactPhone: '13800000000',
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it('与名称不同的联系人仍限 64 字', () => {
+    expect(contactIssues(updatePartySchema.safeParse({
+      ...validParty, code: 'LONG-1', name: longName, primaryContactName: '联'.repeat(65),
+    }))).toEqual(['默认联系人过长（最多 64 个字符）']);
+    expect(createPartySchema.safeParse({ ...validParty, primaryContactName: '联'.repeat(64) }).success).toBe(true);
+  });
+});
+
 describe('auto-generated master-data code schemas', () => {
   const material = {
     code: '',

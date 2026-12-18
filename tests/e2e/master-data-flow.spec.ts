@@ -584,6 +584,50 @@ async function pasteReceiverText(page: Page, text: string, after = '') {
   await expect(box).toHaveValue(`${after}${text}`);
 }
 
+test('往来方名称超过 64 字时只填电话，要求填写联系人并保留已填内容', async ({ page }) => {
+  test.setTimeout(90_000);
+  const actor = await seedMasterDataAdmin();
+  const longName = `长名称单位${actor.suffix}`.padEnd(70, '甲');
+  await login(page, { username: actor.username, password: E2E_PASSWORD, from: '/owner/parties/new' });
+  await page.getByLabel('类型', { exact: true }).selectOption('CUSTOMER');
+  await page.getByLabel('名称', { exact: true }).fill(longName);
+  await page.getByLabel('联系电话', { exact: true }).fill('13800005678');
+  await page.getByRole('button', { name: '创建客户/供应商', exact: true }).click();
+  await expect(page.getByText('名称超过 64 个字，不能作为联系人，请填写联系人').first()).toBeVisible();
+  await expect(page).toHaveURL((url) => url.pathname === '/owner/parties/new');
+  expect(await withLedgerDb(async (db) => (await db.query('SELECT count(*)::int AS n FROM "Party" WHERE name=$1', [longName])).rows[0].n)).toBe(0);
+  await expect(page.getByLabel('联系电话', { exact: true })).toHaveValue('13800005678');
+  await page.getByLabel('联系人', { exact: true }).fill('长名称联系人');
+  await page.getByRole('button', { name: '创建客户/供应商', exact: true }).click();
+  const createdIdValue = await createdId(page, '/owner/parties');
+  expect((await readPartyState(createdIdValue)).contacts).toMatchObject([{ name: '长名称联系人', phone: '13800005678' }]);
+});
+
+test('往来方早先把超过 64 字的名称写作联系人，原样打开编辑页保存成功', async ({ page }) => {
+  test.setTimeout(90_000);
+  const actor = await seedMasterDataAdmin();
+  const legacyName = `旧长名称单位${actor.suffix}`.padEnd(70, '乙');
+  const legacyId = `e2e-long-contact-${actor.suffix}`;
+  await withLedgerDb(async (db) => {
+    await db.query(
+      `INSERT INTO "Party" (id,type,code,name,"updatedAt") VALUES ($1,'CUSTOMER',$2,$3,now() AT TIME ZONE 'UTC')`,
+      [legacyId, `LONG-${actor.suffix}`, legacyName],
+    );
+    await db.query(
+      `INSERT INTO "PartyContact" (id,"partyId",name,phone,"isPrimary","updatedAt") VALUES ($1,$2,$3,'13800006789',true,now() AT TIME ZONE 'UTC')`,
+      [`${legacyId}-c`, legacyId, legacyName],
+    );
+  });
+  await login(page, { username: actor.username, password: E2E_PASSWORD, from: `/owner/parties/${legacyId}` });
+  await expect(page.getByLabel('联系人', { exact: true })).toHaveValue(legacyName);
+  await page.getByLabel('简称（选填）', { exact: true }).fill(`长名称简称${actor.suffix}`);
+  await page.getByRole('button', { name: '保存修改', exact: true }).click();
+  await expect.poll(() => readPartyState(legacyId)).toMatchObject({
+    party: { shortName: `长名称简称${actor.suffix}` },
+    contacts: [{ name: legacyName, phone: '13800006789', isPrimary: true }],
+  });
+});
+
 test('往来方默认收货地址：先粘贴省份再补粘贴其余地址，保存的省份与详细地址一致', async ({ page }) => {
   test.setTimeout(90_000);
   const actor = await seedMasterDataAdmin();
