@@ -10,6 +10,24 @@ export type BackgroundJobOperatorAction =
   | 'RESOLVE_NOTIFICATION'
   | 'NONE';
 
+/** 失败后只能重新申请的导出任务，以及各自的申请页面。 */
+const EXPORT_REQUEST_PAGES: Readonly<Record<string, { href: string; label: string }>> = {
+  [BACKGROUND_JOB_TYPES.ORDER_EXPORT]: {
+    href: '/orders',
+    label: '请在工单列表重新导出',
+  },
+  [BACKGROUND_JOB_TYPES.AGENT_MONTHLY_BILL_EXPORT]: {
+    href: '/owner/agent-bills',
+    label: '请在外部销售月账单重新导出',
+  },
+};
+
+export function backgroundJobExportRequestPage(
+  type: string,
+): { href: string; label: string } | undefined {
+  return EXPORT_REQUEST_PAGES[type];
+}
+
 export function backgroundJobOperatorAction(job: {
   type: string;
   status: BackgroundJobStatus;
@@ -45,10 +63,7 @@ export function backgroundJobOperatorAction(job: {
       // the explicit delivered / confirmed-not-delivered resolution workflow.
       return 'RESOLVE_NOTIFICATION';
     }
-    return job.type === BACKGROUND_JOB_TYPES.ORDER_EXPORT ||
-      job.type === BACKGROUND_JOB_TYPES.AGENT_MONTHLY_BILL_EXPORT
-      ? 'REQUEST_NEW_EXPORT'
-      : 'RETRY';
+    return backgroundJobExportRequestPage(job.type) ? 'REQUEST_NEW_EXPORT' : 'RETRY';
   }
   if (job.status === BackgroundJobStatus.PENDING) return 'CANCEL';
   return 'NONE';

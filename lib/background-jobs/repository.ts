@@ -667,7 +667,8 @@ export async function retryDeadBackgroundJob(jobId: string): Promise<boolean> {
     }
     // Terminal export rows no longer retain their raw filter params. Reusing
     // the old job would therefore be both invalid and misleading; the admin
-    // must request a fresh export from the order list with current filters.
+    // must request a fresh export from that export's own page (see
+    // backgroundJobExportRequestPage) with current filters.
     if (
       job.type === BACKGROUND_JOB_TYPES.ORDER_EXPORT ||
       job.type === BACKGROUND_JOB_TYPES.AGENT_MONTHLY_BILL_EXPORT

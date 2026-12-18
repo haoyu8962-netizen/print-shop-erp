@@ -79,6 +79,29 @@ for (const [name, kind] of Object.entries(EXPORTS)) {
       expect(await saved()).toEqual({ status: 'READY', downloads: 1, audits: 1 });
     });
 
+    test('只查询文件信息不计下载，正式下载只计一次', async ({ page, request }) => {
+      for (let round = 0; round < 2; round += 1) {
+        const info = await page.request.head(kind.href(id));
+        expect(info.status()).toBe(200);
+        expect(info.headers()['content-type']).toContain('spreadsheetml');
+        expect(info.headers()['content-disposition']).toContain(encodeURIComponent(`下载核对-${id}.xlsx`));
+        expect(await info.body()).toHaveLength(0);
+      }
+      expect(await saved()).toEqual({ status: 'READY', downloads: 0, audits: 0 });
+
+      const file = await page.request.get(kind.href(id));
+      expect(file.status()).toBe(200);
+      expect(await file.body()).toEqual(FILE_BYTES);
+      expect(await saved()).toEqual({ status: 'READY', downloads: 1, audits: 1 });
+
+      // 查询信息同样核对登录、归属和有效期。
+      expect((await request.head(kind.href(id))).status()).toBe(401);
+      expect((await page.request.head(kind.href(randomUUID()))).status()).toBe(404);
+      const otherAdminId = await getUserIdByUsername(E2E_USERS.foreman!.username);
+      await withDb((db) => db.query(`UPDATE "${kind.table}" SET "createdById" = $2 WHERE id = $1`, [id, otherAdminId]));
+      expect((await page.request.head(kind.href(id))).status()).toBe(404);
+    });
+
     test('文件已经丢失时提示重新生成，并把记录改为失败', async ({ page }) => {
       const { row, button } = await exportRow(page);
       await rm(file);

@@ -183,12 +183,20 @@ pnpm exec prisma generate
 
 ### Puppeteer / Chromium 找不到
 
-本地或 CI：
+Playwright 与 Puppeteer 各用各的浏览器，只装 Playwright 的 Chromium 不能生成 PDF。缺少 Puppeteer Chrome 时：
+
+- `pnpm check:pdf` 报 `PdfBrowserUnavailableError`；
+- `pnpm dev` 在 inline 模式报 `PDF_PREFLIGHT_FAILED`，在默认的 durable 模式先记录 `PDF_BROWSER_UNAVAILABLE`，约 4 分钟后报 `DEV_WORKERS_NOT_READY`，网站都不会启动；
+- 默认 E2E 通过同一入口启动，也会停在等待服务的阶段。
+
+本地安装两种浏览器，再检查 PDF：
 
 ```bash
 pnpm test:e2e:install
-pnpm exec playwright install chromium
+pnpm check:pdf
 ```
+
+只缺 PDF 浏览器时运行 `pnpm exec puppeteer browsers install chrome`。无法下载时，把 `PUPPETEER_EXECUTABLE_PATH` 设为本机已有 Chrome 或 Chromium 可执行文件的绝对路径，再运行 `pnpm check:pdf`。若改报 `PdfArtifactStorageError`，浏览器已经可用，问题在 PDF 文件目录：开发环境把 `PDF_ARTIFACT_DIR` 设为空值或当前账号可写的绝对路径。
 
 生产使用系统 Chromium、PM2 环境和中文字体，按[部署指南](./docs/部署指南.md)排查。浏览器可启动不代表中文 PDF 正常，仍需实际打开 PDF 检查字形。
 

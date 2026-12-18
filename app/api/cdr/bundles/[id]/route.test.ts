@@ -29,7 +29,7 @@ vi.mock('@/lib/cdr/download-url', () => ({
 }));
 
 import { BundleExpiredError, BundleNotFoundError } from '@/lib/cdr/bundle';
-import { GET } from './route';
+import { GET, HEAD } from './route';
 
 const token = 'A'.repeat(43);
 const params = Promise.resolve({ id: token });
@@ -80,6 +80,19 @@ describe('GET /api/cdr/bundles/[token]', () => {
     expect(response.status).toBe(status);
     expect(response.headers.get('location')).toBeNull();
     expect(mocks.recordBundleDownload).not.toHaveBeenCalled();
+  });
+
+  it('HEAD 给出按 HEAD 签发的地址，不计下载次数，限流与失效核对相同', async () => {
+    const response = await HEAD(request(), { params });
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe('https://oss.example/bundle.zip?sig=short');
+    expect(mocks.signBundleDownloadUrl).toHaveBeenCalledExactlyOnceWith(bundle, 'HEAD');
+    expect(mocks.recordBundleDownload).not.toHaveBeenCalled();
+
+    mocks.getDownloadableBundle.mockRejectedValue(new BundleNotFoundError());
+    expect((await HEAD(request(), { params })).status).toBe(404);
+    mocks.consumeRateLimit.mockResolvedValue(false);
+    expect((await HEAD(request(), { params })).status).toBe(429);
   });
 
   it('下载包没有实际上传时不计下载次数', async () => {

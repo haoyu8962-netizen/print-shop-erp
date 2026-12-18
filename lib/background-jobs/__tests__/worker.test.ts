@@ -215,6 +215,49 @@ describe('runBackgroundWorker', () => {
     expect(onError).toHaveBeenCalledWith(leaseError, knownJob);
   });
 
+  it.each([
+    ['默认五分钟', 5 * 60_000],
+    ['三十分钟', 30 * 60_000],
+    ['允许的最长一小时', 60 * 60_000],
+  ])('租期为%s时，长任务的续期间隔始终短于健康检查的停滞阈值', async (_label, leaseMs) => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const knownJob = { ...job, type: 'KNOWN', maxAttempts: 5 };
+    claimNextBackgroundJobMock.mockResolvedValueOnce(knownJob);
+    const startedAt = Date.now();
+    const beats = [startedAt];
+    heartbeatBackgroundJobMock.mockImplementation(async () => {
+      beats.push(Date.now());
+    });
+    let finish!: () => void;
+    const handler = vi.fn(
+      () => new Promise<{ ok: true }>((resolve) => {
+        finish = () => resolve({ ok: true });
+      }),
+    );
+
+    const running = runBackgroundWorker({
+      queue: BackgroundJobQueue.HEAVY,
+      workerId: 'worker-1',
+      handlers: { KNOWN: handler },
+      leaseMs,
+      signal: controller.signal,
+    });
+    const elapsedMs = 65 * 60_000;
+    await vi.advanceTimersByTimeAsync(elapsedMs);
+    beats.push(startedAt + elapsedMs);
+    const longestGap = Math.max(
+      ...beats.slice(1).map((at, index) => at - beats[index]!),
+    );
+    controller.abort();
+    finish();
+    await running;
+
+    // 与健康检查的六分钟阈值相比，至少容许漏掉一次续期。
+    expect(longestGap * 2).toBeLessThanOrEqual(6 * 60_000);
+    expect(completeBackgroundJobMock).toHaveBeenCalledOnce();
+  });
+
   it('runs one queue-local reaper per process instead of one per concurrency lane', async () => {
     vi.useFakeTimers();
     const controller = new AbortController();

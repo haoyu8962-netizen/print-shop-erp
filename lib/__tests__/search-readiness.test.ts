@@ -29,6 +29,7 @@ describe('listSearchIndexReadiness', () => {
         missingOptionalExtensions: ['pg_bigm'],
         missingRequiredIndexes: null,
         missingOptionalIndexes: ['public."Order_orderNo_bigm_idx"'],
+        missingPinyinColumns: null,
         readyForSearch: true,
         blockers: null,
         explainSql:
@@ -46,6 +47,7 @@ describe('listSearchIndexReadiness', () => {
         missingOptionalExtensions: ['pg_bigm'],
         missingRequiredIndexes: [],
         missingOptionalIndexes: ['public."Order_orderNo_bigm_idx"'],
+        missingPinyinColumns: [],
         blockers: [],
         explainSql: expect.stringContaining('EXPLAIN'),
       }),

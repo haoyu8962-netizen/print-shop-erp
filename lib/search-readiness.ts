@@ -13,6 +13,7 @@ type RawSearchIndexReadiness = {
   missingOptionalExtensions: string[] | null;
   missingRequiredIndexes: string[] | null;
   missingOptionalIndexes: string[] | null;
+  missingPinyinColumns: string[] | null;
   readyForSearch: boolean;
   blockers: string[] | null;
   explainSql: string;
@@ -30,6 +31,7 @@ export type SearchIndexReadiness = Omit<
   | 'missingOptionalExtensions'
   | 'missingRequiredIndexes'
   | 'missingOptionalIndexes'
+  | 'missingPinyinColumns'
   | 'blockers'
 > & {
   requiredExtensions: string[];
@@ -40,6 +42,8 @@ export type SearchIndexReadiness = Omit<
   missingOptionalExtensions: string[];
   missingRequiredIndexes: string[];
   missingOptionalIndexes: string[];
+  /** 不是由拼音扩展自动生成的搜索列，格式为“表名.列名”。 */
+  missingPinyinColumns: string[];
   blockers: string[];
 };
 
@@ -60,6 +64,7 @@ export async function listSearchIndexReadiness(): Promise<
       missing_optional_extensions AS "missingOptionalExtensions",
       missing_required_indexes AS "missingRequiredIndexes",
       missing_optional_indexes AS "missingOptionalIndexes",
+      missing_pinyin_columns AS "missingPinyinColumns",
       ready_for_search AS "readyForSearch",
       blockers,
       explain_sql AS "explainSql",
@@ -79,6 +84,7 @@ export async function listSearchIndexReadiness(): Promise<
     missingOptionalExtensions: row.missingOptionalExtensions ?? [],
     missingRequiredIndexes: row.missingRequiredIndexes ?? [],
     missingOptionalIndexes: row.missingOptionalIndexes ?? [],
+    missingPinyinColumns: row.missingPinyinColumns ?? [],
     blockers: row.blockers ?? [],
   }));
 }

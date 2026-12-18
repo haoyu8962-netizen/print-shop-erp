@@ -587,11 +587,8 @@ export async function getAgentMonthlyBillExportStatus(
   return ownedSummary(row, actor.id);
 }
 
-export async function prepareAgentMonthlyBillExportDownload(
-  exportId: string,
-  actor: AuditActor,
-  now = new Date(),
-) {
+/** 核对归属、有效期和状态后打开文件，不计下载。调用方负责关闭文件流。 */
+async function openOwnedExport(exportId: string, actor: AuditActor, now: Date) {
   const row = await findOwnedExport(exportId, actor);
   if (
     row.expiresAt <= now ||
@@ -614,9 +611,8 @@ export async function prepareAgentMonthlyBillExportDownload(
     throw new AgentMonthlyBillExportFailedError();
   }
 
-  let artifact: Awaited<ReturnType<typeof openAgentMonthlyBillExportArtifact>>;
   try {
-    artifact = await openAgentMonthlyBillExportArtifact(row.artifactName);
+    return { row, artifact: await openAgentMonthlyBillExportArtifact(row.artifactName) };
   } catch (error) {
     if (!isFileSystemError(error, 'ENOENT')) {
       console.error('[agent-bill-export] artifact unavailable', { exportId: row.id, code: fileSystemErrorCode(error) });
@@ -638,7 +634,25 @@ export async function prepareAgentMonthlyBillExportDownload(
     });
     throw new AgentMonthlyBillExportFailedError();
   }
+}
 
+/** 只读取文件名和大小，不计下载次数，也不写下载记录。 */
+export async function readAgentMonthlyBillExportFileInfo(
+  exportId: string,
+  actor: AuditActor,
+  now = new Date(),
+) {
+  const { row, artifact } = await openOwnedExport(exportId, actor, now);
+  artifact.stream.destroy();
+  return { byteLength: artifact.byteLength, fileName: row.fileName };
+}
+
+export async function prepareAgentMonthlyBillExportDownload(
+  exportId: string,
+  actor: AuditActor,
+  now = new Date(),
+) {
+  const { row, artifact } = await openOwnedExport(exportId, actor, now);
   try {
     await db.$transaction(async (tx) => {
       await tx.agentMonthlyBillExport.update({

@@ -60,14 +60,18 @@ cd print-shop-erp
 
 # 2. 安装锁定依赖并准备本地环境
 pnpm install --frozen-lockfile
-cp .env.example .env  # 填写专用开发库 DATABASE_URL 与本地 secret
+cp .env.example .env  # 填写专用开发库 DATABASE_URL 与本地 secret，PDF_ARTIFACT_DIR 改为空值
 
-# 3. 应用已有 migration、生成 client、运行 seed
+# 3. 安装测试与 PDF 使用的浏览器；PDF 检查不通过时开发服务器不会启动
+pnpm test:e2e:install
+pnpm check:pdf
+
+# 4. 应用已有 migration、生成 client、运行 seed
 pnpm exec prisma generate
 pnpm exec prisma migrate deploy
 pnpm db:seed
 
-# 4. 启动开发
+# 5. 启动开发
 pnpm dev
 ```
 
@@ -352,7 +356,7 @@ fc-list :lang=zh | head
 
 生产 smoke 必须显式传 `PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium` 和 `CI=true`，使浏览器以与真实渲染相同的 no-sandbox 参数启动。当前 `deploy-smoke` 会执行真实中文 PDF 和产物存储往返检查；仍需按部署指南检查真实工单、图稿及分页。2026-08-02 已用该运行时生成 37,646 字节中文 PDF；只检查 HTTP 200 或 Puppeteer 缓存不算 PDF 验收。
 
-本地/CI 若没有系统 Chromium，可运行 `npx puppeteer browsers install chrome` 安装 Puppeteer-managed Chrome。完整生产命令见 `docs/部署指南.md` §7 / §13。
+本地和 CI 运行 `pnpm exec puppeteer browsers install chrome` 安装 Puppeteer-managed Chrome；系统已有的 Chrome 或 Chromium 不会自动使用，要用它须设置 `PUPPETEER_EXECUTABLE_PATH`。完整生产命令见 `docs/部署指南.md` §7 / §13。
 
 ### 7. 更新部署与上线验收
 

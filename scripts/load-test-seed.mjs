@@ -17,6 +17,13 @@ import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
+import {
+  countSalaryDateMismatches,
+  mapSalaryTasks,
+  resolveSalaryStartDate,
+  upsertDailySalaries,
+  upsertDailySalaryItems,
+} from './lib/load-test-salary.mjs';
 
 const { Client } = pg;
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -101,6 +108,11 @@ try {
     throw new Error(`Another seed process is already running for run-id ${runId}`);
   }
   seedLockHeld = true;
+  // 在写入任何数据前确定，天数与已有批次不同时直接停止。
+  const salaryStartDate = await resolveSalaryStartDate(client, {
+    idPrefix,
+    days: salaryDayCount,
+  });
   await withTransaction(client, async () => {
     await upsertUsers(client, [...loginAccounts, ...salaryAccounts]);
   });
@@ -158,23 +170,16 @@ try {
   }
 
   await withTransaction(client, async () => {
-    await upsertDailySalaries(client, {
+    const salaryInput = {
       idPrefix,
+      runId,
       workerIds: users.salaryWorkerIds,
       days: salaryDayCount,
-    });
-    await mapSalaryTasks(client, {
-      idPrefix,
-      workerIds: users.salaryWorkerIds,
-      days: salaryDayCount,
-    });
-    await upsertDailySalaryItems(client, {
-      idPrefix,
-      orderNoPrefix,
-      craft: crafts[0],
-      workerIds: users.salaryWorkerIds,
-      days: salaryDayCount,
-    });
+      startDate: salaryStartDate,
+    };
+    await upsertDailySalaries(client, salaryInput);
+    await mapSalaryTasks(client, salaryInput);
+    await upsertDailySalaryItems(client, { ...salaryInput, orderNoPrefix, craft: crafts[0] });
     await client.query(
       `INSERT INTO "BusinessCodeSequence" (key, value, "updatedAt")
        VALUES ($1, 1, CURRENT_TIMESTAMP)
@@ -666,105 +671,6 @@ async function upsertProductionTasks(db, input) {
   );
 }
 
-async function upsertDailySalaries(db, input) {
-  await db.query(
-    `INSERT INTO "DailyWorkerSalary" (
-       id, "workerId", date, "machineType", "baseSalary", "totalPieceworkAmount",
-       "adjustmentAmount", "actualSalary", "taskCount", "orderCount",
-       "calculationDetail", "salaryRuleSnapshot", "isPaid", "paidAt", "createdAt"
-     )
-     SELECT
-       $1 || 'salary-' || lpad(worker.ordinality::text, 3, '0') || '-' || lpad(day::text, 3, '0'),
-       worker.id, CURRENT_DATE - ($3::int - day), 'HAND_PRESS'::"MachineType",
-       100.00, (120 + (worker.ordinality + day) % 80)::numeric(10,2),
-       CASE WHEN day % 31 = 0 THEN 10.00 ELSE 0.00 END,
-       (120 + (worker.ordinality + day) % 80 + CASE WHEN day % 31 = 0 THEN 10 ELSE 0 END)::numeric(10,2),
-       1, 1, jsonb_build_array(jsonb_build_object('source','load-test','day',day)),
-       jsonb_build_object('source','load-test','runId',$4::text,'dailyBase',100,'pieceRate',0.01),
-       day <= 30, CASE WHEN day <= 30 THEN CURRENT_TIMESTAMP - make_interval(days => 30 - day) END,
-       CURRENT_TIMESTAMP - make_interval(days => $3::int - day)
-     FROM unnest($2::text[]) WITH ORDINALITY AS worker(id, ordinality)
-     CROSS JOIN generate_series(1, $3::int) AS day
-     ON CONFLICT (id) DO UPDATE SET
-       "baseSalary" = EXCLUDED."baseSalary",
-       "totalPieceworkAmount" = EXCLUDED."totalPieceworkAmount",
-       "actualSalary" = EXCLUDED."actualSalary",
-       "calculationDetail" = EXCLUDED."calculationDetail",
-       "salaryRuleSnapshot" = EXCLUDED."salaryRuleSnapshot"`,
-    [input.idPrefix, input.workerIds, input.days, runId],
-  );
-}
-
-async function mapSalaryTasks(db, input) {
-  await db.query(
-    `WITH salary_grid AS (
-       SELECT worker.id AS worker_id, worker.ordinality AS worker_no, day,
-         ((worker.ordinality - 1) * $3::int + day) AS k
-       FROM unnest($2::text[]) WITH ORDINALITY AS worker(id, ordinality)
-       CROSS JOIN generate_series(1, $3::int) AS day
-     ), mapped AS (
-       SELECT *, ((k - 1) / 3 + 1)::int AS order_no, ((k - 1) % 3 + 1)::int AS style
-       FROM salary_grid
-     )
-     UPDATE "ProductionTask" task SET
-       "workerId" = mapped.worker_id, "workerType" = 'MACHINE', "machineType" = 'HAND_PRESS',
-       status = 'COMPLETED', "completedQty" = 1000 + (mapped.order_no % 20) * 100,
-       "defectQty" = mapped.order_no % 3, "pieceworkAmount" = 120 + (mapped.worker_no + mapped.day) % 80,
-       "salaryRuleSnapshot" = jsonb_build_object('source','load-test','runId',$4::text),
-       "startedAt" = (CURRENT_DATE - ($3::int - mapped.day))::timestamp - interval '2 hours',
-       "completedAt" = (CURRENT_DATE - ($3::int - mapped.day))::timestamp + interval '12 hours',
-       "updatedAt" = CURRENT_TIMESTAMP
-     FROM mapped
-     WHERE task.id = $1 || 'task-' || lpad(mapped.order_no::text, 6, '0') || '-' || mapped.style || '-1'`,
-    [input.idPrefix, input.workerIds, input.days, runId],
-  );
-}
-
-async function upsertDailySalaryItems(db, input) {
-  await db.query(
-    `WITH salary_grid AS (
-       SELECT worker.id AS worker_id, worker.ordinality AS worker_no, day,
-         ((worker.ordinality - 1) * $5::int + day) AS k
-       FROM unnest($4::text[]) WITH ORDINALITY AS worker(id, ordinality)
-       CROSS JOIN generate_series(1, $5::int) AS day
-     ), mapped AS (
-       SELECT *, ((k - 1) / 3 + 1)::int AS order_no, ((k - 1) % 3 + 1)::int AS style
-       FROM salary_grid
-     )
-     INSERT INTO "DailyWorkerSalaryItem" (
-       id, "dailySalaryId", "productionTaskId", "orderId", "orderNo", "orderItemId",
-       "orderItemName", "craftId", "craftName", "machineType", "completedQty",
-       "defectQty", "reworkQty", "boardCount", "pressCount", "pieceworkAmount",
-       "salaryRuleSnapshot", "completedAt", "createdAt"
-     )
-     SELECT
-       $1 || 'salary-item-' || lpad(worker_no::text, 3, '0') || '-' || lpad(day::text, 3, '0'),
-       $1 || 'salary-' || lpad(worker_no::text, 3, '0') || '-' || lpad(day::text, 3, '0'),
-       $1 || 'task-' || lpad(order_no::text, 6, '0') || '-' || style || '-1',
-       $1 || 'order-' || lpad(order_no::text, 6, '0'), $2 || lpad(order_no::text, 6, '0'),
-       $1 || 'item-' || lpad(order_no::text, 6, '0') || '-' || style,
-       '红包款式 ' || style, $3, $6, 'HAND_PRESS'::"MachineType",
-       1000 + (order_no % 20) * 100, order_no % 3, 0, 2 + order_no % 5, 1 + order_no % 3,
-       (120 + (worker_no + day) % 80)::numeric(10,2),
-       jsonb_build_object('source','load-test','runId',$7::text),
-       (CURRENT_DATE - ($5::int - day))::timestamp + interval '12 hours', CURRENT_TIMESTAMP
-     FROM mapped
-     ON CONFLICT (id) DO UPDATE SET
-       "pieceworkAmount" = EXCLUDED."pieceworkAmount",
-       "salaryRuleSnapshot" = EXCLUDED."salaryRuleSnapshot",
-       "completedAt" = EXCLUDED."completedAt"`,
-    [
-      input.idPrefix,
-      input.orderNoPrefix,
-      input.craft.id,
-      input.workerIds,
-      input.days,
-      input.craft.name,
-      runId,
-    ],
-  );
-}
-
 async function verifyFixture(db, expected) {
   const result = await db.query(
     `WITH printable AS (
@@ -804,6 +710,7 @@ async function verifyFixture(db, expected) {
     salaryWorkers: row.salaryWorkers,
     salaryDays: row.salaryDays,
     salaryItems: row.salaryItems,
+    salaryDateMismatches: await countSalaryDateMismatches(db, { idPrefix: expected.idPrefix }),
     roles: row.roles ?? {},
   };
 }
@@ -822,6 +729,7 @@ function assertVerification(actual, expected) {
     [actual.salaryDays >= expected.salaryDayCount, `salaryDays ${actual.salaryDays}/${expected.salaryDayCount}`],
     [actual.salaryRows >= requiredSalaryRows, `salaryRows ${actual.salaryRows}/${requiredSalaryRows}`],
     [actual.salaryItems >= requiredSalaryRows, `salaryItems ${actual.salaryItems}/${requiredSalaryRows}`],
+    [actual.salaryDateMismatches === 0, `salaryDateMismatches ${actual.salaryDateMismatches}/0`],
   ].filter(([passed]) => !passed);
   if (failures.length > 0) {
     throw new Error(`Seed verification failed: ${failures.map(([, label]) => label).join(', ')}`);

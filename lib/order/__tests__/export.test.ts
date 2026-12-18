@@ -117,6 +117,7 @@ import {
   prepareOrderExportDownload,
   processOrderExportInline,
   processQueuedOrderExport,
+  readOrderExportFileInfo,
   requestOrderExport,
   OrderExportActorInvalidError,
   OrderExportNotPendingError,
@@ -1749,6 +1750,22 @@ describe('prepareOrderExportDownload', () => {
         matchedOrderCount: 42,
       },
     });
+  });
+
+  it('只读取文件信息时关闭文件，不计下载也不写下载记录', async () => {
+    const stream = Readable.from(Buffer.from('xlsx'));
+    dbMock.orderExport.findUnique.mockResolvedValue(
+      exportRow({ status: OrderExportStatus.READY, artifactName: 'export-1.xlsx' }),
+    );
+    openArtifactMock.mockResolvedValue({ stream, byteLength: 4 });
+
+    await expect(readOrderExportFileInfo('export-1', actor, NOW)).resolves.toEqual({
+      byteLength: 4, fileName: '工单导出_202608071600_00000000.xlsx',
+    });
+    expect(stream.destroyed).toBe(true);
+    expect(txMock.orderExport.update).not.toHaveBeenCalled();
+    expect(auditMock).not.toHaveBeenCalled();
+    await expect(readOrderExportFileInfo('export-1', { ...actor, id: 'admin-2' }, NOW)).rejects.toBeInstanceOf(OrderExportNotFoundError);
   });
 
   it('marks a missing artifact failed without recording a download', async () => {

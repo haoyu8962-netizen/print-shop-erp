@@ -25,7 +25,8 @@ verification_scope: package scripts, CI job scope and shared viewport configurat
 | Node.js | `package.json` 要求 `>=24` | `node -v` |
 | pnpm | `packageManager` 固定为 `10.33.1` | `pnpm -v` |
 | PostgreSQL | 开发使用独立本地或 Pigsty dev 数据库 | `psql --version` |
-| Chromium | Playwright 和打印验证需要 | `pnpm exec playwright install chromium` |
+| Playwright Chromium | E2E 和打印验证需要 | `pnpm exec playwright install --list` |
+| Puppeteer Chrome | `pnpm dev`、E2E 和 PDF 下载需要，与上一项分别安装 | `pnpm check:pdf` |
 
 不要从 `create-next-app` 重新生成本项目。始终从受控 Git 仓库 clone，并保留已锁定依赖、迁移和配置。
 
@@ -38,7 +39,16 @@ pnpm install --frozen-lockfile
 cp .env.example .env
 ```
 
-在 `.env` 中至少设置指向**专用开发数据库**的 `DATABASE_URL` 和本地 `AUTH_SECRET`。不要复制生产 `.env`。完整变量语义只看 [`.env.example`](./.env.example)。
+在 `.env` 中至少设置指向**专用开发数据库**的 `DATABASE_URL` 和本地 `AUTH_SECRET`。把 `PDF_ARTIFACT_DIR` 改为空值或当前账号可写的绝对路径；示例值 `/var/lib/print-shop-erp/pdf` 供服务器使用，普通开发账号通常无权写入。不要复制生产 `.env`。完整变量语义只看 [`.env.example`](./.env.example)。
+
+`pnpm dev` 和默认 E2E 会先生成一份 PDF，通过后才启动网站。依赖安装不会下载浏览器，先装好再检查：
+
+```bash
+pnpm test:e2e:install
+pnpm check:pdf
+```
+
+第一条命令安装 Playwright Chromium 和 Puppeteer Chrome。只启动开发服务器时，可以只运行 `pnpm exec puppeteer browsers install chrome`；已有 Chrome 或 Chromium 时，也可以在 `.env` 中把 `PUPPETEER_EXECUTABLE_PATH` 设为其可执行文件的绝对路径。检查失败时按 [排障说明](./TROUBLESHOOTING.md#puppeteer--chromium-找不到)处理。
 
 然后执行：
 
@@ -122,7 +132,7 @@ node --conditions=react-server --import tsx scripts/complete-dashboard-order-fix
 | 打印像素与分页门禁 | `pnpm exec playwright test tests/visual/order-print.spec.ts --project=chromium` |
 | 浏览器用例清单（只发现，不执行） | `pnpm exec playwright test --list` |
 | Playwright UI | `pnpm test:e2e:ui` |
-| 安装 Chromium | `pnpm test:e2e:install` |
+| 安装 Playwright Chromium 和 Puppeteer Chrome | `pnpm test:e2e:install` |
 | 管理端视觉门禁 | `pnpm test:admin-ui` |
 | 师傅端视觉门禁 | `pnpm test:worker-ui` |
 | 更新视觉基线 | `pnpm test:visual:update`，仅在确认预期设计变化后使用 |
@@ -334,7 +344,7 @@ PDF 补强验证：`node --import tsx scripts/pdf-lifecycle-check.ts` 在本机�
 
 基线 `21a90b4c`，独立工作树 `codex/order-leave-recovery`，起始干净；主目录已有未跟踪文件未处理。来源为本机 `历史订单` 的两份大表哥工作簿及已经提取的 JSON，原文件只读。输入不进 Git；708 行原总费用逐行核对工作簿无差异。
 
-`node --conditions=react-server --import tsx scripts/seed-sales-history-preview.ts /绝对路径/已核对源数据.json --generate-bills` 要求先按本文件 E2E 前置准备测试库与测试用户，显式配置 `E2E_DATABASE_URL`、`E2E_DATABASE_CONFIRM_DATABASE`；普通 `DATABASE_URL` 必须是不同的参考库，并限制 localhost。源字段契约见 `scripts/lib/sales-history-preview.ts`。事务仅追加独立 `history-dabiaoge-<输入哈希>` 测试账号和 `HIST-` 工单；相同输入再次运行只复用完整批次，部分批次拒绝，修改转换规则需使用新的隔离库。`--generate-bills` 调用原按月全账号生成命令，因此会处理该隔离库同月份其他测试账号的合资格工单；不用于生产导入。
+`node --conditions=react-server --import tsx scripts/seed-sales-history-preview.ts /绝对路径/已核对源数据.json --generate-bills` 要求先按本文件 E2E 前置准备测试库与测试用户，显式配置 `E2E_DATABASE_URL`、`E2E_DATABASE_CONFIRM_DATABASE`；普通 `DATABASE_URL` 必须是不同的参考库，并限制 localhost。源字段契约见 `scripts/lib/sales-history-preview.ts`。总费用未填或与分项合计不一致的记录保持草稿，工单金额暂按分项合计写入，原总费用（含未填）、各分项和差额记在备注中待核对。事务仅追加独立 `history-dabiaoge-<输入哈希>` 测试账号和 `HIST-` 工单；相同输入再次运行只复用完整批次，部分批次拒绝，修改转换规则需使用新的隔离库。`--generate-bills` 调用原按月全账号生成命令，因此会处理该隔离库同月份其他测试账号的合资格工单；不用于生产导入。
 
 本次最终验收库 `erp_e2e_dabiaoge_final_0930` 从已准备的隔离模板复制，708 行中 638 行分项合计与总费用一致，模拟结算金额 197402.60 元；69 行缺总额、1 行总额与分项相差 60 元，共 70 行保持草稿。已结束的 11 个月覆盖 636 行，生成草稿 197275.80 元；2026-09 的两行不提前出账。最多一个月 303 条。源日期含 2025 与 2026 年，按原值保留，没有根据工作簿名修改年份。
 

@@ -78,6 +78,7 @@ import {
   InvalidAgentMonthlyBillExportRequestError,
   prepareAgentMonthlyBillExportDownload,
   processQueuedAgentMonthlyBillExport,
+  readAgentMonthlyBillExportFileInfo,
   requestAgentMonthlyBillExport,
 } from '../export';
 
@@ -648,6 +649,17 @@ describe('prepareAgentMonthlyBillExportDownload', () => {
 
     artifactMock.openAgentMonthlyBillExportArtifact.mockResolvedValue({ stream: Readable.from([Buffer.from('xlsx')]), byteLength: 4 });
     await expect(prepareAgentMonthlyBillExportDownload('export-1', actor, NOW)).resolves.toMatchObject({ byteLength: 4 });
+  });
+
+  it('只读取文件信息时关闭文件，不计下载也不写下载记录', async () => {
+    const stream = Readable.from([Buffer.from('xlsx')]);
+    dbMock.agentMonthlyBillExport.findUnique.mockResolvedValue(readyExport());
+    artifactMock.openAgentMonthlyBillExportArtifact.mockResolvedValue({ stream, byteLength: 4 });
+    await expect(readAgentMonthlyBillExportFileInfo('export-1', actor, NOW)).resolves.toEqual({ byteLength: 4, fileName: '代理商月账单.xlsx' });
+    expect(stream.destroyed).toBe(true);
+    expect(dbMock.agentMonthlyBillExport.update).not.toHaveBeenCalled();
+    expect(auditMock).not.toHaveBeenCalled();
+    await expect(readAgentMonthlyBillExportFileInfo('export-1', { ...actor, id: 'admin-2' }, NOW)).rejects.toBeInstanceOf(AgentMonthlyBillExportNotFoundError);
   });
 
   it('文件已经丢失时把记录改为失败，不计下载', async () => {

@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -11,6 +12,15 @@ describe('production deploy smoke jobs gate', () => {
       statusCode: 200, body: inlineHealth(), cronStatus,
       environment: 'development', mode: 'inline',
     });
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('[deploy-smoke] completed');
+  });
+
+  it('照清单的本地诊断命令运行，未配置机器人的正常状态可以通过', async () => {
+    const documented = documentedLocalCommand();
+    expect(documented.args).toEqual(['--skip-build', '--require-base-url']);
+    const result = await runSmokeWithJobs({ statusCode: 200, body: inlineHealth(), cronStatus: 503, documented });
+    expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
     expect(result.stdout).toContain('[deploy-smoke] completed');
   });
@@ -185,13 +195,24 @@ function inlineHealth() {
   };
 }
 
+/** 清单「终端 2」示例中与检查命令同行设置的环境变量和参数。 */
+function documentedLocalCommand() {
+  const document = readFileSync('docs/deployment-smoke-checklist.md', 'utf8');
+  const block = document.match(/终端 2：\n\n```bash\n([\s\S]*?)```/)?.[1];
+  const command = block?.replace(/\\\n/g, ' ').split('\n').find((line) => line.includes('pnpm deploy:smoke'));
+  if (!command) throw new Error('清单中没有本地诊断命令');
+  const [assignments, args] = command.split('pnpm deploy:smoke') as [string, string];
+  return {
+    environment: Object.fromEntries(assignments.trim().split(/\s+/).map((entry) => entry.split('=') as [string, string])),
+    args: args.trim().split(/\s+/),
+  };
+}
+
 async function runSmokeWithJobs(input: {
   statusCode: number;
   body: Record<string, unknown>;
   cronStatus?: number;
-  environment?: 'production' | 'development';
-  mode?: 'inline' | 'durable';
-}): Promise<{ code: number | null; stdout: string; stderr: string }> {
+} & SmokeOptions): Promise<{ code: number | null; stdout: string; stderr: string }> {
   const server = createServer((request, response) => {
     switch (request.url) {
       case '/login':
@@ -233,9 +254,29 @@ async function runSmokeWithJobs(input: {
   }
 }
 
+type SmokeOptions = {
+  environment?: 'production' | 'development';
+  mode?: 'inline' | 'durable';
+  /** 照文档命令运行：只设置命令里写明的变量，不继承测试进程的 NODE_ENV。 */
+  documented?: { environment: Record<string, string>; args: string[] };
+};
+
+function smokeEnvironment(options: SmokeOptions): NodeJS.ProcessEnv {
+  if (options.documented) {
+    return { ...process.env, NODE_ENV: undefined, ...options.documented.environment } as unknown as NodeJS.ProcessEnv;
+  }
+  return {
+    ...process.env,
+    NODE_ENV: options.environment ?? 'production',
+    NOTIFICATION_MOCK_MODE: options.environment === 'development' ? 'true' : 'false',
+    BACKGROUND_JOBS_MODE: options.mode ?? 'durable',
+    DEPLOY_SMOKE_RUN_SEED: 'false',
+  };
+}
+
 function runSmoke(
   baseUrl: string,
-  options: { environment?: 'production' | 'development'; mode?: 'inline' | 'durable' },
+  options: SmokeOptions,
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolveRun, rejectRun) => {
     const child = spawn(
@@ -243,20 +284,12 @@ function runSmoke(
       [
         'scripts/deploy-smoke.mjs',
         '--dry-run',
-        '--skip-build',
         '--skip-pdf-browser',
-        '--require-base-url',
+        ...(options.documented?.args ?? ['--skip-build', '--require-base-url']),
       ],
       {
         cwd: process.cwd(),
-        env: {
-          ...process.env,
-          NODE_ENV: options.environment ?? 'production',
-          NOTIFICATION_MOCK_MODE: options.environment === 'development' ? 'true' : 'false',
-          BACKGROUND_JOBS_MODE: options.mode ?? 'durable',
-          DEPLOY_SMOKE_BASE_URL: baseUrl,
-          DEPLOY_SMOKE_RUN_SEED: 'false',
-        },
+        env: { ...smokeEnvironment(options), DEPLOY_SMOKE_BASE_URL: baseUrl },
         stdio: ['ignore', 'pipe', 'pipe'],
       },
     );

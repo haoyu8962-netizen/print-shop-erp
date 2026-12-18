@@ -6,15 +6,22 @@ import { signBundleDownloadUrl } from '@/lib/cdr/download-url';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+type Context = { params: Promise<{ id: string }> };
+
 const privateHeaders = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
 
 // External recipients use a 256-bit bearer token. No session is required;
 // database IDs and legacy CUID links never authorize a download.
-export async function GET(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> },
-): Promise<Response> {
-  const { id: token } = await params;
+export async function GET(req: Request, { params }: Context): Promise<Response> {
+  return redirectToBundle(req, (await params).id, 'GET');
+}
+
+/** 只查询文件信息：核对与下载相同，不计下载次数。 */
+export async function HEAD(req: Request, { params }: Context): Promise<Response> {
+  return redirectToBundle(req, (await params).id, 'HEAD');
+}
+
+async function redirectToBundle(req: Request, token: string, method: 'GET' | 'HEAD'): Promise<Response> {
   try {
     if (!(await consumeCdrDownloadRateLimit(req.headers))) {
       return NextResponse.json({ error: '请求过于频繁，请稍后重试' }, {
@@ -29,8 +36,8 @@ export async function GET(
     if (bundle.zipFileUrl.startsWith('mock://')) {
       return NextResponse.json({ error: 'CDR 下载暂不可用，请联系管理员' }, { status: 503, headers: privateHeaders });
     }
-    const location = signBundleDownloadUrl(bundle);
-    await recordBundleDownload(bundle.id);
+    const location = signBundleDownloadUrl(bundle, method);
+    if (method === 'GET') await recordBundleDownload(bundle.id);
     return new NextResponse(null, { status: 302, headers: { ...privateHeaders, Location: location } });
   } catch (error) {
     if (error instanceof BundleNotFoundError || error instanceof BundleExpiredError) {

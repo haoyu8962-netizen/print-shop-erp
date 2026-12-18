@@ -150,6 +150,65 @@ test('采购汇总里超过 120 字的供应商全称，点开链接和按名称
   await expectNoNextErrorOverlay(page);
 });
 
+test('大额采购的明细、供应商合计与总额在页面和导出中逐分一致', async ({ page }) => {
+  test.setTimeout(90_000);
+  const suffix = randomUUID().slice(0, 8);
+  const supplier = `大额供应商${suffix}`, purchaseId = `e2e-large-${suffix}`;
+  await withDb(async db => {
+    await db.query('INSERT INTO "Material" (id,code,name,category,unit,"updatedAt") VALUES ($1,$2,$3,\'OTHER\',\'件\',NOW())', [purchaseId, `E2E-LARGE-${suffix}`, `大额物料${suffix}`]);
+    await db.query('INSERT INTO "PurchaseOrder" (id,"purchaseNo","supplierCode","supplierName","createdAt","updatedAt") VALUES ($1,$2,$3,$4,\'2026-05-23 04:00:00\',NOW())', [purchaseId, `E2E-LARGE-${suffix}`, `E2E-LARGE-${suffix}`, supplier]);
+    for (const [index, quantity, unitCost] of [[1, '1000000001.01', '100001'], [2, '1000000000.01', '900000']]) {
+      await db.query('INSERT INTO "PurchaseOrderItem" (id,"purchaseOrderId","materialId",quantity,"unitCost","updatedAt") VALUES ($1,$2,$3,$4,$5,NOW())', [`${purchaseId}-${index}`, purchaseId, purchaseId, quantity, unitCost]);
+    }
+  });
+  const query = `view=inventory&from=2026-05-23&to=2026-05-23&supplier=${encodeURIComponent(supplier)}`;
+  await login(page, { from: `/owner/analytics?${query}`, username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+  const details = page.getByRole('region', { name: '采购下单明细', exact: true });
+  await expect(details.getByRole('row').filter({ hasText: '1000000001.01' }).getByRole('cell').last()).toHaveText('¥ 100,001,000,101,001.01');
+  await expect(page.getByRole('region', { name: '供应商采购', exact: true }).getByRole('row').filter({ hasText: supplier }).getByRole('cell').nth(2)).toHaveText('¥ 1,000,001,000,110,001.01');
+  await expect(page.locator('[data-slot="analytics-report"]:visible').getByText('¥ 1,000,001,000,110,001.01', { exact: true })).toHaveCount(2);
+
+  const response = await page.request.get(`/api/owner/analytics/export?${query}`);
+  expect(response.status()).toBe(200);
+  const csv = await response.text();
+  expect(csv).toContain('"100001000101001.01"');
+  expect(csv).toContain('"采购已知金额","1000001000110001.01"');
+  await expectNoNextErrorOverlay(page);
+});
+
+test('销售转岗后仍可在筛选中按姓名选到本人，页面与导出都能查到原工单', async ({ page }) => {
+  test.setTimeout(150_000);
+  const data = prepareAssignedProduction<{ salesId: string; orderNo: string }>(`
+    const { createExternalDraft, submitWithLatestQuote } = require('./lib/order/__tests__/fixtures/external-order.ts');
+    const orderId = await createExternalDraft(facts.sales, { quantity: 1000, unitsPerBag: 1 });
+    await submitWithLatestQuote(orderId, facts.sales);
+    const order = await db.order.update({ where: { id: orderId }, data: { customName: null, submittedAt: new Date('2026-05-24T04:00:00Z') } });
+    return { salesId: facts.sales.id, orderNo: order.orderNo };
+  `);
+  const name = `转岗销售${randomUUID().slice(0, 8)}`;
+  await withDb(db => db.query('UPDATE "User" SET role=\'WORKER\', "workerType"=\'MACHINE\', "machineType"=\'HAND_PRESS\', "displayName"=$2 WHERE id=$1', [data.salesId, name]));
+  await login(page, { from: '/owner/analytics?view=orders&from=2026-05-24&to=2026-05-24', username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+  const sales = page.getByRole('combobox', { name: '销售', exact: true });
+  await expect(sales.locator('option').filter({ hasText: name })).toHaveCount(1);
+  await expect(sales.locator('optgroup[label="已转岗，有历史数据"] option').filter({ hasText: name })).toHaveCount(1);
+  await sales.selectOption({ label: name });
+  await page.getByRole('button', { name: '筛选', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`sales=${data.salesId}`));
+  await expect(page.getByRole('navigation', { name: '分析明细分页' })).toContainText('共 1 条');
+  await expect(page.getByRole('row').filter({ has: page.getByRole('link', { name: data.orderNo, exact: true }) })).toContainText(name);
+  await page.reload();
+  await expect(sales.locator('option:checked')).toHaveText(name);
+
+  await page.getByRole('navigation', { name: '经营分析视图' }).getByRole('link', { name: '经营总览', exact: true }).click();
+  await expect(page.locator('[data-slot="dashboard-chart-ranking-card"]')).toContainText(name);
+  await expect(sales.locator('option:checked')).toHaveText(name);
+
+  const response = await page.request.get(`/api/owner/analytics/export?view=orders&from=2026-05-24&to=2026-05-24&sales=${data.salesId}`);
+  expect(response.status()).toBe(200);
+  expect(await response.text()).toContain(`"${data.orderNo}","${name}"`);
+  await expectNoNextErrorOverlay(page);
+});
+
 test('analytics rejects invalid ranges and unauthorized CSV sessions', async ({ page }) => {
   const anonymous = await page.request.get('/api/owner/analytics/export');
   expect(anonymous.status()).toBe(401);
