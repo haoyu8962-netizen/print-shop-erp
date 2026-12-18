@@ -190,7 +190,7 @@ it('offers an authorized web-print fallback and an operator entry when the worke
   mocks.wait.mockResolvedValue({ status: 'unavailable' });
   const response = await request();
   const body = await response.text();
-  expect(body).toContain('href="/print/orders/order-1"');
+  expect(body).toContain('href="/print/orders/order-1?autoprint=1"');
   expect(body).toContain('href="/orders/order-1"');
   expect(body).toContain('/owner/background-jobs');
   expect(body).toContain('PDF_WORKER_UNAVAILABLE');
