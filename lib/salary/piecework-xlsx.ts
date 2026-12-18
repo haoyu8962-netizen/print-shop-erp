@@ -43,7 +43,8 @@ export async function loadPieceworkExportData(filter: PieceworkExportFilter) {
   if (!from || !to || from > to) {
     throw new PieceworkExportError('导出日期范围不合法');
   }
-  if ((to.getTime() - from.getTime()) / 86_400_000 > 366) {
+  // 查询包含首尾两天，首尾相差 365 天即已是 366 天。
+  if ((to.getTime() - from.getTime()) / 86_400_000 > 365) {
     throw new PieceworkExportError('单次最多导出 366 天');
   }
   const where: Prisma.DailyWorkerSalaryWhereInput = {
