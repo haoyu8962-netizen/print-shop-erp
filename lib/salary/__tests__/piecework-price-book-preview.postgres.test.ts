@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 
 import { db } from '@/lib/db';
-import { previewPieceworkPriceBookPublication } from '../piecework-price-book-admin';
+import { previewPieceworkPriceBookV1Publication as previewPieceworkPriceBookPublication } from '../piecework-price-book-admin';
 
 const url = process.env.DATABASE_URL;
 const isolated = !!url && url === process.env.E2E_DATABASE_URL &&
