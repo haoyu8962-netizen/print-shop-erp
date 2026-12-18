@@ -5,6 +5,7 @@ import { E2E_PASSWORD, E2E_USERS, login, submitDraftOrderAndWait, withDb } from 
 import { expectReadableAcrossThemes } from './_viewport-themes';
 
 const NOTICE = '工单有待审核修改申请，处理申请后才能修改费用。';
+const DRAFT_FEES_NOTICE = '工单提交后才能添加整单费用和制版明细。';
 const facts = (id: string) => withDb(async db => (await db.query<{ revision: number; total: string; due: string | null; charges: number; request: string | null }>(
   `SELECT revision, "totalAmount"::text AS total, to_char("promisedDate",'YYYY-MM-DD') AS due,
     (SELECT count(*)::int FROM "OrderCustomerCharge" c JOIN "CustomerChargeCategory" k ON k.id=c."categoryId"
@@ -137,6 +138,46 @@ test('待工厂处理的工单有待审核修改申请时不能切换顺丰到�
     await openPricingTools(admin);
     await expect(admin.getByText(NOTICE, { exact: true })).toHaveCount(0);
     expect(await delivery()).toEqual({ status: 'PENDING_FACTORY', collect: false });
+  } finally { await context.close(); }
+  expect(errors).toEqual([]);
+});
+
+test('未提交的草稿不提供整单费用表单，提交后管理员可以添加', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await login(page, { username: E2E_USERS.sales.username, password: E2E_PASSWORD, from: '/orders/new' });
+  const id = await createStandardDraftFromPage(page, `草稿收费 ${randomUUID().slice(0, 8)}`, 1000);
+  await addDesignToOrder(id);
+  const draft = () => withDb(async db => (await db.query<{ status: string; priceRevision: number }>(
+    'SELECT status::text, "priceRevision" FROM "Order" WHERE id=$1', [id])).rows[0]!);
+  expect(await draft()).toEqual({ status: 'DRAFT', priceRevision: 0 });
+
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const admin = await context.newPage();
+    admin.on('pageerror', error => errors.push(error.message));
+    await login(admin, { username: E2E_USERS.owner.username, password: E2E_PASSWORD, from: `/orders/${id}` });
+    await openPricingTools(admin);
+    await expect(admin.locator('#commercial-fees')).toHaveCount(0);
+    await expect(admin.getByText(DRAFT_FEES_NOTICE, { exact: true })).toBeVisible();
+    await expectReadableAcrossThemes(admin, '#detail-pricing-tools', 'draft-order-fees');
+
+    await admin.goto(`/orders/${id}/edit`);
+    await expect(admin.getByRole('heading', { name: '版费与其他费用' })).toHaveCount(0);
+    await expect(admin.locator('#commercial-fees')).toHaveCount(0);
+    await expect(admin.getByText(DRAFT_FEES_NOTICE, { exact: true })).toBeVisible();
+    expect(await facts(id)).toMatchObject({ charges: 0 });
+
+    await page.goto(`/orders/${id}`);
+    await submitDraftOrderAndWait(page);
+    await admin.goto(`/orders/${id}`);
+    await openPricingTools(admin);
+    await expect(admin.getByText(DRAFT_FEES_NOTICE, { exact: true })).toHaveCount(0);
+    const fees = await fillOrderCharge(admin);
+    await fees.getByRole('button', { name: '添加费用', exact: true }).click();
+    await expect.poll(() => facts(id)).toMatchObject({ charges: 1 });
+    expect((await draft()).priceRevision).toBeGreaterThan(1);
   } finally { await context.close(); }
   expect(errors).toEqual([]);
 });

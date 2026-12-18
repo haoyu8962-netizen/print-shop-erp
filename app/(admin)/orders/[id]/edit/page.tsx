@@ -7,6 +7,7 @@ import { OrderItemRemarkForm } from '@/components/business/order/OrderItemRemark
 import { SalesOrderEditor } from '@/components/business/order/SalesOrderEditor';
 import { AddOrderShipmentForm } from '@/components/business/order/AddOrderShipmentForm';
 import { OrderCommercialDetailsManager } from '@/components/business/order/OrderCommercialDetailsManager';
+import { CommercialFeesAfterSubmitNotice } from '@/components/business/order/CommercialFeesAfterSubmitNotice';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { ChevronDown } from 'lucide-react';
 import { AdminOrderEditor } from '@/components/business/order/AdminOrderEditor';
@@ -90,6 +91,7 @@ export default async function EditOrderPage({ params }: PageProps) {
     purpose: order.purpose,
     settlementType: 'settlementType' in order ? String(order.settlementType) : null,
     pricingStatus: 'pricingStatus' in order ? String(order.pricingStatus) : null,
+    priceRevision: 'priceRevision' in order ? Number(order.priceRevision) : null,
     hasLogisticsRows: hasLogisticsChargeRows(order.customerCharges),
   });
   const pricingPending = feeEntries.pricingPending;
@@ -103,7 +105,8 @@ export default async function EditOrderPage({ params }: PageProps) {
   const readiness = showSavedPricingReadiness ? await getOrderProductionReadiness(order.id) : undefined;
   return <><ProductionReadinessWarning readiness={readiness} saved /><AdministratorOrderEdit {...{order, external, pending, pricingPending, canPrice,
     canCorrectFreight, id, canModify, products, foilColors, fieldset, externalSalesAssociation,
-    commercialDetails: feeEntries.commercialDetails, billsLogistics: feeEntries.billsLogistics}} /></>;
+    commercialDetails: feeEntries.commercialDetails, commercialDetailsAfterSubmit: feeEntries.commercialDetailsAfterSubmit,
+    billsLogistics: feeEntries.billsLogistics}} /></>;
 
 }
 
@@ -133,6 +136,7 @@ type RenderEditorFeesOptions = {
   canPrice: boolean;
   canCorrectFreight: boolean;
   commercialDetails: boolean;
+  commercialDetailsAfterSubmit: boolean;
   billsLogistics: boolean;
 };
 
@@ -143,6 +147,7 @@ function EditorFeesSection({
   canPrice,
   canCorrectFreight,
   commercialDetails,
+  commercialDetailsAfterSubmit,
 }: RenderEditorFeesOptions) {
   return (
     <>
@@ -205,7 +210,7 @@ function EditorFeesSection({
             />
           </div>
         </Disclosure>
-      ) : null}
+      ) : commercialDetailsAfterSubmit && !pending ? <CommercialFeesAfterSubmitNotice /> : null}
       {canPrice ? (
         <Disclosure className="rounded-xl border bg-card">
           <DisclosureSummary className="px-4 py-3">{order.purpose === 'PROOF' ? '整单核价' : '核对自动报价与待核费用'}</DisclosureSummary>
@@ -246,7 +251,7 @@ function EditorFeesSection({
 }
 
 function AdministratorOrderEdit({order, external, pending, pricingPending, canPrice,
-  canCorrectFreight, commercialDetails, billsLogistics, id, canModify, products, foilColors, fieldset, externalSalesAssociation}:
+  canCorrectFreight, commercialDetails, commercialDetailsAfterSubmit, billsLogistics, id, canModify, products, foilColors, fieldset, externalSalesAssociation}:
   RenderEditorFeesOptions & {
     id: string; canModify: boolean;
     products: Awaited<ReturnType<typeof listActiveOrderChangeCatalogProducts>>;
@@ -402,7 +407,7 @@ function AdministratorOrderEdit({order, external, pending, pricingPending, canPr
           }
           fees=<EditorFeesSection key="fees" {...{
               order, external, pending, pricingPending,
-              canPrice, canCorrectFreight, commercialDetails, billsLogistics,
+              canPrice, canCorrectFreight, commercialDetails, commercialDetailsAfterSubmit, billsLogistics,
             }} />
         />
         </OrderOperationResult>

@@ -104,6 +104,7 @@ import {
 import { ReworkOrderForm } from '@/components/business/order/ReworkOrderForm';
 import { OrderPricingReviewForm } from '@/components/business/order/OrderPricingReviewForm';
 import { OrderCommercialDetailsManager } from '@/components/business/order/OrderCommercialDetailsManager';
+import { CommercialFeesAfterSubmitNotice } from '@/components/business/order/CommercialFeesAfterSubmitNotice';
 import { SettledOrderCorrectionForm } from '@/components/business/order/SettledOrderCorrectionForm';
 import { readSettledOrderCorrectionAvailability } from '@/lib/order/settled-correction';
 import { OrderChangeFieldDiff } from '@/components/business/order/OrderChangeFieldDiff';
@@ -227,6 +228,7 @@ async function readAdminDetailContext(
     purpose: order.purpose,
     settlementType: 'settlementType' in order ? String(order.settlementType) : null,
     pricingStatus,
+    priceRevision,
     hasLogisticsRows: hasLogisticsChargeRows(order.customerCharges),
   });
   const billsLogistics = feeEntries.billsLogistics;
@@ -248,6 +250,7 @@ async function readAdminDetailContext(
   const canToggleUrgent = editableFieldsetForStatus(order.status) === 'FULL' && canEdit;
   // 待审申请期间不开放收费修改：保存会推进业务版本，使申请无法批准（与编辑页、全部收费编辑一致）。
   const canAdminManageCommercialDetails = feeEntries.commercialDetails && !pendingChangeRequest;
+  const commercialDetailsAfterSubmit = feeEntries.commercialDetailsAfterSubmit && !pendingChangeRequest;
   const canShowPricingReviewForm = feeEntries.pricingReview && !pendingChangeRequest;
   const canReviewFulfillmentPricing = feeEntries.fulfillmentReview && !pendingChangeRequest;
   // 打样配送费用包含在整单总价中，不提供配送方式切换。
@@ -382,7 +385,7 @@ async function readAdminDetailContext(
     order.customerCharges.some((charge) => charge.status === 'PENDING_AMOUNT') ||
     Boolean(historicalBlankPrices?.items.some((item) => item.unitPrice === null));
   const hasPricingDetails = Boolean(isChargeableOrder && pricingStatus) ||
-    (canAdminManageCommercialDetails && priceRevision !== null) ||
+    (canAdminManageCommercialDetails && priceRevision !== null) || commercialDetailsAfterSubmit ||
     (canViewCommercialAmounts && order.customerCharges.length > 0);
 
   return {
@@ -417,6 +420,7 @@ async function readAdminDetailContext(
     canEdit,
     canToggleUrgent,
     canAdminManageCommercialDetails,
+    commercialDetailsAfterSubmit,
     canShowPricingReviewForm,
     feeChangesPausedByRequest,
     pricingStatusMessage,
@@ -463,6 +467,7 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
     isPricingPending,
     pendingChangeRequest,
     canAdminManageCommercialDetails,
+    commercialDetailsAfterSubmit,
     canShowPricingReviewForm,
     feeChangesPausedByRequest,
     pricingStatusMessage,
@@ -615,7 +620,7 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
             };
           })}
         />
-      ) : null}</Fragment>),
+      ) : commercialDetailsAfterSubmit ? <CommercialFeesAfterSubmitNotice /> : null}</Fragment>),
     customerCharges: (<Fragment key="customerCharges">{canViewCommercialAmounts && order.customerCharges.length > 0 ? (
         <section className="space-y-3 rounded-xl border bg-card p-4 shadow-sm sm:p-6">
           <h3 className="text-base font-semibold">对客收费明细</h3>

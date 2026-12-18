@@ -8,6 +8,8 @@ type AdminOrderFeeFacts = {
   purpose?: string | null;
   settlementType?: string | null;
   pricingStatus?: string | null;
+  /** 未提交草稿为 0；看不到金额的视图传 null。 */
+  priceRevision?: number | null;
   hasLogisticsRows: boolean;
 };
 
@@ -27,13 +29,17 @@ export function adminOrderFeeEntries(order: AdminOrderFeeFacts) {
     purpose,
     hasLogisticsRows: order.hasLogisticsRows,
   });
+  const commercialEligible =
+    purpose === 'STANDARD' &&
+    settlementType === OrderSettlementType.EXTERNAL_SALES &&
+    !CLOSED_STATUSES.includes(order.status);
+  // 整单费用和制版明细按价格版本保存，草稿首次提交生成报价前没有可用的价格版本。
+  const awaitingFirstQuote = commercialEligible && order.priceRevision === 0;
   return {
     pricingPending,
     billsLogistics,
-    commercialDetails:
-      purpose === 'STANDARD' &&
-      settlementType === OrderSettlementType.EXTERNAL_SALES &&
-      !CLOSED_STATUSES.includes(order.status),
+    commercialDetails: commercialEligible && !awaitingFirstQuote,
+    commercialDetailsAfterSubmit: awaitingFirstQuote,
     pricingReview:
       settlementType !== null &&
       settlementType !== OrderSettlementType.NO_CHARGE &&
