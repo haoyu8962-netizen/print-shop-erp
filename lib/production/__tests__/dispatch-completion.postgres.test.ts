@@ -1425,6 +1425,9 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     await db.order.update({ where: { id: f.order.id }, data: { status: 'SHIPPED', shippedAt: new Date(), receiverName: '测试收件人', receiverPhone: '13800138000', receiverAddress: '广东省佛山市测试地址' } });
     const redo = await createReworkOrder({ idempotencyKey: randomUUID(), sourceOrderId: f.order.id, cause: 'LOGISTICS_DAMAGE', reason: '仅重新入袋', items: [{ sourceOrderItemId: f.order.items[0].id, quantity: 200, craftIds: [] }] }, admin);
     expect((await db.order.findUniqueOrThrow({ where: { id: redo.id } })).status).toBe('PACKING');
+    expect(await db.outsourceOrder.count({ where: { orderId: redo.id } })).toBe(0);
+    expect((await db.orderLog.findMany({ where: { orderId: redo.id, action: 'PRODUCTION_COMPLETED' }, select: { remark: true } })))
+      .toEqual([{ remark: '没有需要登记的生产步骤，转入打包' }]);
     expect(await db.productionJob.count({ where: { orderId: redo.id } })).toBe(0);
     expect(await db.productionWage.count({ where: { job: { orderId: redo.id } } })).toBe(0);
     expect(vi.mocked(dispatchNotification).mock.calls.filter(([event, payload]) => event === 'ORDER_COMPLETED' && 'orderId' in payload && payload.orderId === redo.id)).toHaveLength(1);
