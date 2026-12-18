@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { page } from 'vitest/browser';
@@ -8,8 +9,8 @@ const actions = vi.hoisted(() => ({ confirm: vi.fn() }));
 vi.mock('@/actions/historical-blank-price', () => ({ confirmHistoricalBlankPriceAction: actions.confirm }));
 vi.mock('@/components/ui-business', async () => ({
   ...await import('@/components/ui-business/ConfirmActionDialog'),
-  ...await import('@/components/ui-business/DisabledReason'),
   ...await import('@/components/ui-business/ActionNotice'),
+  DisabledReason: ({ children }: { children: ReactNode }) => children,
 }));
 import { HistoricalBlankPriceEditor } from '../HistoricalBlankPriceEditor';
 
