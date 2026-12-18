@@ -30,13 +30,14 @@ export async function readBlankPaperPreflight(client: Pick<Client, 'query'>) {
     const nodes = await client.query<PreflightNode>(
       'SELECT id, path, "legacyCategory", "isActive" FROM "ProductCategoryNode" ORDER BY id',
     );
+    // 版本起止时间是不带时区的 UTC 时间，按 UTC 取当前时刻比较，不受会话时区影响。
     const rules = await client.query<PreflightRule>(`
       SELECT r.id, r."priceBookId", r."productId", r."triggerCondition"
       FROM "CustomerPriceRule" r JOIN "CustomerPriceBook" b ON b.id = r."priceBookId"
       WHERE r."isActive" AND b."isActive" AND b.purpose = 'PROCESSING'
         AND b."settlementType" = 'EXTERNAL_SALES' AND r."exclusiveGroup" = 'STOCK_BASE'
-        AND b."effectiveFrom" <= CURRENT_TIMESTAMP
-        AND (b."effectiveTo" IS NULL OR b."effectiveTo" > CURRENT_TIMESTAMP)
+        AND b."effectiveFrom" <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+        AND (b."effectiveTo" IS NULL OR b."effectiveTo" > (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))
       ORDER BY r.id
     `);
     const report = { ...metadata.rows[0], ...buildBlankPaperPreflight({
