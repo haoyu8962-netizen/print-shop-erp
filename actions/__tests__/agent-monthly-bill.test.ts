@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Role } from '../../generated/prisma/enums';
 
@@ -42,11 +43,17 @@ import {
 } from '../agent-monthly-bill';
 import { AgentMonthlyBillAllocationUnfinishedError, AgentMonthlyBillingError, AgentMonthlyBillReviewRequiredError } from '@/lib/agent-monthly-billing/errors';
 
+/** 本笔金额中尚未计入的部分为 remaining，其余已计入草稿账单。 */
+function allocation(requested: string, remaining: string) {
+  const pending = new Decimal(requested).minus(remaining).toFixed(2);
+  return { kind: '补收' as const, requested, confirmed: '0.00', pending, remaining };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   requirePermissionMock.mockResolvedValue({ id: 'admin-1', role: Role.ADMIN });
   confirmMock.mockResolvedValue({ status: 'CONFIRMED' });
-  generateMock.mockResolvedValue({ period: '2026-08', errors: [], generated: [{ id: 'bill-1' }] });
+  generateMock.mockResolvedValue({ period: '2026-08', errors: [], generated: [{ id: 'bill-1', created: true }], unchanged: [] });
   markPaidMock.mockResolvedValue({
     billId: 'bill-1',
     status: 'PAID',
@@ -58,12 +65,14 @@ beforeEach(() => {
     requestedAmount: '-10.00',
     allocatedBillIds: [],
     creditAllocated: false,
+    allocation: allocation('10.00', '10.00'),
   });
   resumeCreditMock.mockResolvedValue({
     creditId: 'credit-1',
     requestedAmount: '10.00',
     allocatedBillIds: ['draft-1'],
     creditAllocated: true,
+    allocation: allocation('10.00', '0.00'),
   });
 });
 
@@ -238,14 +247,21 @@ describe('agent monthly bill actions', () => {
       { id: 'admin-1', role: Role.ADMIN },
     );
     // Codex 审查 P3：重排了草稿不等于本笔已入账（可能留给更早草稿或超出金额上限）。
-    createCreditMock.mockResolvedValueOnce({ creditId: 'c-2', requestedAmount: '12.00', allocatedBillIds: ['draft-6'], creditAllocated: false });
+    createCreditMock.mockResolvedValueOnce({ creditId: 'c-2', requestedAmount: '12.00', allocatedBillIds: ['draft-6'], creditAllocated: false, allocation: allocation('12.00', '12.00') });
     form.set('idempotencyKey', 'surcharge-3');
     await expect(createAgentMonthlyBillCreditAction('bound-bill', null, form))
       .resolves.toMatchObject({ status: 'success', message: '补收已记录，待计入后续账单' });
-    createCreditMock.mockResolvedValueOnce({ creditId: 'c-3', requestedAmount: '12.00', allocatedBillIds: ['draft-6'], creditAllocated: true });
+    createCreditMock.mockResolvedValueOnce({ creditId: 'c-3', requestedAmount: '12.00', allocatedBillIds: ['draft-6'], creditAllocated: true, allocation: allocation('12.00', '0.00') });
     form.set('idempotencyKey', 'surcharge-4');
     await expect(createAgentMonthlyBillCreditAction('bound-bill', null, form))
       .resolves.toMatchObject({ status: 'success', message: '补收已记录，已计入后续账单' });
+    // 抵扣只计入一部分时，说明已计入与剩余金额；已确认账单上的计入同样算作已计入。
+    form.set('direction', 'CREDIT');
+    form.set('amount', '30.00');
+    createCreditMock.mockResolvedValueOnce({ creditId: 'c-4', requestedAmount: '-30.00', allocatedBillIds: [], creditAllocated: true, allocation: { kind: '抵扣', requested: '30.00', confirmed: '15.00', pending: '5.00', remaining: '10.00' } });
+    form.set('idempotencyKey', 'credit-5');
+    await expect(createAgentMonthlyBillCreditAction('bound-bill', null, form))
+      .resolves.toMatchObject({ status: 'success', message: '抵扣已记录，已计入后续账单 ¥ 20.00，剩余 ¥ 10.00 待计入之后的账单' });
     form.set('direction', 'REFUND');
     form.set('idempotencyKey', 'surcharge-2');
     await expect(createAgentMonthlyBillCreditAction('bound-bill', null, form))
@@ -311,7 +327,18 @@ it('确认账单须带上已核对内容的标识；内容变化时返回提示�
 });
 
 it('shows partial billing failures instead of a success receipt', async () => {
-  generateMock.mockResolvedValue({ period: '2026-08', generated: [], errors: [{ agentUserId: 'agent', message: '工单 GD-1：结算金额不一致' }] });
+  generateMock.mockResolvedValue({ period: '2026-08', generated: [], unchanged: [{ billId: 'frozen-1' }], errors: [{ agentUserId: 'agent', message: '工单 GD-1：结算金额不一致' }] });
   const form = new FormData(); form.set('period', '2026-08');
-  await expect(generateAgentMonthlyBillsAction(null, form)).resolves.toMatchObject({ status: 'error', message: expect.stringContaining('GD-1') });
+  await expect(generateAgentMonthlyBillsAction(null, form)).resolves.toEqual({
+    status: 'error',
+    message: '2026-08 账单：新建 0 张，更新草稿 0 张，已确认的 1 张未改动；1 处金额异常，所属销售当月账单未更新：工单 GD-1：结算金额不一致',
+  });
+});
+
+it('counts new drafts, updated drafts and untouched confirmed bills separately', async () => {
+  const form = new FormData(); form.set('period', '2026-08');
+  generateMock.mockResolvedValue({ period: '2026-08', errors: [], unchanged: [{ billId: 'paid-1' }, { billId: 'confirmed-1' }], generated: [] });
+  await expect(generateAgentMonthlyBillsAction(null, form)).resolves.toEqual({ status: 'success', message: '2026-08 账单：新建 0 张，更新草稿 0 张，已确认的 2 张未改动' });
+  generateMock.mockResolvedValue({ period: '2026-08', errors: [], unchanged: [], generated: [{ billId: 'new-1', created: true }, { billId: 'draft-1', created: false }, { billId: 'draft-2', created: false }] });
+  await expect(generateAgentMonthlyBillsAction(null, form)).resolves.toEqual({ status: 'success', message: '2026-08 账单：新建 1 张，更新草稿 2 张' });
 });

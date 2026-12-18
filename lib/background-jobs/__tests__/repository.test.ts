@@ -311,6 +311,31 @@ describe('enqueueBackgroundJob', () => {
     expect(dbMock.backgroundJob.updateMany).not.toHaveBeenCalled();
   });
 
+  it('定时复扫再次提交已停止的同一提醒时保持停止，不续加次数', async () => {
+    const exhausted = {
+      id: 'job-notification-rescan',
+      type: 'NOTIFICATION',
+      status: BackgroundJobStatus.DEAD,
+      attempts: 4,
+      maxAttempts: 4,
+      lastErrorCode: 'NotificationDeliveryFailedError',
+      payload: { event: 'PRODUCTION_STAGNANT', payload: { orderId: 'order-1' } },
+    };
+    dbMock.backgroundJob.createMany.mockResolvedValue({ count: 0 });
+    dbMock.backgroundJob.findUnique.mockResolvedValue(exhausted);
+
+    await expect(
+      enqueueBackgroundJob({
+        type: 'NOTIFICATION',
+        queue: BackgroundJobQueue.LIGHT,
+        dedupeKey: 'notification:PRODUCTION_STAGNANT:order-1:release-1',
+        payload: { event: 'PRODUCTION_STAGNANT', payload: { orderId: 'order-1' } },
+        keepDead: true,
+      }),
+    ).resolves.toEqual({ job: exhausted, created: false, requeued: false });
+    expect(dbMock.backgroundJob.updateMany).not.toHaveBeenCalled();
+  });
+
   it('does not let a stale terminal reader overwrite a newer generation', async () => {
     const stale = {
       id: 'job-1',

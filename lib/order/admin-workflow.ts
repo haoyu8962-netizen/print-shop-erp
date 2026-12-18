@@ -25,6 +25,7 @@ import {
   type ProductionCompletionNotification,
   type ProductionCompletionTx,
 } from '../production-completion';
+import { finalizeEstimatedChargesInTx } from './confirmed-shipment-charges';
 import { orderCascadeLockKey } from './locks';
 import { createOrderPrintRequestInTx } from './print-jobs';
 import { transitionOrder } from './status-machine';
@@ -793,6 +794,7 @@ export async function settleFactoryOrder(
     transitionOrder(order.status, OrderStatus.SETTLED);
     const settledAt = await databaseClockNow(tx);
     const settledFee = order.confirmedFee.toFixed(2);
+    await finalizeEstimatedChargesInTx(tx, { orderId: order.id, actorId: actor.id, now: settledAt });
     await tx.order.update({
       where: { id: order.id },
       data: {

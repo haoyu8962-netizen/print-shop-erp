@@ -19,6 +19,7 @@ import {
 } from './events';
 import { renderTemplate } from './render';
 import { withLegacyExternalSalesName } from './legacy-external-sales';
+import { overdueDeliveryIsCurrent, withCurrentOverdueFacts } from './overdue-delivery';
 import {
   mockWebhookSender,
   prepareWebhookSend,
@@ -152,10 +153,11 @@ function recordErrorCode(outcome: NotifyOutcome, code: string): void {
   if (!outcome.errorCodes.includes(code)) outcome.errorCodes.push(code);
 }
 
-async function completionDeliveryIsCurrent(
+async function deliveryIsCurrent(
   event: NotificationEvent,
   payload: Readonly<Record<string, unknown>>,
 ): Promise<boolean> {
+  if (event === NOTIFICATION_EVENTS.ORDER_OVERDUE) return overdueDeliveryIsCurrent(payload);
   if (event !== NOTIFICATION_EVENTS.ORDER_COMPLETED) return true;
   const orderId = payload.orderId;
   if (typeof orderId !== 'string' || !orderId) return false;
@@ -850,16 +852,17 @@ export async function notify<E extends NotificationEvent>(
 ): Promise<NotifyOutcome> {
   const outcome = emptyOutcome(event);
   try {
-    const safePayload = await withLegacyExternalSalesName(
-      event,
-      sanitizeNotificationPayload(event, payload),
-    );
     const mock = opts.mockMode ?? isMockMode();
     const webhookSender: WebhookSender =
       opts.webhookSender ?? (mock ? mockWebhookSender : sendWebhook);
     const smartBotSender: SmartBotSender =
       opts.smartBotSender ?? (mock ? mockSmartBotSender : sendSmartBot);
     const now = opts.now ?? (await databaseNow());
+    const safePayload = await withCurrentOverdueFacts(
+      event,
+      await withLegacyExternalSalesName(event, sanitizeNotificationPayload(event, payload)),
+      now,
+    );
     const deliveryKey = opts.deliveryKey;
     let reconciledChannelIds = new Set<string>();
     if (deliveryKey) {
@@ -905,9 +908,10 @@ export async function notify<E extends NotificationEvent>(
     // SENDING + fencing token，只有拿到 token 的 attempt 才能做外部 I/O。
     // SUCCESS/FAILED/UNKNOWN 都是单调终态；只有明确未送达的 RETRYING 可重领。
     const beforeRequest =
-      event === NOTIFICATION_EVENTS.ORDER_COMPLETED
+      event === NOTIFICATION_EVENTS.ORDER_COMPLETED ||
+      event === NOTIFICATION_EVENTS.ORDER_OVERDUE
         ? () =>
-            completionDeliveryIsCurrent(
+            deliveryIsCurrent(
               event,
               safePayload as Readonly<Record<string, unknown>>,
             )
@@ -936,7 +940,7 @@ export async function notify<E extends NotificationEvent>(
       // immediately before each external request; the stale generation is a
       // deliberate skip, not a delivery failure worth retrying.
       if (
-        !(await completionDeliveryIsCurrent(
+        !(await deliveryIsCurrent(
           event,
           safePayload as Readonly<Record<string, unknown>>,
         ))
@@ -988,7 +992,7 @@ export async function notify<E extends NotificationEvent>(
         // ORDER_COMPLETED may become stale while waiting behind another event
         // for this same destination. Recheck before claiming the ledger.
         if (
-          !(await completionDeliveryIsCurrent(
+          !(await deliveryIsCurrent(
             event,
             safePayload as Readonly<Record<string, unknown>>,
           ))
@@ -1015,7 +1019,7 @@ export async function notify<E extends NotificationEvent>(
         }
 
         if (
-          !(await completionDeliveryIsCurrent(
+          !(await deliveryIsCurrent(
             event,
             safePayload as Readonly<Record<string, unknown>>,
           ))
@@ -1196,7 +1200,7 @@ export async function replayDurableNotificationLogs(
       // Reuse the normal ORDER_COMPLETED generation/cancellation fence before
       // every replay target and before reading/claiming its delivery ledger.
       if (
-        !(await completionDeliveryIsCurrent(event, options.payload ?? {}))
+        !(await deliveryIsCurrent(event, options.payload ?? {}))
       ) {
         await skipSuperseded(target);
         continue;
@@ -1285,7 +1289,7 @@ export async function replayDurableNotificationLogs(
       }
 
       const beforeRequest = () =>
-        completionDeliveryIsCurrent(event, options.payload ?? {});
+        deliveryIsCurrent(event, options.payload ?? {});
       let preparedSend: PreparedChannelSend | undefined;
       if (
         webhookSender === sendWebhook &&
@@ -1371,7 +1375,8 @@ export async function replayDurableNotificationLogs(
         mock,
         ...(options.signal ? { signal: options.signal } : {}),
         ...(options.assertLease ? { assertLease: options.assertLease } : {}),
-        ...(event === NOTIFICATION_EVENTS.ORDER_COMPLETED
+        ...(event === NOTIFICATION_EVENTS.ORDER_COMPLETED ||
+        event === NOTIFICATION_EVENTS.ORDER_OVERDUE
           ? { beforeRequest }
           : {}),
         ...(preparedSend ? { preparedSend } : {}),

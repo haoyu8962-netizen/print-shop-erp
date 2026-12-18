@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useCallback, useRef, useState } from 'react';
+import { useActionState, useCallback, useState } from 'react';
 import { createOrderCostEntryAction } from '@/actions/bill';
 import type { OrderCostMutationResult } from '@/actions/bill.types';
 import { OrderCostCategory } from '@/generated/prisma/enums';
@@ -27,7 +27,6 @@ export function OrderCostEntryForm({
   initialIdempotencyKey: string;
   isSfCollect: boolean;
 }) {
-  const formRef = useRef<HTMLFormElement>(null);
   const [idempotencyKey, setIdempotencyKey] = useState(initialIdempotencyKey);
   const [category, setCategory] = useState<OrderCostCategory>(
     OrderCostCategory.MATERIAL,
@@ -36,7 +35,7 @@ export function OrderCostEntryForm({
     async (previous: OrderCostMutationResult | null, formData: FormData) => {
       const result = await createOrderCostEntryAction(previous, formData);
       if (result.status === 'success') {
-        formRef.current?.reset();
+        // 表单以请求标识为 key，换新标识即重新挂载并清空输入。
         setCategory(OrderCostCategory.MATERIAL);
         setIdempotencyKey(window.crypto.randomUUID());
       }
@@ -60,7 +59,14 @@ export function OrderCostEntryForm({
   const isAdjustment = selectedCategory === OrderCostCategory.ADJUSTMENT;
 
   return (
-    <form ref={formRef} action={action} aria-busy={pending} className="space-y-3">
+    <form
+      key={idempotencyKey}
+      action={action}
+      // 保存失败时保留已填内容，只在成功后换 key 清空。
+      onReset={(event) => event.preventDefault()}
+      aria-busy={pending}
+      className="space-y-3"
+    >
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
       <input type="hidden" name="orderId" value={orderId} />
       <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">

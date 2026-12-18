@@ -105,7 +105,13 @@ export function MarkAgentMonthlyBillPaidForm({
     FormData
   >(submitAction, null);
   return (
-    <form action={action} aria-busy={pending} className="space-y-3">
+    <form
+      action={action}
+      // 未保存时保留填写的方式和流水号，便于与已登记的收款核对；保存后表单随页面更新移除。
+      onReset={(event) => event.preventDefault()}
+      aria-busy={pending}
+      className="space-y-3"
+    >
       <input type="hidden" name="idempotencyKey" value={initialIdempotencyKey} />
       <p className="text-sm">
         本次收款金额：

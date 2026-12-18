@@ -29,6 +29,7 @@ describe('withLegacyExternalSalesName', () => {
     });
     await expect(withLegacyExternalSalesName('ORDER_COMPLETED', legacyCompleted)).resolves.toEqual({
       ...legacyCompleted,
+      customerRef: '未填',
       externalSalesName: '外销甲',
     });
   });
@@ -57,8 +58,28 @@ describe('withLegacyExternalSalesName', () => {
     const shipped = { orderId: 'o1', orderNo: 'O-1', trackingNo: 'SF1' } as NotificationPayloadFor<'ORDER_SHIPPED'>;
     await expect(withLegacyExternalSalesName('ORDER_SHIPPED', shipped)).resolves.toBe(shipped);
 
-    const current = { ...legacyCompleted, externalSalesName: '桂林' };
+    const current = { ...legacyCompleted, externalSalesName: '桂林', customerRef: '老客户' };
     await expect(withLegacyExternalSalesName('ORDER_COMPLETED', current)).resolves.toBe(current);
+    expect(dbMock.order.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('writes 未填 for the retired customer field of current urgent and completed payloads', async () => {
+    const completed = { ...legacyCompleted, externalSalesName: '桂林' };
+    await expect(withLegacyExternalSalesName('ORDER_COMPLETED', completed)).resolves.toEqual({
+      ...completed,
+      customerRef: '未填',
+    });
+    const urgent = {
+      orderId: 'o1',
+      orderNo: 'O-1',
+      submitterName: '张三',
+      externalSalesName: '桂林',
+      customerRef: '  ',
+    } as NotificationPayloadFor<'URGENT_ORDER'>;
+    await expect(withLegacyExternalSalesName('URGENT_ORDER', urgent)).resolves.toEqual({
+      ...urgent,
+      customerRef: '未填',
+    });
     expect(dbMock.order.findUnique).not.toHaveBeenCalled();
   });
 });

@@ -218,12 +218,69 @@ test('管理员可以处理缺少原群信息的历史消息，并结束停止�
   await confirm.click();
   await expect(stoppedRow).toHaveCount(0);
   await expect(unknownRow).toHaveCount(1);
+  await expect(page.getByRole('status').filter({ hasText: '已记录理由，该消息不再补发' })).toContainText(stoppedGroup);
 
   await withFixtureDb(async db => {
     const log = await db.query('SELECT status, "errorMessage" FROM "NotificationLog" WHERE id=$1', [stoppedLogId]);
     expect(log.rows).toEqual([{ status: 'FAILED', errorMessage: '人工关闭：已电话通知对方' }]);
     const audit = await db.query('SELECT action FROM "BusinessAuditLog" WHERE "entityId"=$1', [stoppedLogId]);
     expect(audit.rows).toEqual([{ action: 'CLOSE_UNDELIVERED_NOTIFICATION' }]);
+  });
+  await expectNoNextErrorOverlay(page);
+});
+
+test('逐一确认两个群未送达后，列表外显示剩余待核对数量和重新入队结果', async ({ page }) => {
+  const suffix = uniqueSuffix().replace(/-/g, '_');
+  const groups = [`核对甲群 ${suffix}`, `核对乙群 ${suffix}`];
+  const jobId = `job-${randomUUID()}`;
+  const deliveryKey = `notification:STOCK_ALERT:${randomUUID()}`;
+  const logIds = groups.map(() => `unknown-${randomUUID()}`);
+  await withFixtureDb(async db => {
+    await db.query(
+      `INSERT INTO "BackgroundJob" (id, type, queue, "dedupeKey", payload, status, attempts, "maxAttempts", "finishedAt", "lastErrorCode", "updatedAt")
+       VALUES ($1, 'NOTIFICATION', 'LIGHT', $2, $3::jsonb, 'DEAD', 1, 4, NOW(), 'NotificationDeliveryUnknownError', NOW())`,
+      [jobId, deliveryKey, JSON.stringify({ event: 'STOCK_ALERT', payload: { materialName: '珠光纸', currentStock: '1.50', safetyStock: '5.00' } })],
+    );
+    for (const [index, name] of groups.entries()) {
+      const channelId = `channel-${randomUUID()}`;
+      createdLogIds.push(logIds[index]!);
+      await db.query(
+        `INSERT INTO "NotificationChannel" (id, "channelKey", "channelName", transport, "isActive", "updatedAt")
+         VALUES ($1, $1, $2, 'WECOM_SMART_BOT', false, NOW())`, [channelId, name],
+      );
+      await db.query(
+        `INSERT INTO "NotificationLog" (id, "eventType", "channelId", "destinationFingerprint", "messageContent", status, "deliveryKey", "deliveryStateVersion", "lastAttemptAt")
+         VALUES ($1, 'STOCK_ALERT', $2, $3, '库存预警 珠光纸', 'UNKNOWN', $4, 3, now() AT TIME ZONE 'UTC')`,
+        [logIds[index], channelId, `fingerprint-${channelId}`, deliveryKey],
+      );
+    }
+  });
+
+  await login(page, { from: '/owner/notifications', username: ADMIN_USERNAME, password: ADMIN_PASSWORD });
+  const queue = page.getByRole('region', { name: '待人工处理的推送' });
+  // 结果显示在表格之外：处置后该行会换成别的操作或移出列表。
+  const receipt = page.getByRole('status').filter({ hasNot: page.locator('table') });
+  const confirmNotDelivered = async (group: string) => {
+    const row = queue.locator('tr', { hasText: group });
+    await row.getByRole('button', { name: '确认未送达并重发', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '确认未送达并重发', exact: true }).click();
+    await expect(row.getByRole('button', { name: '确认未送达并重发', exact: true })).toHaveCount(0);
+  };
+
+  await confirmNotDelivered(groups[0]!);
+  await expect(receipt.filter({ hasText: '同一任务仍有 1 条待核对' })).toBeVisible();
+  await expect(queue.getByRole('status')).toHaveCount(0);
+  await confirmNotDelivered(groups[1]!);
+  await expect(receipt.filter({ hasText: '已按原任务内容与原投递目标重新入队' })).toContainText(groups[1]!);
+  await expect(receipt.filter({ hasText: '仍有 1 条待核对' })).toHaveCount(0);
+
+  await withFixtureDb(async db => {
+    const logs = await db.query('SELECT status FROM "NotificationLog" WHERE id = ANY($1::text[])', [logIds]);
+    expect(logs.rows).toEqual([{ status: 'RETRYING' }, { status: 'RETRYING' }]);
+    const job = await db.query('SELECT status FROM "BackgroundJob" WHERE id=$1', [jobId]);
+    expect(job.rows).toEqual([{ status: 'PENDING' }]);
+    // 群地址是虚构的，不留给其他用例的执行器领取。
+    await db.query(`UPDATE "BackgroundJob" SET status='CANCELLED', "finishedAt"=NOW() WHERE id=$1`, [jobId]);
   });
   await expectNoNextErrorOverlay(page);
 });

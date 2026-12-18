@@ -354,11 +354,13 @@ describe('notify', () => {
     dbMock.notificationChannel.findMany.mockResolvedValue([
       { id: 'c1', webhookUrl: 'https://qy/x', isActive: true },
     ]);
-    dbMock.order.findUnique.mockResolvedValueOnce({
-      settlementType: 'NO_CHARGE',
-      submitter: { displayName: '管理员' },
-      sourceOrder: { submitter: { displayName: '桂林' } },
-    });
+    dbMock.order.findUnique
+      .mockResolvedValueOnce({
+        settlementType: 'NO_CHARGE',
+        submitter: { displayName: '管理员' },
+        sourceOrder: { submitter: { displayName: '桂林' } },
+      })
+      .mockResolvedValue({ status: 'PACKING', promisedDate: new Date('2026-08-20T00:00:00Z') });
 
     await notify(
       'ORDER_OVERDUE',
@@ -392,6 +394,10 @@ describe('notify', () => {
     dbMock.notificationChannel.findMany.mockResolvedValue([
       { id: 'c1', webhookUrl: 'https://qy/x', isActive: true },
     ]);
+    dbMock.order.findUnique.mockResolvedValue({
+      status: 'PACKING',
+      promisedDate: new Date('2026-08-20T00:00:00Z'),
+    });
 
     await notify(
       'ORDER_OVERDUE',
@@ -407,11 +413,131 @@ describe('notify', () => {
       { mockMode: true },
     );
 
-    expect(dbMock.order.findUnique).not.toHaveBeenCalled();
+    expect(dbMock.order.findUnique).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({ settlementType: true }),
+      }),
+    );
     expect(dbMock.notificationLog.create.mock.calls[0][0].data.messageContent).toBe(
       '外部销售：未填',
     );
   });
+
+  describe('逾期通知发送前按工单当前状态与交期复核', () => {
+    const queuedOverdue: NotificationPayloadFor<'ORDER_OVERDUE'> = {
+      orderId: 'o-overdue',
+      orderNo: 'O-OVERDUE',
+      externalSalesName: '外销甲',
+      customerRef: '未填',
+      promisedDate: '2026/11/20',
+      daysOverdue: 3,
+      status: '已确认',
+    };
+
+    function currentOrder(order: { status: string; promisedDate: Date | null }) {
+      dbMock.notificationRule.findUnique.mockResolvedValue({
+        eventType: 'ORDER_OVERDUE',
+        channelIds: ['c1'],
+        messageTemplate: '工单 {orderNo} 交期 {promisedDate} 逾期 {daysOverdue} 天 状态 {status}',
+        isActive: true,
+      });
+      dbMock.notificationChannel.findMany.mockResolvedValue([
+        { id: 'c1', webhookUrl: 'https://qy/x', isActive: true },
+      ]);
+      dbMock.order.findUnique.mockResolvedValue(order);
+    }
+
+    it('排队期间已发货 → 不再发送逾期催单', async () => {
+      currentOrder({ status: 'SHIPPED', promisedDate: new Date('2026-11-20T00:00:00Z') });
+
+      const outcome = await notify('ORDER_OVERDUE', queuedOverdue, {
+        webhookSender: okSender,
+        mockMode: false,
+        now: new Date('2026-11-23T04:00:00Z'),
+      });
+
+      expect(okSender).not.toHaveBeenCalled();
+      expect(dbMock.notificationLog.create).not.toHaveBeenCalled();
+      expect(outcome.skipped).toBe(1);
+    });
+
+    it('排队期间交期改到以后 → 不再发送逾期催单', async () => {
+      currentOrder({ status: 'PACKING', promisedDate: new Date('2099-01-01T00:00:00Z') });
+
+      const outcome = await notify('ORDER_OVERDUE', queuedOverdue, {
+        webhookSender: okSender,
+        mockMode: false,
+        now: new Date('2026-11-23T04:00:00Z'),
+      });
+
+      expect(okSender).not.toHaveBeenCalled();
+      expect(outcome.skipped).toBe(1);
+    });
+
+    it('仍然逾期 → 按当前状态、交期与天数发送', async () => {
+      currentOrder({ status: 'PACKING', promisedDate: new Date('2026-11-21T00:00:00Z') });
+
+      await notify('ORDER_OVERDUE', queuedOverdue, {
+        mockMode: true,
+        now: new Date('2026-11-25T04:00:00Z'),
+      });
+
+      expect(dbMock.order.findUnique).toHaveBeenCalledWith({
+        where: { id: 'o-overdue' },
+        select: { status: true, promisedDate: true },
+      });
+      expect(dbMock.notificationLog.create.mock.calls[0][0].data.messageContent).toBe(
+        '工单 O-OVERDUE 交期 2026/11/21 逾期 4 天 状态 待打包发货',
+      );
+    });
+  });
+
+  it.each([
+    {
+      event: 'URGENT_ORDER',
+      payload: {
+        orderId: 'o1',
+        orderNo: 'O-1',
+        submitterName: '张三',
+        externalSalesName: '外销甲',
+        customerRef: null,
+      },
+    },
+    {
+      event: 'ORDER_COMPLETED',
+      payload: {
+        orderId: 'o1',
+        orderNo: 'O-1',
+        workOrderVersion: 1,
+        externalSalesName: '外销甲',
+        customerRef: null,
+      },
+    },
+  ] as const)(
+    '旧自定义模板引用客户占位符 → $event 写“未填”，不把占位符发到群里',
+    async ({ event, payload }) => {
+      dbMock.notificationRule.findUnique.mockResolvedValue({
+        eventType: event,
+        channelIds: ['c1'],
+        messageTemplate: '工单 {orderNo} 客户 {customerRef} 销售 {externalSalesName} {notAField}',
+        isActive: true,
+      });
+      dbMock.notificationChannel.findMany.mockResolvedValue([
+        { id: 'c1', webhookUrl: 'https://qy/x', isActive: true },
+      ]);
+      dbMock.order.findUnique.mockResolvedValue({
+        status: 'COMPLETED',
+        workOrderVersion: 1,
+        completedAt: new Date('2026-12-01T00:00:00Z'),
+      });
+
+      await notify(event, payload, { mockMode: true });
+
+      expect(dbMock.notificationLog.create.mock.calls[0][0].data.messageContent).toBe(
+        '工单 O-1 客户 未填 销售 外销甲 {notAField}',
+      );
+    },
+  );
 
   it('多 channel → 每 channel 一条 log', async () => {
     dbMock.notificationRule.findUnique.mockResolvedValue({

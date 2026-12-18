@@ -44,3 +44,34 @@ export function finalizedChargeSnapshot(
     ? reconcileSampleWeightBasis(charge.pricingSnapshot, rebuilt as Record<string, unknown>, input.sampleShipping)
     : rebuilt;
 }
+
+/**
+ * 把金额已核定、仍标为预估的收费定稿，金额和依据不变。发货时快递费和纸箱费另按实际物流定稿，
+ * 这里处理打样整单价、附加费用等其余收费（except 传入物流类别）；结算时处理全部收费。
+ */
+export async function finalizeEstimatedChargesInTx(
+  tx: Prisma.TransactionClient,
+  input: { orderId: string; actorId: string; now: Date; except?: readonly string[] },
+): Promise<void> {
+  const charges = await tx.orderCustomerCharge.findMany({
+    where: {
+      orderId: input.orderId, status: OrderCustomerChargeStatus.ESTIMATED, amount: { not: null },
+      ...(input.except ? { category: { code: { notIn: [...input.except] } } } : {}),
+    },
+    include: { category: { select: { code: true } }, order: { select: { priceRevision: true } } },
+    orderBy: { id: 'asc' },
+  });
+  for (const { order, ...charge } of charges) {
+    if (charge.amount === null) continue;
+    const snapshot = finalizedChargeSnapshot({ ...charge, amount: charge.amount }, {
+      status: OrderCustomerChargeStatus.FINAL, actorId: input.actorId, now: input.now, priceRevision: order.priceRevision, sampleShipping: null,
+    });
+    await tx.orderCustomerCharge.update({
+      where: { id: charge.id },
+      data: {
+        status: OrderCustomerChargeStatus.FINAL, finalizedById: input.actorId, finalizedAt: input.now,
+        ...(snapshot !== null ? { pricingSnapshot: snapshot as Prisma.InputJsonObject } : {}),
+      },
+    });
+  }
+}

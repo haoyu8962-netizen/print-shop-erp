@@ -125,7 +125,8 @@ import { dispatchProductionCompletionNotification, findRequiredOutsourceBlocker,
 import { completePlannedProductionBeforeShipInTx, PlannedCompletionError } from './production/planned-completion';
 import { reconcileSampleWeightBasis } from './order/sample-weight-basis';
 import { applyDefaultCarrierInTx, defaultCarrierCode } from './order/shipment-carrier';
-import { confirmedChargeToKeep, finalizedChargeSnapshot, sameBillingFacts, type StoredShipmentCharge } from './order/confirmed-shipment-charges';
+import { orderShippedNotification } from './order/shipped-notification';
+import { confirmedChargeToKeep, finalizedChargeSnapshot, finalizeEstimatedChargesInTx, sameBillingFacts, type StoredShipmentCharge } from './order/confirmed-shipment-charges';
 
 export class OrderInvariantError extends Error {
   constructor(message: string) {
@@ -2578,6 +2579,7 @@ export async function shipOrder(
         }
       },
       afterTransition: async (tx, id, pricingOrder) => {
+        await finalizeEstimatedChargesInTx(tx, { orderId: id, actorId: actor.id, now, except: LOGISTICS_CHARGE_CATEGORY_CODES });
         const logisticsRows = pricingOrder.settlementType === OrderSettlementType.EXTERNAL_SALES
           ? [{ id: 'external' }]
           : await (tx as unknown as Prisma.TransactionClient).orderCustomerCharge.findMany({
@@ -2609,11 +2611,7 @@ export async function shipOrder(
         notificationQueued = await enqueueNotificationInTransaction(
           tx as unknown as EnqueueClient,
           'ORDER_SHIPPED',
-          {
-            orderId: order.id,
-            orderNo: order.orderNo,
-            trackingNo: primaryTracking ?? '未填',
-          },
+          orderShippedNotification(order, primaryTracking),
           { dedupeKey: `notification:ORDER_SHIPPED:${order.id}` },
         );
       },
@@ -2629,10 +2627,6 @@ export async function shipOrder(
   }
 
   // Notification wire ─ ORDER_SHIPPED（tx 已 commit；生产入持久化队列）。
-  // **关键 null 映射**：events.ts:ORDER_SHIPPED.trackingNo 必填 string，
-  // 如果传入 null/undefined，renderTemplate 会把 `{trackingNo}` 留成
-  // raw 字面量流到群消息。这里映射
-  // null → '未填'。
   const payload = notificationQueued ? null : await db.order.findUnique({
     where: { id: orderId },
     select: { id: true, orderNo: true },
@@ -2640,11 +2634,7 @@ export async function shipOrder(
   if (payload) {
     await dispatchNotification(
       'ORDER_SHIPPED',
-      {
-        orderId: payload.id,
-        orderNo: payload.orderNo,
-        trackingNo: primaryTracking ?? '未填',
-      },
+      orderShippedNotification(payload, primaryTracking),
       { dedupeKey: `notification:ORDER_SHIPPED:${payload.id}` },
     );
   }

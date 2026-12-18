@@ -1951,7 +1951,8 @@ export async function createSubmittedOrderAsAdmin(page: Page, name: string): Pro
   await page.reload();
   await submitDraftOrderAndWait(page);
   // 只换锚点的跳转不会重新加载；等页面换成提交后的内容，否则随后填写的表单会遇到价格版本更新。
-  await expect(page.getByRole('button', { name: /^提交工单$/ })).toHaveCount(0, { timeout: 20_000 });
+  // 提交按钮在等待期间会改名，三种名称都消失才算页面已更新。
+  await expect(page.getByRole('button', { name: /^(提交工单|正在提交…|确认最新报价并提交)$/ })).toHaveCount(0, { timeout: 20_000 });
   return orderId;
 }
 

@@ -17,6 +17,7 @@ import {
 } from '../admin/table';
 import { getOrderScopeFilter } from '../auth/order-scope';
 import { db } from '../db';
+import { orderItemPaperLabel } from '../rules/paper-label';
 import { promisedDateAlert } from './promised-date';
 import { signDesignReadUrl } from '../oss/read-url';
 import {
@@ -413,22 +414,14 @@ export async function listSalesOrdersPage(
   );
   const orderBy = orderListOrderBy(safeQuery.sort, safeQuery.dir);
 
-  const rows =
-    safeQuery.view === 'todo'
-      ? await db.order.findMany({
-          where,
-          select: salesOrderSelect,
-          orderBy,
-          skip: window.skip,
-          take: window.take,
-        })
-      : await listSalesRowsWithAttentionFirst({
-          where,
-          latestRejectedOrderIds,
-          orderBy,
-          skip: window.skip,
-          take: window.take,
-        });
+  // 所有视图同一排序后再分页（SPEC §3.1.1）；需关注工单只在行内标出，另有独立筛选。
+  const rows = await db.order.findMany({
+    where,
+    select: salesOrderSelect,
+    orderBy,
+    skip: window.skip,
+    take: window.take,
+  });
 
   const craftNameById = await loadCraftNameMap(rows);
 
@@ -473,56 +466,6 @@ async function loadCraftNameMap(
         })
       : [];
   return new Map(crafts.map((craft) => [craft.id, craft.name]));
-}
-
-async function listSalesRowsWithAttentionFirst(input: {
-  where: Prisma.OrderWhereInput;
-  latestRejectedOrderIds: readonly string[];
-  orderBy: Prisma.OrderOrderByWithRelationInput[];
-  skip: number;
-  take: number;
-}): Promise<SalesOrderRecord[]> {
-  const attentionWhere: Prisma.OrderWhereInput = {
-    AND: [
-      input.where,
-      salesNeedsActionWhere(input.latestRejectedOrderIds),
-    ],
-  };
-  const attentionTotal = await db.order.count({ where: attentionWhere });
-  const attentionSkip = Math.min(input.skip, attentionTotal);
-  const attentionTake = Math.min(
-    input.take,
-    Math.max(0, attentionTotal - attentionSkip),
-  );
-  const normalSkip = Math.max(0, input.skip - attentionTotal);
-  const normalTake = input.take - attentionTake;
-
-  const [attentionRows, normalRows] = await Promise.all([
-    attentionTake > 0
-      ? db.order.findMany({
-          where: attentionWhere,
-          select: salesOrderSelect,
-          orderBy: input.orderBy,
-          skip: attentionSkip,
-          take: attentionTake,
-        })
-      : Promise.resolve([]),
-    normalTake > 0
-      ? db.order.findMany({
-          where: {
-            AND: [
-              input.where,
-              { NOT: salesNeedsActionWhere(input.latestRejectedOrderIds) },
-            ],
-          },
-          select: salesOrderSelect,
-          orderBy: input.orderBy,
-          skip: normalSkip,
-          take: normalTake,
-        })
-      : Promise.resolve([]),
-  ]);
-  return [...attentionRows, ...normalRows];
 }
 
 export async function getSalesOrderListSummary(
@@ -606,7 +549,7 @@ function mapSalesOrderRow(
       name: item.name,
       quantity: item.quantity,
       specification: item.specification,
-      paper: formatPaper(item.paperType, item.paperWeightGsm),
+      paper: orderItemPaperLabel(item.paperType, item.paperWeightGsm),
       crafts: item.crafts
         .map((craftId) => craftNameById.get(craftId))
         .filter((name): name is string => Boolean(name)),
@@ -704,11 +647,6 @@ function summarizeCrafts(items: SalesOrderListRow['items']): string {
   if (values.length === 0) return '工艺待补充';
   const shown = values.slice(0, 3).join(' · ');
   return values.length > 3 ? `${shown} 等 ${values.length} 项` : shown;
-}
-
-function formatPaper(type: string | null, weight: number | null): string | null {
-  if (!type) return null;
-  return weight ? `${type} ${weight}g` : type;
 }
 
 function carrierLabel(shipment: { carrierCode: string | null; carrierName: string | null; expressCode: string | null }): string {

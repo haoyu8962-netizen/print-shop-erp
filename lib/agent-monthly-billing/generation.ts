@@ -3,8 +3,6 @@ import { createBillSettlementDetail } from './settlement-detail';
 import { Prisma } from '../../generated/prisma/client';
 import {
   AgentMonthlyBillStatus,
-  OrderBillingMode,
-  OrderSettlementType,
   OrderStatus,
   Role,
 } from '../../generated/prisma/enums';
@@ -15,6 +13,7 @@ import {
   type ExecutionFence,
 } from '../execution-fence';
 import { lockSettlementCutoffExclusive } from '../finance/settlement-cutoff-lock';
+import { MONTHLY_BILLABLE_ORDER_WHERE } from './eligibility';
 import { AgentMonthlyBillingError, AgentMonthlyBillFrozenError } from './errors';
 import {
   lockAgentBill,
@@ -91,10 +90,7 @@ function candidateWhere(
   const { start, end } = agentBillPeriodRange(period);
   return {
     ...(agentUserId ? { submitterId: agentUserId } : {}),
-    settlementType: OrderSettlementType.EXTERNAL_SALES,
-    billingMode: OrderBillingMode.CHARGE,
-    status: { in: [OrderStatus.SETTLED, OrderStatus.CANCELLED] },
-    settledFee: { not: null },
+    ...MONTHLY_BILLABLE_ORDER_WHERE,
     settledAt: { gte: start, lt: end },
   };
 }
@@ -530,6 +526,7 @@ export async function generateAgentMonthlyBillsForPeriod(
     });
     const userById = new Map(users.map((user) => [user.id, user] as const));
     const generated: AgentMonthlyBillGenerationRow[] = [];
+    const unchanged: AgentMonthlyBillGenerationRow[] = [];
 
     // 全部销售共用一个事务，写入前先排除合计超限的销售，原有草稿保持不变。
     const subtotals = new Map<string, Decimal>();
@@ -591,7 +588,7 @@ export async function generateAgentMonthlyBillsForPeriod(
       await lockAgentBill(tx, bill.id);
 
       if (bill.status !== AgentMonthlyBillStatus.DRAFT) {
-        generated.push(await frozenBillResult(tx, bill));
+        unchanged.push(await frozenBillResult(tx, bill));
         continue;
       }
       const synchronized = await synchronizeDraftBillInTx(tx, {
@@ -612,6 +609,6 @@ export async function generateAgentMonthlyBillsForPeriod(
       });
     }
 
-    return { period, generated, errors };
+    return { period, generated, unchanged, errors };
   });
 }

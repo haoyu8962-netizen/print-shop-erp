@@ -129,6 +129,7 @@ describe('generateAgentMonthlyBillsForPeriod', () => {
     ).resolves.toEqual({
       period: '2026-05',
       errors: [],
+      unchanged: [],
       generated: [
         expect.objectContaining({
           billId: 'bill-1',
@@ -184,6 +185,32 @@ describe('generateAgentMonthlyBillsForPeriod', () => {
         { now: new Date('2026-06-02T00:00:00.000Z') },
       ),
     ).rejects.toThrow(/GD-260501-001.*尚未入账/);
+    expect(tx.agentMonthlyBillItem.upsert).not.toHaveBeenCalled();
+    expect(tx.agentMonthlyBill.update).not.toHaveBeenCalled();
+  });
+
+  it('lists a verified frozen bill as unchanged, never as generated or updated', async () => {
+    tx.agentMonthlyBill.findMany.mockResolvedValue([{ id: 'bill-1', agentUserId: 'agent-1' }]);
+    tx.agentMonthlyBill.findUnique.mockReset().mockResolvedValue({
+      id: 'bill-1',
+      agentUserId: 'agent-1',
+      period: '2026-05',
+      status: AgentMonthlyBillStatus.CONFIRMED,
+      memberSubtotal: '25.00',
+      adjustmentAmount: '0.00',
+      totalAmount: '25.00',
+    });
+    tx.agentMonthlyBillItem.findMany.mockResolvedValue([{ orderId: ORDER.id }]);
+
+    const result = await generateAgentMonthlyBillsForPeriod(
+      '2026-05',
+      { id: 'admin-1', role: Role.ADMIN },
+      { now: new Date('2026-06-02T00:00:00.000Z') },
+    );
+    expect(result.generated).toEqual([]);
+    expect(result.unchanged).toEqual([
+      expect.objectContaining({ billId: 'bill-1', status: AgentMonthlyBillStatus.CONFIRMED, orderCount: 1, created: false }),
+    ]);
     expect(tx.agentMonthlyBillItem.upsert).not.toHaveBeenCalled();
     expect(tx.agentMonthlyBill.update).not.toHaveBeenCalled();
   });

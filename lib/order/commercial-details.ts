@@ -22,7 +22,7 @@ import type {
 } from '@/lib/auth/schemas';
 import { orderCascadeLockKey } from '@/lib/order/locks';
 import { appendOrderPricingRevisionInTx } from '@/lib/order/pricing-revision';
-import { itemAllowsIndependentPlateDetail } from '@/lib/order/plate-charge-integrity';
+import { itemAllowsIndependentPlateDetail, PLATE_UNIT_PRICE_LIMIT_MESSAGE, plateUnitPriceExceedsLimit } from '@/lib/order/plate-charge-integrity';
 import { orderItemMessageLabel } from '@/lib/order/item-label';
 import { reductionLimitMessageInTx } from '@/lib/order/receivable-total';
 import {
@@ -510,6 +510,7 @@ export async function saveOrderPlateDetail(
       );
     }
     const unitPrice = checkedMoney(input.unitPrice, '制版单价', false);
+    if (plateUnitPriceExceedsLimit(unitPrice)) throw new OrderCommercialDetailsError(PLATE_UNIT_PRICE_LIMIT_MESSAGE);
     const amount = unitPrice
       .times(input.quantity)
       .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);

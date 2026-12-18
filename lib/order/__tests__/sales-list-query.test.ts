@@ -218,8 +218,7 @@ describe('sales list query boundary', () => {
     });
   });
 
-  it('puts attention rows ahead of normal rows before pagination and returns a sales-safe DTO', async () => {
-    dbMock.order.count.mockResolvedValueOnce(1);
+  it('reads one page in the requested order without moving attention rows forward, and returns a sales-safe DTO', async () => {
     dbMock.order.findMany
       .mockResolvedValueOnce([
         orderRecord({
@@ -238,8 +237,6 @@ describe('sales list query boundary', () => {
             },
           ],
         }),
-      ])
-      .mockResolvedValueOnce([
         orderRecord({
           id: 'normal',
           orderNo: 'GD-NORMAL',
@@ -266,6 +263,14 @@ describe('sales list query boundary', () => {
     );
 
     expect(result.rows.map((row) => row.id)).toEqual(['attention', 'normal']);
+    expect(dbMock.order.count).not.toHaveBeenCalled();
+    expect(dbMock.order.findMany).toHaveBeenCalledTimes(1);
+    expect(dbMock.order.findMany.mock.calls[0]![0]).toMatchObject({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: 0,
+      take: 20,
+    });
+    expect(JSON.stringify(dbMock.order.findMany.mock.calls[0]![0].where)).not.toContain('"NOT"');
     expect(result.rows[0]).toMatchObject({
       orderNo: 'GD-ATTENTION',
       itemCount: 1,
@@ -415,6 +420,21 @@ describe('sales list query boundary', () => {
         },
       }),
     );
+  });
+
+  it('预览与工艺摘要用现行纸张叫法，名称已含克重时不再重复', async () => {
+    const base = (orderRecord().items as Array<Record<string, unknown>>)[0]!;
+    dbMock.order.findFirst.mockResolvedValue(orderRecord({
+      items: [
+        { ...base, id: 'item-1', paperType: '160g珠光艳闪', paperWeightGsm: 160, crafts: [] },
+        { ...base, id: 'item-2', sequence: 2, paperType: '珠光闪红', paperWeightGsm: 150, crafts: [] },
+      ],
+    }));
+
+    const result = await getSalesOrderByOrderNo(actor, 'GD-260827-001');
+
+    expect(result!.items.map((item) => item.paper)).toEqual(['160g艳红珠光纸', '暗红珠光纸 150g']);
+    expect(result!.craftSummary).toBe('160g艳红珠光纸 · 暗红珠光纸');
   });
 
   it('summarizes sales views and the current Shanghai shipping month', async () => {

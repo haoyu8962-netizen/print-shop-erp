@@ -318,6 +318,7 @@ export async function runProductionAlertNotificationTask(
         {
           dedupeKey: `notification:PRODUCTION_PROGRESS_ANOMALY:${candidate.orderId}:${candidate.triggerProgressId}`,
           spreadIndex,
+          keepDead: true,
         },
       );
       spreadIndex += 1;
@@ -336,6 +337,8 @@ export async function runProductionAlertNotificationTask(
         {
           dedupeKey: `notification:PRODUCTION_STAGNANT:${candidate.orderId}:${candidate.releaseKey}`,
           spreadIndex,
+          // 每 10 分钟复扫会重复提交同一次下发；次数已耗尽的提醒保持停止，由管理员决定是否补发。
+          keepDead: true,
         },
       );
       spreadIndex += 1;

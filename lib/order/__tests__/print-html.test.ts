@@ -990,6 +990,20 @@ describe('buildPrintHtml', () => {
     expect(html).toContain(`<div class="who"><b>张三</b> · 13800000000 · ${expected} · [6014]</div>`);
   });
 
+  it.each([
+    ['寄付工单登记了其他物流公司', false, { carrierCode: 'OTHER', carrierName: ' 德邦快递 ' }, '德邦快递'],
+    ['到付工单保留了原来登记的其他物流公司', true, { carrierCode: 'OTHER', carrierName: '德邦快递', carrierRegistered: true }, '德邦快递'],
+    ['选择其他但没有名称', false, { carrierCode: 'OTHER', carrierName: null }, '其他物流'],
+    ['选择其他但名称为空白', false, { carrierCode: 'OTHER', carrierName: '  ' }, '其他物流'],
+    ['常用物流公司', false, { carrierCode: 'SF', carrierName: null }, '顺丰'],
+  ])('%s时，纸面打印实际物流公司，不出现内部编码', async (_name, isSfCollect, logistics, expected) => {
+    const { shipments } = fixtureOrder();
+    const html = await renderPrintHtml(fixtureOrder({ isSfCollect, shipments: [{ ...shipments[0]!, ...logistics }] }));
+
+    expect(html).toContain(`<div class="who"><b>张三</b> · 13800000000 · ${expected} · [6014]</div>`);
+    expect(html).not.toContain('OTHER');
+  });
+
   it('加急与重做使用红色描边标签，不恢复旧版实底横幅', async () => {
     const html = await renderPrintHtml(
       fixtureOrder({

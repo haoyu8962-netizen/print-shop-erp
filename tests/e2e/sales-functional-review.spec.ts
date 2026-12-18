@@ -140,6 +140,49 @@ test('销售搜索、分类、抽屉、详情和草稿编辑回显', async ({ pa
   expect(errors).toEqual([]);
 });
 
+test('销售默认列表按建单时间从新到旧分页，暂停的旧工单留在后页', async ({ page }) => {
+  const prefix = `e2e-sales-order-${randomUUID().slice(0, 8)}`;
+  const ids: string[] = [];
+  for (const status of ['ON_HOLD', 'SUBMITTED', 'SUBMITTED']) ids.push(await seed(status, E2E_USERS.sales.username, prefix));
+  await fixtureSql(async (db) => {
+    for (const [index, id] of ids.entries()) {
+      await db.query(`UPDATE "Order" SET "createdAt"=(now() AT TIME ZONE 'UTC') - make_interval(days => $2) WHERE id=$1`, [id, 3 - index]);
+    }
+  });
+  const [oldest, middle, newest] = ids as [string, string, string];
+  const errors = trackErrors(page);
+  const visibleIds = () => page.locator('[data-order-id]:visible').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-order-id')));
+  await salesLogin(page, `/orders?q=${prefix}&pageSize=2`);
+  await expect.poll(visibleIds).toEqual([newest, middle]);
+  await page.goto(`/orders?q=${prefix}&pageSize=2&page=2`);
+  await expect.poll(visibleIds).toEqual([oldest]);
+  await expect(page.locator(`[data-order-id="${oldest}"]:visible`).getByRole('link', { name: '查看原因', exact: true })).toBeVisible();
+  await page.goto(`/orders?q=${prefix}&view=todo`);
+  await expect.poll(visibleIds).toEqual([oldest]);
+  await healthy(page);
+  expect(errors).toEqual([]);
+});
+
+test('销售快速预览与详情的纸张名称一致，名称已含克重时不重复', async ({ page }) => {
+  const id = await seed('SUBMITTED');
+  await fixtureSql((db) => db.query(`UPDATE "OrderItem" SET "paperType"='160g珠光艳闪' WHERE "orderId"=$1`, [id]));
+  const errors = trackErrors(page);
+  await salesLogin(page, `/orders?q=${id}`);
+  const card = page.locator(`[data-order-id="${id}"]:visible`);
+  await expect(card).toContainText('160g艳红珠光纸');
+  await card.getByRole('button', { name: /销售回归工单/ }).click();
+  const drawer = page.getByRole('dialog');
+  await expect(drawer).toContainText('160g艳红珠光纸');
+  await expect(drawer).not.toContainText('珠光艳闪');
+  await expect(drawer).not.toContainText('160g 160g');
+  await page.goto(`/orders/${id}`);
+  const detail = page.locator('[data-slot="sales-order-detail"]');
+  await expect(detail).toContainText('160g艳红珠光纸');
+  await expect(detail).not.toContainText('珠光艳闪');
+  await healthy(page);
+  expect(errors).toEqual([]);
+});
+
 test('管理员保存后，已打开的销售详情可刷新看到名称、备注、包装及收件人', async ({ page, browser }) => {
   test.setTimeout(60_000);
   const id = await seed('DRAFT');

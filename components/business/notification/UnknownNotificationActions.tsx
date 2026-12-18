@@ -14,6 +14,7 @@ import {
   DisabledReason,
 } from '@/components/ui-business';
 import { notificationTargetFacts } from './notification-target-facts';
+import { useReportedResolutionAction } from './NotificationResolutionReceipt';
 
 type ActiveDecision = 'delivered' | 'retry' | 'ignored';
 
@@ -39,15 +40,15 @@ export function UnknownNotificationActions({
   const [deliveredState, deliveredAction, deliveredPending] = useActionState<
     NotificationResolutionResult | null,
     FormData
-  >(confirmUnknownNotificationDeliveredAction, null);
+  >(useReportedResolutionAction(confirmUnknownNotificationDeliveredAction, groupName), null);
   const [retryState, retryAction, retryPending] = useActionState<
     NotificationResolutionResult | null,
     FormData
-  >(retryUnknownNotificationAction, null);
+  >(useReportedResolutionAction(retryUnknownNotificationAction, groupName), null);
   const [ignoredState, ignoredAction, ignoredPending] = useActionState<
     NotificationResolutionResult | null,
     FormData
-  >(ignoreUnknownNotificationAction, null);
+  >(useReportedResolutionAction(ignoreUnknownNotificationAction, groupName), null);
   const pending = deliveredPending || retryPending || ignoredPending;
   const deliveredFormId = `${formIdPrefix}-delivered`;
   const retryFormId = `${formIdPrefix}-retry`;
@@ -135,9 +136,9 @@ export function UnknownNotificationActions({
         </ConfirmActionController>
       </div>
 
-      {state ? (
+      {state?.status === 'error' ? (
         <ActionNotice
-          tone={state.status === 'error' ? 'error' : 'success'}
+          tone="error"
           title={state.message}
           className="max-w-96 p-2 text-left [&_[data-slot=action-notice-title]]:text-xs"
         />

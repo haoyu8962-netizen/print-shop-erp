@@ -188,6 +188,8 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 
 `daily-salary` 锁定的日结在 `BusinessAuditLog` 中以定时任务为来源：`actorId`、`actorRole`、`actorUsername` 为空，`actorDisplayName` 为“系统日结”，`requestMetadata.trigger` 为 `CRON_DAILY_SALARY`。管理员手工锁定记录真实操作者。队列重试遇到已锁定的日结直接沿用，不新增结算或审计。逐人锁定前和汇总通知入队前都复核任务执行权；失效后立即停止，已锁定的日结保留，由重新领取的执行补齐其余师傅并发送汇总。
 
+月账单生成结果把新建或更新的草稿（`generated`）与核对后原样保留的已确认、已收款账单（`unchanged`）分开：`generate-bills` 的 `generatedCount` 只计前者；手动生成的提示分别写明新建张数、更新草稿张数和未改动的已确认张数。
+
 `generate-bills` 的执行结果保留 `errorCount`，
 并增加同值 `failed` 与去重字符串数组 `errorCodes`，供后台任务错误摘要展示。
 非空错误数组使用 `BillGenerationIncomplete` 类别码；不把人员、客户信息或逐行错误正文放入错误码。
@@ -353,7 +355,7 @@ pnpm test --run
 
 `registerShipmentAction(FormData)` 仅允许具有 `order:ship` 权限的管理员，领域层再次检查管理员身份及地址所属工单。参数：`orderId`、`shipmentId`、`expectedVersion`（地址登记版本）、工单的 `expectedRevision/expectedEditVersion/expectedWorkOrderVersion/expectedPriceRevision`、UUID `idempotencyKey`、`trackingNo`、`carrierCode`（空/ZTO/SF/OTHER）、`carrierName`、`confirm`（true/false），可选 `photo` 文件。返回 `{ok,message}`，不返回内部错误。仅保存资料（`confirm=false`）且没有附照片、运单号与物流公司均与已保存内容一致时，返回 `unchanged: true`，不增加地址登记版本和工单版本，也不写日志；未登记过的地址因此仍可分货。
 
-更改已发货地址的承运商也须符合已确定的到付方式；改为到付前已用其他承运商发出的地址，可以保留原承运商更正单号。保存资料不改变发货状态；确认要求完整运单及承运商、完工、已确认费用、无待审变更和未完成外协。最后一票复用整单发货及 v2 结算服务，二者和地址、图片、审计记录在同一事务提交；若发货核算改变已确认金额，整个确认回滚，须先完成物流费用复核。重复 UUID 同内容直接返回已保存，不重复结算；不同内容拒绝。
+更改已发货地址的承运商也须符合已确定的到付方式；改为到付前已用其他承运商发出的地址，可以保留原承运商更正单号。保存资料不改变发货状态；确认要求完整运单及承运商、完工、已确认费用、无待审变更和未完成外协。最后一票复用整单发货及 v2 结算服务，二者和地址、图片、审计记录在同一事务提交；若发货核算改变已确认金额，整个确认回滚，须先完成物流费用复核。全部地址发货后发出一条 `ORDER_SHIPPED`，运单号取首个地址（即工单 `trackingNo`），与登记次序和后台任务模式无关。重复 UUID 同内容直接返回已保存，不重复结算；不同内容拒绝。
 
 `GET /api/orders/[id]/shipments/[shipmentId]/labels/[labelId]`：校验当前有效登录状态及工单可见范围，三个 ID 必须属于同一资源链。200 返回 JPEG（private/no-store、nosniff）；未登录 401；不存在或越权 404。图片不使用公开 URL，替换后旧图仍能从历史面单查看。
 
@@ -481,7 +483,9 @@ Proxy 仅将包含非空 `user.id`、合法且未过期 `expires` 的 session �
 
 `confirmAgentMonthlyBillAction(billId, previous, form)`（ADMIN，`bill:manage`）必须提交 `reviewToken`，即账单详情页显示的金额、工单明细与跨月调整的标识（`lib/agent-monthly-billing/review-token.ts`）。确认时在账单锁内按最新结算更新草稿并重新计算标识；不一致时保存更新后的草稿、不确认、不生成零元收款记录，返回 `error` 并刷新页面供重新核对。已确认账单以相同标识重复提交返回原结果，标识不同则提示刷新。
 
-`createAgentMonthlyBillCreditAction(billId, previous, form)`（ADMIN，`bill:manage`）先保存抵扣或补收，再计入后续草稿账单。未保存的 `invalid` / `error` 结果带 `entry`（提交的类型、金额和原因），供重新载入的页面保留输入。保存成功而计入失败时返回 `{ status: 'error', adjustmentSaved: true }`，页面改为提供 `resumeAgentMonthlyBillCreditAction(billId, previous, form)`（同权限，仅接受 `creditId`，校验记录属于该账单），只重新计入原记录。来源工单存在已保存、可计入却未计入的记录时，新的录入被拒绝；完成计入后可继续登记，金额与原因相同的独立记录不受限制。
+`markAgentMonthlyBillPaidAction(billId, previous, form)`（ADMIN，`bill:mark-paid`）只按账单锁定金额登记一张收款记录。账单已收款时，提交的收款方式和流水号与已登记的相同视为重复提交，返回原结果；不同则不写入、不刷新页面，返回 `error`，提示中列出已登记的金额、时间、方式和流水号，并说明本次资料未保存。
+
+`createAgentMonthlyBillCreditAction(billId, previous, form)`（ADMIN，`bill:manage`）先保存抵扣或补收，再计入后续草稿账单。成功提示按本笔全部计入记录（含已确认账单上的计入，与来源明细同一口径 `creditAllocationSummary`）说明：全部计入、尚未计入，或已计入金额与剩余待计入金额。未保存的 `invalid` / `error` 结果带 `entry`（提交的类型、金额和原因），供重新载入的页面保留输入。保存成功而计入失败时返回 `{ status: 'error', adjustmentSaved: true }`，页面改为提供 `resumeAgentMonthlyBillCreditAction(billId, previous, form)`（同权限，仅接受 `creditId`，校验记录属于该账单），只重新计入原记录。来源工单存在已保存、可计入却未计入的记录时，新的录入被拒绝；完成计入后可继续登记，金额与原因相同的独立记录不受限制。
 
 部署 jobs gate 仅在明确的 development/test inline 模式与完整健康摘要一致时接受 optional/null 机器人状态；production 仍拒绝 null、必需 worker 缺失或版本不符。production smoke 对无效 cron token 只接受 401，缺配置的 503 失败。
 
@@ -548,9 +552,9 @@ pending/unavailable 另有 `phase`（queued/rendering/merging）。
 - `finalizeOrderPricingAction` 接受相同的 `editAll` 标志及原有版本、金额、依据字段。在同一工单锁与事务中校验价格／工单版本、待审批申请、金额精度、合计、资源归属，保存可信人工价格和价格修订。仅 ADMIN 可使用；外部销售不可通过构造参数越权。
 - 全项模式用于已提交至发货后的未结算收费工单；草稿／驳回待修改／作废／结算／归档不可用。管理员新建入口“创建并编辑收费”先执行原提交与上传校验，再进入收费编辑，避免提交重新报价覆盖人工价。
 - 顺丰到付快递费必须为零。2026-09-24 起不再有工厂直单与内部销售工单，全项收费编辑只对外部销售收费工单开放。
-- 寄样仅快递＋包装耗材；打样仅一条整单总价。逐款制版通过现有制版明细维护，不能同时重复恢复已免收的汇总版费；附加收费、优惠继续使用现有商业明细接口。已有经审批调整允许有符号金额，普通费用不能为负数。
+- 寄样仅快递＋包装耗材；打样仅一条整单总价。逐款制版通过现有制版明细维护，单价最高 99,999,999.99 元，总额另按工单金额上限核对，不能同时重复恢复已免收的汇总版费；附加收费、优惠继续使用现有商业明细接口。已有经审批调整允许有符号金额，普通费用不能为负数。
 - 工单合计不得低于加工费，即减免合计不能超过其他收费之和。附加费用与制版明细维护、全项收费编辑、更正物流费用（预览与确认）、切换顺丰到付、新增发货地址、修改审批和发货定稿在写入前统一核对；管理员收到减免上限，销售收到联系管理员调整的提示，工单保持原样。
-- 发货沿用管理员核定的快递费和纸箱费，金额与依据不按价目重新计算，只把状态改为 `FINAL`。`shipOrderAction` 同时提交了不同的计费重量或省份时返回 `error`，提示先在“更正物流费用”中重新核价；同时填写实际快递费和依据的，按填写金额保存。`registerShipmentAction` 逐项比较发货前后的收费，任何一项金额变化都拒绝确认。
+- 发货沿用管理员核定的快递费和纸箱费，金额与依据不按价目重新计算，只把状态改为 `FINAL`。`shipOrderAction` 同时提交了不同的计费重量或省份时返回 `error`，提示先在“更正物流费用”中重新核价；同时填写实际快递费和依据的，按填写金额保存。`registerShipmentAction` 逐项比较发货前后的收费，任何一项金额变化都拒绝确认。打样整单价、附加费用等其余仍为 `ESTIMATED` 的收费在发货时同样改为 `FINAL`，金额与依据不变；此前已发货、仍为 `ESTIMATED` 的在结算时改为 `FINAL`。
 
 ## 计件工价管理（2026-09-16）
 
@@ -633,7 +637,10 @@ pending/unavailable 另有 `phase`（queued/rendering/merging）。
 - 没有 `destinationFingerprint` 的历史日志无法核对原群，`NOT_DELIVERED_RETRY` 在写入前返回 `DESTINATION_UNVERIFIABLE`，通知页同时禁用按钮并说明原因；`DELIVERED` / `IGNORED` 照常可用。同组重新入队时，缺少该字段的 `RETRYING` 日志先关闭为 `FAILED`，其余群照常补发，返回值 `unverifiableClosedCount` 与审计 `after.unverifiableClosedLogs` 记录这些日志。
 - `closeUndeliveredNotificationAction`（`notification:config`）结束自动重试已经停止的消息：仅接受 `RETRYING` 且任务为 `DEAD` 的日志，按 `deliveryStateVersion` 校验并要求 1–500 字理由。日志改为 `FAILED`（“人工关闭：理由”），审计动作为 `CLOSE_UNDELIVERED_NOTIFICATION`，任务保持原状，不发送消息。
 - 完工通知人工重发前重新核对工单：已取消或已改版时不发送，重发目标的 `RETRYING` 日志关闭为 `FAILED` / `notification superseded before webhook send`，任务正常结束。
+- 交期逾期通知（`ORDER_OVERDUE`）在每次发送和人工重发前按 `scanOverdueOrders` 的口径重新核对工单：已不在需要催交的状态（如已发货、已取消）或交期已改到今天及以后时不发送，处理方式同上。仍逾期的首次发送和自动重试按工单当前的交期、逾期天数与状态重新生成内容；人工重发沿用原内容。
+- 通知任务等待重试时：管理员取消任务（`cancelPendingBackgroundJob`），同一事务内把该投递键下 `RETRYING` 的日志关闭为 `FAILED` / `notification job cancelled before send`（通知页显示“发送任务已取消，未发送”）；规则停用或群移出规则后，下一轮执行把这些日志关闭为 `FAILED` / `notification target removed before send`。`UNKNOWN` 日志两种情况都不改动，仍走人工核对。
 - 带有 `manualReplay` 的通知任务耗尽次数后，同一 `dedupeKey` 的业务触发不会重新入队，也不覆盖原收件群和原内容（`enqueueBackgroundJob` 返回 `requeued: false`）。管理员可在后台任务页重试原任务，或在通知页选择“不再补发”。
+- `/api/cron/production-alerts` 每 10 分钟复扫，对同一次下发（`releaseKey`）或同一条报工记录重复提交同一 `dedupeKey`，入队时传 `keepDead: true`：已耗尽次数的生产提醒保持 `DEAD`、次数不变并留在通知页待处理，不再随复扫自动续加投递次数；明确补发由管理员在后台任务页重试原任务。重新下发会产生新的 `releaseKey`，照常建新任务。
 
 ### PDF 单张下载、状态查询与恢复（2026-09-30）
 

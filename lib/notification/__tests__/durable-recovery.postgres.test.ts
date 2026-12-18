@@ -4,8 +4,12 @@ import { BackgroundJobQueue, BackgroundJobStatus, NotificationStatus, Role } fro
 import type { AuditActor } from '@/lib/audit-log';
 import { reconcileExpiredBackgroundJobLeases } from '@/lib/background-jobs/lease-reaper';
 import { enqueueNotificationJob, handleNotificationJob } from '@/lib/background-jobs/notification';
-import { failBackgroundJob, retryDeadBackgroundJob } from '@/lib/background-jobs/repository';
+import { cancelPendingBackgroundJob, failBackgroundJob, retryDeadBackgroundJob } from '@/lib/background-jobs/repository';
 import { db } from '@/lib/db';
+import { countUnresolvedNotifications, listUnresolvedNotificationLogs } from '../admin';
+import { dispatchNotification } from '../dispatch';
+import { NOTIFICATION_JOB_CANCELLED_ERROR } from '../events';
+import { runProductionAlertNotificationTask } from '../production-alerts';
 import { createExternalDraft, createFixtureUser, disposableDatabase, submitWithLatestQuote } from '@/lib/order/__tests__/fixtures/external-order';
 import { closeUndeliveredNotification, resolveUnknownNotification } from '../resolve';
 import type { WebhookResult } from '../webhook';
@@ -244,6 +248,66 @@ postgres('通知投递中断后的恢复', () => {
     });
   });
 
+  describe('逾期通知排队期间工单有变化', () => {
+    async function queuedOverdueOrder() {
+      round += 1;
+      const group = await createGroup(prefix, `overdue_${round}`);
+      restoreRule = await replaceRule(
+        'ORDER_OVERDUE', [group.id], '{orderNo} 交期 {promisedDate} 状态 {status}');
+      const sales = await createFixtureUser(`${prefix}_overdue_${round}`, Role.SALES, '逾期销售');
+      const orderId = await createExternalDraft(sales, { quantity: 1000, unitsPerBag: 10 });
+      await submitWithLatestQuote(orderId, sales);
+      const order = await db.order.update({
+        where: { id: orderId },
+        data: { status: 'CONFIRMED', promisedDate: new Date('2026-10-01T00:00:00Z') },
+      });
+      const job = await createNotificationJob('ORDER_OVERDUE', {
+        orderId, orderNo: order.orderNo, externalSalesName: '逾期销售', customerRef: '未填',
+        promisedDate: '2026/10/01', daysOverdue: 1, status: '已确认' });
+      return { group, job, orderId, orderNo: order.orderNo };
+    }
+
+    it('已发货：不再发送逾期催单，也不留发送记录', async () => {
+      const { job, orderId } = await queuedOverdueOrder();
+      await db.order.update({ where: { id: orderId }, data: { status: 'SHIPPED' } });
+
+      expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
+
+      expect(sent()).toEqual([]);
+      expect(await deliveryLogs(job.dedupeKey)).toEqual([]);
+    });
+
+    it('回执未知后已发货：人工确认未送达也不再重发，消息结束为失败', async () => {
+      const { group, job, orderId } = await queuedOverdueOrder();
+      transport.send.mockResolvedValueOnce(unknown);
+      expect(await runJobOnce(job.id)).toMatchObject({
+        status: BackgroundJobStatus.DEAD, lastErrorCode: 'NotificationDeliveryUnknownError' });
+      transport.send.mockClear();
+      await db.order.update({ where: { id: orderId }, data: { status: 'SHIPPED' } });
+
+      expect(await resolve(job.dedupeKey, group.id, 'NOT_DELIVERED_RETRY')).toMatchObject({ rearmed: true });
+      expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
+
+      expect(sent()).toEqual([]);
+      expect(await deliveryLog(job.dedupeKey, group.id)).toMatchObject({
+        status: NotificationStatus.FAILED, errorMessage: 'notification superseded before webhook send' });
+    });
+
+    it('仍然逾期：按当前状态与交期发送', async () => {
+      const { group, job, orderId, orderNo } = await queuedOverdueOrder();
+      await db.order.update({
+        where: { id: orderId },
+        data: { status: 'PACKING', promisedDate: new Date('2026-10-02T00:00:00Z') },
+      });
+
+      expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
+
+      expect(sent()).toEqual([
+        { url: group.webhookUrl, content: `${orderNo} 交期 2026/10/02 状态 待打包发货` },
+      ]);
+    });
+  });
+
   describe('人工重发耗尽次数后再次触发同一通知', () => {
     it.each([
       ['持续限流', async () => { transport.send.mockResolvedValue(limited); }],
@@ -272,6 +336,177 @@ postgres('通知投递中断后的恢复', () => {
       expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
       expect(sent()).toEqual([{ url: first.webhookUrl, content: '库存预警 珠光纸' }]);
       expect(await deliveryLogs(job.dedupeKey)).toMatchObject([{ channelId: first.id, status: NotificationStatus.SUCCESS }]);
+    });
+  });
+
+  describe('生产提醒定时复扫遇到已耗尽次数的同一提醒', () => {
+    const releasedAt = new Date('2026-09-14T02:00:00Z');
+    const scanAt = new Date('2026-09-20T02:00:00Z');
+
+    function scanOnce(event: 'PRODUCTION_STAGNANT' | 'PRODUCTION_PROGRESS_ANOMALY', orderId: string, orderNo: string) {
+      return runProductionAlertNotificationTask(
+        '2026-09-20',
+        {
+          load: async () => ({
+            progress: [{ id: `${orderId}_packing`, orderId, orderNo, operationType: 'PACKING', completedQty: '10', reportedAt: releasedAt }],
+            stages: [{ orderId, foilFreeQty: '0', carriedFoilingQty: '0', carriedPackingQty: '0' }],
+            releasedOrders: [{ orderId, orderNo, releaseKey: `${orderId}_release`, releasedAt }],
+            claims: [],
+            nextCursor: null,
+          }),
+        },
+        undefined,
+        {
+          configuration: async () => ({
+            anomalyEnabled: event === 'PRODUCTION_PROGRESS_ANOMALY',
+            stagnationEnabled: event === 'PRODUCTION_STAGNANT',
+            stagnationDays: 3,
+            scanBatchSize: 10,
+          }),
+          now: () => scanAt,
+          dispatch: dispatchNotification,
+        },
+      );
+    }
+
+    /** 生产提醒按老板角色的群路由发送，这里临时只开到本用例的群，结束后恢复原设置。 */
+    async function routeOwnerTo(channelId: string) {
+      const key = 'management_notification_routing';
+      const before = await db.setting.findUnique({ where: { key } });
+      const value = { factoryConfirmer: { enabled: false, channelIds: [] }, owner: { enabled: true, channelIds: [channelId] } };
+      await db.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
+      return async () => {
+        if (before) await db.setting.update({ where: { key }, data: { value: before.value ?? {} } });
+        else await db.setting.delete({ where: { key } });
+      };
+    }
+
+    it.each(['PRODUCTION_STAGNANT', 'PRODUCTION_PROGRESS_ANOMALY'] as const)('%s：保持停止并留在待处理列表，不再续加投递次数', async (event) => {
+      vi.stubEnv('BACKGROUND_JOBS_MODE', 'durable');
+      round += 1;
+      const group = await createGroup(prefix, `scan_${round}`);
+      const restoreRouting = await routeOwnerTo(group.id);
+      restoreRule = await replaceRule(event, [group.id], '生产提醒 {orderNo}');
+      const orderId = `${prefix}_order_${round}`;
+      const orderNo = `SCAN-${round}`;
+      try {
+        await scanOnce(event, orderId, orderNo);
+        const job = await db.backgroundJob.findFirstOrThrow({ where: { dedupeKey: { startsWith: `notification:${event}:${orderId}:` } } });
+        transport.send.mockResolvedValue(limited);
+        let exhausted = await runJobOnce(job.id);
+        while (exhausted.status === BackgroundJobStatus.PENDING) exhausted = await runJobOnce(job.id);
+        expect(exhausted).toMatchObject({ status: BackgroundJobStatus.DEAD, attempts: 4, maxAttempts: 4 });
+        const stuck = await deliveryLog(job.dedupeKey, group.id);
+        const listed = async () => (await listUnresolvedNotificationLogs({ limit: 200 })).some((row) => row.id === stuck.id);
+        expect(await listed()).toBe(true);
+
+        await scanOnce(event, orderId, orderNo);
+
+        expect(await db.backgroundJob.findUniqueOrThrow({ where: { id: job.id } })).toEqual(exhausted);
+        expect(await listed()).toBe(true);
+        expect(sent()).toHaveLength(4);
+
+        // 明确补发仍由管理员在原任务上重试。
+        transport.send.mockReset().mockResolvedValue(ok);
+        expect(await retryDeadBackgroundJob(job.id)).toBe(true);
+        expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
+        expect(await deliveryLog(job.dedupeKey, group.id)).toMatchObject({ status: NotificationStatus.SUCCESS });
+      } finally {
+        await restoreRouting();
+      }
+    });
+  });
+
+  describe('等待重试期间不再发送', () => {
+    it('取消任务后，未送达的群结束为失败并写明任务已取消，已送达的群不变', async () => {
+      const { first, second, job } = await twoGroups();
+      transport.send.mockResolvedValueOnce(ok).mockResolvedValueOnce(limited);
+      expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.PENDING });
+      const waiting = await deliveryLog(job.dedupeKey, second.id);
+      expect(waiting.status).toBe(NotificationStatus.RETRYING);
+
+      expect(await cancelPendingBackgroundJob(job.id)).toBe(true);
+
+      expect(await db.backgroundJob.findUniqueOrThrow({ where: { id: job.id } })).toMatchObject({ status: BackgroundJobStatus.CANCELLED });
+      expect(await deliveryLog(job.dedupeKey, first.id)).toMatchObject({ status: NotificationStatus.SUCCESS });
+      expect(await deliveryLog(job.dedupeKey, second.id)).toMatchObject({
+        status: NotificationStatus.FAILED,
+        errorMessage: NOTIFICATION_JOB_CANCELLED_ERROR,
+        deliveryStateVersion: waiting.deliveryStateVersion + 1,
+      });
+      expect(sent()).toHaveLength(2);
+    });
+
+    it('取消任务不改动送达结果不明、仍待核对的群', async () => {
+      const { first, second, job } = await twoGroups();
+      transport.send.mockResolvedValueOnce(unknown).mockResolvedValueOnce(limited);
+      await runJobOnce(job.id);
+      await resolve(job.dedupeKey, first.id, 'NOT_DELIVERED_RETRY');
+      await db.notificationLog.update({
+        where: { deliveryKey_channelId: { deliveryKey: job.dedupeKey, channelId: second.id } },
+        data: { status: NotificationStatus.UNKNOWN, errorMessage: 'response lost after send' },
+      });
+
+      expect(await cancelPendingBackgroundJob(job.id)).toBe(true);
+
+      expect(await deliveryLog(job.dedupeKey, first.id)).toMatchObject({ status: NotificationStatus.FAILED, errorMessage: NOTIFICATION_JOB_CANCELLED_ERROR });
+      expect(await deliveryLog(job.dedupeKey, second.id)).toMatchObject({ status: NotificationStatus.UNKNOWN });
+    });
+
+    it('规则停用后下一轮不发送，全部未送达的群结束为失败', async () => {
+      const { first, second, job } = await twoGroups();
+      transport.send.mockResolvedValue(limited);
+      expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.PENDING });
+
+      await db.notificationRule.update({ where: { eventType: 'STOCK_ALERT' }, data: { isActive: false } });
+      expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
+
+      expect(sent()).toHaveLength(2);
+      for (const group of [first, second]) {
+        expect(await deliveryLog(job.dedupeKey, group.id)).toMatchObject({
+          status: NotificationStatus.FAILED, errorMessage: 'notification target removed before send' });
+      }
+    });
+  });
+
+  describe('已停用事件的自动重试已耗尽', () => {
+    it('留在待处理列表中，填写理由后可以结束并移出列表', async () => {
+      round += 1;
+      const group = await createGroup(prefix, `retired_${round}`);
+      const deliveryKey = `notification:CS_PERIOD_ENDING:${randomUUID()}`;
+      await db.backgroundJob.create({
+        data: {
+          type: 'NOTIFICATION',
+          queue: BackgroundJobQueue.LIGHT,
+          dedupeKey: deliveryKey,
+          payload: { event: 'CS_PERIOD_ENDING', payload: { periodId: 'retired-period' } },
+          status: BackgroundJobStatus.DEAD,
+          attempts: 4,
+          maxAttempts: 4,
+          lastErrorCode: 'UnknownNotificationEventError',
+        },
+      });
+      const stuck = await db.notificationLog.create({
+        data: {
+          eventType: 'CS_PERIOD_ENDING',
+          channelId: group.id,
+          deliveryKey,
+          destinationFingerprint: 'retired-fingerprint',
+          messageContent: '客服周期即将结束',
+          status: NotificationStatus.RETRYING,
+          errorMessage: 'http 429',
+          lastAttemptAt: new Date(),
+        },
+      });
+      const listed = async () => (await listUnresolvedNotificationLogs({ limit: 200 })).some((row) => row.id === stuck.id);
+
+      expect(await listed()).toBe(true);
+      const before = await countUnresolvedNotifications();
+      await closeUndeliveredNotification(stuck.id, owner, stuck.deliveryStateVersion, '客服周期已删除');
+
+      expect(await listed()).toBe(false);
+      expect(await countUnresolvedNotifications()).toBe(before - 1);
+      expect(await deliveryLog(deliveryKey, group.id)).toMatchObject({ status: NotificationStatus.FAILED, errorMessage: '人工关闭：客服周期已删除' });
     });
   });
 
