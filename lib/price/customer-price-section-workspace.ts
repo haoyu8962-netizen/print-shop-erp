@@ -1,6 +1,6 @@
 import 'server-only';
 import { blankPaperFact } from './blank-paper';
-import { blankPriceIdentityFromCondition, type BlankPriceIdentity } from './blank-price-identity';
+import { blankPaperPricingIssues, blankPriceIdentityFromCondition, type BlankPriceIdentity } from './blank-price-identity';
 
 import Decimal from 'decimal.js';
 import {
@@ -14,7 +14,6 @@ import {
   type CustomerPriceSection,
 } from './customer-price-section-membership';
 import {
-  CustomerPriceBookWorkspaceError,
   getCustomerPriceRuleTechnicalMeta,
   getCustomerPriceRuleGroupWorkspacePage,
   type CustomerPriceBookWorkspaceDraftSummaryDto,
@@ -325,47 +324,6 @@ function workspaceState(
   };
 }
 
-function workspaceStateKey(
-  workspace: CustomerPriceRuleGroupWorkspacePageDto,
-): string {
-  return JSON.stringify({
-    purpose: workspace.purpose,
-    current: workspace.currentBook?.id ?? null,
-    scheduled: workspace.scheduledBook?.id ?? null,
-    draft: workspace.draft?.id ?? null,
-  });
-}
-
-async function readAllWorkspaceGroups(
-  purpose: CustomerPriceBookPurpose,
-  now: Date,
-): Promise<CustomerPriceRuleGroupWorkspacePageDto> {
-  const first = await getCustomerPriceRuleGroupWorkspacePage(
-    { purpose, page: 1, pageSize: 100 },
-    now,
-  );
-  if (first.pageCount <= 1) return first;
-
-  const pages = await Promise.all(
-    Array.from({ length: first.pageCount - 1 }, (_, index) =>
-      getCustomerPriceRuleGroupWorkspacePage(
-        { purpose, page: index + 2, pageSize: 100 },
-        now,
-      ),
-    ),
-  );
-  const expectedState = workspaceStateKey(first);
-  if (pages.some((page) => workspaceStateKey(page) !== expectedState)) {
-    throw new CustomerPriceBookWorkspaceError(
-      '价格版本在分页读取期间发生变化，请重试',
-    );
-  }
-  return {
-    ...first,
-    groups: [first, ...pages].flatMap((page) => page.groups),
-  };
-}
-
 async function readShippingWeightPolicies(
   workspace: CustomerPriceRuleGroupWorkspacePageDto,
 ): Promise<CustomerPriceShippingWeightPolicyDto> {
@@ -395,6 +353,17 @@ async function readShippingWeightPolicies(
   };
 }
 
+async function readBlankPapers(): Promise<NonNullable<CustomerPriceSectionWorkspaceDto['blankPapers']>> {
+  const papers = await db.material.findMany({ where: { category: 'PAPER' } });
+  const issues = blankPaperPricingIssues(papers);
+  return papers.map((paper) => {
+    const fact = blankPaperFact(paper);
+    const issue = !paper.isActive && fact ? '纸张已停用' : issues.get(paper.id) ?? (paper.outOfStock ? '纸张缺货' : null);
+    return { id: paper.id, label: fact ? `${fact.paperWeightGsm}g${fact.paperType}` : paper.name,
+      isActive: paper.isActive, available: paper.isActive && issue === null, issue };
+  });
+}
+
 /**
  * Reads the existing version-aware workspaces and only projects their selected
  * current/draft rules. Version and draft-baseline selection remain owned by
@@ -405,8 +374,8 @@ export async function getCustomerPriceSectionWorkspace(
   now: Date = new Date(),
 ): Promise<CustomerPriceSectionWorkspaceDto> {
   if (section !== 'ship') {
-    const processing = await readAllWorkspaceGroups(
-      CustomerPriceBookPurpose.PROCESSING,
+    const processing = await getCustomerPriceRuleGroupWorkspacePage(
+      { purpose: CustomerPriceBookPurpose.PROCESSING, pageSize: 'all' },
       now,
     );
     return {
@@ -417,20 +386,14 @@ export async function getCustomerPriceSectionWorkspace(
       ]),
       shippingWeightPolicy: null,
       ...(section === 'blank' ? {
-        blankPapers: (await db.material.findMany({ where: { category: 'PAPER' } })).map((paper) => {
-          const fact = blankPaperFact(paper);
-          return { id: paper.id, label: fact ? `${fact.paperWeightGsm}g${fact.paperType}` : paper.name,
-            isActive: paper.isActive,
-            available: paper.isActive && !paper.outOfStock && fact !== null,
-            issue: !fact ? '纸张名称或克重不完整' : !paper.isActive ? '纸张已停用' : paper.outOfStock ? '纸张缺货' : null };
-        }),
+        blankPapers: await readBlankPapers(),
       } : {}),
     };
   }
 
   const [logistics, processing] = await Promise.all([
-    readAllWorkspaceGroups(CustomerPriceBookPurpose.LOGISTICS, now),
-    readAllWorkspaceGroups(CustomerPriceBookPurpose.PROCESSING, now),
+    getCustomerPriceRuleGroupWorkspacePage({ purpose: CustomerPriceBookPurpose.LOGISTICS, pageSize: 'all' }, now),
+    getCustomerPriceRuleGroupWorkspacePage({ purpose: CustomerPriceBookPurpose.PROCESSING, pageSize: 'all' }, now),
   ]);
   return {
     section,

@@ -13,7 +13,7 @@ import {
 } from './admin/table';
 import { db } from './db';
 import { writeAuditLogInTx, type AuditActor } from './audit-log';
-import { resolveBusinessCode } from './business-code';
+import { reserveCustomBusinessCode, resolveBusinessCode } from './business-code';
 import { sortBySearchRelevance } from './search-ranking';
 import type { CreatePartyInput, UpdatePartyInput } from './auth/schemas';
 import { addressNeedsDetail } from './auth/schemas/party';
@@ -394,6 +394,8 @@ export async function updateParty(
   actor: AuditActor,
 ): Promise<PartySummary> {
   return db.$transaction(async (tx) => {
+    // 与创建采购单互斥：先锁往来单位，再核对类型和已有单据。
+    await tx.$queryRaw`SELECT id FROM "Party" WHERE id = ${id} FOR UPDATE`;
     const target = await tx.party.findUnique({
       where: { id },
       select: {
@@ -430,6 +432,7 @@ export async function updateParty(
 
     const beforeRow = await tx.party.findUnique({ where: { id }, select: PARTY_SELECT });
     const before = beforeRow ? normalizePartyRow(beforeRow) : null;
+    if (beforeRow?.code !== data.code) await reserveCustomBusinessCode('PARTY', data.code, tx);
     await tx.party.update({
       where: { id },
       data: {

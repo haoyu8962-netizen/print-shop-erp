@@ -55,6 +55,8 @@ export function SalaryRuleSettingsForm({
     <form
       key={`${selectedKey}:${current?.id ?? 'new'}`}
       action={formAction}
+      // React 会在提交结束后重置表单；只有保存成功才恢复为当前生效的规则，失败须保留输入。
+      onReset={(event) => { if (state?.status !== 'success') event.preventDefault(); }}
       aria-busy={pending}
       className="space-y-5"
       noValidate

@@ -9,6 +9,7 @@ const {
   revalidatePathMock,
   redirectMock,
   MockMaterialInvariantError,
+  MockMaterialNameConflictError,
   MockMaterialUnitChangeError,
 } = vi.hoisted(() => ({
   permissionsMock: { requirePermission: vi.fn() },
@@ -29,6 +30,7 @@ const {
       this.name = 'MaterialInvariantError';
     }
   },
+  MockMaterialNameConflictError: class extends Error {},
   MockMaterialUnitChangeError: class extends Error {
     constructor(message: string) {
       super(message);
@@ -47,6 +49,7 @@ vi.mock('@/lib/material', () => ({
   createMaterialTransaction: materialMock.createMaterialTransaction,
   getMaterialSummary: materialMock.getMaterialSummary,
   MaterialInvariantError: MockMaterialInvariantError,
+  MaterialNameConflictError: MockMaterialNameConflictError,
   MaterialUnitChangeError: MockMaterialUnitChangeError,
 }));
 vi.mock('next/cache', () => ({ revalidatePath: revalidatePathMock }));
@@ -258,6 +261,20 @@ describe('createMaterialAction', () => {
       expect(result.fieldErrors.code).toContain('该物料编码已被占用');
     }
   });
+
+  it('启用纸张重名时在名称处提示，启用按钮按整体错误提示', async () => {
+    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
+    const driverError = Object.assign(new Error('重复'), {
+      code: 'P2002', meta: { driverAdapterError: { cause: { constraint: { fields: ['lower(btrim(name'] } } } },
+    });
+    const message = '已存在同名的启用纸张，请使用唯一名称或先停用旧记录';
+    materialMock.createMaterial.mockRejectedValueOnce(driverError);
+    expect(await createMaterialAction(null, fd(validMaterial))).toEqual({ status: 'invalid', fieldErrors: { name: [message] } });
+    materialMock.createMaterial.mockRejectedValueOnce(new MockMaterialNameConflictError('与其他纸张重名'));
+    expect(await createMaterialAction(null, fd(validMaterial))).toEqual({ status: 'invalid', fieldErrors: { name: ['与其他纸张重名'] } });
+    materialMock.setMaterialActive.mockRejectedValueOnce(driverError);
+    expect(await setMaterialActiveAction('mat1', true)).toEqual({ status: 'error', message });
+  });
 });
 
 describe('updateMaterialAction', () => {
@@ -454,6 +471,17 @@ describe('createMaterialTransactionAction', () => {
     expect(result).toEqual({
       status: 'error',
       message: '库存不足，不能出库到负数',
+    });
+  });
+
+  it('遇到并发冲突时返回可再次提交的提示', async () => {
+    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
+    materialMock.createMaterialTransaction.mockRejectedValueOnce(
+      Object.assign(new Error('write conflict'), { code: 'P2034' }),
+    );
+    expect(await createMaterialTransactionAction('mat1', null, fd(validTx))).toEqual({
+      status: 'error',
+      message: '其他单据正在更新同一物料的库存，本次没有保存，请再次提交',
     });
   });
 

@@ -21,9 +21,27 @@ it.each([202, 503])('recovers the same queued job from a %s page', async initial
 });
 it('bounds unavailable recovery and never retries a business failure or authorization denial', async () => {
   const h = await harness(); h.fetch.mockResolvedValue(unavailable()); h.advance(120000); await h.tick(); expect(h.callbacks).toHaveLength(0);
-  for (const response of [Response.json({ state: 'failed', code: 'PDF_VERSION_CHANGED', retryUrl: '/api/orders/o/pdf', title: '已更新', message: '重试' }, { status: 500 }), new Response('', { status: 401 }), new Response('', { status: 403 })]) {
+  for (const response of [Response.json({ state: 'failed', code: 'PDF_VERSION_CHANGED', retryUrl: '/api/orders/o/pdf', title: '已更新', message: '重试' }, { status: 409 }), new Response('', { status: 401 }), new Response('', { status: 403 })]) {
     const h = await harness(); h.fetch.mockResolvedValue(response); await h.tick(); expect(h.callbacks).toHaveLength(0);
   }
+});
+it('反向代理限流时放慢查询并保留原页，不占用网络失败次数，两分钟后停止', async () => {
+  const h = await harness();
+  const limited = () => new Response('<html>429 Too Many Requests</html>', { status: 429, headers: { 'Content-Type': 'text/html' } });
+  h.fetch.mockResolvedValueOnce(limited()).mockResolvedValueOnce(limited()).mockResolvedValueOnce(limited()).mockResolvedValueOnce(limited())
+    .mockResolvedValueOnce(Response.json({ state: 'ready' }));
+  for (let index = 0; index < 4; index += 1) await h.tick();
+  expect(h.nodes.get('message')!.textContent).toBe('');
+  await h.tick();
+  expect(h.replace).toHaveBeenCalledWith('https://erp.test/api/orders/o/pdf?jobId=j');
+
+  const bounded = await harness();
+  bounded.fetch.mockResolvedValue(limited());
+  bounded.advance(120000);
+  await bounded.tick();
+  expect(bounded.callbacks).toHaveLength(0);
+  expect(bounded.nodes.get('message')!.textContent).toContain('查询过于频繁');
+  expect(bounded.replace).not.toHaveBeenCalled();
 });
 it('retries transient network errors within a finite budget', async () => {
   const h = await harness(); h.fetch.mockRejectedValue(new Error('offline'));

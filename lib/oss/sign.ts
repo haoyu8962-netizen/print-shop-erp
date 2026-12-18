@@ -6,7 +6,9 @@ import { designFileNameIssue } from './design-file-name';
 import {
   ALLOWED_EXTENSIONS,
   ALLOWED_MIME,
+  DesignFileType,
   FILE_SIZE_LIMITS,
+  fileSizeLimitLabel,
   type SignUploadParams,
   type SignUploadResult,
   type StsCredentials,
@@ -45,7 +47,7 @@ function validate(params: SignUploadParams): Record<string, string[]> | null {
     (errors.fileSize ??= []).push('文件大小无效');
   } else if (params.fileSize > sizeLimit) {
     (errors.fileSize ??= []).push(
-      `文件过大（${params.fileType} 上限 ${Math.round(sizeLimit / (1024 * 1024))} MiB）`,
+      `文件过大（${params.fileType === DesignFileType.CDR ? 'CDR 文件' : '设计图'}上限 ${fileSizeLimitLabel(params.fileType)}）`,
     );
   }
 

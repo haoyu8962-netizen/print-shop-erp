@@ -275,6 +275,15 @@ it('keeps the page and does not record when the file cannot be fetched, and can 
   await expect.element(page.getByRole('button', { name: '打印所选（2）' })).toBeEnabled();
   expect(m.record).not.toHaveBeenCalled();
 });
+it('记录被拒时按工单号说明失败的工单和原因，不交付文件', async () => {
+  m.record.mockResolvedValueOnce({ status: 'error', message: '未能记为已打印，请按下列工单的原因处理后重新生成',
+    issues: [{ position: 2, message: '工单已不在生产中，请取消选择后重新生成' }] });
+  mount(); await page.getByRole('button', { name: '打印所选（2）' }).click();
+  await page.getByRole('button', { name: '下载 PDF' }).click();
+  await expect.element(page.getByRole('alert')).toHaveTextContent(
+    '未能取得打印文件：未能记为已打印，请按下列工单的原因处理后重新生成。GD-1：工单已不在生产中，请取消选择后重新生成');
+  expect(m.deliverFile).not.toHaveBeenCalled();
+});
 it('does not deliver a file whose record was refused, but delivers when the record result is unknown and retries only the record', async () => {
   m.record.mockResolvedValueOnce({ status: 'error', message: '工单内容已变化，请重新选择并生成' }).mockRejectedValueOnce(new Error('offline'));
   mount(); await page.getByRole('button', { name: '打印所选（2）' }).click();

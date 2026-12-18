@@ -5,7 +5,7 @@ import { page, commands } from 'vitest/browser';
 import '@/app/globals.css';
 
 const mocks = vi.hoisted(() => ({ sign: vi.fn(), record: vi.fn(), remove: vi.fn(), refresh: vi.fn() }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 // ExternalSalesOrderFormRail 经 ui-business 桶文件带入 NavCard / PendingLink 等
 // 真实 next/link 使用者；Browser Mode 里真实 next/link 会因 process 未定义而崩溃。
 vi.mock('next/link', () => ({
@@ -19,6 +19,7 @@ vi.mock('@/actions/design-upload', () => ({
   signDesignUploadAction: mocks.sign,
   recordDesignUploadAction: mocks.record,
   deleteOrderItemDesignAction: mocks.remove,
+  refreshDesignFilesAction: mocks.refresh,
 }));
 import { OrderFormBRail } from '../ExternalSalesOrderFormRail';
 import { DesignUploadPanel } from '../DesignUploadPanel';
@@ -68,6 +69,7 @@ it('explains a blocked file request and retries with a fresh signature without r
   const url = 'https://upload.invalid/design/test.png';
   mocks.sign.mockResolvedValue({ status: 'ok', putUrl: url, objectKey: 'design/test.png' });
   mocks.record.mockResolvedValue({ ok: true });
+  mocks.refresh.mockResolvedValue(undefined);
   const originalFetch = globalThis.fetch;
   let blocked = true;
   vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {

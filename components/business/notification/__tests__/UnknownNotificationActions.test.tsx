@@ -53,6 +53,8 @@ function render(retryUnavailableReason: string | null) {
     <UnknownNotificationActions
       logId="log-1"
       stateVersion={7}
+      message="急单提醒 · 工单号：GD-1"
+      groupName="排产群"
       retryUnavailableReason={retryUnavailableReason}
     />,
   );

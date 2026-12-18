@@ -113,14 +113,10 @@ export async function AdminOrdersWorkspaceContent({
         { submitters: [], workers: [], crafts: [] },
         '筛选选项暂时无法加载',
       ),
-      optionalAdminRead(
+      // 读取失败传 null，看板卡提示无法读取，不能显示成零元零张。
+      optionalAdminRead<Awaited<ReturnType<typeof getAgentMonthlyBillingStats>> | null>(
         getAgentMonthlyBillingStats(),
-        {
-          receivableAmount: '0.00',
-          receivableBillCount: 0,
-          unbilledOrderCount: 0,
-          draftBillCount: 0,
-        },
+        null,
         '账单统计暂时无法加载',
       ),
       optionalAdminRead(

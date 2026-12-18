@@ -1,4 +1,5 @@
 import 'server-only';
+import { loadUnknownProcessingOrderIds } from '@/lib/order/export-amounts';
 import { analyticsRead, readOrders, type AnalyticsTx, type AnalyticsActor } from './queries';
 import { categoryGroups, orderReport, structureReport } from './reports';
 import { costReport } from './costs';
@@ -17,7 +18,9 @@ export async function readAnalyticsReport(tx: AnalyticsTx, filters: AnalyticsFil
       const crafts = await tx.craft.findMany({ select: { id: true, name: true } });
       return structureReport(orders, filters, new Map(crafts.map(craft => [craft.id, craft.name])), all);
     }
-    const report = orderReport(orders, filters, all);
+    const pendingIds = orders.filter(order => order.pricingStatus === 'PENDING_ADMIN_CONFIRMATION').map(order => order.id);
+    const unpricedProcessing = pendingIds.length ? await loadUnknownProcessingOrderIds(tx, { id: { in: pendingIds } }) : new Set<string>();
+    const report = orderReport(orders, filters, unpricedProcessing, all);
     if (filters.view === 'overview') report.tables.unshift({ title: '产品线分布', columns: ['产品线', '工单数'], rows: categoryGroups(orders).map(group => [textCell(group.name), quantityCell(String(group.count))]), note: '同一工单可属于多条产品线，各组不可相加。' });
     return report;
 }

@@ -1,4 +1,4 @@
-import { Readable } from 'node:stream';
+import { Readable, Writable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { artifactMock, auditMock, clockMock, dbMock, enqueueMock, xlsxMock } = vi.hoisted(
@@ -40,6 +40,13 @@ const { artifactMock, auditMock, clockMock, dbMock, enqueueMock, xlsxMock } = vi
   }),
 );
 
+const { createWriteStreamMock } = vi.hoisted(() => ({ createWriteStreamMock: vi.fn() }));
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  createWriteStreamMock.mockImplementation(actual.createWriteStream);
+  return { ...actual, createWriteStream: createWriteStreamMock };
+});
+
 vi.mock('@/lib/db', () => ({ db: dbMock }));
 vi.mock('@/lib/audit-log', () => ({ writeAuditLogInTx: auditMock }));
 vi.mock('@/lib/background-jobs/repository', () => ({
@@ -64,11 +71,14 @@ import {
 import {
   AgentMonthlyBillExportActorInvalidError,
   AgentMonthlyBillExportExpiredError,
+  AgentMonthlyBillExportFailedError,
   AgentMonthlyBillExportNotFoundError,
   AgentMonthlyBillExportSnapshotError,
+  AgentMonthlyBillExportUnavailableError,
   InvalidAgentMonthlyBillExportRequestError,
   prepareAgentMonthlyBillExportDownload,
   processQueuedAgentMonthlyBillExport,
+  readAgentMonthlyBillExportFileInfo,
   requestAgentMonthlyBillExport,
 } from '../export';
 
@@ -377,6 +387,62 @@ describe('processQueuedAgentMonthlyBillExport', () => {
     );
   });
 
+  it('发布结果丢失且复查也失败时保留本次文件，交给未登记文件清理', async () => {
+    const responseLost = new Error('commit response lost');
+    dbMock.agentMonthlyBillExport.findUnique
+      .mockResolvedValueOnce(exportRow({ createdBy: { ...actor, isActive: true } }))
+      .mockRejectedValueOnce(new Error('connection reset'));
+    dbMock.agentMonthlyBillExportSnapshot.findMany.mockResolvedValue([]);
+    dbMock.agentMonthlyBillExport.findUniqueOrThrow.mockResolvedValue(exportRow({ status: AgentMonthlyBillExportStatus.READY }));
+    dbMock.$transaction
+      .mockImplementationOnce(async (callback) => callback(dbMock))
+      .mockImplementationOnce(async (callback) => {
+        await callback(dbMock);
+        throw responseLost;
+      });
+
+    const outcome = await processQueuedAgentMonthlyBillExport('export-1').catch((error: unknown) => error);
+    expect(dbMock.agentMonthlyBillExport.findUnique).toHaveBeenCalledTimes(2);
+    expect(artifactMock.deleteAgentMonthlyBillExportArtifact).not.toHaveBeenCalled();
+    // 无法确认是否已发布时报告原错误，由后台重试复查。
+    expect(outcome).toBe(responseLost);
+  });
+
+  it('等待下一批账单时清单写入失败（磁盘已满），导出失败并清理，进程不退出', async () => {
+    dbMock.agentMonthlyBillExport.findUnique.mockResolvedValueOnce(
+      exportRow({ createdBy: { ...actor, isActive: true } }),
+    );
+    const manifest = new Writable({
+      highWaterMark: 1 << 20,
+      write(_chunk, _encoding, callback) {
+        callback();
+      },
+    });
+    process.nextTick(() => manifest.emit('open'));
+    createWriteStreamMock.mockReturnValueOnce(manifest);
+    const diskFull = Object.assign(new Error('ENOSPC: no space left on device, write'), {
+      code: 'ENOSPC',
+    });
+    let errorListenersWhileWaiting = -1;
+    dbMock.agentMonthlyBillExportSnapshot.findMany
+      .mockResolvedValueOnce(
+        Array.from({ length: 500 }, (_, index) => ({ id: `snapshot-${index}` })),
+      )
+      .mockImplementationOnce(async () => {
+        // 首批已写入缓冲、未触发等待；查询下一批期间写入失败。
+        errorListenersWhileWaiting = manifest.listenerCount('error');
+        manifest.destroy(diskFull);
+        await new Promise((resolve) => setImmediate(resolve));
+        return [];
+      });
+
+    await expect(processQueuedAgentMonthlyBillExport('export-1')).rejects.toBe(diskFull);
+    expect(errorListenersWhileWaiting).toBeGreaterThan(0);
+    expect(xlsxMock).not.toHaveBeenCalled();
+    expect(artifactMock.deleteAgentMonthlyBillExportArtifact).toHaveBeenCalledTimes(1);
+    expect(dbMock.agentMonthlyBillExport.updateMany).not.toHaveBeenCalled();
+  });
+
   it('keeps the request-time DRAFT row when the live bill becomes CONFIRMED before execution', async () => {
     dbMock.agentMonthlyBillExport.findUnique.mockResolvedValueOnce(null);
     dbMock.agentMonthlyBill.findMany.mockResolvedValueOnce([snapshotSource()]);
@@ -561,6 +627,50 @@ describe('prepareAgentMonthlyBillExportDownload', () => {
         actor,
       }),
     );
+  });
+
+  const readyExport = () => exportRow({
+    status: AgentMonthlyBillExportStatus.READY, artifactName: 'export-1.xlsx', byteSize: BigInt(4), completedAt: NOW,
+  });
+
+  it.each(['EMFILE', 'ENFILE', 'EACCES', 'EIO'])('打开文件遇到 %s 时不改动记录，恢复后可再次下载', async (code) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    dbMock.agentMonthlyBillExport.findUnique.mockResolvedValue(readyExport());
+    const cause = Object.assign(new Error(code), { code });
+    artifactMock.openAgentMonthlyBillExportArtifact.mockRejectedValueOnce(cause);
+
+    const failure = await prepareAgentMonthlyBillExportDownload('export-1', actor, NOW).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(AgentMonthlyBillExportUnavailableError);
+    expect(failure).toMatchObject({ cause });
+    expect(log).toHaveBeenCalledWith('[agent-bill-export] artifact unavailable', { exportId: 'export-1', code });
+    expect(dbMock.agentMonthlyBillExport.updateMany).not.toHaveBeenCalled();
+    expect(auditMock).not.toHaveBeenCalled();
+    log.mockRestore();
+
+    artifactMock.openAgentMonthlyBillExportArtifact.mockResolvedValue({ stream: Readable.from([Buffer.from('xlsx')]), byteLength: 4 });
+    await expect(prepareAgentMonthlyBillExportDownload('export-1', actor, NOW)).resolves.toMatchObject({ byteLength: 4 });
+  });
+
+  it('只读取文件信息时关闭文件，不计下载也不写下载记录', async () => {
+    const stream = Readable.from([Buffer.from('xlsx')]);
+    dbMock.agentMonthlyBillExport.findUnique.mockResolvedValue(readyExport());
+    artifactMock.openAgentMonthlyBillExportArtifact.mockResolvedValue({ stream, byteLength: 4 });
+    await expect(readAgentMonthlyBillExportFileInfo('export-1', actor, NOW)).resolves.toEqual({ byteLength: 4, fileName: '代理商月账单.xlsx' });
+    expect(stream.destroyed).toBe(true);
+    expect(dbMock.agentMonthlyBillExport.update).not.toHaveBeenCalled();
+    expect(auditMock).not.toHaveBeenCalled();
+    await expect(readAgentMonthlyBillExportFileInfo('export-1', { ...actor, id: 'admin-2' }, NOW)).rejects.toBeInstanceOf(AgentMonthlyBillExportNotFoundError);
+  });
+
+  it('文件已经丢失时把记录改为失败，不计下载', async () => {
+    dbMock.agentMonthlyBillExport.findUnique.mockResolvedValue(readyExport());
+    artifactMock.openAgentMonthlyBillExportArtifact.mockRejectedValue(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+    await expect(prepareAgentMonthlyBillExportDownload('export-1', actor, NOW)).rejects.toBeInstanceOf(AgentMonthlyBillExportFailedError);
+    expect(dbMock.agentMonthlyBillExport.updateMany).toHaveBeenCalledWith({
+      where: { id: 'export-1', status: AgentMonthlyBillExportStatus.READY, artifactName: 'export-1.xlsx' },
+      data: expect.objectContaining({ status: AgentMonthlyBillExportStatus.FAILED, lastErrorCode: 'AgentMonthlyBillExportArtifactMissingError' }),
+    });
+    expect(auditMock).not.toHaveBeenCalled();
   });
 });
 

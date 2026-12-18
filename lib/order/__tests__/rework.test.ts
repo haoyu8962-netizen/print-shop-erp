@@ -234,6 +234,7 @@ describe('createReworkOrder', () => {
       .mockResolvedValueOnce(sourceOrder)
       .mockResolvedValueOnce({
         id: 'rework-1',
+        status: OrderStatus.SCHEDULING,
         orderNo: 'GD-260731-001',
         customerRef: null,
         totalAmount: '0.00',
@@ -411,8 +412,8 @@ describe('createReworkOrder', () => {
       'ORDER_SUBMITTED',
       expect.objectContaining({
         orderId: 'rework-1',
-        summary: '重做工单已提交，待工厂确认',
-        deepLink: '/orders#wo=GD-260731-001',
+        summary: '重做工单已提交，已下发生产',
+        deepLink: '/orders?wo=GD-260731-001',
       }),
       { dedupeKey: 'notification:ORDER_SUBMITTED:rework-1' },
     );
@@ -594,6 +595,7 @@ describe('createReworkOrder', () => {
     dbMock.order.findUnique.mockResolvedValueOnce(sourceOrder);
     dbMock.order.findUniqueOrThrow.mockResolvedValueOnce({
       id: 'rework-1',
+      status: OrderStatus.PACKING,
       orderNo: 'GD-260731-001',
       customerRef: null,
       totalAmount: '0.00',
@@ -609,7 +611,11 @@ describe('createReworkOrder', () => {
       1,
       dbMock,
       'ORDER_SUBMITTED',
-      expect.objectContaining({ orderId: 'rework-1', urgentMark: '🚨 急单' }),
+      expect.objectContaining({
+        orderId: 'rework-1',
+        urgentMark: '🚨 急单',
+        summary: '重做工单已提交，待发货',
+      }),
       { dedupeKey: 'notification:ORDER_SUBMITTED:rework-1' },
     );
     expect(enqueueNotificationMock).toHaveBeenNthCalledWith(

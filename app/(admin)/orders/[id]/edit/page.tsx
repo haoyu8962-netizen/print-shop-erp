@@ -2,10 +2,12 @@ import { getOrderProductionReadiness } from '@/lib/order/production-readiness-qu
 import { ProductionReadinessWarning } from '@/components/business/order/ProductionReadinessWarning';
 import { getLegacyProductionFactsRepair } from '@/lib/order/legacy-production-facts-presentation';
 import { LegacyProductionFactsRepairForm } from '@/components/business/order/LegacyProductionFactsRepairForm';
+import { OrderOperationResult } from '@/components/business/order/OrderOperationResult';
 import { OrderItemRemarkForm } from '@/components/business/order/OrderItemRemarkForm';
 import { SalesOrderEditor } from '@/components/business/order/SalesOrderEditor';
 import { AddOrderShipmentForm } from '@/components/business/order/AddOrderShipmentForm';
 import { OrderCommercialDetailsManager } from '@/components/business/order/OrderCommercialDetailsManager';
+import { CommercialFeesAfterSubmitNotice } from '@/components/business/order/CommercialFeesAfterSubmitNotice';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { ChevronDown } from 'lucide-react';
 import { AdminOrderEditor } from '@/components/business/order/AdminOrderEditor';
@@ -24,8 +26,12 @@ import {
 import { listExternalCreateOrderFoilOptions } from '@/lib/material';
 import { getOrderExternalSalesAssociation } from '@/lib/order/external-sales-association';
 import { listActiveOrderChangeCatalogProducts } from '@/lib/order/change-request-catalog-query';
-import { isFulfillmentPricingStatus } from '@/lib/order/fulfillment-pricing-policy';
-import { isOrderPricingReviewAllowedStatus } from '@/lib/order/pricing-status';
+import { AdminOrderFeeEditor } from '@/components/business/order/AdminOrderFeeEditor';
+import { canEditAllOrderFees } from '@/lib/order/admin-fee-policy';
+import { isFreightOnlyPricingPending } from '@/lib/order/fulfillment-pricing-policy';
+import { adminOrderFeeEntries } from '@/lib/order/admin-fee-entries';
+import { hasLogisticsChargeRows } from '@/lib/order/settlement';
+import { isSampleOrder } from '@/lib/order/purpose';
 import { hasShippedShipment } from '@/lib/order/change-request-shipment-guard';
 import {
   OrderSavedConfiguration,
@@ -79,24 +85,28 @@ export default async function EditOrderPage({ params }: PageProps) {
   const external =
     'settlementType' in order &&
     order.settlementType === OrderSettlementType.EXTERNAL_SALES;
-  const pricingPending =
-    'pricingStatus' in order &&
-    order.pricingStatus === OrderPricingStatus.PENDING_ADMIN_CONFIRMATION;
-  const canPrice =
-    user.role === Role.ADMIN &&
-    !pending &&
-    pricingPending &&
-    isOrderPricingReviewAllowedStatus(order.status);
+  // 与详情共用：打样只开放整单核价，寄样只核对物流费用，普通单才维护版费与附加费用。
+  const feeEntries = adminOrderFeeEntries({
+    status: order.status,
+    purpose: order.purpose,
+    settlementType: 'settlementType' in order ? String(order.settlementType) : null,
+    pricingStatus: 'pricingStatus' in order ? String(order.pricingStatus) : null,
+    priceRevision: 'priceRevision' in order ? Number(order.priceRevision) : null,
+    hasLogisticsRows: hasLogisticsChargeRows(order.customerCharges),
+  });
+  const pricingPending = feeEntries.pricingPending;
+  const canPrice = user.role === Role.ADMIN && !pending && feeEntries.pricingReview;
   const canCorrectFreight =
     user.role === Role.ADMIN &&
     !pending &&
-    external &&
-    isFulfillmentPricingStatus(order.status) &&
+    feeEntries.fulfillmentReview &&
     order.settledAt === null;
   const showSavedPricingReadiness = 'pricingStatus' in order && order.pricingStatus === OrderPricingStatus.ADMIN_CONFIRMED && (order.status === OrderStatus.SUBMITTED || order.status === OrderStatus.PENDING_FACTORY);
   const readiness = showSavedPricingReadiness ? await getOrderProductionReadiness(order.id) : undefined;
   return <><ProductionReadinessWarning readiness={readiness} saved /><AdministratorOrderEdit {...{order, external, pending, pricingPending, canPrice,
-    canCorrectFreight, id, canModify, products, foilColors, fieldset, externalSalesAssociation}} /></>;
+    canCorrectFreight, id, canModify, products, foilColors, fieldset, externalSalesAssociation,
+    commercialDetails: feeEntries.commercialDetails, commercialDetailsAfterSubmit: feeEntries.commercialDetailsAfterSubmit,
+    billsLogistics: feeEntries.billsLogistics}} /></>;
 
 }
 
@@ -125,20 +135,24 @@ type RenderEditorFeesOptions = {
   pricingPending: boolean;
   canPrice: boolean;
   canCorrectFreight: boolean;
+  commercialDetails: boolean;
+  commercialDetailsAfterSubmit: boolean;
+  billsLogistics: boolean;
 };
 
 function EditorFeesSection({
   order,
-  external,
   pending,
   pricingPending,
   canPrice,
   canCorrectFreight,
+  commercialDetails,
+  commercialDetailsAfterSubmit,
 }: RenderEditorFeesOptions) {
   return (
     <>
       <OrderSavedConfiguration order={order} canEditDesigns={false} feesOnly />
-      {external && !pending && 'priceRevision' in order ? (
+      {commercialDetails && !pending && 'priceRevision' in order ? (
         <Disclosure className="rounded-xl border bg-card">
           <DisclosureSummary className="justify-between gap-3 px-4 py-4 sm:px-6">
             <h2 className="text-base font-semibold">版费与其他费用</h2>
@@ -196,10 +210,10 @@ function EditorFeesSection({
             />
           </div>
         </Disclosure>
-      ) : null}
+      ) : commercialDetailsAfterSubmit && !pending ? <CommercialFeesAfterSubmitNotice /> : null}
       {canPrice ? (
         <Disclosure className="rounded-xl border bg-card">
-          <DisclosureSummary className="px-4 py-3">核对自动报价与待核费用</DisclosureSummary>
+          <DisclosureSummary className="px-4 py-3">{order.purpose === 'PROOF' ? '整单核价' : '核对自动报价与待核费用'}</DisclosureSummary>
           <div className="border-t p-4">
 
             <OrderPricingReviewForm
@@ -209,7 +223,12 @@ function EditorFeesSection({
           </div>
         </Disclosure>
       ) : null}
-      {canCorrectFreight ? (
+      {canCorrectFreight && pricingPending && 'settlementType' in order && canEditAllOrderFees(order) && !isFreightOnlyPricingPending(order.pricingRevisions) ? (
+        <>
+          <ActionNotice tone="info" title="新增地址或修改内容后费用待核对，核对前不能发货或结算。" />
+          <AdminOrderFeeEditor key={`${order.revision}:${order.editVersion}`} orderId={order.id} />
+        </>
+      ) : canCorrectFreight ? (
         <Card>
           <CardContent className="pt-4">
             <FulfillmentPricingReviewForm
@@ -232,7 +251,7 @@ function EditorFeesSection({
 }
 
 function AdministratorOrderEdit({order, external, pending, pricingPending, canPrice,
-  canCorrectFreight, id, canModify, products, foilColors, fieldset, externalSalesAssociation}:
+  canCorrectFreight, commercialDetails, commercialDetailsAfterSubmit, billsLogistics, id, canModify, products, foilColors, fieldset, externalSalesAssociation}:
   RenderEditorFeesOptions & {
     id: string; canModify: boolean;
     products: Awaited<ReturnType<typeof listActiveOrderChangeCatalogProducts>>;
@@ -255,7 +274,11 @@ function AdministratorOrderEdit({order, external, pending, pricingPending, canPr
     return (
       <>
         <BreadcrumbEntity label={order.customName} />
-        {canRepairProductionFacts && repairFacts ? <LegacyProductionFactsRepairForm canRepair={canRepairProductionFacts} key={`repair-${order.revision}`} facts={repairFacts} /> : null}
+        {/* 结果层只按工单挂载：资料补齐后补录表单移除，保存结果仍要看得到。 */}
+        <OrderOperationResult key={`repair-result-${order.id}`}>{canRepairProductionFacts && repairFacts ? <LegacyProductionFactsRepairForm canRepair={canRepairProductionFacts} key={`repair-${order.revision}`} facts={repairFacts} /> : null}</OrderOperationResult>
+        {/* 编辑器随编辑版本重建，费用区的核价、收费和物流费用结果由外层按工单保留。 */}
+        {/* 传入价格版本：之后添加地址等改动让总额变化时，旧的收费或核价结果随之收起。 */}
+        <OrderOperationResult key={`editor-result-${order.id}`} priceRevision={'priceRevision' in order ? Number(order.priceRevision) : null}>
         <AdminOrderEditor
           key={`${order.id}:${order.editVersion}`}
           orderId={order.id}
@@ -264,9 +287,9 @@ function AdministratorOrderEdit({order, external, pending, pricingPending, canPr
           revision={order.revision}
           workOrderVersion={order.workOrderVersion}
           canModify={canModify}
-          canAdd={canModify && order.status === OrderStatus.DRAFT && order.packagingGroups.length === 0}
           canEditDesigns={order.status === OrderStatus.DRAFT && !pending}
           productionLocked={productionLocked}
+          sampleOrder={isSampleOrder(order.purpose)}
           products={products}
           foilColors={foilColors.map((color) => color.name)}
           items={order.items.map((item) => ({
@@ -323,6 +346,7 @@ function AdministratorOrderEdit({order, external, pending, pricingPending, canPr
             packagingDetails: <OrderSavedPackaging key="packaging" order={order} />,
             isExternalSales: external,
             isSfCollect: order.isSfCollect,
+            billsFreight: billsLogistics,
             blocked: Boolean(pending),
             initial: {
               customName: order.customName,
@@ -363,7 +387,7 @@ function AdministratorOrderEdit({order, external, pending, pricingPending, canPr
                 expectedEditVersion={order.editVersion}
                 expectedWorkOrderVersion={order.workOrderVersion}
                 expectedPriceRevision={Number(order.priceRevision)}
-                allowManualPricing={external && order.billingMode !== 'NO_CHARGE' && order.status !== OrderStatus.DRAFT}
+                allowManualPricing={billsLogistics && order.billingMode !== 'NO_CHARGE' && order.status !== OrderStatus.DRAFT}
                 nextSequence={Math.max(0, ...order.shipments.map((row) => row.sequence)) + 1}
                 sources={order.shipments
                   .filter((row) => !row.trackingNo && row.weightKg === null && row.registrationVersion === 0)
@@ -384,9 +408,10 @@ function AdministratorOrderEdit({order, external, pending, pricingPending, canPr
           }
           fees=<EditorFeesSection key="fees" {...{
               order, external, pending, pricingPending,
-              canPrice, canCorrectFreight,
+              canPrice, canCorrectFreight, commercialDetails, commercialDetailsAfterSubmit, billsLogistics,
             }} />
         />
+        </OrderOperationResult>
       </>
     );
 

@@ -1,4 +1,4 @@
-import { orderShippingAvailability } from './shipping-availability';
+import { orderShippingAvailability, orderShippingRecoveryHref } from './shipping-availability';
 import { readProductionRouting, type ProductionRouting } from '../production/routing';
 import { inspectOrderProductionReadinessInTx } from './production-readiness';
 import 'server-only';
@@ -10,10 +10,8 @@ import {
   DesignFileType,
   OrderChangeRequestStatus,
   OrderCustomerChargeStatus,
-  OrderItemQuoteDisposition,
   OrderPricingStatus,
   OrderPrintJobState,
-  OrderQuotedFeeCompleteness,
   OrderStatus,
   OutsourceStatus,
   Prisma,
@@ -21,17 +19,21 @@ import {
   TaskStatus,
 } from '../../generated/prisma/client';
 import { paginationWindow } from '../admin/table';
+import { isUnbilledOrder } from '../agent-monthly-billing/eligibility';
 import { orderChangeRequestItemsSchema } from '../auth/schemas';
 import { db } from '../db';
 import { signDesignReadUrl } from '../oss/read-url';
+import { orderItemPaperLabel } from '../rules/paper-label';
 import {
   getWorkOrderProgressByOrderIds,
   type WorkOrderProgressProjection,
 } from '../production/work-order-progress-query';
-import { selectOrderCustomerFee } from './customer-fee';
-import { buildOrderWhere } from './list-query';
-import { outsourceCoverageApplies, findUndercoveredOutsourceItems } from '../outsource/coverage';
+import { currentCustomerFee, hasIncompleteCustomerFee, type CurrentCustomerFee } from './current-customer-fee';
+import { isFulfillmentPricingPending } from './fulfillment-pricing-policy';
+import { buildOrderWhere, loadWorkerJobVersions } from './list-query';
+import { applyOutsourceScope, collectOutsourceCraftIds, outsourceCoverageApplies, findUndercoveredOutsourceItems } from '../outsource/coverage';
 import { promisedDaysLeft } from './promised-date';
+import { packagingCountSummaries, proposedPackText } from './change-request-display';
 import { shippedShipmentViolation } from './change-request-shipment-guard';
 import { canConfirmOrderPrinted } from './print-eligibility';
 import {
@@ -90,9 +92,15 @@ export type AdminOrderWorkspaceRow = {
   submitter: { id: string; name: string };
   status: OrderStatus;
   statusSummary: string | null;
+  /** 当前这次暂停；恢复生产时必须带回其编号。 */
+  currentHold?: { id: string; reasonCode: string | null; reasonNote: string | null } | null;
   productionOwners?: string[];
+  /** 当前版本待完成任务及其版本，批量完成生产时随确认一并提交。 */
+  pendingProductionJobs?: Array<{ id: string; revision: number }>;
   productionReviews?: Array<{ id: string; label: string; workerName: string; version: number }>;
   pendingProductionWages?: boolean;
+  /** 原日工资已结算、仍待补发的提成，每个任务的每位师傅一条。 */
+  wagesDue?: Array<{ jobId: string; workerId: string; label: string; workerName: string; version: number }>;
   simpleProduction?: boolean;
   isUrgent: boolean;
   isStarred: boolean;
@@ -102,6 +110,8 @@ export type AdminOrderWorkspaceRow = {
   dueAlert: { kind: 'overdue' | 'due-soon'; days: number } | null;
   promisedDaysLeft?: number | null;
   shipDisabledReason?: string | null;
+  /** 发货受阻时可处理该原因的位置；没有可定位的位置时为空。 */
+  shipRecoveryHref?: string | null;
   itemCount: number;
   totalQuantity: number;
   craftSummary: string;
@@ -118,17 +128,7 @@ export type AdminOrderWorkspaceRow = {
     crafts: string[];
     thumbnail: { url: string; fileName: string } | null;
   }>;
-  fee: {
-    amount: string | null;
-    source:
-      | 'SETTLED'
-      | 'CONFIRMED'
-      | 'QUOTED'
-      | 'LEGACY'
-      | 'PENDING'
-      | 'INCOMPLETE';
-    estimated: boolean;
-  };
+  fee: CurrentCustomerFee;
   feeStages: {
     quoted: string | null;
     confirmed: string | null;
@@ -162,6 +162,8 @@ export type AdminOrderWorkspaceRow = {
     period: string;
     status: AgentMonthlyBillStatus;
   } | null;
+  /** 应计入月账但还没有账单；与“仅未出账”筛选同一条件，免费重做始终为 false。 */
+  unbilled?: boolean;
   pendingChangeRequest: {
     id: string;
     type: 'MODIFY' | 'CANCEL';
@@ -254,7 +256,7 @@ async function loadAdminWorkspaceCounts(
   // Interactive transactions share one database connection. Promise.all does
   // not parallelize its SQL: group by the bounded status enum instead of
   // scanning the same filtered orders once for every queue and signal.
-  const [allGroups, changeGroups, print, pendingPricing, overdue, dueToday, pendingQuantity] =
+  const [allGroups, changeGroups, pricingGroups, print, overdue, dueToday, pendingQuantity] =
     await Promise.all([
       tx.order.groupBy({ by: ['status'], where: baseWhere, _count: { _all: true } }),
       tx.order.groupBy({
@@ -262,8 +264,12 @@ async function loadAdminWorkspaceCounts(
         where: andWhere(baseWhere, PENDING_CHANGE_WHERE),
         _count: { _all: true },
       }),
+      tx.order.groupBy({
+        by: ['status'],
+        where: andWhere(baseWhere, adminManualPricingWhere()),
+        _count: { _all: true },
+      }),
       tx.order.count({ where: andWhere(baseWhere, currentPrintWhere) }),
-      tx.order.count({ where: andWhere(baseWhere, adminManualPricingWhere()) }),
       tx.order.count({ where: andWhere(baseWhere, adminSignalWhere('overdue', now)) }),
       tx.order.count({ where: andWhere(baseWhere, adminSignalWhere('due-today', now)) }),
       tx.order.count({ where: andWhere(baseWhere, adminSignalWhere('pending-quantity', now)) }),
@@ -273,17 +279,18 @@ async function loadAdminWorkspaceCounts(
   const countStatuses = (statuses: readonly OrderStatus[], counts = allByStatus) =>
     statuses.reduce((sum, status) => sum + (counts.get(status) ?? 0), 0);
   const pendingChange = changeGroups.reduce((sum, group) => sum + group._count._all, 0);
-  // Manual-pricing work is already a subset of factory-pending statuses. A
-  // pending change adds other states to todo, and excludes them from production
-  // and pending-release, exactly as adminQueueWhere/adminSignalWhere specify.
+  const pendingPricing = pricingGroups.reduce((sum, group) => sum + group._count._all, 0);
+  // 待办由三部分组成，互不重复：这些状态的全部工单、其他状态的待审核申请，以及其他状态
+  // 没有待审核申请的待核价工单；须与 adminQueueWhere('todo') 一致。
   const todoStatuses: readonly OrderStatus[] = [
     ...FACTORY_CONFIRMATION_PENDING_STATUSES,
     OrderStatus.CONFIRMED,
     OrderStatus.ON_HOLD,
   ];
+  const pricingOutsideTodoStatuses = pricingGroups.reduce((sum, group) => todoStatuses.includes(group.status) ? sum : sum + group._count._all, 0);
   return {
     queues: {
-      todo: countStatuses(todoStatuses) + pendingChange - countStatuses(todoStatuses, changeByStatus),
+      todo: countStatuses(todoStatuses) + pendingChange - countStatuses(todoStatuses, changeByStatus) + pricingOutsideTodoStatuses,
       print,
       production: countStatuses(PRODUCTION_STATUSES) - countStatuses(PRODUCTION_STATUSES, changeByStatus),
       shipped: allByStatus.get(OrderStatus.SHIPPED) ?? 0,
@@ -305,6 +312,9 @@ async function loadAdminWorkspaceCounts(
 
 const adminOrderSelect = {
   purpose: true,
+  settlementType: true,
+  billingMode: true,
+  settledAt: true,
   id: true,
   orderNo: true,
   revision: true,
@@ -401,11 +411,14 @@ const adminOrderSelect = {
   workflowDecisions: {
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: 1,
-    select: { reasonCode: true, reasonNote: true, toStatus: true },
+    select: { id: true, reasonCode: true, reasonNote: true, toStatus: true },
   },
   simpleProduction: true,
   requiresOutsource: true,
-  productionJobs: { select: { id: true, label: true, status: true, factReview: { select: { status: true } }, workerName: true, workOrderVersion: true, operationId: true, progressStepId: true, wages: { select: { amount: true } } } },
+  outsourceCraftIds: true,
+  outsourceScopeVersion: true,
+  productionJobs: { select: { id: true, revision: true, label: true, status: true, factReview: { select: { status: true } }, workerId: true, workerName: true, workOrderVersion: true, operationId: true, progressStepId: true, wages: { select: { amount: true } },
+    wageSupplements: { where: { status: 'DUE' }, orderBy: { createdAt: 'asc' }, select: { workerId: true, worker: { select: { displayName: true } } } } } },
   productionOperations: {
     select: { id: true, workOrderVersion: true, status: true, operationType: true },
   },
@@ -451,6 +464,17 @@ type AdminOrderCapabilityFacts = {
   plannedCompletion?: { pendingJobs: number; requestedJobs: number; unassignedUnits: number };
 };
 
+/** 补登记的负责人提成记在核对记录中，补登或上调的提成记在待补发记录中；同一人只列一次。 */
+function jobWagesDue(job: {
+  id: string; label: string; workerId: string; workerName: string; workOrderVersion: number;
+  factReview: { status: string } | null;
+  wageSupplements: Array<{ workerId: string; worker: { displayName: string } }>;
+}) {
+  const names = new Map(job.factReview?.status === 'WAGES_DUE' ? [[job.workerId, job.workerName]] : []);
+  for (const due of job.wageSupplements) if (!names.has(due.workerId)) names.set(due.workerId, due.worker.displayName);
+  return [...names].map(([workerId, workerName]) => ({ jobId: job.id, workerId, workerName, label: job.label, version: job.workOrderVersion }));
+}
+
 /** Same current-version rule as lib/production/planned-completion loadPlannedCompletion. */
 function plannedCompletionFacts(row: {
   workOrderVersion: number;
@@ -470,15 +494,25 @@ function plannedCompletionFacts(row: {
   };
 }
 
-export function resolveAdminOrderShipDisabledReason(
-  input: Pick<AdminOrderCapabilityFacts, 'status' | 'pricingPending' | 'hasShipment' | 'hasLiveOutsource' | 'hasOutsourceGap' | 'hasIncompleteProduction' | 'hasPendingChange' | 'plannedCompletion'>,
-): string | null {
-  return orderShippingAvailability({
+type AdminOrderShippingFacts = Pick<AdminOrderCapabilityFacts, 'status' | 'pricingPending' | 'hasShipment' | 'hasLiveOutsource' | 'hasOutsourceGap' | 'hasIncompleteProduction' | 'hasPendingChange' | 'plannedCompletion'>;
+
+function adminShippingInput(input: AdminOrderShippingFacts) {
+  return {
     ...input,
     isAdministrator: true,
     isPricingPending: input.pricingPending,
     incompleteProductionCount: input.hasIncompleteProduction ? 1 : 0,
-  }).disabledReason;
+  };
+}
+
+export function resolveAdminOrderShipDisabledReason(input: AdminOrderShippingFacts): string | null {
+  return orderShippingAvailability(adminShippingInput(input)).disabledReason;
+}
+
+/** 发货受阻时按原因定位到详情页上已渲染的处理位置；外协等跨页入口原样返回。 */
+function resolveAdminOrderShipRecoveryHref(orderId: string, input: AdminOrderShippingFacts): string | null {
+  const href = orderShippingRecoveryHref(adminShippingInput(input));
+  return href?.startsWith('#') ? `/orders/${orderId}${href}` : href;
 }
 
 export function resolveAdminOrderCapabilities(input: AdminOrderCapabilityFacts): AdminOrderWorkspaceRow['capabilities'] {
@@ -495,7 +529,8 @@ export function resolveAdminOrderCapabilities(input: AdminOrderCapabilityFacts):
       !input.manualPricing &&
       input.confirmationPreflightOk &&
       !input.currentPricePreviewFailed,
-    reject: awaitingFactory && !input.hasPendingChange,
+    // 状态机与决策约束只允许待工厂确认的工单驳回；历史 SUBMITTED 只能确认或取消。
+    reject: input.status === OrderStatus.PENDING_FACTORY && !input.hasPendingChange,
     hold: productionActive,
     resume:
       input.status === OrderStatus.ON_HOLD,
@@ -531,10 +566,10 @@ export async function loadAdminOrderWorkspace(
   stagnationDays = 2,
 ): Promise<AdminOrderWorkspacePage> {
   assertAdmin(actor);
-  const baseWhere = buildAdminWorkspaceBaseWhere(actor, query);
 
   const snapshot = await db.$transaction(
     async (tx) => {
+      const baseWhere = buildAdminWorkspaceBaseWhere(actor, query, await loadWorkerJobVersions(tx, query.list.filters));
       // Prisma relation filters cannot compare the child version column with
       // the parent workOrderVersion. Resolve that correlated fact once inside
       // the same repeatable-read snapshot so superseded unresolved jobs never
@@ -741,6 +776,7 @@ function withProductionRouting(row: AdminOrderWorkspaceRow, routing?: Production
   return { ...row, productionRouting: routing, canAssignProduction,
     ...(routing?.kind === 'BLOCKED' ? { confirmationPreflight: { ok: false, issues: routing.issues } } : {}),
     shipDisabledReason: sampleReady ? null : row.shipDisabledReason,
+    shipRecoveryHref: sampleReady ? null : row.shipRecoveryHref,
     capabilities: { ...row.capabilities, release: false, ship: sampleReady || row.capabilities.ship } };
 }
 
@@ -782,8 +818,7 @@ function mapAdminOrderRow(
   now: Date,
   stagnationDays: number,
 ): AdminOrderWorkspaceRow {
-  const incompleteCustomerFee = isIncompleteCustomerFeeRecord(row);
-  const manualPricing = isManualPricingRecord(row, incompleteCustomerFee);
+  const manualPricing = isAwaitingFactoryConfirmation(row.status) && hasIncompleteCustomerFee(row);
   const items = row.items.map((item) => {
     const design = item.designs[0];
     return {
@@ -793,7 +828,7 @@ function mapAdminOrderRow(
       name: item.name,
       quantity: item.quantity,
       specification: item.specification,
-      paper: formatPaper(item.paperType, item.paperWeightGsm),
+      paper: orderItemPaperLabel(item.paperType, item.paperWeightGsm),
       crafts: item.crafts
         .map((id) => craftNames.get(id)?.name)
         .filter((name): name is string => Boolean(name)),
@@ -812,29 +847,7 @@ function mapAdminOrderRow(
     requests: row.printJobs,
   });
   const { printPending, pendingPrintJobId } = printFacts;
-  const unquotedDraft = row.status === OrderStatus.DRAFT && row.quotedFee === null && row.confirmedFee === null && row.settledFee === null;
-  const fee = manualPricing || unquotedDraft
-    ? {
-        amount: null,
-        source: 'PENDING' as const,
-        estimated: false,
-      }
-    : incompleteCustomerFee
-      ? {
-          amount: null,
-          source: 'INCOMPLETE' as const,
-          estimated: false,
-        }
-      : selectOrderCustomerFee(row);
-  // A confirmed total may still include estimated shipping or other charges.
-  // Keep its persisted amount/source and the immutable settled snapshot intact.
-  if (
-    fee.amount !== null &&
-    fee.source !== 'SETTLED' &&
-    row.customerCharges.some((charge) => charge.status === OrderCustomerChargeStatus.ESTIMATED)
-  ) {
-    fee.estimated = true;
-  }
+  const fee = currentCustomerFee(row);
   const daysLeft = row.promisedDate
     ? promisedDaysLeft(row.promisedDate, now)
     : null;
@@ -913,7 +926,7 @@ function mapAdminOrderRow(
     hasOutsourceGap: outsourceCoverageApplies(row) && (
       !row.outsourceOrders.some(outsource => outsource.status !== OutsourceStatus.CANCELLED) ||
       findUndercoveredOutsourceItems(row.items,
-        new Set([...craftNames].filter(([, craft]) => craft.isOutsource).map(([id]) => id)),
+        collectOutsourceCraftIds(applyOutsourceScope(row, [...craftNames].map(([id, craft]) => ({ id, isOutsource: craft.isOutsource })))),
         row.outsourceOrders.filter(outsource => outsource.status !== OutsourceStatus.CANCELLED)).length > 0
     ),
     hasIncompleteProduction,
@@ -921,7 +934,10 @@ function mapAdminOrderRow(
     ...(row.simpleProduction ? { plannedCompletion: plannedCompletionFacts(row) } : {}),
   };
   const samplePending = row.purpose === 'SAMPLE_SHIPMENT' && ['CONFIRMED', 'PENDING_FACTORY', 'SUBMITTED'].includes(row.status);
-  const sampleShipReason = samplePending ? resolveAdminOrderShipDisabledReason({ ...capabilityFacts, status: OrderStatus.PACKING }) : null;
+  const shipFacts = samplePending ? { ...capabilityFacts, status: OrderStatus.PACKING } : capabilityFacts;
+  const shipChecked = samplePending || row.status === OrderStatus.PACKING || row.status === OrderStatus.COMPLETED
+    || (row.simpleProduction && (row.status === OrderStatus.RELEASED || row.status === OrderStatus.FOILING));
+  const shipDisabledReason = shipChecked ? resolveAdminOrderShipDisabledReason(shipFacts) : null;
   const currentJobs = (row.productionJobs ?? []).filter(job => job.workOrderVersion === row.workOrderVersion);
   const hasLegacyReports = !row.simpleProduction && ((row._count.productionOperations ?? 0) > 0 || (row._count.productionProgressSteps ?? 0) > 0 || row.items.some(item => item.tasks.some(task => task.status === 'COMPLETED' || task.status === 'IN_PROGRESS' || task.completedQty > 0 || Number(task.pieceworkAmount) > 0)));
   const canAssignProduction = !hasLegacyReports && (row.status !== 'CONFIRMED' || ['AUTO_CONFIRMED', 'ADMIN_CONFIRMED'].includes(row.pricingStatus)) && (['PENDING_FACTORY', 'SUBMITTED', 'CONFIRMED'].includes(row.status)
@@ -930,10 +946,12 @@ function mapAdminOrderRow(
   return {
     canAssignProduction,
     simpleProduction: row.simpleProduction,
-    productionOwners: [...new Set((row.productionJobs ?? []).filter(job => job.workOrderVersion === row.workOrderVersion).map(job => job.workerName))],
+    productionOwners: [...new Set(currentJobs.map(job => job.workerName))],
+    pendingProductionJobs: currentJobs.filter(job => job.status === 'PENDING').map(job => ({ id: job.id, revision: job.revision })),
     productionReviews: (row.productionJobs ?? []).filter(job => job.status === 'REQUESTED' || (job.factReview && ['OPEN', 'CONFLICT'].includes(job.factReview.status)))
       .map(job => ({ id: job.id, label: job.label, workerName: job.workerName, version: job.workOrderVersion })),
     pendingProductionWages: (row.productionJobs ?? []).some(job => job.wages.some(wage => wage.amount === null)),
+    wagesDue: (row.productionJobs ?? []).flatMap(jobWagesDue),
     id: row.id,
     orderNo: row.orderNo,
     purpose: row.purpose,
@@ -953,6 +971,7 @@ function mapAdminOrderRow(
       stagnant,
       stagnationDays,
     ),
+    currentHold: currentHold(row),
     isUrgent: row.isUrgent,
     isStarred: row.stars.some((star) => star.userId === actorId),
     createdAt: row.createdAt.toISOString(),
@@ -962,10 +981,8 @@ function mapAdminOrderRow(
     promisedDaysLeft: ACTIVE_PROMISE_STATUSES.includes(
       row.status as (typeof ACTIVE_PROMISE_STATUSES)[number],
     ) || row.status === OrderStatus.REJECTED ? daysLeft : null,
-    shipDisabledReason: samplePending ? sampleShipReason : row.status === OrderStatus.PACKING || row.status === OrderStatus.COMPLETED
-      || (row.simpleProduction && (row.status === OrderStatus.RELEASED || row.status === OrderStatus.FOILING))
-      ? resolveAdminOrderShipDisabledReason(capabilityFacts)
-      : null,
+    shipDisabledReason,
+    shipRecoveryHref: shipDisabledReason ? resolveAdminOrderShipRecoveryHref(row.id, shipFacts) : null,
     itemCount: items.length,
     totalQuantity: row.items.reduce((sum, item) => sum + item.quantity, 0),
     craftTags: adminOrderCraftTags(row.items.map((item) => item.craft)),
@@ -987,6 +1004,7 @@ function mapAdminOrderRow(
     confirmationPreflight,
     capabilities: resolveAdminOrderCapabilities(capabilityFacts),
     billing: row.agentMonthlyBillItem?.bill ?? null,
+    unbilled: isUnbilledOrder(row),
     pendingChangeRequest: pendingChange
       ? {
           id: pendingChange.id,
@@ -1059,6 +1077,8 @@ export function summarizeAdminOrderChange(
     if (change.quantity !== undefined && change.quantity !== current.quantity) {
       facts.push(`${label}数量 ${current.quantity.toLocaleString('zh-CN')} → ${change.quantity.toLocaleString('zh-CN')}`);
     }
+    const pack = proposedPackText(proposedChanges, change, undefined);
+    if (pack) facts.push(`${label}${pack.label} ${pack.before} → ${pack.after}`);
     if ((change.specification !== undefined && change.specification !== current.specification) || change.targetProductId !== undefined || change.targetBlankIdentity !== undefined) {
       facts.push(`${label}调整规格`);
     }
@@ -1067,32 +1087,16 @@ export function summarizeAdminOrderChange(
       facts.push(`${label}调整烫金颜色`);
     }
   }
+  facts.push(...packagingCountSummaries(proposedChanges));
   if (facts.length === 0) return null;
   return `${facts.slice(0, 2).join('；')}${facts.length > 2 ? `；另 ${facts.length - 2} 项变更` : ''}`;
 }
 
-function isManualPricingRecord(
-  row: AdminOrderRecord,
-  incompleteCustomerFee = isIncompleteCustomerFeeRecord(row),
-): boolean {
-  if (!isAwaitingFactoryConfirmation(row.status)) {
-    return false;
-  }
-  return incompleteCustomerFee;
-}
-
-function isIncompleteCustomerFeeRecord(row: AdminOrderRecord): boolean {
-  if (row.confirmedFee !== null || row.settledFee !== null) return false;
-  return (
-    row.quotedFeeCompleteness ===
-      OrderQuotedFeeCompleteness.EXCLUDES_MANUAL_ITEMS ||
-    row.items.some(
-      (item) =>
-        item.quoteDisposition ===
-        OrderItemQuoteDisposition.MANUAL_PRICING_REQUIRED,
-    ) ||
-    row.customerCharges.some((charge) => charge.status === OrderCustomerChargeStatus.PENDING_AMOUNT)
-  );
+function currentHold(row: AdminOrderRecord): AdminOrderWorkspaceRow['currentHold'] {
+  const decision = row.status === OrderStatus.ON_HOLD ? row.workflowDecisions[0] : undefined;
+  return decision?.toStatus === OrderStatus.ON_HOLD
+    ? { id: decision.id, reasonCode: decision.reasonCode, reasonNote: decision.reasonNote }
+    : null;
 }
 
 function statusSummary(
@@ -1118,6 +1122,8 @@ function statusSummary(
     return `${change.type === 'CANCEL' ? '取消申请' : '变更申请'}：${change.reason}`;
   }
   if (manualPricing) return '系统无法完整定价，待人工核价';
+  // 暂停中的工单先说明暂停原因。
+  if (row.status !== OrderStatus.ON_HOLD && isFulfillmentPricingPending(row)) return '费用有变化，待管理员核价';
   if (printPending) return '当前版本工单待打印';
   if (row.status === OrderStatus.ON_HOLD) {
     return row.workflowDecisions[0]?.reasonNote ?? '工单已暂停';
@@ -1165,9 +1171,4 @@ function formatProgressQuantity(value: string): string {
   return Number.isFinite(quantity)
     ? quantity.toLocaleString('zh-CN', { maximumFractionDigits: 3 })
     : value;
-}
-
-function formatPaper(type: string | null, weight: number | null): string | null {
-  const parts = [type, weight ? `${weight}g` : null].filter(Boolean);
-  return parts.length > 0 ? parts.join(' ') : null;
 }

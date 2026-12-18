@@ -93,6 +93,21 @@ describe('legacy generate-bills cron cutover', () => {
   });
 });
 
+it('reports only new or updated drafts to the scheduled task, not untouched confirmed bills', async () => {
+  generateV2Mock.mockResolvedValue({
+    period: '2026-05',
+    errors: [],
+    generated: [],
+    unchanged: [{
+      billId: 'agent-bill-1', agentUserId: 'agent-1', period: '2026-05', status: AgentMonthlyBillStatus.CONFIRMED,
+      orderCount: 2, memberSubtotal: '88.00', adjustmentAmount: '0.00', totalAmount: '88.00', created: false,
+    }],
+  });
+  await expect(generateBillsForPeriod('2026-05', { id: 'system', role: Role.ADMIN })).resolves.toEqual({
+    period: '2026-05', generated: [], errors: [],
+  });
+});
+
 it('preserves v2 reconciliation errors through the cron compatibility adapter', async () => {
   generateV2Mock.mockResolvedValue({ period: '2026-05', generated: [], errors: [{ agentUserId: 'agent-1', message: 'GD-1 金额不一致' }] });
   await expect(generateBillsForPeriod('2026-05', { id: 'admin', role: Role.ADMIN })).resolves.toMatchObject({ errors: [{ salesUserId: 'agent-1', message: 'GD-1 金额不一致' }] });

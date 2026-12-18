@@ -30,7 +30,7 @@ export async function listWorkerReports(actor: Actor, filters: { page?: string |
     const window = paginationWindow(total, parsePositiveInt(filters.page, { defaultValue: 1 }), 20);
     const rows = await tx.productionReport.findMany({ where, skip: window.skip, take: window.take,
       orderBy: [{ reportedAt: 'desc' }, { id: 'desc' }],
-      select: { id: true, reportedAt: true, reportedCompletedQty: true, amount: true, entryType: true,
+      select: { id: true, reportedAt: true, reportedCompletedQty: true, unit: true, amount: true, entryType: true,
         operation: { select: { operationType: true, payrollReviewRequired: true, order: { select: { orderNo: true, customName: true } } } },
       },
     });

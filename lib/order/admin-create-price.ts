@@ -82,6 +82,25 @@ export function calculateAdminCreatePrice(input: {
   };
 }
 
+/**
+ * 在自动报价的已知合计中换入人工价：先减去该款式或包装组的自动金额，再加人工金额，
+ * 与提交时的合计算法一致。自动金额待核或人工价有误时为空，按零处理。
+ */
+export function replaceCreateKnownAmounts(
+  knownTotal: string,
+  replacements: readonly {
+    automatic: string | null | undefined;
+    agreed: string | null | undefined;
+  }[],
+): string {
+  return replacements
+    .reduce<Decimal>(
+      (sum, line) => sum.minus(line.automatic ?? 0).plus(line.agreed ?? 0),
+      new Decimal(knownTotal),
+    )
+    .toFixed(2);
+}
+
 /** Null means a pending component, excluded from the explicitly labelled known total. */
 export function sumCreateKnownAmounts(
   amounts: readonly (string | null | undefined)[],

@@ -1,5 +1,6 @@
 import { blankPriceIdentityFromCondition } from './blank-price-identity';
 import { BOX_PRICE_RULES, boxPriceRuleDefinition } from './box-packaging-rules';
+import { CARTON_SEGMENT_QUANTITY, COLOR_MANUAL_QUOTE_TIER } from './fixed-price-tiers';
 import Decimal from 'decimal.js';
 import { MAX_ORDER_ITEM_FOIL_COLORS } from '../order/foil-colors';
 import {
@@ -744,9 +745,9 @@ function colorBaseClosureIssues(
     }
 
     const productCode = rules[0]?.product?.code;
-    if (productCode === 'EXT-COLOR-ICE-WHITE-160-MID') {
+    if (productCode === COLOR_MANUAL_QUOTE_TIER.productCode) {
       const documentedBlank = ordered.find(
-        ({ tierQuantity }) => tierQuantity === 2_000,
+        ({ tierQuantity }) => tierQuantity === COLOR_MANUAL_QUOTE_TIER.quantity,
       );
       if (!documentedBlank || documentedBlank.rule.amount !== null) {
         issues.push({
@@ -777,6 +778,34 @@ function blankStockBaseIssues(
     }
   }
   return issues;
+}
+
+/** 工单按“空盒 + 装盒加工费”保存每盒单价，每种盒型的合计也不能超过单价上限。 */
+function boxRateIssues(
+  activeRules: DraftPriceRuleForValidation[],
+): DraftPriceBookValidationIssue[] {
+  const configured = activeRules.filter((rule) => boxPriceRuleDefinition(rule.code));
+  if (configured.length === 0) return [];
+  const missing = BOX_PRICE_RULES.filter(
+    (definition) => configured.filter((rule) => rule.code === definition.code).length !== 1,
+  );
+  if (missing.length > 0) {
+    return missing.map((definition) => ({ path: 'rules', message: `${definition.name}必须且只能配置一条启用规则` }));
+  }
+  const labor = configured.find((rule) => boxPriceRuleDefinition(rule.code)?.group === 'BOX_LABOR')!;
+  const laborRate = parsedDecimal(labor.amount);
+  return configured.flatMap((rule) => {
+    const rate = parsedDecimal(rule.amount);
+    if (rule === labor || !rate || !laborRate ||
+        // 单项超限已有各自的提示。
+        rate.gt(PROCESSING_UNIT_PRICE_MAX) || laborRate.gt(PROCESSING_UNIT_PRICE_MAX) ||
+        rate.plus(laborRate).lte(PROCESSING_UNIT_PRICE_MAX)) return [];
+    return [{
+      path: `rules.${rule.id}.amount`,
+      ruleId: rule.id,
+      message: `${rule.name} ${rate.toString()} 元加上${labor.name} ${laborRate.toString()} 元，超过每盒单价上限 ${EXTERNAL_SALES_PRICE_LIMITS.unitPrice} 元，请调低其中一项`,
+    }];
+  });
 }
 
 function processingIssues(
@@ -959,14 +988,7 @@ function processingIssues(
       });
     }
   }
-  const configuredBoxes = active.filter((rule) => boxPriceRuleDefinition(rule.code));
-  if (configuredBoxes.length > 0) {
-    for (const definition of BOX_PRICE_RULES) {
-      if (configuredBoxes.filter((rule) => rule.code === definition.code).length !== 1) {
-        issues.push({ path: 'rules', message: `${definition.name}必须且只能配置一条启用规则` });
-      }
-    }
-  }
+  issues.push(...boxRateIssues(active));
   const engineErrors = validateExternalSalesPriceRules(
     itemRules.map(
       (rule): ExternalSalesPriceRuleForValidation => ({
@@ -1386,11 +1408,11 @@ function logisticsIssues(
     }
   }
   const finalPackaging = sortedPackaging.at(-1);
-  if (finalPackaging && finalPackaging.maxQty !== 5_000) {
+  if (finalPackaging && finalPackaging.maxQty !== CARTON_SEGMENT_QUANTITY) {
     issues.push({
       path: `rules.${finalPackaging.id}.maxQty`,
       ruleId: finalPackaging.id,
-      message: '纸箱费末档上限必须为 5000 个',
+      message: `纸箱费末档上限必须为 ${CARTON_SEGMENT_QUANTITY} 个`,
     });
   }
   return issues;

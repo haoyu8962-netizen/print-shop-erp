@@ -23,6 +23,12 @@ import type {
   RecordOutsourcePaymentInput,
 } from './auth/schemas';
 import { readFrozenOutsourceTotal } from './outsource/frozen-total';
+import {
+  coversSelectedOutsourceItems,
+  findOutsourceQuantityChanges,
+  matchesFrozenOutsourceQuantities,
+  type OutsourceQuantityChange,
+} from './outsource/quantity-changes';
 import { prepareOrderForProductionInTx } from './order/production-readiness';
 import { dispatchPreparedProduction, type PreparedProductionNotification } from './production/preparation-notification';
 
@@ -30,6 +36,14 @@ export class OutsourceError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'OutsourceError';
+  }
+}
+
+/** 页面打开后款式数量被修改；没有写入，需按 changes 核对后重新提交。 */
+export class OutsourceQuantityChangedError extends OutsourceError {
+  constructor(readonly changes: OutsourceQuantityChange[]) {
+    super('款式数量已变化，本次没有创建外协单。请核对新数量，重新勾选后再提交。');
+    this.name = 'OutsourceQuantityChangedError';
   }
 }
 
@@ -137,8 +151,8 @@ type OutsourceTxClient = {
   orderItem: {
     findMany: (args: {
       where: { id: { in: string[] } };
-      select: { id: true; orderId: true; quantity: true };
-    }) => Promise<Array<{ id: string; orderId: string; quantity: number }>>;
+      select: { id: true; orderId: true; sequence: true; name: true; quantity: true };
+    }) => Promise<Array<{ id: string; orderId: string; sequence: number; name: string; quantity: number }>>;
   };
   outsourceOrder: {
     findUnique: (args: {
@@ -158,6 +172,7 @@ type OutsourceTxClient = {
       remark: string | null;
       createdById: string | null;
       itemSnapshots: Array<{ orderItemId: string; quantity: number }>;
+      amountChanges: Array<{ previousAmount: Decimal.Value | null }>;
     } | null>;
     create: (args: { data: unknown; select?: unknown }) => Promise<{ id: string }>;
   };
@@ -186,6 +201,9 @@ export async function createOutsourceOrder(
     const uniqueItemIds = new Set(input.orderItemIds);
     if (uniqueItemIds.size !== input.orderItemIds.length) {
       throw new OutsourceError('不能重复选择同一款式');
+    }
+    if (!coversSelectedOutsourceItems(input.itemQuantities, input.orderItemIds)) {
+      throw new OutsourceError('款式数量不完整，请刷新页面后重新勾选');
     }
     // Item order is not business data. Canonicalize it before persistence and
     // idempotency comparison so a harmless checkbox/order change cannot make
@@ -216,9 +234,19 @@ export async function createOutsourceOrder(
         itemSnapshots: {
           select: { orderItemId: true, quantity: true },
         },
+        // 应付金额只能经 confirmOutsourceAmount 修改，且每次都留下变更记录；
+        // 最早一条的原金额就是创建时的金额（可能为空）。
+        amountChanges: {
+          select: { previousAmount: true },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          take: 1,
+        },
       },
     });
     if (replay) {
+      const createdAmount = replay.amountChanges.length > 0
+        ? replay.amountChanges[0]!.previousAmount
+        : replay.amount;
       const exactNonQuantityPayload =
         replay.orderId === input.orderId &&
         replay.createdById === actor.id &&
@@ -228,9 +256,9 @@ export async function createOutsourceOrder(
         replay.craftDescription === craftDescription &&
         replay.specialRequirement === specialRequirement &&
         sameOptionalDate(replay.expectedDate, input.expectedDate) &&
-        (replay.amount === null
+        (createdAmount === null
           ? amount === null
-          : amount !== null && new Decimal(replay.amount).eq(amount)) &&
+          : amount !== null && new Decimal(createdAmount).eq(amount)) &&
         replay.remark === remark;
       if (!exactNonQuantityPayload) {
         throw new OutsourceError(
@@ -241,18 +269,19 @@ export async function createOutsourceOrder(
       // Replay must be decided from the immutable creation ledger, never from
       // today's OrderItem.quantity. Otherwise a successful first request whose
       // response was lost starts failing as soon as the order quantity changes.
-      // A non-null legacy total remains sufficient for request equality because
-      // the client payload contains only the aggregate. When both sources are
-      // absent we cannot prove equality and deliberately fail closed.
+      // Rows without item snapshots can only be compared by their stored total.
+      // When both sources are absent we cannot prove equality and deliberately
+      // fail closed.
       const frozenTotal = readFrozenOutsourceTotal(replay);
       if (!frozenTotal.ok) {
         throw new OutsourceError(frozenTotal.errorMessage);
       }
       const frozenTotalQty = frozenTotal.totalQty;
       if (
-        input.totalQty !== null &&
-        input.totalQty !== undefined &&
-        input.totalQty !== frozenTotalQty
+        (input.totalQty !== null &&
+          input.totalQty !== undefined &&
+          input.totalQty !== frozenTotalQty) ||
+        !matchesFrozenOutsourceQuantities(input.itemQuantities, replay.itemSnapshots, frozenTotalQty)
       ) {
         throw new OutsourceError(
           '外协创建请求标识已被其他内容使用，请刷新后重试',
@@ -263,7 +292,7 @@ export async function createOutsourceOrder(
 
     const selectedItems = await txClient.orderItem.findMany({
       where: { id: { in: orderItemIds } },
-      select: { id: true, orderId: true, quantity: true },
+      select: { id: true, orderId: true, sequence: true, name: true, quantity: true },
     });
     const selectedById = new Map(selectedItems.map((item) => [item.id, item]));
     const missingItemIds = orderItemIds.filter((id) => !selectedById.has(id));
@@ -282,6 +311,9 @@ export async function createOutsourceOrder(
     if (!Number.isSafeInteger(totalQty)) {
       throw new OutsourceError('所选款式合计数量超出可存储范围');
     }
+    // 数量修改与本事务使用同一把工单锁，这里读到的数量会一直保持到外协单写入。
+    const quantityChanges = findOutsourceQuantityChanges(input.itemQuantities, selectedItems);
+    if (quantityChanges.length > 0) throw new OutsourceQuantityChangedError(quantityChanges);
     if (
       input.totalQty !== null &&
       input.totalQty !== undefined &&

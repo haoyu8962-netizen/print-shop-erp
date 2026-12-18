@@ -71,6 +71,36 @@ it('高风险确认、预约、提交中锁定和冲突恢复', async () => {
   expect(refresh).toHaveBeenCalledOnce();
 });
 
+for (const [name, change] of [
+  ['切换到另一份草稿', { id: 'another-draft' }],
+  ['同一草稿出现新改动', { updatedAt: '2026-09-13T03:00:00Z' }],
+] as const) {
+  it(`${name}后重新确认，内容未变的刷新保留已填内容`, async () => {
+    const render = (draft: typeof versionDraft) => flushSync(() => root.render(
+      <ExternalSalesPriceBookVersionPanel versions={versionList} draft={draft}
+        preview={{ ...versionPreview('risk'), priceBookId: draft.id, draftUpdatedAt: draft.updatedAt }}
+        invalidDraftSelection={false} defaultPublishAt="" />));
+    const confirm = page.getByRole('checkbox', { name: '我已逐条核对高风险变更，确认按当前新规则发布' });
+    const time = page.getByLabelText('预约生效时间（上海时间）');
+    const note = page.getByLabelText('补充发布说明（可选）');
+    render(versionDraft);
+    await userEvent.click(confirm);
+    await userEvent.click(page.getByText('预约生效或补充发布说明（可选）', { exact: true }));
+    await time.fill('2026-10-01T09:00');
+    await note.fill('旧草稿的说明');
+
+    render({ ...versionDraft });
+    await expect.element(confirm).toBeChecked();
+    await expect.element(note).toHaveValue('旧草稿的说明');
+
+    render({ ...versionDraft, ...change });
+    await expect.element(confirm).not.toBeChecked();
+    expect(host.querySelector<HTMLInputElement>('[name="effectiveFrom"]')?.value).toBe('');
+    expect(host.querySelector<HTMLTextAreaElement>('[name="publishNote"]')?.value).toBe('');
+    await expect.element(page.getByRole('button', { name: '确认并立即发布', exact: true })).toBeDisabled();
+  });
+}
+
 it('无修改也保留真实校验错误', () => {
   const preview = versionPreview('empty');
   preview.validation.issues.push({ path: 'rules', message: '缺少大号规格，请补齐' });

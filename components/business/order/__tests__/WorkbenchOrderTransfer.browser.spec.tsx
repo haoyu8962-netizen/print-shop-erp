@@ -85,7 +85,6 @@ function transfer(
       id={id}
       scope={scope}
       pricingScope="external-sales"
-      existingDraftKey={baseKey}
       transferDraftKey={`${baseKey}:workbench:${id}`}
       onApply={apply}
       onContinue={resume}
@@ -143,10 +142,13 @@ it('blocks missing or malformed conditions instead of enabling the default order
   await page.getByRole('button', { name: '返回工作台' }).click();
   expect(mocks.replace).toHaveBeenCalledWith('/workbench');
 });
-it('offers separate storage or the original order without overwriting it', async () => {
+it.each([
+  ['旧版草稿位置', baseKey],
+  ['批量建单草稿', localOrderFormDraftStorageKey(`${scope}:batch:${crypto.randomUUID()}`, true)],
+])('offers separate storage or the original order without overwriting it（%s）', async (_label, originalKey) => {
   const id = saveWorkbenchTransfer(sessionStorage, scope, input);
   const original = raw();
-  localStorage.setItem(baseKey, original);
+  localStorage.setItem(originalKey, original);
   const { apply } = transfer(id);
   await expect
     .element(page.getByRole('button', { name: '继续原工单' }))
@@ -156,7 +158,7 @@ it('offers separate storage or the original order without overwriting it', async
   expect(mocks.replace).toHaveBeenCalledWith('/orders/new');
   await page.getByRole('button', { name: '使用本次报价创建工单' }).click();
   expect(apply).toHaveBeenCalledWith(input);
-  expect(localStorage.getItem(baseKey)).toBe(original);
+  expect(localStorage.getItem(originalKey)).toBe(original);
 });
 it('keeps a failed apply visible and never claims completion', async () => {
   const id = saveWorkbenchTransfer(sessionStorage, scope, input);

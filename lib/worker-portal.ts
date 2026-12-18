@@ -82,6 +82,7 @@ function currentVersionWorkerOrderPredicate(
          WHERE operation."orderId" = current_order."id"
            AND operation."workOrderVersion" = current_order."workOrderVersion"
            AND operation."operationType" = ${operationType}::"PieceworkOperationType"
+           AND operation."status" <> ${ProductionOperationStatus.CANCELLED}::"ProductionOperationStatus"
       )`
     : Prisma.sql`FALSE`;
   return Prisma.sql`
@@ -93,6 +94,7 @@ function currentVersionWorkerOrderPredicate(
           FROM "ProductionProgressStep" AS progress
          WHERE progress."orderId" = current_order."id"
            AND progress."workOrderVersion" = current_order."workOrderVersion"
+           AND progress."status" <> ${ProductionOperationStatus.CANCELLED}::"ProductionOperationStatus"
       )
     )))
   `;
@@ -133,6 +135,38 @@ function sumAmounts(rows: Array<{ amount: unknown }>): string {
       new Decimal(0),
     )
     .toFixed(2);
+}
+
+/**
+ * 本人在一张单负责人工单中的提成，含改版前已完成的生产。待核定、待补发和已关闭补发的金额不混入合计；
+ * 只有这些记录而没有已确认金额时，合计为 null，不显示成零元。
+ */
+function ownOrderCommission(
+  workerId: string,
+  jobs: ReadonlyArray<{
+    workerId: string;
+    wages: Array<{ amount: unknown }>;
+    wageSupplements: Array<{ status: string }>;
+    factReview: { status: string } | null;
+  }>,
+) {
+  const wages = jobs.flatMap((job) => job.wages);
+  const priced = wages.filter((wage) => wage.amount !== null);
+  // 原日已结算后补登记的义务记在任务的核对记录上，只属于任务负责人。
+  const lateWages = jobs.flatMap((job) => [
+    ...job.wageSupplements,
+    ...(job.workerId === workerId && job.factReview ? [job.factReview] : []),
+  ]);
+  const pendingPricingCount = wages.length - priced.length;
+  const wagesDueCount = lateWages.filter((row) => row.status === 'DUE' || row.status === 'WAGES_DUE').length;
+  const closedWagesCount = lateWages.filter((row) => row.status === 'DISMISSED').length;
+  const unpriced = pendingPricingCount + wagesDueCount + closedWagesCount > 0;
+  return {
+    pieceworkAmount: priced.length || !unpriced ? sumAmounts(priced) : null,
+    pendingPricingCount,
+    wagesDueCount,
+    closedWagesCount,
+  };
 }
 
 export async function listWorkerOrders(
@@ -196,16 +230,26 @@ export async function listWorkerOrders(
           ...ORDER_EXTERNAL_SALES_SELECT,
           // 单负责人工单（simpleProduction）的完工提成写在 ProductionWage，不写
           // ProductionReport（DECISIONS 2026-09-28「新旧账本按 simpleProduction 隔离」）。
-          // 只取本人任务与本人工资行。
+          // 步骤数只算本人任务；提成还包括本人在他人任务中的协作部分。金额一律只取本人的行。
           productionJobs: {
-            where: { workerId: actor.id },
+            where: { OR: [
+              { workerId: actor.id },
+              { wages: { some: { workerId: actor.id } } },
+              { wageSupplements: { some: { workerId: actor.id } } },
+            ] },
             select: {
+              workerId: true,
               workOrderVersion: true,
               status: true,
               wages: {
                 where: { workerId: actor.id },
                 select: { amount: true },
               },
+              wageSupplements: {
+                where: { workerId: actor.id },
+                select: { status: true },
+              },
+              factReview: { select: { status: true } },
             },
           },
           productionOperations: {
@@ -244,6 +288,7 @@ export async function listWorkerOrders(
             if (order.simpleProduction) {
               const currentJobs = order.productionJobs.filter(
                 (job) =>
+                  job.workerId === actor.id &&
                   job.workOrderVersion === order.workOrderVersion &&
                   job.status !== 'CANCELLED',
               );
@@ -254,19 +299,21 @@ export async function listWorkerOrders(
                 completedOperationCount: currentJobs.filter(
                   (job) => job.status === 'COMPLETED' || job.status === 'CARRIED',
                 ).length,
-                // 改版淘汰的真实生产仍保留提成，故汇总本人在该单的全部代次工资；
-                // amount 为 NULL 是待管理员补价，不计入。
-                pieceworkAmount: sumAmounts(
-                  order.productionJobs.flatMap((job) => job.wages),
-                ),
+                ...ownOrderCommission(actor.id, order.productionJobs),
               };
             }
-            const operations = order.productionOperations.filter(
+            const currentOperations = order.productionOperations.filter(
               (operation) =>
                 operation.workOrderVersion === order.workOrderVersion,
             );
+            // 与详情页相同：已取消的工序不计入步数；本人报工金额仍按当前版本全部工序汇总。
+            const operations = currentOperations.filter(
+              (operation) =>
+                operation.status !== ProductionOperationStatus.CANCELLED,
+            );
             const progressSteps = order.productionProgressSteps.filter(
-              (step) => step.workOrderVersion === order.workOrderVersion,
+              (step) => step.workOrderVersion === order.workOrderVersion &&
+                step.status !== ProductionOperationStatus.CANCELLED,
             );
             return {
               ...workerOrderCard(order),
@@ -281,8 +328,11 @@ export async function listWorkerOrders(
                     step.status === ProductionOperationStatus.COMPLETED,
                 ).length,
               pieceworkAmount: sumAmounts(
-                operations.flatMap((operation) => operation.reports),
+                currentOperations.flatMap((operation) => operation.reports),
               ),
+              pendingPricingCount: 0,
+              wagesDueCount: 0,
+              closedWagesCount: 0,
             };
           }),
         total,
@@ -519,7 +569,7 @@ export async function getWorkerSalaryDetail(
   actor: WorkerSalaryActor,
 ) {
   requireOperationSalaryActor(actor);
-  return db.dailyWorkerSalary.findFirst({
+  const salary = await db.dailyWorkerSalary.findFirst({
     // The workerId predicate is deliberately in the database query rather
     // than checked after reading, so another worker's salary never enters
     // process memory or the React render tree.
@@ -540,6 +590,27 @@ export async function getWorkerSalaryDetail(
       },
     },
   });
+  if (!salary) return null;
+  // 只有旧生产任务的工单没有当前工序，师傅打不开工单详情；这类明细只显示单号，从任务链接查看。
+  const visible = await workerVisibleOrderIds(actor, salary.items.map((item) => item.orderId));
+  return {
+    ...salary,
+    items: salary.items.map((item) => ({ ...item, orderDetailVisible: visible.has(item.orderId) })),
+  };
+}
+
+/** 给定工单中，师傅工单列表与详情会显示的那些。 */
+async function workerVisibleOrderIds(actor: WorkerActor, orderIds: string[]): Promise<Set<string>> {
+  const ids = [...new Set(orderIds)];
+  if (ids.length === 0) return new Set();
+  const operationType = await getReporterOperationTypeOrNull(actor);
+  const rows = await db.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    SELECT current_order."id"
+      FROM "Order" AS current_order
+     WHERE current_order."id" IN (${Prisma.join(ids)})
+       AND (${currentVersionWorkerOrderPredicate(operationType, actor.id)})
+  `);
+  return new Set(rows.map((row) => row.id));
 }
 
 export async function listWorkerHourlyPayrolls(

@@ -32,6 +32,7 @@ const { dbMock, txMock, smartBotWorkerAvailableMock } = vi.hoisted(() => {
     setting: { findUnique: vi.fn() },
     notificationLog: { count: vi.fn(), findMany: vi.fn() },
     backgroundJob: { findMany: vi.fn() },
+    order: { findMany: vi.fn() },
     $queryRaw: vi.fn(),
     $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) =>
       fn(tx),
@@ -69,10 +70,31 @@ import {
   listLogs,
   listNotificationConfiguration,
   listUnresolvedNotificationLogs,
-  updateRule,
-  updateRuleWithGuard,
+  updateRule as updateRuleAt,
+  updateRuleWithGuard as updateRuleWithGuardAt,
   updateChannel,
 } from '../admin';
+
+// 本套件的规则记录与提交的更新时间一致；不一致与同时保存由 rule-update.postgres.test.ts 验证。
+const RULE_UPDATED_AT = new Date('2026-09-04T01:00:00.000Z');
+type RuleInput = Parameters<typeof updateRuleAt>[1];
+const updateRule = (eventType: string, input: RuleInput) =>
+  updateRuleAt(eventType, input, RULE_UPDATED_AT);
+const updateRuleWithGuard = (eventType: string, input: RuleInput) =>
+  updateRuleWithGuardAt(eventType, input, RULE_UPDATED_AT);
+
+function mockSavedRule(rule: {
+  eventType: string;
+  channelIds: string[];
+  isActive?: boolean;
+}) {
+  txMock.notificationRule.findUnique.mockResolvedValue({
+    messageTemplate: '原模板',
+    isActive: false,
+    updatedAt: RULE_UPDATED_AT,
+    ...rule,
+  });
+}
 
 function ruleActiveChannel(id: string, isActive = true) {
   return ruleSmartBotChannel(id, smartBotIdDigest('current-bot-id'), isActive);
@@ -107,6 +129,7 @@ beforeEach(() => {
   dbMock.notificationLog.count.mockReset();
   dbMock.notificationLog.findMany.mockReset();
   dbMock.backgroundJob.findMany.mockReset().mockResolvedValue([]);
+  dbMock.order.findMany.mockReset().mockResolvedValue([]);
   dbMock.$queryRaw
     .mockReset()
     .mockResolvedValue([{ now: new Date('2026-08-22T08:00:00Z') }]);
@@ -380,11 +403,7 @@ describe('deleteChannel', () => {
 
 describe('updateRule', () => {
   beforeEach(() => {
-    txMock.notificationRule.findUnique.mockResolvedValue({
-      eventType: 'ORDER_SUBMITTED',
-      channelIds: [],
-      isActive: false,
-    });
+    mockSavedRule({ eventType: 'ORDER_SUBMITTED', channelIds: [] });
     txMock.notificationChannel.findMany.mockResolvedValue([]);
   });
 
@@ -394,10 +413,10 @@ describe('updateRule', () => {
     const input = { messageTemplate: 'x', channelIds: ['legacy'], isActive: true };
     await expect(updateRule('URGENT_ORDER', input)).rejects.toBeInstanceOf(IneligibleChannelBindError);
     expect(txMock.notificationRule.update).not.toHaveBeenCalled();
-    txMock.notificationRule.findUnique.mockResolvedValue({ eventType: 'URGENT_ORDER', channelIds: ['legacy'], isActive: true });
+    mockSavedRule({ eventType: 'URGENT_ORDER', channelIds: ['legacy'], isActive: true });
     await expect(updateRule('URGENT_ORDER', input)).resolves.toBeUndefined();
     await expect(updateRule('URGENT_ORDER', { ...input, channelIds: [], isActive: false })).resolves.toBeUndefined();
-    txMock.notificationRule.findUnique.mockResolvedValue({ eventType: 'URGENT_ORDER', channelIds: ['legacy'], isActive: false });
+    mockSavedRule({ eventType: 'URGENT_ORDER', channelIds: ['legacy'] });
     await expect(updateRule('URGENT_ORDER', input)).rejects.toBeInstanceOf(IneligibleChannelBindError);
   });
 
@@ -451,6 +470,7 @@ describe('updateRule', () => {
         messageTemplate: '工单 {orderNo}',
         channelIds: ['c1', 'c2'],
         isActive: true,
+        updatedAt: expect.any(Date),
       },
     });
   });
@@ -467,10 +487,7 @@ describe('updateRule', () => {
 
   it('新绑 inactive channel → InactiveChannelBindError（Codex round 105）', async () => {
     // OLD rule.channelIds 不含 c2；NEW input 包含；c2 是 inactive
-    txMock.notificationRule.findUnique.mockResolvedValue({
-      eventType: 'ORDER_SUBMITTED',
-      channelIds: [],
-    });
+    mockSavedRule({ eventType: 'ORDER_SUBMITTED', channelIds: [] });
     txMock.notificationChannel.findMany.mockResolvedValue([
       ruleActiveChannel('c2', false),
     ]);
@@ -486,10 +503,7 @@ describe('updateRule', () => {
 
   it('保留已有 inactive 绑定（Codex round 103 #2 承诺）→ 通过', async () => {
     // OLD rule 已绑定 c2（inactive）；NEW 也保留
-    txMock.notificationRule.findUnique.mockResolvedValue({
-      eventType: 'ORDER_SUBMITTED',
-      channelIds: ['c2'],
-    });
+    mockSavedRule({ eventType: 'ORDER_SUBMITTED', channelIds: ['c2'] });
     txMock.notificationChannel.findMany.mockResolvedValue([
       ruleActiveChannel('c2', false),
     ]);
@@ -545,11 +559,7 @@ describe('updateRule', () => {
   it('已有的 Bot ID 不一致绑定可保留或取消，不被新绑守卫误删', async () => {
     vi.stubEnv('WECOM_SMART_BOT_ID', 'current-bot-id');
     vi.stubEnv('WECOM_SMART_BOT_SECRET', 'secret-placeholder');
-    txMock.notificationRule.findUnique.mockResolvedValue({
-      eventType: 'ORDER_SUBMITTED',
-      channelIds: ['smart-old'],
-      isActive: false,
-    });
+    mockSavedRule({ eventType: 'ORDER_SUBMITTED', channelIds: ['smart-old'] });
     txMock.notificationChannel.findMany.mockResolvedValue([
       ruleSmartBotChannel('smart-old', smartBotIdDigest('old-bot-id')),
     ]);
@@ -565,11 +575,7 @@ describe('updateRule', () => {
   it('非托管规则携已有不合格目标重新启用时拒绝', async () => {
     vi.stubEnv('WECOM_SMART_BOT_ID', 'current-bot-id');
     vi.stubEnv('WECOM_SMART_BOT_SECRET', 'secret-placeholder');
-    txMock.notificationRule.findUnique.mockResolvedValue({
-      eventType: 'URGENT_ORDER',
-      channelIds: ['smart-old'],
-      isActive: false,
-    });
+    mockSavedRule({ eventType: 'URGENT_ORDER', channelIds: ['smart-old'] });
     txMock.notificationChannel.findMany.mockResolvedValue([
       ruleSmartBotChannel('smart-old', smartBotIdDigest('old-bot-id')),
     ]);
@@ -585,19 +591,15 @@ describe('updateRule', () => {
   });
 
   it('托管事件可启用而不改写隐藏的历史旧群，实际角色路由由系统设置校验', async () => {
-    txMock.notificationRule.findUnique.mockResolvedValue({ eventType: 'ORDER_SUBMITTED', channelIds: ['legacy'], isActive: false });
+    mockSavedRule({ eventType: 'ORDER_SUBMITTED', channelIds: ['legacy'] });
     txMock.notificationChannel.findMany.mockResolvedValue([{ ...ruleActiveChannel('legacy', false), transport: 'WECOM_GROUP_WEBHOOK' }]);
     const input = { messageTemplate: 'x', channelIds: ['legacy'], isActive: true };
     await expect(updateRule('ORDER_SUBMITTED', input)).resolves.toBeUndefined();
-    expect(txMock.notificationRule.update).toHaveBeenCalledWith({ where: { eventType: 'ORDER_SUBMITTED' }, data: input });
+    expect(txMock.notificationRule.update).toHaveBeenCalledWith({ where: { eventType: 'ORDER_SUBMITTED' }, data: { ...input, updatedAt: expect.any(Date) } });
   });
 
   it('混合：保留旧 inactive + 新加 active → 通过；同时新加 inactive → 拒', async () => {
-    txMock.notificationRule.findUnique.mockResolvedValue({
-      eventType: 'ORDER_SUBMITTED',
-      channelIds: ['c-old-inactive'],
-      isActive: true,
-    });
+    mockSavedRule({ eventType: 'ORDER_SUBMITTED', channelIds: ['c-old-inactive'], isActive: true });
     // c-old-inactive (kept) + c-new-active (新加) → 通过
     txMock.notificationChannel.findMany.mockResolvedValue([
       ruleActiveChannel('c-old-inactive', false),
@@ -620,21 +622,20 @@ describe('updateRule', () => {
       channelIds: ['c1'],
       isActive: true,
     });
-    // $queryRaw 调一次：FOR UPDATE on the channel rows
-    expect(txMock.$queryRaw).toHaveBeenCalledTimes(1);
-    const call = txMock.$queryRaw.mock.calls[0] as readonly unknown[];
-    const sql = Array.from(call[0] as readonly string[]).join(' ');
-    expect(sql).toMatch(/FOR UPDATE/);
-    expect(sql).toMatch(/"NotificationChannel"/);
+    // 先锁规则，再锁所选的群。
+    const locks = txMock.$queryRaw.mock.calls.map((call) =>
+      Array.from(call[0] as readonly string[]).join(' '),
+    );
+    expect(locks).toEqual([
+      expect.stringMatching(/"NotificationRule"[\s\S]*FOR UPDATE/),
+      expect.stringMatching(/"NotificationChannel"[\s\S]*FOR UPDATE/),
+    ]);
   });
 });
 
 describe('updateRuleWithGuard', () => {
   beforeEach(() => {
-    txMock.notificationRule.findUnique.mockResolvedValue({
-      eventType: 'ORDER_SUBMITTED',
-      channelIds: [],
-    });
+    mockSavedRule({ eventType: 'ORDER_SUBMITTED', channelIds: [] });
   });
 
   it('isActive=true && channelIds=[] → EmptyChannelIdsError（不进 updateRule）', async () => {
@@ -656,7 +657,7 @@ describe('updateRuleWithGuard', () => {
     });
     expect(txMock.notificationRule.update).toHaveBeenCalledWith({
       where: { eventType: 'ORDER_SUBMITTED' },
-      data: { messageTemplate: 'x', channelIds: [], isActive: true },
+      data: { messageTemplate: 'x', channelIds: [], isActive: true, updatedAt: expect.any(Date) },
     });
   });
 
@@ -742,6 +743,29 @@ describe('owner notification visibility', () => {
         dedupeKey: { in: [retryingLog.deliveryKey] },
       },
       select: { dedupeKey: true, status: true },
+    });
+  });
+
+  it('日志带上关联工单的编号，没有关联工单或工单已删除时为空', async () => {
+    const channel = { channelName: '生产群' };
+    dbMock.notificationLog.findMany.mockResolvedValue([
+      { ...retryingLog, id: 'with-order', channel },
+      { ...retryingLog, id: 'same-order', channel },
+      { ...retryingLog, id: 'deleted-order', relatedOrderId: 'order-deleted', channel },
+      { ...retryingLog, id: 'stock', eventType: 'STOCK_ALERT', relatedOrderId: null, channel },
+    ]);
+    dbMock.order.findMany.mockResolvedValue([{ id: 'order-1', orderNo: 'GD-1' }]);
+
+    const logs = await listLogs({ limit: 20 });
+    expect(logs.map((log) => [log.id, log.orderNo])).toEqual([
+      ['with-order', 'GD-1'],
+      ['same-order', 'GD-1'],
+      ['deleted-order', null],
+      ['stock', null],
+    ]);
+    expect(dbMock.order.findMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: { in: ['order-1', 'order-deleted'] } },
+      select: { id: true, orderNo: true },
     });
   });
 

@@ -44,6 +44,7 @@ test('管理员更换关联外部销售：保存归属、审计与访问范围�
   await page.screenshot({ path: testInfo.outputPath('external-sales-selection.png'), fullPage: true });
   await page.getByRole('button', { name: '保存修改…', exact: true }).click();
   await page.getByRole('button', { name: '保存修改', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: '工单已保存' })).toBeVisible({ timeout: 30_000 });
   await expect(page).toHaveURL(`/orders/${orderId}`);
   const after = await orderSnapshot(orderId);
   expect(after.order.submitterId).toBe(targetId);

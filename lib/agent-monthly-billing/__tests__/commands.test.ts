@@ -6,14 +6,15 @@ const { tx, dbMock, events, synchronizeMock, clockMock } = vi.hoisted(() => {
   const tx = {
     agentMonthlyBill: {
       findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
       findFirst: vi.fn(),
       update: vi.fn(),
       findMany: vi.fn(),
     },
     agentMonthlyBillReceipt: { create: vi.fn() },
     agentMonthlyBillItem: { findUnique: vi.fn() },
-    agentMonthlyBillCredit: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn() },
-    agentMonthlyBillAdjustment: { deleteMany: vi.fn(), count: vi.fn() },
+    agentMonthlyBillCredit: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), findMany: vi.fn(), create: vi.fn() },
+    agentMonthlyBillAdjustment: { deleteMany: vi.fn() },
   };
   return {
     events,
@@ -48,12 +49,18 @@ import {
   createAgentMonthlyBillCredit,
   markAgentMonthlyBillPaid,
 } from '../commands';
+import { AgentMonthlyBillReceiptConflictError } from '../errors';
+import { agentBillReviewToken } from '../review-token';
 
 const DB_NOW = new Date('2026-06-01T01:02:03.000Z');
+
+/** 空账单的可核对内容；重算后以它计算标识。 */
+const REVIEWED = { memberSubtotal: '0.00', adjustmentAmount: '0.00', totalAmount: '0.00', items: [], adjustments: [] };
 
 beforeEach(() => {
   events.length = 0;
   vi.clearAllMocks();
+  tx.agentMonthlyBill.findUniqueOrThrow.mockResolvedValue(REVIEWED);
   clockMock.mockResolvedValue(DB_NOW);
   tx.agentMonthlyBill.update.mockResolvedValue({ id: 'bill-1' });
   tx.agentMonthlyBillReceipt.create.mockResolvedValue({ id: 'receipt-1' });
@@ -85,6 +92,7 @@ describe('agent monthly bill commands', () => {
         'bill-1',
         { id: 'admin-1', role: Role.ADMIN },
         'confirm-1',
+        agentBillReviewToken(REVIEWED),
       ),
     ).resolves.toMatchObject({
       status: AgentMonthlyBillStatus.PAID,
@@ -147,6 +155,7 @@ describe('agent monthly bill commands', () => {
         'bill-1',
         { id: 'admin-1', role: Role.ADMIN },
         'confirm-negative',
+        agentBillReviewToken(REVIEWED),
       ),
     ).rejects.toThrow(/净额为负/);
     expect(tx.agentMonthlyBill.update).not.toHaveBeenCalled();
@@ -199,12 +208,12 @@ describe('agent monthly bill commands', () => {
       .mockResolvedValueOnce({
         status: AgentMonthlyBillStatus.PAID,
         totalAmount: '123.45',
-        receipt: { amount: '123.45', receivedAt: DB_NOW },
+        receipt: { amount: '123.45', receivedAt: DB_NOW, paymentMethod: '银行转账', referenceNo: 'R-1' },
       });
 
     await expect(
       markAgentMonthlyBillPaid(
-        { billId: 'bill-1', idempotencyKey: 'receipt-replay' },
+        { billId: 'bill-1', idempotencyKey: 'receipt-replay', paymentMethod: ' 银行转账 ', referenceNo: 'R-1' },
         { id: 'admin-1', role: Role.ADMIN },
       ),
     ).resolves.toEqual({
@@ -213,6 +222,28 @@ describe('agent monthly bill commands', () => {
       amount: '123.45',
       receivedAt: DB_NOW,
     });
+    expect(tx.agentMonthlyBillReceipt.create).not.toHaveBeenCalled();
+    expect(tx.agentMonthlyBill.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['different method and reference', { paymentMethod: '微信', referenceNo: 'R-2' }],
+    ['missing reference', { paymentMethod: '银行转账' }],
+  ])('rejects a paid bill submitted with %s and names the recorded receipt', async (_name, submitted) => {
+    tx.agentMonthlyBill.findUnique
+      .mockResolvedValueOnce({ id: 'bill-1', agentUserId: 'agent-1', period: '2026-05' })
+      .mockResolvedValueOnce({
+        status: AgentMonthlyBillStatus.PAID,
+        totalAmount: '123.45',
+        receipt: { amount: '123.45', receivedAt: DB_NOW, paymentMethod: '银行转账', referenceNo: 'R-1' },
+      });
+
+    const attempt = markAgentMonthlyBillPaid(
+      { billId: 'bill-1', idempotencyKey: 'receipt-other-page', ...submitted },
+      { id: 'admin-1', role: Role.ADMIN },
+    );
+    await expect(attempt).rejects.toBeInstanceOf(AgentMonthlyBillReceiptConflictError);
+    await expect(attempt).rejects.toThrow(/已登记收款 ¥ 123\.45.*收款方式：银行转账，流水号：R-1.*本次填写的收款方式和流水号未保存/);
     expect(tx.agentMonthlyBillReceipt.create).not.toHaveBeenCalled();
     expect(tx.agentMonthlyBill.update).not.toHaveBeenCalled();
   });
@@ -238,6 +269,7 @@ describe('agent monthly bill commands', () => {
       events.push('future-draft-scan');
       return [];
     });
+    tx.agentMonthlyBillCredit.findUniqueOrThrow.mockResolvedValue({ requestedAmount: '-30.00', allocations: [] });
 
     await expect(
       createAgentMonthlyBillCredit(
@@ -256,6 +288,7 @@ describe('agent monthly bill commands', () => {
       requestedAmount: '-30.00',
       allocatedBillIds: [],
       creditAllocated: false,
+      allocation: { kind: '抵扣', requested: '30.00', confirmed: '0.00', pending: '0.00', remaining: '30.00' },
     });
     expect(events.indexOf('credit-created')).toBeLessThan(
       events.indexOf('future-draft-scan'),
@@ -280,6 +313,7 @@ describe('agent monthly bill commands', () => {
     tx.agentMonthlyBill.findFirst.mockResolvedValue(null);
     tx.agentMonthlyBillCredit.findMany.mockResolvedValue([]);
     tx.agentMonthlyBillCredit.create.mockImplementation(async ({ data }: { data: { requestedAmount: string } }) => ({ id: 'credit-new', requestedAmount: data.requestedAmount }));
+    tx.agentMonthlyBillCredit.findUniqueOrThrow.mockResolvedValue({ requestedAmount: '1.00', allocations: [] });
   }
   const request = (direction: 'CREDIT' | 'SURCHARGE', amount: string) => createAgentMonthlyBillCredit(
     { expectedBillId: 'source-bill', sourceItemId: 'item-1', direction, amount, reason: '核对后调整', idempotencyKey: `req-${direction}-${amount}` },
@@ -327,14 +361,19 @@ describe('agent monthly bill commands', () => {
   });
 
   it.each([
-    [0, false],
-    [1, true],
-  ])('reports this credit as allocated only when an adjustment row exists for it (%s rows)', async (rows, allocated) => {
+    ['no allocation', [], false, { confirmed: '0.00', pending: '0.00', remaining: '5.00' }],
+    ['a draft allocation', [{ amount: '5.00', bill: { status: 'DRAFT' } }], true, { confirmed: '0.00', pending: '5.00', remaining: '0.00' }],
+    ['a confirmed allocation only', [{ amount: '3.00', bill: { status: 'CONFIRMED' } }], true, { confirmed: '3.00', pending: '0.00', remaining: '2.00' }],
+  ])('reports this credit from every allocation row (%s)', async (_name, allocations, allocated, amounts) => {
     frozenSource([]);
     tx.agentMonthlyBill.findMany.mockResolvedValue([{ id: 'draft-6', period: '2026-06' }]);
-    tx.agentMonthlyBillAdjustment.count.mockResolvedValue(rows);
-    await expect(request('SURCHARGE', '5.00')).resolves.toMatchObject({ allocatedBillIds: ['draft-6'], creditAllocated: allocated });
-    expect(tx.agentMonthlyBillAdjustment.count).toHaveBeenCalledWith({ where: { creditId: 'credit-new' } });
+    tx.agentMonthlyBillCredit.findUniqueOrThrow.mockResolvedValue({ requestedAmount: '5.00', allocations });
+    await expect(request('SURCHARGE', '5.00')).resolves.toMatchObject({
+      allocatedBillIds: ['draft-6'],
+      creditAllocated: allocated,
+      allocation: { kind: '补收', requested: '5.00', ...amounts },
+    });
+    expect(tx.agentMonthlyBillCredit.findUniqueOrThrow).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'credit-new' } }));
   });
 
   it('refuses a replayed key whose direction changed', async () => {

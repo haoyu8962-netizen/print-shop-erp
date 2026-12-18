@@ -188,6 +188,14 @@ describe('createPartyAction', () => {
     );
   });
 
+  it('从新建采购单链接提交客户类型时拒绝，不创建也不跳回采购', async () => {
+    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
+    const result = await createPartyAction(null, fd({ ...validParty, returnTo: '/owner/purchases/new' }));
+    expect(result).toMatchObject({ status: 'invalid', fieldErrors: { type: ['采购只能使用供应商或客户/供应商，请调整类型'] } });
+    expect(partyMock.createParty).not.toHaveBeenCalled();
+    expect(redirectMock).not.toHaveBeenCalled();
+  });
+
   it('ignores an unapproved return path', async () => {
     permissionsMock.requirePermission.mockResolvedValue(ownerActor);
     partyMock.createParty.mockResolvedValue({ id: 'party1' });

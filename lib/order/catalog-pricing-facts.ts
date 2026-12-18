@@ -65,6 +65,13 @@ export function parseCatalogPaperWeight(
   return Number.isSafeInteger(weight) && weight > 0 ? weight : null;
 }
 
+/** 去掉克重后的目录纸名；同一纸张的不同克重共用。 */
+export function catalogPaperFamilyLabel(paperType: string): string {
+  return paperType
+    .replace(/^\s*\d+(?:\.\d+)?\s*(?:g|克)\s*/iu, '')
+    .trim();
+}
+
 export function inferCatalogProductStructure(
   specification: string | null | undefined,
 ): (typeof OrderProductStructure)[keyof typeof OrderProductStructure] {

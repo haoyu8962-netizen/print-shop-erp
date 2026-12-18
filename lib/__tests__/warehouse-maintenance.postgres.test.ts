@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { holdSuiteLock, SUITE_LOCK_WAIT_MS } from './fixtures/postgres-interleave';
 import { db } from '@/lib/db';
 import { createWarehouse, createWarehouseLocation, listActiveWarehouseLocationOptions } from '@/lib/warehouse';
 import { maintainWarehouse, type WarehouseMaintenanceInput } from '@/lib/warehouse-maintenance';
@@ -59,10 +60,13 @@ async function ordered(first: () => Promise<unknown>, second: () => Promise<unkn
 }
 
 postgres.sequential('warehouse maintenance · real isolated PostgreSQL', () => {
+  let releaseSuiteLock: (() => Promise<void>) | undefined;
   beforeAll(async () => {
+    releaseSuiteLock = await holdSuiteLock(url!);
     await db.user.create({ data: { id: actorId, username: actorId, password: 'not-a-login-hash', displayName: '仓库测试管理员', role: 'ADMIN' } });
     await db.user.create({ data: { id: otherId, username: otherId, password: 'not-a-login-hash', displayName: '仓库测试销售', role: 'SALES' } });
-  });
+  }, SUITE_LOCK_WAIT_MS);
+  afterAll(() => releaseSuiteLock?.());
 
   it('rename uses monotonic CAS, no-op creates no audit, stale/unauthorized writes preserve data', async () => {
     const f = await fixture();
@@ -162,7 +166,9 @@ postgres.sequential('warehouse maintenance · real isolated PostgreSQL', () => {
     const received = await createPurchaseReceipt(order.id, { idempotencyKey: randomUUID(), purchaseOrderItemId: order.items[0]!.id, locationId: f.target.id, quantity: '2', unitCost: null, remark: null }, { id: actorId });
     await movement(f, f.target.id, 'OUT');
     const off = await maintainWarehouse(disable(f.target), actorId);
-    await expect(cancelPurchaseReceipt(received.receipts[0]!.id, { id: actorId }, '历史退货')).rejects.toThrow('已停用');
+    await expect(cancelPurchaseReceipt(received.receipts[0]!.id, { id: actorId }, '历史退货')).rejects.toThrow(
+      `原收货库位 ${f.warehouse.code} · ${f.warehouse.name} / DST · 目标 或所属仓库已停用`,
+    );
     expect((await db.purchaseReceipt.findUniqueOrThrow({ where: { id: received.receipts[0]!.id } })).status).toBe('POSTED');
     expect(await db.materialTransaction.count({ where: { materialId: f.material.id } })).toBe(2);
     await maintainWarehouse({ ...disable(off), operation: 'restore' }, actorId);

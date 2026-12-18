@@ -407,6 +407,7 @@ describe('worker order list pagination', () => {
       .mockReset()
       .mockResolvedValueOnce([{ total: BigInt(2) }])
       .mockResolvedValueOnce([{ id: 'simple' }, { id: 'legacy' }]);
+    const ownJob = (fields: object) => ({ workerId: worker.id, workOrderVersion: 2, status: 'COMPLETED', wages: [], wageSupplements: [], factReview: null, ...fields });
     const base = {
       orderNo: 'X', customName: null, status: OrderStatus.IN_PRODUCTION, isUrgent: false,
       promisedDate: null, createdAt: new Date('2026-09-28T01:00:00.000Z'), workOrderVersion: 2,
@@ -417,12 +418,14 @@ describe('worker order list pagination', () => {
       {
         ...base, id: 'simple', simpleProduction: true, productionOperations: [],
         productionJobs: [
-          { workOrderVersion: 2, status: 'COMPLETED', wages: [{ amount: '12.30' }, { amount: null }] },
+          ownJob({ wages: [{ amount: '12.30' }, { amount: null }] }),
           // 改版淘汰的真实生产保留提成（DECISIONS 2026-09-28），但不计入当前代次步骤数。
-          { workOrderVersion: 1, status: 'COMPLETED', wages: [{ amount: '5.00' }] },
-          { workOrderVersion: 2, status: 'PENDING', wages: [] },
+          ownJob({ workOrderVersion: 1, wages: [{ amount: '5.00' }] }),
+          ownJob({ status: 'PENDING' }),
           // 改版承接为 0 数量的任务，工序已完成。
-          { workOrderVersion: 2, status: 'CARRIED', wages: [] },
+          ownJob({ status: 'CARRIED' }),
+          // 他人任务中的协作提成计入金额，不计入本人步骤；该任务负责人的待补发与本人无关。
+          ownJob({ workerId: 'worker-b', wages: [{ amount: '1.20' }], factReview: { status: 'WAGES_DUE' } }),
         ],
       },
       {
@@ -436,11 +439,11 @@ describe('worker order list pagination', () => {
     const result = await listWorkerOrders(worker);
     const query = dbMock.order.findMany.mock.calls[0][0];
 
-    expect(query.select.productionJobs.where).toEqual({ workerId: worker.id });
     expect(query.select.productionJobs.select.wages.where).toEqual({ workerId: worker.id });
-    expect(result.rows.map((row) => [row.id, row.pieceworkAmount, row.completedOperationCount, row.operationCount])).toEqual([
-      ['simple', '17.30', 2, 3],
-      ['legacy', '7.10', 1, 1],
+    expect(query.select.productionJobs.select.wageSupplements.where).toEqual({ workerId: worker.id });
+    expect(result.rows.map((row) => [row.id, row.pieceworkAmount, row.completedOperationCount, row.operationCount, row.pendingPricingCount, row.wagesDueCount])).toEqual([
+      ['simple', '18.50', 2, 3, 1, 0],
+      ['legacy', '7.10', 1, 1, 0, 0],
     ]);
   });
 

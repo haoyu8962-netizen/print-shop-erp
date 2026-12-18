@@ -13,8 +13,8 @@ import { FormPage } from '@/app/_components/FormPage';
 import { readReceipt } from '@/lib/admin/receipt';
 import { requirePermission } from '@/lib/auth/permissions';
 import {
+  getMaterialStockDetail,
   getMaterialSummary,
-  listMaterialLocationStocks,
   listActiveBomsUsingMaterial,
   MATERIAL_CATEGORY_LABELS,
 } from '@/lib/material';
@@ -49,13 +49,13 @@ export async function generateMetadata({ params }: PageProps) {
 export default async function EditForemanMaterialPage({ params, searchParams }: PageProps) {
   await requirePermission('material:manage');
   const { id } = await params;
-  const [material, locationOptions, locationStocks, activeBoms] = await Promise.all([
-    getMaterialSummary(id),
+  const [detail, locationOptions, activeBoms] = await Promise.all([
+    getMaterialStockDetail(id),
     listActiveWarehouseLocationOptions(),
-    listMaterialLocationStocks(id),
     listActiveBomsUsingMaterial(id),
   ]);
-  if (!material) notFound();
+  if (!detail) notFound();
+  const { material, locationStocks } = detail;
 
   const boundUpdate = updateMaterialAction.bind(null, id);
   const boundTransaction = createMaterialTransactionAction.bind(null, id);
@@ -83,7 +83,7 @@ export default async function EditForemanMaterialPage({ params, searchParams }: 
       <section className="rounded-xl border bg-card p-6 shadow-sm">
         <h2 className="mb-4 text-base font-semibold">基本信息</h2>
         <MaterialForm
-          key={`${material.id}-${material.updatedAt.toISOString()}`}
+          key={material.id}
           mode="edit"
           action={boundUpdate}
           initial={formInitial}
@@ -125,8 +125,8 @@ export default async function EditForemanMaterialPage({ params, searchParams }: 
               ) : (
                 locationStocks.map((stock) => (
                   <tr key={stock.id} className="border-b last:border-0">
-                    <td className="py-3 pr-3">{stock.warehouse.name}</td>
-                    <td className="py-3 pr-3">{stock.location.name}</td>
+                    <td className="py-3 pr-3"><div>{stock.warehouse.name}</div><div className="font-sans tabular-nums text-xs text-muted-foreground">{stock.warehouse.code}</div></td>
+                    <td className="py-3 pr-3"><div>{stock.location.name}</div><div className="font-sans tabular-nums text-xs text-muted-foreground">{stock.location.code}</div></td>
                     <td className="py-3 pr-3 text-right font-sans tabular-nums text-xs">
                       {decimal(stock.currentStock)} {material.unit}
                     </td>

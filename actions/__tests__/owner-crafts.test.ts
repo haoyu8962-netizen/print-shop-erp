@@ -20,7 +20,7 @@ const {
     throw new Error(`NEXT_REDIRECT:${path}`);
   }),
   MockCraftInvariantError: class extends Error {
-    constructor(message: string) {
+    constructor(message: string, readonly field?: string) {
       super(message);
       this.name = 'CraftInvariantError';
     }
@@ -285,6 +285,27 @@ describe('updateCraftAction', () => {
     craftMock.updateCraft.mockRejectedValueOnce(new MockCraftInvariantError('目标工艺不存在'));
     const result = await updateCraftAction('c', null, fd(baseUpdate));
     expect(result.status).toBe('error');
+  });
+
+  it('提交勾选的全部生产机型，缺少机型时在该字段提示', async () => {
+    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
+    craftMock.updateCraft.mockRejectedValueOnce(new MockCraftInvariantError('请选择生产机型', 'machineTypes'));
+    const form = fd(baseUpdate);
+    form.append('machineTypes', 'HAND_PRESS');
+    form.append('machineTypes', 'WINDMILL');
+
+    expect(await updateCraftAction('c', null, form)).toEqual({
+      status: 'invalid',
+      fieldErrors: { machineTypes: ['请选择生产机型'] },
+    });
+    expect(craftMock.updateCraft).toHaveBeenCalledWith('c', expect.objectContaining({ machineTypes: ['HAND_PRESS', 'WINDMILL'] }));
+  });
+
+  it('拒绝字典外的机型', async () => {
+    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
+    const result = await updateCraftAction('c', null, fd({ ...baseUpdate, machineTypes: 'LASER' }));
+    expect(result).toEqual({ status: 'invalid', fieldErrors: { machineTypes: ['生产机型无效，请重新选择'] } });
+    expect(craftMock.updateCraft).not.toHaveBeenCalled();
   });
 
   it('revalidates both the list and the item route on success', async () => {

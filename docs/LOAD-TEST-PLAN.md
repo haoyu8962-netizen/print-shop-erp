@@ -59,7 +59,7 @@ pnpm test:load:seed --run-id representative-v1 \
   --credentials-output /var/lib/print-shop-erp-load/load-test-users.json
 ```
 
-同一 `--run-id` 重跑会 upsert 同一批确定性 ID，不会把 30,000 张变成 60,000 张。为避免留下长期有效的弱凭据，每次运行会轮换 28 个登录密码，仅将明文写入指定 JSON 文件并强制 `chmod 600`；不要把该文件放入仓库。三张代表 PNG 默认生成到 `public/load-test/<run-id>/`，PDF worker 会通过内网 Web 地址真实拉取，而不是只伪造 `fileSize` 元数据。
+同一 `--run-id` 重跑会 upsert 同一批确定性 ID，不会把 30,000 张变成 60,000 张。工资日、对应任务和明细的完工日沿用该批次首次生成时的日期，隔日重跑也不移动，结束前会核对三者一致；需要截至当日的工资数据，或要改 `--salary-days` 时，换用新的 `--run-id`。为避免留下长期有效的弱凭据，每次运行会轮换 28 个登录密码，仅将明文写入指定 JSON 文件并强制 `chmod 600`；不要把该文件放入仓库。三张代表 PNG 默认生成到 `public/load-test/<run-id>/`，PDF worker 会通过内网 Web 地址真实拉取，而不是只伪造 `fileSize` 元数据。
 
 ## 压测前闸门
 
@@ -94,11 +94,11 @@ pnpm test:load read \
   --formal --preflight-report test-results/load/staging-preflight.json \
   --credentials-file /secure/path/load-test-users.json \
   --concurrency 28 --duration-seconds 1800 --think-ms 2000 \
-  --p95-ms 2000 \
+  --p95-ms 2000 --p99-ms 4000 \
   --output test-results/load/staging-read-28.json
 ```
 
-`load-test-users.json` 是 28 个 `{ "username": "...", "password": "..." }` 对象的 JSON 数组，文件必须 `chmod 600`。正式模式会根据登录后实际角色强制验证 SALES=20、ADMIN=3、WORKER=5（2026-09-24 删除客服角色后，20 个名额全部是外部销售），并默认把销售分配到 `/orders`、主管分配到 `/owner` 和 `/orders`、师傅分配到 `/worker`。登录会话会顺序预热，避免把登录限流混入业务指标。凭据文件不应放入仓库。
+`load-test-users.json` 是 28 个 `{ "username": "...", "password": "..." }` 对象的 JSON 数组，文件必须 `chmod 600`。正式模式会根据登录后实际角色强制验证 SALES=20、ADMIN=3、WORKER=5（2026-09-24 删除客服角色后，20 个名额全部是外部销售），并默认把销售分配到 `/orders`、主管分配到 `/owner` 和 `/orders`、师傅分配到 `/worker/tasks`；需要读取其他页面时，在对应账号对象中加 `"paths": ["/..."]`。登录会话会顺序预热，避免把登录限流混入业务指标。计时开始前，脚本用每个会话打开一次它要读取的全部页面，任一页面返回 404、跳转登录或不是 HTML 都会列出角色与路径并停止，不生成压测报告。出现失败请求，或 p95、p99 任一超过上限，报告都记为不通过，命令以失败状态退出。凭据文件不应放入仓库。
 
 `read --smoke` 仍可用单个账号共享会话做快速路径验证，但报告会明确标记为无容量效力。开单/报工将使用现有 Playwright 业务流程，并在隔离账号和数据就绪后执行。
 
@@ -119,6 +119,8 @@ pnpm test:load pdf \
 
 每个 202 任务必须被跟踪到真正的 PDF 200 响应，并校验 `%PDF-` 文件头。不能只往队列塞任务，因为未下载产物会积累文件并扭曲结果。
 
+正式模式还要证明这些 PDF 确实经过队列：体检要求 `PDF_ORDER_MODE=queued`；压测期间每次健康采样都要报告单张 PDF 为排队模式；每份完成的 PDF 响应必须带 `X-Pdf-Render-Mode: queued` 和互不相同的 `X-Pdf-Job-Id`。任何一份直接生成、任务编号重复或服务不是排队模式，结果都判为未通过。排队正常时首次请求也可能直接得到 200，所以不能只数 202。
+
 ### 4. 工资导出
 
 ```bash
@@ -130,6 +132,8 @@ pnpm test:load salary-export \
 ```
 
 再用 `--concurrency 4` 做短时重复点击测试。脚本同时校验 XLSX 内容类型和 ZIP 文件头，避免把登录页或错误 JSON 算成成功。
+
+正式模式还会解开每份工作簿，按汇总表统计师傅人数和数据行数，要求不少于 50 人、9000 行（取体检阈值与此下限的较大者）；正式请求不能带 `--worker-id`。只含表头的空表或单人结果不再通过。
 
 ### 5. 峰值与恢复
 

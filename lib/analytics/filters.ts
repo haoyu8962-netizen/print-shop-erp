@@ -1,5 +1,6 @@
-import { parseStrictYmd } from '@/lib/auth/schemas';
+import { PARTY_NAME_MAX, parseStrictYmd } from '@/lib/auth/schemas';
 import { shanghaiDayBoundary, todayShanghai } from '@/lib/dashboard/shanghai-clock';
+import { paperDisplayLabel } from '@/lib/rules/paper-label';
 
 import { ANALYTICS_VIEWS } from './views';
 export { ANALYTICS_VIEWS } from './views';
@@ -48,7 +49,7 @@ export function parseAnalyticsFilters(params: AnalyticsParams, now = new Date())
   if (!['purchases', 'receipts', 'stock'].includes(inventoryKind)) throw new AnalyticsInputError('采购库存视图无效。');
   const filters: AnalyticsFilters = {
     view: view as AnalyticsView, from, to, sales: value('sales', 80), customer: value('customer'),
-    craft: value('craft', 80), paper: value('paper'), supplier: value('supplier'), q: value('q'), page: Number(pageText), inventoryKind: inventoryKind as AnalyticsFilters['inventoryKind'],
+    craft: value('craft', 80), paper: paperDisplayLabel(value('paper')), supplier: value('supplier', PARTY_NAME_MAX), q: value('q'), page: Number(pageText), inventoryKind: inventoryKind as AnalyticsFilters['inventoryKind'],
   };
   // Dimensions only apply where the source actually owns that dimension.
   if (view === 'overview') Object.assign(filters, { customer: '', craft: '', paper: '', supplier: '', q: '' });

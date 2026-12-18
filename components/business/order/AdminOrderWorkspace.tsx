@@ -68,7 +68,8 @@ export function AdminOrderWorkspace({
   query: AdminOrderWorkspaceQuery;
   issues: readonly string[];
   options: OrderListFilterOptions;
-  billingStats: BillingStats;
+  /** 读取失败时为 null。 */
+  billingStats: BillingStats | null;
   exportControls: ReactNode;
   selectedExportRequestKey: string;
 }) {
@@ -90,6 +91,11 @@ export function AdminOrderWorkspace({
     queue: query.queue === 'todo' ? undefined : query.queue,
   });
   const excludedFees = excludedFeeSummary(data.summary);
+  const appliedSubmitterId = query.list.filters.submitterId ?? '';
+  const appliedCraftId = query.list.filters.craftIds[0] ?? '';
+  const submitterOptions = withAppliedOption(options.submitters, appliedSubmitterId,
+    data.rows.find((row) => row.submitter.id === appliedSubmitterId)?.submitter.name ?? '当前所选业务员');
+  const craftOptions = withAppliedOption(options.crafts, appliedCraftId, '当前所选工艺线');
 
   return (
     <div data-slot="admin-order-workspace" style={{ backgroundColor: 'transparent' }} className={cn(styles.surface, "w-full min-w-0 max-w-none space-y-3.5")}>
@@ -120,12 +126,12 @@ export function AdminOrderWorkspace({
 
           <NativeSelect
             name="submitterId"
-            defaultValue={query.list.filters.submitterId ?? ''}
+            defaultValue={appliedSubmitterId}
             aria-label="按业务员筛选"
             className="w-auto max-w-40 grow sm:grow-0"
           >
             <option value="">全部业务员</option>
-            {options.submitters.map((option) => (
+            {submitterOptions.map((option) => (
               <option key={option.id} value={option.id}>
                 {option.label}
               </option>
@@ -133,12 +139,12 @@ export function AdminOrderWorkspace({
           </NativeSelect>
           <NativeSelect
             name="craftId"
-            defaultValue={query.list.filters.craftIds[0] ?? ''}
+            defaultValue={appliedCraftId}
             aria-label="按工艺线筛选"
             className="w-auto max-w-40 grow sm:grow-0"
           >
             <option value="">全部工艺线</option>
-            {options.crafts.map((option) => (
+            {craftOptions.map((option) => (
               <option key={option.id} value={option.id}>
                 {option.label}
               </option>
@@ -388,7 +394,7 @@ function AdminOrderDecisionDashboard({
 }: {
   query: AdminOrderWorkspaceQuery;
   counts: AdminOrderWorkspacePage['counts']['signals'];
-  billingStats: BillingStats;
+  billingStats: BillingStats | null;
 }) {
   // 9 张卡（8 个信号 + 待收款）宽容器 9 列一行；窄容器（<56rem）不再排成 3×3（手机上占约 240px），
   // 改为单行横向滚动，卡片按内容取宽、最窄 6rem，375 宽露出第 4 张的一角提示可滑（审查 L-8）。
@@ -451,13 +457,26 @@ function AdminOrderDecisionDashboard({
           DECISION_CARD_LAYOUT,
         )}
       >
-        {/* 不用 admin-wrap-anywhere：金额只允许在「¥」后的空格处换行，数字本身不拆开。 */}
-        <span className="block max-w-full font-sans text-sm font-semibold tabular-nums @min-[56rem]:text-base">
-          {formatMoney(billingStats.receivableAmount)}
-        </span>
-        <span className="mt-0.5 block text-xs font-semibold text-muted-foreground">
-          待收款 · {billingStats.receivableBillCount.toLocaleString('zh-CN')} 张
-        </span>
+        {billingStats ? (
+          <>
+            {/* 不用 admin-wrap-anywhere：金额只允许在「¥」后的空格处换行，数字本身不断开。 */}
+            <span className="block max-w-full font-sans text-sm font-semibold tabular-nums @min-[56rem]:text-base">
+              {formatMoney(billingStats.receivableAmount)}
+            </span>
+            <span className="mt-0.5 block text-xs font-semibold text-muted-foreground">
+              待收款 · {billingStats.receivableBillCount.toLocaleString('zh-CN')} 张
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="block max-w-full text-sm font-semibold text-muted-foreground @min-[56rem]:text-base">
+              暂时无法读取
+            </span>
+            <span className="mt-0.5 block text-xs font-semibold text-muted-foreground">
+              待收款 · 刷新后重试
+            </span>
+          </>
+        )}
       </Link>
       </AdminOrderScrollStrip>
     </section>
@@ -480,6 +499,16 @@ function signalCountClassName(signal: AdminOrderSignal): string | undefined {
   if (signal === 'pending-pricing') return 'text-primary';
   if (['pending-change', 'on-hold', 'due-today'].includes(signal)) return 'text-warning-foreground';
   return undefined;
+}
+
+/** 已应用的筛选值不在选项中（选项读取失败、账号已转岗）时补一项，再次搜索不会丢掉该条件。 */
+function withAppliedOption(
+  options: readonly { id: string; label: string }[],
+  appliedId: string,
+  fallbackLabel: string,
+): readonly { id: string; label: string }[] {
+  if (!appliedId || options.some((option) => option.id === appliedId)) return options;
+  return [...options, { id: appliedId, label: fallbackLabel }];
 }
 
 /** 表单只在「已应用的可见筛选值」变化时重挂载，见上方 #38 注释。 */

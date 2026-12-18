@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   adminCreatePriceFactsKey,
   calculateAdminCreatePrice,
+  replaceCreateKnownAmounts,
   sumCreateKnownAmounts,
   calculateAdminPackagingPrice,
   adminPackagingPriceFactsKey,
@@ -18,6 +19,20 @@ describe('administrator agreed style amount', () => {
     expect(sumCreateKnownAmounts(['123.45', '32.20', null, undefined])).toBe(
       '155.65',
     );
+  });
+  it('在整单已知合计上换入人工价，其他已核费用保持不变', () => {
+    // 加工 170 + 入袋 10 + 纸箱 3 + 广东运费 5.80，香港运费待核。
+    expect(replaceCreateKnownAmounts('188.80', [
+      { automatic: '170.00', agreed: '123.45' },
+    ])).toBe('142.25');
+    expect(replaceCreateKnownAmounts('188.80', [
+      { automatic: '170.00', agreed: '0.00' },
+      { automatic: '10.00', agreed: '12.50' },
+    ])).toBe('21.30');
+    // 原来待核的款式直接计入人工价；人工价需要重新核对时，该款先不计入。
+    expect(replaceCreateKnownAmounts('18.80', [{ automatic: null, agreed: '99.90' }])).toBe('118.70');
+    expect(replaceCreateKnownAmounts('188.80', [{ automatic: '170.00', agreed: undefined }])).toBe('18.80');
+    expect(replaceCreateKnownAmounts('188.8', [])).toBe('188.80');
   });
   it('keeps an exact cent total independently of the quantity', () => {
     expect(

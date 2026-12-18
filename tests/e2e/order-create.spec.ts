@@ -490,7 +490,7 @@ test('纸张身份冲突只标记未估算，工单详情仍可读取', async ({
   }
 });
 
-test('管理员新增空白封正确提交目标规格，缺分袋资料仍拒绝写入', async ({ page }) => {
+test('没有包装组的旧草稿不提供增加款式，改空白封规格缺分袋资料仍拒绝写入', async ({ page }) => {
   test.setTimeout(60_000);
   assertActivatedE2eDatabase();
   const salesUserId = await getUserIdByUsername(E2E_USERS.sales.username);
@@ -498,8 +498,6 @@ test('管理员新增空白封正确提交目标规格，缺分袋资料仍拒�
   const db = new Client({ connectionString: process.env.DATABASE_URL });
   await db.connect();
   try {
-    // The ADD flow intentionally accepts drafts without packaging groups only.
-    // Seed that existing supported state; keep the original packaging golden path intact.
     await db.query(`INSERT INTO "Order" (id,"orderNo","submitterId","submitterRole","settlementType","createdById",status,"updatedAt")
       VALUES ($1,$1,$2,'SALES','EXTERNAL_SALES',$2,'DRAFT',NOW())`, [orderId, salesUserId]);
     await db.query(`INSERT INTO "OrderItem" (id,"orderId",sequence,name,"pricingRoute",craft,"productStructure",
@@ -513,9 +511,11 @@ test('管理员新增空白封正确提交目标规格，缺分袋资料仍拒�
     await db.query(`INSERT INTO "OrderShipmentLine" (id,"shipmentId","orderItemId",quantity) VALUES ($1,$2,$3,1000)`,
       [`${orderId}-line`, `${orderId}-shipment`, `${orderId}-item`]);
     await login(page, { from: `/orders/${orderId}/edit`, username: owner.username, password: E2E_PASSWORD });
-    await page.getByRole('button', { name: '添加款式（沿用第 1 款工艺和纸张）', exact: true }).click();
-    await page.getByLabel('第 2 款名称', { exact: true }).fill('新增大号款');
-    await page.getByLabel('规格', { exact: true }).nth(1).selectOption({ label: '大号封90×165' });
+    await expect(page.getByRole('link', { name: '新建完整工单', exact: true })).toHaveAttribute('href', '/orders/new');
+    await expect(page.getByRole('button', { name: /添加款式/ })).toHaveCount(0);
+    const specification = page.getByLabel('规格', { exact: true });
+    await expect(specification).toBeEnabled();
+    await specification.selectOption({ label: '大号封90×165' });
     const requests: string[] = [];
     page.on('request', (request) => {
       if (request.headers()['next-action']) requests.push(request.postData() ?? '');
@@ -523,8 +523,7 @@ test('管理员新增空白封正确提交目标规格，缺分袋资料仍拒�
     await page.getByRole('button', { name: '保存修改…', exact: true }).click();
     await expect(page.getByRole('alert', { name: '未完成保存' })).toContainText('入袋每包组成未完整');
     expect(requests.some((body) => body.includes('targetBlankIdentity') && body.includes('大号封90×165'))).toBe(true);
-    // Existing financial guard is intentional: no synthetic free packaging,
-    // no silent template-size insertion, and no saved ADD without a complete quote.
+    // 没有分袋资料就不能计算入袋费用，不按免费包装处理。
     const items = (await db.query(`SELECT specification,quantity,"quotedAmount"::text
       FROM "OrderItem" WHERE "orderId"=$1 ORDER BY sequence`, [orderId])).rows;
     expect(items).toEqual([{ specification: '中号封80×115', quantity: 1000, quotedAmount: null }]);

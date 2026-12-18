@@ -1,8 +1,7 @@
 import { foilColorLabel } from '@/lib/order/foil-colors';
 import { paperDisplayLabel } from '@/lib/rules/paper-label';
 import { createHash, randomUUID } from 'node:crypto';
-import { once } from 'node:events';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createReadStream } from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import {
@@ -31,26 +30,42 @@ import {
   roleLabel,
   workerTypeLabel,
 } from '../auth/role-labels';
+import { agentMonthlyBillStatusLabel } from '../agent-monthly-billing/status-label';
 import { BACKGROUND_JOB_TYPES } from '../background-jobs/types';
 import { enqueueBackgroundJob } from '../background-jobs/repository';
 import { db } from '../db';
+import { fileSystemErrorCode, isFileSystemError } from '../export/file-system-error';
+import { writeLineManifest } from '../export/line-manifest';
 import { writeXlsxFile, xlsxDecimal, type XlsxRow, type XlsxSheet } from '../export/xlsx';
 import { formatDateShanghai, formatDateTimeShanghai } from '../format/dates';
+import { ORDER_CHANGE_REQUEST_TYPE_REGISTRY } from '../ui/status-registry';
 import { actionLabel, formatOrderLogChanges, orderStatusZh } from './log-format';
 import { orderItemTypeLabel } from './item-label';
 import { ORDER_EXTERNAL_SALES_SELECT, orderExternalSalesName } from './external-sales-name';
 import { ORDER_SETTLEMENT_LABELS } from './settlement';
 import {
   buildOrderWhere,
+  loadWorkerJobVersions,
   parseOrderListQuery,
   serializeOrderListQuery,
   type OrderListQuery,
 } from './list-query';
 import {
+  ADMIN_ORDER_EXPORT_PARAM_KEYS,
   adminOrderExportParamsFromQuery,
   isAdminOrderWorkspaceExportParams,
   parseAdminOrderWorkspaceQuery,
 } from './admin-workspace-query';
+import { loadProductionJobCells } from './export-production-jobs';
+import {
+  loadUnknownItemAmountIds,
+  loadUnknownPackagingAmountIds,
+  loadUnquotedDraftIds,
+  ORDER_FEE_SELECT,
+  orderAmountCells,
+  pricedCellState,
+  PRICING_STATUS_LABELS,
+} from './export-amounts';
 import {
   cleanupUntrackedOrderExportArtifacts,
   deleteOrderExportArtifact,
@@ -136,11 +151,7 @@ export async function requestOrderExport(input: {
   if (existing) {
     const summary = ownedSummary(existing, input.actor.id);
     if (stored.scope === 'selected') {
-      await assertSelectedExportReplay(
-        existing.id,
-        existing.filters,
-        selectedOrderIds,
-      );
+      await assertSelectedExportReplay(existing.id, selectedOrderIds);
     }
     return summary;
   }
@@ -229,11 +240,7 @@ export async function requestOrderExport(input: {
     if (!duplicate) throw error;
     const summary = ownedSummary(duplicate, input.actor.id);
     if (stored.scope === 'selected') {
-      await assertSelectedExportReplay(
-        duplicate.id,
-        duplicate.filters,
-        selectedOrderIds,
-      );
+      await assertSelectedExportReplay(duplicate.id, selectedOrderIds);
     }
     return summary;
   }
@@ -287,40 +294,6 @@ export async function processQueuedOrderExport(
   }
 
   const stored = parseStoredFilter(orderExport.filters);
-  const actor = { id: orderExport.createdById, role: Role.ADMIN } as const;
-  let snapshotWhere: Prisma.OrderWhereInput | null = null;
-  if (stored.scope !== 'selected') {
-    let resultWhere: Prisma.OrderWhereInput;
-    if (
-      stored.scope === 'filtered' &&
-      isAdminOrderWorkspaceExportParams(stored.params)
-    ) {
-      const parsed = parseAdminOrderWorkspaceQuery(stored.params);
-      if (parsed.issues.length > 0) {
-        throw new InvalidOrderExportStoredFilterError();
-      }
-      const { resolveAdminWorkspaceResultWhere } = await import(
-        './admin-workspace-filters'
-      );
-      resultWhere = await resolveAdminWorkspaceResultWhere(
-        actor,
-        parsed.query,
-        orderExport.snapshotAt,
-      );
-    } else {
-      const { query, issues } = parseOrderListQuery(stored.params);
-      if (issues.length > 0) throw new InvalidOrderExportStoredFilterError();
-      resultWhere = buildOrderWhere(
-        actor,
-        stored.scope === 'all'
-          ? parseOrderListQuery({}).query.filters
-          : query.filters,
-      );
-    }
-    snapshotWhere = {
-      AND: [resultWhere, { createdAt: { lte: orderExport.snapshotAt } }],
-    };
-  }
   // A lease reclaim can briefly leave two workers finishing the same export.
   // Each attempt must own its file so the worker that loses the READY CAS can
   // delete only its own artifact, never the winner's published workbook.
@@ -335,6 +308,7 @@ export async function processQueuedOrderExport(
   context.signal?.throwIfAborted();
   await ensureOrderExportArtifactDir();
   let matchedOrderCount = 0;
+  let publishUnconfirmed = false;
   try {
     const result = await db.$transaction(async (tx) => {
       if (stored.scope === 'selected') {
@@ -352,7 +326,7 @@ export async function processQueuedOrderExport(
       } else {
         matchedOrderCount = await writeMembershipManifest(
           membershipPath,
-          snapshotWhere!,
+          await exportMembershipWhere(stored, orderExport, tx),
           tx,
         );
       }
@@ -414,6 +388,10 @@ export async function processQueuedOrderExport(
         // ambiguous commit would leave a READY ledger pointing at a removed XLSX.
         const published = await db.orderExport.findUnique({
           where: { id: orderExport.id },
+        }).catch(() => {
+          // 无法确认是否已发布：保留本次文件。未被就绪记录引用的文件由定期清理删除。
+          publishUnconfirmed = true;
+          throw publishError;
         });
         if (
           published?.status === OrderExportStatus.READY &&
@@ -429,7 +407,7 @@ export async function processQueuedOrderExport(
     await cleanupExpiredOrderExports().catch(() => undefined);
     return exportResult(updated);
   } catch (error) {
-    await deleteOrderExportArtifact(artifactName);
+    if (!publishUnconfirmed) await deleteOrderExportArtifact(artifactName);
     throw error;
   } finally {
     await unlink(membershipPath).catch(() => undefined);
@@ -453,16 +431,40 @@ export async function processOrderExportInline(exportId: string): Promise<void> 
   }
 }
 
+/** 仍可下载或仍在生成的导出最多列出的份数；文件只保留 24 小时，正常使用远低于此数。 */
+const ACTIONABLE_ORDER_EXPORT_LIMIT = 50;
+
+/**
+ * 导出面板的记录：仍在生成或在有效期内可下载的全部列出，不受提交先后影响；
+ * 另外补上最近几份已失败、已过期的记录。
+ */
 export async function listRecentOrderExports(
   actorId: string,
   limit = 5,
 ): Promise<OrderExportSummary[]> {
   const now = new Date();
-  const rows = await db.orderExport.findMany({
-    where: { createdById: actorId },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: Math.min(20, Math.max(1, limit)),
-  });
+  const orderBy = [{ createdAt: 'desc' as const }, { id: 'desc' as const }];
+  const [actionable, recent] = await Promise.all([
+    db.orderExport.findMany({
+      where: {
+        createdById: actorId,
+        OR: [
+          { status: OrderExportStatus.PENDING },
+          { status: OrderExportStatus.READY, expiresAt: { gt: now } },
+        ],
+      },
+      orderBy,
+      take: ACTIONABLE_ORDER_EXPORT_LIMIT,
+    }),
+    db.orderExport.findMany({
+      where: { createdById: actorId },
+      orderBy,
+      take: Math.min(20, Math.max(1, limit)),
+    }),
+  ]);
+  const listed = new Set(actionable.map((row) => row.id));
+  const rows = [...actionable, ...recent.filter((row) => !listed.has(row.id))]
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
   return rows.map((row) => {
     const summary = ownedSummary(row, actorId);
     return summary.status === OrderExportStatus.READY && summary.expiresAt <= now
@@ -471,11 +473,8 @@ export async function listRecentOrderExports(
   });
 }
 
-export async function prepareOrderExportDownload(
-  exportId: string,
-  actor: AuditActor,
-  now = new Date(),
-) {
+/** 核对归属、有效期和状态后打开文件，不计下载。调用方负责关闭文件流。 */
+async function openOwnedOrderExport(exportId: string, actor: AuditActor, now: Date) {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(exportId) || actor.role !== Role.ADMIN) {
     throw new OrderExportNotFoundError();
   }
@@ -505,10 +504,13 @@ export async function prepareOrderExportDownload(
     throw new OrderExportFailedError();
   }
 
-  let artifact: Awaited<ReturnType<typeof openOrderExportArtifact>>;
   try {
-    artifact = await openOrderExportArtifact(row.artifactName);
-  } catch {
+    return { row, artifact: await openOrderExportArtifact(row.artifactName) };
+  } catch (error) {
+    if (!isFileSystemError(error, 'ENOENT')) {
+      console.error('[order-export] artifact unavailable', { exportId: row.id, code: fileSystemErrorCode(error) });
+      throw new OrderExportUnavailableError({ cause: error });
+    }
     await db.orderExport.updateMany({
       where: { id: row.id, status: OrderExportStatus.READY },
       data: {
@@ -519,7 +521,25 @@ export async function prepareOrderExportDownload(
     });
     throw new OrderExportFailedError();
   }
+}
 
+/** 只读取文件名和大小，不计下载次数，也不写下载记录。 */
+export async function readOrderExportFileInfo(
+  exportId: string,
+  actor: AuditActor,
+  now = new Date(),
+) {
+  const { row, artifact } = await openOwnedOrderExport(exportId, actor, now);
+  artifact.stream.destroy();
+  return { byteLength: artifact.byteLength, fileName: row.fileName };
+}
+
+export async function prepareOrderExportDownload(
+  exportId: string,
+  actor: AuditActor,
+  now = new Date(),
+) {
+  const { row, artifact } = await openOwnedOrderExport(exportId, actor, now);
   try {
     await db.$transaction(async (tx) => {
       await tx.orderExport.update({
@@ -705,8 +725,8 @@ async function clearDeletedOrderExportArtifact(
 
 function buildWorkbookSheets(membershipPath: string, rowCounts: RowCounts, tx: Prisma.TransactionClient): XlsxSheet[] {
   return [
-    trackedSheet('工单', orderRows(membershipPath, tx), rowCounts, [18, 22, 12, 12, 12, 18, 12, 12, 12, 18, 18, 18, 18, 18, 18, 18, 18, 14, 12, 14, 18, 22, 20, 20, 20, 20, 20, 20]),
-    trackedSheet('款式', itemRows(membershipPath, tx), rowCounts, [18, 8, 20, 16, 16, 14, 16, 14, 8, 18, 12, 24, 20, 10, 10, 14, 14, 14, 28, 20]),
+    trackedSheet('工单', orderRows(membershipPath, tx), rowCounts, [18, 22, 12, 12, 12, 18, 12, 12, 12, 18, 18, 18, 18, 18, 18, 18, 18, 14, 12, 12, 12, 12, 16, 14, 18, 22, 20, 20, 20, 20, 20, 20]),
+    trackedSheet('款式', itemRows(membershipPath, tx), rowCounts, [18, 8, 20, 16, 16, 14, 16, 14, 8, 18, 12, 24, 20, 10, 10, 14, 14, 14, 14, 10, 28, 20]),
     trackedSheet('包装组及组成', packagingGroupRows(membershipPath, tx), rowCounts),
     trackedSheet('制版明细', plateDetailRows(membershipPath, tx), rowCounts),
     trackedSheet('对客收费', customerChargeRows(membershipPath, tx), rowCounts),
@@ -745,7 +765,8 @@ async function* orderRows(membershipPath: string, tx: Prisma.TransactionClient):
   yield [
     '工单号', '工单名称', '状态', '类型', '计费方式', '结算路径', '来源重做单', '重做原因',
     '重做说明', '需外协', '急单', '顺丰到付', '外部销售', '主收件人', '收件电话',
-    '主收货地址', '快递代码', '快递单号', '工单总额', '数据修订版本', '工单版本', '承诺交期', '包装要求',
+    '主收货地址', '快递代码', '快递单号', '工单总额', '当前金额', '金额依据', '已知金额', '核价状态',
+    '数据修订版本', '工单版本', '承诺交期', '包装要求',
     '工单备注', '提交人', '提交人角色', '代建人', '代建人角色', '提交时间', '排产时间', '完工时间', '发货时间',
     '结束时间', '创建时间', '更新时间',
   ];
@@ -758,10 +779,8 @@ async function* orderRows(membershipPath: string, tx: Prisma.TransactionClient):
         id: true,
         orderNo: true,
         customName: true,
-        status: true,
         kind: true,
         billingMode: true,
-        settlementType: true,
         reworkCause: true,
         reworkReason: true,
         requiresOutsource: true,
@@ -772,7 +791,8 @@ async function* orderRows(membershipPath: string, tx: Prisma.TransactionClient):
         receiverAddress: true,
         expressCode: true,
         trackingNo: true,
-        totalAmount: true,
+        // 状态、结算路径、总额及判断当前金额的字段。
+        ...ORDER_FEE_SELECT,
         revision: true,
         workOrderVersion: true,
         promisedDate: true,
@@ -820,7 +840,7 @@ async function* orderRows(membershipPath: string, tx: Prisma.TransactionClient):
         row.receiverAddress,
         row.expressCode,
         row.trackingNo,
-        decimal(row.totalAmount, 2),
+        ...orderAmountCells(row),
         row.revision,
         row.workOrderVersion,
         date(row.promisedDate),
@@ -846,16 +866,20 @@ async function* itemRows(membershipPath: string, tx: Prisma.TransactionClient): 
   yield [
     '工单号', '款式序号', '款式名称', '产品编码', '产品名称', '产品分类', '规格',
     '纸张', '克重', '类型', '数量', '工艺', '烫金颜色', '双面', '双色', '成交单价', '一次性费用', '成交小计', '系统建议小计',
-    '人工改价说明', '款式备注', '创建时间',
+    '核价状态', '人工改价说明', '款式备注', '创建时间',
   ];
   const crafts = await tx.craft.findMany({ select: { id: true, name: true } });
   const craftNames = new Map(crafts.map((craft) => [craft.id, craft.name]));
   for await (const keys of membershipBatches(membershipPath)) {
-    // pricingSnapshot 是每款一份的报价规则大 JSON，导出一列都不用。
+    const orderIds = keys.map((key) => key.id);
+    const drafts = await loadUnquotedDraftIds(tx, orderIds);
+    const unknown = await loadUnknownItemAmountIds(tx, orderIds);
+    // pricingSnapshot 是每款一份的报价规则大 JSON，只有待核价的款式才读取。
     // 这里必须是 select 而不是 include，否则 15 万款式会把它整表拉回来。
     const rows = await tx.orderItem.findMany({
-      where: { orderId: { in: keys.map((key) => key.id) } },
+      where: { orderId: { in: orderIds } },
       select: {
+        id: true,
         orderId: true,
         sequence: true,
         name: true,
@@ -882,6 +906,8 @@ async function* itemRows(membershipPath: string, tx: Prisma.TransactionClient): 
     const grouped = groupBy(rows, (row) => row.orderId);
     for (const key of keys) {
       for (const row of grouped.get(key.id) ?? []) {
+        const state = pricedCellState(drafts.has(key.id), unknown.has(row.id));
+        const priced = state === '已定价';
         yield [
           key.orderNo,
           row.sequence,
@@ -898,10 +924,11 @@ async function* itemRows(membershipPath: string, tx: Prisma.TransactionClient): 
           row.foilColors.map(foilColorLabel).join('、'),
           yesNo(row.isDoubleSided),
           yesNo(row.isDoubleColor),
-          decimal(row.unitPrice, 4),
-          row.fixedFee ? decimal(row.fixedFee, 2) : xlsxDecimal('0.00'),
-          decimal(row.subtotal, 2),
-          row.suggestedSubtotal ? decimal(row.suggestedSubtotal, 2) : null,
+          priced ? decimal(row.unitPrice, 4) : null,
+          !priced ? null : row.fixedFee ? decimal(row.fixedFee, 2) : xlsxDecimal('0.00'),
+          priced ? decimal(row.subtotal, 2) : null,
+          priced && row.suggestedSubtotal ? decimal(row.suggestedSubtotal, 2) : null,
+          state,
           row.priceOverrideReason,
           row.remark,
           dateTime(row.createdAt),
@@ -923,12 +950,17 @@ async function* packagingGroupRows(
     '实际包装数量',
     '每袋/盒单价',
     '小计',
+    '核价状态',
     '每袋/盒各款组成',
   ];
   for await (const keys of membershipBatches(membershipPath)) {
+    const orderIds = keys.map((key) => key.id);
+    const drafts = await loadUnquotedDraftIds(tx, orderIds);
+    const unknown = await loadUnknownPackagingAmountIds(tx, orderIds);
     const rows = await tx.orderPackagingGroup.findMany({
-      where: { orderId: { in: keys.map((key) => key.id) } },
+      where: { orderId: { in: orderIds } },
       select: {
+        id: true,
         orderId: true,
         sequence: true,
         name: true,
@@ -949,14 +981,16 @@ async function* packagingGroupRows(
     const grouped = groupBy(rows, (row) => row.orderId);
     for (const key of keys) {
       for (const row of grouped.get(key.id) ?? []) {
+        const state = pricedCellState(drafts.has(key.id), unknown.has(row.id));
         yield [
           key.orderNo,
           row.sequence,
           row.name,
           PACKAGING_MODE_LABELS[row.mode] ?? row.mode,
           row.actualBagCount,
-          decimal(row.unitPrice, 4),
-          decimal(row.subtotal, 2),
+          state === '已定价' ? decimal(row.unitPrice, 4) : null,
+          state === '已定价' ? decimal(row.subtotal, 2) : null,
+          state,
           row.lines
             .map(
               (line) =>
@@ -1208,9 +1242,10 @@ async function* taskRows(membershipPath: string, tx: Prisma.TransactionClient): 
   yield [
     '工单号', '款式序号', '款式名称', '工艺', '师傅', '师傅工种', '机型', '任务状态',
     '计划数量', '板数', '下数', '完成数量', '不良数', '重做数', '计件金额', '开始时间',
-    '完成时间', '任务备注',
+    '完成时间', '任务备注', '任务来源', '工单版本',
   ];
   for await (const keys of membershipBatches(membershipPath)) {
+    const jobCells = await loadProductionJobCells(tx, keys.map((key) => key.id));
     // salaryRuleSnapshot 是完工时锁定的计件规则大 JSON，导出不用。
     // worker 只需要 displayName —— 工种列读的是 row.workerType 快照，不是账号当前 role。
     const rows = await tx.productionTask.findMany({
@@ -1257,8 +1292,11 @@ async function* taskRows(membershipPath: string, tx: Prisma.TransactionClient): 
           dateTime(row.startedAt),
           dateTime(row.completedAt),
           row.remark,
+          '历史工序任务',
+          null,
         ];
       }
+      for (const cells of jobCells.get(key.id) ?? []) yield [key.orderNo, ...cells];
     }
   }
 }
@@ -1445,8 +1483,8 @@ async function* costRows(membershipPath: string, tx: Prisma.TransactionClient): 
 
 async function* changeRequestRows(membershipPath: string, tx: Prisma.TransactionClient): AsyncGenerator<XlsxRow> {
   yield [
-    '工单号', '基准版本', '申请状态', '申请原因', '申请人', '申请时间', '审核人',
-    '审核意见', '审核时间', '更新时间',
+    '工单号', '基准版本', '申请类型', '申请状态', '申请原因', '申请人', '申请时间', '审核人',
+    '审核意见', '审核时间', '已生产数量', '取消结算金额', '更新时间',
   ];
   for await (const keys of membershipBatches(membershipPath)) {
     // beforeSnapshot 里存的是整单 items（每个 item 又各带一份 pricingSnapshot），
@@ -1456,10 +1494,13 @@ async function* changeRequestRows(membershipPath: string, tx: Prisma.Transaction
       select: {
         orderId: true,
         baseRevision: true,
+        type: true,
         status: true,
         reason: true,
         reviewRemark: true,
         reviewedAt: true,
+        producedQty: true,
+        settleFee: true,
         createdAt: true,
         updatedAt: true,
         requester: { select: { displayName: true } },
@@ -1473,6 +1514,7 @@ async function* changeRequestRows(membershipPath: string, tx: Prisma.Transaction
         yield [
           key.orderNo,
           row.baseRevision,
+          ORDER_CHANGE_REQUEST_TYPE_REGISTRY[row.type].label,
           CHANGE_REQUEST_STATUS_LABELS[row.status],
           row.reason,
           row.requester.displayName,
@@ -1480,6 +1522,9 @@ async function* changeRequestRows(membershipPath: string, tx: Prisma.Transaction
           row.reviewedBy?.displayName,
           row.reviewRemark,
           dateTime(row.reviewedAt),
+          // 批准取消时记录的已生产数量与结算金额；修改申请没有这两项。
+          row.producedQty,
+          row.settleFee !== null ? decimal(row.settleFee, 2) : null,
           dateTime(row.updatedAt),
         ];
       }
@@ -1577,12 +1622,13 @@ async function* designRows(membershipPath: string, tx: Prisma.TransactionClient)
 
 async function* billRows(membershipPath: string, tx: Prisma.TransactionClient): AsyncGenerator<XlsxRow> {
   yield [
-    '工单号', '账单期间', '账单销售', '账单状态', '本工单入账金额', '发单时间',
+    '工单号', '账单来源', '账单期间', '账单销售', '账单状态', '本工单入账金额', '发单时间',
     '结清时间', '关联时间',
   ];
   for await (const keys of membershipBatches(membershipPath)) {
-    const rows = await tx.billItem.findMany({
-      where: { orderId: { in: keys.map((key) => key.id) } },
+    const orderIds = keys.map((key) => key.id);
+    const legacy = await tx.billItem.findMany({
+      where: { orderId: { in: orderIds } },
       select: {
         orderId: true,
         orderAmount: true,
@@ -1599,22 +1645,73 @@ async function* billRows(membershipPath: string, tx: Prisma.TransactionClient): 
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
+    // 现行销售月账：每张工单至多入一张月账，金额与销售取入账时保存的结算资料。
+    const monthly = await tx.agentMonthlyBillItem.findMany({
+      where: { orderId: { in: orderIds } },
+      select: {
+        orderId: true,
+        settledFeeSnapshot: true,
+        createdAt: true,
+        bill: {
+          select: { period: true, status: true, confirmedAt: true, paidAt: true, agentDisplayNameSnapshot: true },
+        },
+      },
+    });
+    const rows = [
+      ...legacy.map((row) => ({
+        orderId: row.orderId, linkedAt: row.createdAt,
+        cells: ['旧账单', row.bill.period, row.bill.salesUser.displayName, billStatusLabel(row.bill.status),
+          decimal(row.orderAmount, 2), dateTime(row.bill.issuedAt), dateTime(row.bill.paidAt)],
+      })),
+      ...monthly.map((row) => ({
+        orderId: row.orderId, linkedAt: row.createdAt,
+        cells: ['销售月账', row.bill.period, row.bill.agentDisplayNameSnapshot, agentMonthlyBillStatusLabel(row.bill.status),
+          decimal(row.settledFeeSnapshot, 2), dateTime(row.bill.confirmedAt), dateTime(row.bill.paidAt)],
+      })),
+    ].sort((left, right) => left.linkedAt.getTime() - right.linkedAt.getTime());
     const grouped = groupBy(rows, (row) => row.orderId);
     for (const key of keys) {
       for (const row of grouped.get(key.id) ?? []) {
-        yield [
-          key.orderNo,
-          row.bill.period,
-          row.bill.salesUser.displayName,
-          billStatusLabel(row.bill.status),
-          decimal(row.orderAmount, 2),
-          dateTime(row.bill.issuedAt),
-          dateTime(row.bill.paidAt),
-          dateTime(row.createdAt),
-        ];
+        yield [key.orderNo, ...row.cells, dateTime(row.linkedAt)];
       }
     }
   }
+}
+
+/** 待打印名单需查库得到，必须与明细使用同一事务，文件内各表才是同一时刻的数据。 */
+async function exportMembershipWhere(
+  stored: StoredExportFilter,
+  orderExport: { createdById: string; snapshotAt: Date },
+  tx: Prisma.TransactionClient,
+): Promise<Prisma.OrderWhereInput> {
+  const actor = { id: orderExport.createdById, role: Role.ADMIN } as const;
+  let resultWhere: Prisma.OrderWhereInput;
+  if (
+    stored.scope === 'filtered' &&
+    isAdminOrderWorkspaceExportParams(stored.params)
+  ) {
+    const parsed = parseAdminOrderWorkspaceQuery(stored.params);
+    if (parsed.issues.length > 0) {
+      throw new InvalidOrderExportStoredFilterError();
+    }
+    const { resolveAdminWorkspaceResultWhere } = await import(
+      './admin-workspace-filters'
+    );
+    resultWhere = await resolveAdminWorkspaceResultWhere(
+      actor,
+      parsed.query,
+      orderExport.snapshotAt,
+      tx,
+    );
+  } else {
+    const { query, issues } = parseOrderListQuery(stored.params);
+    if (issues.length > 0) throw new InvalidOrderExportStoredFilterError();
+    const filters = stored.scope === 'all'
+      ? parseOrderListQuery({}).query.filters
+      : query.filters;
+    resultWhere = buildOrderWhere(actor, filters, await loadWorkerJobVersions(tx, filters));
+  }
+  return { AND: [resultWhere, { createdAt: { lte: orderExport.snapshotAt } }] };
 }
 
 async function writeMembershipManifest(
@@ -1622,11 +1719,9 @@ async function writeMembershipManifest(
   where: Prisma.OrderWhereInput,
   tx: Prisma.TransactionClient,
 ): Promise<number> {
-  const output = createWriteStream(filePath, { flags: 'wx', mode: 0o600 });
-  try {
-    await once(output, 'open');
+  let count = 0;
+  async function* batches(): AsyncGenerator<string> {
     let cursor: string | undefined;
-    let count = 0;
     while (true) {
       const rows = await tx.order.findMany({
         where,
@@ -1635,46 +1730,31 @@ async function writeMembershipManifest(
         take: EXPORT_BATCH_SIZE,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       });
-      if (rows.length === 0) break;
-      for (const row of rows) {
-        if (!output.write(`${JSON.stringify(row)}\n`)) await once(output, 'drain');
-        count += 1;
-      }
+      if (rows.length === 0) return;
+      count += rows.length;
+      yield rows.map((row) => `${JSON.stringify(row)}\n`).join('');
       cursor = rows.at(-1)?.id;
-      if (rows.length < EXPORT_BATCH_SIZE) break;
+      if (rows.length < EXPORT_BATCH_SIZE) return;
     }
-    const finished = once(output, 'finish');
-    output.end();
-    await finished;
-    return count;
-  } catch (error) {
-    output.destroy();
-    await unlink(filePath).catch(() => undefined);
-    throw error;
   }
+  await writeLineManifest(filePath, batches());
+  return count;
 }
 
 async function writeSelectedMembershipManifest(
   filePath: string,
   membership: readonly MembershipKey[],
 ): Promise<number> {
-  const output = createWriteStream(filePath, { flags: 'wx', mode: 0o600 });
-  try {
-    await once(output, 'open');
-    for (const row of membership) {
-      if (!output.write(`${JSON.stringify(row)}\n`)) {
-        await once(output, 'drain');
-      }
+  async function* batches(): AsyncGenerator<string> {
+    for (let start = 0; start < membership.length; start += EXPORT_BATCH_SIZE) {
+      yield membership
+        .slice(start, start + EXPORT_BATCH_SIZE)
+        .map((row) => `${JSON.stringify(row)}\n`)
+        .join('');
     }
-    const finished = once(output, 'finish');
-    output.end();
-    await finished;
-    return membership.length;
-  } catch (error) {
-    output.destroy();
-    await unlink(filePath).catch(() => undefined);
-    throw error;
   }
+  await writeLineManifest(filePath, batches());
+  return membership.length;
 }
 
 async function* membershipBatches(filePath: string): AsyncGenerator<MembershipKey[]> {
@@ -2048,19 +2128,19 @@ function normalizeSelectedOrderIds(values: readonly string[]): string[] {
 
 async function assertSelectedExportReplay(
   exportId: string,
-  filters: Prisma.JsonValue,
   selectedOrderIds: readonly string[],
 ): Promise<void> {
-  if (safeStoredScope(filters) !== 'selected') {
-    throw new InvalidOrderExportRequestError(
-      '请求标识已用于其他导出范围',
-    );
-  }
+  // 勾选导出必有选择记录，其他范围一定没有。
   const stored = await db.orderExportSelection.findMany({
     where: { exportId },
     orderBy: { sequence: 'asc' },
     select: { orderId: true },
   });
+  if (stored.length === 0) {
+    throw new InvalidOrderExportRequestError(
+      '请求标识已用于其他导出范围',
+    );
+  }
   if (
     stored.length !== selectedOrderIds.length ||
     stored.some(
@@ -2117,16 +2197,9 @@ function retiredCustomerFilterHash(
     : null;
 }
 
-const EXPORT_PARAM_KEYS = new Set([
-  'adminWorkspace', 'queue', 'signal', 'starred', 'unbilled',
-  'q', 'orderNo', 'customName', 'customerRef', 'customerPartyId',
-  'customerRefExact', 'receiverName', 'receiverPhone',
-  'receiverAddress', 'submitterId', 'workerId', 'status', 'kind', 'isUrgent',
-  'isSfCollect', 'addressMode', 'amountMin', 'amountMax', 'createdFrom',
-  'createdTo', 'promisedFrom', 'promisedTo', 'trackingNo', 'expressCode',
-  'shipmentStatus', 'itemName', 'productName', 'specification', 'paperType',
-  'quantityMin', 'quantityMax', 'craftId', 'foilColor', 'taskStatus',
-  'machineType', 'requiresOutsource', 'outsourceStatus', 'supplierName',
+const EXPORT_PARAM_KEYS: ReadonlySet<string> = new Set([
+  ...ADMIN_ORDER_EXPORT_PARAM_KEYS,
+  ...RETIRED_CUSTOMER_EXPORT_PARAM_KEYS,
 ]);
 
 // Operation-log exports are a business audit view, not a dump of the JSON
@@ -2139,6 +2212,7 @@ const ORDER_LOG_EXPORT_FIELDS = new Set([
   'receiverPhone',
   'receiverAddress',
   'expressCode',
+  'shipments',
   'packageRequirement',
   'remark',
   'promisedDate',
@@ -2166,12 +2240,6 @@ const CUSTOMER_CHARGE_STATUS_LABELS: Record<string, string> = {
   PENDING_AMOUNT: '金额待定',
   FINAL: '已终审',
   WAIVED: '免收',
-};
-const PRICING_STATUS_LABELS: Record<string, string> = {
-  LEGACY_CONFIRMED: '历史已确认',
-  AUTO_CONFIRMED: '自动价已确认',
-  PENDING_ADMIN_CONFIRMATION: '待管理员终审',
-  ADMIN_CONFIRMED: '管理员终价已确认',
 };
 const PRICE_BOOK_SCOPE_LABELS: Record<string, string> = {
   processing: '加工',
@@ -2275,6 +2343,13 @@ export class OrderExportNotReadyError extends Error {
   constructor() {
     super('工单导出尚未生成');
     this.name = 'OrderExportNotReadyError';
+  }
+}
+/** 文件仍登记为可下载，只是这次没能打开；记录不变，可以重试。 */
+export class OrderExportUnavailableError extends Error {
+  constructor(options?: ErrorOptions) {
+    super('工单导出文件暂时无法读取', options);
+    this.name = 'OrderExportUnavailableError';
   }
 }
 export class OrderExportFailedError extends Error {

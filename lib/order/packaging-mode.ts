@@ -20,6 +20,17 @@ export function packagingBoxType(mode: OrderPackagingMode): PackagingBoxType | n
   return null;
 }
 
+/** 装盒款式的编号。分到这些款式的地址须按实际重量或人工金额收快递费，不用纸张重量估算。 */
+export function boxedOrderItemIds(
+  groups: readonly { mode: OrderPackagingMode; lines: readonly { orderItemId: string }[] }[],
+): Set<string> {
+  return new Set(
+    groups
+      .filter((group) => packagingBoxType(group.mode))
+      .flatMap((group) => group.lines.map((line) => line.orderItemId)),
+  );
+}
+
 export function isMixedPackaging(mode: OrderPackagingMode): boolean {
   return mode === 'MIXED_STYLE' || mode === 'BOX_RED_CARD_MIXED' || mode === 'BOX_TACTILE_MIXED';
 }

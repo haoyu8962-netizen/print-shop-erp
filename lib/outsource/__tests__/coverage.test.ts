@@ -2,9 +2,23 @@ import { describe, it, expect } from 'vitest';
 import {
   collectOutsourceCraftIds,
   findUndercoveredOutsourceItems,
+  inheritOutsourceScope,
   itemRequiresOutsource,
   outsourceCoverageApplies,
 } from '../coverage';
+
+describe('inheritOutsourceScope', () => {
+  const scope = (workOrderVersion: number, outsourceScopeVersion: number | null) =>
+    inheritOutsourceScope({ workOrderVersion, outsourceScopeVersion, outsourceCraftIds: ['craft-uv'] });
+
+  it('升版时把上一版本的范围用于新版本', () => {
+    expect(scope(3, 2)).toEqual({ workOrderVersion: 3, outsourceScopeVersion: 3, outsourceCraftIds: ['craft-uv'] });
+  });
+
+  it('没有范围、范围不属于上一版本或已是当前版本时不改动', () => {
+    for (const version of [null, 1, 3]) expect(scope(3, version).outsourceScopeVersion).toBe(version);
+  });
+});
 
 describe('collectOutsourceCraftIds', () => {
   it('只收 isOutsource === true 的 id', () => {

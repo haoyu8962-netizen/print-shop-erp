@@ -123,6 +123,16 @@ describe('production actions', () => {
     expect(await registerProductionCompletionAction(null, completion())).toEqual({ ok: false, message: '系统繁忙，请稍后重试' });
     expect(mocks.refresh).not.toHaveBeenCalled();
   });
+  it('没有错误码的连接等待超时同样提示稍后重试，账号核对阶段超时也不写入', async () => {
+    const timeout = new Error('timeout exceeded when trying to connect');
+    mocks.complete.mockRejectedValue(timeout);
+    expect(await registerProductionCompletionAction(null, completion())).toEqual({ ok: false, message: '系统繁忙，请稍后重试' });
+    mocks.complete.mockClear();
+    mocks.permission.mockRejectedValueOnce(timeout);
+    expect(await registerProductionCompletionAction(null, completion())).toEqual({ ok: false, message: '系统繁忙，请稍后重试' });
+    expect(mocks.complete).not.toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
   it('历史冲突记录已提交时刷新工单和生产视图', async () => {
     mocks.complete.mockRejectedValue(new ProductionConflictError('o1', '已有后续生产，不能重复计产'));
     expect(await registerProductionCompletionAction(null, completion('RECOVER'))).toEqual({ ok: false, message: '已有后续生产，不能重复计产' });

@@ -16,6 +16,7 @@ export async function registerShipmentAction(form: FormData): Promise<ShipmentRe
     if (file instanceof File && file.size > SHIPMENT_IMAGE_LIMIT) return { ok: false, message: '图片过大，请压缩至 512 KB 以内' };
     const photo = file instanceof File && file.size ? new Uint8Array(await file.arrayBuffer()) : undefined;
     const result = await registerShipment(parsed.data, actor, photo);
+    if ('unchanged' in result) return { ok: true, unchanged: true, message: '物流资料没有变化，无需保存' };
     revalidatePath(`/orders/${parsed.data.orderId}`);
     revalidatePath('/orders');
     revalidatePath('/owner');

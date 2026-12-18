@@ -23,6 +23,18 @@ beforeEach(() => {
 });
 
 describe('prepareDesignFile', () => {
+  it.each([
+    [150 * 1024 * 1024, true],
+    [200 * 1024 * 1024, true],
+    [200 * 1024 * 1024 + 1, false],
+  ])('CDR 文件 %s 字节按 200 MB 上限判断（可选择：%s）', (size, accepted) => {
+    const file = new File(['cdr'], 'source.cdr', { type: 'application/octet-stream' });
+    Object.defineProperty(file, 'size', { value: size });
+    const result = prepareDesignFile(file);
+    expect(result.ok).toBe(accepted);
+    if (!result.ok) expect(result.message).toBe('文件过大，上限 200 MB');
+  });
+
   it('normalizes an unnamed clipboard PNG to an extension-bound file name', () => {
     const clipboardFile = new File(['png'], '', { type: 'image/png' });
     const result = prepareDesignFile(clipboardFile, {
@@ -112,6 +124,7 @@ describe('uploadOrderItemDesignFile', () => {
       objectKey: 'design/order-1/item-1/image-1.jpg',
       fileType: DesignFileType.IMAGE,
       fileName: 'design.jpg',
+      clientUploadId: prepared.value.clientUploadId,
     });
   });
 
@@ -162,5 +175,23 @@ it('does not record a blocked PUT and reacquires a signature on retry', async ()
   expect(fetchMock.mock.calls[1]?.[0]).toBe('https://oss.example.test/retry');
   expect(recordDesignUploadAction).toHaveBeenCalledExactlyOnceWith({
     orderId: 'order-1', orderItemId: 'item-1', objectKey: 'retry', fileType: DesignFileType.IMAGE, fileName: 'design.png',
+    clientUploadId: prepared.value.clientUploadId,
   });
+});
+
+it('没有收到登记结果后重新上传沿用同一编号，再次选择同一文件得到新编号', async () => {
+  const file = new File(['png'], 'design.png', { type: 'image/png' });
+  const [first, second] = [prepareDesignFile(file), prepareDesignFile(file)];
+  if (!first.ok || !second.ok) throw new Error('Invalid test fixture');
+  signDesignUploadAction.mockResolvedValue({ status: 'ok', putUrl: 'https://oss.example.test/put', objectKey: 'temporary' });
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200 }));
+  recordDesignUploadAction.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({ ok: true });
+  const upload = (prepared: typeof first.value) => uploadOrderItemDesignFile({ orderId: 'order-1', orderItemId: 'item-1', prepared });
+  expect(await upload(first.value)).toMatchObject({ ok: false, unconfirmed: true });
+  expect(await upload(first.value)).toEqual({ ok: true });
+  expect(await upload(second.value)).toEqual({ ok: true });
+  const ids = recordDesignUploadAction.mock.calls.map(([input]) => input.clientUploadId);
+  expect(ids[0]).toMatch(/^[0-9a-f-]{36}$/);
+  expect(ids[1]).toBe(ids[0]);
+  expect(ids[2]).not.toBe(ids[0]);
 });

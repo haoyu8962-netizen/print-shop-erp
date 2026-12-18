@@ -117,6 +117,7 @@ const baseInput = {
   idempotencyKey: '00000000-0000-4000-8000-000000000001',
   orderId: 'order-1',
   orderItemIds: ['item-1'],
+  itemQuantities: [{ orderItemId: 'item-1', quantity: 5000 }],
   supplierName: '东方印刷厂',
   supplierContact: '13800000000',
   craftDescription: 'UV',
@@ -168,6 +169,7 @@ describe('createOutsourceOrder', () => {
       {
         ...baseInput,
         orderItemIds: ['item-2', 'item-1'],
+        itemQuantities: [{ orderItemId: 'item-2', quantity: 1250 }, { orderItemId: 'item-1', quantity: 5000 }],
         totalQty: 6250,
       },
       foremanActor,
@@ -219,6 +221,14 @@ describe('createOutsourceOrder', () => {
         foremanActor,
       ),
     ).rejects.toThrow(/必须等于所选款式合计 5000/);
+    expect(dbMock.outsourceOrder.create).not.toHaveBeenCalled();
+  });
+
+  it('逐款数量与所选款式不对应时不读取工单也不写入', async () => {
+    await expect(
+      createOutsourceOrder({ ...baseInput, itemQuantities: [] }, foremanActor),
+    ).rejects.toThrow(/款式数量不完整/);
+    expect(dbMock.orderItem.findMany).not.toHaveBeenCalled();
     expect(dbMock.outsourceOrder.create).not.toHaveBeenCalled();
   });
 
@@ -326,6 +336,7 @@ describe('createOutsourceOrder', () => {
       remark: baseInput.remark,
       createdById: foremanActor.id,
       itemSnapshots: [],
+      amountChanges: [],
     });
 
     await expect(
@@ -354,6 +365,7 @@ describe('createOutsourceOrder', () => {
       remark: baseInput.remark,
       createdById: foremanActor.id,
       itemSnapshots: [{ orderItemId: 'item-1', quantity: 5000 }],
+      amountChanges: [],
     });
 
     await expect(
@@ -385,6 +397,7 @@ describe('createOutsourceOrder', () => {
         { orderItemId: 'item-2', quantity: 1250 },
         { orderItemId: 'item-1', quantity: 5000 },
       ],
+      amountChanges: [],
     });
 
     await expect(
@@ -392,6 +405,7 @@ describe('createOutsourceOrder', () => {
         {
           ...baseInput,
           orderItemIds: ['item-1', 'item-2'],
+          itemQuantities: [{ orderItemId: 'item-1', quantity: 5000 }, { orderItemId: 'item-2', quantity: 1250 }],
           totalQty: 6250,
         },
         foremanActor,
@@ -416,6 +430,7 @@ describe('createOutsourceOrder', () => {
       remark: baseInput.remark,
       createdById: foremanActor.id,
       itemSnapshots: [],
+      amountChanges: [],
     });
 
     await expect(
@@ -440,6 +455,7 @@ describe('createOutsourceOrder', () => {
       remark: baseInput.remark,
       createdById: 'other-actor',
       itemSnapshots: [{ orderItemId: 'item-1', quantity: 5000 }],
+      amountChanges: [],
     });
 
     await expect(
@@ -981,7 +997,10 @@ describe('markOutsourceReceived', () => {
       select: {
         id: true,
         status: true,
+        purpose: true,
         requiresOutsource: true,
+        outsourceCraftIds: true,
+        outsourceScopeVersion: true,
         simpleProduction: true,
         workOrderVersion: true,
         orderNo: true,

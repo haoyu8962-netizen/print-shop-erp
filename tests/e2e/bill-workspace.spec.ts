@@ -26,7 +26,7 @@ test('月账单两端关联、跨月抵扣、历史依据与响应式浏览', as
     await page.goto(`/owner/agent-bills?period=${period}&agentUserId=${source.agentUserId}`);
     await page.getByLabel('结算发生月', { exact: true }).fill(period);
     await page.getByRole('button', { name: '生成或更新草稿', exact: true }).click();
-    await expect(page.getByText(new RegExp(`^已生成或更新 \\d+ 张 ${period} 账单$`))).toBeVisible();
+    await expect(page.getByText(new RegExp(`^${period} 账单：新建 \\d+ 张，更新草稿 \\d+ 张(?:，已确认的 \\d+ 张未改动)?$`))).toBeVisible();
     const bill = await withDb(async (db) => (await db.query<{ id: string }>('SELECT id FROM "AgentMonthlyBill" WHERE "agentUserId"=$1 AND period=$2', [source.agentUserId, period])).rows[0]);
     return bill.id;
   }

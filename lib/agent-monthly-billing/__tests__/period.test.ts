@@ -3,6 +3,7 @@ import {
   agentBillPeriodRange,
   assertClosedAgentBillPeriod,
   isAgentBillPeriod,
+  isClosedAgentBillPeriod,
 } from '../period';
 
 describe('agent monthly bill Shanghai period', () => {
@@ -19,6 +20,15 @@ describe('agent monthly bill Shanghai period', () => {
       start: new Date('2026-04-30T16:00:00.000Z'),
       end: new Date('2026-05-31T16:00:00.000Z'),
     });
+  });
+
+  it('按上海时间判断月份是否结束，格式错误不算已结束', () => {
+    const lastMinute = new Date('2026-12-31T15:59:59.999Z');
+    const nextMonth = new Date('2026-12-31T16:00:00.000Z');
+    expect(isClosedAgentBillPeriod('2026-12', lastMinute)).toBe(false);
+    expect(isClosedAgentBillPeriod('2026-12', nextMonth)).toBe(true);
+    expect(isClosedAgentBillPeriod('2027-01', nextMonth)).toBe(false);
+    expect(isClosedAgentBillPeriod('2026-13', nextMonth)).toBe(false);
   });
 
   it('allows only completed Shanghai months', () => {

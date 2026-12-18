@@ -1,6 +1,9 @@
 import { foilColorFromLabel } from './foil-colors';
 
-/** Compare known color aliases without rewriting saved order or inventory facts. */
+/**
+ * Compare known color aliases without rewriting saved order or inventory facts.
+ * 数据库函数 foil_color_identity 使用同一份对应关系核对专版提成；增改名称时须同时新增迁移。
+ */
 export function foilColorIdentity(value: string): string {
   const name = foilColorFromLabel(value.trim());
   return name === '哑金' ? '亚金' : name;

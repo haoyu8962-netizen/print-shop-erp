@@ -9,17 +9,27 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { ActionNotice } from '@/components/ui-business';
 import { useOrderEditorAuxiliary } from './use-order-editor-auxiliary';
-import { adminFeeRows, feeEditorCommand, feeEditorTotal } from '@/lib/order/admin-fee-draft';
+import { adminFeeRows, feeEditorCommand, feeEditorReductionError, feeEditorTotal } from '@/lib/order/admin-fee-draft';
 import { RequiredMark } from '@/components/business/form/RequiredMark';
+import { useOrderOperationResult } from './OrderOperationResult';
 
 function errorMessage(result: PreviewOrderPricingReviewResult | FinalizeOrderPricingMutationResult | null) {
   if (result?.status === 'error') return result.message;
   if (result?.status === 'invalid') return Object.values(result.fieldErrors).flat().join('；');
   return null;
 }
+function savedTitle(totalAmount: string) {
+  return `收费已保存，工单总额 ${formatMoney(totalAmount)}`;
+}
 export function AdminOrderFeeEditor({ orderId, canEditCommercial = false }: { orderId: string; canEditCommercial?: boolean }) {
   const [previewState, previewAction] = useActionState<PreviewOrderPricingReviewResult | null, unknown>(previewOrderPricingReviewAction, null);
-  const [result, saveAction] = useActionState<FinalizeOrderPricingMutationResult | null, unknown>(finalizeOrderPricingAction, null);
+  const operationResult = useOrderOperationResult();
+  const [result, saveAction] = useActionState<FinalizeOrderPricingMutationResult | null, unknown>(async (previous, command) => {
+    const next = await finalizeOrderPricingAction(previous, command);
+    // 保存后编辑区随新版本重建，结果交给外层保留。
+    if (next.status === 'success') operationResult?.report({ title: savedTitle(next.totalAmount), priceRevision: next.priceRevision });
+    return next;
+  }, null);
   const [busy, startTransition] = useTransition();
   const [values, setValues] = useState<Record<string, string>>({});
   const [reason, setReason] = useState('');
@@ -28,9 +38,10 @@ export function AdminOrderFeeEditor({ orderId, canEditCommercial = false }: { or
   const preview = previewState?.status === 'success' ? previewState.preview : null;
   const rows = preview ? adminFeeRows(preview) : [];
   const total = preview ? feeEditorTotal(preview, rows, values) : null;
+  const reductionError = preview ? feeEditorReductionError(preview, rows, values) : null;
   const error = errorMessage(result) ?? errorMessage(previewState);
   return <section id="admin-fee-editor" className="min-w-0 space-y-4 rounded-xl border bg-card p-4">
-    <Button type="button" className="min-h-11" variant="outline" aria-expanded={open} disabled={busy || auxiliary.blocked} onClick={() => { setOpen(!open); if (!open) startTransition(() => previewAction({ orderId, editAll: true })); }}>编辑全部收费</Button>
+    <Button type="button" className="min-h-11" variant="outline" aria-expanded={open} disabled={busy || auxiliary.blocked} onClick={() => { setOpen(!open); operationResult?.clear(); if (!open) startTransition(() => previewAction({ orderId, editAll: true })); }}>编辑全部收费</Button>
     {open ? <>
       {busy && !preview ? <p role="status">正在读取收费明细…</p> : null}
       {error ? <ActionNotice tone="error" title={error} /> : null}
@@ -46,9 +57,10 @@ export function AdminOrderFeeEditor({ orderId, canEditCommercial = false }: { or
         </div>)}
         <label className="block space-y-1 text-sm"><span>定价依据<RequiredMark /></span><Textarea aria-required="true" maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
         <p className="break-words text-sm" aria-live="polite">工单总额：{formatMoney(preview.currentTotalAmount)} → {total === null ? '待填写' : formatMoney(total)}</p>
-        <div className="flex flex-wrap gap-2"><Button type="button" className="min-h-11" disabled={!reason.trim() || total === null} onClick={() => startTransition(() => saveAction(feeEditorCommand(preview, values, reason)))}>{busy ? '正在保存…' : '保存收费'}</Button><Button type="button" className="min-h-11" variant="outline" onClick={() => { setValues({}); setReason(''); }}>还原输入</Button></div>
+        {reductionError ? <p role="alert" className="break-words text-sm text-destructive">{reductionError}</p> : null}
+        <div className="flex flex-wrap gap-2"><Button type="button" className="min-h-11" disabled={!reason.trim() || total === null || reductionError !== null} onClick={() => startTransition(() => saveAction(feeEditorCommand(preview, values, reason)))}>{busy ? '正在保存…' : '保存收费'}</Button><Button type="button" className="min-h-11" variant="outline" onClick={() => { setValues({}); setReason(''); }}>还原输入</Button></div>
       </fieldset> : null}
-      {result?.status === 'success' ? <ActionNotice tone="success" title={`收费已保存，工单总额 ${formatMoney(result.totalAmount)}`} /> : null}
+      {result?.status === 'success' && !operationResult ? <ActionNotice tone="success" title={savedTitle(result.totalAmount)} /> : null}
     </> : null}
   </section>;
 }

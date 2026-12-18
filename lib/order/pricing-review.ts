@@ -1,6 +1,7 @@
 import { canEditAllOrderFees, isEditableOrderCharge } from './admin-fee-policy';
 import { settlementBillsLogistics } from './settlement';
 import { packagingUnit } from './packaging-mode';
+import { packagingGroupSubtotal } from './packaging-subtotal';
 import Decimal from "decimal.js";
 import type { Prisma } from "../../generated/prisma/client";
 import {
@@ -20,10 +21,12 @@ import {
   buildTrustedAdminItemPricingSnapshot,
   buildTrustedAdminPackagingPricingSnapshot,
   hasAdminPricingConfirmationMarker,
+  isIncompleteQuoteSnapshot,
   isTrustedAdminChargePricingSnapshot,
   isTrustedAdminItemPricingSnapshot,
   isTrustedAdminPackagingPricingSnapshot,
   isTrustedAdminPricingSnapshot,
+  itemPricingSnapshotBase,
 } from "./admin-pricing-snapshot";
 import { hasExclusiveTrustedStructuredPlateCoverage } from "./plate-charge-integrity";
 import { orderCascadeLockKey } from "./locks";
@@ -36,6 +39,7 @@ import { inspectOrderProductionReadinessInTx, prepareOrderForProductionInTx } fr
 import { dispatchProductionCompletionNotification, type ProductionCompletionNotification } from '../production-completion';
 import { dispatchPreparedProduction, type PreparedProductionNotification } from '../production/preparation-notification';
 import { orderItemMessageLabel } from "./item-label";
+import { reductionLimitMessage, sumReductions } from './receivable-total';
 
 const DECIMAL_10_4_MAX = new Decimal("999999.9999");
 const DECIMAL_12_2_MAX = new Decimal("9999999999.99");
@@ -485,7 +489,7 @@ function snapshotRequiresManual(snapshot: unknown): boolean {
     status === "MANUAL_PRICING_REQUIRED" ||
     status === "PENDING_AMOUNT" ||
     status === "EXCLUDED_MANUAL" ||
-    data.complete === false ||
+    isIncompleteQuoteSnapshot(snapshot) ||
     actual.provisional === true ||
     actual.requiresAdminConfirmation === true ||
     source.includes("MANUAL_REQUIRED")
@@ -1238,9 +1242,7 @@ function buildFinalPricingPlan(input: FinalizeOrderPricingCommand, order: Pricin
       submitted.reason,
       `包装组 ${group.sequence} 需人工核价`,
     );
-    const subtotal = unitPrice
-      .times(group.actualBagCount)
-      .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+    const subtotal = packagingGroupSubtotal(unitPrice, group.actualBagCount);
     if (subtotal.gt(DECIMAL_12_2_MAX)) {
       throw new OrderPricingReviewError(
         `包装组 ${group.sequence} 的包装费小计超出系统允许范围`,
@@ -1363,9 +1365,14 @@ function buildFinalPricingPlan(input: FinalizeOrderPricingCommand, order: Pricin
   const processingTotal = itemAmount.plus(packagingTotal);
   const total = processingTotal.plus(customerChargeTotal);
   if (packagingTotal.gt(DECIMAL_12_2_MAX) || processingTotal.gt(DECIMAL_12_2_MAX)) throw new OrderPricingReviewError('加工费或包装费合计超出系统允许范围');
-  if (total.isNegative()) {
-    throw new OrderPricingReviewError("工单总额不能为负数");
-  }
+  const reductionLimit = reductionLimitMessage({
+    processingAmount: processingTotal,
+    totalAmount: total,
+    reductionAmount: sumReductions(order.customerCharges
+      .filter((charge) => includesShipmentCharges || !isShipmentCustomerCharge(charge))
+      .map((charge) => chargeAmountById.get(charge.id) ?? charge.amount)),
+  });
+  if (reductionLimit) throw new OrderPricingReviewError(reductionLimit);
   if (total.gt(DECIMAL_12_2_MAX)) {
     throw new OrderPricingReviewError("工单总额超出系统允许范围");
   }
@@ -1392,7 +1399,7 @@ async function persistManualPricingInTx(
         subtotal: manual.subtotal,
         priceOverrideReason: manual.reason,
         pricingSnapshot: buildTrustedAdminItemPricingSnapshot({
-          previous: manual.item.pricingSnapshot,
+          previous: itemPricingSnapshotBase(manual.item),
           now,
           actorId: actor.id,
           previousPriceRevision: order.priceRevision,
@@ -1662,6 +1669,7 @@ export async function finalizeOrderPricing(
       },
     });
     let productionReadiness: { ready: boolean; issues: string[] } | undefined;
+    let finalPriceRevision = revision.priceRevision;
     if (
       order.status === OrderStatus.PENDING_FACTORY ||
       order.status === OrderStatus.SUBMITTED || order.status === OrderStatus.CONFIRMED
@@ -1670,6 +1678,8 @@ export async function finalizeOrderPricing(
       preparationNotification = prepared.notification;
       scheduledNotification = prepared.scheduledNotification;
       productionReadiness = { ready: prepared.ready, issues: prepared.issues };
+      // 备产会再写一版价格修订；返回给页面的应是事务结束时的版本，否则核价结果会被当成旧结果收起。
+      finalPriceRevision = prepared.priceRevision ?? finalPriceRevision;
       if (!prepared.ready) {
         await tx.orderLog.create({ data: {
           orderId: order.id, operatorId: actor.id, action: 'PRICING_CONFIRMED_NOT_READY',
@@ -1723,7 +1733,7 @@ export async function finalizeOrderPricing(
 
     return {
       orderId: order.id,
-      priceRevision: revision.priceRevision,
+      priceRevision: finalPriceRevision,
       packagingAmount,
       processingAmount,
       totalAmount,

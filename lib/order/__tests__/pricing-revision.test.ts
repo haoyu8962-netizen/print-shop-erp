@@ -270,6 +270,62 @@ describe("appendOrderPricingRevisionInTx", () => {
     });
   });
 
+  describe("沿用已有核价", () => {
+    const agreedAt = new Date("2026-08-20T03:00:00.000Z");
+    const append = (
+      tx: ReturnType<typeof txFor>,
+      input: Partial<Parameters<typeof appendOrderPricingRevisionInTx>[1]>,
+    ) =>
+      appendOrderPricingRevisionInTx(tx as unknown as Prisma.TransactionClient, {
+        orderId: "order-1",
+        status: ORDER_PRICING_STATUS.ADMIN_CONFIRMED,
+        source: "ORDER_READY_FOR_PRODUCTION",
+        actorId: "sales-1",
+        now: new Date("2026-08-28T02:00:00.000Z"),
+        ...input,
+      });
+    const agreed = {
+      pricingConfirmedAt: agreedAt,
+      pricingConfirmedById: "admin-1",
+    };
+
+    it.each([
+      ["传入的议价确认信息", freshOrder(), { actorId: "admin-1", confirmedAt: agreedAt }],
+      ["工单现有的确认信息", freshOrder(agreed), "UNCHANGED" as const],
+    ])("保留%s，操作人单独记录", async (_label, order, confirmation) => {
+      const tx = txFor(order);
+      const { snapshot } = await append(tx, { confirmation });
+      expect(tx.order.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining(agreed) }),
+      );
+      expect(snapshot).toMatchObject({
+        actorId: "sales-1",
+        confirmation: { actorId: "admin-1", confirmedAt: agreedAt.toISOString() },
+      });
+      expect(tx.orderPricingRevision.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ createdById: "sales-1" }),
+      });
+    });
+
+    it("待核价修订不带确认信息", async () => {
+      const tx = txFor(freshOrder(agreed));
+      const { snapshot } = await append(tx, {
+        status: ORDER_PRICING_STATUS.PENDING_ADMIN_CONFIRMATION,
+        confirmation: { actorId: "admin-1", confirmedAt: agreedAt },
+      });
+      expect(snapshot.confirmation).toBeNull();
+    });
+
+    it.each([
+      ["价格状态已变化", freshOrder({ ...agreed, pricingStatus: "AUTO_CONFIRMED" }), /价格状态已变化/],
+      ["原记录缺少确认人", freshOrder(), /缺少操作人/],
+    ])("%s时不写入", async (_label, order, message) => {
+      const tx = txFor(order);
+      await expect(append(tx, { confirmation: "UNCHANGED" })).rejects.toThrow(message);
+      expect(tx.order.update).not.toHaveBeenCalled();
+    });
+  });
+
   it("requires an actor for an administrator-confirmed revision", async () => {
     const tx = txFor(freshOrder());
 

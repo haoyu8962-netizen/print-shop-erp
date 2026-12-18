@@ -1,5 +1,6 @@
 import { acquireWarehouseStockLock } from '@/lib/warehouse-coordination';
-import { isRetiredPaper } from '@/lib/rules/paper-availability';
+import { isRetiredPaper, RETIRED_PAPER_MESSAGE } from '@/lib/rules/paper-availability';
+import { catalogPaperIdentityKeys } from '@/lib/order/catalog-paper-identity';
 import { orderFoilColorOptions } from '@/lib/order/foil-color-identity';
 import { createHash } from 'node:crypto';
 import Decimal from 'decimal.js';
@@ -18,15 +19,17 @@ import {
   type SortDirection,
 } from './admin/table';
 import { db } from './db';
-import { resolveBusinessCode } from './business-code';
+import { reserveCustomBusinessCode, resolveBusinessCode } from './business-code';
 import { dispatchNotification } from './notification/dispatch';
 import { enqueueNotificationInTransaction } from './notification/transactional-outbox';
 import type { EnqueueClient } from './background-jobs/repository';
 import { sortBySearchRelevance } from './search-ranking';
 import { parseCatalogPaperWeight } from './order/catalog-pricing-facts';
+import { hasPaperNameSeparator } from './price/blank-paper';
 import { acquirePriceRuleSnapshotWriteLock } from './price/rule-snapshot-lock';
 import { materialStockAlertForCrossing } from './material-stock-alert';
-import { paperIdentityMutationError } from './material-paper-identity';
+import { exceedsStockQuantityMax, STOCK_QUANTITY_MAX } from './stock-quantity-limit';
+import { activePaperNameConflict, paperIdentityMutationError } from './material-paper-identity';
 
 export { MATERIAL_CATEGORY_LABELS } from './material-labels';
 
@@ -37,10 +40,30 @@ export class MaterialInvariantError extends Error {
   }
 }
 
+export class LocationStockShortageError extends MaterialInvariantError {
+  /** 所选库位的现有数量，两位小数。 */
+  constructor(readonly available: string) {
+    super('库存不足，不能出库到负数');
+  }
+}
+
+export class StockLocationInactiveError extends MaterialInvariantError {
+  constructor() {
+    super('库位或所属仓库已停用');
+  }
+}
+
 export class MaterialUnitChangeError extends MaterialInvariantError {
   constructor(message: string) {
     super(message);
     this.name = 'MaterialUnitChangeError';
+  }
+}
+
+export class MaterialNameConflictError extends MaterialInvariantError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MaterialNameConflictError';
   }
 }
 
@@ -326,27 +349,36 @@ export async function getMaterialSummary(
   return db.material.findUnique({ where: { id }, select: MATERIAL_SELECT });
 }
 
-export async function listMaterialLocationStocks(
-  materialId: string,
-): Promise<MaterialLocationStockSummary[]> {
-  return db.materialLocationStock.findMany({
-    where: { materialId },
-    select: {
-      id: true,
-      materialId: true,
-      warehouseId: true,
-      locationId: true,
-      currentStock: true,
-      warehouse: { select: { code: true, name: true } },
-      location: { select: { code: true, name: true } },
-    },
-    orderBy: [
-      { warehouse: { isDefault: 'desc' } },
-      { warehouse: { code: 'asc' } },
-      { location: { isDefault: 'desc' } },
-      { location: { code: 'asc' } },
-    ],
-  });
+/**
+ * 物料详情页同时显示的总库存和库位明细。两次查询用同一个可重复读事务，
+ * 期间提交的出入库不会只反映在其中一处。
+ */
+export async function getMaterialStockDetail(
+  id: string,
+): Promise<{ material: MaterialSummary; locationStocks: MaterialLocationStockSummary[] } | null> {
+  return db.$transaction(async (tx) => {
+    const material = await tx.material.findUnique({ where: { id }, select: MATERIAL_SELECT });
+    if (!material) return null;
+    const locationStocks = await tx.materialLocationStock.findMany({
+      where: { materialId: id },
+      select: {
+        id: true,
+        materialId: true,
+        warehouseId: true,
+        locationId: true,
+        currentStock: true,
+        warehouse: { select: { code: true, name: true } },
+        location: { select: { code: true, name: true } },
+      },
+      orderBy: [
+        { warehouse: { isDefault: 'desc' } },
+        { warehouse: { code: 'asc' } },
+        { location: { isDefault: 'desc' } },
+        { location: { code: 'asc' } },
+      ],
+    });
+    return { material, locationStocks };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
 export type CreateMaterialData = {
@@ -366,14 +398,48 @@ export type UpdateMaterialData = Omit<CreateMaterialData, 'code'> & {
 export const MATERIAL_UNIT_IMMUTABLE_MESSAGE =
   '计量单位决定库存与业务数量的含义，物料创建后不能修改；如需使用新单位，请新建物料。';
 
+/** 已有的含斜线名称可以原样保留，新填写的纸张名称只能表示一种纸张。 */
+function assertSinglePaperName(
+  next: { category: MaterialCategory; name: string },
+  previous: { category: MaterialCategory; name: string } | null,
+): void {
+  if (next.category !== MaterialCategory.PAPER || !hasPaperNameSeparator(next.name)) return;
+  if (previous?.category === next.category && previous.name === next.name) return;
+  throw new MaterialInvariantError('纸张名称不能包含斜线或竖线，请为每种纸张分别建立资料');
+}
+
+type PaperIdentity = Pick<MaterialSummary, 'category' | 'name' | 'specification'>;
+
+/** 停用克重不能新建，也不能由其他纸张改成；已有的这类纸张仍可维护库存、成本等资料。 */
+function assertPaperWeightAvailable(next: PaperIdentity, previous: PaperIdentity | null): void {
+  if (next.category !== MaterialCategory.PAPER || !isRetiredPaper(next)) return;
+  if (previous?.category === next.category && isRetiredPaper(previous)) {
+    const previousKeys = catalogPaperIdentityKeys(previous);
+    if ([...catalogPaperIdentityKeys(next)].every((key) => previousKeys.has(key))) return;
+  }
+  throw new MaterialInvariantError(RETIRED_PAPER_MESSAGE);
+}
+
+async function assertActivePaperNameAvailable(
+  tx: Prisma.TransactionClient,
+  name: string,
+  exceptId: string | null = null,
+): Promise<void> {
+  const conflict = await activePaperNameConflict(tx, name, exceptId);
+  if (conflict) throw new MaterialNameConflictError(conflict);
+}
+
 export async function createMaterial(
   data: CreateMaterialData,
 ): Promise<MaterialSummary> {
+  assertSinglePaperName(data, null);
+  assertPaperWeightAvailable(data, null);
   const code = await resolveBusinessCode('MATERIAL', data.code);
   return db.$transaction(async (tx) => {
     await acquirePriceRuleSnapshotWriteLock(tx);
     const identityError = await paperIdentityMutationError(tx, data);
     if (identityError) throw new MaterialInvariantError(identityError);
+    if (data.category === MaterialCategory.PAPER) await assertActivePaperNameAvailable(tx, data.name);
     return tx.material.create({
       data: {
         code,
@@ -404,6 +470,8 @@ export async function updateMaterial(
     if (target.unit !== data.unit) {
       throw new MaterialUnitChangeError(MATERIAL_UNIT_IMMUTABLE_MESSAGE);
     }
+    assertSinglePaperName(data, target);
+    assertPaperWeightAvailable(data, target);
 
     if (
       target.category === MaterialCategory.PAPER &&
@@ -419,6 +487,13 @@ export async function updateMaterial(
 
     const identityError = await paperIdentityMutationError(tx, data, target);
     if (identityError) throw new MaterialInvariantError(identityError);
+    if (
+      target.isActive && data.category === MaterialCategory.PAPER &&
+      (target.category !== data.category || target.name !== data.name)
+    ) {
+      await assertActivePaperNameAvailable(tx, data.name, id);
+    }
+    if (target.code !== data.code) await reserveCustomBusinessCode('MATERIAL', data.code, tx);
 
     return tx.material.update({
       where: { id },
@@ -458,9 +533,12 @@ export async function setMaterialActive(
     });
     if (!target) throw new MaterialInvariantError('目标物料不存在');
     if (isActive && target.category === MaterialCategory.PAPER && isRetiredPaper(target)) {
-      throw new MaterialInvariantError('120g 纸张已停用，请选择其他克重');
+      throw new MaterialInvariantError(RETIRED_PAPER_MESSAGE);
     }
     if (target.isActive === isActive) return target;
+    if (isActive && target.category === MaterialCategory.PAPER) {
+      await assertActivePaperNameAvailable(tx, target.name, id);
+    }
 
     return tx.material.update({
       where: { id },
@@ -484,6 +562,8 @@ export type CreateMaterialTransactionData = {
   unitCost: string | null;
   remark: string | null;
   operatorId: string;
+  /** 所属单据的业务时间；收货、取消收货和调拨传入单据时间，流水与单据计入同一业务日。缺省为写入时间。 */
+  occurredAt?: Date;
 };
 
 // STOCK_ALERT（SPEC §8.1）payload。跨越检测：仅当本次变动把库存从
@@ -572,7 +652,7 @@ async function resolveStockLocation(
     );
   }
   if (!location.isActive || !location.warehouse.isActive) {
-    throw new MaterialInvariantError('库位或所属仓库已停用');
+    throw new StockLocationInactiveError();
   }
   return { warehouseId: location.warehouseId, locationId: location.id };
 }
@@ -591,7 +671,7 @@ export async function applyMaterialStockMovement(
 
   const locked = await txClient.$queryRaw<
     { id: string; currentStock: Decimal.Value }[]
-  >`SELECT id, "currentStock" AS "currentStock" FROM "Material" WHERE id = ${data.materialId} FOR UPDATE`;
+  >`SELECT id, "currentStock" AS "currentStock" FROM "Material" WHERE id = ${data.materialId} FOR NO KEY UPDATE`;
 
   if (locked.length === 0) {
     throw new MaterialInvariantError('目标物料不存在');
@@ -636,7 +716,12 @@ export async function applyMaterialStockMovement(
       : locationCurrent.minus(quantity);
 
   if (next.lt(0) || nextLocation.lt(0)) {
-    throw new MaterialInvariantError('库存不足，不能出库到负数');
+    throw new LocationStockShortageError(locationCurrent.toFixed(2));
+  }
+  if (data.direction === TxDirection.IN && exceedsStockQuantityMax(next)) {
+    throw new MaterialInvariantError(
+      `入库后该物料库存合计为 ${next.toFixed(2)}，超过可保存的上限 ${STOCK_QUANTITY_MAX}，本次未入库。请核对数量后重试`,
+    );
   }
 
   // Location stock is authoritative. Its database trigger synchronizes the
@@ -671,6 +756,7 @@ export async function applyMaterialStockMovement(
         unitCost: data.unitCost,
         remark: data.remark,
         operatorId: data.operatorId,
+        ...(data.occurredAt ? { occurredAt: data.occurredAt } : {}),
       },
       select: {
         id: true,

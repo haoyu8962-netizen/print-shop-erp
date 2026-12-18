@@ -10,6 +10,7 @@ import {
   PENDING_ORDER_CHANGE_REQUEST_PAGE_SIZE,
   type PendingOrderChangeRequestListRow,
 } from '@/lib/order/change-request-list';
+import { packagingCountSummaries, proposedPackText } from '@/lib/order/change-request-display';
 import { parsePositiveInt } from '@/lib/admin/table';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
@@ -279,7 +280,12 @@ function summarizePendingRequest(
         : '款式';
       if (change.operation === 'ADD') return `新增${name}`;
       if (change.operation === 'REMOVE') return `取消${name}`;
-      return `修改${name}${change.quantity ? `数量 ${change.quantity}` : ''}`;
+      const pack = proposedPackText(proposed, change, undefined);
+      const facts = [
+        change.quantity ? `数量 ${change.quantity}` : null,
+        pack ? `${pack.label} ${pack.before} → ${pack.after}` : null,
+      ].filter(Boolean);
+      return `修改${name}${facts.join('、')}`;
     })
-    .concat(dateSummary ? [dateSummary] : []).join('；');
+    .concat(packagingCountSummaries(proposed), dateSummary ? [dateSummary] : []).join('；');
 }

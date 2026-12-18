@@ -987,10 +987,56 @@ async function handleBindingMessage(
   signal: AbortSignal,
 ): Promise<void> {
   signal.throwIfAborted();
+  const { chatId } = message;
+  let result: BindingOutcome;
+  try {
+    result = await bindTarget(message);
+  } catch (error) {
+    // 另一个通知目标同时绑定了这个群：整笔回滚后重读一次，按群已占用回复并作废本次绑定码。
+    if (!isUniqueViolation(error)) throw error;
+    signal.throwIfAborted();
+    result = await bindTarget(message);
+  }
+
+  signal.throwIfAborted();
+  if (!isCurrentGeneration(generation)) {
+    throw new SmartBotAuthenticationWaitError(ERROR.notAuthenticated);
+  }
+  if (result === 'DUPLICATE' || result === 'INVALID') return;
+  const response =
+    result === 'BOUND'
+      ? '**ERP 通知群绑定成功**\n请回到 ERP 后台审核并启用该通知目标。'
+      : '**绑定未完成**\n该企业微信群已绑定到另一个 ERP 通知目标。';
+
+  const target: SmartBotTarget = { targetId: chatId, chatType: 'GROUP' };
+  const prepared = await prepareSmartBotSend(target, response, { signal });
+  const sendResult = await sendSmartBot(target, response, {
+    signal,
+    preparedSend: prepared,
+  });
+  if (!sendResult.ok) {
+    console.warn('[wecom-smart-bot] binding acknowledgement unavailable');
+  }
+  if (result === 'BOUND') {
+    console.info('[wecom-smart-bot] notification target bound');
+  }
+}
+
+type BindingOutcome = 'INVALID' | 'DUPLICATE' | 'TARGET_USED' | 'BOUND';
+
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: unknown }).code === 'P2002'
+  );
+}
+
+async function bindTarget(message: ParsedBindingMessage): Promise<BindingOutcome> {
   const { botId, chatId, msgId, code } = message;
   const botDigest = smartBotIdDigest(botId);
   const codeHash = hashSmartBotBindingCode(code);
-  const result = await db.$transaction(async (tx) => {
+  return db.$transaction(async (tx) => {
     const nowRows = await tx.$queryRaw<Array<{ now: Date }>>`
       SELECT clock_timestamp() AS "now"
     `;
@@ -1058,31 +1104,6 @@ async function handleBindingMessage(
     });
     return updated.count === 1 ? ('BOUND' as const) : ('INVALID' as const);
   });
-
-  signal.throwIfAborted();
-  if (!isCurrentGeneration(generation)) {
-    throw new SmartBotAuthenticationWaitError(ERROR.notAuthenticated);
-  }
-  if (result === 'DUPLICATE' || result === 'INVALID') return;
-  const response =
-    result === 'BOUND'
-      ? '**ERP 通知群绑定成功**\n请回到 ERP 后台审核并启用该通知目标。'
-      : result === 'TARGET_USED'
-        ? '**绑定未完成**\n该企业微信群已绑定到另一个 ERP 通知目标。'
-        : '**绑定码无效或已过期**\n请回到 ERP 后台重新生成绑定码。';
-
-  const target: SmartBotTarget = { targetId: chatId, chatType: 'GROUP' };
-  const prepared = await prepareSmartBotSend(target, response, { signal });
-  const sendResult = await sendSmartBot(target, response, {
-    signal,
-    preparedSend: prepared,
-  });
-  if (!sendResult.ok) {
-    console.warn('[wecom-smart-bot] binding acknowledgement unavailable');
-  }
-  if (result === 'BOUND') {
-    console.info('[wecom-smart-bot] notification target bound');
-  }
 }
 
 const redactedSdkLogger = {

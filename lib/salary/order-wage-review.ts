@@ -59,6 +59,18 @@ function voidedAdjustmentResiduals(operation: WageOperation) {
     return residual.isZero() ? [] : [{ anchor, residual }];
   });
 }
+const savedReviewSchema = wageReviewSchema.pick({ reason: true, targets: true });
+/** 按核定对象逐笔比较金额和原因；审计记录读回时，明细的字段次序与提交时不同。 */
+function isSameReview(saved: unknown, input: z.infer<typeof savedReviewSchema>) {
+  const review = savedReviewSchema.safeParse(saved).data;
+  if (!review || review.reason !== input.reason || review.targets.length !== input.targets.length) return false;
+  const savedAmounts = new Map(review.targets.map((target) => [target.anchorId, target.amount]));
+  const submittedIds = new Set(input.targets.map((target) => target.anchorId));
+  return submittedIds.size === savedAmounts.size && input.targets.every((target) => {
+    const amount = savedAmounts.get(target.anchorId);
+    return amount !== undefined && new Decimal(amount).eq(target.amount);
+  });
+}
 export async function listOrderWages(orderId: string, actor: AuditActor) {
   await assertActivePieceworkAdmin(db, actor);
   return (await db.productionOperation.findMany({ where: { orderId, reports: { some: {} } }, include, orderBy: { createdAt: 'asc' } })).map(summarize);
@@ -82,10 +94,7 @@ export async function reviewOrderWages(raw: z.infer<typeof wageReviewSchema>, ac
     const auditKey = `${input.operationId}:${input.revision}`;
     const replay = await tx.businessAuditLog.findFirst({ where: { entityType: 'ProductionWageReview', entityId: auditKey } });
     if (replay) {
-      if (JSON.stringify(replay.after) !== JSON.stringify({ targets: input.targets, reason: input.reason })) {
-        const saved = replay.after as { targets?: unknown; reason?: string } | null;
-        if (saved?.reason !== input.reason || JSON.stringify(saved?.targets) !== JSON.stringify(input.targets)) throw new WageReviewError('这次核定已提交，请刷新后重新调整');
-      }
+      if (!isSameReview(replay.after, input)) throw new WageReviewError('这次核定已提交，请刷新后重新调整');
       return { orderId: locator.orderId };
     }
     if (current.revision !== input.revision) throw new WageReviewError('报工明细已变化，请刷新后重新核定');

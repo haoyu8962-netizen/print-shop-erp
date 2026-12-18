@@ -73,6 +73,16 @@ const MAX_QUANTITY = new Decimal('99999999999.999');
 const MAX_RATE = new Decimal('9999999999.9999');
 const MAX_AMOUNT = new Decimal('999999999999.99');
 
+/** 按最终计入工资的金额核对上限；工价和件数各自有效时，相乘后仍可能超出。 */
+export function assertPieceworkAmountInRange(amount: Decimal.Value): void {
+  if (new Decimal(amount).gt(MAX_AMOUNT)) {
+    throw new PieceworkPricingError(
+      'INVALID_PIECEWORK_INPUT',
+      '计件金额超过可保存上限，本次没有登记。请核对件数；件数无误时，请管理员更正工价后重新登记',
+    );
+  }
+}
+
 function nonNegativeWholeQuantity(
   value: Decimal.Value | undefined,
   label: string,
@@ -193,12 +203,7 @@ export function calculatePieceworkAmount(
   const amount = chargeableQty
     .mul(parsedRate)
     .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
-  if (amount.gt(MAX_AMOUNT)) {
-    throw new PieceworkPricingError(
-      'INVALID_PIECEWORK_INPUT',
-      '计件金额超出可存储范围',
-    );
-  }
+  assertPieceworkAmountInRange(amount);
 
   return {
     operationType: input.operationType,

@@ -61,5 +61,44 @@ describe('print instruction identity', () => {
     expect(key(printed({ shipments: [{ id: 'ship-1', sequence: 1, receiverName: '王女士', receiverPhone: '13800000000', receiverAddress: '广州', trackingNo: null, lines: [] }] }))).not.toBe(base);
     expect(key(printed({ remark: '加急：先做第一款' }))).not.toBe(base);
     expect(orderPrintInstructionKey(printed(), '新工厂')).not.toBe(base);
+    const split = (first: number, second: number) => key(printed({ shipments: [1, 2].map((sequence) => ({
+      id: `ship-${sequence}`, sequence, receiverName: '王女士', receiverPhone: '13800000000', receiverAddress: '广州', trackingNo: null,
+      lines: [{ orderItemSequence: 1, orderItemFig: 1, orderItemName: '款', quantity: sequence === 1 ? first : second }],
+    })) }));
+    expect(split(300, 700)).not.toBe(split(700, 300));
+    const renumbered = printed();
+    expect(key({ ...renumbered, items: renumbered.items.map((item) => ({ ...item, fig: 3 })) })).not.toBe(base);
+  });
+
+  it('纸面的物流公司变化时摘要和 PDF 随之变化，登记单号而纸面不变时摘要不变', () => {
+    const shipped = (logistics: object, isSfCollect = false) => printed({ isSfCollect,
+      shipments: [{ id: 'ship-1', sequence: 1, receiverName: '王女士', receiverPhone: '13800000000', receiverAddress: '深圳', trackingNo: null, lines: [], ...logistics }] });
+    const deppon = shipped({ carrierCode: 'OTHER', carrierName: '德邦快递' });
+    const renamed = shipped({ carrierCode: 'OTHER', carrierName: '跨越速运' });
+    expect(key(renamed)).not.toBe(key(deppon));
+    expect(orderPdfSnapshotKey(renamed, '工厂')).not.toBe(orderPdfSnapshotKey(deppon, '工厂'));
+    expect(key(shipped({ carrierCode: 'ZTO', carrierRegistered: true, trackingNo: 'ZT1' }))).toBe(key(shipped({ carrierCode: 'ZTO', carrierRegistered: false })));
+    // 到付工单的地址按实际公司登记后，纸面不再是“顺丰到付”。
+    expect(key(shipped({ carrierCode: 'ZTO', carrierRegistered: true }, true))).not.toBe(key(shipped({ carrierCode: 'ZTO', carrierRegistered: false }, true)));
+  });
+
+  it('follows the printed size: width, height and an undecided custom size are separate instructions', () => {
+    const sized = (size: Partial<PrintOrder['items'][number]>) => {
+      const order = printed();
+      return { ...order, items: order.items.map((item) => ({ ...item, specification: '大号封90×165', ...size })) };
+    };
+    const catalog = key(sized({}));
+    // 与目录规格相同的宽高不另印，不算新的纸面指令。
+    expect(key(sized({ actualWidthMm: '90', actualHeightMm: '165' }))).toBe(catalog);
+    const keys = [
+      catalog,
+      key(sized({ customSizeRequested: true, actualWidthMm: '90.5', actualHeightMm: '165' })),
+      key(sized({ customSizeRequested: true, actualWidthMm: '91', actualHeightMm: '165' })),
+      key(sized({ customSizeRequested: true, actualWidthMm: '90.5', actualHeightMm: '166' })),
+      key(sized({ customSizeRequested: true, actualWidthMm: null, actualHeightMm: null })),
+    ];
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(orderPdfSnapshotKey(sized({ customSizeRequested: true, actualWidthMm: '90.5', actualHeightMm: '165' }), '工厂'))
+      .not.toBe(orderPdfSnapshotKey(sized({ customSizeRequested: true, actualWidthMm: '91', actualHeightMm: '165' }), '工厂'));
   });
 });

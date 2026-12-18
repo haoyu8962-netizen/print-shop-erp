@@ -9,12 +9,12 @@ import {
   parseLocalOrderFormDraft,
   type LocalOrderFormDraftPricingScope,
 } from './order-form-local-draft';
+import { hasOrderDraft } from './order-draft-store';
 
 /** Separate local-draft namespace keeps an existing unfinished order intact. */
 export function WorkbenchOrderTransfer({
   id,
   scope,
-  existingDraftKey,
   transferDraftKey,
   pricingScope,
   onApply,
@@ -22,7 +22,6 @@ export function WorkbenchOrderTransfer({
 }: {
   id: string;
   scope: string;
-  existingDraftKey: string;
   transferDraftKey: string;
   pricingScope: LocalOrderFormDraftPricingScope;
   onApply: (input: WorkbenchItemQuoteInput) => string | null;
@@ -61,11 +60,7 @@ export function WorkbenchOrderTransfer({
           setError('报价条件已过期或无法读取，请返回工作台重新选择');
           return;
         }
-        const existingDraft = window.localStorage.getItem(existingDraftKey);
-        if (
-          existingDraft &&
-          parseLocalOrderFormDraft(existingDraft, pricingScope)
-        )
+        if (hasOrderDraft(window.localStorage, { scope, pricingScope }))
           setChoice(input);
         else {
           const message = handlers.current.onApply(input);
@@ -77,7 +72,7 @@ export function WorkbenchOrderTransfer({
       }
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [id, scope, existingDraftKey, transferDraftKey, pricingScope]);
+  }, [id, scope, transferDraftKey, pricingScope]);
   if (done) return null;
   return (
     <section

@@ -45,7 +45,7 @@ const mocks = vi.hoisted(() => {
     $transaction: vi.fn(),
     backgroundJob: { updateMany: vi.fn() },
     notificationLog: { updateMany: vi.fn() },
-    order: { findUnique: vi.fn(), update: vi.fn() },
+    order: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn() },
     orderWorkflowDecision: { findFirst: vi.fn() },
     product: { findMany: vi.fn() },
     material: { findMany: vi.fn() },
@@ -123,8 +123,8 @@ vi.mock('@/lib/price/order-charge-service', () => ({
   resolveExternalOrderChargesForFinalization: mocks.finalizeCharges,
 }));
 
+import { allocateCancellationProducedQuantity } from '../cancellation-allocation';
 import {
-  allocateCancellationProducedQuantity,
   cancellationReferenceFromCalculation,
   confirmOrderPricingAtCurrentPublishedVersionInTx,
   createOrderChangeRequest,
@@ -1063,6 +1063,7 @@ beforeEach(() => {
   mocks.db.orderPrintJob.findMany.mockResolvedValue([]);
   mocks.db.product.findMany.mockResolvedValue([]);
   mocks.db.material.findMany.mockResolvedValue([]);
+  mocks.db.order.findUniqueOrThrow.mockResolvedValue({ completedAt: null, workOrderVersion: 5 });
   mocks.db.backgroundJob.updateMany.mockResolvedValue({ count: 0 });
   mocks.db.notificationLog.updateMany.mockResolvedValue({ count: 0 });
   mocks.db.orderItem.findMany.mockResolvedValue([{ subtotal: new Decimal(1200) }]);
@@ -1199,7 +1200,7 @@ describe('createOrderChangeRequest', () => {
         orderId: 'order-1',
         orderNo: 'GD-1',
         summary: '销售已提交修改申请，待工厂确认',
-        deepLink: '/orders#wo=GD-1',
+        deepLink: '/orders?wo=GD-1',
       },
       { dedupeKey: 'notification:ORDER_CHANGE_REQUESTED:request-1' },
     );
@@ -1533,7 +1534,7 @@ describe('createOrderChangeRequest', () => {
       orderId: 'order-1',
       orderNo: 'GD-1',
       summary: '销售已提交修改申请，待工厂确认',
-      deepLink: '/orders#wo=GD-1',
+      deepLink: '/orders?wo=GD-1',
     });
     expect(JSON.stringify(payload)).not.toContain('9999');
     expect(JSON.stringify(payload)).not.toContain('13800000000');
@@ -3650,7 +3651,7 @@ describe('cancellation settlement reference', () => {
     });
     expect(mocks.db.backgroundJob.updateMany).toHaveBeenCalledWith({
       where: {
-        dedupeKey: 'notification:ORDER_COMPLETED:order-1:v2',
+        dedupeKey: { startsWith: 'notification:ORDER_COMPLETED:order-1:v' },
         status: 'PENDING',
       },
       data: {
@@ -3664,7 +3665,7 @@ describe('cancellation settlement reference', () => {
     });
     expect(mocks.db.notificationLog.updateMany).toHaveBeenCalledWith({
       where: {
-        deliveryKey: 'notification:ORDER_COMPLETED:order-1:v2',
+        deliveryKey: { startsWith: 'notification:ORDER_COMPLETED:order-1:v' },
         status: 'RETRYING',
       },
       data: {
@@ -5013,7 +5014,7 @@ describe('reviewOrderChangeRequest', () => {
     );
     expect(mocks.db.backgroundJob.updateMany).toHaveBeenCalledWith({
       where: {
-        dedupeKey: 'notification:ORDER_COMPLETED:order-1:v4',
+        dedupeKey: { startsWith: 'notification:ORDER_COMPLETED:order-1:v', not: 'notification:ORDER_COMPLETED:order-1:v5' },
         status: 'PENDING',
       },
       data: {
@@ -5027,7 +5028,7 @@ describe('reviewOrderChangeRequest', () => {
     });
     expect(mocks.db.notificationLog.updateMany).toHaveBeenCalledWith({
       where: {
-        deliveryKey: 'notification:ORDER_COMPLETED:order-1:v4',
+        deliveryKey: { startsWith: 'notification:ORDER_COMPLETED:order-1:v', not: 'notification:ORDER_COMPLETED:order-1:v5' },
         status: 'RETRYING',
       },
       data: {
@@ -6146,17 +6147,16 @@ describe('new blank business cannot inherit historical sale permission', () => {
     }, sales)).resolves.toEqual({ id: 'request-alias' });
     expect(mocks.admit).not.toHaveBeenCalled();
   });
-  it('checks copied template text during application even without a target product', async () => {
+  it('申请阶段直接拒绝复制出的新款式', async () => {
     const value = createRequestOrder();
     value.items[0]!.pricingRoute = OrderItemPricingRoute.STOCK_BLANK;
     mocks.db.order.findUnique.mockResolvedValue(value);
-    mocks.admit.mockRejectedValue(new BlankPriceAdmissionError('空白封未启用'));
     await expect(createOrderChangeRequest({ orderId: 'order-1', expectedRevision: 2,
-      expectedWorkOrderVersion: 1, reason: '复制', items: [copiedItem] }, sales)).rejects.toThrow('未启用');
-    expect(mocks.admit).toHaveBeenCalledWith(mocks.db, [expect.objectContaining({ pricingRoute: 'STOCK_BLANK', paperType: value.items[0]!.paperType })], expect.any(Date));
+      expectedWorkOrderVersion: 1, reason: '复制', items: [copiedItem] }, sales)).rejects.toThrow('不能增加款式，请新建工单');
+    expect(mocks.calculate).not.toHaveBeenCalled();
     expect(mocks.db.orderChangeRequest.create).not.toHaveBeenCalled();
   });
-  it.each(['preview', 'approve'])('checks copied template again during %s', async (operation) => {
+  it.each(['preview', 'approve'])('checks copied template text during %s even without a target product', async (operation) => {
     const value = request({ proposedChanges: { items: [copiedItem] } });
     value.order.items[0]!.pricingRoute = OrderItemPricingRoute.STOCK_BLANK;
     locate(value);
@@ -6166,6 +6166,7 @@ describe('new blank business cannot inherit historical sale permission', () => {
       : reviewOrderChangeRequest({ requestId: value.id, decision: 'APPROVE', reviewRemark: null,
           expectedPriceRevision: 5, expectedQuoteToken: quoteToken }, admin);
     await expect(result).rejects.toThrow('未启用');
+    expect(mocks.admit).toHaveBeenCalledWith(mocks.db, [expect.objectContaining({ pricingRoute: 'STOCK_BLANK', paperType: value.order.items[0]!.paperType })], expect.any(Date));
     expect(mocks.db.orderItem.create).not.toHaveBeenCalled();
   });
 });

@@ -73,7 +73,7 @@ it('exports business labels and keeps rule hashes in a linked verification sheet
   findManyMock.mockResolvedValue([{
     id: 'settlement-1', workDate: date, status: 'LOCKED', reportAmount: '48.25', adjustmentAmount: '0.00', payableAmount: '48.25',
     lockedAt: date, paidAt: null, reporter: { displayName: '张师傅', username: 'zhang' },
-    productionWages: [{ id: 'wage-1', amount: '20.00', job: { label: '初次生产', completedQty: 1000, completedAt: date, order: { orderNo: 'WO-1', customName: '中秋' } } }],
+    productionWages: [{ id: 'wage-1', amount: '20.00', workDate: date, job: { label: '初次生产', workDate: date, completedQty: 1000, completedAt: date, order: { orderNo: 'WO-1', customName: '中秋' } } }],
     items: [{ amount: '28.25', report: {
       id: 'report-1', entryType: 'REPORT', reportedCompletedQty: '1000', defectQty: '2', reworkQty: '0', chargeableQty: '1000',
       unit: 'PER_PIECE', rate: '0.02825', amount: '28.25', priceBookVersion: 7, ruleSetSha256: 'a'.repeat(64), reportedAt: date,
@@ -99,6 +99,22 @@ it('exports business labels and keeps rule hashes in a linked verification sheet
     expect(new Set(rows).size).toBe(1);
   }
   for (const text of ['settlement-1', 'report-1', 'a'.repeat(64), '规则校验码']) expect(verification).toContain(text);
+});
+
+it('更正后次日重新完工，原日明细不导出次日的数量和完成时间', async () => {
+  const day = new Date('2026-11-14T00:00:00Z');
+  findManyMock.mockResolvedValue([{
+    id: 'settlement-1', workDate: day, status: 'PAID', reportAmount: '0.00', adjustmentAmount: '100.00', payableAmount: '100.00', lockedAt: day, paidAt: day,
+    snapshot: { productionWages: [{ id: 'wage-1', amount: '0', corrected: true, completedQty: null, completedAt: null }] },
+    reporter: { displayName: '张师傅', username: 'zhang' }, items: [],
+    productionWages: [{ id: 'wage-1', amount: '0.00', workDate: day, snapshot: {}, job: { label: '局部烫金', workDate: new Date('2026-11-15T00:00:00Z'), completedQty: 1234,
+      completedAt: new Date('2026-11-15T08:09:10Z'), order: { orderNo: 'WO-1', customName: '中秋' } } }],
+  }]);
+  const rows = await loadPieceworkSettlementExportData({ from: '2026-11-14', to: '2026-11-14' });
+  const detail = readZipEntries(await buildPieceworkSettlementWorkbook(rows)).get('xl/worksheets/sheet2.xml')!;
+  expect(detail).toContain('已更正，没有实际生产');
+  expect(detail).not.toContain('1234');
+  expect(detail).not.toContain('2026/11/15');
 });
 
 function readZipEntries(file: Buffer): Map<string, string> {

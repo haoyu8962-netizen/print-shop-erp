@@ -13,19 +13,26 @@ import {
   ConfirmActionController, ConfirmActionDialog,
   DisabledReason,
 } from '@/components/ui-business';
+import { notificationTargetFacts } from './notification-target-facts';
+import { useReportedResolutionAction } from './NotificationResolutionReceipt';
 
 type ActiveDecision = 'delivered' | 'retry' | 'ignored';
 
 export function UnknownNotificationActions({
   logId,
   stateVersion,
+  message,
+  groupName,
   retryUnavailableReason,
 }: {
   logId: string;
   stateVersion: number;
+  message: string;
+  groupName: string | null;
   /** null = 可以重发；否则为服务端给出的不可重发原因。 */
   retryUnavailableReason: string | null;
 }) {
+  const targetFacts = notificationTargetFacts(message, groupName);
   const formIdPrefix = useId();
   const [activeDecision, setActiveDecision] = useState<ActiveDecision | null>(
     null,
@@ -33,15 +40,15 @@ export function UnknownNotificationActions({
   const [deliveredState, deliveredAction, deliveredPending] = useActionState<
     NotificationResolutionResult | null,
     FormData
-  >(confirmUnknownNotificationDeliveredAction, null);
+  >(useReportedResolutionAction(confirmUnknownNotificationDeliveredAction, groupName), null);
   const [retryState, retryAction, retryPending] = useActionState<
     NotificationResolutionResult | null,
     FormData
-  >(retryUnknownNotificationAction, null);
+  >(useReportedResolutionAction(retryUnknownNotificationAction, groupName), null);
   const [ignoredState, ignoredAction, ignoredPending] = useActionState<
     NotificationResolutionResult | null,
     FormData
-  >(ignoreUnknownNotificationAction, null);
+  >(useReportedResolutionAction(ignoreUnknownNotificationAction, groupName), null);
   const pending = deliveredPending || retryPending || ignoredPending;
   const deliveredFormId = `${formIdPrefix}-delivered`;
   const retryFormId = `${formIdPrefix}-retry`;
@@ -78,6 +85,7 @@ export function UnknownNotificationActions({
           }
           onConfirm={() => setActiveDecision('delivered')}>
           <ConfirmActionDialog action="确认该消息已送达" changes={[]} consequences={[
+            ...targetFacts,
             '该消息不再重发。',
           ]} confirmText="确认已送达" />
         </ConfirmActionController>
@@ -93,6 +101,7 @@ export function UnknownNotificationActions({
             }
             onConfirm={() => setActiveDecision('retry')}>
             <ConfirmActionDialog action="确认未送达并安全重发" changes={[]} consequences={[
+              ...targetFacts,
               '使用原消息内容和原投递目标，不套用当前规则。',
               '其余结果不明的投递核对完成后重发。',
             ]} confirmText="确认未送达并重发" />
@@ -121,14 +130,15 @@ export function UnknownNotificationActions({
           reasonPlaceholder="例如：业务已通过电话确认，无需再补发"
           onConfirm={() => setActiveDecision('ignored')}>
           <ConfirmActionDialog action="忽略该条结果不明的消息" changes={[]} consequences={[
+            ...targetFacts,
             '该消息移出待处理列表。',
           ]} confirmText="忽略此通知" />
         </ConfirmActionController>
       </div>
 
-      {state ? (
+      {state?.status === 'error' ? (
         <ActionNotice
-          tone={state.status === 'error' ? 'error' : 'success'}
+          tone="error"
           title={state.message}
           className="max-w-96 p-2 text-left [&_[data-slot=action-notice-title]]:text-xs"
         />

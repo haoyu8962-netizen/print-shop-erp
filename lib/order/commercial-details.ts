@@ -5,6 +5,7 @@ import { dispatchPreparedProduction } from '../production/preparation-notificati
 import { randomUUID } from 'node:crypto';
 import Decimal from 'decimal.js';
 import {
+  OrderChangeRequestStatus,
   OrderCustomerChargeStatus,
   OrderItemPricingRoute,
   OrderSettlementType,
@@ -21,8 +22,9 @@ import type {
 } from '@/lib/auth/schemas';
 import { orderCascadeLockKey } from '@/lib/order/locks';
 import { appendOrderPricingRevisionInTx } from '@/lib/order/pricing-revision';
-import { itemAllowsIndependentPlateDetail } from '@/lib/order/plate-charge-integrity';
+import { itemAllowsIndependentPlateDetail, PLATE_UNIT_PRICE_LIMIT_MESSAGE, plateUnitPriceExceedsLimit } from '@/lib/order/plate-charge-integrity';
 import { orderItemMessageLabel } from '@/lib/order/item-label';
+import { reductionLimitMessageInTx } from '@/lib/order/receivable-total';
 import {
   ORDER_PRICING_STATUS,
   type OrderPricingStatusValue,
@@ -118,9 +120,12 @@ async function lockAndReadOrder(
       confirmedFee: true,
       settledFee: true,
       settledAt: true,
+      _count: { select: { changeRequests: { where: { status: OrderChangeRequestStatus.PENDING } } } },
     },
   });
   if (!order) throw new OrderCommercialDetailsError('工单不存在');
+  // 待审申请按工单业务版本裁决；此时改费用会使申请无法批准。
+  if (order._count.changeRequests > 0) throw new OrderCommercialDetailsError('工单有待审批的修改申请，请先批准、拒绝或撤回申请，再修改费用');
   if (order.settledFee != null || order.settledAt != null) throw new OrderCommercialDetailsError('已结算工单不能修改价格明细');
   if (order.purpose === 'PROOF') throw new OrderCommercialDetailsError('打样请通过整单核价修改总价');
   if (order.purpose === 'SAMPLE_SHIPMENT') throw new OrderCommercialDetailsError('寄样品仅收取快递费和包装费');
@@ -194,9 +199,11 @@ async function finishCommercialMutation(
   const totalAmount = new Decimal(input.order.processingAmount.toString())
     .plus(aggregate._sum.amount?.toString() ?? '0')
     .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
-  if (totalAmount.isNegative() || totalAmount.gt(MAX_AMOUNT)) {
+  if (totalAmount.gt(MAX_AMOUNT)) {
     throw new OrderCommercialDetailsError('附加费用调整后工单总额超出系统允许范围');
   }
+  const reductionLimit = await reductionLimitMessageInTx(tx, { orderId: input.order.id, processingAmount: input.order.processingAmount, totalAmount });
+  if (reductionLimit) throw new OrderCommercialDetailsError(reductionLimit);
   const pricingStatus = nextPricingStatus(input.order.pricingStatus);
   const isPending =
     pricingStatus === ORDER_PRICING_STATUS.PENDING_ADMIN_CONFIRMATION;
@@ -503,6 +510,7 @@ export async function saveOrderPlateDetail(
       );
     }
     const unitPrice = checkedMoney(input.unitPrice, '制版单价', false);
+    if (plateUnitPriceExceedsLimit(unitPrice)) throw new OrderCommercialDetailsError(PLATE_UNIT_PRICE_LIMIT_MESSAGE);
     const amount = unitPrice
       .times(input.quantity)
       .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);

@@ -114,7 +114,8 @@ function DraftEditor({ draft, previous, action, pending, fieldErrors, fields, pe
   const ready = Boolean((personal || draft.sourceName) && draft.publishNote.length >= 2 && (draft.useUnifiedRates || fields.filter((f) => f.key !== 'box' && (personal || f.key !== 'bag')).every((field) => rateFor(draft, field))));
   return <div id="piecework-draft" className="space-y-4">
     <p className="text-sm font-medium">第 {draft.version} 版 · 草稿</p>
-    <form aria-busy={pending} action={action} onChange={() => { setDirty(true); setReview(false); }} className="space-y-4">
+    {/* React 会在提交结束后重置表单；保存失败须保留输入，保存成功由草稿版本的 key 重建。 */}
+    <form aria-busy={pending} action={action} onReset={(event) => event.preventDefault()} onChange={() => { setDirty(true); setReview(false); }} className="space-y-4">
       <input type="hidden" name="version" value={draft.version} />
       <input type="hidden" name="updatedAt" value={draft.updatedAt} />
       <input type="hidden" name="effectiveFrom" value={scheduled && validTime ? new Date(`${effective}+08:00`).toISOString() : ''} />

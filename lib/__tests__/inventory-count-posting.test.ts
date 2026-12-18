@@ -118,7 +118,7 @@ function arrangeSingleRowPosting() {
   txMock.inventoryCount.create.mockResolvedValue({ id: 'count1' });
   txMock.$queryRaw
     .mockResolvedValueOnce([
-      { id: 'mat1', code: 'M-001', name: '白卡纸', isActive: true },
+      { id: 'mat1', code: 'M-001', name: '白卡纸', isActive: true, currentStock: '5.00' },
     ])
     .mockResolvedValueOnce([
       {
@@ -143,6 +143,28 @@ function arrangeSingleRowPosting() {
 }
 
 describe('postInventoryCount', () => {
+  it.each([
+    [2, '盘点物料已停用：物料1（M-1）、物料2（M-2）。'],
+    [4, '盘点物料已停用：物料1（M-1）、物料2（M-2）、物料3（M-3）等 4 种。'],
+  ])('%i 种物料已停用时指明名称和编码，不建盘点单', async (count, message) => {
+    dbMock.inventoryCount.findUnique.mockResolvedValue(null);
+    txMock.inventoryCount.findUnique.mockResolvedValue(null);
+    const inactive = Array.from({ length: count }, (_, index) => ({
+      id: `off${index + 1}`, code: `M-${index + 1}`, name: `物料${index + 1}`, isActive: false,
+    }));
+    txMock.$queryRaw.mockResolvedValueOnce([
+      { id: 'mat1', code: 'M-001', name: '白卡纸', isActive: true },
+      ...inactive,
+    ]);
+    const items = [input.items[0]!, ...inactive.map(({ id }) => ({ ...input.items[0]!, materialId: id }))];
+
+    await expect(postInventoryCount({ ...input, items }, { id: 'owner1' })).rejects.toThrow(
+      `${message}本次未过账，请去掉停用物料后重新提交，或启用物料后重试`,
+    );
+    expect(numberMock).not.toHaveBeenCalled();
+    expect(txMock.inventoryCount.create).not.toHaveBeenCalled();
+  });
+
   it('records book/count/difference and posts the adjustment direction in batches', async () => {
     arrangeSingleRowPosting();
     const now = new Date('2026-07-17T10:00:00+08:00');
@@ -295,6 +317,7 @@ describe('postInventoryCount', () => {
           code: item.materialId,
           name: item.materialId,
           isActive: true,
+          currentStock: '5.00',
         })),
       )
       .mockResolvedValueOnce(
@@ -353,6 +376,7 @@ describe('postInventoryCount 账面回声守卫', () => {
           code: `M-00${index + 1}`,
           name: `物料${index + 1}`,
           isActive: true,
+          currentStock: stocks[`${id}:loc${index + 1}`]!,
         })),
       )
       .mockResolvedValueOnce(

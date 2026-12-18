@@ -3,6 +3,7 @@
 import { useActionState, useCallback, useMemo, useRef, useState } from 'react';
 import type { MutationResult } from '@/lib/admin/action-helpers';
 import type { WarehouseLocationOption } from '@/lib/warehouse';
+import { warehouseLocationLabel } from '@/lib/warehouse-location-label';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -65,12 +66,19 @@ export function StockTransferForm({
 }: Props) {
   const allowReset = useRef(false);
   const [idempotencyKey, setIdempotencyKey] = useState(initialIdempotencyKey);
+  const [materialId, setMaterialId] = useState('');
+  const [sourceLocationId, setSourceLocationId] = useState('');
+  const [destinationLocationId, setDestinationLocationId] = useState('');
   const submitTransfer = useCallback(
     async (prev: MutationResult | null, formData: FormData) => {
       const result = await action(prev, formData);
       allowReset.current = result.status === 'success';
       if (result.status === 'success') {
         setIdempotencyKey(window.crypto.randomUUID());
+        // 表单重置后选择框回到未选，组件状态同步清空，可用量和库位不再沿用上一笔。
+        setMaterialId('');
+        setSourceLocationId('');
+        setDestinationLocationId('');
       }
       return result;
     },
@@ -80,9 +88,6 @@ export function StockTransferForm({
     submitTransfer,
     null,
   );
-  const [materialId, setMaterialId] = useState('');
-  const [sourceLocationId, setSourceLocationId] = useState('');
-  const [destinationLocationId, setDestinationLocationId] = useState('');
   const visibleState = pending ? null : state;
   const errors = visibleState?.status === 'invalid' ? visibleState.fieldErrors : {};
   const error = visibleState?.status === 'error' ? visibleState.message : null;
@@ -150,7 +155,7 @@ export function StockTransferForm({
             {sourceLocationId && !locations.some((location) => location.id === sourceLocationId) ? <option value={sourceLocationId}>原库位已停用，请重新选择</option> : null}
             {locations.map((location) => (
               <option key={location.id} value={location.id}>
-                {location.warehouseName} / {location.name}
+                {warehouseLocationLabel(location)}
               </option>
             ))}
           </NativeSelect>
@@ -179,7 +184,7 @@ export function StockTransferForm({
                 value={location.id}
                 disabled={location.id === sourceLocationId}
               >
-                {location.warehouseName} / {location.name}
+                {warehouseLocationLabel(location)}
               </option>
             ))}
           </NativeSelect>

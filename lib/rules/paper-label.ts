@@ -18,6 +18,14 @@ export function paperDisplayLabel(label: string): string {
   return PAPER_TERMS.reduce((text, [pattern, term]) => text.replace(pattern, term), label);
 }
 
+/** 款式纸张的展示名：现行叫法加克重；名称里已写同一克重时不再追加。 */
+export function orderItemPaperLabel(rawType: string | null, weight: number | null): string | null {
+  if (!rawType) return null;
+  const type = paperDisplayLabel(rawType);
+  if (weight && new RegExp(`(?:^|\\D)${weight}\\s*g\\b`, 'i').test(type)) return type;
+  return weight ? `${type} ${weight}g` : type;
+}
+
 // Search runs against stored names, but users type what the screen shows.
 const STORED_PAPER_TERMS: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['暗红珠光纸', ['珠光闪红', '珠光暗红']],
@@ -28,14 +36,55 @@ const STORED_PAPER_TERMS: ReadonlyArray<readonly [string, readonly string[]]> = 
   ['杂色珠光纸', ['杂色珠光']],
 ];
 
-/** The typed text plus the stored spellings it may refer to, for contains-matching. */
-export function paperSearchValues(query: string): string[] {
-  const values = new Set([query]);
-  for (const [display, stored] of STORED_PAPER_TERMS) {
-    if (!query.includes(display)) continue;
-    for (const name of stored) values.add(query.replaceAll(display, name));
+/**
+ * Stored spellings that display as text containing `value` around one term: the
+ * whole term, a fragment inside it, or text that runs into its start or out of its end.
+ */
+function storedTermVariants(value: string, display: string, stored: readonly string[]): string[] {
+  if (!value) return [];
+  if (value.includes(display)) return stored.map((name) => value.replaceAll(display, name));
+  if (display.includes(value)) return [...stored];
+  const variants: string[] = [];
+  for (let size = Math.min(value.length, display.length) - 1; size > 0; size -= 1) {
+    if (value.endsWith(display.slice(0, size))) {
+      const before = value.slice(0, value.length - size);
+      variants.push(...stored.map((name) => before + name));
+    }
+    if (value.startsWith(display.slice(display.length - size))) {
+      const after = value.slice(size);
+      variants.push(...stored.map((name) => name + after));
+    }
   }
-  return [...values];
+  return variants;
+}
+
+/**
+ * The typed text plus the stored spellings it may refer to, for contains-matching.
+ * Users may type any part of a displayed name, so a fragment such as 艳红 also
+ * reaches 珠光艳闪. Values already covered by a shorter value are dropped.
+ */
+export function paperSearchValues(query: string): string[] {
+  let values = [query];
+  for (const [display, stored] of STORED_PAPER_TERMS) {
+    values = [...values, ...values.flatMap((value) => storedTermVariants(value, display, stored))];
+  }
+  const unique = [...new Set(values)];
+  return unique.filter(
+    (value) => value === query || !unique.some((other) => other !== value && value.includes(other)),
+  );
+}
+
+/**
+ * 精确筛选纸张时可接受的全部写法：只含现行展示名与输入相同的名称，
+ * 这样筛选结果与按展示名分组的统计一致。
+ */
+export function paperFilterValues(query: string): string[] {
+  const display = paperDisplayLabel(query);
+  let values = [display];
+  for (const [term, stored] of STORED_PAPER_TERMS) {
+    values = values.flatMap(value => value.includes(term) ? [value, ...stored.map(name => value.replaceAll(term, name))] : [value]);
+  }
+  return [...new Set([query, ...values])].filter(value => paperDisplayLabel(value) === display);
 }
 
 /**

@@ -44,6 +44,8 @@ export type EnqueueBackgroundJobInput = {
   priority?: number;
   maxAttempts?: number;
   availableAt?: Date;
+  /** 定时复扫重复提交同一事实时为 true：已停止的任务保持停止并留在待处理，补发由管理员在原任务上重试。 */
+  keepDead?: boolean;
 };
 
 export type ClaimedBackgroundJob = {

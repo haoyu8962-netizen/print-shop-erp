@@ -12,12 +12,14 @@ import { assertExecutionFence } from '../execution-fence';
 import {
   NOTIFICATION_EVENTS,
   SUPERSEDED_BEFORE_SEND_ERROR,
+  TARGET_REMOVED_BEFORE_SEND_ERROR,
   sanitizeNotificationPayload,
   type NotificationEvent,
   type NotificationPayloadFor,
 } from './events';
 import { renderTemplate } from './render';
 import { withLegacyExternalSalesName } from './legacy-external-sales';
+import { overdueDeliveryIsCurrent, withCurrentOverdueFacts } from './overdue-delivery';
 import {
   mockWebhookSender,
   prepareWebhookSend,
@@ -28,9 +30,11 @@ import {
 } from './webhook';
 import {
   claimDurableDelivery,
+  closeUndeliveredDurableDeliveries,
   finalizeDurableDelivery,
   reconcileAbandonedDurableDeliveries,
   recoverDurableDeliveryFinalization,
+  reserveDurableDeliveries,
   NotificationDeliveryClaimConflictError,
   type DurableDeliveryFinalState,
   type DurableDeliveryClaim,
@@ -149,10 +153,11 @@ function recordErrorCode(outcome: NotifyOutcome, code: string): void {
   if (!outcome.errorCodes.includes(code)) outcome.errorCodes.push(code);
 }
 
-async function completionDeliveryIsCurrent(
+async function deliveryIsCurrent(
   event: NotificationEvent,
   payload: Readonly<Record<string, unknown>>,
 ): Promise<boolean> {
+  if (event === NOTIFICATION_EVENTS.ORDER_OVERDUE) return overdueDeliveryIsCurrent(payload);
   if (event !== NOTIFICATION_EVENTS.ORDER_COMPLETED) return true;
   const orderId = payload.orderId;
   if (typeof orderId !== 'string' || !orderId) return false;
@@ -173,7 +178,18 @@ async function completionDeliveryIsCurrent(
     Number.isSafeInteger(payloadVersion) &&
     payloadVersion > 0
   ) {
-    return order.workOrderVersion === payloadVersion;
+    if (order.workOrderVersion === payloadVersion) return true;
+    // 只改资料的新版本沿用原完工时间，原版本的通知说明的仍是这一次完工。
+    const completion = await db.orderLog.findFirst({
+      where: { orderId, action: 'PRODUCTION_COMPLETED' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { changedFields: true },
+    });
+    const facts = completion?.changedFields as {
+      completedAt?: { after?: unknown }; workOrderVersion?: { after?: unknown };
+    } | null | undefined;
+    return facts?.completedAt?.after === order.completedAt.toISOString()
+      && facts.workOrderVersion?.after === payloadVersion;
   }
 
   // Compatibility for an already-enqueued pre-version payload. Only the
@@ -797,6 +813,38 @@ async function prepareNotificationRoute<E extends NotificationEvent>(
   return { content, effectiveChannels, managementRouteBlocked, managementRouteBlock };
 }
 
+/** 结束已不在收件范围内的未送达记录，避免任务结束后仍显示重试中。 */
+async function closeRemovedTargets(
+  outcome: NotifyOutcome,
+  input: { deliveryKey: string; jobAttempt: number; channelIds: string[] },
+): Promise<void> {
+  const closed = await closeUndeliveredDurableDeliveries({
+    deliveryKey: input.deliveryKey,
+    jobAttempt: input.jobAttempt,
+    errorMessage: TARGET_REMOVED_BEFORE_SEND_ERROR,
+    channelIds: { notIn: input.channelIds },
+  });
+  if (closed === 0) return;
+  outcome.failed += closed;
+  recordErrorCode(outcome, TARGET_REMOVED_BEFORE_SEND_ERROR);
+}
+
+/** 业务事实已变化，不发送；此前留下的未送达记录同时结束。 */
+async function recordSupersededDelivery(
+  outcome: NotifyOutcome,
+  input: { channelId: string; deliveryKey?: string; jobAttempt?: number },
+): Promise<void> {
+  if (input.deliveryKey && input.jobAttempt) {
+    await closeUndeliveredDurableDeliveries({
+      deliveryKey: input.deliveryKey,
+      jobAttempt: input.jobAttempt,
+      errorMessage: SUPERSEDED_BEFORE_SEND_ERROR,
+      channelIds: { in: [input.channelId] },
+    });
+  }
+  outcome.skipped += 1;
+}
+
 export async function notify<E extends NotificationEvent>(
   event: E,
   payload: NotificationPayloadFor<E>,
@@ -804,16 +852,17 @@ export async function notify<E extends NotificationEvent>(
 ): Promise<NotifyOutcome> {
   const outcome = emptyOutcome(event);
   try {
-    const safePayload = await withLegacyExternalSalesName(
-      event,
-      sanitizeNotificationPayload(event, payload),
-    );
     const mock = opts.mockMode ?? isMockMode();
     const webhookSender: WebhookSender =
       opts.webhookSender ?? (mock ? mockWebhookSender : sendWebhook);
     const smartBotSender: SmartBotSender =
       opts.smartBotSender ?? (mock ? mockSmartBotSender : sendSmartBot);
     const now = opts.now ?? (await databaseNow());
+    const safePayload = await withCurrentOverdueFacts(
+      event,
+      await withLegacyExternalSalesName(event, sanitizeNotificationPayload(event, payload)),
+      now,
+    );
     const deliveryKey = opts.deliveryKey;
     let reconciledChannelIds = new Set<string>();
     if (deliveryKey) {
@@ -839,6 +888,13 @@ export async function notify<E extends NotificationEvent>(
     }
 
     const route = await prepareNotificationRoute(event, safePayload, outcome);
+    if (deliveryKey) {
+      await closeRemovedTargets(outcome, {
+        deliveryKey,
+        jobAttempt: opts.deliveryAttempt!,
+        channelIds: route?.effectiveChannels.map((channel) => channel.id) ?? [],
+      });
+    }
     if (!route) return outcome;
     const { content, effectiveChannels, managementRouteBlocked, managementRouteBlock } = route;
 
@@ -852,13 +908,22 @@ export async function notify<E extends NotificationEvent>(
     // SENDING + fencing token，只有拿到 token 的 attempt 才能做外部 I/O。
     // SUCCESS/FAILED/UNKNOWN 都是单调终态；只有明确未送达的 RETRYING 可重领。
     const beforeRequest =
-      event === NOTIFICATION_EVENTS.ORDER_COMPLETED
+      event === NOTIFICATION_EVENTS.ORDER_COMPLETED ||
+      event === NOTIFICATION_EVENTS.ORDER_OVERDUE
         ? () =>
-            completionDeliveryIsCurrent(
+            deliveryIsCurrent(
               event,
               safePayload as Readonly<Record<string, unknown>>,
             )
         : undefined;
+    const skipSuperseded = (channelId: string) =>
+      recordSupersededDelivery(outcome, {
+        channelId,
+        ...(deliveryKey ? { deliveryKey, jobAttempt: opts.deliveryAttempt! } : {}),
+      });
+
+    // 整条管理路由受阻时一个群都不会发送，不需要为中途出错留记录。
+    let needsReservation = deliveryKey !== undefined && !managementRouteBlocked;
 
     // 顺序处理（不并行）：单 server action 触发 1-2 channel 不并行无
     // 影响；并行会让 NotificationLog 写入顺序乱，dashboard 显示&ldquo;时
@@ -875,13 +940,27 @@ export async function notify<E extends NotificationEvent>(
       // immediately before each external request; the stale generation is a
       // deliberate skip, not a delivery failure worth retrying.
       if (
-        !(await completionDeliveryIsCurrent(
+        !(await deliveryIsCurrent(
           event,
           safePayload as Readonly<Record<string, unknown>>,
         ))
       ) {
-        outcome.skipped += 1;
+        await skipSuperseded(channel.id);
         continue;
+      }
+
+      if (deliveryKey && needsReservation) {
+        await reserveDurableDeliveries({
+          deliveryKey,
+          eventType: event,
+          messageContent: content,
+          relatedOrderId,
+          targets: effectiveChannels.map((target) => ({
+            channelId: target.id,
+            destinationFingerprint: channelDestinationFingerprint(target),
+          })),
+        });
+        needsReservation = false;
       }
 
       const configurationFailure = channelConfigurationFailure(channel);
@@ -913,12 +992,12 @@ export async function notify<E extends NotificationEvent>(
         // ORDER_COMPLETED may become stale while waiting behind another event
         // for this same destination. Recheck before claiming the ledger.
         if (
-          !(await completionDeliveryIsCurrent(
+          !(await deliveryIsCurrent(
             event,
             safePayload as Readonly<Record<string, unknown>>,
           ))
         ) {
-          outcome.skipped += 1;
+          await skipSuperseded(channel.id);
           continue;
         }
         await opts.assertLease?.();
@@ -940,12 +1019,12 @@ export async function notify<E extends NotificationEvent>(
         }
 
         if (
-          !(await completionDeliveryIsCurrent(
+          !(await deliveryIsCurrent(
             event,
             safePayload as Readonly<Record<string, unknown>>,
           ))
         ) {
-          outcome.skipped += 1;
+          await skipSuperseded(channel.id);
           continue;
         }
         await opts.assertLease?.();
@@ -1091,6 +1170,27 @@ export async function replayDurableNotificationLogs(
     const smartBotSender =
       options.smartBotSender ?? (mock ? mockSmartBotSender : sendSmartBot);
 
+    // 重发目标之外、或因业务变化不再发送的群也可能留有未核对的记录。
+    const unresolvedChannelIds = new Set(
+      await reconcileAbandonedDurableDeliveries({
+        deliveryKey: options.deliveryKey,
+        jobAttempt: options.deliveryAttempt,
+      }),
+    );
+    if (unresolvedChannelIds.size > 0) {
+      outcome.unknown += unresolvedChannelIds.size;
+      recordErrorCode(outcome, 'delivery outcome requires owner review');
+    }
+    const skipSuperseded = async (target: ManualNotificationReplayTarget) => {
+      await closeUndeliveredDurableDeliveries({
+        deliveryKey: options.deliveryKey,
+        jobAttempt: options.deliveryAttempt,
+        errorMessage: SUPERSEDED_BEFORE_SEND_ERROR,
+        replayTarget: target,
+      });
+      outcome.skipped += 1;
+    };
+
     for (const target of options.targets) {
       await options.assertLease?.();
       options.signal?.throwIfAborted();
@@ -1100,9 +1200,9 @@ export async function replayDurableNotificationLogs(
       // Reuse the normal ORDER_COMPLETED generation/cancellation fence before
       // every replay target and before reading/claiming its delivery ledger.
       if (
-        !(await completionDeliveryIsCurrent(event, options.payload ?? {}))
+        !(await deliveryIsCurrent(event, options.payload ?? {}))
       ) {
-        outcome.skipped += 1;
+        await skipSuperseded(target);
         continue;
       }
 
@@ -1154,6 +1254,7 @@ export async function replayDurableNotificationLogs(
         continue;
       }
       if (log.status !== NotificationStatus.RETRYING) {
+        if (unresolvedChannelIds.has(log.channel.id)) continue;
         outcome.unknown += 1;
         recordErrorCode(outcome, 'delivery outcome requires owner review');
         continue;
@@ -1188,7 +1289,7 @@ export async function replayDurableNotificationLogs(
       }
 
       const beforeRequest = () =>
-        completionDeliveryIsCurrent(event, options.payload ?? {});
+        deliveryIsCurrent(event, options.payload ?? {});
       let preparedSend: PreparedChannelSend | undefined;
       if (
         webhookSender === sendWebhook &&
@@ -1205,7 +1306,7 @@ export async function replayDurableNotificationLogs(
           ),
         };
         if (!(await beforeRequest())) {
-          outcome.skipped += 1;
+          await skipSuperseded(target);
           continue;
         }
         await options.assertLease?.();
@@ -1227,7 +1328,7 @@ export async function replayDurableNotificationLogs(
           };
         }
         if (!(await beforeRequest())) {
-          outcome.skipped += 1;
+          await skipSuperseded(target);
           continue;
         }
         await options.assertLease?.();
@@ -1274,7 +1375,8 @@ export async function replayDurableNotificationLogs(
         mock,
         ...(options.signal ? { signal: options.signal } : {}),
         ...(options.assertLease ? { assertLease: options.assertLease } : {}),
-        ...(event === NOTIFICATION_EVENTS.ORDER_COMPLETED
+        ...(event === NOTIFICATION_EVENTS.ORDER_COMPLETED ||
+        event === NOTIFICATION_EVENTS.ORDER_OVERDUE
           ? { beforeRequest }
           : {}),
         ...(preparedSend ? { preparedSend } : {}),

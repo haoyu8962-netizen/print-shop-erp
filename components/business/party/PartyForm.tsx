@@ -5,7 +5,7 @@ import { SupplementFields } from '@/components/business/form-drafts/FormDraftCon
 
 import { useActionState, useState, type ChangeEvent } from 'react';
 import { ReceiverAddressPasteField } from '@/components/business/order/ReceiverAddressPasteField';
-import { applyParsedReceiverFact, stripProvincePrefix } from '@/lib/order/receiver-address-paste';
+import { applyPartyReceiverChange } from '@/lib/order/receiver-address-paste';
 import { PartyType } from '../../../generated/prisma/enums';
 import type { PartyMutationResult } from '@/actions/owner-parties.types';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
@@ -91,6 +91,7 @@ export function PartyForm(props: Props) {
   // Default delivery address: a pasted receiver string fills the four fields;
   // the paste box itself carries no `name`, so only the fields are submitted.
   const [receiverPaste, setReceiverPaste] = useState('');
+  const [receiverNotice, setReceiverNotice] = useState<string | null>(null);
   const [receiverDefaults, setReceiverDefaults] = useState({
     name: initial?.defaultReceiverName ?? '',
     phone: initial?.defaultReceiverPhone ?? '',
@@ -104,11 +105,15 @@ export function PartyForm(props: Props) {
     onChange: (event: ChangeEvent<HTMLInputElement>) =>
       setReceiverDefaults((current) => ({ ...current, [key]: event.target.value })),
   });
-  const initialType =
+  const supplement = props.supplement;
+  // 补资料与新建采购单两个入口要回到采购，新建时只能选带供应商的类型。
+  const supplierOnly = props.mode === 'create' && Boolean(supplement || props.returnTo);
+  const requestedType =
     props.mode === 'create'
       ? (props.initialType ?? PartyType.CUSTOMER)
       : props.initial.type;
-  const supplement = props.supplement;
+  const initialType =
+    supplierOnly && requestedType === PartyType.CUSTOMER ? PartyType.SUPPLIER : requestedType;
   const visibleState = pending ? null : state;
   const errs = visibleState?.status === 'invalid' ? visibleState.fieldErrors : {};
   const generalError = visibleState?.status === 'error' ? visibleState.message : null;
@@ -143,7 +148,7 @@ export function PartyForm(props: Props) {
               defaultValue={initialType}
               disabled={pending}
             >
-              {PARTY_TYPE_OPTIONS.filter((option) => !supplement || props.mode === 'edit' || option.value !== 'CUSTOMER').map((option) => (
+              {PARTY_TYPE_OPTIONS.filter((option) => !supplierOnly || option.value !== PartyType.CUSTOMER).map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
                 </option>
@@ -239,22 +244,15 @@ export function PartyForm(props: Props) {
           label="粘贴收货信息（自动识别收货人、电话、省份和详细地址）"
           disabled={pending}
           value={receiverPaste}
-          onChange={(next, parsed, source) => {
+          onChange={(next, change) => {
             setReceiverPaste(next);
-            // The four persisted fields are joined verbatim downstream. A pasted
-            // full address (one that names a province) replaces the whole
-            // structured address: city and district are cleared and the
-            // province is not repeated in detail. A street-only paste keeps them.
-            const replacing = source === 'paste' && Boolean(parsed.province);
-            setReceiverDefaults((current) => ({
-              name: applyParsedReceiverFact(current.name, parsed.receiverName, source),
-              phone: applyParsedReceiverFact(current.phone, parsed.receiverPhone, source),
-              province: applyParsedReceiverFact(current.province, parsed.province, source),
-              city: replacing ? '' : current.city,
-              district: replacing ? '' : current.district,
-              detail: applyParsedReceiverFact(current.detail, stripProvincePrefix(parsed.address, parsed.province) || null, source),
-            }));
+            const result = applyPartyReceiverChange(receiverDefaults, change);
+            setReceiverNotice(result.notice);
+            setReceiverDefaults(result.next);
           }}
+          after={receiverNotice ? (
+            <p role="status" className="mt-2 text-sm text-warning">{receiverNotice}</p>
+          ) : null}
         />
         <div className="grid gap-4 md:grid-cols-2">
           <TextField

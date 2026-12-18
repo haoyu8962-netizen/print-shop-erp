@@ -4,7 +4,8 @@ import { db } from './db';
 import { readOssConfig } from './oss/config';
 import { createOssClient } from './oss/client';
 import { designFileNameIssue } from './oss/design-file-name';
-import { ALLOWED_EXTENSIONS, FILE_SIZE_LIMITS } from './oss/types';
+import { signDesignReadUrl } from './oss/read-url';
+import { ALLOWED_EXTENSIONS, FILE_SIZE_LIMITS, fileSizeLimitLabel } from './oss/types';
 import { orderCascadeLockKey } from './order/locks';
 
 // 设计图记录层（A06 延伸：上传 UI 接线）。
@@ -46,14 +47,8 @@ type DesignTxClient = {
     } | null>;
   };
   orderItemDesign: {
-    create: (args: unknown) => Promise<{
-      id: string;
-      orderItemId: string;
-      fileType: DesignFileType;
-      fileUrl: string;
-      fileName: string;
-      uploadedAt: Date;
-    }>;
+    create: (args: unknown) => Promise<RecordedDesign>;
+    findFirst: (args: unknown) => Promise<RecordedDesign | null>;
     findUnique: (args: unknown) => Promise<{
       id: string;
       fileName: string;
@@ -138,13 +133,84 @@ export async function assertCanUploadDesign(
   assertDesignEditAllowed(item.order, actor);
 }
 
+export type SavedOrderItemDesign = {
+  id: string;
+  fileName: string;
+  fileType: DesignFileType;
+  /** 图片为短期预签地址；CDR 不提供下载地址，固定为空。 */
+  fileUrl: string;
+  fileSize: string;
+};
+
+/** 读取一个款式已保存的设计文件。管理员不限工单，其他账号只能读取自己创建的工单。 */
+export async function listOrderItemDesigns(
+  orderItemId: string,
+  actor: { id: string; role: Role },
+): Promise<SavedOrderItemDesign[]> {
+  const item = await db.orderItem.findFirst({
+    where: {
+      id: orderItemId,
+      ...(actor.role === Role.ADMIN ? {} : { order: { submitterId: actor.id } }),
+    },
+    select: {
+      designs: {
+        orderBy: [{ uploadedAt: 'asc' }, { id: 'asc' }],
+        select: { id: true, fileName: true, fileType: true, fileUrl: true, fileSize: true },
+      },
+    },
+  });
+  if (!item) throw new OrderDesignError('款式不存在，或不属于你创建的工单');
+  return item.designs.map((design) => ({
+    ...design,
+    fileUrl: design.fileType === DesignFileType.IMAGE ? signDesignReadUrl(design.fileUrl) : '',
+    fileSize: String(design.fileSize),
+  }));
+}
+
 export type RecordOrderItemDesignInput = {
   orderId: string;
   orderItemId: string;
   objectKey: string;
   fileType: DesignFileType;
   fileName: string;
+  /** 每次选择文件生成的编号，重新上传沿用；同一款式同一编号只登记一次。 */
+  clientUploadId?: string;
 };
+
+const RECORDED_DESIGN_SELECT = {
+  id: true,
+  orderItemId: true,
+  fileType: true,
+  fileUrl: true,
+  fileName: true,
+  uploadedAt: true,
+} as const;
+
+type RecordedDesign = {
+  id: string;
+  orderItemId: string;
+  fileType: DesignFileType;
+  fileUrl: string;
+  fileName: string;
+  uploadedAt: Date;
+};
+
+/** 这次选择的文件已经登记过时返回原记录；同一编号对应另一个文件时拒绝。 */
+async function findRecordedDesign(
+  client: { orderItemDesign: { findFirst: (args: { where: { orderItemId: string; clientUploadId: string }; select: typeof RECORDED_DESIGN_SELECT }) => Promise<RecordedDesign | null> } },
+  input: RecordOrderItemDesignInput,
+  fileName: string,
+): Promise<RecordedDesign | null> {
+  if (!input.clientUploadId) return null;
+  const recorded = await client.orderItemDesign.findFirst({
+    where: { orderItemId: input.orderItemId, clientUploadId: input.clientUploadId },
+    select: RECORDED_DESIGN_SELECT,
+  });
+  if (recorded && (recorded.fileName !== fileName || recorded.fileType !== input.fileType)) {
+    throw new OrderDesignError('上传的文件与已登记的不一致，请重新选择文件后上传');
+  }
+  return recorded;
+}
 
 export async function recordOrderItemDesign(
   input: RecordOrderItemDesignInput,
@@ -172,6 +238,10 @@ export async function recordOrderItemDesign(
   // 便宜的预检（拦掉绝大多数非法请求），真正的守卫在 tx 锁内重校。
   await assertCanUploadDesign(input.orderId, input.orderItemId, actor);
 
+  // 上次登记已经成功、只是页面没有收到结果：直接返回原记录，不再复制文件。
+  const recorded = await findRecordedDesign(db, input, fileName);
+  if (recorded) return recorded;
+
   // HEAD 确认对象真的传上去了，并以 OSS 返回的 Content-Length 为
   // **权威文件大小**——客户端申报值可以撒谎（申报小文件拿凭证、实传
   // 大文件），这里同时兜大小上限。
@@ -198,7 +268,7 @@ export async function recordOrderItemDesign(
   }
   if (actualSize > FILE_SIZE_LIMITS[input.fileType]) {
     throw new OrderDesignError(
-      `已上传文件超过大小上限（${Math.round(FILE_SIZE_LIMITS[input.fileType] / (1024 * 1024))} MiB）`,
+      `已上传文件超过大小上限（${fileSizeLimitLabel(input.fileType)}）`,
     );
   }
 
@@ -231,6 +301,10 @@ export async function recordOrderItemDesign(
     if (!fresh) throw new OrderDesignError('款式不存在或不属于该工单');
     assertDesignEditAllowed(fresh.order, actor);
 
+    // 两次登记同时到达时，后取得锁的一方返回先登记的记录，不重复写日志和版本。
+    const concurrent = await findRecordedDesign(txClient, input, fileName);
+    if (concurrent) return concurrent;
+
     const design = await txClient.orderItemDesign.create({
       data: {
         orderItemId: input.orderItemId,
@@ -239,15 +313,9 @@ export async function recordOrderItemDesign(
         fileName,
         fileSize: BigInt(actualSize),
         uploadedBy: actor.id,
+        clientUploadId: input.clientUploadId ?? null,
       },
-      select: {
-        id: true,
-        orderItemId: true,
-        fileType: true,
-        fileUrl: true,
-        fileName: true,
-        uploadedAt: true,
-      },
+      select: RECORDED_DESIGN_SELECT,
     });
     if (fresh.order.status === OrderStatus.REJECTED) {
       await txClient.order.update({ where: { id: input.orderId }, data: { revision: { increment: 1 }, editVersion: { increment: 1 } } });

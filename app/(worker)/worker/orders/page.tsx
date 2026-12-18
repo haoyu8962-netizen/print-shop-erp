@@ -84,9 +84,20 @@ export default async function WorkerOrdersPage({ searchParams }: PageProps) {
                   </div>
                   <div className="ml-auto shrink-0 text-right">
                     <p className="text-xs text-muted-foreground">我的已报计件</p>
-                    <p className="font-sans tabular-nums font-medium">
-                      {formatMoney(order.pieceworkAmount)}
-                    </p>
+                    {order.pieceworkAmount !== null ? (
+                      <p className="font-sans tabular-nums font-medium">
+                        {formatMoney(order.pieceworkAmount)}
+                      </p>
+                    ) : null}
+                    {order.pendingPricingCount > 0 ? (
+                      <p className="text-sm">提成待核定</p>
+                    ) : null}
+                    {order.wagesDueCount > 0 ? (
+                      <p className="text-sm">工资待补发</p>
+                    ) : null}
+                    {order.closedWagesCount > 0 ? (
+                      <p className="text-sm">补发已关闭</p>
+                    ) : null}
                   </div>
                 </div>
               </Link>

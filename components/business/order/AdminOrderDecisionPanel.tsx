@@ -32,7 +32,9 @@ import {
   DisabledReason,
 } from '@/components/ui-business';
 import { OrderChangeReviewForm } from './OrderChangeReviewForm';
-import { cancellationReviewIssue } from './admin-order-cancellation-review';
+import { orderItemRowLabel } from '@/lib/order/item-label';
+import { cancellationReviewIssue, initialSettlementFee, manualSettlementCause, reviewProducedItems, type ProducedItemDraft } from './admin-order-cancellation-review';
+import { CancellationProducedItems } from './CancellationProducedItems';
 import { AdminOrderInlineOperations } from './AdminOrderInlineOperations';
 import { PrintPageLink } from './PrintPageLink';
 
@@ -81,6 +83,13 @@ function DecisionConfirmation({
     onConfirm={onConfirm}>
     <ConfirmActionDialog action={title} changes={changes} consequences={impactItems} confirmText={confirmLabel} danger={variant === 'destructive'} />
   </ConfirmActionController>;
+}
+
+function currentHoldReason(order: AdminOrderWorkspaceRow): string | null {
+  const hold = order.currentHold;
+  if (!hold) return null;
+  const label = HOLD_REASONS.find(([code]) => code === hold.reasonCode)?.[1];
+  return [label, hold.reasonNote?.trim()].filter(Boolean).join('，') || '未填写';
 }
 
 /** 裁决确认层的关闭按钮文案：写清「不做」后工单怎样，避免与「取消工单」混淆。 */
@@ -228,6 +237,40 @@ function AdminDecisionActions({
   );
 }
 
+function SettlementReferenceSummary({ preview }: { preview: CancellationSettlementPreview }) {
+  const { calculation, components, referenceSettleFee } = preview;
+  if (calculation === 'PROOF_ORDER_TOTAL_V1' || calculation === 'PROOF_PARTIAL_MANUAL_V1') {
+    return (
+      <div className="rounded-md bg-muted/50 p-2 text-xs">
+        <p className="font-semibold">打样整单价 {formatMoney(referenceSettleFee)}</p>
+        <p className="mt-1 text-muted-foreground">
+          {calculation === 'PROOF_PARTIAL_MANUAL_V1'
+            ? '已含加工、装袋、纸箱和运费。只完成部分数量时不能按数量推算，请核定最终结算金额并填写依据。'
+            : '已含加工、装袋、纸箱和运费，全部完工按整单价结算。'}
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-md bg-muted/50 p-2 text-xs">
+      <p className="font-semibold">
+        引擎参考价 {formatMoney(referenceSettleFee)}
+      </p>
+      <p className="mt-1 text-muted-foreground">
+        款级 {formatMoney(components.itemProcessing)} ·
+        入袋 {formatMoney(components.bagging)} ·
+        纸箱 {formatMoney(components.carton)} ·
+        运费 {formatMoney(0)}
+      </p>
+      {calculation === 'MIXED_PACKAGING_MANUAL_V1' ? (
+        <p className="mt-1">
+          混装各款已产数量不能换算包装数量，参考价未计入这部分包装费。请清点已装数量，核定最终结算金额并填写依据。
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function AdminDecisionForm({
   mode,
   order,
@@ -235,6 +278,7 @@ function AdminDecisionForm({
   reasonCode,
   figs,
   producedQty,
+  producedItems,
   settlementPreview,
   settlementPreviewQuantity,
   settleFee,
@@ -243,6 +287,7 @@ function AdminDecisionForm({
   setReasonCode,
   setFigs,
   setProducedQty,
+  setProducedItems,
   clearSettlementPreview,
   setSettleFee,
   setSettleFeeAdjustmentReason,
@@ -261,10 +306,12 @@ function AdminDecisionForm({
   settlementPreviewQuantity: number | null;
   settleFee: string;
   settleFeeAdjustmentReason: string;
+  producedItems: ProducedItemDraft;
   note: string;
   setReasonCode: (value: ReasonCode) => void;
   setFigs: (value: string) => void;
   setProducedQty: (value: string) => void;
+  setProducedItems: (value: ProducedItemDraft) => void;
   clearSettlementPreview: () => void;
   setSettleFee: (value: string) => void;
   setSettleFeeAdjustmentReason: (value: string) => void;
@@ -278,9 +325,13 @@ function AdminDecisionForm({
     mode === 'reject' ||
     mode === 'hold' ||
     mode === 'resume';
+  const countedItems = mode === 'change-approve' && producedItems
+    ? reviewProducedItems(order.items, producedItems, parseStrictNonNegativeInteger(producedQty) ?? 0) : null;
   const cancellationIssue = mode === 'change-approve' ? cancellationReviewIssue({
     producedQuantity: parseStrictNonNegativeInteger(producedQty),
     totalQuantity: order.totalQuantity,
+    itemsIssue: countedItems?.issue,
+    note,
     preview: settlementPreview,
     previewQuantity: settlementPreviewQuantity,
     finalFee: settleFee,
@@ -297,10 +348,12 @@ function AdminDecisionForm({
     'change-approve': '取消并结算工单', 'change-deny': '拒绝取消申请',
   } as const;
   const actionLabel = labels[mode];
+  const holdReason = mode === 'resume' ? currentHoldReason(order) : null;
   const impactItems = [
     `工单 ${order.orderNo}，版本 v${order.workOrderVersion}。`,
     ...(mode === 'change-approve' ? [
       `核实已产数量 ${producedQty.trim()} 个，最终结算金额 ${formatSettleFeeInput(settleFee)}。`,
+      ...(producedItems ? [`各款已产：${order.items.map((item) => `${orderItemRowLabel(item)} ${producedItems[item.id]} 个`).join('，')}。`] : []),
       ...(settleFeeAdjustmentReason.trim() ? [`金额调整原因：${settleFeeAdjustmentReason.trim()}。`] : []),
       '批准后工单转为已取消，未完成的生产任务停止，并保存本次结算金额；已产部分照常结算。',
     ] : mode === 'change-deny' ? [
@@ -312,6 +365,7 @@ function AdminDecisionForm({
       `暂停原因：${HOLD_REASONS.find(([code]) => code === reasonCode)?.[1] ?? reasonCode}。`,
       '工单进入已暂停状态，恢复生产前需核对问题排除证据。',
     ] : [
+      ...(holdReason ? [`当前暂停原因：${holdReason}`] : []),
       '核对已排除问题的证据后，恢复这张工单的生产流程。',
     ]),
     ...((mode === 'reject' || mode === 'hold') && figs.trim() ? [`涉及款号：${figs.trim()}。`] : []),
@@ -320,6 +374,7 @@ function AdminDecisionForm({
 
   return (
     <div className="mt-3 space-y-2 border-t pt-3">
+      {holdReason ? <p className="text-sm break-words">当前暂停原因：{holdReason}</p> : null}
       {mode === 'reject' || mode === 'hold' ? (
         <>
           <label className="block text-xs font-medium" htmlFor="decision-reason">
@@ -376,19 +431,20 @@ function AdminDecisionForm({
               计算参考价
             </Button>
           </div>
-          {settlementPreview ? (
-            <div className="rounded-md bg-muted/50 p-2 text-xs">
-              <p className="font-semibold">
-                引擎参考价 {formatMoney(settlementPreview.referenceSettleFee)}
-              </p>
-              <p className="mt-1 text-muted-foreground">
-                款级 {formatMoney(settlementPreview.components.itemProcessing)} ·
-                入袋 {formatMoney(settlementPreview.components.bagging)} ·
-                纸箱 {formatMoney(settlementPreview.components.carton)} ·
-                运费 {formatMoney(0)}
-              </p>
-            </div>
+          {/* 打样按整单价结算，逐款数量不影响金额。 */}
+          {order.items.length > 1 && order.purpose !== 'PROOF' ? (
+            <CancellationProducedItems
+              items={order.items}
+              draft={producedItems}
+              preview={settlementPreview}
+              disabled={pending}
+              onChange={(value) => {
+                setProducedItems(value);
+                clearSettlementPreview();
+              }}
+            />
           ) : null}
+          {settlementPreview ? <SettlementReferenceSummary preview={settlementPreview} /> : null}
           <label className="block space-y-1 text-xs font-medium">
             <span>最终结算金额（元）</span>
             <Input
@@ -408,7 +464,9 @@ function AdminDecisionForm({
               onChange={(event) =>
                 setSettleFeeAdjustmentReason(event.target.value)
               }
-              placeholder="最终金额与参考价不同时必填调整原因"
+              placeholder={settlementPreview && manualSettlementCause(settlementPreview)
+                ? '必填最终结算金额的核定依据'
+                : '最终金额与参考价不同时必填调整原因'}
               aria-label="结算调整原因"
               maxLength={500}
             />
@@ -426,7 +484,9 @@ function AdminDecisionForm({
             ? '必填理由'
             : mode === 'resume'
               ? '必填已排除问题的证据'
-              : '审核备注（可选）'
+              : settlementPreview?.allocationBasis === 'COUNTED'
+                ? '必填各款已产数量的清点依据'
+                : '审核备注（可选）'
         }
         aria-label="裁决说明"
         required={requiresNote}
@@ -460,10 +520,11 @@ function AdminDecisionForm({
 }
 
 function submitAdminOrderDecision({
-  mode, order, reasonCode, note, figs, producedQty,
+  mode, order, reasonCode, note, figs, producedQty, producedItems,
   settleFee, settleFeeAdjustmentReason, settlementPreview, settlementPreviewQuantity, run, setMessage,
 }: {
   mode: FormMode;
+  producedItems: ProducedItemDraft;
   order: AdminOrderWorkspaceRow;
   reasonCode: ReasonCode;
   note: string;
@@ -505,9 +566,15 @@ function submitAdminOrderDecision({
       setMessage('请填写已排除问题的证据');
       return;
     }
+    const holdDecisionId = order.currentHold?.id;
+    if (!holdDecisionId) {
+      setMessage('没有找到本次暂停的记录，请刷新页面后重试。');
+      return;
+    }
     run(() =>
       resumeFactoryOrderAction({
         orderId: order.id,
+        holdDecisionId,
         recoveryEvidence: { resolution: note.trim() },
         note: note.trim(),
         idempotencyKey: operationKey('drawer-resume'),
@@ -529,9 +596,12 @@ function submitAdminOrderDecision({
   }
   if (mode === 'change-approve') {
     const parsedProduced = parseStrictNonNegativeInteger(producedQty);
+    const counted = producedItems ? reviewProducedItems(order.items, producedItems, parsedProduced ?? 0) : null;
     const issue = cancellationReviewIssue({
       producedQuantity: parsedProduced,
       totalQuantity: order.totalQuantity,
+      itemsIssue: counted?.issue,
+      note,
       preview: settlementPreview,
       previewQuantity: settlementPreviewQuantity,
       finalFee: settleFee,
@@ -547,6 +617,7 @@ function submitAdminOrderDecision({
         decision: 'APPROVE',
         reviewRemark: note.trim() || null,
         producedQty: parsedProduced,
+        ...(counted?.issue === null ? { producedItems: counted.producedItems } : {}),
         expectedPriceRevision: settlementPreview.priceRevision,
         expectedQuoteToken: settlementPreview.quoteToken,
         expectedProductionFactsToken: settlementPreview.productionFactsToken,
@@ -593,7 +664,7 @@ function AdminOrderDecisionSession({ order, compact, hideHeading }: {
   }, []);
   return <>
     <AdminOrderDecisionPanelContent
-      key={`${order.revision}:${order.workOrderVersion}:${order.pendingChangeRequest?.id ?? ''}`}
+      key={`${order.revision}:${order.workOrderVersion}:${order.pendingPrintJobId ?? ''}:${order.pendingChangeRequest?.id ?? ''}:${order.currentHold?.id ?? ''}`}
       order={order}
       compact={compact}
       hideHeading={hideHeading}
@@ -620,6 +691,7 @@ function AdminOrderDecisionPanelContent({ order, compact, hideHeading, onComplet
   const [figs, setFigs] = useState('');
   const [producedQty, setProducedQty] = useState('');
   const producedQtyRef = useRef('');
+  const [producedItems, setProducedItems] = useState<ProducedItemDraft>(null);
   const [settleFee, setSettleFee] = useState('');
   const [settleFeeAdjustmentReason, setSettleFeeAdjustmentReason] =
     useState('');
@@ -649,6 +721,7 @@ function AdminOrderDecisionPanelContent({ order, compact, hideHeading, onComplet
     setFigs('');
     setProducedQty('');
     producedQtyRef.current = '';
+    setProducedItems(null);
     setSettlementPreview(null);
     setSettlementPreviewQuantity(null);
     setSettleFee('');
@@ -684,6 +757,12 @@ function AdminOrderDecisionPanelContent({ order, compact, hideHeading, onComplet
         Object.values(result.fieldErrors).flat().join('；') ||
           '请检查裁决字段',
       );
+      return;
+    }
+    if ('code' in result && result.code === 'HOLD_CHANGED') {
+      // 原说明只针对上一次暂停，清空后按新原因重新填写；提示放在面板外，工单刷新后仍可见。
+      closeMode();
+      onCompleted(result.message, 'warning');
       return;
     }
     setMessage(result.message);
@@ -772,6 +851,11 @@ function AdminOrderDecisionPanelContent({ order, compact, hideHeading, onComplet
       setMessage(`已产数量必须是 0–${order.totalQuantity} 之间的整数`);
       return;
     }
+    const counted = producedItems ? reviewProducedItems(order.items, producedItems, parsedProduced) : null;
+    if (counted && counted.issue !== null) {
+      setMessage(counted.issue);
+      return;
+    }
     inFlightRef.current = true;
     clearReceipt();
     setMessage('');
@@ -784,14 +868,17 @@ function AdminOrderDecisionPanelContent({ order, compact, hideHeading, onComplet
         const result = await previewOrderCancellationSettlementAction(null, {
           requestId: change.id,
           producedQty: parsedProduced,
+          ...(counted ? { producedItems: counted.producedItems } : {}),
         });
         if (result.status === 'success') {
           if (parseStrictNonNegativeInteger(producedQtyRef.current) !== parsedProduced) return;
           setSettlementPreview(result.preview);
           setSettlementPreviewQuantity(parsedProduced);
-          setSettleFee(result.preview.referenceSettleFee);
+          setSettleFee(initialSettlementFee(result.preview));
           setSettleFeeAdjustmentReason('');
-          setMessage('参考价已更新，请核对最终结算金额。', 'success');
+          setMessage(manualSettlementCause(result.preview)
+            ? '已产数量已核对，请核定最终结算金额并填写依据。'
+            : '参考价已更新，请核对最终结算金额。', 'success');
           return;
         }
         if (result.status === 'invalid') {
@@ -808,16 +895,16 @@ function AdminOrderDecisionPanelContent({ order, compact, hideHeading, onComplet
   }
 
   function submitDecision() {
-    submitAdminOrderDecision({ mode, order, reasonCode, note, figs, producedQty,
+    submitAdminOrderDecision({ mode, order, reasonCode, note, figs, producedQty, producedItems,
       settleFee, settleFeeAdjustmentReason, settlementPreview, settlementPreviewQuantity, run, setMessage });
   }
 
   return (
     <DecisionPanelSection {...{
       compact, hideHeading, order, awaitingConfirmation, settlementBlockedByMissingFee,
-      pending, onCompleted, openMode, run,
+      pending, onCompleted, clearReceipt, openMode, run,
       runOneBatch, mode, reasonCode, figs,
-      producedQty, settlementPreview, settlementPreviewQuantity, settleFee,
+      producedQty, producedItems, setProducedItems, settlementPreview, settlementPreviewQuantity, settleFee,
       settleFeeAdjustmentReason, note, setReasonCode, setFigs,
       producedQtyRef, setProducedQty, setSettlementPreview, setSettlementPreviewQuantity,
       setSettleFee, setSettleFeeAdjustmentReason, setNote, previewCancellation,
@@ -834,6 +921,7 @@ type RenderDecisionPanelOptions = {
   settlementBlockedByMissingFee: boolean;
   pending: boolean;
   onCompleted: (text: string, tone?: DecisionReceipt['tone']) => void;
+  clearReceipt: () => void;
   openMode: (nextMode: Exclude<FormMode, null>) => void;
   run: (task: DecisionTask) => void;
   runOneBatch: (command: 'CREATE_PRINT') => void;
@@ -849,6 +937,8 @@ type RenderDecisionPanelOptions = {
   setReasonCode: React.Dispatch<React.SetStateAction<ReasonCode>>;
   setFigs: React.Dispatch<React.SetStateAction<string>>;
   producedQtyRef: React.RefObject<string>;
+  producedItems: ProducedItemDraft;
+  setProducedItems: React.Dispatch<React.SetStateAction<ProducedItemDraft>>;
   setProducedQty: React.Dispatch<React.SetStateAction<string>>;
   setSettlementPreview: React.Dispatch<
     React.SetStateAction<CancellationSettlementPreview | null>
@@ -872,6 +962,7 @@ function DecisionPanelSection({
   settlementBlockedByMissingFee,
   pending,
   onCompleted,
+  clearReceipt,
   openMode,
   run,
   runOneBatch,
@@ -887,6 +978,8 @@ function DecisionPanelSection({
   setReasonCode,
   setFigs,
   producedQtyRef,
+  producedItems,
+  setProducedItems,
   setProducedQty,
   setSettlementPreview,
   setSettlementPreviewQuantity,
@@ -950,8 +1043,7 @@ function DecisionPanelSection({
           <DisabledReason
             cause="prerequisite"
             reason={`暂不能发货：${order.shipDisabledReason}`}
-            fixHref={`/orders/${order.id}#ship-order`}
-            fixLabel="查看发货前置条件"
+            {...(order.shipRecoveryHref ? { fixHref: order.shipRecoveryHref, fixLabel: '查看发货前置条件' } : {})}
             className="mt-3"
           />
         ) : null}
@@ -972,6 +1064,8 @@ function DecisionPanelSection({
                 name: item.name,
                 quantity: item.quantity,
               }))}
+              onReviewStart={clearReceipt}
+              onReviewed={onCompleted}
             />
           </div>
         ) : null}
@@ -1007,6 +1101,8 @@ function DecisionPanelSection({
             reasonCode={reasonCode}
             figs={figs}
             producedQty={producedQty}
+            producedItems={producedItems}
+            setProducedItems={setProducedItems}
             settlementPreview={settlementPreview}
             settlementPreviewQuantity={settlementPreviewQuantity}
             settleFee={settleFee}

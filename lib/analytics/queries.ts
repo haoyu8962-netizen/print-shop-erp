@@ -5,8 +5,9 @@ import { Prisma } from '@/generated/prisma/client';
 import { Role, OrderCraft } from '@/generated/prisma/enums';
 import { db } from '@/lib/db';
 import { UnauthorizedError } from '@/lib/auth/errors';
+import { paperFilterValues } from '@/lib/rules/paper-label';
 import { canonicalAnalyticsCraft } from './crafts';
-import { analyticsSalesCondition, analyticsSalesWhere } from './sales-scope';
+import { analyticsSalesAccountCondition, analyticsSalesCondition, analyticsSalesWhere } from './sales-scope';
 import { todayShanghai } from '@/lib/dashboard/shanghai-clock';
 import { ANALYTICS_RECORD_LIMIT, AnalyticsInputError, analyticsRange, type AnalyticsFilters } from './filters';
 
@@ -26,7 +27,7 @@ export async function analyticsRead<T>(actor: AnalyticsActor, read: (tx: Analyti
 
 export function orderWhere(filters: AnalyticsFilters, includeCancelled = false, craftIds?: string[]): Prisma.OrderWhereInput {
   const items: Prisma.OrderItemWhereInput = {
-    ...(filters.paper ? { paperType: filters.paper } : {}),
+    ...(filters.paper ? { paperType: { in: paperFilterValues(filters.paper) } } : {}),
     ...(filters.craft ? { OR: [
       ...(Object.values(OrderCraft).includes(filters.craft as OrderCraft) ? [{ craft: filters.craft as OrderCraft }] : []),
       { crafts: craftIds ? { hasSome: craftIds } : { has: filters.craft } },
@@ -47,7 +48,7 @@ const orderSelect = {
   status: true, kind: true, sourceOrderId: true, settlementType: true, billingMode: true, pricingStatus: true,
   processingAmount: true, packagingAmount: true, settledFee: true, settledAt: true,
   submitter: { select: { id: true, displayName: true, role: true } },
-  sourceOrder: { select: { submitter: { select: { id: true, displayName: true, role: true } } } },
+  sourceOrder: { select: { orderNo: true, submitter: { select: { id: true, displayName: true, role: true } } } },
   items: { select: { id: true, craft: true, crafts: true, paperType: true, specification: true, quantity: true, subtotal: true, product: { select: { category: true } } } },
   customerCharges: { select: { amount: true, status: true, category: { select: { name: true } } } },
   agentMonthlyBillItem: { select: { settledFeeSnapshot: true, settlementDetailSnapshot: true, credits: { select: { requestedAmount: true, allocations: { select: { amount: true, bill: { select: { status: true } } } } } }, bill: { select: { id: true, status: true } } } },
@@ -75,10 +76,12 @@ export async function readOrders(tx: AnalyticsTx, filters: AnalyticsFilters, inc
 
 export const getAnalyticsCrafts = cache((actor: AnalyticsActor) => analyticsRead(actor, tx => tx.craft.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } })));
 
-export const getAnalyticsSales = cache(async (actor: AnalyticsActor) => {
-  assertAnalyticsActor(actor);
-  return db.user.findMany({ where: { role: 'SALES' }, select: { id: true, displayName: true }, orderBy: [{ displayName: 'asc' }, { id: 'asc' }], take: 1000 });
-});
+export type AnalyticsSalesOption = { id: string; displayName: string; current: boolean };
+/** 不设人数上限：报表能统计到的销售都要能选到。 */
+export const getAnalyticsSales = cache((actor: AnalyticsActor) => analyticsRead(actor, tx => tx.$queryRaw<AnalyticsSalesOption[]>`
+  SELECT u.id, u."displayName", u.role = 'SALES' AS current FROM "User" u
+  WHERE ${analyticsSalesAccountCondition}
+  ORDER BY current DESC, u."displayName", u.id`));
 
 export async function readAnalyticsFinance(tx: AnalyticsTx, filters: AnalyticsFilters) {
     const scope = filters.sales ? { agentUserId: filters.sales } : {};

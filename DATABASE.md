@@ -11,6 +11,14 @@ applies_to: repository source at last_verified
 
 > 2026-10-04 局部核对：仓库迁移链共 **188** 项；最近已记录生产 `f084d34e` 同为 188 项且摘要匹配，见 [发布记录](docs/audits/2026-10-04-production-release-f084d34e.md)。下文“本轮 148／175／179 项”“未部署”均指当日验证，不是当前迁移状态。下一次操作须重新比较实际待迁移文件；不重放已应用 SQL、seed 或历史修复。近期模型与契约入口见 [当前开发入口](docs/当前开发入口.md)。
 
+## 2026-12-17 历史生产核对的数据库保护
+
+以下前向迁移只更新触发器，不改表结构、不回填或改写已有数据。
+
+- `20261217000500_allow_request_decision_during_history_review` 更新 `guard_production_fact_write()`：旧版核对未决时，当前版本已有的 `REQUESTED` 记录可以转为 `COMPLETED` 或 `PENDING`，原日期、申请量和未生产驳回依据的校验保留；新的登记和数量申请仍须等旧版核对完成。
+- `20261217001500_protect_included_history_registration` 新增触发器 `ProductionJob_included_history_guard`：已被旧版核对以 `INCLUDED_LATER` 关联的完成登记不能改回未完成。
+- `20261217034400_correct_registration_by_work_date` 更新 `check_production_job_target()`：更正误登记时，已结算检查只针对本次登记日期的工资，更早日期已冲回为零并已结算的工资不再阻止更正；任何日期仍有未冲回或待核定的金额时继续拒绝。
+
 ## 2026-12-04 锁定日提成待补发（ProductionWageSupplement）
 
 前向迁移 `20261204120000_production_wage_supplement` 只新增一张表、两个触发器函数与两个触发器，不改已有表、不回填数据、不重定义已有函数。业主 2026-12-04 规则 4：某参与人某工作日的计件日结（`PieceworkSettlement`）锁定后，再补登或上调的提成（协作者；选项 A 起也含生产师傅本人）不改原结算与原 `ProductionWage`，另记一行待补发。
@@ -35,7 +43,7 @@ applies_to: repository source at last_verified
 
 ## 款式改尺寸与价格确认
 
-`OrderItem.customSizeRequested` 保存是否要求更改标准尺寸。宽高仍使用精度为两位小数的 `actualWidthMm`、`actualHeightMm`。迁移 `20261203090200_order_item_custom_size_requested` 为已有行设置默认值 false；已保存的非标准宽高仍参与原有判断，已确认价格和工资快照保留。
+`OrderItem.customSizeRequested` 保存是否要求更改标准尺寸。宽高仍使用精度为两位小数的 `actualWidthMm`、`actualHeightMm`。迁移 `20261203090200_order_item_custom_size_requested` 为已有行设置默认值 false；已保存的非标准宽高仍参与原有判断，已确认价格和工资快照保留。生产打印件以保存的宽高为准，见 [跨设备打印与可用性](./docs/跨设备打印与可用性.md#款式尺寸)。
 
 ## 2026-09-29 建单颜色与库存物料
 
@@ -61,7 +69,7 @@ applies_to: repository source at last_verified
 
 本任务追加 `20260928120000`、`20260928121000`、`20260928122000`、`20260928123000` 四个前向迁移，完整链增至 **175 项**。没有修改既有 171 项迁移。`Order.simpleProduction` 默认为 false；已有生产、包装、工资和物流均保持原状，新排单发布才切换。关联新流程的重做单在物化时继承策略。
 
-新增表：`ProductionDispatchBatch` 保存请求哈希/操作者/结果；`ProductionJob` 保存版本、单一负责人、任务来源、物理生产快照、数量申请、实际完成与来源；`ProductionWage` 是按任务/受益人/实际工作日唯一的净金额投影（NULL 表示待补价）；`ProductionWageEntry` 是不可改删的差额流水。`PieceworkSettlement` 关联新工资事实，旧报告关系保留。
+新增表：`ProductionDispatchBatch` 保存请求哈希/操作者/结果，生产安排每批一行，批量完成生产每张工单一行（id 以 `admin-order-batch:` 开头）；`ProductionJob` 保存版本、单一负责人、任务来源、物理生产快照、数量申请、实际完成与来源；`ProductionWage` 是按任务/受益人/实际工作日唯一的净金额投影（NULL 表示待补价）；`ProductionWageEntry` 是不可改删的差额流水。`PieceworkSettlement` 关联新工资事实，旧报告关系保留；锁定时在 `snapshot.productionWages` 逐条保存提成金额、流水编号、完工数量、完工时间和是否已更正（`corrected`），结算明细与导出读取这些值。2026-12-17 以前的结算没有后三项：按提成行的更正标记，以及生产日期相同的登记显示，不回填。
 
 任务与对应工序/进度的 orderId、workOrderVersion 一致，排除 PACKING；任务来源键与目标唯一。完成事实禁止普通改写，任务禁止删除；只有对应原因审计、同一负责人和未结算零净额条件齐全时允许误登记重新开放。工资身份、已结算记录和流水不可改删；延迟约束核对净额与流水合计。零余额历史仍保留，更正后新日期工资另立记录。
 
@@ -91,6 +99,10 @@ applies_to: repository source at last_verified
 三个配置写入口在独占锁之前执行 `SET LOCAL lock_timeout = '3s'`，不修改库存共享锁策略；锁等待超时及交互事务繁忙转为可重试业务错误，全部回滚。兼容 Prisma 7 adapter 包装的 `55P03` 原因，其他异常继续抛出。
 
 
+库存写入的物料锁：手工出入库、采购收货、取消收货、调拨和盘点在写入任何引用物料的记录之前，按物料编号顺序对 `Material` 行取得 `FOR NO KEY UPDATE`（`lockStockMaterials`），随后才锁库位库存。该锁让库存写入之间依次执行，同时允许采购单、用料清单等记录引用同一物料。数据库因并发中止事务（`40P01`、`40001`、`55P03`）或连接繁忙时，页面提示再次提交；已填写内容和请求标识保留。物料详情页的总库存和库位明细在同一个可重复读事务中读取（`getMaterialStockDetail`），不等待库存写入。
+
+采购单与往来单位：创建采购单先对供应商 `Party` 行取得 `FOR SHARE`，再读取类型、启用状态和名称；修改往来单位先取得同一行的 `FOR UPDATE`，再统计关联单据并保存。两者任一先提交，后到的事务都按最新资料重新判断，已有采购单的单位不能成为纯客户。
+
 ## 2026-09-27 表单创建记录
 
 前向迁移 `20260927170000_form_creation_requests` 新增 `FormCreationKind` 与 `FormCreationRequest`。记录包含操作者、采购/BOM 类型、UUID 请求键与 draftId、SHA-256 业务事实摘要和规范化 JSON、唯一目标实体引用及创建时间。CHECK 要求目标恰好一个并与类型对应，外键 Restrict 保留实体关系，`(actorId, kind, clientRequestId)` 唯一。禁止更新、删除记录，首版不做自动清理，避免丢失重试去重依据。
@@ -111,7 +123,7 @@ applies_to: repository source at last_verified
 
 不包装约束：`actualBagCount=0`、`unitPrice=0`、`subtotal=0`，建议小计为 0 或空；其余模式实际包装数量必须为正。常规装盒只含一款，混装至少两款。已有数据库列名 `actualBagCount` / `unitsPerBag` 保留兼容，新类型按袋/盒语义解释。
 
-打包生产工序支持 `PER_BAG` / `PER_BOX`；不包装不物化打包工序。工资规则唯一键变为 `(priceBookId, operationType, unit)`；原发布约束要求三条基础规则；`20260917190000_optional_unified_packing_rates` 将统一工价调整为必需局部、专版两条规则，入袋和装盒各自选填。缺少对应包装工价时暂停该类计件报工，不按零元计算。个人包装工价的入袋必填约束、已发布规则及历史快照保护保持不变。没有装盒工价时不套用入袋工价。客户报价与工资本仍独立。
+打包生产工序支持 `PER_BAG` / `PER_BOX`；不包装不物化打包工序。工资规则唯一键变为 `(priceBookId, operationType, unit)`；原发布约束要求三条基础规则；`20260917190000_optional_unified_packing_rates` 将统一工价调整为必需局部、专版两条规则，入袋和装盒各自选填。发布草稿按工序和单位核对：补上草稿缺少的包装单位，去掉未填金额且本次不发布的占位，已填金额与发布内容不一致时拒绝发布。重新运行 seed 时，首版草稿只补缺少的烫金规则，已保存的包装选择保持不变。缺少对应包装工价时暂停该类计件报工，不按零元计算。个人包装工价的入袋必填约束、已发布规则及历史快照保护保持不变。没有装盒工价时不套用入袋工价。客户报价与工资本仍独立。
 
 空盒及装盒费写入新加工费价目版本，不修改已发布规则或旧工单快照。安装步骤见 [包装类型实施记录](./docs/包装类型实施-20260913.md)。
 
@@ -125,6 +137,7 @@ applies_to: repository source at last_verified
 - Prisma 7.7.0，使用 `prisma-client` generator，生成目录为 `generated/prisma/`。
 - Prisma CLI 从 [`prisma.config.ts`](./prisma.config.ts) 读取 `DATABASE_URL`。
 - 运行时 [`lib/db.ts`](./lib/db.ts) 通过 `@prisma/adapter-pg` 创建 client，并在非生产热更新中复用单例。
+- `patches/@prisma__adapter-pg@7.7.0.patch` 为驱动补充两项保证：同一事务连接内的查询依次执行；事务归还连接前，COMMIT 或 ROLLBACK 必须已执行成功，ROLLBACK 失败的连接由连接池关闭。升级 Prisma 时，`lib/__tests__/prisma-pg-adapter-serialization.test.ts` 与 `lib/__tests__/database-transaction-timeout.postgres.test.ts` 在新版驱动上全部通过后才能移除补丁。
 - 截至 `last_verified`，仓库有 83 个 migration 目录，最后一项是
   `20260822112100_create_notification_log_query_index`。这是仓库快照，不声明任何生产数据库已应用到该位置。
 
@@ -246,6 +259,12 @@ pnpm test:migrations:fresh
 生产任务的明细、工艺组合使用 `ProductionTask_orderItemId_craftId_idx` 普通索引，
 不得为消除预检提示恢复已退役的唯一索引。
 
+`Order`、`Product`、`Material`、`Party` 的 `searchPinyin`、`searchPinyinInitials` 在迁移时已有 `pg_pinyin` 的
+数据库中由扩展自动生成；迁移时没有扩展的数据库只有普通空列，索引存在也查不到拼音。预检按
+`search_surface_candidate.required_pinyin_columns` 核对前三张表，缺失项列在 `missing_pinyin_columns`。
+补装扩展后由表所有者执行 `SELECT app_ops.ensure_pinyin_search_columns();`，把四张表中仍为普通列的转换为
+自动生成列并重建索引；可重复执行，返回本次转换的表。
+
 ## 扩展与降级
 
 迁移使用或探测的扩展包括 PostgreSQL contrib 与 Pigsty 可选扩展。实际可用性必须在目标数据库检查：
@@ -264,6 +283,7 @@ pnpm test:migrations:fresh
 
 - 生产只运行 `pnpm exec prisma migrate deploy`，不运行 `migrate dev`、`db push` 或 `migrate reset`。
 - 发布前完成备份就绪检查、批次前置检查和 fresh DB 验证。
+- 未执行 `20260829013000_external_processing_five_tier` 的旧库先按[加工费价目时间线](./docs/部署指南.md#旧库升级加工费价目时间线2026-12-17)核对和准备，再运行 `migrate deploy`；带预约的旧库直接升级会中止。
 - 进入迁移停机窗口后发生失败，保持 Web 与 worker 停止，按 migration 类型诊断并做前向修复。
 - 不允许只 checkout 旧代码后连接已迁移数据库继续写。
 - 只有经过批准、与旧代码版本匹配的整库备份恢复，才构成真正的数据库回退。
@@ -369,6 +389,7 @@ pnpm db:studio
 - `ProductionReport.wageSupplement` 是保持原 rate／chargeableQty 快照的计价差额，总额约束为 `round(chargeableQty × rate, 2) + wageSupplement`。数据库重新验证分档、倍率与首次固定费，不能任意填差额绕过自动计价。
 - `ADJUSTMENT` 仅以有效原报工为锚点，由有效管理员追加，零产量、同一未结算工作日，保留原工价身份和调整原因。原记录不可修改，已结算工资不能更改。
 - `ProductionOperation.payrollReviewRequired` 标识多人接手、合并款式颜色数不一致、继承进度或计价条件变化；人工核定后解除结算阻挡。分档报工冲正也需要复核。
+- 增量迁移 `20261217044500_foil_color_identity_wage` 增加函数 `foil_color_identity`，专版报工校验按颜色身份计算颜色种数，与 `lib/order/foil-color-identity.ts` 一致（例如哑金与亚金计一色）。局部报工仍按正反面实际过版次数。已有报工不重算。
 
 ### 2026-09-18：建单设计分组
 
@@ -452,7 +473,8 @@ pnpm db:studio
 
 前向迁移 `20261002090000_cdr_workbench_manifest` 只为 `DesignBundle` 增加可空 JSONB
 `manifest`，不回填、不修改旧记录。版本 1 保存工单文件指纹和文件 ID、源地址、文件名、
-销售/工单/款式归档路径。内容由服务端生成，仅在打包与版本比较中读取，不向客户端返回。
+销售/工单/款式归档路径。2026-12-17 起另存 `scope`（`pending` / `all`，选择时的工单范围）；
+更早的清单没有该值，按 `all` 处理。内容由服务端生成，仅在打包与版本比较中读取，不向客户端返回。
 旧包无清单，仍按原 designIds 下载；不能据此推断其与当前稿件相同。
 先应用迁移再更新应用与 HEAVY worker；新 worker 同时兼容旧包。回退应用时保留该列。
 
@@ -463,3 +485,40 @@ LATERAL 查询每个候选工单最新真实 READY 包，仅返回最多100条�
 ### 取消工单结算凭据
 
 `20261002100000_agent_bill_cancellation_detail` 前向扩展 `AgentMonthlyBillItem_detail_object_check`，允许版本 2 的取消结算凭据保存结算金额与当时工单名称。版本 1 的加工费及对客收费分项继续可读，已确认账单不改写。取消结算按已确认的 `settledFee` 核对，不使用取消前尚未定价的收费；正常结算分项排除 `WAIVED`，非免收的缺失金额仍阻止入账。先应用迁移，再部署新写入代码。
+
+### 未提交草稿的取消（2026-12-17）
+
+`20261217032600_allow_unsubmitted_draft_cancellation` 重建 `Order_priceRevision_check`：`priceRevision = 0` 的工单除 `DRAFT` 外，还可以是从未提交（`submittedAt` 为空）的 `CANCELLED`，两种状态都不得引用报价修订。提交之后的其他状态仍要求 `priceRevision >= 1`。
+
+约束只放宽，已有数据全部满足，不回填、不改写工单。先应用迁移再切换 Web；旧代码可在新约束下运行，回退代码时保留新约束。
+
+### 生产版本的外协范围（2026-12-17）
+
+`20261217002200_order_outsource_scope` 为 `Order` 增加 `outsourceCraftIds`（非空 `TEXT[]`，默认空）与 `outsourceScopeVersion`（可空整数）。生成生产版本时与 `requiresOutsource` 一起写入；`outsourceScopeVersion` 等于 `workOrderVersion` 时以这份范围为准，否则按工艺字典当前的外协标记判断。已投产的工单批准修改并升版时，新版本沿用上一版本的范围，不重新读取字典标记；上一版本没有范围时才按字典确定。
+
+- **回填**：只处理履约中的工单（排产中、生产中、已完工、已下发、烫金中、待发货，以及投产后暂停的工单）。范围取字典当前的外协工艺，排除当前版本已有进度步骤的工艺；已完工的工单再排除没有足额回货的工艺。已发货、已结算、已取消和未投产的工单不写入，也不修改工单状态、外协单或工资。
+- **回填的边界**：迁移之前已经取消外协标记的工艺无法从现有数据还原。部署前可按 `requiresOutsource = true`、尚未完工、且有款式既无进度步骤也无有效外协单的条件只读查询，逐单与外协厂核对。
+- **发布与回退**：先应用迁移，再切换 Web 与 worker。旧代码忽略新列；回退代码时保留两列。旧代码在回退期间生成的新版本不写入范围，会按工艺字典判断。
+
+### 设计文件的上传编号（2026-12-17）
+
+`20261217094500_order_item_design_client_upload_id` 为 `OrderItemDesign` 增加可空的 `clientUploadId`，并建立 `(orderItemId, clientUploadId)` 唯一索引。编号由页面在每次选择文件时生成，重新上传沿用，同一款式同一编号只能登记一份。登记在工单锁内再次核对，唯一索引防止其他写入路径绕过核对。
+
+- **旧数据**：不回填。已有文件和旧页面登记的文件编号为空，空值之间不冲突；此前因重复登记多出的文件不自动删除，需要人工核对后在工单中删除。
+- **上线锁影响**：建唯一索引期间持 SHARE 锁，阻塞设计文件写入、不阻塞读取；放在停写窗口内执行。
+- **发布与回退**：先应用迁移，再切换 Web。旧代码忽略新列；回退代码时保留该列和索引。
+
+### 月账单导出的筛选摘要（2026-12-18）
+
+`20261218123600_agent_bill_export_filter_digest` 为 `AgentMonthlyBillExport` 增加可空的 `filterDigest`。请求时用 `AUTH_SECRET` 派生的密钥对“请求标识 + 规范化筛选条件”计算 HMAC-SHA256 写入；生成完成、失败或过期后 `filters` 照旧擦除为空对象，摘要保留。同一请求标识重试时按摘要核对筛选条件，条件相同取回原导出，不同则拒绝。摘要混入请求标识，只有数据库内容时无法逐个试出原筛选值，同样条件的两次导出摘要也不相同。
+
+- **旧数据**：不回填。迁移前的记录摘要为空，仍按保留的筛选值核对；这些记录 24 小时内过期。
+- **密钥轮换**：更换 `AUTH_SECRET` 后，轮换前提交的导出无法再用原请求标识重试，页面刷新后重新导出即可。
+- **发布与回退**：先应用迁移，再切换 Web 与 worker。旧代码忽略新列；回退代码时保留该列。
+
+### 师傅日薪汇总默认模板写明工作日期（2026-12-18）
+
+`20261218132447_daily_salary_template_work_date` 只改数据：`NotificationRule` 中 `DAILY_WORKER_SALARY` 的模板仍等于旧默认原文“今日师傅日薪结算完成 / 师傅数 / 总金额”时，改为“师傅日薪结算完成 / 工作日期：{date} / 师傅数 / 总金额”。日结默认结算前一天，也能补算更早的工作日，旧文案把这些日子都称作今日。
+
+- **旧数据**：管理员改过的模板、启用开关和通道不动；新库由 `prisma/seed.ts` 写入同一新默认。
+- **发布与回退**：无结构变化，先后顺序不限；回退代码时保留新模板，载荷一直带 `date`。

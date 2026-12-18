@@ -59,6 +59,9 @@ export default async function DailySalaryPage({ searchParams }: PageProps) {
     rows.map((row) => row.workerId),
     { start: attendanceStart, end: attendanceEnd },
   );
+  const exportQuery = new URLSearchParams({ date: selectedDate });
+  if (sp.workerId) exportQuery.set('workerId', sp.workerId);
+  if (isPaid !== undefined) exportQuery.set('paid', isPaid ? 'paid' : 'unpaid');
   const totalActual = salaryPage.totalSalary;
   const unpaidActual = salaryPage.unpaidSalary;
 
@@ -77,7 +80,7 @@ export default async function DailySalaryPage({ searchParams }: PageProps) {
               工序计件结算
             </Link>
             <a
-              href={`/api/salary/piecework/export?date=${selectedDate}${sp.workerId ? `&workerId=${encodeURIComponent(sp.workerId)}` : ''}`}
+              href={`/api/salary/piecework/export?${exportQuery.toString()}`}
               className={buttonVariants({ variant: 'outline' })}
               download
             >

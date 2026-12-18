@@ -3,11 +3,12 @@ import { isRetiredPaper } from '@/lib/rules/paper-availability';
 import { externalShipmentContactIssues } from './external-shipment-contact';
 import { settlementBillsLogistics } from './settlement';
 import Decimal from 'decimal.js';
-import { hasAdminPricingConfirmationMarker, isTrustedAdminItemPricingSnapshot, isTrustedAdminPackagingPricingSnapshot, type AdminPackagingPricingSnapshotFacts, type AdminItemPricingSnapshotFacts } from './admin-pricing-snapshot';
+import { hasAdminPricingConfirmationMarker, isTrustedAdminItemPricingSnapshot, isTrustedAdminPackagingPricingSnapshot, latestAdminPricingConfirmation, type AdminPackagingPricingSnapshotFacts, type AdminItemPricingSnapshotFacts } from './admin-pricing-snapshot';
 import type { Prisma } from '../../generated/prisma/client';
 import {
   CustomerPriceBookPurpose,
   OrderCustomerChargeStatus,
+  OrderItemPricingRoute,
   OrderItemQuoteDisposition,
   OrderPackagingMode,
   OrderQuotedFeeCompleteness,
@@ -35,10 +36,12 @@ import {
   type CreateOrderQuoteFactsAdapterInput,
   CreateOrderQuoteFactsAdapterError,
 } from './create-order-quote-facts-adapter';
+import { isManualCatalogPaperWeight } from './catalog-paper-identity';
+import { findUnavailableFoilColorSummary } from './foil-color-availability';
 import { canonicalizeCreateOrderPaperFact } from '../price/create-order/canonical-facts';
 import { acquirePriceRuleSnapshotReadLock } from '../price/rule-snapshot-lock';
 import { normalizeCatalogPricingText } from './catalog-pricing-facts';
-import { presentCreateOrderQuote } from './create-order-quote-presentation';
+import { presentCreateOrderQuote, type LatestOrderFees } from './create-order-quote-presentation';
 import { createExternalOrderQuoteToken } from './create-order-quote-token';
 import { buildCreateOrderExternalChargeInput } from './create-order-charge-input';
 import {
@@ -49,7 +52,9 @@ import { orderCascadeLockKey } from './locks';
 import { ORDER_PRICING_STATUS } from './pricing-status';
 import { isNewOrderPricingRoute } from './pricing-route';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
+import { REDUCTION_NEEDS_ADMIN_MESSAGE } from './receivable-total';
 import {
+  PENDING_PLATE_BUSINESS_KEY,
   PendingPlateChargeError,
   quoteHasPendingPlateCharge,
   requireActivePlateCategoryIdInTx,
@@ -148,6 +153,9 @@ type FinalizeOrderRow = {
     lines: Array<{ orderItemId: string; quantity: number }>;
   }>;
   customerCharges: Array<{
+    id: string;
+    businessKey: string;
+    status: OrderCustomerChargeStatus;
     amount: MoneyLike | null;
     category: { code: string };
   }>;
@@ -189,6 +197,7 @@ export class ExternalOrderQuoteChangedError extends Error {
     readonly quoteToken: string,
     readonly quotedFee: string,
     readonly quotedFeeCompleteness: OrderQuotedFeeCompleteness,
+    readonly latestFees: LatestOrderFees,
   ) {
     super('价目或报价结果已变化，请复核最新金额后再次提交');
     this.name = 'ExternalOrderQuoteChangedError';
@@ -302,7 +311,11 @@ const finalizeOrderSelect = {
     },
   },
   customerCharges: {
+    orderBy: { businessKey: 'asc' },
     select: {
+      id: true,
+      businessKey: true,
+      status: true,
       amount: true,
       category: { select: { code: true } },
     },
@@ -385,6 +398,9 @@ async function assertSelectedPapersAvailable(
             ),
           )
         : [];
+      // 专版手填克重由报价转人工核价；停用的克重仍按不可用处理。
+      if (item.pricingRoute === OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL && submitted &&
+        !isRetiredPaper({ weight: item.paperWeightGsm }) && isManualCatalogPaperWeight(papers, submitted)) continue;
     }
     if (matches.length !== 1) {
       invalidSelections.push(`${styleLabel}纸张目录身份不存在或不唯一`);
@@ -774,6 +790,11 @@ async function prepareExternalOrderQuote(
   // price snapshot -> PAPER rows. Material writers already use the same order.
   await acquirePriceRuleSnapshotReadLock(tx);
   await assertSelectedPapersAvailable(tx, order.items);
+  // 配置外款式由管理员核价，颜色不要求在目录中。
+  const foilSummary = await findUnavailableFoilColorSummary(tx,
+    order.items.filter((item) => !item.manualQuoteReason?.trim())
+      .map((item) => ({ ...item, fig: item.fig ?? item.sequence })));
+  if (foilSummary) throw new ExternalOrderQuoteFinalizeError(foilSummary);
   return { kind: 'REPRICE', order };
 }
 
@@ -811,6 +832,7 @@ async function persistExternalItemAndPackagingPricesInTx(
   let knownItemAmount = new Decimal(0);
   let adminPriceDelta = new Decimal(0);
   let adminPriceCount = 0;
+  const agreedSnapshots: unknown[] = [];
   for (const [index, item] of order.items.entries()) {
     const pureItem = quote.items[index];
     const itemPresentation = presentation.items[index];
@@ -827,6 +849,7 @@ async function persistExternalItemAndPackagingPricesInTx(
       knownItemAmount = knownItemAmount.plus(item.subtotal!.toString());
       adminPriceDelta = adminPriceDelta.plus(item.subtotal!.toString()).minus(pureItem.knownAmount);
       adminPriceCount += 1;
+      agreedSnapshots.push(item.pricingSnapshot);
       continue;
     }
     knownItemAmount = knownItemAmount.plus(pureItem.knownAmount);
@@ -929,6 +952,7 @@ async function persistExternalItemAndPackagingPricesInTx(
       knownPackagingAmount = knownPackagingAmount.plus(group.subtotal!.toString());
       adminPriceDelta = adminPriceDelta.plus(group.subtotal!.toString()).minus(pureGroup.knownAmount);
       adminPriceCount += 1;
+      agreedSnapshots.push(group.pricingSnapshot);
       hasManualPackaging ||= staleAdminPrice;
       continue;
     }
@@ -980,7 +1004,8 @@ async function persistExternalItemAndPackagingPricesInTx(
       });
     }
   }
-  return { manualItemIds, knownItemAmount, adminPriceDelta, adminPriceCount, knownPackagingAmount, hasManualPackaging };
+  return { manualItemIds, knownItemAmount, adminPriceDelta, adminPriceCount, knownPackagingAmount, hasManualPackaging,
+    agreedConfirmation: latestAdminPricingConfirmation(agreedSnapshots) };
 }
 
 async function persistExternalLogisticsPricesInTx(
@@ -1091,6 +1116,51 @@ async function persistExternalLogisticsPricesInTx(
 }
 
 /**
+ * 本次报价不会重写的收费：管理员添加的整单费用、减免和制版明细。它们提交后仍在收费明细中，
+ * 必须同时计入待确认金额和工单合计。各地址的快递费、耗材费和待核制版费由本次报价重写。
+ */
+function retainedCustomerCharges(order: FinalizeOrderRow, quote: CreateOrderQuoteResult) {
+  const rewrittenKeys = new Set([
+    ...order.shipments.flatMap((shipment) => [
+      `SHIPMENT:${shipment.sequence}:SHIPPING_FEE`,
+      `SHIPMENT:${shipment.sequence}:PACKING_MATERIAL`,
+    ]),
+    ...(quoteHasPendingPlateCharge(quote) ? [PENDING_PLATE_BUSINESS_KEY] : []),
+  ]);
+  const charges = order.customerCharges.filter((charge) =>
+    charge.status !== OrderCustomerChargeStatus.WAIVED &&
+    !rewrittenKeys.has(String(charge.businessKey).toUpperCase()),
+  );
+  return {
+    charges,
+    amount: charges.reduce((sum, charge) => sum.plus(charge.amount?.toString() ?? 0), new Decimal(0)),
+    hasPendingAmount: charges.some((charge) => charge.amount === null),
+  };
+}
+
+/** 工单合计不得低于加工费；减免超出物流等其他收费时，先由管理员调整减免。 */
+function assertRetainedReductionCovered(retainedAmount: Decimal, logistics: ExternalOrderChargeQuote): void {
+  const logisticsAmount = logistics.components.reduce(
+    (sum, line) => line.complete && line.amount !== null ? sum.plus(line.amount) : sum,
+    new Decimal(0),
+  );
+  if (logisticsAmount.plus(retainedAmount).isNegative()) {
+    throw new ExternalOrderQuoteFinalizeError(REDUCTION_NEEDS_ADMIN_MESSAGE);
+  }
+}
+
+async function assertChargeDetailsMatchTotal(
+  tx: Prisma.TransactionClient,
+  orderId: string,
+  expectedChargeAmount: Decimal,
+): Promise<void> {
+  const details = await tx.orderCustomerCharge.aggregate({ where: { orderId }, _sum: { amount: true } });
+  if (!new Decimal(details._sum.amount?.toString() ?? 0).equals(expectedChargeAmount)) {
+    throw new ExternalOrderQuoteFinalizeError('收费明细与工单合计不一致，请联系管理员核对收费后重新提交');
+  }
+}
+
+/**
  * 在调用方的提交事务中定稿外部销售报价；后续 DRAFT → PENDING_FACTORY 由调用方推进。
  */
 export async function finalizeExternalOrderQuoteInTx(
@@ -1140,7 +1210,8 @@ export async function finalizeExternalOrderQuoteInTx(
       quote.errors.join('；') || '提交报价事实无效',
     );
   }
-  const { presentation, logisticsPreview } = assertFinalizedQuoteAcknowledged(order, pureInput, priceSnapshot, quote, expectedQuoteToken);
+  const retained = retainedCustomerCharges(order, quote);
+  const { presentation, logisticsPreview } = assertFinalizedQuoteAcknowledged(order, pureInput, priceSnapshot, quote, retained, expectedQuoteToken);
 
   let logistics: Awaited<
     ReturnType<typeof resolveExternalOrderChargesForProvisionalCreation>
@@ -1182,7 +1253,7 @@ export async function finalizeExternalOrderQuoteInTx(
       throw error;
     }
   }
-  const { manualItemIds, knownItemAmount, adminPriceDelta, adminPriceCount, knownPackagingAmount, hasManualPackaging } =
+  const { manualItemIds, knownItemAmount, adminPriceDelta, adminPriceCount, knownPackagingAmount, hasManualPackaging, agreedConfirmation } =
     await persistExternalItemAndPackagingPricesInTx(tx, order, quote, presentation);
 
   const { knownLogisticsAmount, hasManualLogistics } =
@@ -1206,29 +1277,32 @@ export async function finalizeExternalOrderQuoteInTx(
   }
 
   const knownProcessingAmount = knownItemAmount.plus(knownPackagingAmount);
-  const knownTotalAmount = knownProcessingAmount.plus(knownLogisticsAmount);
+  const knownChargeAmount = knownLogisticsAmount.plus(retained.amount);
+  const knownTotalAmount = knownProcessingAmount.plus(knownChargeAmount);
   assertStorableTotal(knownPackagingAmount, '入袋费合计');
   assertStorableTotal(knownProcessingAmount, '加工费合计');
   assertStorableTotal(knownLogisticsAmount, '物流费合计');
   assertStorableTotal(knownTotalAmount, '工单已知费用合计');
-  if (!new Decimal(quote.knownTotal).plus(adminPriceDelta).equals(knownTotalAmount)) {
+  if (!new Decimal(quote.knownTotal).plus(adminPriceDelta).plus(retained.amount).equals(knownTotalAmount)) {
     throw new ExternalOrderQuoteFinalizeError(
       '持久化明细合计与纯引擎已知合计不一致',
     );
   }
+  await assertChargeDetailsMatchTotal(tx, order.id, knownChargeAmount);
   const packagingAmount = knownPackagingAmount.toFixed(2);
   const processingAmount = knownProcessingAmount.toFixed(2);
   const logisticsAmount = knownLogisticsAmount.toFixed(2);
   const totalAmount = knownTotalAmount.toFixed(2);
-  const hasManual = manualItemIds.length > 0 || hasManualPackaging || hasManualLogistics || hasPendingPlate;
+  const quoteNeedsManual = manualItemIds.length > 0 || hasManualPackaging || hasManualLogistics || hasPendingPlate;
   if (
     adminPriceCount === 0 &&
-    presentation.hasManualPricing !== hasManual
+    presentation.hasManualPricing !== quoteNeedsManual
   ) {
     throw new ExternalOrderQuoteFinalizeError(
       '纯引擎的人工核价语义与持久化明细不一致',
     );
   }
+  const hasManual = quoteNeedsManual || retained.hasPendingAmount;
   const quotedFeeCompleteness =
     !hasManual
       ? OrderQuotedFeeCompleteness.COMPLETE
@@ -1252,6 +1326,7 @@ export async function finalizeExternalOrderQuoteInTx(
     source: 'EXTERNAL_SUBMIT_QUOTE',
     actorId,
     now,
+    ...(pricingStatus === ORDER_PRICING_STATUS.ADMIN_CONFIRMED && agreedConfirmation ? { confirmation: agreedConfirmation } : {}),
     expectedPriceRevision: order.priceRevision,
     orderFeeSnapshot: freshQuoteFeeLifecycle(totalAmount),
     metadata: {
@@ -1263,6 +1338,7 @@ export async function finalizeExternalOrderQuoteInTx(
         items: knownItemAmount.toFixed(2),
         packaging: packagingAmount,
         logistics: logisticsAmount,
+        ...(retained.charges.length ? { otherCharges: retained.amount.toFixed(2) } : {}),
       },
       manualItemIds,
       hasManualPackaging,
@@ -1334,9 +1410,11 @@ function assertFinalizedQuoteAcknowledged(
   pureInput: CreateOrderQuoteInput,
   priceSnapshot: CreateOrderPriceSnapshot,
   quote: CreateOrderQuoteResult,
+  retained: ReturnType<typeof retainedCustomerCharges>,
   expectedQuoteToken: string | null | undefined,
 ) {
   const logisticsPreview = pureLogisticsQuote(pureInput, priceSnapshot);
+  assertRetainedReductionCovered(retained.amount, logisticsPreview);
   const confirmedItems = order.items.filter((item) =>
     hasAdminCreatePrice(order, item),
   );
@@ -1394,8 +1472,9 @@ function assertFinalizedQuoteAcknowledged(
   // any order that already has a quoted revision) must acknowledge the current
   // admin prices, otherwise a stale preview token would wave through a price
   // changed after the preview was taken.
+  // 建单预览也不含整单附加费；已有此类收费时必须先确认包含它们的最新合计。
   const previewQuoteToken =
-    order.status === OrderStatus.DRAFT && !order.quotedPricingRevisionId
+    order.status === OrderStatus.DRAFT && !order.quotedPricingRevisionId && retained.charges.length === 0
       ? createExternalOrderQuoteToken(tokenEvidence)
       : null;
   const currentQuoteToken = createExternalOrderQuoteToken({
@@ -1421,6 +1500,14 @@ function assertFinalizedQuoteAcknowledged(
             ],
           }
         : {}),
+      ...(retained.charges.length
+        ? {
+            retainedCharges: retained.charges.map((charge) => ({
+              id: charge.id,
+              amount: decimalText(charge.amount),
+            })),
+          }
+        : {}),
     },
   });
   const presentation = presentCreateOrderQuote({
@@ -1433,7 +1520,7 @@ function assertFinalizedQuoteAcknowledged(
   if (expectedQuoteToken !== currentQuoteToken && !(previewQuoteToken !== null && expectedQuoteToken === previewQuoteToken)) {
     throw new ExternalOrderQuoteChangedError(
       currentQuoteToken,
-      new Decimal(presentation.knownTotal).plus(confirmedDelta).toFixed(2),
+      new Decimal(presentation.knownTotal).plus(confirmedDelta).plus(retained.amount).toFixed(2),
       quote.items.every(
         (line) =>
           line.status === 'QUOTED' ||
@@ -1449,10 +1536,17 @@ function assertFinalizedQuoteAcknowledged(
             ),
         ) &&
         !hasStalePackagingPrice &&
+        !retained.hasPendingAmount &&
         logisticsPreview.complete &&
         !presentation.plateFee
         ? OrderQuotedFeeCompleteness.COMPLETE
         : OrderQuotedFeeCompleteness.EXCLUDES_MANUAL_ITEMS,
+      {
+        quote: presentation,
+        otherCharges: retained.charges.length > 0
+          ? { amount: retained.amount.toFixed(2), pending: retained.hasPendingAmount }
+          : null,
+      },
     );
   }
 

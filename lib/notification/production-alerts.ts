@@ -1,5 +1,7 @@
 import Decimal from 'decimal.js';
+import { orderLinkPath } from '../order/order-link';
 import { assertExecutionFence, type ExecutionFence } from '../execution-fence';
+import { isPackingAhead } from '../production/stage-progress';
 import type { dispatchNotification } from './dispatch';
 
 export type WorkOrderProgressOperation = 'FOILING' | 'PACKING';
@@ -16,6 +18,14 @@ export type ProductionWorkOrderProgressFact = {
   operationType: WorkOrderProgressOperation;
   completedQty: Decimal.Value;
   reportedAt: Date;
+};
+
+/** 一张工单当前版本中不需要烫金的件数，以及承接自上一版本的两道工序件数。 */
+type ProductionStageFact = {
+  orderId: string;
+  foilFreeQty: Decimal.Value;
+  carriedFoilingQty: Decimal.Value;
+  carriedPackingQty: Decimal.Value;
 };
 
 /** Append-only first-scan evidence from the future ProductionScanClaim model. */
@@ -84,7 +94,9 @@ function progressQuantity(fact: ProductionWorkOrderProgressFact): Decimal {
  */
 export function deriveProductionProgressAnomalies(
   facts: readonly ProductionWorkOrderProgressFact[],
+  stages: readonly ProductionStageFact[],
 ): ProductionProgressAnomalyCandidate[] {
+  const stageByOrder = new Map(stages.map((stage) => [stage.orderId, stage]));
   const byOrder = new Map<string, ProductionWorkOrderProgressFact[]>();
   for (const fact of facts) {
     const rows = byOrder.get(fact.orderId) ?? [];
@@ -93,25 +105,27 @@ export function deriveProductionProgressAnomalies(
   }
 
   const candidates: ProductionProgressAnomalyCandidate[] = [];
-  for (const rows of byOrder.values()) {
+  for (const [orderId, rows] of byOrder) {
+    const stage = stageByOrder.get(orderId);
+    if (!stage) throw new TypeError(`missing stage fact for progress order: ${orderId}`);
     rows.sort(compareFacts);
     let orderNo: string | null = null;
-    let foiling = new Decimal(0);
-    let packing = new Decimal(0);
+    let foiling = new Decimal(stage.carriedFoilingQty);
+    let packing = new Decimal(stage.carriedPackingQty);
 
     for (const fact of rows) {
       if (orderNo !== null && orderNo !== fact.orderNo) {
         throw new TypeError(`inconsistent order number for progress order: ${fact.orderId}`);
       }
       orderNo = fact.orderNo;
-      const before = packing.gt(foiling);
+      const before = isPackingAhead(foiling, packing, stage.foilFreeQty);
       const increment = progressQuantity(fact);
       if (fact.operationType === 'FOILING') {
         foiling = foiling.plus(increment);
       } else {
         packing = packing.plus(increment);
       }
-      const after = packing.gt(foiling);
+      const after = isPackingAhead(foiling, packing, stage.foilFreeQty);
       if (!before && after) {
         candidates.push({
           orderId: fact.orderId,
@@ -188,6 +202,7 @@ export type ProductionAlertFactSource = {
     cursor?: ProductionAlertFactCursor;
   }): Promise<{
     progress: ProductionWorkOrderProgressFact[];
+    stages: ProductionStageFact[];
     releasedOrders: ProductionReleasedOrderFact[];
     claims: ProductionScanClaimFact[];
     nextCursor?: ProductionAlertFactCursor | null;
@@ -278,7 +293,7 @@ export async function runProductionAlertNotificationTask(
       ...(cursor ? { cursor } : {}),
     });
     const anomalies = configuration.anomalyEnabled
-      ? deriveProductionProgressAnomalies(facts.progress)
+      ? deriveProductionProgressAnomalies(facts.progress, facts.stages)
       : [];
     const stagnations =
       configuration.stagnationEnabled && scanNow
@@ -298,11 +313,12 @@ export async function runProductionAlertNotificationTask(
           orderId: candidate.orderId,
           orderNo: candidate.orderNo,
           summary: `打包进度 ${candidate.packingProgress}，烫金进度 ${candidate.foilingProgress}，请核对漏报`,
-          deepLink: `/orders#wo=${encodeURIComponent(candidate.orderNo)}`,
+          deepLink: orderLinkPath(candidate.orderNo),
         },
         {
           dedupeKey: `notification:PRODUCTION_PROGRESS_ANOMALY:${candidate.orderId}:${candidate.triggerProgressId}`,
           spreadIndex,
+          keepDead: true,
         },
       );
       spreadIndex += 1;
@@ -316,11 +332,13 @@ export async function runProductionAlertNotificationTask(
           orderId: candidate.orderId,
           orderNo: candidate.orderNo,
           summary: `下发后已满 ${configuration.stagnationDays} 天仍无有效扫码认领`,
-          deepLink: `/orders#wo=${encodeURIComponent(candidate.orderNo)}`,
+          deepLink: orderLinkPath(candidate.orderNo),
         },
         {
           dedupeKey: `notification:PRODUCTION_STAGNANT:${candidate.orderId}:${candidate.releaseKey}`,
           spreadIndex,
+          // 每 10 分钟复扫会重复提交同一次下发；次数已耗尽的提醒保持停止，由管理员决定是否补发。
+          keepDead: true,
         },
       );
       spreadIndex += 1;

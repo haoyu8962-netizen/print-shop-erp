@@ -2,7 +2,7 @@ import 'server-only';
 import { db } from '../db';
 import { prepareOrderForProductionInTx } from './production-readiness';
 import { dispatchPreparedProduction, type PreparedProductionNotification } from '../production/preparation-notification';
-import { OrderStatus, Role } from '../../generated/prisma/enums';
+import { Role } from '../../generated/prisma/enums';
 import { updateOrderFields, OrderInvariantError } from '../order';
 import { orderCascadeLockKey } from './locks';
 import { proposedDueDateText, readProposedDueDate } from './change-due-date';
@@ -12,6 +12,7 @@ import {
   reviewOrderChangeRequest,
 } from './change-request';
 import { OrderChangeRequestError } from './change-request-error';
+import { previewOrderChangeWorkOrderImpactInTx } from './change-stage';
 import {
   dispatchProductionCompletionNotification,
   type ProductionCompletionNotification,
@@ -55,9 +56,6 @@ export async function editAdminOrder(
             '工单已被其他人修改，请刷新页面后再编辑',
           );
         }
-        if (before.status !== OrderStatus.DRAFT && input.items.some((item) => item.operation === 'ADD')) {
-          throw new OrderInvariantError('仅草稿工单支持在编辑页新增款式；已提交工单请新建完整工单，以便上传设计图和 CDR');
-        }
         // A date change shares the same proposal as the item changes. Never silently
         // bypass the confirmed-order date policy through the basic-field whitelist.
         const dateChanged =
@@ -78,6 +76,8 @@ export async function editAdminOrder(
           priceRevision: before.priceRevision,
           complete: true,
           changesRevision: false,
+          workOrderVersionAfter: before.workOrderVersion,
+          reprintsPaper: false,
           blockers: [],
         };
         if (input.items.length || dateChanged) {
@@ -121,6 +121,7 @@ export async function editAdminOrder(
             priceRevision: quoted.priceRevision,
             complete: quoted.complete,
             changesRevision: true,
+            ...(await previewOrderChangeWorkOrderImpactInTx(tx, before)),
             pendingCharges: quoted.pendingCharges,
             blockers: quoted.pendingCharges
               .filter((charge) => charge.amount === null)

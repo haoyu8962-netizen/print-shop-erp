@@ -21,23 +21,30 @@ export const BOX_PACKAGING_PUBLISH_NOTE =
 
 export type BoxPackagingInstallReceipt =
   | { status: 'already-installed'; version: number }
-  | { status: 'dry-run'; currentVersion: number; rules: string[] }
+  | { status: 'dry-run'; currentVersion: number; scheduledVersion: number | null; rules: string[] }
   | { status: 'published'; id: string; version: number };
+
+const PROCESSING_SCOPE = {
+  purpose: 'PROCESSING',
+  settlementType: 'EXTERNAL_SALES',
+  isActive: true,
+} as const;
 
 export async function installConfirmedBoxPackagingRules(
   actor: AuditActor,
   options: { apply: boolean },
+  now: Date = new Date(),
 ): Promise<BoxPackagingInstallReceipt> {
-  const current = await db.customerPriceBook.findFirstOrThrow({
+  // 预约了下一版时，在用版已有截止时间，要按生效区间取当时的版本。
+  const current = await db.customerPriceBook.findFirst({
     where: {
-      purpose: 'PROCESSING',
-      settlementType: 'EXTERNAL_SALES',
-      isActive: true,
-      effectiveFrom: { lte: new Date() },
-      effectiveTo: null,
+      ...PROCESSING_SCOPE,
+      effectiveFrom: { lte: now },
+      OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }],
     },
     include: { rules: true },
   });
+  if (!current) throw new Error('当前没有生效的加工费价目版本，无法安装装盒价格');
   if (
     BOX_PRICE_RULES.every((box) =>
       current.rules.some((rule) => rule.code === box.code && rule.isActive),
@@ -45,12 +52,23 @@ export async function installConfirmedBoxPackagingRules(
   ) {
     return { status: 'already-installed', version: current.version };
   }
+  const scheduled = await db.customerPriceBook.findFirst({
+    where: { ...PROCESSING_SCOPE, effectiveFrom: { gt: now } },
+    select: { version: true },
+    orderBy: { effectiveFrom: 'asc' },
+  });
   if (!options.apply) {
     return {
       status: 'dry-run',
       currentVersion: current.version,
+      scheduledVersion: scheduled?.version ?? null,
       rules: BOX_PRICE_RULES.map((rule) => rule.code),
     };
+  }
+  if (scheduled) {
+    throw new Error(
+      `加工费第 ${scheduled.version} 版已安排在后续生效，新增装盒价格会与它重叠；请先取消该计划版本，或等它生效后再安装`,
+    );
   }
   const draft =
     (await db.customerPriceBook.findFirst({

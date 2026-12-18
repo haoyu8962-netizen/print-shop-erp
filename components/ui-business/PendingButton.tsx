@@ -39,6 +39,13 @@ export function PendingButton({
   const [pendingNavigationHref, setPendingNavigationHref] = useState<
     string | null
   >(null);
+  // 同一表单的多个按钮共用等待状态，只有其中一个记下离开目标；本轮结束即清除，
+  // 下一轮无论由哪个按钮提交都不会弹出上一轮的离开确认。
+  const [seenPending, setSeenPending] = useState(pending);
+  if (seenPending !== pending) {
+    setSeenPending(pending);
+    if (!pending) setPendingNavigationHref(null);
+  }
 
   useEffect(() => {
     const formElement = form
@@ -56,6 +63,8 @@ export function PendingButton({
 
   useEffect(() => {
     if (!pending || !blockNavigation) return;
+    // 新一轮开始时不沿用上一轮的焦点来源。
+    navigationSourceRef.current = null;
     const onLeave = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';

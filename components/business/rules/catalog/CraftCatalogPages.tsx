@@ -24,6 +24,8 @@ import { requirePermission } from '@/lib/auth/permissions';
 import { hasPermission } from '@/lib/auth/permissions-dict';
 import { getSession } from '@/lib/auth/session';
 import { getCraftSummary, isRetiredCraft, listCraftsPage } from '@/lib/craft';
+import { craftMachineTypes } from '@/lib/craft-machine-types';
+import { usesCraftMachineTypes } from '@/lib/production/progress-materializer';
 import { FormPendingScope } from '@/components/business/form/FormPendingScope';
 
 export type CraftCatalogListProps = {
@@ -165,10 +167,16 @@ export async function EditCraftCatalogItem({
       <section className="rounded-xl border bg-card p-6 shadow-sm">
         <h2 className="mb-4 text-base font-semibold">基本信息</h2>
         <CraftForm
-          key={`${craft.id}-${craft.updatedAt.toISOString()}`}
+          key={craft.id}
           mode="edit"
           action={boundUpdate}
-          initial={craft}
+          initial={{
+            name: craft.name,
+            isOutsource: craft.isOutsource,
+            machineTypes: usesCraftMachineTypes(craft) ? craftMachineTypes(craft) : null,
+            sortOrder: craft.sortOrder,
+            isActive: craft.isActive,
+          }}
           routeBase={routeBase}
         />
       </section>

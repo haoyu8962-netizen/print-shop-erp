@@ -1,5 +1,5 @@
 'use client';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { CreateOrderInput } from '@/lib/auth/schemas';
 import { isCoatedOrderPaper } from '@/lib/order/order-item-material';
 import {
@@ -159,7 +159,12 @@ function FoilSideFields({
     front.every((color, index) => color === back[index]);
 
   return (
-    <fieldset className="mt-5 min-w-0" aria-label="烫金颜色">
+    <fieldset
+      className="mt-5 min-w-0"
+      aria-label="烫金颜色"
+      aria-invalid={Boolean(error)}
+      aria-describedby={error ? `${idStem}-foil-message` : undefined}
+    >
       <legend className="mb-2 text-xs font-bold tracking-widest text-muted-foreground">
         烫金颜色
       </legend>
@@ -220,7 +225,7 @@ function FoilSideFields({
           />
         ) : null}
       </div>
-      <FieldError>{error}</FieldError>
+      <FieldError id={`${idStem}-foil-message`}>{error}</FieldError>
     </fieldset>
   );
 }
@@ -411,38 +416,20 @@ export function OrderItemMaterialFields({
             label: `${option.value}g`,
           }))}
           disabled={disabled}
+          emptyHint="选择纸张后显示可选克重"
           error={itemErrors?.weight}
           onChange={onWeightChange}
         />
         {allowManualWeight &&
         item.pricingRoute === OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL ? (
           <div className="mt-2">
-            <div className="flex max-w-[11rem] items-center gap-2">
-              <Input
-                type="number"
-                min={1}
-                max={2000}
-                step={1}
-                aria-label="手动输入克重"
-                placeholder="手动输入"
-                disabled={disabled}
-                value={
-                  item.paperWeightGsm !== null &&
-                  !weightOptions.some(
-                    (option) => option.value === item.paperWeightGsm,
-                  )
-                    ? item.paperWeightGsm
-                    : ''
-                }
-                onChange={(event) => {
-                  const next = Number(event.target.value);
-                  if (Number.isInteger(next) && next > 0) {
-                    onWeightChange(next);
-                  }
-                }}
-              />
-              <span className="text-xs font-bold text-muted-foreground">g</span>
-            </div>
+            <ManualWeightField
+              weight={item.paperWeightGsm}
+              listed={weightOptions.some((option) => option.value === item.paperWeightGsm)}
+              disabled={disabled}
+              errorId={itemErrors?.weight ? `${uid}-weight-message` : undefined}
+              onWeightChange={onWeightChange}
+            />
             <p className="mt-1.5 text-xs text-muted-foreground">
               手动输入克重转管理员终价
             </p>
@@ -457,6 +444,44 @@ export function OrderItemMaterialFields({
         onDimensionChange={onDimensionChange}
       /> : null}
     </Group>
+  );
+}
+/** 边输入边生效；清空时回到输入前的克重，离开后显示当前生效的手填值。 */
+function ManualWeightField({ weight, listed, disabled, errorId, onWeightChange }: {
+  weight: number | null;
+  listed: boolean;
+  disabled?: boolean;
+  errorId?: string;
+  onWeightChange: (value: number) => void;
+}) {
+  const manualText = weight === null || listed ? '' : String(weight);
+  const [editing, setEditing] = useState<{ text: string; previous: number | null } | null>(null);
+  return (
+    <div className="flex max-w-[11rem] items-center gap-2">
+      <Input
+        type="number"
+        min={1}
+        max={2000}
+        step={1}
+        className="min-h-11"
+        aria-label="手动输入克重"
+        aria-invalid={Boolean(errorId)}
+        aria-describedby={errorId}
+        placeholder="手动输入"
+        disabled={disabled}
+        value={editing?.text ?? manualText}
+        onFocus={() => setEditing({ text: manualText, previous: weight })}
+        onBlur={() => setEditing(null)}
+        onChange={(event) => {
+          const text = event.target.value;
+          const previous = editing ? editing.previous : weight;
+          setEditing({ text, previous });
+          const next = text === '' ? previous : Number(text);
+          if (next !== null && next > 0) onWeightChange(next);
+        }}
+      />
+      <span className="text-xs font-bold text-muted-foreground">g</span>
+    </div>
   );
 }
 export function OrderItemSpecificationFields({

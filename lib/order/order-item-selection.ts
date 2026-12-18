@@ -12,13 +12,17 @@ import {
   externalOrderAvailableSpecifications,
   externalOrderDefaultSpecification,
   externalOrderDimensions,
+  externalOrderPaperFromType,
   type ExternalOrderCatalogProduct,
 } from '@/lib/order/order-item-catalog';
+import { catalogPaperFamilyLabel } from '@/lib/order/catalog-pricing-facts';
+import { isManualPaperWeight } from '@/lib/order/order-item-availability';
 
 type Item = CreateOrderInput['items'][number];
 export type OrderItemSelectionChange =
   | { type: 'route'; value: OrderItemPricingRoute }
-  | { type: 'paper' | 'specification'; value: string }
+  | { type: 'paper'; value: string }
+  | { type: 'specification'; value: string }
   | { type: 'weight'; value: number }
   | { type: 'foil'; front: string[]; back: string[] }
   | { type: 'technique'; value: OrderFoilTechnique }
@@ -32,7 +36,10 @@ export type OrderItemNormalizationOptions = {
   preserveCustomSize?: boolean;
   internalMaterialChange?: 'route' | 'paper' | 'weight' | 'specification';
 };
-/** Input transitions shared by order entry and the sales calculator. No prices or writes. */
+/**
+ * 建单页与销售工作台共用的款式选择，不涉及价格和写入。
+ * 返回 null 表示没有变化：重选当前工单类型时保留全部参数，只有真正更换类型才重新选择尺寸、颜色和材料。
+ */
 export function orderItemSelectionUpdate(
   current: Item,
   change: OrderItemSelectionChange,
@@ -42,6 +49,7 @@ export function orderItemSelectionUpdate(
   const defaultFoil = catalog?.foilColors[0]?.name ?? '';
   switch (change.type) {
     case 'route': {
+      if (change.value === current.pricingRoute) return null;
       const front =
         change.value === OrderItemPricingRoute.COLOR_PRINT || !defaultFoil
           ? []
@@ -50,6 +58,7 @@ export function orderItemSelectionUpdate(
         item: {
           ...current,
           pricingRoute: change.value,
+          manualPaperWeight: undefined,
           customSizeRequested: false,
           frontFoilColors: front,
           backFoilColors: [],
@@ -89,6 +98,7 @@ export function orderItemSelectionUpdate(
         item: {
           ...current,
           paperWeightGsm: weight,
+          manualPaperWeight: undefined,
           lamination:
             current.pricingRoute === OrderItemPricingRoute.COLOR_PRINT &&
             isCoatedOrderPaper(paper.label)
@@ -101,11 +111,19 @@ export function orderItemSelectionUpdate(
         },
       };
     }
-    case 'weight':
+    case 'weight': {
+      const paper = externalOrderPaperFromType(products, current.paperType, catalog?.papers);
+      const item = {
+        ...current,
+        paperType: current.paperType && `${change.value}g${catalogPaperFamilyLabel(current.paperType)}`,
+        paperWeightGsm: change.value,
+        manualPaperWeight: true,
+      };
       return {
-        item: { ...current, paperWeightGsm: change.value },
+        item: { ...item, manualPaperWeight: (paper && isManualPaperWeight(item, paper)) || undefined },
         options: { internalMaterialChange: 'weight' },
       };
+    }
     case 'specification':
       return {
         item: { ...current, specification: change.value, customSizeRequested: false },

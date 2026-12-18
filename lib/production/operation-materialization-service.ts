@@ -12,6 +12,7 @@ import {
 import { databaseNow } from '../background-jobs/clock';
 import { supersedePreviousProductionGenerationInTx } from './generation-supersede';
 import { orderCascadeLockKey } from '../order/locks';
+import { applyOutsourceScope, collectOutsourceCraftIds, inheritOutsourceScope } from '../outsource/coverage';
 import { transitionOrder } from '../order/status-machine';
 import {
   deriveProductionOperationPlan,
@@ -53,6 +54,8 @@ const ORDER_FACTS_SELECT = {
   scheduledAt: true,
   workOrderVersion: true,
   requiresOutsource: true,
+  outsourceCraftIds: true,
+  outsourceScopeVersion: true,
   items: {
     select: {
       id: true,
@@ -352,8 +355,11 @@ export async function activateProductionOperationsInTx(
     );
   }
 
-  const { craftFacts,progressPlan }=await loadProductionProgressPlan(order,tx);
-  const requiresOutsource = craftFacts.some((craft) => craft.isOutsource);
+  const { craftFacts, progressPlan } = await loadProductionProgressPlan(
+    options.allowVersionRematerialization ? inheritOutsourceScope(order) : order, tx);
+  const outsourceCraftIds = [...collectOutsourceCraftIds(craftFacts)].sort();
+  const requiresOutsource = outsourceCraftIds.length > 0;
+  const outsourceScope = { requiresOutsource, outsourceCraftIds, outsourceScopeVersion: order.workOrderVersion };
   const targetStatus = options.targetStatus ?? OrderStatus.SCHEDULING;
 
   if (
@@ -373,7 +379,7 @@ export async function activateProductionOperationsInTx(
         data: {
           status: targetStatus,
           scheduledAt: order.scheduledAt ?? activatedAt,
-          requiresOutsource,
+          ...outsourceScope,
         },
       });
       await tx.orderLog.create({
@@ -495,7 +501,7 @@ export async function activateProductionOperationsInTx(
         options.allowVersionRematerialization === true
           ? activatedAt
           : order.scheduledAt ?? activatedAt,
-      requiresOutsource,
+      ...outsourceScope,
     },
   });
   await tx.orderLog.create({
@@ -563,7 +569,7 @@ async function loadProductionProgressPlan(
   tx: Prisma.TransactionClient,
 ) {
   const craftIds = [...new Set(order.items.flatMap((item) => item.crafts))];
-  const craftFacts =
+  const dictionary =
     craftIds.length === 0
       ? []
       : await tx.craft.findMany({
@@ -576,6 +582,8 @@ async function loadProductionProgressPlan(
             isOutsource: true,
           },
         });
+  // 复用或升级已投产版本时沿用已固定的外协范围；首次投产取字典当前值。
+  const craftFacts = applyOutsourceScope(order, dictionary);
   const progressPlan = deriveProductionProgressPlan({
     items: order.items,
     crafts: craftFacts,

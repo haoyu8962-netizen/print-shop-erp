@@ -9,6 +9,7 @@ import type {
 } from '../print-types';
 import { buildOrderPdfFilename, buildPrintHtml } from '../print-html';
 import { OrderPrintLayout } from '../print-layout';
+import { getAssignedLabel } from '../print-production-scope';
 
 const STUB_QR_SVG = '<svg data-stub-qr="1"></svg>';
 const TEST_FACTORY_NAME = '佛山测试印刷厂';
@@ -51,6 +52,9 @@ function fixtureItem(overrides: Partial<FixtureItem> = {}): FixtureItem {
     pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL',
     artworkVersion: null,
     specification: '大号封90×165',
+    customSizeRequested: false,
+    actualWidthMm: null,
+    actualHeightMm: null,
     paperType: '珠光纸',
     paperWeightGsm: 160,
     quantity: 5_000,
@@ -497,6 +501,51 @@ describe('buildPrintHtml', () => {
     expect(visibleText(html)).not.toContain('彩印颜色待确认');
   });
 
+  it('图号不连续时，款式表、图稿、工序和缺项提示都用已保存的图号', async () => {
+    const items = [
+      fixtureItem({ id: 'item-1', sequence: 1, fig: 1, name: '甲款' }),
+      fixtureItem({ id: 'item-3', sequence: 2, fig: 3, name: '丙款', paperType: null, designs: [] }),
+    ];
+    const html = await renderPrintHtml(fixtureOrder({ items, packagingGroups: [], productionSteps: [
+      fixtureStep({ id: 'operation-3', itemSequence: 2, itemName: '丙款' }),
+    ] }));
+    expect(html).toContain('<td><span class="badge">3</span></td>');
+    expect(html).not.toContain('<td><span class="badge">2</span></td>');
+    expect(html).toContain('data-fig="3"');
+    expect(html).not.toContain('data-fig="2"');
+    expect(html).toContain('图 3 · 丙款');
+    const single = await renderPrintHtml(fixtureOrder({ items: [items[1]!], packagingGroups: [] }));
+    expect(visibleText(single)).toContain('图 3 缺设计图');
+    const legacy = await renderPrintHtml(fixtureOrder({ items: [fixtureItem({ sequence: 2, fig: null })] }));
+    expect(legacy).toContain('<td><span class="badge">2</span></td>');
+  });
+
+  it('多地址工单逐票印每款分货数量，附页中的地址同样带自己的分货；单地址不重复印', async () => {
+    const items = [
+      fixtureItem({ id: 'item-1', sequence: 1, fig: 1, name: '甲款', quantity: 1_000 }),
+      fixtureItem({ id: 'item-3', sequence: 2, fig: 3, name: '丙款', quantity: 1_000 }),
+    ];
+    const shipment = (sequence: number, lines: Array<[number, number, number]>) => ({
+      id: `shipment-${sequence}`, sequence, receiverName: `收货人${sequence}`, receiverPhone: '13800000000',
+      receiverAddress: `佛山市南海区测试路 ${sequence} 号`, expressCode: null, carrierCode: 'ZTO', trackingNo: null,
+      lines: lines.map(([orderItemSequence, orderItemFig, quantity]) => ({ orderItemSequence, orderItemFig, orderItemName: '款', quantity })),
+    });
+    const html = await renderPrintHtml(fixtureOrder({ items, packagingGroups: [], shipments: [
+      shipment(1, [[2, 3, 1_000], [1, 1, 300]]),
+      shipment(2, [[1, 1, 700]]),
+    ] }));
+    expect(html).toContain('<div class="ship-lines">分货：图 1 · 300 个、图 3 · 1,000 个</div>');
+    expect(html).toContain('<div class="ship-lines">分货：图 1 · 700 个</div>');
+
+    const annex = await renderPrintHtml(fixtureOrder({ items, packagingGroups: [], shipments: [1, 2, 3, 4, 5]
+      .map((sequence) => shipment(sequence, [[1, 1, 200]])) }));
+    expect(annex).toContain('5 个收货地址见附页');
+    expect(annex.match(/<div class="ship-lines">分货：图 1 · 200 个<\/div>/g)).toHaveLength(5);
+
+    const single = await renderPrintHtml(fixtureOrder());
+    expect(single).not.toContain('class="ship-lines');
+  });
+
   it('使用真实图片 URL，不显示内部文件名，图稿标题始终来自款式名', async () => {
     const html = await renderPrintHtml(
       fixtureOrder({
@@ -553,6 +602,61 @@ describe('buildPrintHtml', () => {
     expect(html).toContain('<span class="txt">福字款</span>');
     expect(html).toContain('<small class="flow-item">图 1 · 福字款</small>');
     expect(html).toContain('<div class="lbl">纸张类型</div>');
+  });
+
+  it('改尺寸款式以实际宽高作为规格，原目录规格只作参照', async () => {
+    const html = await renderPrintHtml(fixtureOrder({
+      items: [fixtureItem({ customSizeRequested: true, actualWidthMm: '90.5', actualHeightMm: '165' })],
+    }));
+    expect(visibleText(html)).toContain('改尺寸 90.5×165 毫米 原规格 大号封90×165');
+    expect(visibleText(html)).not.toContain('待核定');
+    expect(html.match(/<article class="sheet(?: dense)?"/g)).toHaveLength(1);
+  });
+
+  it('改尺寸但未填宽高时标明尺寸待核定，并列入数据不完整提示', async () => {
+    const html = await renderPrintHtml(fixtureOrder({
+      items: [fixtureItem({ customSizeRequested: true, actualWidthMm: null, actualHeightMm: null })],
+    }));
+    expect(visibleText(html)).toContain('改尺寸待核定 原规格 大号封90×165');
+    expect(visibleText(html)).toContain('图 1 改尺寸待核定');
+    expect(html.match(/<article class="sheet(?: dense)?"/g)).toHaveLength(1);
+  });
+
+  it('没有改尺寸标记时，宽高与目录一致只印规格，不一致或规格未写尺寸则印实际宽高', async () => {
+    const catalog = await renderPrintHtml(fixtureOrder({
+      items: [fixtureItem({ actualWidthMm: '90', actualHeightMm: '165' })],
+    }));
+    expect(catalog).toContain('<td>大号封90×165</td>');
+    expect(visibleText(catalog)).not.toContain('毫米');
+
+    const unrecorded = await renderPrintHtml(fixtureOrder());
+    expect(unrecorded).toContain('<td>大号封90×165</td>');
+
+    const legacy = await renderPrintHtml(fixtureOrder({
+      items: [
+        fixtureItem({ actualWidthMm: '95', actualHeightMm: '170.25' }),
+        fixtureItem({
+          id: 'item-2', sequence: 2, specification: '大号', actualWidthMm: '90', actualHeightMm: '165',
+          designs: [fixtureDesign({ id: 'design-2' })],
+        }),
+      ],
+      packagingGroups: [],
+    }));
+    expect(visibleText(legacy)).toContain('95×170.25 毫米 规格 大号封90×165');
+    expect(visibleText(legacy)).toContain('90×165 毫米 规格 大号');
+    expect(visibleText(legacy)).not.toContain('改尺寸');
+  });
+
+  it.each([2, 3, 4])('%i 款都改尺寸的普通工单与目录尺寸工单页数相同', async (itemCount) => {
+    const items = fixtureItems(itemCount);
+    const resized = items.map((item, index) => ({
+      ...item, customSizeRequested: true,
+      actualWidthMm: index === 1 ? null : '190.25', actualHeightMm: index === 1 ? null : '265.75',
+    }));
+    const sheets = async (order: PrintOrder) =>
+      (await renderPrintHtml(order)).match(/<article class="sheet(?: dense)?"/g)?.length;
+    expect(await sheets(fixtureOrder({ items }))).toBe(1);
+    expect(await sheets(fixtureOrder({ items: resized }))).toBe(1);
   });
 
   it('全单只用一种纸张时不逐行重复，纸张只看顶部栏；缺纸张的行不单独算一种', async () => {
@@ -786,6 +890,34 @@ describe('buildPrintHtml', () => {
     expect(html).toContain('<span>12 / 12</span>');
   });
 
+  it.each([[20, 2], [30, 2], [50, 1], [50, 2]])('%i 款、局部烫金分 %i 项的改版工单印出逐款新增数量后，页数与只印师傅时相同', async (styles, tasks) => {
+    const items = fixtureItems(styles);
+    const added = (index: number) => index % 3 === 2 ? 0 : 1_200 + index * 110;
+    const owners = [
+      ...Array.from({ length: tasks }, (_, task) => items.filter((_, index) => index % tasks === task)),
+      items,
+    ];
+    const render = (withScope: boolean) => renderPrintHtml(fixtureOrder({
+      items,
+      packagingGroups: [],
+      productionSteps: owners.map((owned, index) => fixtureStep({
+        id: `job-${index}`,
+        itemSequence: null,
+        plannedQty: 7_654_321,
+        scopeLabel: withScope ? getAssignedLabel({
+          workerName: '张师傅', status: 'PENDING',
+          snapshot: { items: owned, productionQuantities: Object.fromEntries(owned.map((item) => [item.id, String(added(items.indexOf(item)))])) },
+        }, items) : '生产师傅：张师傅',
+      })),
+    }));
+    const sheets = (html: string) => html.match(/<article class="sheet(?: dense)?"/g)?.length;
+    const html = await render(true);
+    expect(visibleText(html)).toContain('本次新增 图 1：1,200');
+    expect(sheets(html)).toBe(sheets(await render(false)));
+    expect(html.match(/<td class="step"/g)).toHaveLength(owners.length);
+    expect(html.match(/<(span|td) class="num">7,654,321<\/\1>/g)).toHaveLength(owners.length);
+  });
+
   it('显式换行备注、长外部销售名和超长工单名在有界页眉预览，全文确定性续页', async () => {
     const externalSalesName = '销'.repeat(64);
     const customName = '单'.repeat(200);
@@ -844,6 +976,32 @@ describe('buildPrintHtml', () => {
       '<div class="who"><b>张三</b> · 13800000000 · 中通 · [6014]</div>',
     );
     expect(html.replace(/data:font\/woff2;base64,[A-Za-z0-9+/=]+/g, '')).not.toContain('ZTO');
+  });
+
+  it.each([
+    ['未登记的地址', { carrierCode: 'ZTO', carrierRegistered: false }, '顺丰到付'],
+    ['没有物流公司的地址', { carrierCode: null, carrierRegistered: true }, '顺丰到付'],
+    ['已登记顺丰的地址', { carrierCode: 'SF', carrierRegistered: true }, '顺丰到付'],
+    ['已按中通登记的地址', { carrierCode: 'ZTO', carrierRegistered: true }, '中通'],
+  ])('到付工单%s打印对应的物流方式', async (_name, logistics, expected) => {
+    const { shipments } = fixtureOrder();
+    const html = await renderPrintHtml(fixtureOrder({ isSfCollect: true, shipments: [{ ...shipments[0]!, ...logistics }] }));
+
+    expect(html).toContain(`<div class="who"><b>张三</b> · 13800000000 · ${expected} · [6014]</div>`);
+  });
+
+  it.each([
+    ['寄付工单登记了其他物流公司', false, { carrierCode: 'OTHER', carrierName: ' 德邦快递 ' }, '德邦快递'],
+    ['到付工单保留了原来登记的其他物流公司', true, { carrierCode: 'OTHER', carrierName: '德邦快递', carrierRegistered: true }, '德邦快递'],
+    ['选择其他但没有名称', false, { carrierCode: 'OTHER', carrierName: null }, '其他物流'],
+    ['选择其他但名称为空白', false, { carrierCode: 'OTHER', carrierName: '  ' }, '其他物流'],
+    ['常用物流公司', false, { carrierCode: 'SF', carrierName: null }, '顺丰'],
+  ])('%s时，纸面打印实际物流公司，不出现内部编码', async (_name, isSfCollect, logistics, expected) => {
+    const { shipments } = fixtureOrder();
+    const html = await renderPrintHtml(fixtureOrder({ isSfCollect, shipments: [{ ...shipments[0]!, ...logistics }] }));
+
+    expect(html).toContain(`<div class="who"><b>张三</b> · 13800000000 · ${expected} · [6014]</div>`);
+    expect(html).not.toContain('OTHER');
   });
 
   it('加急与重做使用红色描边标签，不恢复旧版实底横幅', async () => {

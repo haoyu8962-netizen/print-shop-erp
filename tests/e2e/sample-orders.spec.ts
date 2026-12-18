@@ -182,8 +182,6 @@ for (const entry of ['/workbench', '/orders/new']) for (const purpose of ['寄�
       await adminPage.getByRole('button', { name: '编辑全部收费', exact: true }).click();
       const fees = adminPage.locator('#admin-fee-editor');
       await expect(fees.getByLabel('收费金额（元）').first()).toBeVisible();
-      const originalLastFee = await fees.getByLabel('收费金额（元）').last().inputValue();
-      const originalConfirmedFee = (await db.query('SELECT "confirmedFee"::text AS fee FROM "Order" WHERE id=$1', [orderId])).rows[0].fee;
       await fees.getByLabel('收费金额（元）').last().fill(purpose === '打样' ? '99.00' : '3.00');
       await fees.getByLabel('定价依据').fill('管理员调整样品收费');
       await fees.getByRole('button', { name: '保存收费', exact: true }).click();
@@ -209,22 +207,10 @@ for (const entry of ['/workbench', '/orders/new']) for (const purpose of ['寄�
         await shipment.getByRole('combobox', { name: '物流公司', exact: true }).selectOption('SF');
         await shipment.getByRole('button', { name: '确认该地址已发货', exact: true }).click();
         await adminPage.getByRole('alertdialog').getByRole('button', { name: '确认发货', exact: true }).click();
-        await expect(delivery.getByText('物流费用有变化，请先确认物流费用，再登记发货', { exact: true })).toBeVisible();
-        expect((await db.query('SELECT status FROM "Order" WHERE id=$1', [orderId])).rows[0].status).toBe(entry === '/orders/new' ? 'CONFIRMED' : 'PACKING');
-        expect((await db.query('SELECT status FROM "OrderShipment" WHERE "orderId"=$1', [orderId])).rows.every(row => row.status !== 'SHIPPED')).toBe(true);
-        // 本用例的任意改价先恢复为原价目簿费用，再验证正常直接发货。
-        if (await pricing.getAttribute('open') === null) await pricing.locator(':scope > summary').click();
-        await adminPage.getByRole('button', { name: '编辑全部收费', exact: true }).click();
-        await fees.getByLabel('收费金额（元）').last().fill(originalLastFee);
-        await fees.getByLabel('定价依据').fill('恢复已核对的原物流费用');
-        await fees.getByRole('button', { name: '保存收费', exact: true }).click();
-        await expect.poll(async () => (await db.query('SELECT "confirmedFee"::text AS fee FROM "Order" WHERE id=$1', [orderId])).rows[0].fee).toBe(originalConfirmedFee);
-        await adminPage.reload();
-        await shipment.getByRole('textbox', { name: '运单号', exact: true }).fill(`SF-SAMPLE-${Date.now()}`);
-        await shipment.getByRole('combobox', { name: '物流公司', exact: true }).selectOption('SF');
-        await shipment.getByRole('button', { name: '确认该地址已发货', exact: true }).click();
-        await adminPage.getByRole('alertdialog').getByRole('button', { name: '确认发货', exact: true }).click();
-        await expect.poll(async () => (await db.query('SELECT status FROM "Order" WHERE id=$1', [orderId])).rows[0].status).toBe('SETTLED');
+        // 发货沿用管理员核定的收费，按核定金额确认应收，不恢复为价目金额。
+        await expect.poll(async () => (await db.query('SELECT status, "settledFee"::text AS settled, "totalAmount"::text AS total FROM "Order" WHERE id=$1', [orderId])).rows[0]).toEqual({ status: 'SETTLED', settled: '3.00', total: '3.00' });
+        expect((await db.query('SELECT status FROM "OrderShipment" WHERE "orderId"=$1', [orderId])).rows.map(row => row.status)).toEqual(['SHIPPED']);
+        expect((await db.query('SELECT SUM(amount)::text AS total FROM "OrderCustomerCharge" WHERE "orderId"=$1', [orderId])).rows[0].total).toBe('3.00');
         expect((await db.query('SELECT id FROM "ProductionJob" WHERE "orderId"=$1', [orderId])).rowCount).toBe(0);
         expect((await db.query('SELECT id FROM "ProductionOperation" WHERE "orderId"=$1', [orderId])).rowCount).toBe(0);
       }
@@ -235,6 +221,81 @@ for (const entry of ['/workbench', '/orders/new']) for (const purpose of ['寄�
     }
   });
 }
+
+for (const { title, receiverName, receiverAddress, recognized } of [
+  { title: '姓名带有省名时，寄样按地址中的新疆核价并提交',
+    receiverName: '张广东', receiverAddress: '张广东 13800138000 新疆乌鲁木齐市测试路1号', recognized: '新疆' },
+  { title: '收货人以省名开头、地址没有写省份时，寄样选择新疆后才核价并提交',
+    receiverName: '广东老张', receiverAddress: '广东老张 13800138000 乌鲁木齐市天山区测试路1号', recognized: '' },
+]) test(title, async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await login(page, 'e2e-sample-sales', '/workbench');
+  await page.getByRole('button', { name: '寄样品', exact: true }).click();
+  await page.getByLabel('样品名称').fill(`省份识别寄样 ${Date.now()}`);
+  await page.getByLabel('样品数量').fill('2');
+  await page.getByLabel('收货地址', { exact: true }).fill(receiverAddress);
+  await expect(page.getByLabel('收货人', { exact: true })).toHaveValue(receiverName);
+  await expect(page.getByLabel('手机号', { exact: true })).toHaveValue('13800138000');
+  const province = page.getByLabel('收件省份');
+  await expect(province).toHaveValue(recognized);
+  if (!recognized) {
+    await expect(province).toHaveAccessibleDescription('没有从地址中识别到省份，请补充省份后再核对费用。');
+    await province.selectOption('新疆');
+  }
+  await page.getByRole('button', { name: '核对费用', exact: true }).click();
+  const save = page.getByRole('button', { name: '保存工单', exact: true });
+  await expect(save).toBeEnabled({ timeout: 30_000 });
+  await save.click();
+  await page.getByRole('button', { name: '查看已保存工单', exact: true }).click();
+  await page.waitForURL(/\/orders\/(?!new$)[a-z0-9]+$/);
+  const orderId = page.url().split('/').pop()!;
+  await page.getByRole('button', { name: '提交工单', exact: true }).click();
+  await page.getByRole('button', { name: '确认最新报价并提交', exact: true }).click();
+  const db = await database();
+  try {
+    await expect.poll(async () => (await db.query(
+      'SELECT status FROM "Order" WHERE id=$1', [orderId],
+    )).rows[0].status, { timeout: 30_000 }).toBe('PACKING');
+    const { rows: [shipment] } = await db.query(
+      'SELECT "receiverName","receiverAddress","destinationProvince" FROM "OrderShipment" WHERE "orderId"=$1', [orderId],
+    );
+    expect(shipment).toEqual({ receiverName, receiverAddress, destinationProvince: '新疆' });
+    const { rows: [fee] } = await db.query(
+      `SELECT amount::text FROM "OrderCustomerCharge" WHERE "orderId"=$1 AND "businessKey"='SHIPMENT:1:SHIPPING_FEE'`, [orderId],
+    );
+    expect(fee.amount).toBe('12.00');
+    expect(errors).toEqual([]);
+  } finally { await db.end(); }
+});
+
+test('寄样地址没有写明省份或与所选省份不同时，报价前提示核对', async ({ page }) => {
+  await login(page, 'e2e-sample-sales', '/workbench');
+  await page.getByRole('button', { name: '寄样品', exact: true }).click();
+  await page.getByLabel('样品名称').fill('省份核对寄样');
+  const address = page.getByLabel('收货地址', { exact: true });
+  const province = page.getByLabel('收件省份');
+  await address.fill('张广东 13800138000 新疆乌鲁木齐市测试路1号');
+  await expect(province).toHaveValue('新疆');
+  // 店名以省名开头时，也不能按店名中的省份计费。
+  await address.fill('湖南土菜馆 13800138000 深圳市南山区科技路1号');
+  await expect(page.getByLabel('收货人', { exact: true })).toHaveValue('湖南土菜馆');
+  await expect(province).toHaveValue('');
+  await address.fill('张广东 13800138000 新疆乌鲁木齐市测试路1号');
+  await expect(province).toHaveValue('新疆');
+  // 换成没有写明省份的地址后，不能沿用上一个地址的省份计费。
+  await address.fill('张广东 13800138000 乌鲁木齐市天山区测试路1号');
+  await expect(province).toHaveValue('');
+  await expect(province).toHaveAccessibleDescription('没有从地址中识别到省份，请补充省份后再核对费用。');
+  await page.getByRole('button', { name: '核对费用', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: '快递费' })).toContainText('待核价', { timeout: 30_000 });
+  await province.selectOption('新疆');
+  await expect(province).not.toHaveAccessibleDescription(/省份/);
+  await address.fill('张广东 13800138000 浙江省杭州市测试路1号');
+  await expect(province).toHaveValue('新疆');
+  await expect(province).toHaveAccessibleDescription('地址中的省份是浙江，与当前填写的新疆不同，请核对后再报价。');
+});
 
 test('新建工单样品入口六视口、明暗主题、触控和无障碍', async ({ page }) => {
   test.setTimeout(180_000);

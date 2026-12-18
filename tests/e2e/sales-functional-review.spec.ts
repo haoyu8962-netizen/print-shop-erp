@@ -140,6 +140,49 @@ test('销售搜索、分类、抽屉、详情和草稿编辑回显', async ({ pa
   expect(errors).toEqual([]);
 });
 
+test('销售默认列表按建单时间从新到旧分页，暂停的旧工单留在后页', async ({ page }) => {
+  const prefix = `e2e-sales-order-${randomUUID().slice(0, 8)}`;
+  const ids: string[] = [];
+  for (const status of ['ON_HOLD', 'SUBMITTED', 'SUBMITTED']) ids.push(await seed(status, E2E_USERS.sales.username, prefix));
+  await fixtureSql(async (db) => {
+    for (const [index, id] of ids.entries()) {
+      await db.query(`UPDATE "Order" SET "createdAt"=(now() AT TIME ZONE 'UTC') - make_interval(days => $2) WHERE id=$1`, [id, 3 - index]);
+    }
+  });
+  const [oldest, middle, newest] = ids as [string, string, string];
+  const errors = trackErrors(page);
+  const visibleIds = () => page.locator('[data-order-id]:visible').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-order-id')));
+  await salesLogin(page, `/orders?q=${prefix}&pageSize=2`);
+  await expect.poll(visibleIds).toEqual([newest, middle]);
+  await page.goto(`/orders?q=${prefix}&pageSize=2&page=2`);
+  await expect.poll(visibleIds).toEqual([oldest]);
+  await expect(page.locator(`[data-order-id="${oldest}"]:visible`).getByRole('link', { name: '查看原因', exact: true })).toBeVisible();
+  await page.goto(`/orders?q=${prefix}&view=todo`);
+  await expect.poll(visibleIds).toEqual([oldest]);
+  await healthy(page);
+  expect(errors).toEqual([]);
+});
+
+test('销售快速预览与详情的纸张名称一致，名称已含克重时不重复', async ({ page }) => {
+  const id = await seed('SUBMITTED');
+  await fixtureSql((db) => db.query(`UPDATE "OrderItem" SET "paperType"='160g珠光艳闪' WHERE "orderId"=$1`, [id]));
+  const errors = trackErrors(page);
+  await salesLogin(page, `/orders?q=${id}`);
+  const card = page.locator(`[data-order-id="${id}"]:visible`);
+  await expect(card).toContainText('160g艳红珠光纸');
+  await card.getByRole('button', { name: /销售回归工单/ }).click();
+  const drawer = page.getByRole('dialog');
+  await expect(drawer).toContainText('160g艳红珠光纸');
+  await expect(drawer).not.toContainText('珠光艳闪');
+  await expect(drawer).not.toContainText('160g 160g');
+  await page.goto(`/orders/${id}`);
+  const detail = page.locator('[data-slot="sales-order-detail"]');
+  await expect(detail).toContainText('160g艳红珠光纸');
+  await expect(detail).not.toContainText('珠光艳闪');
+  await healthy(page);
+  expect(errors).toEqual([]);
+});
+
 test('管理员保存后，已打开的销售详情可刷新看到名称、备注、包装及收件人', async ({ page, browser }) => {
   test.setTimeout(60_000);
   const id = await seed('DRAFT');
@@ -157,6 +200,7 @@ test('管理员保存后，已打开的销售详情可刷新看到名称、备�
     const confirm = adminPage.getByRole('button', { name: '保存修改', exact: true });
     await expect(confirm).toBeVisible();
     await confirm.click();
+    await expect(adminPage.getByRole('status').filter({ hasText: '工单已保存' })).toBeVisible({ timeout: 30_000 });
     await expect(adminPage).toHaveURL(`/orders/${id}`);
     await page.getByRole('button', { name: '刷新工单详情', exact: true }).click();
     await expect(page.getByRole('heading', { name: '管理员更新可见工单', exact: true })).toBeVisible();
@@ -394,7 +438,7 @@ test('销售可取消草稿、待工厂处理和驳回单，理由持久化', as
   }
 });
 
-test('驳回展示补正原因和图稿入口，暂停可申请取消，包装组限制新增款式', async ({ page }) => {
+test('驳回展示补正原因和图稿入口，暂停可申请取消，没有包装组的旧工单也不提供增加款式',async ({ page }) => {
   const rejected = await seed('REJECTED');
   const held = await seed('ON_HOLD');
   const admin = await getUserIdByUsername(E2E_USERS.owner.username);
@@ -409,9 +453,13 @@ test('驳回展示补正原因和图稿入口，暂停可申请取消，包装�
   await expect(page.getByText('请修正第1款文字', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '提交工单', exact: true })).toBeVisible();
   await expect(page.locator('input[type=file]').first()).toBeAttached();
+  const changeRequest = page.locator('#change-request');
+  await expect(changeRequest.getByRole('checkbox', { name: /^选择款式 1/ })).toBeVisible();
+  await expect(changeRequest.getByRole('checkbox')).toHaveCount(1);
+  await expect(changeRequest.getByText(/修改申请不能增加款式/)).toBeVisible();
+  await expect(changeRequest.getByRole('link', { name: '新建工单', exact: true })).toHaveAttribute('href', '/orders/new');
   await page.goto(`/orders/${held}#change-request`);
   await expect(page.getByText('请修正第1款文字', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('本次申请需要添加一款')).toHaveCount(0);
   await page.locator('#change-request').getByLabel('取消原因').fill('客户申请暂停后取消');
   await page.getByRole('button', { name: '提交取消申请', exact: true }).click();
   await expect(page.getByRole('button', { name: '撤回申请', exact: true })).toBeVisible();
@@ -428,7 +476,10 @@ test('管理员确认月账单后销售查看同一金额和冻结明细，其�
   });
   // Confirmation invokes the administrator's real scoped synchronization and freezing command.
   await login(page, { from: `/owner/agent-bills/${billId}`, username: E2E_USERS.owner.username, password: E2E_PASSWORD });
-  await page.getByRole('button', { name: /确认.*账单/ }).click();
+  // 准备的草稿还没有工单：首次确认先归集工单并要求核对，再按页面金额确认。
+  await page.getByRole('button', { name: '确认账单', exact: true }).click();
+  await expect(page.getByText('账单内容已更新，当前整单金额 ¥ 123.45，请核对后再次确认', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '确认账单', exact: true }).click();
   await expect(page.getByRole('button', { name: '标记已收' })).toBeVisible();
   await page.context().clearCookies();
   await login(page, { from: '/sales/bills', username: fixture.agentUsername, password: E2E_PASSWORD });
@@ -509,6 +560,52 @@ test('销售编辑新增地址先分货复核费用，保存后地址与总价�
   expect(Number(saved.quotedFee)).toBe(Number(saved.snapshotFee));
   await page.goto(`/orders/${id}`);
   await expect(page.getByText('地址二收件人', { exact: false })).toBeVisible();
+  await healthy(page);
+  expect(errors).toEqual([]);
+});
+
+test('只多空格的名称和备注保存后恢复原值，可以继续编辑其他内容，保存失败时保留填写内容', async ({ page }) => {
+  const id = await seed('CONFIRMED');
+  await fixtureSql(async (db) => {
+    await db.query(`INSERT INTO "OrderPackagingGroup" (id,"orderId",sequence,name,mode,"actualBagCount","updatedAt") VALUES ($1,$2,1,'原包装组','SINGLE_STYLE',100,NOW())`, [`${id}-group`, id]);
+    await db.query(`INSERT INTO "OrderPackagingGroupLine" (id,"orderId","packagingGroupId","orderItemId","unitsPerBag") VALUES ($1,$2,$3,$4,10)`, [`${id}-packline`, id, `${id}-group`, `${id}-item`]);
+  });
+  const errors = trackErrors(page);
+  await salesLogin(page, `/orders/${id}/edit`);
+  const form = (label: string) => page.getByRole('form', { name: label, exact: true });
+  const blocked = page.getByRole('alertdialog');
+  const before = await readOrder(id);
+  for (const [label, saved, typed] of [
+    ['款式名称', '销售回归测试款', '销售回归测试款 '],
+    ['款式备注', '', '  '],
+    ['包装组名称', '原包装组', ' 原包装组'],
+  ] as const) {
+    await form(label).getByRole('textbox').fill(typed);
+    await form(label).getByRole('button', { name: `保存${label}`, exact: true }).click();
+    await expect(form(label).getByText(`${label}没有变化，未保存`, { exact: true })).toBeVisible();
+    await expect(form(label).getByRole('textbox')).toHaveValue(saved);
+  }
+  expect((await readOrder(id)).revision).toBe(before.revision);
+
+  await form('款式备注').getByRole('textbox').fill('继续填写的备注');
+  await expect(blocked).toHaveCount(0);
+  await form('款式备注').getByRole('button', { name: '保存款式备注', exact: true }).click();
+  await expect(form('款式名称').locator('input[name=expectedEditVersion]')).toHaveValue('1');
+  await expect(form('款式备注').getByRole('textbox')).toHaveValue('继续填写的备注');
+
+  await form('款式名称').getByRole('textbox').fill('冲突时填写的名称');
+  await fixtureSql((db) => db.query('UPDATE "Order" SET "editVersion"="editVersion"+1 WHERE id=$1', [id]));
+  await form('款式名称').getByRole('button', { name: '保存款式名称', exact: true }).click();
+  await expect(form('款式名称').getByRole('alert')).toContainText('工单已更新，请刷新后重试');
+  await expect(form('款式名称').getByRole('textbox')).toHaveValue('冲突时填写的名称');
+  await form('款式备注').getByRole('textbox').click();
+  await expect(blocked).toContainText('请先保存当前修改');
+  await page.getByRole('button', { name: '继续编辑', exact: true }).click();
+  await expect(form('款式名称').getByRole('textbox')).toHaveValue('冲突时填写的名称');
+  expect(await fixtureSql(async (db) => (await db.query('SELECT name,remark FROM "OrderItem" WHERE "orderId"=$1', [id])).rows))
+    .toEqual([{ name: '销售回归测试款', remark: '继续填写的备注' }]);
+  expect(await fixtureSql(async (db) => (await db.query('SELECT name FROM "OrderPackagingGroup" WHERE "orderId"=$1', [id])).rows))
+    .toEqual([{ name: '原包装组' }]);
   await healthy(page);
   expect(errors).toEqual([]);
 });

@@ -3,7 +3,8 @@ import { PageHeader } from '@/components/ui-business';
 import { notFound } from 'next/navigation';
 import { requirePermission } from '@/lib/auth/permissions';
 import { getWorkerReport } from '@/lib/production/worker-report-portal';
-import { REPORT_OPERATION_LABELS, reportWageLines } from '@/lib/salary/report-display';
+import { operationLabel } from '@/lib/production/operation-label';
+import { reportWageLines } from '@/lib/salary/report-display';
 import { formatMoney } from '@/lib/dashboard/format';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
 import { ReportDisputeForm } from '@/components/business/production/ReportDisputeForms';
@@ -16,7 +17,7 @@ export default async function WorkerReportPage({ params }: { params: Promise<{ i
   if (!report) notFound();
   const lines = reportWageLines({ ...report, operationType: report.operation.operationType, amount: report.amount.toString(), chargeableQty: report.chargeableQty.toString(), rate: report.rate.toString() });
   return <div className="space-y-5">
-    <PageHeader size="worker" back={{ href: '/worker/reports', label: '返回我的报工' }} title="我的报工明细" subtitle={<><span className="block">{report.operation.order.orderNo} · {REPORT_OPERATION_LABELS[report.operation.operationType]}</span><span className="block">{formatDateTimeShanghai(report.reportedAt)}</span></>} />
+    <PageHeader size="worker" back={{ href: '/worker/reports', label: '返回我的报工' }} title="我的报工明细" subtitle={<><span className="block">{report.operation.order.orderNo} · {operationLabel(report.operation.operationType, report.unit)}</span><span className="block">{formatDateTimeShanghai(report.reportedAt)}</span></>} />
     <section className="space-y-3 rounded-xl border bg-card p-4"><h2 className="font-semibold">本次提成</h2><p className="text-2xl font-semibold tabular-nums">{formatMoney(report.amount)}</p>
       {report.operation.payrollReviewRequired && <p className="text-sm text-warning-foreground">待管理员核定</p>}
       {lines.map((line, index) => <p key={index} className="text-sm">{line}</p>)}

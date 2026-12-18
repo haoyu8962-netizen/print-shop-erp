@@ -98,7 +98,7 @@ test('库存领退料、调拨重试、盘点冲突与重新盘点保持数量�
   await page.goto('/owner/materials/count');
   await page.getByRole('textbox', { name: '搜索盘点物料' }).fill(fixture.materialCode);
   await page.locator('#inventory-count-search-form').getByRole('button', { name: '搜索', exact: true }).click();
-  const countInput = page.getByRole('textbox', { name: `${fixture.materialName} ${fixture.warehouseName}/来源 实盘数`, exact: true });
+  const countInput = page.getByRole('textbox', { name: `${fixture.materialName} ${fixture.warehouseCode} · ${fixture.warehouseName} / SOURCE · 来源 实盘数`, exact: true });
   await countInput.fill('80');
   const concurrentPage = await context.newPage();
   try { await stockMovement(concurrentPage, fixture, 'IN', '3'); } finally { await concurrentPage.close(); }
@@ -143,4 +143,79 @@ test('库存领退料、调拨重试、盘点冲突与重新盘点保持数量�
   await expect(movement.locator('input[name="idempotencyKey"]')).toHaveValue(retryKey);
   expect(await inventoryLedger(fixture.materialId)).toEqual(ledger);
   expect(errors).toEqual([]);
+});
+
+test('库存合计超过可保存上限时，出入库和盘点都说明原因并保留已填内容', async ({ page }) => {
+  test.setTimeout(120_000);
+  const fixture = await seedInventoryLedgerFixture();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await login(page, { username: fixture.admin.username, password: E2E_PASSWORD, from: `/owner/materials/${fixture.materialId}` });
+  await stockMovement(page, fixture, 'IN', '6000000000');
+
+  const form = page.locator('#stock-transaction-form');
+  const submitToDestination = async (quantity: string) => {
+    await form.getByLabel('方向', { exact: true }).selectOption('IN');
+    await form.getByLabel('库位', { exact: true }).selectOption(fixture.destinationId);
+    await form.getByLabel('数量（个）', { exact: true }).fill(quantity);
+    await form.getByLabel('原因', { exact: true }).selectOption('RETURN');
+    await form.getByRole('button', { name: '核对并提交出入库', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '确认提交出入库', exact: true }).click();
+  };
+  await submitToDestination('4000000000');
+  await expect(form).toContainText('入库后该物料库存合计为 10000000000.00，超过可保存的上限 9999999999.99');
+  await expect(form.getByLabel('数量（个）', { exact: true })).toHaveValue('4000000000');
+  await expect(form.getByLabel('库位', { exact: true })).toHaveValue(fixture.destinationId);
+  let ledger = await inventoryLedger(fixture.materialId);
+  expect(ledger.total).toBe('6000000000.00');
+  expect(ledger.transactions).toHaveLength(1);
+
+  await submitToDestination('1');
+  await expect.poll(async () => (await inventoryLedger(fixture.materialId)).total).toBe('6000000001.00');
+
+  await page.goto('/owner/materials/count');
+  await page.getByRole('textbox', { name: '搜索盘点物料' }).fill(fixture.materialCode);
+  await page.locator('#inventory-count-search-form').getByRole('button', { name: '搜索', exact: true }).click();
+  const countInput = page.getByRole('textbox', { name: `${fixture.materialName} ${fixture.warehouseCode} · ${fixture.warehouseName} / DEST · 目标 实盘数`, exact: true });
+  await countInput.fill('4000000000');
+  await submitCount(page, 'E2E 核对库存合计上限');
+  const countForm = page.locator('#inventory-count-form');
+  await expect(countForm).toContainText(`盘点后库存合计超过可保存的上限 9999999999.99：${fixture.materialName}（${fixture.materialCode}）合计 10000000000.00`);
+  await expect(countInput).toHaveValue('4000000000');
+  ledger = await inventoryLedger(fixture.materialId);
+  expect(ledger.total).toBe('6000000001.00');
+  expect(ledger.counts).toHaveLength(0);
+
+  await countInput.fill('3999999999.99');
+  await submitCount(page, 'E2E 改正实盘数后重新提交');
+  await expect(countForm).toContainText('盘点已过账');
+  expect((await inventoryLedger(fixture.materialId)).total).toBe('9999999999.99');
+  expect(errors).toEqual([]);
+});
+
+test('调拨完成后物料和库位选择回到未选，再选物料不会带回上一笔库位', async ({ page }) => {
+  test.setTimeout(90_000);
+  const fixture = await seedInventoryLedgerFixture();
+  await login(page, { username: fixture.admin.username, password: E2E_PASSWORD, from: `/owner/materials/${fixture.materialId}` });
+  await stockMovement(page, fixture, 'IN', '10');
+  await page.goto('/owner/warehouses');
+  const transfer = page.locator('#stock-transfer-form');
+  await transfer.getByLabel('物料', { exact: true }).selectOption(fixture.materialId);
+  await transfer.getByLabel('来源库位', { exact: true }).selectOption(fixture.sourceId);
+  await transfer.getByLabel('目标库位', { exact: true }).selectOption(fixture.destinationId);
+  await expect(transfer.getByText(/可用 10(\.00?)? 个/)).toBeVisible();
+  await transfer.getByLabel('调拨数量（个）', { exact: true }).fill('3');
+  await transfer.getByRole('button', { name: '确认调拨', exact: true }).click();
+  await expect(transfer).toContainText(/调拨单 .+ 已完成/);
+  await expect(transfer.getByLabel('物料', { exact: true })).toHaveValue('');
+  await expect(transfer.getByLabel('来源库位', { exact: true })).toHaveValue('');
+  await expect(transfer.getByLabel('目标库位', { exact: true })).toHaveValue('');
+  await expect(transfer.getByText(/可用 /)).toHaveCount(0);
+  await transfer.getByLabel('物料', { exact: true }).selectOption(fixture.materialId);
+  await expect(transfer.getByLabel('来源库位', { exact: true })).toHaveValue('');
+  await expect(transfer.getByLabel('目标库位', { exact: true })).toHaveValue('');
+  await expect(transfer.getByLabel('调拨数量（个）', { exact: true })).toHaveValue('');
+  const ledger = await inventoryLedger(fixture.materialId);
+  expect(ledger.stocks.find((row) => row.locationId === fixture.sourceId)?.quantity).toBe('7.00');
+  expect(ledger.stocks.find((row) => row.locationId === fixture.destinationId)?.quantity).toBe('3.00');
 });

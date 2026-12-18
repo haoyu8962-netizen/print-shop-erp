@@ -352,6 +352,7 @@ describe('customer price-book draft lifecycle', () => {
         version: 2,
         isActive: false,
         notes: draftNotes(),
+        updatedAt: now,
         rules: [
           impactRule('0.1500', 'draft-rule-a', {
             exclusiveGroup: 'PRODUCT_SCOPE',
@@ -376,6 +377,7 @@ describe('customer price-book draft lifecycle', () => {
 
     expect(preview).toMatchObject({
       priceBookId: 'book-v2-draft',
+      draftUpdatedAt: now.toISOString(),
       basedOnVersion: 1,
       totalRuleCount: 1,
       activeRuleCount: 1,
@@ -394,7 +396,8 @@ describe('customer price-book draft lifecycle', () => {
           name: '基础报价 A',
           direction: 'UP',
           deltaAmount: '0.015',
-          deltaPercent: '11.1',
+          deltaPercentMin: '11.1',
+          deltaPercentMax: '11.1',
           changedFields: ['价格', '适用范围', '应用顺序'],
         }),
       ],
@@ -415,6 +418,42 @@ describe('customer price-book draft lifecycle', () => {
     expect(JSON.stringify(preview)).not.toContain('productCodes');
   });
 
+  it.each([
+    { label: '都上涨', amount: '3.08', increment: '3', direction: 'UP', min: '10', max: '100', delta: null },
+    { label: '一涨一跌', amount: '3.08', increment: '0.75', direction: 'MIXED', min: '-50', max: '10', delta: null },
+    { label: '只改续重', amount: '2.8', increment: '0.75', direction: 'DOWN', min: '-50', max: '-50', delta: '-0.75' },
+  ])('首重和续重$label时，涨跌区间包含每个变化的价格', async ({ amount, increment, direction, min, max, delta }) => {
+    const book = { purpose: 'LOGISTICS', settlementType: 'EXTERNAL_SALES' };
+    const weights = { includedUnits: '3', incrementUnits: '1' };
+    const unchanged = { code: 'ZTO_B', name: '其他地区' };
+    dbMock.customerPriceBook.findUnique
+      .mockResolvedValueOnce({
+        ...book, id: 'book-v2-draft', version: 2, isActive: false, notes: draftNotes(), updatedAt: now,
+        rules: [
+          impactRule(amount, 'draft-rule-a', { ...weights, incrementAmount: increment }),
+          impactRule('5', 'draft-rule-b', unchanged),
+        ],
+      })
+      .mockResolvedValueOnce({
+        ...book, id: 'book-v1', version: 1,
+        rules: [
+          impactRule('2.80', 'current-rule-a', { ...weights, incrementAmount: '1.50' }),
+          impactRule('5', 'current-rule-b', unchanged),
+        ],
+      });
+    dbMock.customerPriceRule.findMany
+      .mockResolvedValueOnce([validationRule({ amount })])
+      .mockResolvedValueOnce([validationRule()]);
+
+    await expect(getCustomerPriceBookDraftPublishPreview('book-v2-draft')).resolves.toMatchObject({
+      changedRuleCount: 1,
+      highRiskRuleCount: 1,
+      deltaPercentMin: min,
+      deltaPercentMax: max,
+      changes: [{ direction, deltaAmount: delta, deltaPercentMin: min, deltaPercentMax: max }],
+    });
+  });
+
   it('marks a misplaced-decimal-sized change as high risk without rejecting the editable price', async () => {
     dbMock.customerPriceBook.findUnique
       .mockResolvedValueOnce({
@@ -424,6 +463,7 @@ describe('customer price-book draft lifecycle', () => {
         version: 2,
         isActive: false,
         notes: draftNotes(),
+        updatedAt: now,
         rules: [impactRule('0.8000', 'draft-rule-a')],
       })
       .mockResolvedValueOnce({
@@ -463,6 +503,7 @@ describe('customer price-book draft lifecycle', () => {
         version: 2,
         isActive: false,
         notes: draftNotes(),
+        updatedAt: now,
         rules: [impactRule(draftAmount, 'draft-rule-a')],
       })
       .mockResolvedValueOnce({
@@ -504,6 +545,7 @@ describe('customer price-book draft lifecycle', () => {
         version: 2,
         isActive: false,
         notes: draftNotes(),
+        updatedAt: now,
         rules: [impactRule('0.1300', 'draft-rule-a')],
       })
       .mockResolvedValueOnce({
@@ -538,6 +580,7 @@ describe('customer price-book draft lifecycle', () => {
         version: 2,
         isActive: false,
         notes: draftNotes(),
+        updatedAt: now,
         rules: [impactRule('0.1350', 'draft-rule-a')],
       })
       .mockResolvedValueOnce({
@@ -581,6 +624,7 @@ describe('customer price-book draft lifecycle', () => {
         version: 2,
         isActive: false,
         notes: draftNotes(),
+        updatedAt: now,
         rules: [impactRule('0.1500', 'draft-rule-a')],
       })
       .mockResolvedValueOnce({
@@ -3281,6 +3325,38 @@ describe('暗红专版草稿保护', () => {
     await expect(prepareConfirmedDarkRedPaperDraft(input, actor)).rejects.toThrow('基准版本已变化');
     expect(dbMock.customerPriceRule.update).not.toHaveBeenCalled();
   });
+  const customRules = () => [
+    validationRule({
+      code: 'CUSTOM_PAPER_VARIEGATED_PEARL_160', exclusiveGroup: 'CUSTOM_PAPER_SURCHARGE',
+      triggerCondition: { paperTypes: ['160g杂色珠光'] },
+    }),
+    validationRule({
+      code: 'BASE_CUSTOM_MID', exclusiveGroup: 'CUSTOM_BASE',
+      triggerCondition: { paperTypes: ['160g红卡', '160g珠光艳闪', '160g杂色珠光'] },
+    }),
+  ];
+  it.each([
+    ['草稿没有带入改期记录', false],
+    ['较早建立的草稿带有改期记录', true],
+  ])('基准版改过生效时间时，不误判为其他调价：%s', async (_label, inherited) => {
+    const scheduleControl = {
+      status: 'RESCHEDULED', changedBy: actor.id, changedAt: '2026-08-01T00:00:00.000Z', reason: '延后生效',
+      previousEffectiveFrom: '2026-08-02T00:00:00.000Z', effectiveFrom: '2026-08-03T00:00:00.000Z',
+    };
+    const { workflow, ...basis } = draftNotes();
+    dbMock.customerPriceBook.findUnique.mockResolvedValueOnce({
+      id: 'draft', isActive: false, purpose: 'PROCESSING', settlementType: 'EXTERNAL_SALES', updatedAt: now,
+      notes: { ...basis, workflow, ...(inherited ? { scheduleControl } : {}) },
+    }).mockResolvedValueOnce({
+      id: 'book-v1', isActive: true, purpose: 'PROCESSING', settlementType: 'EXTERNAL_SALES',
+      effectiveFrom: now, effectiveTo: null,
+      notes: { ...basis, workflow: { status: 'PUBLISHED' }, scheduleControl },
+    });
+    dbMock.customerPriceRule.findMany.mockResolvedValueOnce(customRules()).mockResolvedValueOnce(customRules());
+    dbMock.customerChargeCategory.findFirst.mockResolvedValue(null);
+    // 已通过“其他调价”检查，停在后面缺少收费类目的步骤。
+    await expect(prepareConfirmedDarkRedPaperDraft(input, actor)).rejects.toThrow('缺少纸张加价收费类目');
+  });
   it.each(['price', 'notes'])('其他草稿修改不能随暗红价格一起发布：%s', async mode => {
     dbMock.customerPriceBook.findUnique.mockResolvedValueOnce({
       id: 'draft', isActive: false, purpose: 'PROCESSING', settlementType: 'EXTERNAL_SALES',
@@ -3289,16 +3365,7 @@ describe('暗红专版草稿保护', () => {
       id: 'book-v1', isActive: true, purpose: 'PROCESSING', settlementType: 'EXTERNAL_SALES',
       effectiveFrom: now, effectiveTo: null, notes: {},
     });
-    const original = [
-      validationRule({
-        code: 'CUSTOM_PAPER_VARIEGATED_PEARL_160', exclusiveGroup: 'CUSTOM_PAPER_SURCHARGE',
-        triggerCondition: { paperTypes: ['160g杂色珠光'] },
-      }),
-      validationRule({
-        code: 'BASE_CUSTOM_MID', exclusiveGroup: 'CUSTOM_BASE',
-        triggerCondition: { paperTypes: ['160g红卡', '160g珠光艳闪', '160g杂色珠光'] },
-      }),
-    ];
+    const original = customRules();
     dbMock.customerPriceRule.findMany.mockResolvedValueOnce(original).mockResolvedValueOnce(
       original.map(rule => ({ ...rule, amount: mode === 'price' ? '9' : rule.amount })),
     );

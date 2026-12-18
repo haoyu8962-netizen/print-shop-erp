@@ -10,6 +10,12 @@ export function SalesTextEditForm({ orderId, targetId, field, version, value, la
 }) {
   const [draft, setDraft] = useState(value);
   const [state, action, pending] = useActionState(editSalesTextAction.bind(null, orderId, targetId, field), null);
+  const [receivedState, setReceivedState] = useState(state);
+  if (state !== receivedState) {
+    setReceivedState(state);
+    // 只多了首尾空格等没有变化的结果不会更换表单，输入框恢复为已保存的内容；保存失败时保留填写内容。
+    if (state?.saved && !state.changed) setDraft(value);
+  }
   const busy = pending || Boolean(state?.changed);
   return <form action={action} aria-label={label} aria-busy={busy} className="mt-3 space-y-2 rounded-md border p-3">
     <input type="hidden" name="expectedEditVersion" value={version} />

@@ -55,8 +55,12 @@ function normalizePartyFormInput(formData: FormData) {
   };
 }
 
+function returnsToNewPurchase(formData: FormData) {
+  return getFormStringOr(formData, 'returnTo', '') === '/owner/purchases/new';
+}
+
 function purchaseReturnPath(formData: FormData, supplierPartyId: string) {
-  return getFormStringOr(formData, 'returnTo', '') === '/owner/purchases/new'
+  return returnsToNewPurchase(formData)
     ? `/owner/purchases/new?supplierPartyId=${encodeURIComponent(supplierPartyId)}`
     : null;
 }
@@ -71,7 +75,8 @@ export async function createPartyAction(
 
   const parsed = createPartySchema.safeParse(normalizePartyFormInput(formData));
   if (!parsed.success) return invalidFromIssues(parsed.error.issues);
-  if (supplement && parsed.data.type === 'CUSTOMER') {
+  // 补资料与新建采购单入口都要回到采购，客户类型无法被采购选用。
+  if ((supplement || returnsToNewPurchase(formData)) && parsed.data.type === 'CUSTOMER') {
     return { status: 'invalid', fieldErrors: { type: ['采购只能使用供应商或客户/供应商，请调整类型'] } };
   }
 

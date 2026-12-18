@@ -9,6 +9,7 @@ import {
   isTrustedAdminItemPricingSnapshot,
   isTrustedAdminPackagingPricingSnapshot,
   isTrustedAdminPricingSnapshot,
+  latestAdminPricingConfirmation,
 } from '../admin-pricing-snapshot';
 
 function confirmedSnapshot() {
@@ -28,6 +29,25 @@ function confirmedSnapshot() {
     },
   };
 }
+
+describe('latestAdminPricingConfirmation', () => {
+  const at = (actorId: string, confirmedAt: string) => ({ ...confirmedSnapshot(), confirmation: { actorId, confirmedAt } });
+
+  it('取最后一次有效确认，忽略不可信的快照', () => {
+    expect(latestAdminPricingConfirmation([
+      at('admin-1', '2026-09-02T02:00:00.000Z'),
+      at('admin-2', '2026-09-03T02:00:00.000Z'),
+      at('admin-3', '2026-09-01T02:00:00.000Z'),
+      { ...at('admin-4', '2026-09-04T02:00:00.000Z'), status: 'QUOTED' },
+      null,
+    ])).toEqual({ actorId: 'admin-2', confirmedAt: new Date('2026-09-03T02:00:00.000Z') });
+  });
+
+  it('没有有效确认时返回空', () => {
+    expect(latestAdminPricingConfirmation([])).toBeNull();
+    expect(latestAdminPricingConfirmation([at('admin-1', '无效时间')])).toBeNull();
+  });
+});
 
 describe('isTrustedAdminPricingSnapshot', () => {
   it('builds the complete trusted envelope while retaining prior evidence', () => {

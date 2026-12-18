@@ -23,6 +23,37 @@ function optionalText(value: unknown): string | null {
   return null;
 }
 
+const HISTORICAL_ITEM_SOURCE = 'HISTORICAL_ITEM';
+
+/**
+ * 早期款式没有计价快照。首次写入前按已存的建议小计补齐数据库要求的字段；
+ * 没有建议小计时记为未完成，不用成交价代替建议价。
+ */
+export function itemPricingSnapshotBase(item: {
+  pricingSnapshot: unknown;
+  suggestedSubtotal: MoneyLike | null;
+}): JsonRecord {
+  const stored = record(item.pricingSnapshot);
+  if (Object.keys(stored).length > 0) return stored;
+  return {
+    version: 1,
+    source: HISTORICAL_ITEM_SOURCE,
+    complete: item.suggestedSubtotal !== null,
+    suggestedSubtotal:
+      item.suggestedSubtotal === null
+        ? null
+        : canonicalMoney(item.suggestedSubtotal, 2),
+  };
+}
+
+/** 报价未完成且需要核价；历史款式只缺建议价，已存的成交价仍然有效。 */
+export function isIncompleteQuoteSnapshot(value: unknown): boolean {
+  const snapshot = record(value);
+  return (
+    snapshot.complete === false && snapshot.source !== HISTORICAL_ITEM_SOURCE
+  );
+}
+
 /**
  * Builds the complete persisted trust envelope for an administrator-confirmed
  * price. Callers supply the authoritative amount fields; this helper owns the
@@ -330,6 +361,23 @@ export function isTrustedAdminPricingSnapshot(value: unknown): boolean {
     confirmedAt !== null &&
     Number.isFinite(Date.parse(confirmedAt))
   );
+}
+
+export type AdminPricingConfirmation = { actorId: string; confirmedAt: Date };
+
+/** 多处议价都有效时，以最后一次确认为整单的核价依据。 */
+export function latestAdminPricingConfirmation(
+  snapshots: readonly unknown[],
+): AdminPricingConfirmation | null {
+  let latest: AdminPricingConfirmation | null = null;
+  for (const value of snapshots) {
+    if (!isTrustedAdminPricingSnapshot(value)) continue;
+    const confirmation = record(record(value).confirmation);
+    const confirmedAt = new Date(nonEmptyText(confirmation.confirmedAt)!);
+    if (latest && confirmedAt <= latest.confirmedAt) continue;
+    latest = { actorId: nonEmptyText(confirmation.actorId)!, confirmedAt };
+  }
+  return latest;
 }
 
 /**

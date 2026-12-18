@@ -53,20 +53,28 @@ export function isPlannedCompletionSource(source: string | null | undefined): bo
 
 type MinimumReport = { operation: { id: string }; reportedCompletedQty: Decimal.Value };
 type SourcedWage = { id: string; snapshot?: unknown; job: { workDate: Date | null; completedQty: Decimal.Value | null; recordSource: string | null } };
+type NonPieceworkJob = { jobId: string; recordSource: string | null };
+/** 旧进度报工没有任务编号，也没有代登记来源。 */
+type NonPieceworkReport = { jobId?: undefined; recordSource: null };
 
-/** 锁定与预览共用；排除结论与被排除的工资行一并冻结进快照。 */
+/**
+ * 锁定与预览共用；排除结论与被排除的工资行、非计件任务一并冻结进快照。
+ * production 是本人当日未撤销且数量大于 0 的非计件生产（listNonPieceworkProduction）。
+ */
 export function dailyMinimumEligibility(input: { workDate: string; hasWorkAttendance: boolean; fullDayLeave: boolean;
-  reports: readonly MinimumReport[]; wages: readonly SourcedWage[] }) {
-  const none = { exclusion: null, excludedWageIds: [] as string[] };
+  reports: readonly MinimumReport[]; wages: readonly SourcedWage[]; production: readonly (NonPieceworkJob | NonPieceworkReport)[] }) {
+  const none = { exclusion: null, excludedWageIds: [] as string[], excludedJobIds: [] as string[] };
   if (input.workDate < DAILY_MINIMUM.effectiveFrom) return { eligible: false, ...none };
   if (input.hasWorkAttendance) return { eligible: true, ...none };
   if (!input.fullDayLeave || input.workDate < PLANNED_LEAVE_EXCLUSION.effectiveFrom)
-    return { eligible: hasMinimumProduction(input.reports, input.wages, input.workDate), ...none };
+    return { eligible: input.production.length > 0 || hasMinimumProduction(input.reports, input.wages, input.workDate), ...none };
   const planned = input.wages.filter(wage => isPlannedCompletionSource(wage.job.recordSource));
-  if (hasMinimumProduction(input.reports, input.wages.filter(wage => !isPlannedCompletionSource(wage.job.recordSource)), input.workDate))
+  const plannedProduction = input.production.filter((row): row is NonPieceworkJob => isPlannedCompletionSource(row.recordSource));
+  if (plannedProduction.length < input.production.length
+    || hasMinimumProduction(input.reports, input.wages.filter(wage => !isPlannedCompletionSource(wage.job.recordSource)), input.workDate))
     return { eligible: true, ...none };
-  return hasMinimumProduction([], planned, input.workDate)
-    ? { eligible: false, exclusion: PLANNED_LEAVE_EXCLUSION.code, excludedWageIds: planned.map(wage => wage.id) }
+  return plannedProduction.length > 0 || hasMinimumProduction([], planned, input.workDate)
+    ? { eligible: false, exclusion: PLANNED_LEAVE_EXCLUSION.code, excludedWageIds: planned.map(wage => wage.id), excludedJobIds: plannedProduction.map(row => row.jobId) }
     : { eligible: false, ...none };
 }
 

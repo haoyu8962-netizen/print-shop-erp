@@ -1,17 +1,19 @@
 import { createHash } from 'node:crypto';
 import { db } from '../db';
 import { Prisma } from '../../generated/prisma/client';
+import type { OrderStatus } from '../../generated/prisma/enums';
 import { shanghaiDayBoundary } from '../dashboard/shanghai-clock';
 import { isBundleSourceAddressValid } from './zip';
-import { CdrBundleError, CdrBundleStaleError } from './errors';
+import { CdrBundleError, CdrBundleOutOfScopeError, CdrBundleStaleError } from './errors';
 import {
-  CDR_WORKBENCH_PAGE_SIZE, cdrSelectionSchema,
-  type CdrManifest, type CdrWorkbenchFilter, type CdrWorkbenchOrder,
+  CDR_WORKBENCH_PAGE_SIZE, cdrManifestSchema, cdrSelectionSchema,
+  type CdrManifest, type CdrWorkbenchFilter, type CdrWorkbenchOrder, type CdrWorkbenchScope,
 } from './workbench-model';
 
+const PENDING_PRODUCTION_STATUSES: OrderStatus[] = ['CONFIRMED', 'RELEASED', 'SCHEDULING'];
 const salesSelect = { id: true, username: true, displayName: true } as const;
 export const cdrWorkbenchSelect = {
-  id: true, orderNo: true, customName: true, status: true, submittedAt: true,
+  id: true, orderNo: true, customName: true, status: true, purpose: true, submittedAt: true,
   settlementType: true, submitterRole: true, submitter: { select: salesSelect },
   sourceOrder: { select: { submitterRole: true, submitter: { select: salesSelect } } },
   items: { orderBy: { sequence: 'asc' }, select: {
@@ -53,7 +55,7 @@ export function workbenchWhere(filter: CdrWorkbenchFilter): Prisma.OrderWhereInp
       ...(filter.from ? { gte: shanghaiDayBoundary(filter.from).start } : {}),
       ...(filter.to ? { lt: shanghaiDayBoundary(filter.to).end } : {}),
     },
-    ...(filter.scope === 'pending' ? { purpose: { not: 'SAMPLE_SHIPMENT' }, status: { in: ['CONFIRMED', 'RELEASED', 'SCHEDULING'] } } : {}),
+    ...(filter.scope === 'pending' ? { purpose: { not: 'SAMPLE_SHIPMENT' }, status: { in: PENDING_PRODUCTION_STATUSES } } : {}),
     ...(filter.q ? { OR: [
       { orderNo: { contains: filter.q, mode: 'insensitive' } },
       { customName: { contains: filter.q, mode: 'insensitive' } },
@@ -104,13 +106,21 @@ export async function listWorkbenchOrders(filter: CdrWorkbenchFilter) {
   return { orders, total, page };
 }
 
+/** 待生产范围选出的工单，提交和生成时都须仍符合 workbenchWhere 的待生产条件。 */
+function assertOrdersInScope(orders: readonly Order[], scope: CdrWorkbenchScope | undefined) {
+  if (scope !== 'pending') return;
+  const outside = orders.filter((order) => order.purpose === 'SAMPLE_SHIPMENT' || !PENDING_PRODUCTION_STATUSES.includes(order.status));
+  if (outside.length > 0) throw new CdrBundleOutOfScopeError(outside.map((order) => order.orderNo));
+}
+
 /** Re-read current ownership and files; never trust the displayed selection or client archive paths. */
-export async function collectWorkbenchSelection(selection: unknown) {
+export async function collectWorkbenchSelection(selection: unknown, scope: CdrWorkbenchScope) {
   const parsed = cdrSelectionSchema.safeParse(selection);
   if (!parsed.success) throw new CdrBundleError('请选择 1 至 100 个不重复的工单');
   const orders = await db.order.findMany({ where: { id: { in: parsed.data.map((r) => r.id) } }, select: cdrWorkbenchSelect });
   if (orders.length !== parsed.data.length) throw new CdrBundleError('工单已变更，请刷新后重新选择');
-  const manifest: CdrManifest = { version: 1, orders: [], files: [] };
+  assertOrdersInScope(orders, scope);
+  const manifest: CdrManifest = { version: 1, scope, orders: [], files: [] };
   for (const order of orders) {
     const facts = workbenchOrderFacts(order);
     if (facts.issue) throw new CdrBundleError(`${order.orderNo}：${facts.issue}`);
@@ -129,6 +139,7 @@ export async function validateWorkbenchManifest(manifest: CdrManifest) {
   if (!orders.length || orders.length !== manifest.orders.length || entries.size !== manifest.files.length) {
     throw new CdrBundleStaleError();
   }
+  assertOrdersInScope(orders, manifest.scope);
   const changed = orders.some((order) => {
     const facts = workbenchOrderFacts(order);
     const saved = manifest.orders.find((o) => o.id === order.id)?.fingerprint;
@@ -145,11 +156,21 @@ export async function validateWorkbenchManifest(manifest: CdrManifest) {
   }
 }
 
+/** 日期汇总页重新生成工作台的下载包时沿用原清单规则；按日期生成的包没有清单，返回 null。 */
+export async function savedWorkbenchSelection(bundleId: string) {
+  const bundle = await db.designBundle.findUnique({ where: { id: bundleId }, select: { manifest: true } });
+  return bundle?.manifest ? workbenchRegenerationSelection(bundleId) : null;
+}
+
 /** Historical regeneration is a domain read, with no database details in actions. */
 export async function workbenchRegenerationSelection(bundleId: string) {
-  const bundle = await db.designBundle.findUnique({ where: { id: bundleId }, select: { orderIds: true } });
+  const bundle = await db.designBundle.findUnique({ where: { id: bundleId }, select: { orderIds: true, manifest: true } });
   if (!bundle || bundle.orderIds.length > CDR_WORKBENCH_PAGE_SIZE) throw new CdrBundleError('请在工单列表中分批重新选择');
   const orders = await db.order.findMany({ where: { id: { in: bundle.orderIds } }, select: cdrWorkbenchSelect });
   if (orders.length !== bundle.orderIds.length) throw new CdrBundleError('原工单已变更，请重新选择');
-  return orders.map((order) => ({ id: order.id, version: workbenchOrderFacts(order).version }));
+  const manifest = cdrManifestSchema.safeParse(bundle.manifest);
+  return {
+    selection: orders.map((order) => ({ id: order.id, version: workbenchOrderFacts(order).version })),
+    scope: (manifest.success ? manifest.data.scope : undefined) ?? 'all',
+  };
 }

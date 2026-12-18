@@ -40,6 +40,8 @@ vi.mock('@/lib/production/work-order-progress', () => ({
   claimProductionOperationFromScan: claimMock,
 }));
 vi.mock('next/cache', () => ({ revalidatePath: revalidatePathMock }));
+// 没有升级前的报工；旧标识的识别见 production-report-retry.postgres.test.ts。
+vi.mock('@/lib/db', () => ({ db: { productionReport: { findMany: async () => [] }, productionProgressReport: { findMany: async () => [] } } }));
 
 import {
   claimProductionOperationAction,
@@ -234,8 +236,9 @@ it.each(['P2024', 'P2028'])('returns a retryable busy message for %s', async cod
 it('derives identical keys across refresh, different keys only for another explicit batch', async () => {
   vi.useFakeTimers();
   try {
-    vi.setSystemTime(new Date('2026-09-21T00:00:00Z'));
-    for (const batch of ['0', '0', '1']) {
+    // 第二次重试已过上海午夜。
+    for (const [batch, now] of [['0', '2026-09-21T15:59:58Z'], ['0', '2026-09-21T16:00:01Z'], ['1', '2026-09-21T16:00:01Z']]) {
+      vi.setSystemTime(new Date(now));
       const form = formData(); form.set('idempotencyKey', `batch:${batch}`);
       await reportProductionOperationAction('operation-1', null, form);
     }

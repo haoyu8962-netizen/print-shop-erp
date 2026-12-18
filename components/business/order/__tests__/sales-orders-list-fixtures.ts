@@ -56,6 +56,7 @@ export function row(): SalesOrderListRow {
         estimated: false,
       },
     ],
+    originalFee: null,
     pricingAttentionReason: '价格待工厂确认',
     pendingChangeRequest: {
       id: 'change-1',

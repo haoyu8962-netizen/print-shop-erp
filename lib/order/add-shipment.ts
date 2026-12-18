@@ -11,6 +11,8 @@ import { orderCascadeLockKey } from './locks';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
 import { hasAdminPricingConfirmationMarker } from './admin-pricing-snapshot';
 import { repriceShipmentBoxes } from './shipment-box-pricing';
+import { defaultCarrierCode } from './shipment-carrier';
+import { REDUCTION_NEEDS_ADMIN_MESSAGE, reductionLimitMessage, sumReductions } from './receivable-total';
 import { packagingBoxType } from './packaging-mode';
 import {
   addOrderShipmentSchema,
@@ -20,14 +22,16 @@ import {
 
 export class AddOrderShipmentError extends Error {}
 
-function isPendingCharge(charge: ResolvedOrderCustomerCharge): boolean {
+function requiresAdminConfirmation(charge: ResolvedOrderCustomerCharge): boolean {
   const snapshot = charge.pricingSnapshot as Prisma.InputJsonObject;
-  const actual = snapshot.actual as Prisma.InputJsonObject;
-  return charge.suggestedAmount === null && !charge.overrideReason && actual?.requiresAdminConfirmation === true;
+  const actual = snapshot.actual as Prisma.InputJsonObject | undefined;
+  return actual?.requiresAdminConfirmation === true;
 }
 
-function previewChargeAmount(charge: ResolvedOrderCustomerCharge): string | null {
-  return isPendingCharge(charge) ? null : charge.amount;
+/** 已定稿、免收或经人工核定的收费，分货时保留金额与依据。 */
+function isConfirmedCharge(charge: ShipmentOrder['customerCharges'][number]): boolean {
+  return charge.amount !== null &&
+    (charge.status === 'FINAL' || charge.status === 'WAIVED' || Boolean(charge.overrideReason));
 }
 
 /** Split one unregistered delivery; never rewrite existing fulfillment evidence. */
@@ -197,95 +201,7 @@ export async function addOrderShipment(
     const now = new Date();
     const quote =
       pricingMode === 'REQUOTE'
-        ? await resolveExternalOrderChargesForFinalization(
-            tx,
-            {
-              isSfCollect: order.isSfCollect,
-              samplePackaging: order.purpose === 'SAMPLE_SHIPMENT' ? { ruleCode: order.samplePackagingRuleCode } : undefined,
-              shipments: [
-                {
-                  sequence: source.sequence,
-                  province: source.destinationProvince,
-                  lines: remaining,
-                },
-                {
-                  sequence,
-                  province: input.destinationProvince,
-                  lines: input.lines,
-                },
-              ].map((shipment) => {
-                const preserved =
-                  shipment.sequence === source.sequence
-                    ? affected.filter(
-                        (charge) =>
-                          charge.amount !== null &&
-                          (charge.status === 'FINAL' ||
-                            charge.status === 'WAIVED' ||
-                            charge.overrideReason),
-                      )
-                    : [];
-                const weightItems = shipment.lines
-                  .filter((line) => line.quantity > 0)
-                  .map((line) => {
-                    const item = order.items.find(
-                      (item) => item.id === line.orderItemId,
-                    );
-                    if (!item)
-                      throw new AddOrderShipmentError(
-                        '分货包含其他工单的款式，请刷新页面',
-                      );
-                    return {
-                      itemKey: item.id,
-                      quantity: line.quantity,
-                      paperWeightGsm: item.paperWeightGsm,
-                      paperType: item.paperType,
-                      productStructure: item.productStructure,
-                    };
-                  });
-                return {
-                  shipmentKey: String(shipment.sequence),
-                  province: shipment.province,
-                  billableWeightKg: null,
-                  requiresActualWeight: order.packagingGroups.some((group) =>
-                    packagingBoxType(group.mode) && group.lines.some((line) =>
-                      shipment.lines.some((allocation) => allocation.orderItemId === line.orderItemId && allocation.quantity > 0),
-                    ),
-                  ),
-                  itemQuantity: weightItems.reduce(
-                    (sum, line) => sum + line.quantity,
-                    0,
-                  ),
-                  weightItems,
-                  shippingFee:
-                    shipment.sequence === sequence
-                      ? (input.shippingFee ?? null)
-                      : (preserved
-                          .find(
-                            (charge) => charge.category.code === 'SHIPPING_FEE',
-                          )
-                          ?.amount?.toString() ?? null),
-                  packingMaterialFee:
-                    shipment.sequence === sequence
-                      ? (input.packingMaterialFee ?? null)
-                      : (preserved
-                          .find(
-                            (charge) =>
-                              charge.category.code === 'PACKING_MATERIAL',
-                          )
-                          ?.amount?.toString() ?? null),
-                  overrideReason:
-                    shipment.sequence === sequence
-                      ? (input.overrideReason ?? null)
-                      : preserved.length
-                        ? '新增地址分货，保留原地址已确认费用'
-                        : null,
-                };
-              }),
-            },
-            books[0]!,
-            now,
-            { allowPending: true },
-          )
+        ? await quoteSplitShipments(tx, { order, source, remaining, input, sequence, affected, priceBookId: books[0]!, now })
         : null;
     const oldAffected = affected.reduce(
       (sum, charge) => sum.plus(charge.amount?.toString() ?? 0),
@@ -297,6 +213,13 @@ export async function addOrderShipment(
           .plus(quote.totalAmount)
       : new Decimal(order.totalAmount.toString());
     total = total.plus(packagingDelta);
+    const reductionLimit = reductionLimitMessage({
+      processingAmount: new Decimal(order.processingAmount.toString()).plus(packagingDelta),
+      totalAmount: total,
+      reductionAmount: sumReductions(order.customerCharges.map((charge) => charge.amount)),
+    });
+    if (reductionLimit)
+      throw new AddOrderShipmentError(actor.role === Role.ADMIN ? reductionLimit : REDUCTION_NEEDS_ADMIN_MESSAGE);
     if (!total.isFinite() || total.isNegative() || total.gt('9999999999.99'))
       throw new AddOrderShipmentError('工单金额超出范围，请核对费用');
     const preview: AddOrderShipmentPreview = {
@@ -311,16 +234,16 @@ export async function addOrderShipment(
       charges: quote
         ? [source.sequence, sequence].map((seq) => ({
             sequence: seq,
-            shippingFee: previewChargeAmount(quote.charges.find(
+            shippingFee: quote.charges.find(
               (charge) =>
                 charge.shipmentKey === String(seq) &&
                 charge.categoryCode === 'SHIPPING_FEE',
-            )!),
-            packingMaterialFee: previewChargeAmount(quote.charges.find(
+            )!.amount,
+            packingMaterialFee: quote.charges.find(
               (charge) =>
                 charge.shipmentKey === String(seq) &&
                 charge.categoryCode === 'PACKING_MATERIAL',
-            )!),
+            )!.amount,
           }))
         : [],
     };
@@ -341,6 +264,113 @@ type ShipmentOrder = Prisma.OrderGetPayload<{
   };
 }>;
 
+type SplitLogisticsQuote = Awaited<ReturnType<typeof quoteSplitShipments>>;
+
+/**
+ * 按分货后的全部地址报价：整单总量决定能否自动计运费，首地址承担整单纸箱费。
+ * 分货只改变来源地址与新地址的费用，其余地址仅作为整单计价依据，不返回也不改写。
+ */
+async function quoteSplitShipments(
+  tx: Prisma.TransactionClient,
+  { order, source, remaining, input, sequence, affected, priceBookId, now }: {
+    order: ShipmentOrder;
+    source: ShipmentOrder['shipments'][number];
+    remaining: { orderItemId: string; quantity: number }[];
+    input: AddOrderShipmentInput;
+    sequence: number;
+    affected: ShipmentOrder['customerCharges'];
+    priceBookId: string;
+    now: Date;
+  },
+) {
+  const confirmed = affected.filter(isConfirmedCharge);
+  const confirmedAmount = (code: string) =>
+    confirmed.find((charge) => charge.category.code === code)?.amount?.toString() ?? null;
+  const shipments = [
+    ...order.shipments.map((shipment) => shipment.id === source.id
+      ? {
+          sequence: shipment.sequence,
+          province: shipment.destinationProvince,
+          weightKg: null,
+          lines: remaining,
+          shippingFee: confirmedAmount('SHIPPING_FEE'),
+          packingMaterialFee: confirmedAmount('PACKING_MATERIAL'),
+          overrideReason: confirmed.length ? '新增地址分货，保留原地址已确认费用' : null,
+        }
+      : {
+          sequence: shipment.sequence,
+          province: shipment.destinationProvince,
+          weightKg: shipment.weightKg?.toString() ?? null,
+          lines: shipment.lines,
+          shippingFee: null,
+          packingMaterialFee: null,
+          overrideReason: null,
+        }),
+    {
+      sequence,
+      province: input.destinationProvince,
+      weightKg: null,
+      lines: input.lines,
+      shippingFee: input.shippingFee ?? null,
+      packingMaterialFee: input.packingMaterialFee ?? null,
+      overrideReason: input.overrideReason ?? null,
+    },
+  ];
+  const quote = await resolveExternalOrderChargesForFinalization(
+    tx,
+    {
+      isSfCollect: order.isSfCollect,
+      samplePackaging: order.purpose === 'SAMPLE_SHIPMENT' ? { ruleCode: order.samplePackagingRuleCode } : undefined,
+      shipments: shipments.map(({ sequence: shipmentSequence, weightKg, lines, ...shipment }) => ({
+        ...shipment,
+        ...shipmentQuoteFacts(order, lines),
+        shipmentKey: String(shipmentSequence),
+        billableWeightKg: weightKg,
+      })),
+    },
+    priceBookId,
+    now,
+    { allowPending: true },
+  );
+  const changedKeys = new Set([String(source.sequence), String(sequence)]);
+  const charges = quote.charges.filter((charge) => changedKeys.has(charge.shipmentKey));
+  return {
+    priceBook: quote.priceBook,
+    charges,
+    totalAmount: charges.reduce((sum, charge) => (charge.amount === null ? sum : sum.plus(charge.amount)), new Decimal(0)).toFixed(2),
+    requiresAdminConfirmation: charges.some(requiresAdminConfirmation),
+  };
+}
+
+/** 一个地址的分配件数、可估重的款式，以及装盒后是否必须实际称重。 */
+function shipmentQuoteFacts(
+  order: Pick<ShipmentOrder, 'items' | 'packagingGroups'>,
+  lines: readonly { orderItemId: string; quantity: number }[],
+) {
+  const allocated = lines.filter((line) => line.quantity > 0);
+  const weightItems = allocated.map((line) => {
+    const item = order.items.find((row) => row.id === line.orderItemId);
+    if (!item)
+      throw new AddOrderShipmentError('分货包含其他工单的款式，请刷新页面');
+    return {
+      itemKey: item.id,
+      quantity: line.quantity,
+      paperWeightGsm: item.paperWeightGsm,
+      paperType: item.paperType,
+      productStructure: item.productStructure,
+    };
+  });
+  return {
+    weightItems,
+    itemQuantity: weightItems.reduce((sum, item) => sum + item.quantity, 0),
+    requiresActualWeight: order.packagingGroups.some((group) =>
+      packagingBoxType(group.mode) && group.lines.some((line) =>
+        allocated.some((allocation) => allocation.orderItemId === line.orderItemId),
+      ),
+    ),
+  };
+}
+
 /** Persist the validated preview under the caller's transaction and locks. */
 async function persistAddedShipment(
   tx: Prisma.TransactionClient,
@@ -360,9 +390,7 @@ async function persistAddedShipment(
     source: ShipmentOrder['shipments'][number];
     remaining: { orderItemId: string; quantity: number }[];
     input: AddOrderShipmentInput;
-    quote: Awaited<
-      ReturnType<typeof resolveExternalOrderChargesForFinalization>
-    > | null;
+    quote: SplitLogisticsQuote | null;
     preview: AddOrderShipmentPreview;
     sequence: number;
     actor: { id: string; role: Role };
@@ -396,7 +424,7 @@ async function persistAddedShipment(
       receiverPhone: input.receiverPhone,
       receiverAddress: input.receiverAddress,
       destinationProvince: input.destinationProvince,
-      carrierCode: order.isSfCollect ? 'SF' : 'ZTO',
+      carrierCode: defaultCarrierCode(order.isSfCollect),
       lines: { create: input.lines.filter((line) => line.quantity > 0) },
     },
   });
@@ -419,31 +447,17 @@ async function persistAddedShipment(
     data: { quotedWeightKg: null },
   });
   for (const charge of quote?.charges ?? []) {
-    const { shipmentKey, categoryCode, ...quotedData } = charge;
-    const snapshot = quotedData.pricingSnapshot as Prisma.InputJsonObject;
-    const actual = snapshot.actual as Prisma.InputJsonObject;
-    const pending = isPendingCharge(charge);
-    const data = pending
-      ? {
-          ...quotedData,
-          amount: null,
-          status: 'PENDING_AMOUNT' as const,
-          pricingSnapshot: { ...snapshot, actual: { ...actual, amount: null } },
-        }
-      : quotedData;
+    const { shipmentKey, categoryCode, ...quoted } = charge;
     void categoryCode;
+    // 免收金额已确定，须同时记录确认人和时间；其余金额仍待核价。
+    const waived = quoted.status === 'WAIVED';
+    const data = { ...quoted, finalizedById: waived ? actor.id : null, finalizedAt: waived ? now : null };
     const existing = affected.find(
       (row) => row.businessKey.toUpperCase() === charge.businessKey,
     );
     if (existing) {
       // Confirmed amounts and evidence remain untouched; only estimates change.
-      if (
-        existing.amount !== null &&
-        (existing.status === 'FINAL' ||
-          existing.status === 'WAIVED' ||
-          existing.overrideReason)
-      )
-        continue;
+      if (isConfirmedCharge(existing)) continue;
       await tx.orderCustomerCharge.update({
         where: { id: existing.id },
         data,
@@ -585,9 +599,7 @@ function splitPackagingPriceFields(
 function shipmentPreviewToken(
   input: AddOrderShipmentInput,
   preview: AddOrderShipmentPreview,
-  quote: Awaited<
-    ReturnType<typeof resolveExternalOrderChargesForFinalization>
-  > | null,
+  quote: SplitLogisticsQuote | null,
 ): string {
   const facts = { ...input, previewToken: undefined };
   return createHash('sha256')

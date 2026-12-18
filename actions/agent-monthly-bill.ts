@@ -8,16 +8,27 @@ import {
   confirmAgentMonthlyBill,
   createAgentMonthlyBillCredit,
   markAgentMonthlyBillPaid,
+  resumeAgentMonthlyBillCreditAllocation,
 } from '@/lib/agent-monthly-billing/commands';
-import { AgentMonthlyBillingError } from '@/lib/agent-monthly-billing/errors';
+import {
+  AgentMonthlyBillAllocationUnfinishedError,
+  AgentMonthlyBillingError,
+  AgentMonthlyBillReviewRequiredError,
+} from '@/lib/agent-monthly-billing/errors';
+import Decimal from 'decimal.js';
+import { billAdjustmentKind, type CreditAllocationSummary } from '@/lib/agent-monthly-billing/presentation';
+import { formatMoney } from '@/lib/dashboard/format';
 import { generateAgentMonthlyBillsForPeriod } from '@/lib/agent-monthly-billing/generation';
-import type { AgentMonthlyBillActionResult } from './agent-monthly-bill.types';
+import type { AgentMonthlyBillActionResult, AgentMonthlyBillCreditEntry } from './agent-monthly-bill.types';
 
 const idempotencyKey = z.string().trim().min(1).max(128);
 const generateSchema = z.object({
   period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, '请输入有效账期'),
 }).strict();
-const confirmSchema = z.object({ idempotencyKey }).strict();
+const confirmSchema = z.object({
+  idempotencyKey,
+  reviewToken: z.string().regex(/^[0-9a-f]{64}$/),
+}).strict();
 const paidSchema = z
   .object({
     idempotencyKey,
@@ -39,6 +50,10 @@ const creditSchema = z
   })
   .strict();
 
+const resumeCreditSchema = z
+  .object({ creditId: z.string().trim().min(1).max(128) })
+  .strict();
+
 function formObject(formData: FormData): Record<string, FormDataEntryValue> {
   // React adds action references and state metadata on native submissions.
   // Preserve every business entry, including files, so strict schemas can
@@ -48,23 +63,37 @@ function formObject(formData: FormData): Record<string, FormDataEntryValue> {
   );
 }
 
-function mappedError(error: unknown): AgentMonthlyBillActionResult | null {
+function submittedCreditEntry(formData: FormData): AgentMonthlyBillCreditEntry {
+  const text = (name: string) => {
+    const value = formData.get(name);
+    return typeof value === 'string' ? value : '';
+  };
+  return {
+    direction: text('direction') === 'SURCHARGE' ? 'SURCHARGE' : 'CREDIT',
+    amount: text('amount'),
+    reason: text('reason'),
+  };
+}
+
+function mappedError(error: unknown): Extract<AgentMonthlyBillActionResult, { status: 'error' }> | null {
   if (error instanceof AgentMonthlyBillingError) {
     return { status: 'error', message: error.message };
   }
   return null;
 }
 
-function invalid(error: z.ZodError): AgentMonthlyBillActionResult {
+function invalid(error: z.ZodError): Extract<AgentMonthlyBillActionResult, { status: 'invalid' }> {
   const messages: Readonly<Record<string, string>> = {
     period: '账期无效，请选择有效月份',
     idempotencyKey: '表单已失效，请刷新页面后重试',
+    reviewToken: '无法判断当前页面的账单内容是否最新，请刷新页面核对后再确认',
     paymentMethod: '收款方式无效，请填写 100 字以内的文字',
     referenceNo: '流水号无效，请填写 100 字以内的文字',
     sourceItemId: '账单明细无效，请刷新页面后重试',
     direction: '请选择抵扣或补收',
     amount: '金额无效，请填写最多两位小数的正数',
     reason: '原因无效，请填写 1 至 500 字',
+    creditId: '抵扣或补收记录无效，请刷新页面后重试',
   };
   return {
     status: 'invalid',
@@ -100,13 +129,13 @@ export async function generateAgentMonthlyBillsAction(
       actor,
     );
     refreshBillPages();
+    const created = result.generated.filter((bill) => bill.created).length;
+    const counts = `${result.period} 账单：新建 ${created} 张，更新草稿 ${result.generated.length - created} 张` +
+      (result.unchanged.length > 0 ? `，已确认的 ${result.unchanged.length} 张未改动` : '');
     if (result.errors.length > 0) {
-      return { status: 'error', message: `已生成或更新 ${result.generated.length} 张账单；${result.errors.length} 个工单金额异常，所属销售当月账单未更新：${result.errors.map(error => error.message).join('；')}` };
+      return { status: 'error', message: `${counts}；${result.errors.length} 处金额异常，所属销售当月账单未更新：${result.errors.map(error => error.message).join('；')}` };
     }
-    return {
-      status: 'success',
-      message: `已生成或更新 ${result.generated.length} 张 ${result.period} 账单`,
-    };
+    return { status: 'success', message: counts };
   } catch (error) {
     const mapped = mappedError(error);
     if (mapped) return mapped;
@@ -127,6 +156,7 @@ export async function confirmAgentMonthlyBillAction(
       billId,
       actor,
       parsed.data.idempotencyKey,
+      parsed.data.reviewToken,
     );
     refreshBillPages(billId);
     return {
@@ -138,6 +168,8 @@ export async function confirmAgentMonthlyBillAction(
           : '账单已确认',
     };
   } catch (error) {
+    // 草稿已更新，随提示一起换成新内容供核对。
+    if (error instanceof AgentMonthlyBillReviewRequiredError) refreshBillPages(billId);
     const mapped = mappedError(error);
     if (mapped) return mapped;
     throw error;
@@ -178,6 +210,40 @@ export async function markAgentMonthlyBillPaidAction(
   }
 }
 
+/** 按本笔全部计入记录（含已确认账单）说明已计入与剩余待计入的金额。 */
+function allocationMessage(kind: '抵扣' | '补收', allocation: CreditAllocationSummary): string {
+  const remaining = new Decimal(allocation.remaining);
+  const allocated = new Decimal(allocation.requested).minus(remaining);
+  if (allocated.lte(0)) return `${kind}已记录，待计入后续账单`;
+  if (remaining.lte(0)) return `${kind}已记录，已计入后续账单`;
+  return `${kind}已记录，已计入后续账单 ${formatMoney(allocated)}，剩余 ${formatMoney(remaining)} 待计入之后的账单`;
+}
+
+function allocatedCreditReceipt(
+  billId: string,
+  kind: '抵扣' | '补收',
+  result: { allocatedBillIds: string[]; allocation: CreditAllocationSummary },
+): AgentMonthlyBillActionResult {
+  refreshBillPages(billId);
+  for (const allocatedBillId of result.allocatedBillIds) {
+    revalidatePath(`/owner/agent-bills/${allocatedBillId}`);
+  }
+  return { status: 'success', message: allocationMessage(kind, result.allocation) };
+}
+
+function unfinishedAllocation(billId: string, error: unknown): AgentMonthlyBillActionResult | null {
+  if (!(error instanceof AgentMonthlyBillAllocationUnfinishedError)) return null;
+  const { cause } = error;
+  console.error('[agent-bill:credit] allocation unfinished', {
+    creditId: error.creditId,
+    name: cause instanceof Error ? cause.name : typeof cause,
+    message: cause instanceof Error ? cause.message : 'non-Error rejection',
+    stack: cause instanceof Error ? cause.stack : undefined,
+  });
+  refreshBillPages(billId);
+  return { status: 'error', message: error.message, adjustmentSaved: true };
+}
+
 export async function createAgentMonthlyBillCreditAction(
   billId: string,
   _previous: AgentMonthlyBillActionResult | null,
@@ -185,27 +251,43 @@ export async function createAgentMonthlyBillCreditAction(
 ): Promise<AgentMonthlyBillActionResult> {
   const actor = await requirePermission('bill:manage');
   const parsed = creditSchema.safeParse(formObject(formData));
-  if (!parsed.success) return invalid(parsed.error);
+  if (!parsed.success) return { ...invalid(parsed.error), entry: submittedCreditEntry(formData) };
   try {
     const result = await createAgentMonthlyBillCredit(
       { ...parsed.data, expectedBillId: billId },
       actor,
     );
-    refreshBillPages(billId);
-    for (const allocatedBillId of result.allocatedBillIds) {
-      revalidatePath(`/owner/agent-bills/${allocatedBillId}`);
-    }
-    return {
-      status: 'success',
-      message: (() => {
-        const kind = parsed.data.direction === 'SURCHARGE' ? '补收' : '抵扣';
-        return result.creditAllocated
-          ? `${kind}已记录，已计入后续账单`
-          : `${kind}已记录，待计入后续账单`;
-      })(),
-    };
+    return allocatedCreditReceipt(
+      billId,
+      parsed.data.direction === 'SURCHARGE' ? '补收' : '抵扣',
+      result,
+    );
   } catch (error) {
+    const unfinished = unfinishedAllocation(billId, error);
+    if (unfinished) return unfinished;
     const mapped = mappedError(error);
+    if (mapped) return { ...mapped, entry: submittedCreditEntry(formData) };
+    throw error;
+  }
+}
+
+/** 抵扣或补收已保存但计入后续账单中断时，只重试计入，不新增记录。 */
+export async function resumeAgentMonthlyBillCreditAction(
+  billId: string,
+  _previous: AgentMonthlyBillActionResult | null,
+  formData: FormData,
+): Promise<AgentMonthlyBillActionResult> {
+  const actor = await requirePermission('bill:manage');
+  const parsed = resumeCreditSchema.safeParse(formObject(formData));
+  if (!parsed.success) return invalid(parsed.error);
+  try {
+    const result = await resumeAgentMonthlyBillCreditAllocation(
+      { creditId: parsed.data.creditId, expectedBillId: billId },
+      actor,
+    );
+    return allocatedCreditReceipt(billId, billAdjustmentKind(result.requestedAmount), result);
+  } catch (error) {
+    const mapped = unfinishedAllocation(billId, error) ?? mappedError(error);
     if (mapped) return mapped;
     throw error;
   }

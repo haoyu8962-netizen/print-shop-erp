@@ -20,6 +20,7 @@ import {
   createNextOrderPrintRequest,
   createOrderPrintRequestInTx,
   recordRenderedPrintInTx,
+  renderedPrintBlocker,
   markOrderPrintRequestPrintedInTx,
   OrderPrintJobError,
   supersedeOlderOrderPrintRequestsInTx,
@@ -614,5 +615,37 @@ describe('versioned order print jobs', () => {
         { id: 'sales-1', role: Role.SALES },
       ),
     ).rejects.toBeInstanceOf(OrderPrintJobError);
+  });
+});
+
+describe('renderedPrintBlocker', () => {
+  const order = (status: OrderStatus) => ({ id: 'order-1', status, workOrderVersion: 2 });
+
+  it('生产中的工单可以记录，不查打印任务', async () => {
+    const client = { orderPrintJob: { findFirst: vi.fn() } };
+    for (const status of [OrderStatus.RELEASED, OrderStatus.FOILING, OrderStatus.PACKING]) {
+      expect(await renderedPrintBlocker(order(status), client as never)).toBeNull();
+    }
+    expect(client.orderPrintJob.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('未下发、已结算等不在生产中的工单说明当前状态', async () => {
+    const client = { orderPrintJob: { findFirst: vi.fn() } };
+    expect(await renderedPrintBlocker(order(OrderStatus.SUBMITTED), client as never)).toContain('“待完善”，不在生产中');
+    expect(await renderedPrintBlocker(order(OrderStatus.SETTLED), client as never)).toContain('“已结算”，不在生产中');
+    expect(client.orderPrintJob.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('已暂停的工单有当前版本的待补打或已打印任务时放行，否则说明原因', async () => {
+    const client = { orderPrintJob: { findFirst: vi.fn().mockResolvedValueOnce({ id: 'reprint' }).mockResolvedValueOnce(null) } };
+    expect(await renderedPrintBlocker(order(OrderStatus.ON_HOLD), client as never)).toBeNull();
+    expect(client.orderPrintJob.findFirst).toHaveBeenCalledWith({
+      where: { orderId: 'order-1', workOrderVersion: 2, OR: [
+        { state: OrderPrintJobState.PENDING, resolution: { is: null } },
+        { state: OrderPrintJobState.PRINTED },
+      ] },
+      select: { id: true },
+    });
+    expect(await renderedPrintBlocker(order(OrderStatus.ON_HOLD), client as never)).toBe('工单已暂停，当前没有待补打的打印任务，请恢复生产后再打印');
   });
 });

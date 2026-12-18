@@ -9,6 +9,7 @@ import {
   getFormStringOr,
   invalidFromIssues,
   mapInvariantError,
+  mapStockWriteConflict,
   revalidatePaths,
 } from '@/lib/admin/action-helpers';
 import { requirePermission } from '@/lib/auth/permissions';
@@ -97,7 +98,8 @@ export async function createPurchaseReceiptAction(
   try {
     await createPurchaseReceipt(purchaseOrderId, parsed.data, actor);
   } catch (err) {
-    const invariant = mapInvariantError(err, PurchaseInvariantError);
+    const invariant =
+      mapInvariantError(err, PurchaseInvariantError) ?? mapStockWriteConflict(err);
     if (invariant) return invariant;
     throw err;
   }
@@ -128,7 +130,8 @@ export async function cancelPurchaseReceiptAction(
     );
     purchaseOrderId = updated.id;
   } catch (err) {
-    const invariant = mapInvariantError(err, PurchaseInvariantError);
+    const invariant =
+      mapInvariantError(err, PurchaseInvariantError) ?? mapStockWriteConflict(err);
     if (invariant) return invariant;
     throw err;
   }

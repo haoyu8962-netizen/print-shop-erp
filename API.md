@@ -9,7 +9,7 @@ applies_to: repository source at last_verified
 
 ## 2026-12-04 锁定日提成待补发与免费重做单取消
 
-- `allocateProductionWagesAction(previous, form)`（ADMIN，`production:manage`）：`payload` 中每项 allocation 新增可选 `expectedSettledAmount`（两位小数字符串或 null）。该参与人在本次生产日期已锁定日结时必填，值为页面核对时看到的已计基线（已结算工资、负责人补登提成与此前待补发之和）；与服务端重算不一致返回「提成已调整或结算，请刷新后核对」。锁定日只能增加：减少被拒绝，相等不写入，增加部分写入 `ProductionWageSupplement`（原结算与原工资行不动，先抵扣当日保底）。业主 2026-12-04 选项 A：生产师傅本人与协作者同样适用。未锁定的参与人必须传 null 或省略。负责人补登提成基线未知时整单拒绝，不按 0 处理。
+- `allocateProductionWagesAction(previous, form)`（ADMIN，`production:manage`）：`payload` 中每项 allocation 新增可选 `expectedSettledAmount`（两位小数字符串或 null）。该参与人在本次生产日期已锁定日结时必填，值为页面核对时看到的已计基线（已结算工资、负责人补登提成与此前待补发之和）；与服务端重算不一致返回「提成已调整或结算，请刷新后核对」。锁定日只能增加：减少被拒绝，相等不写入，增加部分写入 `ProductionWageSupplement`（原结算与原工资行不动，先抵扣当日保底）。业主 2026-12-04 选项 A：生产师傅本人与协作者同样适用。未锁定的参与人必须传 null 或省略。负责人补登提成基线未知时整单拒绝，不按 0 处理。登记已更正为未实际生产的协作人员或原负责人不属于本次参与人，可以不提交；提交大于 0 元的提成必须带 `rejoined: true`（管理员确认重新参加），否则整单拒绝。未带 `rejoined` 的 0 元行保留更正记录，不能成为当日保底依据；确认重新参加后原更正另存于工资行备查。
 - `closeProductionWageSupplementAction(previous, form)`（ADMIN，`production:manage`）：表单字段 `supplementId`、`revision`（整数）、`reason`（1–500 字核对依据）。只允许 `DUE → DISMISSED` 一次，并写 `PRODUCTION_WAGE_SUPPLEMENT_CLOSED` 工单日志；版本不符或已关闭返回「待补发记录已变化，请刷新后核对」。页面在确认层核对后果后才提交。
 - `cancelReworkOrderAction(orderId, previous, form)`（`order:change:review`，命令内仅 ADMIN）：字段 `reason`、`expectedRevision`、`expectedEditVersion`、`expectedWorkOrderVersion`、`requestKey`，简化生产再带 `expectedProductionFactsToken`。只允许免费重做单（`REWORK` + `NO_CHARGE`）在任一地址发货前取消；结算 0 元，已产生的工资行与待补发全部保留。预览 `retainedWages` 与日志 `retainedProductionWages` 同时计入 `ProductionWage` 与 `ProductionWageSupplement`，日志另记 `retainedWageSupplements`。成功后刷新工单、排产、师傅任务与两个工资页（`/owner/salary/piecework`、`/worker/salary`）。
 
@@ -30,14 +30,14 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 - 免费重做的 `sales` 筛选、明细名称及销售汇总取原单销售，创建重做的管理员不参与归属。`customer` 只读消费历史客户列，不恢复已停用的工单客户录入。
 - 成本中的生产申请、OPEN/CONFLICT 核对及 WAGES_DUE 待补工资使原单和关联重做处于待核范围；已有成本照常展示，该单不计入可核对差额。日薪保底补足不擅自分配到工单成本。
 - `page` 只影响页面；CSV 导出全部匹配明细和汇总。每类源记录最多 30,000 条（成本含关联重做）；超限、日期/视图/页码非法或重复参数返回 400，提示缩小范围，不输出截断合计。未登录、账号停用或角色无权限返回 401。数据库异常不伪装成空报表。
-- 返回 UTF-8 BOM CSV，附件下载、`private, no-store`、`nosniff`；Decimal 金额两位、原单价四位，文本转义并防公式注入，未知金额标为“待核对”。当前库存和当前待收款不代表所选历史日余额。
+- 返回 UTF-8 BOM CSV，附件下载、`private, no-store`、`nosniff`；Decimal 金额两位、原单价四位，文本转义并防公式注入，未知金额标为“待核对”。库存参考金额先按每种物料取到分再合计，与车间用料页面相同。当前库存和当前待收款不代表所选历史日余额。
 - 分析使用只读、RepeatableRead 事务和查询超时；不创建/修改订单、账单、工资、采购或库存记录。日期和金额口径详见[经营概览方案](docs/audits/2026-10-03-analytics-refactor-plan.md)。
 
 ## 2026-10-01 导出展示名称
 
 月账单 XLSX 的工作表为“月账单 / 工单明细 / 跨月抵扣 / 收款回执”，外部销售账号、金额及日期列的取值边界不变；工单状态使用与账单页面相同的业务名称，未知状态不回显原始枚举。计件结算 XLSX 的前两表为“计件结算 / 报工明细”，工序、条目和单位使用业务名称；规则校验码连同结算/报工编号与工价版本放在独立“核验记录”表。已生成文件不重写，下载地址、权限、金额精度和源数据版本约束不变。
 
-2026-10-06 每日保底补充：现有计件锁定 Action 同时发现有出勤但无报工的师傅，单人和批量结算按 SPEC §K.1 计算 100 元日薪。预览和回执的 `reportAmount` 是提成，`adjustmentAmount` 是补足，`payableAmount` 是应发。导出“调整”列标为“日薪补足 / 历史调整”，保持列位置和金额类型；零报工日薪也有汇总行。考勤 Action 拒绝修改新规则生效日起已经锁定工资的日期，成功修改会刷新计件结算页。锁定权限、本人读取范围及幂等请求不变。
+2026-10-06 每日保底补充：现有计件锁定 Action 同时发现有出勤但无报工的师傅，以及当日只完成浮雕、激凸等非计件工艺（有本人有效完成数量、没有提成行）的师傅，单人和批量结算按 SPEC §K.1 计算 100 元日薪。预览和回执的 `reportAmount` 是提成，`adjustmentAmount` 是补足，`payableAmount` 是应发。导出“调整”列标为“日薪补足 / 历史调整”，保持列位置和金额类型；零报工日薪也有汇总行。考勤 Action 拒绝修改新规则生效日起已经锁定工资的日期，成功修改会刷新计件结算页。锁定权限、本人读取范围及幂等请求不变。
 
 ## 2026-09-30 外部销售账单与导出
 
@@ -55,13 +55,14 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 数据库连接池或事务等待超时按项目统一规则返回繁忙提示；历史计薪快照缺失字段或金额格式非法时明确提示核对历史资料。已提交的历史生产冲突核对会刷新相关工单、任务和工资视图，显示新的核对版本。
 
 - `publishProductionDispatchAction(previous, form)`：`production:manage`（仅 ADMIN）。payload 为 requestKey、1–20 个订单的 id/revision/version/assignments（任务来源键→师傅）；最多 100 项。同事务复核、准备工序、生成打印待办和记录单一归属。接收满足校验的已确认／有效生产中订单，以及可自动准备的 `PENDING_FACTORY / SUBMITTED` 存量单；旧版或已有历史报工不能静默转入新流程。完全相同批次可重放。转派前需在生产记录核实原师傅未生产；已打印的任务更换负责人时追加待重印任务；已有待打印任务复用，不重复创建。
-- `registerProductionCompletionAction(previous, form)`：jobId/revision/quantity/mode/reason/workDate，另支持 itemQuantities、notActuallyProduced、confirmedSettledDay、reviewRevision。COMPLETE 用 `task:report`，且为当前启用的归属师傅；BACKFILL/APPROVE/REJECT/RECOVER 必须当前启用 ADMIN。数量非默认值产生申请并冻结计价依据；APPROVE 可据证核定正确数量，保留原申请量、师傅及工作日。REJECT 仅用于明确确认未实际生产，需理由及 notActuallyProduced=true；已生产不能用驳回取消工资。补登记在暂停/待审期间可处理，但交付等待恢复/最后一条申请关闭。旧版或关闭工单使用 RECOVER 并校验核对修订，不能恢复旧扫码入口；后续生产冲突持久标记，生产及工资不写入。原日已结算时管理员明确确认后仅登记生产事实及待补工资，不改原账；普通提成及更正仍禁止写原日。
-- `reviewProductionFactAction(previous, form)`：ADMIN；jobId/jobRevision/reviewRevision（首次 -1）/mode/reason。UNPRODUCED 须 notActuallyProduced=true 且无待审批数量；OPEN 保留原任务下发以来的待核对期间；DISMISS_WAGE 仅据证关闭待补发义务，保留已完成生产和审计。INCLUDED_LATER 须原师傅/原日/相同实物/数量已含在后续完成，提交 relatedJobId、quantity、workDate、confirmedIncluded=true，旧申请量必须全部包含，关联累计量不能超出后续完成量；关闭旧义务但不新增产量工资。核对均检查工单/任务/核对修订；内部证据不进入销售 DTO。
+- `registerProductionCompletionAction(previous, form)`：jobId/revision/quantity/mode/reason/workDate，另支持 itemQuantities、notActuallyProduced、confirmedSettledDay、reviewRevision。COMPLETE 用 `task:report`，且为当前启用的归属师傅；BACKFILL/APPROVE/REJECT/RECOVER 必须当前启用 ADMIN。数量非默认值产生申请并冻结计价依据；APPROVE 可据证核定正确数量，保留原申请量、师傅及工作日。旧版核对未决时，已提交的申请仍可 APPROVE 或 REJECT，新的 COMPLETE / BACKFILL 须等核对完成。REJECT 仅用于明确确认未实际生产，需理由及 notActuallyProduced=true；已生产不能用驳回取消工资。声明与操作矛盾时整次拒绝且不写入：notActuallyProduced=true 只接受 REJECT，REJECT 不能同时带 confirmedAdditionalProduction=true。补登记在暂停/待审期间可处理，但交付等待恢复/最后一条申请关闭。旧版或关闭工单使用 RECOVER 并校验核对修订，不能恢复旧扫码入口；后续生产冲突持久标记，生产及工资不写入。原日已结算时管理员明确确认后仅登记生产事实及待补工资，不改原账；普通提成及更正仍禁止写原日。
+- `reviewProductionFactAction(previous, form)`：ADMIN；jobId/jobRevision/reviewRevision（首次 -1）/mode/reason。UNPRODUCED 须 notActuallyProduced=true 且无待审批数量；核对期间与补登记日期共用任务的起始日，只改资料后由新版承接的任务从首次下发日起算；OPEN 保留原任务下发以来的待核对期间，后续版本同工序同款有待审数量申请时拒绝，须先核定或驳回该申请；DISMISS_WAGE 仅据证关闭待补发义务，保留已完成生产和审计；同工单仍有旧核对时，恢复的产量在其余核对完成后照常从新版余量中扣除。INCLUDED_LATER 须原师傅/原日/相同实物/数量已含在后续完成，提交 relatedJobId、quantity、workDate、confirmedIncluded=true，旧申请量必须全部包含，关联累计量不能超出后续完成量；计件工序的后续完成须有原师傅原日工资行，原日已结算的须有待补证据（含已据证关闭的）且与该日结算单一致；关闭旧义务但不新增产量工资。核对均检查工单/任务/核对修订；内部证据不进入销售 DTO。
 
-- `allocateProductionWagesAction(previous, form)`：ADMIN；jobId/requestKey/reason/allocations，每项 workerId/最终金额字符串/expectedRevision（新增 -1）。包含原生产师傅及本工作日全部既有参与人；按净额追加差额流水，不伪造报工。仅已实际完成且工作日未结算可发布。页面核对前后金额后提交。
-- `correctProductionRegistrationAction(input)`：ADMIN；jobId/revision/requestKey/reason/notActuallyProduced=true。仅当前代次、未发货/暂停/关闭、无待审批改动且所有相关工资未结算可更正误登记。追加反向金额与完整审计，重新开放登记；真实生产后改版不走此入口。
+- `allocateProductionWagesAction(previous, form)`：ADMIN；jobId/requestKey/reason/allocations，每项 workerId/最终金额字符串/expectedRevision（新增 -1）。包含原生产师傅及本工作日全部既有参与人（已更正为未实际生产且未确认重新参加的人员除外）；原生产师傅和既有参与人调岗或修改任职日期后仍可核定，新增参与人须为当时任职的师傅账号；按净额追加差额流水，不伪造报工。仅已实际完成且工作日未结算可发布。页面核对前后金额后提交。
+- `runAdminOrderBatchAction(raw)` 的 `COMPLETE_PRODUCTION`：`order:change:review` 与 `production:manage`。每张工单除 expectedRevision/expectedWorkOrderVersion 外，须提交确认时的待完成任务 `expectedProductionJobs: [{id, revision}]`，缺少时该单返回 `INVALID_INPUT`。仍待完成的任务中有一项不在其中或版本不同（已更正误登记、驳回数量申请、改派），该单返回 `PRODUCTION_CHANGED`，不登记也不计薪。登记结果按 requestId 与工单存入 `ProductionDispatchBatch`：原样重试返回原结果，登记已被更正则返回 `PRODUCTION_CHANGED`，操作人或内容不同返回 `IDEMPOTENCY_CONFLICT`。
+- `correctProductionRegistrationAction(input)`：ADMIN；jobId/revision/requestKey/reason/notActuallyProduced=true。仅当前代次、未发货/暂停/关闭、无待审批改动且本次登记日期的相关工资未结算可更正误登记，只冲回该日提成；更早日期已更正的记录保持不变，是否结算不影响本次更正；已包含旧版核实产量（INCLUDED_LATER）的登记不能更正，包含的产量和工资只由该次登记保存。追加反向金额与完整审计，重新开放登记；真实生产后改版不走此入口。
 
-切换 `simpleProduction` 后，旧认领/逐批报工入口与数据库旧报告写入口均拒绝该单，不能同时累计。金额待补录不阻止发货；数量待审批或金额待补录会阻止对应师傅实际生产日结算。正常缺工价明确报错，绝不按零价登记。
+切换 `simpleProduction` 后，旧认领/逐批报工入口与数据库旧报告写入口均拒绝该单，不能同时累计。金额待补录不阻止发货；数量待审批或金额待补录会阻止对应师傅实际生产日结算。正常缺工价明确报错，绝不按零价登记。单笔提成超过 999,999,999,999.99 元时，完成登记、数量申请、代登记和扫码报工都会拒绝并提示核对件数与工价，任务保持原状态。
 
 改单/取消预览新增 productionFactsToken，提交时回传 expectedProductionFactsToken。令牌绑定真实数量、任务修订与未生产核对证据；期间补登/核定后旧预览必须失效。待审数量与未核清事实先处理，不能随改版自动取消。管理员使用 `/orders?signal=pending-quantity` 查全部状态和版本，链接定位 `#production-job-<id>`；工资汇总包括只有申请、还没有工资的人员日。
 
@@ -82,18 +83,18 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 
 `maintainWarehouseAction` 接收 kind（warehouse/location）、id、operation（rename/disable/restore）、expectedUpdatedAt 及改名时的 name。入口与领域均要求当前启用的 warehouse:manage 账号；编码、所属仓库和默认标记不可变。相同结果的重试不重复审计；其他旧版本提交拒绝并提示刷新。库存逐条非零时拒绝停用，默认对象不能停用，恢复父仓不改变子库位各自状态；恢复库位前必须先恢复所属仓库，等待配置锁后仍重新核对父状态。
 
-配置写入在取锁前设置事务内 3 秒锁等待上限，超时回滚并提示“仓库正在处理出入库，请稍后重试”。盘点页面在挂载或恢复时重新读取库存；未录入库位采用新账面数，已编辑过的库位保留原账面基线，后续提交仍接受逐行冲突检查。盘点可选行只包含启用仓库下的启用库位；旧页面提交会指明已停用仓库/库位，并要求移除该行或恢复后重试。
+配置写入在取锁前设置事务内 3 秒锁等待上限，超时回滚并提示“仓库正在处理出入库，请稍后重试”。盘点页面在挂载或恢复时重新读取库存；未录入库位采用新账面数，已编辑过的库位保留原账面基线，后续提交仍接受逐行冲突检查。一次最多提交 100 个库位，提交只包含当前搜索结果；过账后只清除本次提交的行，其他搜索结果中已填写的实盘数和账面基线保留，页面会列出尚未提交的物料。停用物料在盘点表中标明且不能录入；填写期间被停用时整单不过账，提示物料名称和编码，页面重新读取后其余行可以直接提交。盘点后物料合计（含未盘点的库位）超过 9999999999.99 时整单不过账并指明物料；如有账面数已变动的行，先提示重新盘点这些库位。手工入库和采购收货同样按入库后的物料合计检查，超限时不入库。盘点可选行只包含启用仓库下的启用库位；旧页面提交会指明已停用仓库/库位，并要求移除该行或恢复后重试。
 
 
 ## 2026-09-27 采购/BOM 录入恢复
 
 `createPurchaseOrderAction`、`createBomAction` 新表单提交 `draftId` 与 `clientRequestId`（UUID，必须成对）。服务端从当前会话取得 actor，按 actor / 表单类型 / 请求键串行核对；取得请求锁后复核当前账号启用状态和对应创建权限（含重放与状态查询）；同键同规范化事实返回原实体并显示“该录入此前已创建”，同键异内容拒绝。旧表单两键均缺失时保留兼容，但不提供自动恢复去重承诺。BOM 行数明确限制为 1～20。
 
-`getFormCreationStatusAction({kind,draftId,clientRequestId,payload?})` 使用对应创建权限和同一事务锁，返回 `not-created` 或 `created`（授权实体详情地址、业务差异）。查询超时不意味着创建失败，客户端只允许沿用原键续填重试；明确“另建一单”才换键。详情回执 `createdDraft` / `creationRequest` 必须经服务器核对 actor、类型、draftId 和实体，才清理浏览器草稿。
+`getFormCreationStatusAction({kind,draftId,clientRequestId,payload?})` 使用对应创建权限和同一事务锁，返回 `not-created` 或 `created`（授权实体详情地址、业务差异）。业务差异的前后文字与录入选项写法一致：供应商、物料和产品带编码，分类写出完整上级，同名对象也能分辨。查询超时不意味着创建失败，客户端只允许沿用原键续填重试；明确“另建一单”才换键。详情回执 `createdDraft` / `creationRequest` 必须经服务器核对 actor、类型、draftId 和实体，才清理浏览器草稿。
 
 同键内容冲突的错误结果附 `creationConflict: true`，页面自动重新核对原请求；查询不可用时保留当前输入与“重新核对”，未知状态不提供另建。提交等待期间不能切换录入身份；明确另建后，旧请求的错误和字段提示不再显示。表单仍直接绑定原 Server Action，无 JavaScript 时可原生提交并通过返回列表重新新建。
 
-补资料只接收 `form_origin`、`form_draftId`、`form_nonce`、`form_entityType`、`form_target`；来源限定 `purchase-new` / `bom-new`，目的地由固定映射产生。成功额外返回 `form_entityId`。`resolveSupplementAction` 重新核对来源及资料权限、启用状态、供应商类型和分类适用性。采购补供应商不接受 CUSTOMER 类型。协议不接收任意返回 URL，身份标识不是授权凭证；供应商独立新建的原有受限 `returnTo` 保持兼容。
+补资料只接收 `form_origin`、`form_draftId`、`form_nonce`、`form_entityType`、`form_target`；来源限定 `purchase-new` / `bom-new`，目的地由固定映射产生。成功额外返回 `form_entityId`。`resolveSupplementAction` 重新核对来源及资料权限、启用状态、供应商类型和分类适用性。采购补供应商不接受 CUSTOMER 类型。协议不接收任意返回 URL，身份标识不是授权凭证；供应商独立新建的原有受限 `returnTo` 保持兼容；带 `returnTo=/owner/purchases/new` 新建时同样只提供并只接受 SUPPLIER / BOTH，提交 CUSTOMER 在保存前以类型字段错误拒绝。
 
 ## 2026-09-13 管理员建单人工定价与拆址修复
 
@@ -125,7 +126,9 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 
 `quote.pricingReasons` 是受控中文核价原因数组，完整报价为空数组；前端兼容省略该字段。不得把未知费用当成零或把加工费参考价当成整单总价。纸张缺货、规格失效和不支持的组合继续由建单领域校验决定结果。
 
-旧 `quoteWorkbenchAction(raw)` 保留原签名及目录显示值解析作为兼容入口，也委托同一服务计算。旧纸张输入最多 69 字符，须精确匹配当前目录，再拆分为订单允许的名称（最多 32 字）和克重；不截断名称。当前工作台不再调用旧入口。
+旧 `quoteWorkbenchAction(raw)` 保留原签名及目录显示值解析作为兼容入口，也委托同一服务计算。旧纸张输入须精确匹配当前目录，再分成纸张名称和克重；不截断名称。当前工作台不再调用旧入口。
+
+建单、报价和物流预报价的 `paperType` 统一最多 69 个字符，即 64 字的物料名称加上 `2000g` 这样的克重，目录中的纸张都在范围内。新建纸张时，名称连同克重最多 64 个字符。
 
 “按此款式创建工单”仅把经 schema 校验的款式事实保存到当前账号的 sessionStorage，30 分钟有效，以随机标识进入 `/orders/new?fromWorkbench=...`；不携带加价或金额。建单页重新核对目录，使用独立本地草稿键保留原未完成工单，并通过原建单报价/提交动作重新核价和授权。顶部普通“创建工单”链接仍进入常规新建页。
 
@@ -170,7 +173,7 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 | 路径 | 可选 JSON 输入 | 默认业务范围 |
 |---|---|---|
 | `/api/cron/daily-salary` | `{ "date": "YYYY-MM-DD" }` | 上海日历昨天；格式错误为 `400`，当天为 `400 open date`，未来日期为 `400 future date` |
-| `/api/cron/generate-bills` | `{ "period": "YYYY-MM" }` | 上海日历上月；显式空值或格式错误为 `400` |
+| `/api/cron/generate-bills` | `{ "period": "YYYY-MM" }` | 上海日历上月；显式空值或格式错误为 `400`，当月和未来月份为 `400 period is not closed`，不创建任务 |
 | `/api/cron/outsource-overdue` | 无 | 入队时确定上海业务日，按该日期扫描及去重 |
 | `/api/cron/order-overdue` | 无 | 入队时确定上海业务日，按该日期扫描及去重 |
 | `/api/cron/order-export-cleanup` | 无 | 当前上海业务日清理范围 |
@@ -182,6 +185,10 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 调用方不得依赖响应中的金额、人员清单或逐行错误；cron 响应保持 counts/status 级别，细节在受权限保护的后台页面和日志中查看。
 
 工资和账单的定时入口在无请求正文或正文为 `{}` 时采用默认日期。手工补跑只接受相应的 `date` 或 `period` 字符串。正文损坏、显式空值、错误类型或多余字段返回 400，不创建任务。
+
+`daily-salary` 锁定的日结在 `BusinessAuditLog` 中以定时任务为来源：`actorId`、`actorRole`、`actorUsername` 为空，`actorDisplayName` 为“系统日结”，`requestMetadata.trigger` 为 `CRON_DAILY_SALARY`。管理员手工锁定记录真实操作者。队列重试遇到已锁定的日结直接沿用，不新增结算或审计。逐人锁定前和汇总通知入队前都复核任务执行权；失效后立即停止，已锁定的日结保留，由重新领取的执行补齐其余师傅并发送汇总。逐人锁定中途遇到系统异常时停止处理后续师傅，失败任务的 `BackgroundJob.result` 保存本轮 `settled`、`alreadyLocked`、`errors`、`interrupted`（出错的师傅，是否锁定以结算记录为准）、`notAttemptedCount` 与原异常名称 `errorCodes`，错误码为 `PieceworkSettlementBatchInterruptedError`；全部锁定后汇总或通知失败时同样保存本轮锁定结果，错误码为 `DailySalarySummaryError`。两种情况都由队列重试，`inline` 模式仍返回 `500`。
+
+月账单生成结果把新建或更新的草稿（`generated`）与核对后原样保留的已确认、已收款账单（`unchanged`）分开：`generate-bills` 的 `generatedCount` 只计前者；手动生成的提示分别写明新建张数、更新草稿张数和未改动的已确认张数。
 
 `generate-bills` 的执行结果保留 `errorCount`，
 并增加同值 `failed` 与去重字符串数组 `errorCodes`，供后台任务错误摘要展示。
@@ -196,15 +203,18 @@ v2 月账单入账前使用 Decimal 核对加工费＋对客收费明细＝工�
 |---|---|---|---|
 | `GET /api/admin/inventory-count/materials` | Permission `material:manage` | query `q`、`limit` | `200 {materials}`；未授权 `401` |
 | `GET /api/orders/admin/:orderNo` | Permission `order:view:all` + ADMIN | path `orderNo` | `200 {order}`；未授权 `401`，非管理员 `403`，不可见或不存在 `404`；响应 `private, no-store` |
-| `GET /api/cdr/bundles/:accessToken` | 256-bit capability URL | 服务端生成的 43 位 base64url token；不接受数据库 id | 就绪后校验 token 并 `302` 到 60 秒 OSS GET 签名；生成中 `409` + `Retry-After`；失效、撤销或不存在统一 `404`；频率超限 `429`；OSS 不可用 `503` |
+| `GET /api/cdr/bundles/:accessToken` | 256-bit capability URL | 服务端生成的 43 位 base64url token；不接受数据库 id | 就绪后校验 token 并 `302` 到 60 秒 OSS GET 签名，给出跳转地址时才增加下载次数；生成中 `409` + `Retry-After`；失效、撤销或不存在统一 `404`；频率超限 `429`；OSS 不可用 `503` |
 | `GET /api/orders/:id/pdf` | Session + production print scope | path `id`；query `mode=order`（可省略）；durable 重试可带 `jobId` | PDF `200`；排队为就地查询进度的 HTML `202`；非法模式 `400`；未授权 `401`；不可见 `404`；升版 `409`；渲染或分页失败 `500`；生成服务不可用或任务等待达到两分钟 `503`（手动查询原任务，不自动刷新） |
-| `GET /api/orders/exports/:id` | Permission `order:export:all` | export id | XLSX `200`；生成中 `409`；失败 `410`；不存在或过期 `404` |
-| `GET /api/salary/piecework-settlements/export` | Permission `salary:view:all`，复核数据库账号状态 | query `from`/`to`，可选 `workerId` | XLSX `200`；输入错误 `400`；未授权 `401` |
-| `GET /api/salary/piecework/export` | Permission `salary:view:all` | query `date` 或 `from`/`to`，可选 `workerId` | XLSX `200`；输入错误 `400`；未授权 `401` |
+| `GET /api/orders/exports/:id` | Permission `order:export:all` | export id | XLSX `200`；生成中 `409`；失败或文件已丢失 `410`；不存在或过期 `404`；文件暂时无法读取 `503` + `Retry-After`，记录仍可下载 |
+| `GET /api/owner/agent-bills/exports/:id` | Permission `bill:view:all`，仅导出发起人 | export id | 同上 |
+| `GET /api/salary/piecework-settlements/export` | Permission `salary:view:all`，复核数据库账号状态 | query `from`/`to`，可选 `workerId`、`status`（`LOCKED` 已锁定未发 / `PAID` 已发放，省略为全部，与计件结算列表筛选一致） | XLSX `200`；输入错误 `400`；未授权 `401` |
+| `GET /api/salary/piecework/export` | Permission `salary:view:all` | query `date` 或 `from`/`to`，可选 `workerId`、`paid`（`paid` 仅已发 / `unpaid` 仅未发，省略为全部，与历史日薪列表筛选一致） | XLSX `200`；输入错误 `400`；未授权 `401` |
 
 Proxy 对已纳入拦截的 API 匿名请求返回 JSON `401`，不重定向到登录 HTML；页面请求仍跳转登录。路由继续校验数据库账号状态、角色及资源所有权，不依赖 Proxy 作为最终授权。PDF 的内联渲染失败与后台任务失败只返回白名单错误码和恢复建议，不返回底层异常正文或部署路径；未知异常统一为 `PDF_GENERATION_FAILED`。
 
 下载响应使用 `private, no-store`；文件名同时提供安全的 ASCII fallback 和 UTF-8 名称（适用的端点）。新增下载接口时保持内容类型、长度、缓存和 `nosniff` 语义。
+
+工单导出、月账导出和 CDR 下载包接口单独处理 `HEAD`：核对与 `GET` 相同，只返回响应头，不增加下载次数，也不写下载审计。CDR 的 `HEAD` 跳转地址按 `HEAD` 签名。当前 Next.js 版本不转发处理函数设置的 `Content-Length`，导出接口的响应因此不含文件长度。新增会计数或写审计的下载接口时同样要单独导出 `HEAD`。
 
 工单 PDF 仅输出每页一个主码的生产主单。工序流转单已移除：`mode=tasks` 下载请求返回 `400`，浏览器打印页返回 `404`。后台任务继续绑定用户、工单和生产版本；兼容缺省或 `mode=order` 的历史任务，拒绝生成或下载旧流转单任务。浏览器打印页 `/print/orders/:id` 使用相同模板与分页规则。
 
@@ -212,7 +222,7 @@ Proxy 对已纳入拦截的 API 匿名请求返回 JSON `401`，不重定向到�
 
 打印工序只读取当前 `workOrderVersion` 的 `ProductionOperation` / `ProductionProgressStep`，排除已取消工序；缺记录时显示空态，不生成旧任务或推测进度。状态来自当前工单，待审批标记只来自真实的 PENDING 修改申请。后台渲染后、下载响应前继续复核账号、范围及生产版本；撤权不返回产物，响应前发现升版返回 `409` 并要求重新生成。
 
-工单主码 `/wo/:orderNo?v=:version` 只读取并分流，不写报工或工资。师傅/打包账号仅进入当前岗位的当前版工序；唯一未完成工序直接进入，多个或全部完成时显示选择页。旧 `task` 参数仍精确校验工单、版本和岗位，禁止越权跳转。
+工单主码 `/wo/:orderNo?v=:version` 只读取并分流，不写报工或工资。师傅/打包账号仅进入当前岗位的当前版工序；唯一未完成工序直接进入，多个或全部完成时显示选择页。旧扫码流程的工单暂停或结束后进入工单页说明原因，工序详情只读显示进度，写入返回 ORDER_NOT_REPORTABLE。旧 `task` 参数仍精确校验工单、版本和岗位，禁止越权跳转。
 
 管理端单笔工单响应的 `order.inlineOperations` 提供核价类型、逐票发货字段和四个提交版本，金额/重量序列化为十进制字符串。只在单笔读取附加，列表 DTO 不携带地址及可编辑收费。准备表单时再次匹配工单修订、编辑版本、生产版本、状态与无待审变更；信息已变化时返回 `null`，不把新表单附在旧抽屉快照。写入继续使用既有核价、物流确认和发货 Action 的授权、版本及幂等校验。
 
@@ -246,16 +256,18 @@ Server Actions 位于 [`actions/`](./actions/)，不是稳定的外部 HTTP API�
 - Bot ID/Secret 仅从服务端配置读取，通知配置读模型不查询或返回 Webhook；客户端只接收脱敏绑定信息。
 - 旧目标的 `testChannelAction` 返回明确错误，不发送消息、不入队。智能机器人真发测试仍由 LIGHT worker 完成，Web 进程不建立长连接。
 - 规则和固定角色路由拒绝新选旧目标；存量启用路由可保留或解除，关闭后携旧目标重新启用会被拒绝。历史日志与存量兼容投递不受 UI 退役影响。
+- `updateRuleAction` 必须携带打开编辑页时的 `expectedUpdatedAt`。领域层锁定规则后再读取启用状态与旧绑定，期间有其他人保存过则拒绝并提示刷新；内容完全相同的重复提交视为已保存，不改动记录。
 - 托管事件规则中保留的旧 `channelIds` 不参与实际投递，启用事件时不重验这些隐藏历史字段；实际接收群只能从角色设置取得，其新增/重新启用校验不变。
 
 ### 工单修改与价格确认
 
 - 建单、修改与报价输入按每面识别烫金颜色别名（哑金/亚金及现行显示名/存储名）；同面重复返回字段校验错误，不能用别名增加颜色数或绕过服务端报价校验。正反面各一次同色合法，仍分别计过版；单个历史名称保持原值，已存金额与快照不重写。
 - 历史工单同面已保存多个别名时，只改名称等非计价资料可保留旧事实。当前 UPDATE 表单未改颜色时省略两面字段；服务端在工单锁内确认没有计价变化后才采用历史校验，仍检查路线、数量边界、颜色上限及其他事实。客户端不能传入兼容开关，显式提交重复别名的新命令继续拒绝。
-- 升级前待审申请使用独立的持久化读取校验；回显的原始颜色（含顺序和提供的聚合数组）与锁内原单完全一致且不改变计价时，预览、批准保留原值并省略颜色写入。申请 JSON、`beforeSnapshot` 不重写，权限、归属、版本和价格确认要求不变。实际改数量、包装、规格、颜色或新增款式仍进入现行报价流程；混合申请触发整单重算时，全部报价事实须通过现行严格校验，不能默默合并旧别名或沿用旧价。
+- 升级前待审申请使用独立的持久化读取校验；回显的原始颜色（含顺序和提供的聚合数组）与锁内原单完全一致且不改变计价时，预览、批准保留原值并省略颜色写入。申请 JSON、`beforeSnapshot` 不重写，权限、归属、版本和价格确认要求不变。实际改数量、包装、规格或颜色仍进入现行报价流程，含新增款式的申请不能预览或批准，只能拒绝或撤回；混合申请触发整单重算时，全部报价事实须通过现行严格校验，不能默默合并旧别名或沿用旧价。
 - MODIFY 提案可携带 `promisedDate: YYYY-MM-DD | null`；省略代表不改、`null` 代表清除。允许 `items: []` 的纯交期申请，但拒绝无实际变化。预览返回 `promisedDateChange: { before, after }`，批准后才写入交期。纯交期等不影响计价的变更保留原加工费、总价和费用快照，不从历史明细重建金额。
 - 普通独立制版费默认 `QUOTED / 0.00`，不再生成版费待定原因。管理员逐款制版明细入口继续保留；人工金额加入应收和新费用快照。彩印烫金含版费套餐、其他未知价格和待补运费的规则不变。旧待定快照可读，重算只将尚未核价的版费转为零，不覆盖已确认人工版费。
-- 待审申请不自动暂停生产。工厂可在待审期间暂停/恢复；这两个仅切换执行状态的操作不使现有申请版本失效。批准暂停中的申请保持暂停，恢复仍须提供恢复证据。已经下发生产的暂停工单可为批准的新版本创建重打任务，仍禁止首次下发绕过暂停。
+- 价格修订分别记录操作人（`createdById`、快照 `actorId`）与核价确认人（快照 `confirmation.actorId/confirmedAt`，同步到工单 `pricingConfirmedById/pricingConfirmedAt`）。提交草稿时沿用管理员议价的，确认人和时间取最后一次有效议价，不取提交人；安排生产、到付清零补录快递费和补录材料单价沿用工单现有确认信息。系统自动确认的确认人为空，仅有管理员整单附加费时也如此，附加费的录入人见收费明细。2026-12-17 之前的修订没有 `confirmation`，不补写。
+- 待审申请不自动暂停生产。工厂可在待审期间暂停/恢复；这两个仅切换执行状态的操作不使现有申请版本失效。批准暂停中的申请保持暂停，恢复仍须提供恢复证据。`resumeFactoryOrderAction` 必须带 `holdDecisionId`，即填写说明时看到的暂停记录；工单锁内先处理重复请求，再核对它仍是最新一次暂停，不一致返回 `HOLD_CHANGED`，不恢复也不写记录，页面刷新为当前暂停原因后重新填写。已经下发生产的暂停工单可为批准的新版本创建重打任务，仍禁止首次下发绕过暂停。
 - 生产改版只承接能唯一对应同一工序、款式或包装组的已完成量；过版工资不重复计入。低于已产量、已产来源无法对应或多款汇总后无法确认各款剩余量的变更整体拒绝。新版完工条件重新检查，旧版报工继续拒绝。旧版仍待开工/进行中的工序与无计件进度步骤在同一批准事务内置为已取消（报工事实不改）；其中带分档烫金报工的旧工序标记需人工核定，管理员在工单提成明细确认后，这些报工日才能锁定计件结算。
 
 实现见 [`actions/order.ts`](./actions/order.ts)、
@@ -268,7 +280,7 @@ Server Actions 位于 [`actions/`](./actions/)，不是稳定的外部 HTTP API�
 - 新建的 `items[].pack` 上限为 12；`packagingGroups[].itemUnitsPerBag` 的一包合计最多 12，混装按各款相加。预报价、创建 schema、创建领域及页面同步校验，不改变旧工单包装及历史报价。数量为正整数；超限须调整，不能自动截断或按零费用放行。
 - `updateOrderAction` 必须携带页面读取的 `expectedEditVersion`。基本信息按当前状态白名单保存；客户不在白名单内，旧表单带来的 `customerRef/customerPartyId` 被丢弃，已存客户列不改动。ADMIN 可修改范围内工单，SALES 仅可修改自己的工单；存在待审批申请时拒绝保存。
 - 管理员编辑页的“关联外部销售”使用 `externalSalesUserId`，只列出启用的 SALES 账号。它更新工单 `submitterId`，同步销售访问范围及后续对账归属，不写入客户主数据 `customerPartyId`。仅 ADMIN 可更换 DRAFT / PENDING_FACTORY / REJECTED / SUBMITTED 的 EXTERNAL_SALES 工单；已有结算、发货、账单（含草稿）或重做关联时拒绝转移。非外部销售工单不得借此转换结算方向。空账号和无效账号拒绝；未更换的历史账号可保留。事务内锁定工单与目标账号并验证递增编辑版本，保留创建人、创建时角色、已存客户列、配送及全部金额快照；日志记录前后账号名称与账号 ID。
-- 完整编辑页用 `shipments` JSON 提交全部现有配送记录的 `id`、收件人、电话、地址、快递代码、`expectedDestinationProvince` 和 `sameDestination`。服务端校验记录集合与工单归属，拒绝新增、遗漏、重复和已发货记录的修改；外部销售需完整联系人。寄付地址变更必须明确确认原计费省份与条件未变；跨省、未核定或计费条件变化不能用普通编辑跳过物流核价。未带配送 JSON 的旧入口不能修改外部寄付地址。
+- 完整编辑页用 `shipments` JSON 提交全部现有配送记录的 `id`、收件人、电话、地址、快递代码、`expectedDestinationProvince` 和 `sameDestination`。服务端校验记录集合与工单归属，拒绝新增、遗漏、重复和已发货记录的修改；外部销售需完整联系人。按收件省份另计运费的工单（`orderBillsLogistics` 为真且非顺丰到付）寄付地址变更必须明确确认原计费省份与条件未变；跨省、未核定或计费条件变化不能用普通编辑跳过物流核价。打样与免费单不另计运费，改地址不要求确认省份，仍核对计费省份未被他人改动。未带配送 JSON 的旧入口不能修改外部寄付地址。
 - 外部销售工单显式修改 `customName` 时不得清空，领域层按工单保存的 `settlementType` 校验，不能以操作者角色绕过；未传该字段的历史局部更新仍按原白名单执行。
 - `packageRequirement` / 外部创建命令 `packRaw` 保持既有字段契约，含义是选填的包装补充说明。保存该文字不变更包装组、分袋组成、实际袋数或入袋费用。
 - 联系信息保存只更新工单及对应配送联系人，不重建款式、分货、包装或历史价格。主地址同步、递增编辑版本与变更日志在同一事务中完成，过期版本拒绝覆盖。
@@ -278,7 +290,8 @@ Server Actions 位于 [`actions/`](./actions/)，不是稳定的外部 HTTP API�
 - 任一收货地址已发货（SHIPPED）后，修改申请只能改交期；取消申请、改款式数量的预览与取消结算预览都拒绝（`lib/order/change-request-shipment-guard.ts`）。
 - `previewOrderChangeRequestPricingAction` 接受 `requestId`、可选的 `expectedPriceRevision` 与 `pendingChargeResolutions`。人工物流决议只适用于本次预览实际待核的收费，需携带收费业务键、发货记录、预览数量、省份、金额和依据。
 - 批准修改须提交 `expectedPriceRevision`；涉及重新计价时，还须将预览返回的 `quoteToken` 作为 `expectedQuoteToken` 提交（`order-change-approval-v1:` 前缀）。服务端持有订单锁后重新核对报价、版本及人工收费内容，变化时拒绝写入并要求刷新预览。无需重新计价的修改不提交报价令牌；拒绝申请不依赖价格版本。
-- 取消参考结算预览返回原参考金额、明细及价目依据，并附 `priceRevision`、`quoteToken`。批准取消必须提交对应的 `expectedPriceRevision` 与 `expectedQuoteToken`；服务端持订单锁重算，核对材料补核、产量、发布价目与参考金额是否变化。过期预览拒绝批准；人工调整结算额仍保留原有依据要求。
+- 取消参考结算预览返回原参考金额、明细及价目依据，并附 `priceRevision`、`quoteToken`。批准取消必须提交对应的 `expectedPriceRevision` 与 `expectedQuoteToken`；服务端持订单锁重算，核对材料补核、产量、发布价目与参考金额是否变化。过期预览拒绝批准；人工调整结算额仍保留原有依据要求。打样工单按已确认的整单价给出参考价，不重算加工、装袋、纸箱：全部完工时 `calculation=PROOF_ORDER_TOTAL_V1`；部分完工时 `calculation=PROOF_PARTIAL_MANUAL_V1`，批准必须同时提交 `settleFee` 与 `settleFeeAdjustmentReason`，缺一即拒绝。普通工单的混装组若只有一款已产，或各款已产数量对应的袋数、盒数不同，返回 `calculation=MIXED_PACKAGING_MANUAL_V1`：加工、纸箱和其他包装组照常计算，该组包装费不计入参考价，批准同样必须提交金额与依据。预览与批准都可选填 `producedItems`（每款一行 `orderItemId`、`producedQty`）：须覆盖全部款式、合计等于 `producedQty`、不少于已登记的逐款实际数量。预览返回 `allocationBasis`：`RECORDED` 为已全部登记或分配没有歧义，`COUNTED` 为采用逐款填写的数量，`ESTIMATED` 为按计划数量推算；`COUNTED` 批准时必须填写 `reviewRemark` 作为清点依据。
+- 简易生产工单已派工但尚未核实是否生产、数量申请待核定或历史生产待核对时，改款预览、取消参考价预览、审批修改或取消，以及管理员直接编辑的预览与保存，都返回 `{ status: 'error', message }`，`message` 写明师傅、工序和核对步骤（来自 `ProductionInputError`），不写入任何数据。
 - `confirmFactoryOrderAction` 的 `expectedQuoteToken` 仅保留旧请求解析兼容；自动准备使用已保存费用，不要求最新目录报价令牌。工单修订号、生产版本及其他守卫保留，详见下文「工单准备与生产安排」。
 - 以上令牌是预览一致性证据，不授予权限，也不替代资源范围、状态机及服务端金额校验。
 - `finalizeOrderPricingAction` 成功结果包含 `productionReadiness`：终价可以先保存，资料不齐时返回 `ready: false` 与具体问题，并记录 `PRICING_CONFIRMED_NOT_READY`；不能把核价成功等同于已经可生产。若实际工序物化抛出预期异常，则事务整体回滚并返回 `{ status: 'error', message }`，不暴露内部 `detail`。未知异常仍交给错误边界处理。
@@ -308,9 +321,9 @@ pnpm test --run
 
 `actions/admin-order-edit.ts` 的 `previewAdminOrderEditAction` 与 `saveAdminOrderEditAction` 接收工单 ID、临时申请 UUID、三种工单版本、资料增量和款式变更。保存另需预览返回的价格版本及报价 token。入口要求 `order:update:post-schedule`（仅 ADMIN），领域层再次检查 ADMIN；所有原有工单状态、历史快照、金额和资源归属校验保留。
 
-资料增量中未传或值为 `undefined` 的字段保留原值；空字符串或字段允许的 `null` 表示主动清空，`false` 仍表示关闭布尔选项。`fields.expectedEditVersion` 必填，`fields.promisedDate` / `fields.isUrgent` 可省略。顶层 `promisedDate` 必须为有效日历日期或 `null`（清除交期），并沿用交期审批规则。`ADD` 款式仅限 DRAFT，且需满足已有包装、模板及生产记录约束；已提交工单不能通过管理端编辑预览或保存新增款式，避免生成无法上传设计文件的新款。
+资料增量中未传或值为 `undefined` 的字段保留原值；空字符串或字段允许的 `null` 表示主动清空，`false` 仍表示关闭布尔选项。`fields.expectedEditVersion` 必填，`fields.promisedDate` / `fields.isUrgent` 可省略。顶层 `promisedDate` 必须为有效日历日期或 `null`（清除交期），并沿用交期审批规则。`ADD` 款式在草稿和已提交工单的预览、保存与修改申请中一律拒绝：新款式没有对应的包装安排，无法计算入袋费用，须新建工单录入。
 
-预览不持久化；保存把资料修改及管理员批准的款式/交期修改纳入同一事务。`UPDATE` 款式支持已有包装组的 `pack` 每包数量，服务端按分袋组成重算袋数及费用。待核运费沿用 `pendingChargeResolutions`，携带票 ID、序号、投影数量、省份、金额与依据；重新预览与保存使用相同核定数据。纯资料或交期修改不接受重算运费。详细约束与演示稿差异见 [管理端编辑工单](./docs/admin-order-edit-design.md)。
+预览不持久化；保存把资料修改及管理员批准的款式/交期修改纳入同一事务。预览返回 `workOrderVersionAfter`（保存后的纸质工单版本）与 `reprintsPaper`（是否作废旧纸单并生成新版待打印请求），按批准时实际采用的阶段计算：暂停中的工单取暂停前阶段，确认框据此说明升版与重印。`UPDATE` 款式支持已有包装组的 `pack` 每包数量，服务端按分袋组成重算袋数及费用。待核运费沿用 `pendingChargeResolutions`，携带票 ID、序号、投影数量、省份、金额与依据；重新预览与保存使用相同核定数据。纯资料或交期修改不接受重算运费。详细约束与演示稿差异见 [管理端编辑工单](./docs/admin-order-edit-design.md)。
 
 
 ### 工单准备与生产安排（2026-10-03）
@@ -330,7 +343,7 @@ pnpm test --run
 
 ### 设计登记、草稿与设置保存
 
-设计上传签名只授权一个临时对象。登记服务核对当前工单权限、大小和源文件 ETag，并按该 ETag 复制到新的正式地址；打印及 CDR 下载读取登记的地址。已登记的历史文件继续按原地址读取。
+设计上传签名只授权一个临时对象。登记服务核对当前工单权限、大小和源文件 ETag，并按该 ETag 复制到新的正式地址；打印及 CDR 下载读取登记的地址。已登记的历史文件继续按原地址读取。登记入参 `clientUploadId` 为可选 UUID，由页面在每次选择文件时生成，重新上传沿用：同一款式已有该编号时返回成功，不再复制文件，也不重复写操作记录和工单版本；文件名或类型与已登记的不一致时拒绝。再次选择同一文件会得到新编号，照常另存一份。
 
 工作台与建单的 `items[].customSizeRequested` 表示主动要求改尺寸。选择后即使尚未填宽高也需人工核价；规格宽高支持两位小数。售后重做提交携带 `idempotencyKey`，同一管理员对同一原单重试相同内容返回既有重做单。
 
@@ -342,9 +355,9 @@ pnpm test --run
 
 ### 逐地址发货登记
 
-`registerShipmentAction(FormData)` 仅允许具有 `order:ship` 权限的管理员，领域层再次检查管理员身份及地址所属工单。参数：`orderId`、`shipmentId`、`expectedVersion`（地址登记版本）、工单的 `expectedRevision/expectedEditVersion/expectedWorkOrderVersion/expectedPriceRevision`、UUID `idempotencyKey`、`trackingNo`、`carrierCode`（空/ZTO/SF/OTHER）、`carrierName`、`confirm`（true/false），可选 `photo` 文件。返回 `{ok,message}`，不返回内部错误。
+`registerShipmentAction(FormData)` 仅允许具有 `order:ship` 权限的管理员，领域层再次检查管理员身份及地址所属工单。参数：`orderId`、`shipmentId`、`expectedVersion`（地址登记版本）、工单的 `expectedRevision/expectedEditVersion/expectedWorkOrderVersion/expectedPriceRevision`、UUID `idempotencyKey`、`trackingNo`、`carrierCode`（空/ZTO/SF/OTHER）、`carrierName`、`confirm`（true/false），可选 `photo` 文件。返回 `{ok,message}`，不返回内部错误。仅保存资料（`confirm=false`）且没有附照片、运单号与物流公司均与已保存内容一致时，返回 `unchanged: true`，不增加地址登记版本和工单版本，也不写日志；未登记过的地址因此仍可分货。
 
-更正已发货地址的承运商也须符合已确定的到付方式。保存资料不改变发货状态；确认要求完整运单及承运商、完工、已确认费用、无待审变更和未完成外协。最后一票复用整单发货及 v2 结算服务，二者和地址、图片、审计记录在同一事务提交；若发货核算改变已确认金额，整个确认回滚，须先完成物流费用复核。重复 UUID 同内容直接返回已保存，不重复结算；不同内容拒绝。
+更改已发货地址的承运商也须符合已确定的到付方式；改为到付前已用其他承运商发出的地址，可以保留原承运商更正单号。保存资料不改变发货状态；确认要求完整运单及承运商、完工、已确认费用、无待审变更和未完成外协。最后一票复用整单发货及 v2 结算服务，二者和地址、图片、审计记录在同一事务提交；若发货核算改变已确认金额，整个确认回滚，须先完成物流费用复核。全部地址发货后发出一条 `ORDER_SHIPPED`，运单号取首个地址（即工单 `trackingNo`），与登记次序和后台任务模式无关。重复 UUID 同内容直接返回已保存，不重复结算；不同内容拒绝。
 
 `GET /api/orders/[id]/shipments/[shipmentId]/labels/[labelId]`：校验当前有效登录状态及工单可见范围，三个 ID 必须属于同一资源链。200 返回 JPEG（private/no-store、nosniff）；未登录 401；不存在或越权 404。图片不使用公开 URL，替换后旧图仍能从历史面单查看。
 
@@ -377,7 +390,14 @@ ADMIN（任意工单）或工单本人 SALES（`submitterId` 为本人），其�
 追加价格修订与操作日志。最多 10 个地址，原地址至少保留一件；拒绝跨工单
 款式/地址、超分配、待审批、已发货、已结算及来源地址已有物流登记的请求。
 外部销售沿用原物流价目，保留原地址人工确认金额及历史证据；新金额进入待核价。
-外部销售草稿按原流程在提交时物化费用（2026-09-24 起不再有内部结算工单）。
+物流费用按分货后的全部地址计算：整单总数量决定能否自动计快递费和纸箱费档位，
+纸箱费只由地址编号最小的一票承担。分货只更新来源地址与新地址的费用，其他地址
+的金额不变。快递费与纸箱费分别判断是否已填写：无法自动计算且未填写的一项返回
+并保存为空金额，状态为 `PENDING_AMOUNT`，界面显示“待核价”，`overrideReason`
+只记录在已填写的费用上；填写 0 才按零元保存。顺丰到付工单的新地址快递费按免收（`WAIVED / 0.00`）保存，
+来源地址已免收的快递费保留原确认记录。到付寄样品提交时快递费即保存为 `WAIVED / 0.00`，并记录提交人和时间；此前以 `ESTIMATED / 0.00`
+保存的到付寄样品，分货时改为免收，改寄付时不把零元当作已审核运费，按工单原物流价目和计费重量计算；
+管理员核定过的寄付快递费（包括零元）在改为到付再改回、且省份和重量不变时恢复原金额和依据。外部销售草稿按原流程在提交时物化费用（2026-09-24 起不再有内部结算工单）。
 
 
 ### 外部销售建单备注与额外地址（2026-09-12）
@@ -393,6 +413,19 @@ ADMIN（任意工单）或工单本人 SALES（`submitterId` 为本人），其�
 业务校验失败返回 `{ status: 'error', message }`；非预期持久化异常返回
 `配送方式更新失败，请刷新后重试`，由当前表单展示，不能导致整页错误边界。
 日志只记录操作、工单 ID 和异常类型，不返回数据库细节。失败不失效页面缓存。
+外部销售草稿提交前没有快递费和纸箱费明细，切换配送方式只保存选择和默认物流公司，不改金额、不生成报价；
+提交时按所选配送方式计算并写入收费明细。已提交的工单缺少物流收费明细时仍拒绝切换。
+已有收费明细的工单在核价完成前取消到付时按原价目重算快递费；无法自动计算的地址恢复为 `PENDING_AMOUNT`
+和空金额，由管理员在核价时填写。分到装盒款式且没有实际重量的地址也属于这种情况，不用纸张重量估算。切换配送方式不改纸箱费的金额和说明。
+
+已进入履约的工单由管理员用 `previewFulfillmentPricingAction` / `finalizeFulfillmentPricingAction` 更正物流费用。
+留空的快递费按工单原价目簿计算，能否自动计费以整单全部地址的总件数判断；超过上限或缺少计费依据时，
+预览返回 `canConfirm: false`，`issues` 按地址写明原因，须填写实际快递费及依据后才能确认。
+已审核的加工费和纸箱费不变。
+
+物流费用更正不写入承运商。切换配送方式时，从未登记的地址，以及尚无单号和面单的待发货地址改用默认承运商
+（到付为顺丰，寄付为中通）；登记过且已发货、已有单号或面单的地址保持原记录，只能用 `registerShipmentAction` 更正。
+到付工单中按其他承运商登记的地址，详情、列表和打印件都显示实际登记的承运商。
 
 ### 销售详情只读投影（2026-09-12）
 
@@ -414,10 +447,15 @@ ADMIN（任意工单）或工单本人 SALES（`submitterId` 为本人），其�
 - 建单与编辑不再提供客户选项（2026-09-27 客户字段停用）；原按销售限定的客户查询与写入校验随之删除。销售列表、详情与 `GET /api/orders/sales/[orderNo]` 不再返回 `customerRef/customerPartyId`。
 - 销售工单详情及编辑共同使用 `getSalesOrderDetailById` 的显式查询与序列化；通用 `getOrderDetail` 不再用于销售编辑。工单自身收件信息继续可见，内部改价说明、成本及生产记录不进入销售 DTO。
 - `cancelOrderAction` 允许 ADMIN / SALES。SALES 必须提交 `expectedEditVersion` 和取消原因；领域事务再次校验所有权、版本、无待审申请及 DRAFT / PENDING_FACTORY / REJECTED 状态。已确认订单仍走审批取消；ON_HOLD 通过已保存暂停决定还原原生产阶段后校验取消申请和结算。
-- `submitOrderAction` 支持 REJECTED 补正重提：禁止待审申请、缺图或失效报价；重新计算并确认报价，回到 PENDING_FACTORY 由工厂复核。补正通知使用独立去重键。
+- `readOrderSubmissionResultAction(orderId)` 供建单页在没有收到提交回执时核对原工单，需要 `order:create`，销售只能读到自己的工单。返回 `state`：`draft`、`submitted`（附是否可安排生产和报价是否含待核价项）、`rejected`、`cancelled` 或 `missing`。建单页每次重试提交前先核对，`submitted` 直接按提交成功处理，不再次提交。
+- `findCreatedOrdersAction(submissionIds)` 供建单页恢复本机草稿时核对此前的建单请求是否已经成功，需要 `order:create`，一次最多 20 个建单编号，只返回当前账号创建的工单：`submissionId`、`orderId`、`orderNo`。
+- `submitOrderAction` 返回 `quote_changed` 时，`latestFees` 给出与新 `quoteToken` 对应的完整报价 `quote`（款式、包装、物流、制版费和待核原因，顺序与工单一致）及管理员整单费用的净额 `otherCharges`，各项相加等于 `quotedFee`；寄样、打样没有逐项费用，`latestFees` 为 `null`。
+- `submitOrderAction` 支持 REJECTED 补正重提：禁止待审申请、缺图或失效报价；重新计算并确认报价，回到 PENDING_FACTORY 由工厂复核。管理员已添加的整单费用、减免和制版明细继续有效，计入待确认金额、确认凭证、`quotedFee`、`totalAmount` 与核价记录；这些收费在确认前改动时须重新确认。减免使合计低于加工费时拒绝提交，提示联系管理员调整。补正通知使用独立去重键。
+- `listOrderItemDesignsAction(orderItemId)` 供建单页和工作台的打样表单核对已上传的设计文件，需要 `design:upload`，管理员不限工单，销售只能读取自己创建的工单。图片返回短期预签地址，CDR 的 `fileUrl` 固定为空。
+- `refreshDesignFilesAction()` 在上传、删除设计文件或没有收到登记结果后更新当前工单页，需要 `design:upload`，没有参数和返回值。断网或服务异常时调用失败、页面保持原样，由设计文件区提示重新读取；这里不使用客户端的 `router.refresh()`，它取数失败会改为整页跳转，丢失提示和待重新上传的文件。
 - 图稿登记与删除只开放 DRAFT / REJECTED；驳回补正在工单锁内增加业务/编辑版本，操作记录保存文件前后标识、类型、URL 和大小，旧 OSS 对象不删除。确认/生产/暂停期间不能直接换稿。
 - `/sales/bills`、详情与标题均读取 `AgentMonthlyBill`，以当前销售 ID 限定归属；金额和明细来自月账单自身保存值，草稿不计入待支付。销售入口不再读取旧 `Bill`；管理端历史归档不变。
-- 销售详情返回当前驳回/暂停原因、说明、受影响款号和时间；不暴露执行人及恢复内部证据。有包装组时不提供新增款式入口，服务端原拒绝校验保留。
+- 销售详情返回当前驳回/暂停原因、说明、受影响款号和时间；不暴露执行人及恢复内部证据。修改申请不能增加款式，页面不提供入口，服务端同样拒绝；以前留下的加款申请只能拒绝或撤回。
 
 ### 销售编辑页新增收货地址（2026-09-12）
 
@@ -437,13 +475,19 @@ F48：同一入口增加 `packagingName`，仅更新该工单所属包装组名�
 
 - `editItemRemarkAction(orderId, itemId, previous, formData)`：要求 `order:create`；领域层仅允许管理员。接收 `expectedEditVersion` 与最长 1000 字的 `remark`，统一换行符为 LF，空白清空为 null；待审批和不可编辑状态拒绝。校验款式归属，事务内保存备注、推进编辑/业务版本并记审计；不改变金额、价格版本、纸质工单版本或生产数据。返回 `success`、带 `fieldErrors` 的 `invalid` 或业务 `error`。
 - `addOrderShipmentAction` 沿用既有预览凭证与四版本校验，销售可对本人工单调用；销售不可传人工物流费用。其他分货、物流登记、已结算和收费历史限制保持不变。
-- 共享修改申请表单支持既有款式 `pack`（每袋数量），只在领域允许的未生产阶段、且款式有唯一包装明细时提供输入。它仍经过修改申请、计价预检与管理员审批，不通过基础资料保存直接改包装或金额。
+- 共享修改申请表单支持既有款式 `pack`（每袋数量），只在领域允许的未生产阶段、且款式有唯一包装明细时提供输入。它仍经过修改申请、计价预检与管理员审批，不通过基础资料保存直接改包装或金额。变更前的每袋（盒）数量取自包装明细；`proposedChanges.packaging` 记录每款每袋（盒）数量和各组袋（盒）数的前后值，供审批与历史展示，批准时仍按最新工单重新计算。
 
 ### 发布整改后的认证与表单契约（2026-09-11）
 
 Proxy 仅将包含非空 `user.id`、合法且未过期 `expires` 的 session 视为已登录；错误对象、数组、缺字段和过期 session 均拒绝。页面跳转登录，受保护 API 返回 401；数据库账号状态、权限和资源所有权仍在服务端检查。
 
 月账单生成、确认、收款与抵扣 action 在 strict schema 前仅过滤字段名以 `$ACTION_` 开头的 React 表单协议元数据；未知业务字段仍拒绝。该兼容处理不改变账单冻结、Decimal 金额、幂等键或历史快照。
+
+`confirmAgentMonthlyBillAction(billId, previous, form)`（ADMIN，`bill:manage`）必须提交 `reviewToken`，即账单详情页显示的金额、工单明细与跨月调整的标识（`lib/agent-monthly-billing/review-token.ts`）。确认时在账单锁内按最新结算更新草稿并重新计算标识；不一致时保存更新后的草稿、不确认、不生成零元收款记录，返回 `error` 并刷新页面供重新核对。已确认账单以相同标识重复提交返回原结果，标识不同则提示刷新。
+
+`markAgentMonthlyBillPaidAction(billId, previous, form)`（ADMIN，`bill:mark-paid`）只按账单锁定金额登记一张收款记录。账单已收款时，提交的收款方式和流水号与已登记的相同视为重复提交，返回原结果；不同则不写入、不刷新页面，返回 `error`，提示中列出已登记的金额、时间、方式和流水号，并说明本次资料未保存。
+
+`createAgentMonthlyBillCreditAction(billId, previous, form)`（ADMIN，`bill:manage`）先保存抵扣或补收，再计入后续草稿账单。成功提示按本笔全部计入记录（含已确认账单上的计入，与来源明细同一口径 `creditAllocationSummary`）说明：全部计入、尚未计入，或已计入金额与剩余待计入金额。未保存的 `invalid` / `error` 结果带 `entry`（提交的类型、金额和原因），供重新载入的页面保留输入。保存成功而计入失败时返回 `{ status: 'error', adjustmentSaved: true }`，页面改为提供 `resumeAgentMonthlyBillCreditAction(billId, previous, form)`（同权限，仅接受 `creditId`，校验记录属于该账单），只重新计入原记录。来源工单存在已保存、可计入却未计入的记录时，新的录入被拒绝；完成计入后可继续登记，金额与原因相同的独立记录不受限制。
 
 部署 jobs gate 仅在明确的 development/test inline 模式与完整健康摘要一致时接受 optional/null 机器人状态；production 仍拒绝 null、必需 worker 缺失或版本不符。production smoke 对无效 cron token 只接受 401，缺配置的 503 失败。
 
@@ -463,12 +507,14 @@ PDF 生成接口仍执行认证、角色和资源所有权校验；页面下载�
 `requestBatchPrintAction` 要求 `order:view:all`，领域层复核账号启用且为 ADMIN。
 输入为 UUID `requestId` 和按列表顺序排列的 1–50 个不重复 `orderIds`。
 成功返回 `{status: 'queued', jobId}`；选择无效返回按所选顺序编号的问题项，不创建部分任务。
+入队前逐单核对打印后能否记为已打印（`renderedPrintBlocker`，与记录时同一规则）：不在生产中的工单返回当前状态与原因；已暂停的工单只有当前版本有待补打或已打印的打印任务才放行。
 使用 HEAVY 队列 `ORDER_BATCH_PDF`，不改变工单状态或创建生产下发记录。
 
 `GET /api/orders/batch-print/:jobId` 返回私有、不缓存的进度 JSON：
 `status`（pending/ready/failed/unavailable）、`completed`、`total`、`issues`；
 pending/unavailable 另有 `phase`（queued/rendering/merging）。
-同账号同有序内容的进行中任务复用；同一十五分钟时间窗内完整有效结果复用，不依赖客户端 requestId 相同。
+同账号同有序内容的进行中任务复用；同一十五分钟时间窗内任一完整有效且文件仍可读的结果复用（含首次失败后的重试结果），不依赖客户端 requestId 相同。
+该范围的在途检查与入队在同一事务内先取 `pg_advisory_xact_lock`，并发申请只排一个任务；申请处理期间刚完成的任务，锁内会再查一次，文件可读就直接复用。
 仅创建者可读；账号权限每次复核。`view=download` 下载合并 PDF，`view=inline` 内联打开。
 下载返回 200；未登录 401；无权限或任务不存在 404；未就绪或工单内容变化 409；
 文件过期或读取失败 503；非法 view/id 400。所有响应 `Cache-Control: private, no-store`。
@@ -477,13 +523,13 @@ pending/unavailable 另有 `phase`（queued/rendering/merging）。
 打印记录（业主 2026-10-02「点打印即记已打印」，`actions/order-print-record.ts`，均要求 `order:change:review`，领域层复核 ADMIN）：
 
 - `recordOrderPrintedAction({orderId, workOrderVersion, contentKey, attemptKey})`：打印页渲染时由服务端绑定（`contentKey` 为生产指令摘要，`attemptKey` 为 `print-page:<UUID>`；`.bind` 参数不是防伪凭据，管理员自行构造只影响其本就能做的记录），关闭打印对话框后调用。返回 `{status:'success', outcome}`，`outcome` 为 `MARKED`（已记录，失效 `/orders` 与详情）、`ALREADY_PRINTED`（本版本已打印）、`STALE`（版本或纸面生产指令已变，不记录）、`NOT_PRINTABLE`（已不在生产中）；已知业务错误返回 `{status:'error', message}`，未知异常继续抛出。每个尝试的结果写入 `OrderPrintAttempt`，同一 `attemptKey` 重放只返回原结果。
-- `recordBatchPrintAction({jobId, attemptId})`：浏览器取得批量打印文件后调用（`attemptId` 为 UUID，每次打开 / 下载一个，同一次的重试沿用）。任务不属于本人或文件未就绪返回错误；同一尝试已整批记过则直接返回原结果（不再核对文件与内容）；首次记录时文件已过期、任一工单内容已变或不在生产中返回 `{status:'error', message}` 且整批不写。同一尝试的并发请求按尝试串行，后到的拿到锁后先重查账本再判断；文件探测在事务外（OSS 限时 10 秒）。浏览器在记录成功或结果未知（网络中断）时交付已取得的文件，明确失败时不交付。成功返回 `{status:'success', marked}`（本尝试记录的张数）。每张工单的尝试键为 `batch-print:<sha256(jobId:attemptId) 前 32 位>:<工单>`（绑定打印任务），重放返回原结果；同一文件之后再打开是新尝试，会记录期间新建的补打任务。
+- `recordBatchPrintAction({jobId, attemptId})`：浏览器取得批量打印文件后调用（`attemptId` 为 UUID，每次打开 / 下载一个，同一次的重试沿用）。任务不属于本人或文件未就绪返回错误；同一尝试已整批记过则直接返回原结果（不再核对文件与内容）；首次记录时文件已过期返回 `{status:'error', message}`；任一工单内容已变或不在生产中返回 `{status:'error', message, issues}`（`issues` 为文件中的位置与各自原因，页面按工单号列出），整批不写。同一尝试的并发请求按尝试串行，后到的拿到锁后先重查账本再判断；文件探测在事务外（OSS 限时 10 秒）。浏览器在记录成功或结果未知（网络中断）时交付已取得的文件，明确失败时不交付。成功返回 `{status:'success', marked}`（本尝试记录的张数）。每张工单的尝试键为 `batch-print:<sha256(jobId:attemptId) 前 32 位>:<工单>`（绑定打印任务），重放返回原结果；同一文件之后再打开是新尝试，会记录期间新建的补打任务。
 
 ### 空白封单价与材料补核（2026-09-20）
 
 `createCatalogPaperAction` 继续要求 `material:manage`，按名称、整数克重与复核标记创建基础纸张；该动作不授予空白封销售准入。旧 `enablePaperSpecificationsAction` 及其协议已删除。
 
-`actions/blank-paper.ts` 的 `addBlankPaperAction` 要求 `dict:price:manage`；仅新建纸张时额外要求 `material:manage`。接收 `priceBookId`、ISO `expectedUpdatedAt`、已有/新建 `paper` 及六种标准 `specifications` 的金额。`updateBlankPriceMatrixFormAction` 以服务端绑定的格子身份读取实际提交字段；未提交字段不变，已有格清空/0 保存为停售，新空格留空不写规则。事务持价格写锁，重验纸张、收费类别、草稿版本与金额，保存价格及审计；不创建或启用 Product。成功/已知业务失败返回结构化结果，授权与未知异常不吞掉。
+`actions/blank-paper.ts` 的 `addBlankPaperAction` 要求 `dict:price:manage`；仅新建纸张时额外要求 `material:manage`。接收 `priceBookId`、ISO `expectedUpdatedAt`、已有/新建 `paper` 及六种标准 `specifications` 的金额。`updateBlankPriceMatrixFormAction` 以服务端绑定的格子身份读取实际提交字段；未提交字段不变，已有格清空/0 保存为停售，新空格留空不写规则。已有纸张与每个格子都带填价时显示的克重和纸名，写入时与当前纸张资料不一致即拒绝并要求刷新。没有改价的格子不校验纸张状态，也不写入。事务持价格写锁，重验纸张、收费类别、草稿版本与金额，保存价格及审计；不创建或启用 Product。成功/已知业务失败返回结构化结果，授权与未知异常不吞掉。
 
 空白封候选和新准入仅消费当前生效正价，纸张启用/缺货和 120g 保护继续有效。新明细 `productId=null`；纸张、克重、规格、实际尺寸及工艺仍须完整。STOCK_BLANK 允许不传 Product，其他路线仍要求匹配产品或合法人工核价说明。目录键不是数据库 ID，服务端重新从价目核验；新建、正式提交、改单新增/身份切换、打样和工作台共用准入。
 
@@ -498,7 +544,7 @@ pending/unavailable 另有 `phase`（queued/rendering/merging）。
 - 特殊用途先存无价格草稿，再复用 `submitOrderAction(orderId,quoteToken)` 事务、所有权校验及报价变化响应。寄样保留真实数量，不要求生产工艺或设计图；打样须真实工艺与设计图片。寄样包装取当前已发布的最小数量档或指定有效规则。2026-09-30 起，寄付样品按收件省份与物流价目首重默认计费并自动确认；缺少有效价目或必要依据时仍须处理，超重由管理员在履约费用调整，不能套用到顺丰到付。
 - 打样复用 `previewOrderPricingReviewAction` / `finalizeOrderPricingAction`，仅管理员填写单一「整单总价」。账本唯一收费键 `ORDER:PROOF:TOTAL`（SAMPLE_FEE）；款式、入袋加工均含在整单价内，保持零分项。空值、负数、超限、额外加工费及过期版本拒绝；明确 0 元须有定价依据。确认后的打样在下发/生产/打包阶段可沿此入口调整整单价，已结算禁止调整。普通工单核价状态范围保持原样。
 - 寄样在费用与资料校验通过后自动进入 PACKING，直接登记发货，不需下发或安排师傅，也不生成加工工序或计件工资；打样沿正常生产流程。打样发货不重算物流应收，附加收费/顺丰到付金额更正入口不适用。寄样沿原价目版本补录实际重量与运费，包装规格保持选中档位。
-- 首版样品用途的生产款式修改申请暂不开放；收件信息、备注、交期和取消沿原权限路径。变更生产款式应新建工单，保留原单历史。
+- 首版样品用途的生产款式修改申请暂不开放，销售申请表单和管理员编辑页都不提供改款，写入时同样拒绝；收件信息、备注、交期和取消沿原权限路径。变更生产款式应新建工单，保留原单历史。
 
 实现、测试及本地操作见 [寄样与打样开发任务](./docs/寄样与打样开发任务.md)。
 
@@ -508,7 +554,9 @@ pending/unavailable 另有 `phase`（queued/rendering/merging）。
 - `finalizeOrderPricingAction` 接受相同的 `editAll` 标志及原有版本、金额、依据字段。在同一工单锁与事务中校验价格／工单版本、待审批申请、金额精度、合计、资源归属，保存可信人工价格和价格修订。仅 ADMIN 可使用；外部销售不可通过构造参数越权。
 - 全项模式用于已提交至发货后的未结算收费工单；草稿／驳回待修改／作废／结算／归档不可用。管理员新建入口“创建并编辑收费”先执行原提交与上传校验，再进入收费编辑，避免提交重新报价覆盖人工价。
 - 顺丰到付快递费必须为零。2026-09-24 起不再有工厂直单与内部销售工单，全项收费编辑只对外部销售收费工单开放。
-- 寄样仅快递＋包装耗材；打样仅一条整单总价。逐款制版通过现有制版明细维护，不能同时重复恢复已免收的汇总版费；附加收费、优惠继续使用现有商业明细接口。已有经审批调整允许有符号金额，普通费用不能为负数。
+- 寄样仅快递＋包装耗材；打样仅一条整单总价。逐款制版通过现有制版明细维护，单价最高 99,999,999.99 元，总额另按工单金额上限核对，不能同时重复恢复已免收的汇总版费；附加收费、优惠继续使用现有商业明细接口。已有经审批调整允许有符号金额，普通费用不能为负数。
+- 工单合计不得低于加工费，即减免合计不能超过其他收费之和。附加费用与制版明细维护、全项收费编辑、更正物流费用（预览与确认）、切换顺丰到付、新增发货地址、修改审批和发货定稿在写入前统一核对；管理员收到减免上限，销售收到联系管理员调整的提示，工单保持原样。
+- 发货沿用管理员核定的快递费和纸箱费，金额与依据不按价目重新计算，只把状态改为 `FINAL`。`shipOrderAction` 同时提交了不同的计费重量或省份时返回 `error`，提示先在“更正物流费用”中重新核价；同时填写实际快递费和依据的，按填写金额保存。`registerShipmentAction` 逐项比较发货前后的收费，任何一项金额变化都拒绝确认。打样整单价、附加费用等其余仍为 `ESTIMATED` 的收费在发货时同样改为 `FINAL`，金额与依据不变；此前已发货、仍为 `ESTIMATED` 的在结算时改为 `FINAL`。
 
 ## 计件工价管理（2026-09-16）
 
@@ -559,7 +607,7 @@ pending/unavailable 另有 `phase`（queued/rendering/merging）。
 
 `createOrderAction` 的 `items[].designGroupKey` 为可选 nullable UUID。同一工单内相同标识的材料、工艺和稿件版本必须一致，规格与数量可不同；缺失标识的明细独立处理。该字段只保存分组，不参与金额计算或赋予资源访问权限。外部销售仍经过禁止收费字段的命令边界。
 
-批量工作区复用单工单 create/quote/upload/submit，不新增绕过鉴权的批量 API。每张工单使用独立、稳定的 `clientSubmissionId`，创建结果立即记录；上传或提交失败继续已有草稿，不对已成功工单重放创建。
+批量工作区复用单工单 create/quote/upload/submit，不新增绕过鉴权的批量 API。每张工单使用独立、稳定的 `clientSubmissionId`，同一张待建工单里的样品和普通单也各用自己的编号，创建结果立即记录；上传或提交失败继续已有草稿，不对已成功工单重放创建。
 
 创建事务在首条 `OrderLog(action=CREATE).changedFields.createRequest` 保存 v1 请求指纹（规范化对象键顺序后的 SHA-256）。同一提交标识的重试必须同时匹配创建人、归属销售及首次请求事实；事务内命中与唯一键冲突恢复均执行相同检查。不同内容或旧记录缺少指纹时返回含原工单号的核对提示，不能作为新内容保存成功，也不自动生成新提交标识。该元数据不展示为费用或操作变更；历史工单与价格快照不回填。
 
@@ -572,7 +620,7 @@ pending/unavailable 另有 `phase`（queued/rendering/merging）。
 
 ### 报工刷新防重（2026-09-21）
 
-扫码页面使用 `batch:N` 请求作用域；进入 `/worker/tasks/[id]` 时若地址没有合法的 `reportBatch`，页面按本人在该工序/步骤已有的报工条数（计件只数 `REPORT` 行）推导 N，并重定向到 `?reportBatch=N` 固定批次；地址栏已有的 reportBatch 只在不大于该条数时沿用（即曾推导过的批次），更大的值同样重定向到 N，避免写入后与之后推导的批次相撞。报工 action 在身份与数量验证后，将工序/步骤、当前登录人、合格/缺陷/返工数量、工单件数进度、上海日期和批次序号派生为 SHA256 标识，交给原有事务幂等校验。同一地址刷新重试复用标识；报成功后重新扫码或从列表、工单页进入得到新的批次，同量新批次照常入账；“再报一批”链接回到不带 reportBatch 的入口，由页面按最新报工条数重新推导：本批已入账得到新批次，尚未入账仍是本批（客户端不自增批次号，避免跳号后与重新进入推导的批次相撞）。命中已有报工时 action 仍返回 `status: 'success'` 且 `idempotentReplay: true`，表单提示这一批已记录、未重复计入，并指向“再报一批”。原有不带 batch 前缀的客户端请求标识仍兼容。P2024/P2028 在建单和报工 action 返回可重试错误，不暴露数据库异常。
+扫码页面使用 `batch:N` 请求作用域；进入 `/worker/tasks/[id]` 时若地址没有合法的 `reportBatch`，页面按本人在该工序/步骤已有的报工条数（计件只数 `REPORT` 行）推导 N，并重定向到 `?reportBatch=N` 固定批次；地址栏已有的 reportBatch 只在不大于该条数时沿用（即曾推导过的批次），更大的值同样重定向到 N，避免写入后与之后推导的批次相撞。报工 action 在身份与数量验证后，将工序/步骤、当前登录人、合格/缺陷/返工数量、工单件数进度和批次序号派生为 SHA256 标识，交给原有事务幂等校验。标识不含日期，同一地址刷新重试或隔天重试都复用标识；记账日期由写入时的数据库时钟决定。旧版本写入的标识含请求当天的上海日期，同一批已有这种记录时沿用原标识，升级后重试仍不重复计入；报成功后重新扫码或从列表、工单页进入得到新的批次，同量新批次照常入账；“再报一批”链接回到不带 reportBatch 的入口，由页面按最新报工条数重新推导：本批已入账得到新批次，尚未入账仍是本批（客户端不自增批次号，避免跳号后与重新进入推导的批次相撞）。命中已有报工时 action 仍返回 `status: 'success'` 且 `idempotentReplay: true`，表单提示这一批已记录、未重复计入，并指向“再报一批”。原有不带 batch 前缀的客户端请求标识仍兼容。P2024/P2028 在建单和报工 action 返回可重试错误，不暴露数据库异常。
 
 ### 无计薪进度车道（2026-09-21 业主确认）
 
@@ -584,15 +632,27 @@ pending/unavailable 另有 `phase`（queued/rendering/merging）。
 - `resolveUnknownNotification` 对已删除事件（`CS_PERIOD_ENDING` / `CS_PERIOD_SETTLED`）的 `NOT_DELIVERED_RETRY` 在写入前拒绝（`RETIRED_EVENT`），action 返回“该通知事件已停用，无法重发；请核对后确认已送达或忽略”；`DELIVERED` / `IGNORED` 照常可用。同组仍有 `RETRYING` 日志（升级前已确认未送达）时，已删除事件在最后一条 UNKNOWN 收尾后**不**重新入队（2026-09-26 修复：此前会把任务改回 PENDING，处理器拒绝后这些日志永远停在 RETRYING）：同一事务内以 CAS（`id` + `deliveryKey` + `RETRYING` + `deliveryStateVersion`）把它们关闭为 `FAILED`（`IGNORED` 沿用“人工忽略：理由”，`DELIVERED` 记“人工核对：未送达；事件已停用，不再重发”），任务保持 `DEAD`、`lastErrorCode` 改为 `NotificationReplayTerminalError`（运维页不再给“去通知页处置”），审计行 `after.retiredEventClosedLogs` 逐条记录；返回值 `retiredClosedCount` 供 action 提示。通知页由服务端纯函数 `lib/notification/unknown-retry-availability.ts` 给出不可重发原因，组件据此禁用按钮。
 - 升级前已处于 `RETRYING` 的同组日志：对最后一条 `UNKNOWN` 选择“确认已送达”或“忽略”时，事件已删除则不再重新入队，这些日志在同一事务内按 CAS 关闭为 `FAILED`（确认已送达时记“人工核对：未送达；事件已停用，不再重发”，忽略时沿用忽略理由），任务保持 `DEAD`（`ec43cf66`）。
 
+### 通知投递的恢复与人工核对（2026-12-17）
+
+- 任务是否等待人工核对，以同一投递键下的 `UNKNOWN` 日志为准，包含此前执行已写入的记录。重新领取、重发、失败收尾与最后一次租期过期都按全部 `UNKNOWN` 日志判断；只要存在，任务就停在 `DEAD` / `NotificationDeliveryUnknownError`，规则停用也不例外。
+- `resolveUnknownNotification` 接受已经结束的任务（`DEAD` 或 `SUCCEEDED`），升级前误记为普通超时或成功的任务也能核对；任务仍在等待或执行时返回 `JOB_NOT_READY`。
+- 没有 `destinationFingerprint` 的历史日志无法核对原群，`NOT_DELIVERED_RETRY` 在写入前返回 `DESTINATION_UNVERIFIABLE`，通知页同时禁用按钮并说明原因；`DELIVERED` / `IGNORED` 照常可用。同组重新入队时，缺少该字段的 `RETRYING` 日志先关闭为 `FAILED`，其余群照常补发，返回值 `unverifiableClosedCount` 与审计 `after.unverifiableClosedLogs` 记录这些日志。
+- `closeUndeliveredNotificationAction`（`notification:config`）结束自动重试已经停止的消息：仅接受 `RETRYING` 且任务为 `DEAD` 的日志，按 `deliveryStateVersion` 校验并要求 1–500 字理由。日志改为 `FAILED`（“人工关闭：理由”），审计动作为 `CLOSE_UNDELIVERED_NOTIFICATION`，任务保持原状，不发送消息。
+- 完工通知人工重发前重新核对工单：已取消或已改版时不发送，重发目标的 `RETRYING` 日志关闭为 `FAILED` / `notification superseded before webhook send`，任务正常结束。
+- 交期逾期通知（`ORDER_OVERDUE`）在每次发送和人工重发前按 `scanOverdueOrders` 的口径重新核对工单：已不在需要催交的状态（如已发货、已取消）或交期已改到今天及以后时不发送，处理方式同上。仍逾期的首次发送和自动重试按工单当前的交期、逾期天数与状态重新生成内容；人工重发沿用原内容。
+- 通知任务等待重试时：管理员取消任务（`cancelPendingBackgroundJob`），同一事务内把该投递键下 `RETRYING` 的日志关闭为 `FAILED` / `notification job cancelled before send`（通知页显示“发送任务已取消，未发送”）；规则停用或群移出规则后，下一轮执行把这些日志关闭为 `FAILED` / `notification target removed before send`。`UNKNOWN` 日志两种情况都不改动，仍走人工核对。
+- 带有 `manualReplay` 的通知任务耗尽次数后，同一 `dedupeKey` 的业务触发不会重新入队，也不覆盖原收件群和原内容（`enqueueBackgroundJob` 返回 `requeued: false`）。管理员可在后台任务页重试原任务，或在通知页选择“不再补发”。
+- `/api/cron/production-alerts` 每 10 分钟复扫，对同一次下发（`releaseKey`）或同一条报工记录重复提交同一 `dedupeKey`，入队时传 `keepDead: true`：已耗尽次数的生产提醒保持 `DEAD`、次数不变并留在通知页待处理，不再随复扫自动续加投递次数；明确补发由管理员在后台任务页重试原任务。重新下发会产生新的 `releaseKey`，照常建新任务。
+
 ### PDF 单张下载、状态查询与恢复（2026-09-30）
 
 开发单张下载默认 `PDF_ORDER_MODE=direct`；生产必须显式配置 direct 或 queued，缺少/非法配置返回 503 `PDF_CONFIGURATION_INVALID`。direct 模式：在 Web Node 进程生成，不入队、不要求 HEAVY 心跳或产物存储。相同账号/角色/工单/完整打印内容/base URL 合并并发请求，最多缓存五分钟（每进程 32 MiB、16 份；超大文件只返回不缓存）。每进程最多四个不同请求在途，Chromium 串行执行，每次独立上下文；包含等待在内上限 45 秒。超过容量返回恢复页 503 `PDF_BUSY`；客户端断开只结束自己的等待（499 空响应），不取消其他订阅者。每次下载仍复核当前身份、资源所有权和完整内容（包括未升版修改），内容改变返回 409。`regenerate=1` 绕过完成缓存，但仍合并同内容的在途请求。HTTP 始终 `private, no-store`，与服务内部短时复用不同。
 
-`PDF_ORDER_MODE=queued` 使用原 durable 队列路径；后台模式为 inline 时返回 503 `PDF_CONFIGURATION_INVALID`，不静默改用 direct。已有 `jobId` 在 durable 模式下继续走原授权任务，不会误生成新任务；重复、空或非法 jobId 返回 400。旧任务内容标识与当前内容不同或缺失时拒绝返回产物，提示重新生成。批量打印接口始终沿用原队列。单张 PDF 的 `view=inline` 协议保留，页面“打印”入口使用 `/print/orders/:id?autoprint=1`，减少对浏览器 PDF 插件的依赖。
+`PDF_ORDER_MODE=queued` 使用原 durable 队列路径；后台模式为 inline 时返回 503 `PDF_CONFIGURATION_INVALID`，不静默改用 direct。已有 `jobId` 在 durable 模式下继续走原授权任务，不会误生成新任务；重复、空或非法 jobId 返回 400；参数名只认区分大小写的 `jobId`，`JOBID`、`jobid` 等只差大小写的写法也返回 400，不按新渲染处理。旧任务内容标识与当前内容不同或缺失时拒绝返回产物，提示重新生成。任务、工单和账号都匹配，但工单在排队或生成期间已升版或打印内容已变化时，用原 jobId 下载或查询返回 409 `PDF_VERSION_CHANGED`（标题“工单内容已更新”），重试入口改为重新生成当前内容；属于其他账号、角色或工单的 jobId 仍按任务不存在处理。批量打印接口始终沿用原队列。单张 PDF 的 `view=inline` 协议保留，页面“打印”入口使用 `/print/orders/:id?autoprint=1`，减少对浏览器 PDF 插件的依赖。
 
 `GET /api/orders/:id/pdf?jobId=...&status=1` 仅用于 durable 已有任务，不创建新任务。重复或非法 status、缺 jobId、inline 模式下查询状态均返回 400。仍先验证账号、工单范围及任务绑定；200 JSON `{state:"ready"}` 仅在读取产物并完成生成后权限/版本复核后返回，不包含 PDF 字节或存储位置。202 JSON 返回 `{state:"pending", title, message, retryUrl}`；失败响应返回 `{state:"failed", title, message, retryUrl, code?}`，沿用 409/500/503。所有响应不允许公共缓存；401/404 沿用认证及资源拒绝协议。
 
-202 HTML 每次查询结束后等待 3 秒再查询，单次网络查询上限 15 秒、页面自动查询上限两分钟；不刷新整页、不自动抢焦点。就绪后再次通过授权下载路由打开 PDF；短暂网络异常每 10 秒重试，连续三次失败后停止；401/403 和业务终态立即停止。绑定 jobId 的 PDF_WORKER_UNAVAILABLE（503）页面及查询响应保留原任务，每 10 秒重试，仍受两分钟页面上限约束，HTTP/JSON 状态契约不变。批量打印对连续不可用或网络异常限制 120 秒，正常生成中的任务继续查询，手动刷新重启异常等待窗口。禁用 JS 时仍可手动查询。HTML 提供网页打印、返回工单，以及仅对 `ops:jobs:manage` 角色显示的后台任务入口；跳转目标仍独立授权。
+202 HTML 每次查询结束后等待 3 秒再查询，单次网络查询上限 15 秒、页面自动查询上限两分钟；不刷新整页、不自动抢焦点。就绪后再次通过授权下载路由打开 PDF；短暂网络异常每 10 秒重试，连续三次失败后停止；反向代理限流返回 429 时保留原页，每 10 秒再查，不计入网络失败次数，仍受两分钟上限约束（部署示例中带 jobId 的状态查询与完成后的打开各自单独限流，不占渲染额度；查询额度用满时打开仍可通过）；401/403 和业务终态立即停止。绑定 jobId 的 PDF_WORKER_UNAVAILABLE（503）页面及查询响应保留原任务，每 10 秒重试，仍受两分钟页面上限约束，HTTP/JSON 状态契约不变。批量打印对连续不可用或网络异常限制 120 秒，正常生成中的任务继续查询，手动刷新重启异常等待窗口。禁用 JS 时仍可手动查询。HTML 提供网页打印（与工单“打印”同一入口 `/print/orders/:id?autoprint=1`，就绪后调起浏览器打印，管理员关闭打印框后记一次已打印）、返回工单，以及仅对 `ops:jobs:manage` 角色显示的后台任务入口；跳转目标仍独立授权。
 
 已知错误包括 PDF_WORKER_UNAVAILABLE、PDF_QUEUE_DELAYED、PDF_FONT_UNAVAILABLE、PDF_BROWSER_VERSION_MISMATCH、PDF_LAYOUT_OVERFLOW、PDF_ARTWORK_UNAVAILABLE、PDF_STORAGE_UNAVAILABLE、PDF_VERSION_CHANGED、PDF_RENDER_TIMEOUT；未知错误只显示 PDF_GENERATION_FAILED。inline 渲染失败现在与 durable 一致返回可恢复 HTML，而非只有 JSON 错误。
 
@@ -618,20 +678,26 @@ SCHEDULING（排除寄样），每页最多 100 单；“本页”和分组下�
 
 `createWorkbenchBundleAction` 首先验证 `design:bundle:create`；`selection` 是含
 `id/version` 的 JSON 数组，最多 100 个且不允许重复。领域层重新读取归属、提交状态、
-每款 CDR 和文件版本；页面过期或任一工单不完整时整批拒绝。也可传 `bundleId`
-按历史工单集合重新生成**当前文件**；原记录保留，已删除工单不能静默略过。
+每款 CDR 和文件版本；页面过期或任一工单不完整时整批拒绝。`scope=pending|all` 是选择时的
+工单范围，缺省按 `pending`；`pending` 在提交、打包前和打包后都复核待生产条件，暂停、取消、
+寄样或已进入后续状态的工单整批拒绝并列出工单号，`all` 不限状态。也可传 `bundleId`
+按历史工单集合和原范围重新生成**当前文件**；原记录保留，已删除工单不能静默略过。
+日期汇总页重新生成工作台的下载包时（`createBundleAction` 的 `bundleId`）沿用同一规则。
 返回沿用 `CreateBundleResult`；durable 模式生成 HEAVY 任务，inline 为开发兼容路径。
 完成后失效 `/owner` 和 `/foreman/cdr`。撤销动作也失效两个入口。
 
-新包保存文件清单；worker 检查文件变更后按冻结路径打包。旧的日期汇总入口继续可用。
+新包保存文件清单；worker 检查文件变更后按冻结路径打包。旧的日期汇总入口继续可用：
+首次生成和按同条件重新生成都逐单核对，任一工单没有 CDR 时整批拒绝并列出工单号。
 文件未变标记只代表已有真实打包记录，不代表下载成功或已打印；旧包无清单时显示待核对，
 mock 包不作为版本基准。下载权限、令牌、有效期及速率限制沿用原下载接口。
 
 `getWorkbenchBundleProgressAction(bundleId)` 每次先验证 `design:bundle:create`，直接读取
 所请求的单个下载包，不受最近20条历史限制。只返回状态、计数、业务失败提示及有效的
 READY 下载链接。工作台每5秒读取当前任务进度，最多2分钟，随后提供手动刷新；仅终态
-刷新一次工作台。清单变化是确定性 `CdrBundleStaleError`，不占用三次重试。
+刷新一次工作台。清单变化（`CdrBundleStaleError`）和工单离开待生产范围（`CdrBundleOutOfScopeError`）
+都是确定性失败，不占用三次重试。管理员重试已停止的打包任务时，只把失败的下载包改回等待中；
+已就绪的包保持可下载，任务直接沿用它结束。
 
-CDR 工作台分页保留 `#cdr-download`，下载记录与当前回执在最近有效期边界更新，页面恢复焦点或可见时重新核对有效期；不按秒重渲染工单列表。工单导出下载读取 HTTP 状态和文件类型，失效、未授权及生成中的响应作为可恢复提示展示，不保存为文件。
+CDR 工作台分页保留 `#cdr-download`，下载记录与当前回执在最近有效期边界更新，页面恢复焦点或可见时重新核对有效期；不按秒重渲染工单列表。`/foreman/cdr` 创建区的回执按下载包编号读取下方最近记录的状态，生成完成、失败、撤销或过期后随记录更新；记录读取失败时保留提交时的结果，不影响候选工单。工单导出下载读取 HTTP 状态和文件类型，失效、未授权及生成中的响应作为可恢复提示展示，不保存为文件。
 
 管理员代登记完工还要求师傅账号启用、角色仍为 WORKER 且当天在雇佣期内；不满足时整单回滚并要求改派。整单发货写入生产及工资事实后，同时失效生产、工人任务和工资页面。私有设计图只读签名按 30 分钟时间桶复用，剩余有效期至少 30 分钟、少于 60 分钟；此签名策略不适用于 CDR 下载令牌。

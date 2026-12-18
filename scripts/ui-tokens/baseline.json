@@ -41,24 +41,6 @@
     {
       "rule": "money",
       "file": "components/business/material/InventoryCountClient.tsx",
-      "text": "surplus: surplus.toFixed(2),",
-      "clause": "§4.1",
-      "migration": "P0-1",
-      "count": 1,
-      "reason": "盘点数量差（带单位），非金额"
-    },
-    {
-      "rule": "money",
-      "file": "components/business/material/InventoryCountClient.tsx",
-      "text": "shortage: shortage.toFixed(2),",
-      "clause": "§4.1",
-      "migration": "P0-1",
-      "count": 1,
-      "reason": "盘点数量差（带单位），非金额"
-    },
-    {
-      "rule": "money",
-      "file": "components/business/material/InventoryCountClient.tsx",
       "text": "{diff > 0 ? '+' : ''}{diff.toFixed(2)} {row.unit}",
       "clause": "§4.1",
       "migration": "P0-1",

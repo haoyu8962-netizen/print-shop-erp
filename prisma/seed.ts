@@ -325,7 +325,7 @@ async function seedNotificationEvents() {
     },
     {
       eventType: 'DAILY_WORKER_SALARY',
-      messageTemplate: '**今日师傅日薪结算完成**\n师傅数：{workerCount}\n总金额：¥{totalAmount}',
+      messageTemplate: '**师傅日薪结算完成**\n工作日期：{date}\n师傅数：{workerCount}\n总金额：¥{totalAmount}',
     },
   ];
 

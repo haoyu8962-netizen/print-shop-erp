@@ -45,9 +45,9 @@ import { requirePermission } from '@/lib/auth/permissions';
 import { hasPermission } from '@/lib/auth/permissions-dict';
 import { getSession } from '@/lib/auth/session';
 import {
+  getMaterialStockDetail,
   getMaterialSummary,
   listActiveBomsUsingMaterial,
-  listMaterialLocationStocks,
   listMaterialsPage,
   MATERIAL_CATEGORY_LABELS,
   MATERIAL_LIST_SORT_KEYS,
@@ -297,23 +297,25 @@ export async function EditMaterialCatalogItem({
   await requirePermission('material:manage');
   const { id } = await params;
   const receipt = readReceipt(await searchParams);
-  const material = await getMaterialSummary(id);
+  const summary = await getMaterialSummary(id);
   if (
-    material &&
+    summary &&
     redirectCategory &&
     redirectBase &&
-    material.category === redirectCategory
+    summary.category === redirectCategory
   ) {
     redirect(`${redirectBase}/${id}`);
   }
-  if (!material || (categoryScope && material.category !== categoryScope)) {
+  if (!summary || (categoryScope && summary.category !== categoryScope)) {
     notFound();
   }
-  const [locationOptions, locationStocks, activeBoms] = await Promise.all([
+  const [detail, locationOptions, activeBoms] = await Promise.all([
+    getMaterialStockDetail(id),
     listActiveWarehouseLocationOptions(),
-    listMaterialLocationStocks(id),
     listActiveBomsUsingMaterial(id),
   ]);
+  if (!detail) notFound();
+  const { material, locationStocks } = detail;
 
   const paperOnly = categoryScope === MaterialCategory.PAPER;
   const boundUpdate = (paperOnly ? updatePaperAction : updateMaterialAction).bind(
@@ -360,7 +362,7 @@ export async function EditMaterialCatalogItem({
       <section className="rounded-xl border bg-card p-6 shadow-sm">
         <h2 className="mb-4 text-base font-semibold">基本信息</h2>
         <MaterialForm
-          key={`${material.id}-${material.updatedAt.toISOString()}`}
+          key={material.id}
           mode="edit"
           action={boundUpdate}
           initial={formInitial}
@@ -401,8 +403,8 @@ export async function EditMaterialCatalogItem({
               ) : (
                 locationStocks.map((stock) => (
                   <tr key={stock.id} className="border-b last:border-0">
-                    <td className="py-3 pr-3">{stock.warehouse.name}</td>
-                    <td className="py-3 pr-3">{stock.location.name}</td>
+                    <td className="py-3 pr-3"><div>{stock.warehouse.name}</div><div className="font-sans tabular-nums text-xs text-muted-foreground">{stock.warehouse.code}</div></td>
+                    <td className="py-3 pr-3"><div>{stock.location.name}</div><div className="font-sans tabular-nums text-xs text-muted-foreground">{stock.location.code}</div></td>
                     <td className="py-3 pr-3 text-right font-sans tabular-nums text-xs">
                       {decimal(stock.currentStock)} {material.unit}
                     </td>

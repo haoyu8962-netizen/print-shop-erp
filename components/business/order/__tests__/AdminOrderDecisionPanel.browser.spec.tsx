@@ -51,7 +51,7 @@ const reference: CancellationSettlementPreview = {
   priceRevision: 3, quoteToken: `order-change-approval-v1:${'a'.repeat(64)}`,
   referenceSettleFee: '100.00', calculation: 'CURRENT_PUBLISHED_ENGINE_V1',
   components: { itemProcessing: '100.00', bagging: '0.00', carton: '0.00', preservedManualCharges: '0.00', shipping: '0.00' },
-  allocation: [{ orderItemId: 'item-1', producedQty: 100 }],
+  allocation: [{ orderItemId: 'item-1', producedQty: 100 }], allocationBasis: 'RECORDED',
   priceVersions: { processing: null, logistics: null },
 };
 
@@ -182,6 +182,68 @@ describe('admin order decisions require review before mutation', () => {
     expect(actions.preview).toHaveBeenLastCalledWith(null, { requestId: 'cancel-request-1', producedQty: 200 });
   });
 
+  it('打样部分完工不预填金额，填写金额和依据后才能批准取消', async () => {
+    actions.preview.mockResolvedValueOnce({ status: 'success', preview: { ...reference, referenceSettleFee: '88.00', calculation: 'PROOF_PARTIAL_MANUAL_V1',
+      components: { itemProcessing: '0.00', bagging: '0.00', carton: '0.00', preservedManualCharges: '88.00', shipping: '0.00' } } });
+    renderOrder();
+    await page.getByRole('button', { name: '批准取消', exact: true }).click();
+    await page.getByRole('spinbutton', { name: '已产数量', exact: true }).fill('100');
+    await page.getByRole('button', { name: '计算参考价', exact: true }).click();
+    await expect.element(page.getByText('打样整单价 ¥ 88.00', { exact: true })).toBeVisible();
+    expect(host.textContent).not.toContain('引擎参考价');
+    const amount = page.getByRole('textbox', { name: '最终结算金额', exact: true });
+    const submit = page.getByRole('button', { name: '确认取消并结算工单', exact: true });
+    await expect.element(amount).toHaveValue('');
+    await expect.element(submit).toBeDisabled();
+    await amount.fill('88.00');
+    await expect.element(submit).toBeDisabled();
+    await page.getByRole('textbox', { name: '结算调整原因' }).fill('材料已全部投入');
+    await expect.element(submit).toBeEnabled();
+  });
+
+  it('多款工单按清点结果逐款填写已产数量，合计一致并写明依据后才能批准取消', async () => {
+    const order = cancellationOrder();
+    const item: AdminOrderWorkspaceRow['items'][number] = {
+      id: 'item-1', sequence: 1, fig: 1, name: '第一款', quantity: 500, specification: null, paper: '珠光纸', crafts: [], thumbnail: null,
+    };
+    order.items = [item, { ...item, id: 'item-2', sequence: 2, fig: 2, name: '第二款', quantity: 500 }];
+    const estimated: CancellationSettlementPreview = { ...reference, allocationBasis: 'ESTIMATED',
+      allocation: [{ orderItemId: 'item-1', producedQty: 60 }, { orderItemId: 'item-2', producedQty: 40 }] };
+    actions.preview.mockResolvedValueOnce({ status: 'success', preview: estimated });
+    renderOrder(order);
+    await page.getByRole('button', { name: '批准取消', exact: true }).click();
+    await page.getByRole('spinbutton', { name: '已产数量', exact: true }).fill('100');
+    const calculate = page.getByRole('button', { name: '计算参考价', exact: true });
+    await calculate.click();
+    await expect.element(page.getByText(/本次按计划数量推算：#1 第一款 60 个，#2 第二款 40 个/)).toBeVisible();
+
+    await page.getByRole('button', { name: '逐款填写已产数量', exact: true }).click();
+    const counts = page.getByRole('group', { name: '逐款已产数量' });
+    const first = counts.getByRole('spinbutton', { name: /第一款/ });
+    await expect.element(first).toHaveValue(60);
+    await expect.element(page.getByRole('textbox', { name: '最终结算金额', exact: true })).toHaveValue('');
+    await first.fill('50');
+    await calculate.click();
+    await expect.element(page.getByRole('alert')).toHaveTextContent('逐款合计 90 个，须与已产数量 100 个一致。');
+    expect(actions.preview).toHaveBeenCalledTimes(1);
+
+    const producedItems = [{ orderItemId: 'item-1', producedQty: 50 }, { orderItemId: 'item-2', producedQty: 50 }];
+    actions.preview.mockResolvedValueOnce({ status: 'success', preview: { ...reference, allocationBasis: 'COUNTED', allocation: producedItems } });
+    await counts.getByRole('spinbutton', { name: /第二款/ }).fill('50');
+    await calculate.click();
+    const submit = page.getByRole('button', { name: '确认取消并结算工单', exact: true });
+    await expect.element(page.getByRole('textbox', { name: '最终结算金额', exact: true })).toHaveValue('100.00');
+    expect(actions.preview).toHaveBeenLastCalledWith(null, { requestId: 'cancel-request-1', producedQty: 100, producedItems });
+    await expect.element(submit).toBeDisabled();
+    await page.getByRole('textbox', { name: '裁决说明' }).fill('现场逐箱清点');
+    await submit.click();
+    const dialog = page.getByRole('alertdialog');
+    await expect.element(dialog.getByText('各款已产：#1 第一款 50 个，#2 第二款 50 个。', { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: '确认取消并结算工单', exact: true }).click();
+    await expect.poll(() => actions.review.mock.calls.length).toBe(1);
+    expect(actions.review).toHaveBeenCalledWith(null, expect.objectContaining({ producedQty: 100, producedItems, reviewRemark: '现场逐箱清点' }));
+  });
+
   it('a failed refresh invalidates an earlier successful preview for the same quantity', async () => {
     await prepareCancellation();
     actions.preview.mockResolvedValueOnce({ status: 'error', message: '参考价暂时无法计算' });
@@ -232,6 +294,7 @@ describe('admin order decisions require review before mutation', () => {
   ] as const)('$action confirms the existing reason without asking for a new server field', async ({ action, trigger, label }) => {
     const order = baseOrder();
     order.capabilities[action] = true;
+    if (action === 'resume') order.currentHold = { id: 'hold-1', reasonCode: 'PAPER_OUT', reasonNote: '缺少铜版纸' };
     renderOrder(order);
     await page.getByRole('region', { name: '待你处理' }).getByRole('button', { name: trigger, exact: true }).click();
     await expect.element(page.getByRole('button', { name: label, exact: true })).toBeDisabled();
@@ -244,8 +307,34 @@ describe('admin order decisions require review before mutation', () => {
     await dialog.getByRole('button', { name: label, exact: true }).click();
     await expect.poll(() => actions[action].mock.calls.length).toBe(1);
     expect(actions[action].mock.calls[0][0]).toMatchObject(action === 'resume'
-      ? { recoveryEvidence: { resolution: '已与客户核对本次处理依据' } }
+      ? { holdDecisionId: 'hold-1', recoveryEvidence: { resolution: '已与客户核对本次处理依据' } }
       : { reasonNote: '已与客户核对本次处理依据' });
+  });
+
+  it('暂停原因变化后清空原说明，提示保留到工单刷新后，并按新的暂停记录提交', async () => {
+    actions.resume.mockResolvedValueOnce({ status: 'error', code: 'HOLD_CHANGED', message: '暂停原因已变化，本次没有恢复生产。' });
+    const held = { ...baseOrder(), status: OrderStatus.ON_HOLD, currentHold: { id: 'hold-1', reasonCode: 'PAPER_OUT', reasonNote: '缺少铜版纸' } };
+    held.capabilities.resume = true;
+    renderOrder(held);
+    const open = page.getByRole('button', { name: '恢复生产', exact: true });
+    const confirm = page.getByRole('button', { name: '确认恢复生产', exact: true });
+    const note = page.getByRole('textbox', { name: '裁决说明' });
+    await open.click();
+    await expect.element(page.getByText('当前暂停原因：纸张库存不足，缺少铜版纸', { exact: true })).toBeVisible();
+    await note.fill('纸张已经到厂');
+    await confirm.click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '确认恢复生产', exact: true }).click();
+    await expect.element(page.getByText('暂停原因已变化，本次没有恢复生产。', { exact: true })).toBeVisible();
+    renderOrder({ ...held, currentHold: { id: 'hold-2', reasonCode: 'DESIGN_ERROR', reasonNote: '第二款文字有误' } });
+    await expect.element(page.getByText('暂停原因已变化，本次没有恢复生产。', { exact: true })).toBeVisible();
+    await open.click();
+    await expect.element(page.getByText('当前暂停原因：设计图有误，第二款文字有误', { exact: true })).toBeVisible();
+    await expect.element(note).toHaveValue('');
+    await note.fill('已更换正确设计图');
+    await confirm.click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '确认恢复生产', exact: true }).click();
+    await expect.poll(() => actions.resume.mock.calls.length).toBe(2);
+    expect(actions.resume.mock.calls[1][0]).toMatchObject({ holdDecisionId: 'hold-2', recoveryEvidence: { resolution: '已更换正确设计图' } });
   });
 
   it('shows pending and failed results visibly while a confirmed action is running', async () => {
@@ -327,9 +416,15 @@ describe('admin order decisions require review before mutation', () => {
     const order = baseOrder();
     order.status = OrderStatus.PACKING;
     order.shipDisabledReason = '仍有生产工序未完成';
+    order.shipRecoveryHref = '/orders/order-1#detail-business-records';
     renderOrder(order);
     expect(host.textContent).toContain('暂不能发货：仍有生产工序未完成');
-    expect(host.querySelector('a[href="/orders/order-1#ship-order"]')).not.toBeNull();
+    expect(host.querySelector('a[href="/orders/order-1#detail-business-records"]')?.textContent).toContain('查看发货前置条件');
+
+    // 没有可定位的处理位置时只说明原因，不给无法到达的链接。
+    renderOrder({ ...order, shipRecoveryHref: null });
+    expect(host.textContent).toContain('暂不能发货：仍有生产工序未完成');
+    expect(host.textContent).not.toContain('查看发货前置条件');
   });
 
   it.each(['pricing', 'shipping'] as const)('keeps the %s receipt when the refreshed version removes inline operations', async (kind) => {

@@ -429,6 +429,8 @@ model Order {
   reworkCause               ReworkCause?
   reworkReason              String?
   requiresOutsource         Boolean                     @default(false) // 排产时快照：工单含外协工艺
+  outsourceCraftIds         String[]                    @default([]) // 生成生产版本时固定的外协工艺ID
+  outsourceScopeVersion     Int? // 上列对应的 workOrderVersion；不等于当前版本时按工艺字典判断
   isUrgent                  Boolean                     @default(false)
   customName                String? // 录单人自定义的工单识别名称
   customerRef               String? // 客户名称/简称，如"苹果福"
@@ -885,18 +887,20 @@ enum DesignFileType {
 }
 
 model OrderItemDesign {
-  id           String         @id @default(cuid())
-  orderItemId  String
-  fileType     DesignFileType
-  fileUrl      String // OSS地址
-  fileName     String
-  fileSize     BigInt
-  thumbnailUrl String?
-  uploadedBy   String
-  uploadedAt   DateTime       @default(now())
+  id             String         @id @default(cuid())
+  orderItemId    String
+  fileType       DesignFileType
+  fileUrl        String // OSS地址
+  fileName       String
+  fileSize       BigInt
+  thumbnailUrl   String?
+  uploadedBy     String
+  uploadedAt     DateTime       @default(now())
+  clientUploadId String? // 每次选择文件时生成；重新上传沿用，防止同一文件登记两份
 
   orderItem OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
 
+  @@unique([orderItemId, clientUploadId])
   @@index([orderItemId])
   @@index([fileType])
   @@index([uploadedAt])
@@ -1617,6 +1621,8 @@ model AgentMonthlyBillExport {
   requestKey       String                       @unique
   createdById      String
   filters          Json
+  // 以 AUTH_SECRET 派生密钥、混入请求标识计算的筛选摘要；终态擦除 filters 后仍用于核对同一请求的重试。
+  filterDigest     String?
   snapshotAt       DateTime                     @db.Timestamptz(3)
   schemaVersion    Int                          @default(1)
   status           AgentMonthlyBillExportStatus @default(PENDING)

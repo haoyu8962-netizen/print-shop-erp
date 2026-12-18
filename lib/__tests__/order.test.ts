@@ -196,6 +196,7 @@ const {
     readonly quoteToken = `create-order-quote-v2:${'a'.repeat(64)}`;
     readonly quotedFee = '566.30';
     readonly quotedFeeCompleteness = 'COMPLETE';
+    readonly latestFees = { quote: { knownTotal: '566.30' }, otherCharges: null };
     constructor(message = '报价已变化') {
       super(message);
     }
@@ -519,7 +520,9 @@ beforeEach(() => {
   dbMock.product.findMany.mockReset();
   dbMock.material.findMany.mockReset().mockImplementation(
     async ({ where }: { where: { category?: string; name?: { in: string[] } } }) =>
-      where.category
+      where.category === 'FOIL'
+        ? [{ name: '亚金' }, { name: '亮金' }]
+        : where.category
         ? [
             {
               id: 'paper-pearl-160',
@@ -2210,14 +2213,14 @@ describe('submitOrder', () => {
       new MockExternalOrderQuoteChangedError('报价已变化'),
     );
 
-    await expect(
-      submitOrder(
-        'o1',
-        salesActor,
-        new Date('2026-08-28T00:00:00.000Z'),
-        `create-order-quote-v2:${'0'.repeat(64)}`,
-      ),
-    ).rejects.toBeInstanceOf(OrderQuoteChangedError);
+    const error = await submitOrder(
+      'o1',
+      salesActor,
+      new Date('2026-08-28T00:00:00.000Z'),
+      `create-order-quote-v2:${'0'.repeat(64)}`,
+    ).catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(OrderQuoteChangedError);
+    expect(error).toMatchObject({ quotedFee: '566.30', latestFees: { quote: { knownTotal: '566.30' }, otherCharges: null } });
     expect(dbMock.order.update).not.toHaveBeenCalled();
     expect(dbMock.orderLog.create).not.toHaveBeenCalled();
     expect(notifyMock).not.toHaveBeenCalled();
@@ -2277,7 +2280,7 @@ describe('submitOrder', () => {
         customerRef: '苹果福',
         urgentMark: '',
         summary: '新工单已提交，待处理资料或费用',
-        deepLink: '/orders#wo=O-1',
+        deepLink: '/orders?wo=O-1',
       },
       { dedupeKey: 'notification:ORDER_SUBMITTED:o1' },
     );
@@ -5126,6 +5129,7 @@ describe('setOrderSfCollect — 后期履约标识', () => {
           productStructure: 'STANDARD_ENVELOPE',
         },
       ],
+      packagingGroups: [{ mode: 'SINGLE_STYLE', lines: [{ orderItemId: 'item-1' }] }],
       shipments: [
         {
           id: 'shipment-1',
@@ -5387,8 +5391,14 @@ describe('setOrderSfCollect — 后期履约标识', () => {
       }),
     });
     expect(dbMock.orderShipment.updateMany).toHaveBeenCalledWith({
-      where: { orderId: 'order-1' },
-      data: { carrierCode: 'SF' },
+      where: {
+        orderId: 'order-1',
+        OR: [
+          { registrationVersion: 0 },
+          { status: 'PLANNED', trackingNo: null, labels: { none: {} } },
+        ],
+      },
+      data: { carrierCode: 'SF', carrierName: null },
     });
     expect(dbMock.order.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -5776,9 +5786,10 @@ describe('setOrderSfCollect — 后期履约标识', () => {
       where: { id: 'charge-shipping' },
       data: expect.objectContaining({
         sourceRuleId: null,
+        status: 'PENDING_AMOUNT',
         suggestedAmount: null,
-        amount: '0.00',
-        overrideReason: '取消顺丰到付，快递费待发货时确认',
+        amount: null,
+        overrideReason: null,
       }),
     });
     expect(dbMock.orderShipment.update).not.toHaveBeenCalled();
@@ -6018,6 +6029,15 @@ describe('admin creates for an external salesperson', () => {
       items: [{ ...input.items[0]!, paperType: '120g珠光艳闪', paperWeightGsm: 120, manualQuoteReason }],
     }, ownerActor)).rejects.toThrow('120g 纸张已停用');
     expect(dbMock.$transaction).not.toHaveBeenCalled();
+    expect(dbMock.order.create).not.toHaveBeenCalled();
+  });
+  it.each([null, '管理员核价'])('停用的烫金颜色不能建单，也不写入数据（配置外说明=%s）', async (manualQuoteReason) => {
+    dbMock.user.findUnique.mockResolvedValue({ role: Role.SALES, isActive: true });
+    const input = delegatedInput();
+    await expect(createOrderDomain({
+      ...input,
+      items: [{ ...input.items[0]!, frontFoilColors: ['蓝色'], foilColors: ['蓝色'], manualQuoteReason }],
+    }, ownerActor)).rejects.toThrow('第 1 款：烫金颜色「蓝金」已停用或不可选，请重新选择');
     expect(dbMock.order.create).not.toHaveBeenCalled();
   });
   it('rejects oversized bags even when a domain caller bypasses the schema', async () => {

@@ -4,6 +4,7 @@ import {
 } from '../../generated/prisma/enums';
 import { db } from '../db';
 import { getProgressCraftIdsForReporter, getReporterOperationTypeOrNull } from './operation-portal';
+import { orderAcceptsReports } from './reportable-order';
 
 export type WorkerWorkOrderScanTarget = {
   orderId: string;
@@ -32,6 +33,7 @@ export async function resolveWorkerWorkOrderScan(
     where: { orderNo },
     select: {
       id: true,
+      status: true,
       workOrderVersion: true,
       simpleProduction: true,
       productionJobs: { where: { workerId: actor.id, status: { not: 'CANCELLED' } }, select: { id: true, operationId: true, progressStepId: true, workOrderVersion: true, status: true } },
@@ -78,7 +80,8 @@ export async function resolveWorkerWorkOrderScan(
   return {
     orderId: order.id,
     workOrderVersion: order.workOrderVersion,
-    defaultTaskId: unfinishedTasks.length === 1 ? unfinishedTasks[0]!.id : null,
+    // 暂停或结束的工单不能报工，扫码先到工单页说明原因。
+    defaultTaskId: orderAcceptsReports(order.status) && unfinishedTasks.length === 1 ? unfinishedTasks[0]!.id : null,
     requestedTaskAllowed:
       requestedTaskId === undefined ||
       ownLaneTasks.some((task) => task.id === requestedTaskId),

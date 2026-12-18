@@ -13,6 +13,7 @@ applies_to: repository source at last_verified
 
 - `lib/order/production-readiness.ts` 在已授权写事务中复核保存的报价、收货资料、待审批和工艺／包装事实；`lib/production/routing.ts` 区分厂内安排、寄样、外协、包装、直接履约和资料异常。
 - `lib/production/dispatch.ts` 在同一事务准备厂内工序、保存单负责人和打印请求；内部 release 物化仍被使用，但不再暴露独立管理员下发步骤。自动准备不产生结算，也不绕过存量报工守卫。
+- 每个生产版本的外协工艺在物化时写入 `Order.outsourceCraftIds`。完工、工单详情、发货、派工目标和履约去向都经 `lib/outsource/coverage.ts` 的 `applyOutsourceScope` 判断，不直接读取工艺字典的外协标记。修改申请批准后的新版本由 `inheritOutsourceScope` 沿用上一版本的范围，字典修改只影响之后首次投产的工单。
 - `/owner/analytics` 与 CSV 导出共用 `lib/analytics/filters.ts`、`service.ts` 及分视图报表；五个视图定义于 `views.ts`。分析只读，页面分页与全量导出采用同一筛选口径；不把现金收款、加工费、出账或当前库存混成同一日期指标。
 - 分析销售归属共用 `lib/analytics/sales-scope.ts`，免费重做跟随原单销售。生产核对和待补工资属于成本完整性证据，不能因尚无工资行而视为零成本；历史客户列只供管理员分析读取。
 - 超长函数门禁仍为 300 行，`config/architecture-debt.json` 已无豁免。订单写入按输入准备、计价计划与事务持久化组织；页面按读取上下文和业务区块组织，创建表单按状态、本地草稿、上传、提交、编辑与报价职责组织，事务和授权入口保持。
@@ -130,6 +131,8 @@ HTTP 接口只用于 Auth.js、健康检查、cron、下载、导出和少量查
 - HEAVY：CDR、PDF、XLSX 等资源密集任务；部署配置保持低并发。
 - `/api/health/ready` 判断实例能否接流量。
 - `/api/health/jobs` 单独表达队列积压、worker 或死信告警，避免队列故障错误地触发 Web 发布回退。
+- 运行中的任务按租期三分之一续期，最长 2 分钟一次；连续 6 分钟没有续期时健康检查按停滞告警。两个时间定义在
+  `lib/background-jobs/lease-timing.ts`，调长 `BACKGROUND_JOB_LEASE_MS` 不会让正常任务触发告警。
 - 任务类型以 `BACKGROUND_JOB_TYPES`（与处理器表一一对应）为准。已删除功能的历史任务
   （`CRON_HOURLY_PAYROLL`、`CRON_CS_SETTLE`、`CRON_CS_PERIOD_ENDING`）与已删除事件的通知任务保留为
   运行记录，运维页不给重试，`retryDeadBackgroundJob` 抛 `RetiredBackgroundJobTypeError`；已删除事件的
@@ -205,6 +208,8 @@ HTTP 接口只用于 Auth.js、健康检查、cron、下载、导出和少量查
 不复用包含管理员内部关系的月账单详情。旧 Bill 仅保留管理历史归档用途。
 
 销售编辑页的新增地址复用 `add-shipment` 领域事务，与管理员共用分货守恒、自动物流报价、预览令牌及版本校验；销售权限在锁内按工单创建人限制，禁止手工指定费用。`SalesOrderEditGuard` 统一协调编辑页全部表单、页头操作、路由离开与弹窗的未保存内容；通过表单快照和提交状态阻止其他操作刷新覆盖输入。
+
+调价页的 `PriceWorkspaceNavigationGuard` 在链接、筛选、关闭页面之外也拦截浏览器前进后退。[`instrumentation-client.ts`](./instrumentation-client.ts) 在 Next 路由之前注册监听，有未保存内容的页面通过 `lib/navigation/history-traversal.ts` 阻止切换并弹出确认；改成在组件内直接监听 `popstate` 会晚于路由，拦不住切换。
 
 ### 发布验证进程隔离（2026-09-11）
 

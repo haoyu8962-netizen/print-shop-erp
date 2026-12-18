@@ -14,8 +14,9 @@ import {
 import { PageHeader, TableEmptyState, TableScrollArea, ReceiptNotice } from '@/components/ui-business';
 import { readReceipt } from '@/lib/admin/receipt';
 import { requirePermission } from '@/lib/auth/permissions';
-import { getPurchaseOrderDetail } from '@/lib/purchase';
+import { getPurchaseOrderDetail, type PurchaseOrderDetail } from '@/lib/purchase';
 import { listActiveWarehouseLocationOptions } from '@/lib/warehouse';
+import { recordedLocationLabel } from '@/lib/warehouse-location-label';
 // 之前这里直接 receivedAt.toLocaleString('zh-CN')，走的是服务器本地
 // 时区——而部署里没有设 TZ，收货时间会随机器时区漂。
 import { formatDateShanghai, formatDateTimeShanghai } from '@/lib/format/dates';
@@ -35,6 +36,13 @@ function remaining(quantity: unknown, received: unknown): string {
   return new Decimal(String(quantity ?? 0))
     .minus(new Decimal(String(received ?? 0)))
     .toFixed(2);
+}
+
+function receiptLocationLabel(
+  item: PurchaseOrderDetail['receipts'][number]['items'][number],
+): string {
+  const location = item.materialTransactions[0]?.location;
+  return location ? recordedLocationLabel(location) : '默认库位';
 }
 
 export async function generateMetadata({ params }: PageProps) {
@@ -170,9 +178,11 @@ export default async function OwnerPurchaseDetailPage({ params, searchParams }: 
                 </div>
                 <ul className="mb-3 space-y-1 text-sm">
                   {receipt.items.map((item) => (
-                    <li key={item.id}>
+                    <li key={item.id} className="wrap-anywhere">
                       {externalPriceBusinessText(item.material.name)}：
                       {decimal(item.quantity)} {item.material.unit}
+                      <div className="text-muted-foreground">库位：{receiptLocationLabel(item)}</div>
+                      <div className="text-muted-foreground">单位成本：{item.unitCost === null ? '未填写' : decimal(item.unitCost)}</div>
                     </li>
                   ))}
                 </ul>
@@ -187,11 +197,14 @@ export default async function OwnerPurchaseDetailPage({ params, searchParams }: 
                     receiptId={receipt.id}
                     receiptNo={receipt.receiptNo}
                     purchaseNo={order.purchaseNo}
+                    remark={receipt.remark}
                     items={receipt.items.map((item) => ({
                       materialCode: item.material.code,
                       materialName: externalPriceBusinessText(item.material.name),
                       quantity: decimal(item.quantity),
                       unit: item.material.unit,
+                      locationLabel: receiptLocationLabel(item),
+                      unitCost: item.unitCost === null ? null : decimal(item.unitCost),
                     }))}
                   />
                 ) : receipt.cancelReason ? (

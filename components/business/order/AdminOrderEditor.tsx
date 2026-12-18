@@ -20,10 +20,8 @@ import {
   ChevronLeft,
   FileImage,
   FileType,
-  Plus,
   RotateCcw,
   Save,
-  X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -33,7 +31,8 @@ import {
   OrderEditorAuxiliaryContext,
   useOrderEditorAuxiliaryController,
 } from './use-order-editor-auxiliary';
-import { OrderFoilColorPicker } from './OrderFoilColorPicker';
+import { isPlainColorPrint, OrderItemFoilSidePicker } from './OrderFoilColorPicker';
+import { formatFoilColors, hasSameFoilColors } from '@/lib/order/foil-colors';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -58,6 +57,7 @@ import {
   type OrderChangePendingChargeDrafts,
 } from './OrderChangeReviewForm';
 import { DesignUploadPanel } from './DesignUploadPanel';
+import { appendReceipt } from '@/lib/admin/receipt';
 import { ORDER_PRICING_ROUTE_LABELS } from '@/lib/order/pricing-route';
 import {
   listOrderChangeSpecificationOptions,
@@ -103,16 +103,14 @@ export type AdminEditorItem = {
   designs: ComponentProps<typeof DesignUploadPanel>['designs'];
 };
 type DraftItem = {
-  key: string;
-  sourceId: string;
-  added: boolean;
+  id: string;
   name: string;
   quantity: string;
   pack: string;
   productId: string | null;
   specification: string;
-  front: string;
-  back: string;
+  front: string[];
+  back: string[];
 };
 type Difference = { field?: string; label: string; before: string; after: string };
 type Props = {
@@ -129,37 +127,29 @@ type Props = {
     'onReview' | 'onFormChange' | 'formId' | 'designLayout'
   >;
   canModify: boolean;
-  canAdd: boolean;
   canEditDesigns: boolean;
   productionLocked: boolean;
+  /** 寄样品或打样：款式只能查看，改款须新建工单（服务端同样拒绝）。 */
+  sampleOrder?: boolean;
   fees: ReactNode;
   deliveries?: ReactNode;
   itemRemarks?: ReactNode;
   pendingNotice?: ReactNode;
 };
-const colors = (text: string) => [
-  ...new Set(
-    text
-      .split(/[,，、]/)
-      .map((value) => value.trim())
-      .filter(Boolean),
-  ),
-];
-const colorKey = (text: string) => colors(text).sort().join('、');
+const foilSidesText = (item: Pick<DraftItem, 'front' | 'back'>) =>
+  `正面 ${formatFoilColors(item.front, '无')} / 反面 ${formatFoilColors(item.back, '无')}`;
 const subscribeToHydration = () => () => {};
 const clientReady = () => true;
 const serverReady = () => false;
 const initialDraft = (item: AdminEditorItem): DraftItem => ({
-  key: item.id,
-  sourceId: item.id,
-  added: false,
+  id: item.id,
   name: item.name,
   quantity: String(item.quantity),
   pack: item.pack === null ? '' : String(item.pack),
   productId: item.productId,
   specification: item.specification ?? '',
-  front: item.frontFoilColors.join('、'),
-  back: item.backFoilColors.join('、'),
+  front: [...new Set(item.frontFoilColors)],
+  back: [...new Set(item.backFoilColors)],
 });
 function formValues(data: FormData): Record<string, string> {
   // The checkbox's successful control precedes its hidden false fallback.
@@ -196,9 +186,6 @@ export function AdminOrderEditor(props: Props) {
   const [filesFor, setFilesFor] = useState<string | null>(null);
   const [fileBusy, setFileBusy] = useState(false);
   const [detailsFor, setDetailsFor] = useState<string | null>(null);
-  const addTemplate = props.items.find(
-    (item) => item.pricingRoute !== 'MANUAL_QUOTE',
-  );
   const fileItem = props.items.find((item) => item.id === filesFor);
   const detailItem = props.items.find((item) => item.id === detailsFor);
   const formId = 'admin-order-edit-form';
@@ -241,19 +228,36 @@ export function AdminOrderEditor(props: Props) {
       setLeaving(true);
     },
   });
-  function updateDraft(key: string, changes: Partial<DraftItem>) {
-    setDrafts((items) =>
-      items.map((item) => (item.key === key ? { ...item, ...changes } : item)),
-    );
+  // 内容变化后，之前的核价结果和补填的运费都不再适用。
+  function discardReview() {
     setReview(null);
+    setPayload(null);
+    setChargeDrafts({});
     setError('');
+  }
+  function updateDraft(id: string, changes: Partial<DraftItem>) {
+    setDrafts((items) =>
+      items.map((item) => (item.id === id ? { ...item, ...changes } : item)),
+    );
+    discardReview();
   }
   function metadataChanged() {
     // Controlled fields (including the serialized shipment array) render before we read the form.
-    updateEditorMetadata({ readForm, baseline, formId, setMetadataChanges, setReview, setError });
+    updateEditorMetadata({ readForm, baseline, formId, setMetadataChanges, discardReview });
   }
+  const editContent = (values: Record<string, string>) =>
+    buildEditContent({ baseline: baseline.current, values, props, itemChanges, date });
   function preview(data: FormData) {
-    previewEditorChanges({ baseline, data, props, itemChanges, date, setError, startTransition, setPayload, setReview, setChargeDrafts });
+    previewEditorChanges({ content: editContent(formValues(data)), setError, startTransition, setPayload, setReview, setChargeDrafts });
+  }
+  /** 重新核价和保存都只提交核对过的内容；与当前输入不同时要求重新核对。 */
+  function matchesCurrentInput(reviewed: AdminOrderEditInput) {
+    const { requestId, pendingChargeResolutions } = reviewed;
+    const current = { ...editContent(readForm()), requestId, pendingChargeResolutions };
+    if (JSON.stringify(current) === JSON.stringify(reviewed)) return true;
+    discardReview();
+    setError('工单内容已变化，请点击「保存修改…」重新核对。');
+    return false;
   }
   const chargeBuild = buildOrderChangePendingChargeResolutions(
     review?.pendingCharges ?? [],
@@ -266,7 +270,7 @@ export function AdminOrderEditor(props: Props) {
   const confirmOpen =
     review !== null && review.complete && chargesMatchPreview;
   function repriceCharges() {
-    if (!payload || chargeBuild.missing.length) return;
+    if (!payload || chargeBuild.missing.length || !matchesCurrentInput(payload)) return;
     const next = {
       ...payload,
       pendingChargeResolutions: chargeBuild.resolutions,
@@ -289,7 +293,7 @@ export function AdminOrderEditor(props: Props) {
     });
   }
   function save() {
-    if (saveInFlightRef.current || !payload || !review || !chargesMatchPreview) return;
+    if (saveInFlightRef.current || !payload || !review || !chargesMatchPreview || !matchesCurrentInput(payload)) return;
     // The confirmation's close event can run before pending has rendered.
     saveInFlightRef.current = true;
     startTransition(async () => {
@@ -303,7 +307,7 @@ export function AdminOrderEditor(props: Props) {
         if (result.status === 'saved') {
           allowNavigation();
           // The save action revalidated /orders/[id]; push alone renders it fresh.
-          router.push(`/orders/${props.orderId}`);
+          router.push(appendReceipt(`/orders/${props.orderId}`, { updated: '1' }));
         }
       } catch {
         setError('保存结果未确认，请刷新核对工单后再操作。');
@@ -335,46 +339,10 @@ export function AdminOrderEditor(props: Props) {
       }} />
       {props.pendingNotice}
       {review && !confirmOpen ? (
-        <section
-          aria-label="核价结果"
-          className="space-y-3 rounded-xl border bg-card p-4"
-        >
-          {review.blockers.length ? (
-            <ActionNotice
-              tone="error"
-              title="本次修改暂不能保存"
-              description={review.blockers.join('；')}
-            />
-          ) : null}
-          {review.pendingCharges?.length ? (
-            <>
-              <p className="text-sm text-muted-foreground" role="status">
-                补齐以下运费并重新核价后才能保存。
-              </p>
-              <OrderChangePendingChargeEditor
-                charges={review.pendingCharges}
-                drafts={chargeDrafts}
-                disabled={pending}
-                onChange={(key, field, value) =>
-                  setChargeDrafts((drafts) => ({
-                    ...drafts,
-                    [key]: {
-                      ...(drafts[key] ?? { amount: '', reason: '' }),
-                      [field]: value,
-                    },
-                  }))
-                }
-              />
-              <Button
-                variant="outline"
-                disabled={pending || chargeBuild.missing.length > 0}
-                onClick={repriceCharges}
-              >
-                补齐运费并重新核价
-              </Button>
-            </>
-          ) : null}
-        </section>
+        <EditorPricingSection {...{
+          review, chargeDrafts, setChargeDrafts, pending, repriceCharges,
+          incomplete: chargeBuild.missing.length > 0,
+        }} />
       ) : null}
       {auxiliary.dirty ? (
         <p role="status" className="text-sm text-muted-foreground">
@@ -386,8 +354,8 @@ export function AdminOrderEditor(props: Props) {
       ) : null}
       <DraftItemsSection {...{
         drafts, props, locked, updateDraft,
-        setDrafts, fileButtonRef, setFilesFor, detailsButtonRef,
-        setDetailsFor, addTemplate,
+        fileButtonRef, setFilesFor, detailsButtonRef,
+        setDetailsFor,
       }} />
       <EditOrderForm
         {...props.form}
@@ -401,7 +369,7 @@ export function AdminOrderEditor(props: Props) {
               disabled={locked || !props.canModify}
               onChange={(event) => {
                 setDate(event.target.value);
-                setReview(null);
+                discardReview();
               }}
             />
           </EditorField>
@@ -484,6 +452,66 @@ export function AdminOrderEditor(props: Props) {
     </div>
   );
 }
+
+function EditorPricingSection({
+  review,
+  chargeDrafts,
+  setChargeDrafts,
+  pending,
+  incomplete,
+  repriceCharges,
+}: {
+  review: AdminOrderEditPreview;
+  chargeDrafts: OrderChangePendingChargeDrafts;
+  setChargeDrafts: React.Dispatch<React.SetStateAction<OrderChangePendingChargeDrafts>>;
+  pending: boolean;
+  incomplete: boolean;
+  repriceCharges: () => void;
+}) {
+  return (
+    <section
+      aria-label="核价结果"
+      className="space-y-3 rounded-xl border bg-card p-4"
+    >
+      {review.blockers.length ? (
+        <ActionNotice
+          tone="error"
+          title="本次修改暂不能保存"
+          description={review.blockers.join('；')}
+        />
+      ) : null}
+      {review.pendingCharges?.length ? (
+        <>
+          <p className="text-sm text-muted-foreground" role="status">
+            补齐以下运费并重新核价后才能保存。
+          </p>
+          <OrderChangePendingChargeEditor
+            charges={review.pendingCharges}
+            drafts={chargeDrafts}
+            disabled={pending}
+            onChange={(key, field, value) =>
+              setChargeDrafts((drafts) => ({
+                ...drafts,
+                [key]: {
+                  ...(drafts[key] ?? { amount: '', reason: '' }),
+                  [field]: value,
+                },
+              }))
+            }
+          />
+          <Button
+            variant="outline"
+            disabled={pending || incomplete}
+            onClick={repriceCharges}
+          >
+            补齐运费并重新核价
+          </Button>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
 type RenderEditorConfirmationOptions = {
   confirmOpen: boolean;
   pending: boolean;
@@ -541,9 +569,14 @@ function EditorConfirmationSection({
           ...(differences.some((diff) => diff.field === 'externalSalesUserId')
             ? ['工单及后续对账归属新账号，原账号将无法查看此工单。']
             : []),
+          // 版本与重印以预览结果为准：暂停单按暂停前的阶段处理。
           ...(review?.changesRevision
-            ? ['CONFIRMED', 'RELEASED', 'FOILING', 'PACKING'].includes(props.status)
-              ? [`工单版本 v${props.workOrderVersion} → v${props.workOrderVersion + 1}。`]
+            ? review.workOrderVersionAfter > props.workOrderVersion
+              ? [
+                  `工单版本 v${props.workOrderVersion} → v${review.workOrderVersionAfter}。`,
+                  ...(review.reprintsPaper ? ['原纸质工单作废，保存后需打印新版工单。'] : []),
+                  ...(props.status === 'ON_HOLD' ? ['工单仍保持暂停，恢复生产后按新版执行。'] : []),
+                ]
               : ['保留当前纸质工单版本。']
             : ['仅修改资料，保留当前工单版本与费用。']),
         ]}
@@ -553,12 +586,35 @@ function EditorConfirmationSection({
   );
 }
 
-type PreviewEditorChangesOptions = {
-  baseline: React.RefObject<Record<string, string> | null>;
-  data: FormData;
+type EditContent = Omit<
+  AdminOrderEditInput,
+  'requestId' | 'pendingChargeResolutions' | 'expectedQuoteToken' | 'expectedPriceRevision' | 'expectedProductionFactsToken'
+>;
+
+function buildEditContent({ baseline, values, props, itemChanges, date }: {
+  baseline: Record<string, string> | null;
+  values: Record<string, string>;
   props: Props;
   itemChanges: AdminOrderEditInput['items'];
   date: string;
+}): EditContent {
+  const fields: AdminOrderEditInput['fields'] = {
+    ...changedAdminOrderFields(baseline ?? {}, values),
+    expectedEditVersion: String(props.form.expectedEditVersion),
+  };
+  if (typeof fields.shipments === 'string') fields.shipments = JSON.parse(fields.shipments);
+  return {
+    orderId: props.orderId,
+    expectedRevision: props.revision,
+    expectedWorkOrderVersion: props.workOrderVersion,
+    fields,
+    items: itemChanges,
+    ...(date !== (props.form.initial.promisedDate ?? '') ? { promisedDate: date || null } : {}),
+  };
+}
+
+type PreviewEditorChangesOptions = {
+  content: EditContent;
   setError: React.Dispatch<React.SetStateAction<string>>;
   startTransition: React.TransitionStartFunction;
   setPayload: React.Dispatch<React.SetStateAction<AdminOrderEditInput | null>>;
@@ -567,32 +623,14 @@ type PreviewEditorChangesOptions = {
 };
 
 function previewEditorChanges({
-  baseline,
-  data,
-  props,
-  itemChanges,
-  date,
+  content,
   setError,
   startTransition,
   setPayload,
   setReview,
   setChargeDrafts,
 }: PreviewEditorChangesOptions) {
-  const changed = changedAdminOrderFields(baseline.current ?? {}, formValues(data));
-  const fields: AdminOrderEditInput['fields'] = {
-    ...changed,
-    expectedEditVersion: String(props.form.expectedEditVersion),
-  };
-  if (typeof fields.shipments === 'string') fields.shipments = JSON.parse(fields.shipments);
-  const input: AdminOrderEditInput = {
-    orderId: props.orderId,
-    requestId: crypto.randomUUID(),
-    expectedRevision: props.revision,
-    expectedWorkOrderVersion: props.workOrderVersion,
-    fields,
-    items: itemChanges,
-    ...(date !== (props.form.initial.promisedDate ?? '') ? { promisedDate: date || null } : {}),
-  };
+  const input: AdminOrderEditInput = { ...content, requestId: crypto.randomUUID() };
   setError('');
   startTransition(async () => {
     try {
@@ -624,8 +662,7 @@ type UpdateEditorMetadataOptions = {
   baseline: React.RefObject<Record<string, string> | null>;
   formId: string;
   setMetadataChanges: React.Dispatch<React.SetStateAction<Difference[]>>;
-  setReview: React.Dispatch<React.SetStateAction<AdminOrderEditPreview | null>>;
-  setError: React.Dispatch<React.SetStateAction<string>>;
+  discardReview: () => void;
 };
 
 function updateEditorMetadata({
@@ -633,8 +670,7 @@ function updateEditorMetadata({
   baseline,
   formId,
   setMetadataChanges,
-  setReview,
-  setError,
+  discardReview,
 }: UpdateEditorMetadataOptions) {
   window.setTimeout(() => {
     const values = readForm();
@@ -703,8 +739,7 @@ function updateEditorMetadata({
         ];
       }),
     );
-    setReview(null);
-    setError('');
+    discardReview();
   }, 0);
 }
 
@@ -730,26 +765,9 @@ function buildEditorChanges(
   const itemChanges: AdminOrderEditInput['items'] = [];
   const differences: Difference[] = [...metadataChanges];
   for (const draft of drafts) {
-    const source = props.items.find((item) => item.id === draft.sourceId)!;
+    const source = props.items.find((item) => item.id === draft.id)!;
     const original = initialDraft(source);
     const label = `第 ${source.sequence} 款`;
-    if (draft.added) {
-      itemChanges.push({
-        operation: 'ADD',
-        templateItemId: source.id,
-        name: draft.name,
-        quantity: Number(draft.quantity),
-        frontFoilColors: colors(draft.front),
-        backFoilColors: colors(draft.back),
-        ...editorCatalogChange(source, draft),
-      });
-      differences.push({
-        label: '添加款式',
-        before: '—',
-        after: `${draft.name || '未命名'} · ${externalPriceBusinessText(draft.specification)} · ${draft.quantity || '0'} 个 · 正面 ${draft.front || '无'} / 反面 ${draft.back || '无'}`,
-      });
-      continue;
-    }
     const change: AdminOrderEditInput['items'][number] = {
       operation: 'UPDATE',
       itemId: source.id,
@@ -787,15 +805,15 @@ function buildEditorChanges(
       });
     }
     if (
-      colorKey(draft.front) !== colorKey(original.front) ||
-      colorKey(draft.back) !== colorKey(original.back)
+      !hasSameFoilColors(draft.front, original.front) ||
+      !hasSameFoilColors(draft.back, original.back)
     ) {
-      change.frontFoilColors = colors(draft.front);
-      change.backFoilColors = colors(draft.back);
+      change.frontFoilColors = draft.front;
+      change.backFoilColors = draft.back;
       differences.push({
         label: `${label} · 烫金`,
-        before: `正面 ${original.front || '无'} / 反面 ${original.back || '无'}`,
-        after: `正面 ${draft.front || '无'} / 反面 ${draft.back || '无'}`,
+        before: foilSidesText(original),
+        after: foilSidesText(draft),
       });
     }
     if (Object.keys(change).length > 2) itemChanges.push(change);
@@ -977,13 +995,11 @@ type RenderDraftItemsOptions = {
   drafts: DraftItem[];
   props: Props;
   locked: boolean;
-  updateDraft: (key: string, changes: Partial<DraftItem>) => void;
-  setDrafts: React.Dispatch<React.SetStateAction<DraftItem[]>>;
+  updateDraft: (id: string, changes: Partial<DraftItem>) => void;
   fileButtonRef: React.RefObject<HTMLButtonElement | null>;
   setFilesFor: React.Dispatch<React.SetStateAction<string | null>>;
   detailsButtonRef: React.RefObject<HTMLButtonElement | null>;
   setDetailsFor: React.Dispatch<React.SetStateAction<string | null>>;
-  addTemplate: AdminEditorItem | undefined;
 };
 
 function DraftItemsSection({
@@ -991,12 +1007,10 @@ function DraftItemsSection({
   props,
   locked,
   updateDraft,
-  setDrafts,
   fileButtonRef,
   setFilesFor,
   detailsButtonRef,
   setDetailsFor,
-  addTemplate,
 }: RenderDraftItemsOptions) {
   return (
     <Card id="edit-items">
@@ -1011,7 +1025,15 @@ function DraftItemsSection({
         </span>
       </CardHeader>
       <CardContent className="space-y-3">
-        {props.productionLocked ? (
+        {props.sampleOrder ? (
+          <p className="text-sm text-muted-foreground">
+            寄样品和打样的款式不能在这里修改。需要更换名称、数量、规格或颜色时，请
+            <Link href="/orders/new" className="mx-1 underline underline-offset-2">
+              新建工单
+            </Link>
+            。
+          </p>
+        ) : props.productionLocked ? (
           <p className="text-sm text-muted-foreground">
             已有生产记录的款式保持锁定。生产变更请通过工单详情的修改申请处理。
           </p>
@@ -1024,60 +1046,35 @@ function DraftItemsSection({
           />
         ) : null}
         {drafts.map((draft, index) => {
-          const source = props.items.find((item) => item.id === draft.sourceId)!;
-          const stylesLocked =
-            locked || !props.canModify || (props.productionLocked && !draft.added);
+          const source = props.items.find((item) => item.id === draft.id)!;
+          const stylesLocked = locked || !props.canModify || props.productionLocked || Boolean(props.sampleOrder);
           const factsLocked = stylesLocked || source.pricingRoute === 'MANUAL_QUOTE';
-          const plainPrint =
-            source.pricingRoute === 'COLOR_PRINT' &&
-            source.frontFoilColors.length + source.backFoilColors.length === 0;
           const original = initialDraft(source);
-          const changed = draft.added || JSON.stringify(draft) !== JSON.stringify(original);
+          const changed = JSON.stringify(draft) !== JSON.stringify(original);
           const options = listOrderChangeSpecificationOptions({
             sourceItem: source,
             products: props.products,
           });
-          return <DraftItemSection key={draft.key} {...{
+          return <DraftItemSection key={draft.id} {...{
             draft, index, stylesLocked, updateDraft,
-            changed, locked, setDrafts, original,
-            source, options, factsLocked, plainPrint,
+            changed, locked, original,
+            source, options, factsLocked,
             props, fileButtonRef, setFilesFor, detailsButtonRef,
             setDetailsFor,
           }} />;
         })}
-        {props.status === 'DRAFT' && props.canAdd && addTemplate ? (
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full border-dashed"
-            disabled={locked || drafts.length >= 50}
-            onClick={() => {
-              const source = addTemplate;
-              setDrafts((items) => [
-                ...items,
-                {
-                  ...initialDraft(source),
-                  key: crypto.randomUUID(),
-                  added: true,
-                  name: '',
-                },
-              ]);
-            }}
-          >
-            <Plus className="size-4" />
-            添加款式（沿用第 {addTemplate.sequence} 款工艺和纸张）
-          </Button>
-        ) : null}
-        {props.status !== 'DRAFT' && props.canModify ? (
+        {props.canModify && !props.sampleOrder ? (
           <p className="text-xs text-muted-foreground">
-            已提交工单的新款需要独立上传设计图与生产文件，请
+            {props.status === 'DRAFT'
+              ? '增加款式需要同时安排包装与设计文件，请'
+              : '已提交工单的新款需要独立上传设计图与生产文件，请'}
             <Link href="/orders/new" className="ml-1 underline underline-offset-2">
               新建完整工单
             </Link>
             。
           </p>
         ) : null}
-        {props.items.length > 0 && !props.productionLocked ? (
+        {props.items.length > 0 && !props.productionLocked && !props.sampleOrder ? (
           <p className="text-xs text-muted-foreground">
             修改工艺、纸张或删除已有款式，请新建工单。
           </p>
@@ -1091,15 +1088,13 @@ type RenderDraftItemOptions = {
   draft: DraftItem;
   index: number;
   stylesLocked: boolean;
-  updateDraft: (key: string, changes: Partial<DraftItem>) => void;
+  updateDraft: (id: string, changes: Partial<DraftItem>) => void;
   changed: boolean;
   locked: boolean;
-  setDrafts: React.Dispatch<React.SetStateAction<DraftItem[]>>;
   original: DraftItem;
   source: AdminEditorItem;
   options: OrderChangeSpecificationOption[];
   factsLocked: boolean;
-  plainPrint: boolean;
   props: Props;
   fileButtonRef: React.RefObject<HTMLButtonElement | null>;
   setFilesFor: React.Dispatch<React.SetStateAction<string | null>>;
@@ -1114,23 +1109,26 @@ function DraftItemSection({
   updateDraft,
   changed,
   locked,
-  setDrafts,
   original,
   source,
   options,
   factsLocked,
-  plainPrint,
   props,
   fileButtonRef,
   setFilesFor,
   detailsButtonRef,
   setDetailsFor,
 }: RenderDraftItemOptions) {
+  const savedFoil = { front: source.frontFoilColors, back: source.backFoilColors };
+  const foilPicker = {
+    pricingRoute: source.pricingRoute, saved: savedFoil, selected: draft,
+    catalog: props.foilColors ?? [], disabled: factsLocked,
+  };
   return (
-    <section key={draft.key} className={styles.item} aria-label={`第 ${index + 1} 款`}>
+    <section key={draft.id} className={styles.item} aria-label={`第 ${index + 1} 款`}>
       <DraftItemHeaderSection {...{
         index, draft, stylesLocked, updateDraft,
-        changed, locked, setDrafts, original,
+        changed, locked, original,
       }} />
       <div className={styles.fields}>
         <EditorField label="工艺">
@@ -1149,7 +1147,7 @@ function DraftItemSection({
         </EditorField>
         <EditorField
           label="规格"
-          htmlFor={`spec-${draft.key}`}
+          htmlFor={`spec-${draft.id}`}
           before={
             draft.specification !== original.specification
               ? externalPriceBusinessText(original.specification)
@@ -1157,7 +1155,7 @@ function DraftItemSection({
           }
         >
           <NativeSelect
-            id={`spec-${draft.key}`}
+            id={`spec-${draft.id}`}
             value={
               options.find(
                 (option) =>
@@ -1169,7 +1167,7 @@ function DraftItemSection({
             onChange={(event) => {
               const option = options.find((item) => item.selectionKey === event.target.value);
               if (option)
-                updateDraft(draft.key, {
+                updateDraft(draft.id, {
                   productId: option.productId,
                   specification: option.specification,
                 });
@@ -1192,11 +1190,11 @@ function DraftItemSection({
         </EditorField>
         <EditorField
           label="数量（个）"
-          htmlFor={`qty-${draft.key}`}
+          htmlFor={`qty-${draft.id}`}
           before={draft.quantity !== original.quantity ? original.quantity : undefined}
         >
           <Input
-            id={`qty-${draft.key}`}
+            id={`qty-${draft.id}`}
             type="number"
             inputMode="numeric"
             min={1}
@@ -1204,16 +1202,16 @@ function DraftItemSection({
             step={1}
             value={draft.quantity}
             disabled={factsLocked}
-            onChange={(event) => updateDraft(draft.key, { quantity: event.target.value })}
+            onChange={(event) => updateDraft(draft.id, { quantity: event.target.value })}
           />
         </EditorField>
         <EditorField
           label="包装（个/包）"
-          htmlFor={`pack-${draft.key}`}
+          htmlFor={`pack-${draft.id}`}
           before={draft.pack !== original.pack ? original.pack : undefined}
         >
           <Input
-            id={`pack-${draft.key}`}
+            id={`pack-${draft.id}`}
             type="number"
             inputMode="numeric"
             min={1}
@@ -1221,82 +1219,70 @@ function DraftItemSection({
             step={1}
             value={draft.pack}
             placeholder="未记录"
-            disabled={factsLocked || !source.packagingEditable || draft.added}
-            onChange={(event) => updateDraft(draft.key, { pack: event.target.value })}
+            disabled={factsLocked || !source.packagingEditable}
+            onChange={(event) => updateDraft(draft.id, { pack: event.target.value })}
           />
         </EditorField>
         <EditorField label="正面烫金">
-          <OrderFoilColorPicker
+          <OrderItemFoilSidePicker
+            {...foilPicker}
+            side="front"
             label={`第 ${index + 1} 款正面烫金`}
-            allowNone={plainPrint || colors(draft.back).length > 0}
-            selected={colors(draft.front)}
-            options={[...source.frontFoilColors, ...(props.foilColors ?? [])]}
-            disabled={factsLocked || plainPrint}
-            onChange={(selected) => updateDraft(draft.key, { front: selected.join('、') })}
+            onChange={(front) => updateDraft(draft.id, { front })}
           />
         </EditorField>
         <EditorField label="反面烫金">
-          <OrderFoilColorPicker
+          <OrderItemFoilSidePicker
+            {...foilPicker}
+            side="back"
             label={`第 ${index + 1} 款反面烫金`}
-            allowNone={plainPrint || colors(draft.front).length > 0}
-            collapsedCount={1}
-            selected={colors(draft.back)}
-            // 专版烫金只烫正面：不能新增反面；历史上已存的反面色仍可清除，否则整单无法再核价保存。
-            options={source.pricingRoute === 'CUSTOM_SINGLE_FLAT_FOIL' ? colors(draft.back) : [...source.backFoilColors, ...(props.foilColors ?? [])]}
-            disabled={factsLocked || plainPrint || (source.pricingRoute === 'CUSTOM_SINGLE_FLAT_FOIL' && colors(draft.back).length === 0)}
-            onChange={(selected) => updateDraft(draft.key, { back: selected.join('、') })}
+            onChange={(back) => updateDraft(draft.id, { back })}
           />
         </EditorField>
       </div>
-      {plainPrint ? (
+      {!props.sampleOrder && isPlainColorPrint(source.pricingRoute, savedFoil) ? (
         <p className="mt-2 text-xs text-muted-foreground">
           纯彩印不含烫金；如需新增烫金工艺，请新建对应工单。
         </p>
       ) : null}
-      {!source.packagingEditable || draft.added ? (
+      {!props.sampleOrder && !source.packagingEditable ? (
         <p className="mt-2 text-xs text-muted-foreground">
-          {draft.added
-            ? '添加的款式分袋安排待补充，请核对包装明细。'
-            : '分袋记录缺失或存在多组分货，当前不能直接修改每包数量。'}
+          分袋记录缺失或存在多组分货，当前不能直接修改每包数量。
         </p>
       ) : null}
-      {source.pricingRoute === 'MANUAL_QUOTE' ? (
+      {!props.sampleOrder && source.pricingRoute === 'MANUAL_QUOTE' ? (
         <p className="mt-2 text-xs text-muted-foreground">
           历史人工报价款仅可修改名称；其他生产参数请核对后新建完整工单。
         </p>
       ) : null}
-      {!draft.added ? (
-        <div className="mt-2 flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={(event) => {
-              fileButtonRef.current = event.currentTarget;
-              setFilesFor(source.id);
-            }}
-          >
-            <FileImage className="size-3.5" />
-            设计图 {source.designs.filter((design) => design.fileType === 'IMAGE').length}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={(event) => {
-              fileButtonRef.current = event.currentTarget;
-              setFilesFor(source.id);
-            }}
-          >
-            <FileType className="size-3.5" />
-            CDR {source.designs.filter((design) => design.fileType === 'CDR').length}
-          </Button>
-        </div>
-      ) : (
-        <p className="mt-2 text-xs text-muted-foreground">保存添加的款式后上传该款设计文件。</p>
-      )}
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={(event) => {
+            fileButtonRef.current = event.currentTarget;
+            setFilesFor(source.id);
+          }}
+        >
+          <FileImage className="size-3.5" />
+          设计图 {source.designs.filter((design) => design.fileType === 'IMAGE').length}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={(event) => {
+            fileButtonRef.current = event.currentTarget;
+            setFilesFor(source.id);
+          }}
+        >
+          <FileType className="size-3.5" />
+          CDR {source.designs.filter((design) => design.fileType === 'CDR').length}
+        </Button>
+      </div>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 border-t border-dashed pt-1 text-xs">
-        {!draft.added && source.details ? (
+        {source.details ? (
           <Button
             type="button"
             variant="ghost"
@@ -1316,11 +1302,7 @@ function DraftItemSection({
             {changed ? '修改前加工费' : '本款加工费'}
           </span>
           <span className="font-medium tabular-nums">
-            {draft.added
-              ? '保存前自动核价'
-              : source.subtotal === null
-                ? '待核定'
-                : formatMoney(source.subtotal)}
+            {source.subtotal === null ? '待核定' : formatMoney(source.subtotal)}
           </span>
         </p>
       </div>
@@ -1332,10 +1314,9 @@ type RenderDraftItemHeaderOptions = {
   index: number;
   draft: DraftItem;
   stylesLocked: boolean;
-  updateDraft: (key: string, changes: Partial<DraftItem>) => void;
+  updateDraft: (id: string, changes: Partial<DraftItem>) => void;
   changed: boolean;
   locked: boolean;
-  setDrafts: React.Dispatch<React.SetStateAction<DraftItem[]>>;
   original: DraftItem;
 };
 
@@ -1346,7 +1327,6 @@ function DraftItemHeaderSection({
   updateDraft,
   changed,
   locked,
-  setDrafts,
   original,
 }: RenderDraftItemHeaderOptions) {
   return (
@@ -1359,12 +1339,12 @@ function DraftItemHeaderSection({
         value={draft.name}
         maxLength={64}
         disabled={stylesLocked}
-        onChange={(event) => updateDraft(draft.key, { name: event.target.value })}
+        onChange={(event) => updateDraft(draft.id, { name: event.target.value })}
         className="min-w-0 flex-1 border-transparent bg-transparent px-1 font-semibold shadow-none hover:border-input focus-visible:border-input"
       />
       {changed ? (
         <span className="shrink-0 rounded-md border px-2 py-1 text-xs">
-          {draft.added ? '新增' : '已改'}
+          已改
         </span>
       ) : null}
       {changed ? (
@@ -1374,16 +1354,10 @@ function DraftItemHeaderSection({
           size="icon"
           className="size-11 shrink-0"
           disabled={locked}
-          aria-label={draft.added ? '移除添加的款式' : `还原第 ${index + 1} 款`}
-          onClick={() =>
-            setDrafts((items) =>
-              draft.added
-                ? items.filter((item) => item.key !== draft.key)
-                : items.map((item) => (item.key === draft.key ? original : item)),
-            )
-          }
+          aria-label={`还原第 ${index + 1} 款`}
+          onClick={() => updateDraft(draft.id, original)}
         >
-          {draft.added ? <X className="size-4" /> : <RotateCcw className="size-4" />}
+          <RotateCcw className="size-4" />
         </Button>
       ) : null}
     </div>

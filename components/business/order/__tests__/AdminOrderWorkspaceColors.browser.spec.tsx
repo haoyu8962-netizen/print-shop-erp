@@ -117,7 +117,9 @@ function fixtureRows(): AdminOrderWorkspaceRow[] {
   ];
 }
 
-function renderWorkspace(signal?: string, zeroCounts = false) {
+const BILLING_STATS = { receivableAmount: '500', receivableBillCount: 1, unbilledOrderCount: 0, draftBillCount: 0 };
+
+function renderWorkspace(signal?: string, zeroCounts = false, billingStats: typeof BILLING_STATS | null = BILLING_STATS) {
   const rows = fixtureRows();
   flushSync(() => root.render(<>
     <div aria-hidden="true" data-testid="order-colors-pointer-parking"
@@ -126,7 +128,7 @@ function renderWorkspace(signal?: string, zeroCounts = false) {
       query={parseAdminOrderWorkspaceQuery(signal ? { signal, queue: 'all' } : {}).query}
       issues={[]}
       options={{ submitters: [{ id: 'sales-1', label: '业务员甲' }], workers: [], crafts: [] }}
-      billingStats={{ receivableAmount: '500', receivableBillCount: 1, unbilledOrderCount: 0, draftBillCount: 0 }}
+      billingStats={billingStats}
       exportControls={<Button type="button">导出工单</Button>}
       selectedExportRequestKey="color-review"
       data={{
@@ -333,5 +335,28 @@ describe('admin order workspace restrained semantic colors', () => {
         if (card !== active) expectNeutralCard(card);
       }
     });
+
+    for (const [width, height] of [[375, 667], [1280, 800]] as const) {
+      it(`${width}×${height} ${theme}: 账单统计读取失败时待收款卡保持中性、文字完整且仍可进入账单`, async () => {
+        await page.viewport(width, height);
+        document.documentElement.classList.toggle('dark', theme === 'dark');
+        renderWorkspace(undefined, false, null);
+        await parkPointer();
+        const card = requiredElement('[aria-label="工单决定看板"] a[href="/owner/agent-bills?status=CONFIRMED"]');
+        expect(card.textContent).toBe('暂时无法读取待收款 · 刷新后重试');
+        expectNeutralCard(card);
+        const status = card.firstElementChild as HTMLElement;
+        expectTextToken(status, '--muted-foreground');
+        expectTextToken(card.lastElementChild as HTMLElement, '--muted-foreground');
+        // “暂时无法读取”不在词中折行。
+        expect(status.getBoundingClientRect().height).toBeLessThanOrEqual(parseFloat(getComputedStyle(status).lineHeight) + 1);
+        for (const line of card.querySelectorAll<HTMLElement>('span')) {
+          expect(line.scrollWidth, line.textContent ?? '').toBeLessThanOrEqual(line.clientWidth + 1);
+        }
+        expect(host.querySelectorAll('[aria-label="工单决定看板"] a')).toHaveLength(9);
+        expectControlsWithinViewport(width);
+        expect(await commands.checkShellAccessibility('[data-testid="order-colors-fixture"]')).toEqual([]);
+      });
+    }
   }
 });

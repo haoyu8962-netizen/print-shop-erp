@@ -7,6 +7,7 @@ import {
   listMonthlyAttendance,
   parseShanghaiMonth,
 } from '@/lib/attendance';
+import { fullDayNormalHours } from '@/lib/salary/full-day-hours';
 import { getActiveWorkHours } from '@/lib/salary/rules';
 import { roleLabel, workerTypeLabel } from '@/lib/auth/role-labels';
 import { Badge } from '@/components/ui/badge';
@@ -46,23 +47,6 @@ function monthDates(month: string): string[] {
   return out;
 }
 
-// Compute the "full-day" normal hours from WORK_HOURS rule. Used only
-// as a UI hint for the quick-fill button — does NOT affect any saved
-// numbers.
-function computeFullDayNormalHours(rule: {
-  morning: { start: string; end: string };
-  afternoon: { start: string; end: string };
-} | null): number | null {
-  if (!rule) return null;
-  const diff = (start: string, end: string): number => {
-    const [sh, sm] = start.split(':').map(Number);
-    const [eh, em] = end.split(':').map(Number);
-    return (eh * 60 + em - sh * 60 - sm) / 60;
-  };
-  return diff(rule.morning.start, rule.morning.end) +
-    diff(rule.afternoon.start, rule.afternoon.end);
-}
-
 export default async function ForemanAttendancePage({ searchParams }: PageProps) {
   // Page-level server-side authz (defense-in-depth: layout gate
   // doesn't re-run on soft navigation; lib read is unscoped global data).
@@ -85,7 +69,7 @@ export default async function ForemanAttendancePage({ searchParams }: PageProps)
       ? listMonthlyAttendance(selectedWorkerId, selectedMonth)
       : Promise.resolve([]),
   ]);
-  const fullDayNormal = computeFullDayNormalHours(workHours);
+  const fullDayNormal = workHours ? fullDayNormalHours(workHours) : null;
   const attendanceByDate = new Map(
     attendance.map((a) => [
       formatDateInputShanghai(a.date),

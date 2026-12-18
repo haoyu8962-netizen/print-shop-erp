@@ -52,6 +52,14 @@ describe('external create-order command contract', () => {
     expect(externalCreateOrderSubmitSchema.safeParse({ ...input, styles }).success).toBe(expected);
   });
 
+  it.each([[20, true], [21, true], [50, true], [51, false]])('%s 款工单与录入共用款式上限', (count, expected) => {
+    const input = validInput();
+    const styles = Array.from({ length: count }, (_, index) => ({ ...input.styles[0]!, fig: index + 1 }));
+    const result = externalCreateOrderSubmitSchema.safeParse({ ...input, styles });
+    expect(result.success).toBe(expected);
+    if (!result.success) expect(result.error.issues.map((issue) => issue.message)).toEqual(['单工单款式不超过 50 项']);
+  });
+
   it('rejects two names for the same matte-gold color on one side', () => {
     const input = validInput();
     input.styles[0]!.frontColors = ['哑金', '亚金'];

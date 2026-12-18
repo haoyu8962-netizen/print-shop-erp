@@ -18,7 +18,7 @@
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
-    "test:e2e:install": "playwright install chromium",
+    "test:e2e:install": "playwright install chromium && puppeteer browsers install chrome",
     "test:load": "node scripts/load-test.mjs",
     "test:load:seed": "node scripts/load-test-seed.mjs",
     "test:load:preflight": "node scripts/load-test-preflight.mjs",
@@ -144,7 +144,10 @@
       "cross-spawn@>=7.0.0 <7.1.0": "7.1.2",
       "terser@>=5.0.0 <5.51.3": "5.51.3",
       "chromium-bidi>zod": "4.6.7",
-      "glob@>=13.0.0 <14.0.6": "14.0.6"
+      "glob@>=13.0.0 <14.0.6": "14.0.6",
+      "semver@>=7.0.0 <7.8.6": "7.8.6",
+      "semver@>=6.0.0 <6.3.2": "6.3.2",
+      "semver@<5.7.3": "5.7.3"
     }
   },
   "engines": {

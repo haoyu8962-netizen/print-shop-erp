@@ -1,21 +1,34 @@
 import { Readable } from 'node:stream';
 import { NextResponse } from 'next/server';
 import type { NextAuthRequest } from 'next-auth';
+import type { AuditActor } from '@/lib/audit-log';
 import { UnauthorizedError } from '@/lib/auth/errors';
 import { requireSessionPermission } from '@/lib/auth/permissions';
 import {
   AgentMonthlyBillExportFailedError,
   AgentMonthlyBillExportNotFoundError,
   AgentMonthlyBillExportNotReadyError,
+  AgentMonthlyBillExportUnavailableError,
   prepareAgentMonthlyBillExportDownload,
+  readAgentMonthlyBillExportFileInfo,
 } from '@/lib/agent-monthly-billing/export';
 
 
 type Context = { params: Promise<{ id: string }> };
 
-export async function handleAgentMonthlyBillExportDownload(
+export async function handleAgentMonthlyBillExportDownload(request: NextAuthRequest, context: Context): Promise<Response> {
+  return respondWithExport(request, context, prepareAgentMonthlyBillExportDownload);
+}
+
+/** 只查询文件信息。不单独提供时，Next.js 会用下载处理函数应答并计为一次下载。 */
+export async function handleAgentMonthlyBillExportHead(request: NextAuthRequest, context: Context): Promise<Response> {
+  return respondWithExport(request, context, readAgentMonthlyBillExportFileInfo);
+}
+
+async function respondWithExport(
   request: NextAuthRequest,
   context: Context,
+  read: (id: string, actor: AuditActor) => Promise<{ stream?: Readable; byteLength: number; fileName: string }>,
 ): Promise<Response> {
   let actor;
   try {
@@ -29,9 +42,9 @@ export async function handleAgentMonthlyBillExportDownload(
 
   const { id } = await context.params;
   try {
-    const artifact = await prepareAgentMonthlyBillExportDownload(id, actor);
+    const artifact = await read(id, actor);
     return new Response(
-      Readable.toWeb(artifact.stream) as ReadableStream<Uint8Array>,
+      artifact.stream ? (Readable.toWeb(artifact.stream) as ReadableStream<Uint8Array>) : null,
       {
         headers: {
           'Content-Type':
@@ -48,6 +61,12 @@ export async function handleAgentMonthlyBillExportDownload(
       return NextResponse.json(
         { error: '导出文件正在生成' },
         { status: 409, headers: { 'Retry-After': '5' } },
+      );
+    }
+    if (error instanceof AgentMonthlyBillExportUnavailableError) {
+      return NextResponse.json(
+        { error: '导出文件暂时无法读取，请稍后重试' },
+        { status: 503, headers: { 'Retry-After': '5' } },
       );
     }
     if (error instanceof AgentMonthlyBillExportFailedError) {

@@ -197,6 +197,7 @@ describe('OrderSubmissionReviewContent', () => {
               name: '周年庆设计图.png',
               meta: '48 KB',
               previewImage: {
+                clientUploadId: 'anniversary',
                 file: {
                   name: '周年庆设计图.png',
                   size: 48 * 1024,

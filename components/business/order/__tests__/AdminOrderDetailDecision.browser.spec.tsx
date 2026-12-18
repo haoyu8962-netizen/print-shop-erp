@@ -83,7 +83,7 @@ describe('admin detail print reminder', () => {
     await expect.element(page.getByTestId('shared-decision-panel')).toBeVisible();
     expect(host.textContent).not.toContain('收回旧版纸单');
     const original = printableOrder();
-    mount({ ...original, printPending: false, pendingPrintJobId: null, capabilities: { ...original.capabilities, markPrinted: false } });
+    mount({ ...original, canAssignProduction: false, printPending: false, pendingPrintJobId: null, capabilities: { ...original.capabilities, markPrinted: false } });
     await expect.element(page.getByText('生产中 · 暂无待办', { exact: true })).toBeVisible();
     expect(host.textContent).not.toContain('收回旧版纸单');
   });

@@ -2,6 +2,7 @@ import { WorkerProductionJobs } from '@/components/business/production/WorkerPro
 import { firstSearchParam } from '@/lib/admin/table';
 import { WorkerTaskFilters } from '@/components/business/production/WorkerTaskFilters';
 import { AdminPagination } from '@/components/business/admin/AdminDataTable';
+import { operationLabel } from '@/lib/production/operation-label';
 import { listWorkerTaskPage } from '@/lib/production/worker-task-page';
 import Link from 'next/link';
 import { Suspense } from 'react';
@@ -16,12 +17,6 @@ import { PRODUCTION_OPERATION_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 
 export const metadata = { title: '生产工序' };
 
-const OPERATION_LABELS: Record<PieceworkOperationType, string> = {
-  [PieceworkOperationType.PARTIAL]: '局部烫金',
-  [PieceworkOperationType.FULL]: '专版烫金',
-  [PieceworkOperationType.PACKING]: '打包入袋',
-};
-
 export default async function WorkerTasksPage({ searchParams }: { searchParams: Promise<{ q?: string | string[]; view?: string; page?: string; productionPage?: string }> }) {
   const sp = await searchParams;
   const query = firstSearchParam(sp.q).trim().slice(0, 100);
@@ -34,19 +29,20 @@ export default async function WorkerTasksPage({ searchParams }: { searchParams: 
     <div className="min-w-0 space-y-3">
       <PageHeader size="worker" title="生产工序" className="worker-wrap-anywhere" />
 
+      {/* 两张列表各翻各的页：链接只替换本列表页码，保留搜索、任务范围和另一列表的页码。 */}
       <Suspense key={`jobs|${query}|${sp.productionPage ?? ''}`} fallback={<SectionLoading label="已安排的生产" />}>
-        <WorkerProductionJobs actor={actor} query={query} page={sp.productionPage} />
+        <WorkerProductionJobs actor={actor} query={query} page={sp.productionPage} otherParams={{ view: sp.view === 'progress' ? 'progress' : undefined, page: sp.page }} />
       </Suspense>
       <h2 className="font-semibold">其他可报工工序</h2>
-      <WorkerTaskFilters query={query} view={view} />
+      <WorkerTaskFilters query={query} view={view} productionPage={sp.productionPage} />
       <Suspense key={`ops|${view}|${query}|${sp.page ?? ''}`} fallback={<SectionLoading label="工序" />}>
-        <OtherOperations actor={actor} view={view} query={query} page={sp.page} />
+        <OtherOperations actor={actor} view={view} query={query} page={sp.page} productionPage={sp.productionPage} />
       </Suspense>
     </div>
   );
 }
 
-async function OtherOperations({ actor, view, query, page: pageParam }: { actor: Parameters<typeof listWorkerTaskPage>[0]; view: 'paid' | 'progress'; query: string; page?: string }) {
+async function OtherOperations({ actor, view, query, page: pageParam, productionPage }: { actor: Parameters<typeof listWorkerTaskPage>[0]; view: 'paid' | 'progress'; query: string; page?: string; productionPage?: string }) {
   const page = await listWorkerTaskPage(actor, { view, q: query, page: pageParam });
   const { operations, progressSteps } = page;
 
@@ -81,7 +77,7 @@ async function OtherOperations({ actor, view, query, page: pageParam }: { actor:
                     </StatusBadge>
                   </div>
                   <h2 className="worker-wrap-anywhere mt-2 font-semibold">
-                    {OPERATION_LABELS[operation.operationType]}
+                    {operationLabel(operation.operationType, operation.unit)}
                   </h2>
                   {operation.sourceLabels?.map((label, index) => <p key={index} className="worker-wrap-anywhere mt-2 text-base font-medium">{label}</p>)}
                   {operation.customName ? (
@@ -143,7 +139,7 @@ async function OtherOperations({ actor, view, query, page: pageParam }: { actor:
           })}
         </ul>
       )}
-      {page.pageCount > 1 && <AdminPagination basePath="/worker/tasks" {...page} queryParams={{ q: query, view }} />}
+      {page.pageCount > 1 && <AdminPagination basePath="/worker/tasks" {...page} queryParams={{ q: query, view, productionPage }} />}
     </>
   );
 }

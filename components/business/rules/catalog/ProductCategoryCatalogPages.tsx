@@ -169,7 +169,7 @@ export async function EditProductCategoryCatalogItem({
       <section className="rounded-xl border bg-card p-6 shadow-sm">
         <h2 className="mb-4 text-base font-semibold">基本信息</h2>
         <ProductCategoryForm
-          key={`${node.id}-${node.updatedAt.toISOString()}`}
+          key={node.id}
           mode="edit"
           action={boundUpdate}
           initial={formInitial}

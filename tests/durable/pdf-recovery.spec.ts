@@ -32,7 +32,7 @@ test('offline recovery, in-place progress, isolated worker rendering and authori
     const path = `/api/orders/${fixture.orderId}/pdf`;
     expect((await page.goto(`${path}?regenerate=1`))?.status()).toBe(503);
     await expect(page.getByText('错误码：PDF_WORKER_UNAVAILABLE')).toBeVisible();
-    await expect(page.getByRole('link', { name: '网页打印', exact: true })).toHaveAttribute('href', `/print/orders/${fixture.orderId}`);
+    await expect(page.getByRole('link', { name: '网页打印', exact: true })).toHaveAttribute('href', `/print/orders/${fixture.orderId}?autoprint=1`);
     for (const width of [375, 393, 768, 1024, 1280, 1920]) {
       await page.setViewportSize({ width, height: 900 });
       for (const colorScheme of ['light', 'dark'] as const) {
@@ -45,9 +45,21 @@ test('offline recovery, in-place progress, isolated worker rendering and authori
       }
     }
     await page.setViewportSize({ width: 375, height: 667 });
+    // 只替换浏览器原生打印框：网页打印必须调起打印，关闭打印框后记一次已打印。
+    await page.addInitScript(() => {
+      window.print = () => { document.documentElement.dataset.printCalls = String(Number(document.documentElement.dataset.printCalls ?? '0') + 1); };
+    });
+    const printAttempts = () => withSupplyChainDb(async (db) => (await db.query<{ outcome: string }>(
+      'SELECT outcome::text FROM "OrderPrintAttempt" WHERE "orderId"=$1 ORDER BY "createdAt", id', [fixture.orderId])).rows.map((row) => row.outcome));
+    const attemptsBefore = await printAttempts();
     await page.getByRole('link', { name: '网页打印', exact: true }).tap();
     await expect(page.locator('html')).toHaveAttribute('data-print-ready', 'true');
     await expect(page.locator('.work-order-document')).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-print-calls', '1');
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await expect.poll(async () => (await printAttempts()).length).toBe(attemptsBefore.length + 1);
+    expect((await printAttempts()).slice(attemptsBefore.length)).toEqual(['MARKED']);
+    await expect(page.locator('html')).toHaveAttribute('data-print-calls', '1');
     await page.goto(path);
     const job = await withSupplyChainDb(async (db) => {
       const rows = await db.query<{ id: string }>('SELECT id FROM "BackgroundJob" WHERE type=\'ORDER_PDF\' AND payload->>\'orderId\'=$1 AND status IN (\'PENDING\', \'RUNNING\')', [fixture.orderId]);

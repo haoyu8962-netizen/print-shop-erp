@@ -20,7 +20,7 @@ versionList.push({ ...versionList[0]!, id: 'logistics-ui', purpose: CustomerPric
 export function versionPreview(state: 'ready' | 'empty' | 'invalid' | 'risk' = 'ready'): CustomerPriceBookDraftPublishPreviewDto {
   const empty = state === 'empty';
   return {
-    priceBookId: versionDraft.id, purpose: versionDraft.purpose, version: 10, basedOnVersion: 9,
+    priceBookId: versionDraft.id, draftUpdatedAt: versionDraft.updatedAt, purpose: versionDraft.purpose, version: 10, basedOnVersion: 9,
     totalRuleCount: 150, activeRuleCount: 150, changedItemCount: empty ? 0 : 1, changedRuleCount: empty ? 0 : 1,
     increasedRuleCount: empty ? 0 : 1, decreasedRuleCount: 0, highRiskRuleCount: state === 'risk' ? 1 : 0,
     highRiskDeltaPercentThreshold: '50', deltaPercentMin: empty ? null : '0.03', deltaPercentMax: empty ? null : '0.03',
@@ -28,7 +28,7 @@ export function versionPreview(state: 'ready' | 'empty' | 'invalid' | 'risk' = '
       quantityLabel: '1,000–1,999 个', calculationType: CustomerPriceCalculationType.PER_PIECE,
       current: { amount: '0.325', includedUnits: null, incrementUnits: null, incrementAmount: null, isActive: true },
       draft: { amount: '0.3251', includedUnits: null, incrementUnits: null, incrementAmount: null, isActive: true },
-      changedFields: ['单价'], direction: 'UP', deltaAmount: '0.0001', deltaPercent: '0.03' }],
+      changedFields: ['单价'], direction: 'UP', deltaAmount: '0.0001', deltaPercentMin: '0.03', deltaPercentMax: '0.03' }],
     validation: state === 'invalid' ? { status: 'FAIL', issues: [{ path: 'rules', message: '数量范围重叠，请调整后重试' }] }
       : empty ? { status: 'FAIL', issues: [{ path: 'rules', message: '草稿与当前版本没有价格或规则变化，无需发布' }] }
       : { status: 'PASS', issues: [] },

@@ -9,6 +9,7 @@ import type {
   CreateOrderQuoteLine,
   CreateOrderQuoteResult as PureCreateOrderQuoteResult,
 } from '../price/create-order/types';
+import { CREATE_ORDER_BASE_LINE_CODES } from '../price/create-order/types';
 
 export type CreateOrderQuoteComponent = {
   source: 'BASE' | 'ADJUSTMENT';
@@ -70,6 +71,14 @@ export type CreateOrderQuotePresentation = {
   quoteToken: string;
 };
 
+/** 提交时重新核价得到的完整费用，与新的确认凭证和合计对应。 */
+export type LatestOrderFees = {
+  /** 款式、包装组的顺序与工单一致。 */
+  quote: CreateOrderQuotePresentation;
+  /** 管理员添加的整单费用与减免，没有时为 null。 */
+  otherCharges: { amount: string; pending: boolean } | null;
+};
+
 export type CreateOrderPlateFeePreview = {
   status: 'PENDING';
   amount: null;
@@ -81,12 +90,6 @@ export type CreateOrderProcessingPresentation = {
   items: CreateOrderItemQuotePreview[];
   packaging: CreateOrderPackagingQuotePreview;
 };
-
-const BASE_LINE_CODES = new Set([
-  'PARTIAL_BLANK',
-  'FULL_BASE',
-  'PRINT_PER_ORDER',
-]);
 
 function basisText(
   basis: CreateOrderQuoteLine['basis'],
@@ -120,7 +123,7 @@ function presentComponent(
 ): CreateOrderQuoteComponent | null {
   if (line.amount === null) return null;
   return {
-    source: BASE_LINE_CODES.has(line.code) ? 'BASE' : 'ADJUSTMENT',
+    source: CREATE_ORDER_BASE_LINE_CODES.has(line.code) ? 'BASE' : 'ADJUSTMENT',
     sourceId: null,
     name: line.label,
     adjustmentType: componentCalculationType(line),

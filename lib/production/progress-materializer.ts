@@ -60,6 +60,11 @@ export const PIECEWORK_CRAFT_CODE_WHITELIST = new Set([
   'PACKING',
 ]);
 
+/** 局部烫金、专版烫金和打包按固定岗位分配，其他厂内工艺按工艺设置的机型分配。 */
+export function usesCraftMachineTypes(craft: { code: string }): boolean {
+  return !PIECEWORK_CRAFT_CODE_WHITELIST.has(craft.code);
+}
+
 export function deriveProductionProgressPlan(input: {
   items: readonly ProgressMaterializationItemFact[];
   crafts: readonly ProgressMaterializationCraftFact[];

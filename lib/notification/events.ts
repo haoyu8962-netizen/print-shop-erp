@@ -1,3 +1,6 @@
+import { orderLinkPath } from '../order/order-link';
+import { trustedOrderSubmittedSummary } from './order-submitted-summary';
+
 // 企业微信推送事件枚举（CLAUDE.md §7.2 强约束：禁止字面量字符串）。
 //
 // 每个事件 const 的 string value 同时充当 NotificationRule.eventType +
@@ -119,6 +122,7 @@ export type NotificationPayloads = {
     /** @deprecated 管理工作流通知禁止携带金额；运行时会主动移除。 */
     totalAmount?: string;
     urgentMark: string; // '🚨 急单' / ''
+    /** 取自 orderSubmittedSummary；其他内容在发送前换成中性提示。 */
     summary?: string;
     deepLink?: string;
   };
@@ -226,13 +230,13 @@ export function sanitizeNotificationPayload<E extends NotificationEvent>(
 ): NotificationPayloadFor<E> {
   const record = payload as unknown as Record<string, unknown>;
   const orderNo = typeof record.orderNo === 'string' ? record.orderNo : '';
-  const canonicalDeepLink = `/orders#wo=${encodeURIComponent(orderNo)}`;
+  const canonicalDeepLink = orderLinkPath(orderNo);
   switch (event) {
     case NOTIFICATION_EVENTS.ORDER_SUBMITTED:
       return {
         orderId: String(record.orderId ?? ''),
         orderNo,
-        summary: '新工单已提交，待工厂确认',
+        summary: trustedOrderSubmittedSummary(record.summary),
         deepLink: canonicalDeepLink,
       } as NotificationPayloadFor<E>;
     case NOTIFICATION_EVENTS.ORDER_CHANGE_REQUESTED:
@@ -275,3 +279,14 @@ export const TEST_EVENT_TYPE = '__TEST__';
 // 写入方、24h 告警查询与 UI 翻译必须引用同一常量。
 export const SUPERSEDED_BEFORE_SEND_ERROR =
   'notification superseded before webhook send';
+
+/** 已为目标群建好记录、还没有开始发送。 */
+export const DELIVERY_NOT_STARTED_ERROR = 'delivery not started';
+
+/** 重试前规则已停用，或该群已不在规则的收件范围内，不再发送。 */
+export const TARGET_REMOVED_BEFORE_SEND_ERROR =
+  'notification target removed before send';
+
+/** 等待重试时管理员取消了任务，不再发送。 */
+export const NOTIFICATION_JOB_CANCELLED_ERROR =
+  'notification job cancelled before send';

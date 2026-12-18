@@ -1,16 +1,21 @@
 import { ZipArchive } from 'archiver';
-import { REPORT_OPERATION_LABELS, REPORT_UNIT_LABELS } from './report-display';
+import { operationLabel } from '../production/operation-label';
+import { REPORT_UNIT_LABELS } from './report-display';
 import { PassThrough } from 'node:stream';
 import type { Prisma } from '../../generated/prisma/client';
+import type { PieceworkSettlementStatus } from '../../generated/prisma/enums';
 import { parseStrictYmd } from '../auth/schemas';
 import { db } from '../db';
 import { xlsxCellXml, type XlsxCellValue } from '../export/xlsx-cell';
 import { xlsxColumnName } from '../export/xlsx-column';
+import { settledWageFacts } from './settled-wage-facts';
 
 export type PieceworkSettlementExportFilter = {
   from: string;
   to: string;
   workerId?: string;
+  /** 与计件结算列表的状态筛选一致；不传则包含全部状态。 */
+  status?: PieceworkSettlementStatus;
 };
 
 export class PieceworkSettlementExportError extends Error {
@@ -38,6 +43,7 @@ export async function loadPieceworkSettlementExportData(
   const where: Prisma.PieceworkSettlementWhereInput = {
     workDate: { gte: from, lt: nextYmd(to) },
     ...(filter.workerId ? { reporterId: filter.workerId } : {}),
+    ...(filter.status ? { status: filter.status } : {}),
   };
   return db.pieceworkSettlement.findMany({
     where,
@@ -48,6 +54,7 @@ export async function loadPieceworkSettlementExportData(
     ],
     select: {
       id: true,
+      snapshot: true,
       workDate: true,
       status: true,
       reportAmount: true,
@@ -56,7 +63,7 @@ export async function loadPieceworkSettlementExportData(
       lockedAt: true,
       paidAt: true,
       reporter: { select: { displayName: true, username: true } },
-      productionWages: { include: { job: { select: { label: true, completedQty: true, completedAt: true, order: { select: { orderNo: true, customName: true } } } } } },
+      productionWages: { include: { job: { select: { label: true, workDate: true, completedQty: true, completedAt: true, order: { select: { orderNo: true, customName: true } } } } } },
       items: {
         orderBy: [{ report: { reportedAt: 'asc' } }, { id: 'asc' }],
         select: {
@@ -195,12 +202,15 @@ export async function buildPieceworkSettlementWorkbook(
       shanghaiDateTime(settlement.paidAt),
       settlement.id,
     ]);
-    for (const wage of settlement.productionWages) detailRows.push([
-      '完工提成', ymd(settlement.workDate), settlement.reporter.displayName,
-      wage.job.order.orderNo, wage.job.order.customName ?? '', wage.job.label, '完工提成',
-      Number(wage.job.completedQty ?? 0), '', '', '', '', '', Number(wage.amount), '',
-      shanghaiDateTime(wage.job.completedAt), wage.id, '完工提成记录', '',
-    ]);
+    for (const wage of settlement.productionWages) {
+      const facts = settledWageFacts(settlement.snapshot, wage);
+      detailRows.push([
+        '完工提成', ymd(settlement.workDate), settlement.reporter.displayName,
+        wage.job.order.orderNo, wage.job.order.customName ?? '', wage.job.label, facts.corrected ? '已更正，没有实际生产' : '完工提成',
+        facts.completedQty === null ? '' : Number(facts.completedQty), '', '', '', '', '', Number(wage.amount), '',
+        shanghaiDateTime(facts.completedAt), wage.id, '完工提成记录', '',
+      ]);
+    }
     for (const { report } of settlement.items) {
       verificationRows.push([settlement.id, report.id, report.priceBookVersion, report.ruleSetSha256]);
       detailRows.push([
@@ -209,7 +219,7 @@ export async function buildPieceworkSettlementWorkbook(
         settlement.reporter.displayName,
         report.operation.order.orderNo,
         report.operation.order.customName ?? '',
-        REPORT_OPERATION_LABELS[report.operation.operationType] ?? '工序资料缺失',
+        operationLabel(report.operation.operationType, report.unit),
         report.entryType === 'ADJUSTMENT' ? '人工调整' : report.entryType === 'REVERSAL' ? '冲正' : '报工',
         Number(report.reportedCompletedQty),
         Number(report.defectQty),

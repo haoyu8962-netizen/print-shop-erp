@@ -1,20 +1,36 @@
 import 'server-only';
+import type { ProductionJob } from '@/generated/prisma/client';
 import { db } from '@/lib/db';
 import { assertProductionAdmin, type ProductionActor } from './dispatch';
+import { ProductionInputError } from './input-error';
+import { listIncludedHistory } from './conflict-resolution';
+import { findLaterQuantityRequest } from './production-scope';
 import { readProductionRouting } from './routing';
+import { productionTaskStyles } from './task-styles';
 import { inspectOrderProductionReadinessInTx } from '@/lib/order/production-readiness';
-import { settledAllocationBaseline } from '@/lib/salary/settled-day-allocation';
+import { correctedCollaboratorIds, settledAllocationBaseline } from '@/lib/salary/settled-day-allocation';
 
 /** Panel-side baseline; a blocked or unknown baseline only hides the input, the command re-checks. */
 function displayBaseline(input: Parameters<typeof settledAllocationBaseline>[0]): string | null {
   try { return settledAllocationBaseline(input); } catch { return null; }
 }
 
+/** 款式资料缺失时页面不作判断，由提交命令复核并说明原因。 */
+function displayLaterRequest(...args: Parameters<typeof findLaterQuantityRequest<ProductionJob>>) {
+  try {
+    const request = findLaterQuantityRequest(...args);
+    return request ? { id: request.id, version: request.workOrderVersion } : null;
+  } catch (error) {
+    if (error instanceof ProductionInputError) return null;
+    throw error;
+  }
+}
+
 /** Internal DTO stays behind administrator authorization, separate from sales detail. */
 export async function getAdminProductionDetail(orderId: string, actor: ProductionActor) {
   return db.$transaction(async tx => {
     await assertProductionAdmin(tx, actor);
-    const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true, workOrderVersion: true, simpleProduction: true } });
+    const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true, workOrderVersion: true, simpleProduction: true, items: { select: { id: true, sequence: true } } } });
     const jobs = await tx.productionJob.findMany({ where: { orderId }, orderBy: [{ workOrderVersion: 'desc' }, { createdAt: 'asc' }],
       include: { factReview: true, wages: { include: { worker: { select: { displayName: true } } } },
         wageSupplements: { orderBy: { createdAt: 'asc' }, include: { worker: { select: { displayName: true } } } } } });
@@ -31,9 +47,13 @@ export async function getAdminProductionDetail(orderId: string, actor: Productio
     const currentJobs = jobs.filter(job => job.workOrderVersion === order.workOrderVersion);
     const canAssign = routing?.kind === 'ASSIGN' && !legacyHistory && (pendingReady || (active && (!currentJobs.length || currentJobs.some(job => job.status === 'PENDING'))));
     return { order, workers, canAssign, jobs: jobs.map(job => ({ ...job,
+      styles: productionTaskStyles(job.snapshot, order.items),
       historical: job.workOrderVersion !== order.workOrderVersion || ['CANCELLED', 'SHIPPED', 'SETTLED', 'FINISHED'].includes(order.status),
       settledWorkDates: settlements.filter(row => row.reporterId === job.workerId).map(row => row.workDate.toISOString().slice(0, 10)),
       ...settledAllocation(job, settlements),
+      laterQuantityRequest: displayLaterRequest(job, jobs),
+      includedHistory: listIncludedHistory(job.id, jobs),
+      correctedWorkerIds: correctedCollaboratorIds(job),
     })) };
   });
 }

@@ -15,6 +15,7 @@ import {
   recordOutsourcePayment,
   cancelOutsourceOrder,
   OutsourceError,
+  OutsourceQuantityChangedError,
   InvalidOutsourceTransitionError,
 } from '@/lib/outsource';
 import type {
@@ -53,6 +54,11 @@ export async function createOutsourceAction(
     const created = await createOutsourceOrder(parsed.data, actor);
     createdId = created.id;
   } catch (err) {
+    if (err instanceof OutsourceQuantityChangedError) {
+      // 表单随本次响应取得当前数量，其余已填内容保留。
+      revalidatePath('/foreman/outsource/new');
+      return { status: 'error', message: err.message, quantityChanges: err.changes };
+    }
     const mapped = mapOutsourceError(err);
     if (mapped) return mapped;
     throw err;

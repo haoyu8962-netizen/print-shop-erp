@@ -1,5 +1,5 @@
 import { foilColorLabel } from '@/lib/order/foil-colors';
-import { orderChangeDisplayFields } from '@/lib/order/change-request-display';
+import { groupPackagingChangeTexts, orderChangeDisplayFields, proposedPackText, readPackagingChanges } from '@/lib/order/change-request-display';
 import { Badge } from '@/components/ui/badge';
 import { TableScrollArea } from '@/components/ui-business';
 import { resolveOrderItemFoilSides } from '@/lib/order/pricing-route';
@@ -10,6 +10,7 @@ type SnapshotItem = {
   sequence: number | null;
   name: string;
   quantity: number | null;
+  pack: unknown;
   specification: string | null;
   frontFoilColors: string[];
   backFoilColors: string[];
@@ -82,6 +83,7 @@ function readSnapshotItems(value: unknown): SnapshotItem[] {
           typeof item.quantity === 'number' && Number.isFinite(item.quantity)
             ? item.quantity
             : null,
+        pack: item.pack,
         specification:
           typeof item.specification === 'string' ? item.specification : null,
         ...foilSides,
@@ -217,6 +219,9 @@ function buildDiffGroups(
         ];
       });
 
+      const pack = proposedPackText(proposedChanges, change, before.pack);
+      if (pack) rows.push({ key: `${changeIndex}-pack`, field: pack.label, before: pack.before, after: pack.after });
+
       if (rows.length === 0) return [];
       const sequence = before.sequence === null ? '' : `#${before.sequence} · `;
       return [
@@ -279,6 +284,11 @@ export function OrderChangeFieldDiff({
     const before = beforeSnapshot && typeof beforeSnapshot === 'object' && 'promisedDate' in beforeSnapshot && typeof beforeSnapshot.promisedDate === 'string'
       ? beforeSnapshot.promisedDate : '未设置';
     groups.unshift({ key: 'promised-date', title: '承诺交期', operation: '修改', rows: [{ key: 'promised-date', field: '承诺交期', before, after: proposedChanges.promisedDate ?? '未设置' }] });
+  }
+
+  const bagCounts = groupPackagingChangeTexts(readPackagingChanges(proposedChanges));
+  if (bagCounts.length > 0) {
+    groups.push({ key: 'packaging', title: '包装', operation: '修改', rows: bagCounts.map((row) => ({ key: row.groupId, field: row.label, before: row.before, after: row.after })) });
   }
 
   if (groups.length === 0) {

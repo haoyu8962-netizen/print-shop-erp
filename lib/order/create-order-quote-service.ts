@@ -37,6 +37,7 @@ import {
   PublishedCreateOrderPriceAdapterError,
   readPublishedCreateOrderPriceSnapshot,
 } from './create-order-published-rule-adapter';
+import { findUnavailableFoilColorSummary } from './foil-color-availability';
 import { isNewOrderPricingRoute } from './pricing-route';
 
 export type CreateOrderQuoteItemInput = Omit<
@@ -224,23 +225,27 @@ export async function quoteExternalCreateOrder(
 
   try {
     return await db.$transaction(async (tx) => {
+      const foilSummary = await findUnavailableFoilColorSummary(tx, input.items);
+      if (foilSummary) throw new CreateOrderQuoteError(foilSummary);
       const itemKeys = input.items.map((_, index) => String(index + 1));
       const catalogItems = input.items.map((item, index) => {
+        // 与建单保存的编号一致，预览和提交的报价凭证才能对应。
+        const fig = item.fig ?? index + 1;
         if (item.manualQuoteReason?.trim()) {
           throw new CreateOrderQuoteError(
-            `款式 ${index + 1}：外部销售建单不接受配置外备注`,
+            `款式 ${fig}：外部销售建单不接受配置外备注`,
           );
         }
         if (!isNewOrderPricingRoute(item.pricingRoute)) {
           throw new CreateOrderQuoteError(
-            `款式 ${index + 1}：新建工单必须选择有效计价路线`,
+            `款式 ${fig}：新建工单必须选择有效计价路线`,
           );
         }
         return {
           ...item,
           pricingRoute: item.pricingRoute,
           itemKey: itemKeys[index]!,
-          fig: index + 1,
+          fig,
         };
       });
       const calculated = await calculateCreateOrderQuoteFromCatalogInTx(tx, {

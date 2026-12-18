@@ -6,11 +6,15 @@ import {
   createOrderQuoteRequestGate,
   invalidateOrderQuoteRequests,
   isCurrentOrderQuoteResponse,
+  releasePendingOrderQuote,
 } from '../create-order-quote-request';
 
 const source = readFileSync(
   path.join(process.cwd(), 'components', 'business', 'order', 'OrderForm.tsx'),
   'utf8',
+);
+const storedDraftSource = readFileSync(
+  path.join(process.cwd(), 'components/business/order/use-stored-order-draft.ts'), 'utf8',
 );
 const railSource = readFileSync(
   path.join(
@@ -85,16 +89,19 @@ describe('OrderForm logistics quote authority', () => {
   it('keeps every address fact editable and updates provinces after paste parsing', () => {
     expect(formBSource).toContain('onReceiverNameChange');
     expect(formBSource).toContain('onReceiverPhoneChange');
+    for (const field of ['receiverName', 'receiverPhone', 'expressCode']) {
+      expect(source).toContain(`{ field: '${field}', label: `);
+    }
     expect(source).toContain(
-      '`additionalShipments.${shipmentIndex}.receiverName`',
+      '`additionalShipments.${shipmentIndex}.${field}` as const',
     );
-    expect(source).toContain(
-      '`additionalShipments.${shipmentIndex}.receiverPhone`',
-    );
+    expect(source).toContain('{...register(path)}');
     expect(source).toContain(
       '`additionalShipments.${shipmentIndex}.destinationProvince`',
     );
-    expect(source).toContain("setValue('destinationProvince', parsed.province");
+    expect(source).toContain("setValue('destinationProvince', change.parsed.province");
+    expect(source).toContain('destinationProvince`, change.parsed.province');
+    expect(source).not.toContain('if (change.parsed.province)');
     expect(source).not.toContain('if (parsed.province)');
   });
 
@@ -133,6 +140,19 @@ describe('unified create-order quote request gate', () => {
     expect(
       isCurrentOrderQuoteResponse({ ...shared, requestId: newRequestId }),
     ).toBe(true);
+  });
+
+  it('不再适用的响应只清除自己的等待记录', () => {
+    const gate = createOrderQuoteRequestGate();
+    const first = beginOrderQuoteRequest(gate);
+    const second = beginOrderQuoteRequest(gate);
+    type QuoteRecord = { inputKey: string; pendingRequestId?: number; result?: string };
+    const waiting: QuoteRecord = { inputKey: 'a', pendingRequestId: second };
+    const answered: QuoteRecord = { inputKey: 'a', result: '175.00' };
+    expect(releasePendingOrderQuote(waiting, second)).toBeNull();
+    expect(releasePendingOrderQuote(waiting, first)).toBe(waiting);
+    expect(releasePendingOrderQuote(answered, second)).toBe(answered);
+    expect(releasePendingOrderQuote(null, second)).toBeNull();
   });
 
   it('rejects a response after facts, row identity, or request validity changes', () => {
@@ -207,10 +227,9 @@ describe('OrderForm local draft recovery', () => {
     expect(source).toContain(
       'if (!isExternalSalesActor || !pendingLocalDraft || !transferReady) return;',
     );
-    expect(source).toContain('const restored = pendingLocalDraft.values as unknown as CreateOrderInput;');
+    expect(source).toContain('const restored = draft.values as unknown as CreateOrderInput;');
     // 旧草稿里同一设计款的规格行可能是不同的自动款名，恢复时统一为首行名称。
-    expect(source).toContain('items: unifyDesignNames(restored.items),');
-    expect(source).toContain('clientSubmissionId,');
+    expect(source).toContain('reset({ ...restored, items: unifyDesignNames(restored.items), clientSubmissionId });');
     expect(source).toMatch(
       /<fieldset[\s\S]{0,120}disabled=\{orderFormControlsDisabled\}/,
     );
@@ -218,15 +237,14 @@ describe('OrderForm local draft recovery', () => {
   });
 
   it('throttles serializable RHF saves, shows the timestamp, and clears after server creation', () => {
-    expect(source).toContain('serializeLocalOrderFormDraft(');
+    expect(storedDraftSource).toContain('serializeLocalOrderFormDraft(');
     expect(source).toContain('localDraftPricingScope');
     expect(source).toContain('watchedFormValues');
     expect(source).toContain('}, 900);');
     expect(source).toContain('草稿已保存 ${formatLocalDraftTime');
     expect(source).toContain('clearLocalDraftAfterServerCreate();');
-    expect(source).toContain(
-      'window.localStorage.removeItem(localDraftStorageKey)',
-    );
+    expect(source).toContain('removeStoredDraft();');
+    expect(storedDraftSource).toContain('window.localStorage.removeItem(storageKey)');
   });
 });
 

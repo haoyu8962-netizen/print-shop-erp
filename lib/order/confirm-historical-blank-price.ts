@@ -1,6 +1,7 @@
 import type { Prisma } from '@/generated/prisma/client';
 import { Role } from '@/generated/prisma/enums';
 import { db } from '@/lib/db';
+import { itemPricingSnapshotBase } from './admin-pricing-snapshot';
 import { orderCascadeLockKey } from './locks';
 import { orderItemRowLabel } from './item-label';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
@@ -25,7 +26,7 @@ export async function confirmHistoricalBlankPrice(
     const order = await tx.order.findUnique({
       where: { id: input.orderId },
       select: { id: true, status: true, revision: true, priceRevision: true,
-        pricingStatus: true, pricingConfirmedAt: true, pricingConfirmedById: true, items: { where: { id: input.itemId } } },
+        pricingStatus: true, items: { where: { id: input.itemId } } },
     });
     if (!order) throw new HistoricalBlankPriceError('工单不存在，请刷新后重试');
     if (!canConfirmHistoricalBlankPrice(order.status)) {
@@ -48,23 +49,18 @@ export async function confirmHistoricalBlankPrice(
     } catch (error) {
       throw new HistoricalBlankPriceError(error instanceof Error ? error.message : '材料单价无效，请重新填写');
     }
-    const previous = item.pricingSnapshot && typeof item.pricingSnapshot === 'object' && !Array.isArray(item.pricingSnapshot)
-      ? item.pricingSnapshot : {};
     const before = readConfirmedHistoricalBlankPrice(item);
     await tx.orderItem.update({ where: { id: item.id }, data: {
-      pricingSnapshot: { ...previous, blankMaterialConfirmation: confirmation } as Prisma.InputJsonObject,
+      pricingSnapshot: { ...itemPricingSnapshotBase(item), blankMaterialConfirmation: confirmation } as Prisma.InputJsonObject,
     } });
     // Pending modify/cancel requests deliberately remain. Their next preview reads
     // this new version under the same order lock; no price token survives this write.
     const revision = await appendOrderPricingRevisionInTx(tx, {
       orderId: order.id, status: order.pricingStatus as OrderPricingStatusValue,
-      source: 'ADMIN_BLANK_MATERIAL_CONFIRMATION', actorId: actor.id, now,
+      source: 'ADMIN_BLANK_MATERIAL_CONFIRMATION', actorId: actor.id, now, confirmation: 'UNCHANGED',
       expectedPriceRevision: order.priceRevision, incrementOrderRevision: false,
       remark: input.reason, metadata: { itemId: item.id, confirmation },
     });
-    await tx.order.update({ where: { id: order.id }, data: {
-      pricingConfirmedAt: order.pricingConfirmedAt, pricingConfirmedById: order.pricingConfirmedById,
-    } });
     await tx.orderLog.create({ data: { orderId: order.id, operatorId: actor.id,
       action: 'BLANK_MATERIAL_PRICE_CONFIRMED', remark: input.reason,
       changedFields: { itemId: item.id,

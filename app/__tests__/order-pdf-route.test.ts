@@ -92,6 +92,7 @@ describe('order PDF route', () => {
     const response = await request(query);
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('application/pdf');
+    expect(response.headers.get('x-pdf-render-mode')).toBe('direct');
     expect(mocks.html).toHaveBeenCalledWith(expect.anything(), { factoryName: '测试工厂' });
     expect(decodeURIComponent(response.headers.get('content-disposition') ?? '')).toContain('_外销甲.pdf');
   });
@@ -189,7 +190,7 @@ it('offers an authorized web-print fallback and an operator entry when the worke
   mocks.wait.mockResolvedValue({ status: 'unavailable' });
   const response = await request();
   const body = await response.text();
-  expect(body).toContain('href="/print/orders/order-1"');
+  expect(body).toContain('href="/print/orders/order-1?autoprint=1"');
   expect(body).toContain('href="/orders/order-1"');
   expect(body).toContain('/owner/background-jobs');
   expect(body).toContain('PDF_WORKER_UNAVAILABLE');
@@ -202,6 +203,18 @@ it('polls the same authorized task as private JSON without enqueueing a new task
   expect(response.status).toBe(202);
   expect(response.headers.get('cache-control')).toBe('private, no-store');
   expect(await response.json()).toMatchObject({ state: 'pending', title: 'PDF 正在生成' });
+  expect(mocks.enqueue).not.toHaveBeenCalled();
+});
+
+it('原任务所属工单已更新时查询返回 409，并提示重新生成当前内容', async () => {
+  mocks.mode.mockReturnValue('durable');
+  mocks.wait.mockResolvedValue({ status: 'failed', errorCode: 'OrderPdfVersionStaleError' });
+  const response = await request('?jobId=job-old&status=1');
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ state: 'failed', title: '工单内容已更新', code: 'PDF_VERSION_CHANGED', retryUrl: '/api/orders/order-1/pdf?regenerate=1' });
+  const page = await request('?jobId=job-old');
+  expect(page.status).toBe(409);
+  expect(await page.text()).toContain('<h1 id="title">工单内容已更新</h1>');
   expect(mocks.enqueue).not.toHaveBeenCalled();
 });
 
@@ -230,6 +243,16 @@ it('returns ready JSON only after download checks, without exposing artifact nam
   expect(mocks.order).toHaveBeenCalledTimes(2);
 });
 
+it('marks a finished queued PDF with its render mode and task id', async () => {
+  mocks.mode.mockReturnValue('durable');
+  mocks.wait.mockResolvedValue({ status: 'ready', artifactName: 'job-1.pdf' });
+  mocks.read.mockResolvedValue(Buffer.from('pdf'));
+  const response = await request();
+  expect(response.status).toBe(200);
+  expect(response.headers.get('x-pdf-render-mode')).toBe('queued');
+  expect(response.headers.get('x-pdf-job-id')).toBe('job-1');
+});
+
 it('defaults a single download to direct rendering even when workers use durable mode', async () => {
   vi.stubEnv('PDF_ORDER_MODE', '');
   mocks.mode.mockReturnValue('durable');
@@ -243,6 +266,8 @@ it('defaults a single download to direct rendering even when workers use durable
   }));
   expect(response.headers.get('cache-control')).toBe('private, no-store');
   expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+  expect(response.headers.get('x-pdf-render-mode')).toBe('direct');
+  expect(response.headers.get('x-pdf-job-id')).toBeNull();
 });
 
 it('preserves existing authorized task links after switching to direct mode', async () => {
@@ -257,6 +282,20 @@ it.each(['?jobId=', '?jobId=a&jobId=b', '?jobId=../private'])('rejects ambiguous
   vi.stubEnv('PDF_ORDER_MODE', 'direct');
   mocks.mode.mockReturnValue('durable');
   expect((await request(query)).status).toBe(400);
+  expect(mocks.direct).not.toHaveBeenCalled();
+  expect(mocks.wait).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['queued', '?JOBID=job-1&regenerate=1'], ['queued', '?jobid=job-1&regenerate=1'],
+  ['direct', '?JobId=job-1&regenerate=1'], ['queued', '?jobId=job-1&JOBID=job-2&status=1'],
+])('%s 模式拒绝参数名大小写不同的任务编号 %s，不新建渲染', async (pdfMode, query) => {
+  vi.stubEnv('PDF_ORDER_MODE', pdfMode);
+  mocks.mode.mockReturnValue('durable');
+  const response = await request(query);
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({ error: 'Invalid job id' });
+  expect(mocks.enqueue).not.toHaveBeenCalled();
   expect(mocks.direct).not.toHaveBeenCalled();
   expect(mocks.wait).not.toHaveBeenCalled();
 });

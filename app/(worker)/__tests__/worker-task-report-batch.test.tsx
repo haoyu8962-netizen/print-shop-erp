@@ -2,6 +2,7 @@ vi.mock('@/components/business/production/WorkerCompletionDetail', () => ({ Work
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, expect, it, vi } from 'vitest';
 import {
+  OrderStatus,
   PieceworkOperationType,
   ProductionOperationStatus,
   Role,
@@ -50,14 +51,14 @@ vi.mock('@/lib/oss/read-url', () => ({ signDesignReadUrl: (url: string) => url }
 import Page from '../worker/tasks/[id]/page';
 
 const operationFixture = {
-  id: 'op-1', orderId: 'order-1', orderNo: 'GD-260923-001', isUrgent: false,
+  id: 'op-1', orderId: 'order-1', orderNo: 'GD-260923-001', orderStatus: OrderStatus.FOILING, isUrgent: false,
   status: ProductionOperationStatus.IN_PROGRESS, operationType: PieceworkOperationType.PARTIAL,
   unit: 'PER_PIECE', sources: [], customName: null, plannedCompletedQty: '1000', completedQty: '500',
   defectQty: '0', reworkQty: '0', workOrderTotalQty: '1000', workOrderProgressQty: '500',
   payrollPassCount: 1, payrollRevision: 0, promisedDate: null, packageRequirement: null, orderRemark: null,
 };
 const progressFixture = {
-  id: 'step-1', orderId: 'order-1', orderNo: 'GD-260923-001', isUrgent: false,
+  id: 'step-1', orderId: 'order-1', orderNo: 'GD-260923-001', orderStatus: OrderStatus.FOILING, isUrgent: false,
   status: ProductionOperationStatus.IN_PROGRESS, craftName: '压凹', orderItemSequence: 1, orderItemName: '款式一',
   plannedQty: '1000', completedQty: '500', defectQty: '0', reworkQty: '0', promisedDate: null,
   packageRequirement: null, orderRemark: null,
@@ -117,6 +118,21 @@ it('replaces a malformed address bar batch with the derived one', async () => {
   mocks.progress.mockResolvedValue(progressFixture);
   mocks.defaultBatch.mockResolvedValue(3);
   await expect(render({ reportBatch: '-1' }, 'step-1')).rejects.toThrow('REDIRECT:/worker/tasks/step-1?reportBatch=3');
+});
+
+it('工单暂停或结束时，未完成的工序和共享进度只显示说明与进度', async () => {
+  mocks.operation.mockResolvedValue({ ...operationFixture, orderStatus: OrderStatus.ON_HOLD });
+  const held = await render({}, 'op-1');
+  expect(held).toContain('工单已暂停，恢复生产后才能报工。');
+  expect(held).toContain('工序进度');
+  mocks.operation.mockResolvedValue(null);
+  mocks.progress.mockResolvedValue({ ...progressFixture, orderStatus: OrderStatus.SHIPPED });
+  const shipped = await render({}, 'step-1');
+  expect(shipped).toContain('工单已发货，不再接收报工。');
+  expect(shipped).toContain('工序进度');
+  expect(mocks.defaultBatch).not.toHaveBeenCalled();
+  expect(mocks.operationForm).not.toHaveBeenCalled();
+  expect(mocks.progressForm).not.toHaveBeenCalled();
 });
 
 it('does not derive a batch for a step that no longer accepts reports', async () => {

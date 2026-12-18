@@ -7,6 +7,7 @@ import {
 } from '../../generated/prisma/enums';
 import { databaseNow } from './clock';
 import { WORKER_HEARTBEAT_ACTIVE_WINDOW_MS } from './heartbeat-policy';
+import { JOB_STALE_AFTER_MS } from './lease-timing';
 import { db } from '../db';
 import { BACKGROUND_JOB_TYPES } from './types';
 
@@ -59,7 +60,7 @@ export async function getBackgroundJobHealth(): Promise<BackgroundJobHealth> {
   const workerCutoff = new Date(
     at.getTime() - WORKER_HEARTBEAT_ACTIVE_WINDOW_MS,
   );
-  const staleCutoff = new Date(at.getTime() - 6 * 60_000);
+  const staleCutoff = new Date(at.getTime() - JOB_STALE_AFTER_MS);
   const dayCutoff = new Date(at.getTime() - 24 * 60 * 60_000);
 
   const [
@@ -448,9 +449,9 @@ export type BackgroundJobAlertReport = {
 // 进 alerts（不会自愈）：
 //   - *-worker-missing / *-worker-version-mismatch：该队列没有当前版本的
 //     worker，队列不会被消费。
-//   - stale-running-jobs：任务心跳已超过 getBackgroundJobHealth 里的 6 分钟
-//     cutoff，而 worker 默认租约是 5 分钟、每 leaseMs/3 心跳一次
-//     （lib/background-jobs/worker.ts）。即租约早已过期却没被回收。
+//   - stale-running-jobs：任务超过 6 分钟没有续期，而 worker 无论租期多长
+//     都至少每 2 分钟续期一次（lib/background-jobs/lease-timing.ts），
+//     说明执行它的进程已中断或卡住。租期较长时，要等租期到了才会被重新领取。
 //   - dead-jobs-last-24h：重试预算已耗尽（按类型 2~5 次），除非有人在
 //     /owner/background-jobs 上手动补尝试，否则它永远不动。
 //   - smart-bot-auth-failed：凭据不会自愈，需要轮换/核对 Secret 并重启

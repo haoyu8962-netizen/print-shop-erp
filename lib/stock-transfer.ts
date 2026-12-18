@@ -1,4 +1,4 @@
-import { acquireWarehouseStockLock } from '@/lib/warehouse-coordination';
+import { acquireWarehouseStockLock, lockStockMaterials } from '@/lib/warehouse-coordination';
 import Decimal from 'decimal.js';
 import { TxDirection, type Prisma } from '../generated/prisma/client';
 import type { CreateStockTransferInput } from './auth/schemas';
@@ -131,6 +131,7 @@ export async function createStockTransfer(
       return existing.id;
     }
 
+    await lockStockMaterials(tx, [input.materialId]);
     const [material, source, destination] = await Promise.all([
       tx.material.findUnique({
         where: { id: input.materialId },
@@ -190,6 +191,7 @@ export async function createStockTransfer(
         operatorId: actor.id,
         unitCost: null,
         remark: `库存调拨 ${reservedTransferNo} 出库`,
+        occurredAt: now,
       });
       await applyMaterialStockMovement(tx, {
         materialId: input.materialId,
@@ -201,6 +203,7 @@ export async function createStockTransfer(
         operatorId: actor.id,
         unitCost: null,
         remark: `库存调拨 ${reservedTransferNo} 入库`,
+        occurredAt: now,
       });
     } catch (error) {
       if (error instanceof MaterialInvariantError) {

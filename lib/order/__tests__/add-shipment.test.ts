@@ -52,6 +52,7 @@ function fixture() {
     editVersion: 2,
     workOrderVersion: 1,
     priceRevision: 1,
+    processingAmount: new Decimal('100.10'),
     totalAmount: new Decimal('130.10'),
     settledAt: null,
     settledFee: null,
@@ -542,10 +543,10 @@ describe('split boxed deliveries', () => {
   });
   it('keeps both boxed destinations pending until actual freight is known', async () => {
     const order = boxes();
-    mocks.find.mockResolvedValue({ ...order, customerCharges: fixture().customerCharges });
+    mocks.find.mockResolvedValue({ ...order, totalAmount: new Decimal('113.03'), customerCharges: fixture().customerCharges });
     tx.productionOperation.count.mockResolvedValue(0);
     const quote = await mocks.quote();
-    quote.charges = quote.charges.map((charge: Record<string, unknown>) => ({ ...charge, suggestedAmount: null, amount: '0.00', overrideReason: null, pricingSnapshot: { actual: { requiresAdminConfirmation: true } } }));
+    quote.charges = quote.charges.map((charge: Record<string, unknown>) => ({ ...charge, status: 'PENDING_AMOUNT', suggestedAmount: null, amount: null, overrideReason: null, pricingSnapshot: { actual: { requiresAdminConfirmation: true } } }));
     mocks.quote.mockResolvedValue(quote);
     const split = { ...input(), lines: [{ orderItemId: 'item', quantity: 3 }] };
     const preview = await addOrderShipment(split, actor, 'preview');

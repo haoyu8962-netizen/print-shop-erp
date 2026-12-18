@@ -563,6 +563,16 @@ describe("snapshot-only order pricing review", () => {
     expect(dbMock.orderLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: 'PRICING_CONFIRMED_NOT_READY', remark: expect.stringContaining('工单没有款式') }) });
     expect(dbMock.$transaction).toHaveBeenCalledOnce();
   });
+  it('核价后自动接单又写了一版价格修订时，返回接单后的价格版本', async () => {
+    dbMock.order.findUnique.mockResolvedValue(pricingOrder({ status: OrderStatus.PENDING_FACTORY }));
+    prepareProductionMock.mockResolvedValueOnce({ ready: true, status: OrderStatus.CONFIRMED, issues: [], priceRevision: 5 });
+    await expect(finalizeOrderPricing(command(), admin, now)).resolves.toMatchObject({ priceRevision: 5 });
+  });
+  it('核价后没有写入新价格修订时，返回核价本身的价格版本', async () => {
+    dbMock.order.findUnique.mockResolvedValue(pricingOrder({ status: OrderStatus.SUBMITTED }));
+    prepareProductionMock.mockResolvedValueOnce({ ready: false, status: OrderStatus.SUBMITTED, issues: ['工单没有款式'] });
+    await expect(finalizeOrderPricing(command(), admin, now)).resolves.toMatchObject({ priceRevision: 4 });
+  });
   it('预览只读检查生产就绪并返回阻断资料', async () => {
     expect(await previewOrderPricingReview('order-1', admin, now)).toMatchObject({ productionReadiness: { ready: false, issues: ['工单没有包装组'] } });
     expect(inspectProductionMock).toHaveBeenCalledOnce();
@@ -765,7 +775,7 @@ describe("snapshot-only order pricing review", () => {
 
     await expect(
       finalizeOrderPricing(command(), admin, now),
-    ).rejects.toThrow(/工单总额不能为负数/);
+    ).rejects.toThrow('减免会使工单合计低于加工费，减免合计最多 8.00 元，请调整减免金额后重试');
 
     expect(dbMock.orderItem.update).not.toHaveBeenCalled();
     expect(dbMock.orderPackagingGroup.update).not.toHaveBeenCalled();

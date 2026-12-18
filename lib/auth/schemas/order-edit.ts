@@ -2,7 +2,8 @@
 // 由 lib/auth/schemas.ts 按域拆出（2026-09-14）；对外仍通过 lib/auth/schemas.ts 统一导出。
 import { z } from 'zod';
 import { ReworkCause, OrderPackagingMode, OrderCraft } from '../../../generated/prisma/enums';
-import { MAX_ORDER_ITEMS_PER_ORDER } from '../../order/limits';
+import { MAX_ORDER_ITEMS_PER_ORDER, MAX_ORDER_PACKAGING_GROUPS, ORDER_PACKAGING_GROUP_LIMIT_MESSAGE } from '../../order/limits';
+import { PLATE_UNIT_PRICE_LIMIT_MESSAGE, plateUnitPriceExceedsLimit } from '../../order/plate-charge-integrity';
 import { persistedOrderItemFoilSideColorsField } from '@/lib/auth/schemas/shared';
 import { craftIdSchema, formBoolean, moneyOptionalField, optionalDateFieldPartial, optionalFormBoolean, optionalShipmentText, optionalTrimmedText, orderItemFoilColorsField, orderItemFoilSideColorsField, orderItemMoneyOptionalField, orderItemQuantityField, requiredFormBoolean, requiredTrimmedText, shipmentBillableWeightField, shipmentChargeMoneyField } from './shared';
 
@@ -400,6 +401,9 @@ const reviewOrderChangeRequestBaseSchema = z.object({
   decision: z.enum(['APPROVE', 'DENY', 'REJECT']),
   reviewRemark: optionalTrimmedText('审核备注', 500),
   producedQty: z.number().int().nonnegative().optional(),
+  producedItems: z
+    .array(z.object({ orderItemId: orderChangeId, producedQty: z.number().int().nonnegative() }))
+    .optional(),
   settleFee: z
     .string()
     .trim()
@@ -441,7 +445,7 @@ export const previewOrderChangeRequestPricingSchema =
 
 export const previewOrderCancellationSettlementSchema =
   reviewOrderChangeRequestBaseSchema
-    .pick({ requestId: true, producedQty: true })
+    .pick({ requestId: true, producedQty: true, producedItems: true })
     .required({ producedQty: true });
 
 export type PreviewOrderCancellationSettlementInput = z.infer<
@@ -546,7 +550,7 @@ export const finalizeOrderPricingSchema = z
           reason: optionalTrimmedText('包装组定价依据', 500),
         }),
       )
-      .max(20, '单工单包装组不超过 20 组')
+      .max(MAX_ORDER_PACKAGING_GROUPS, ORDER_PACKAGING_GROUP_LIMIT_MESSAGE)
       .default([]),
     orderCharges: z
       .array(
@@ -702,6 +706,14 @@ export const deleteOrderManualChargeSchema = z.object({
   reason: requiredTrimmedText('移除原因', 500),
 });
 
+const orderPlateUnitPriceField = z.string({ message: '请填写金额' }).trim().superRefine((value, ctx) => {
+  const message = value === '' ? '请填写金额'
+    : !/^\d+(\.\d{1,2})?$/.test(value) ? '制版单价须为非负数，小数最多 2 位'
+      : plateUnitPriceExceedsLimit(value) ? PLATE_UNIT_PRICE_LIMIT_MESSAGE
+        : null;
+  if (message) ctx.addIssue({ code: 'custom', message });
+});
+
 export const saveOrderPlateDetailSchema = z.object({
   orderId: orderChangeId,
   orderItemId: orderChangeId,
@@ -711,7 +723,7 @@ export const saveOrderPlateDetailSchema = z.object({
   plateGroupId: optionalTrimmedText('版组 ID', 64).default(null),
   specification: optionalTrimmedText('制版规格', 120).default(null),
   quantity: orderItemQuantityField,
-  unitPrice: orderCommercialMoneyField,
+  unitPrice: orderPlateUnitPriceField,
   remark: optionalTrimmedText('制版备注', 500).default(null),
 });
 

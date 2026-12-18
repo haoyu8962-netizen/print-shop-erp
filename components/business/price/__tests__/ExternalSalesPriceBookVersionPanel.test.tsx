@@ -179,6 +179,7 @@ describe('ExternalSalesPriceBookVersionPanel', () => {
     };
     const preview: CustomerPriceBookDraftPublishPreviewDto = {
       priceBookId: draft.id,
+      draftUpdatedAt: draft.updatedAt,
       purpose: draft.purpose,
       version: draft.version,
       basedOnVersion: 1,
@@ -217,7 +218,8 @@ describe('ExternalSalesPriceBookVersionPanel', () => {
           changedFields: ['适用范围', '应用顺序'],
           direction: 'OTHER',
           deltaAmount: null,
-          deltaPercent: null,
+          deltaPercentMin: null,
+          deltaPercentMax: null,
         },
       ],
       validation: {

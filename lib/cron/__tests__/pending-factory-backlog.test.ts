@@ -34,7 +34,7 @@ describe('runPendingFactoryBacklogTask', () => {
         orderId: 'order-oldest',
         orderNo: 'GD-260902-001',
         summary: '当前待工厂确认 7 单，已达到提醒阈值 5 单',
-        deepLink: '/orders#wo=GD-260902-001',
+        deepLink: '/orders?wo=GD-260902-001',
       },
       {
         dedupeKey: 'notification:PENDING_FACTORY_BACKLOG:2026-09-02',

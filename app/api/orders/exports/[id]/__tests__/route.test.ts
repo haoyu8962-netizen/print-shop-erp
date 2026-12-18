@@ -8,13 +8,16 @@ const { exportMock, permissionsMock } = vi.hoisted(() => {
   class OrderExportFailedError extends Error {}
   class OrderExportNotFoundError extends Error {}
   class OrderExportNotReadyError extends Error {}
+  class OrderExportUnavailableError extends Error {}
 
   return {
     exportMock: {
       OrderExportFailedError,
       OrderExportNotFoundError,
       OrderExportNotReadyError,
+      OrderExportUnavailableError,
       prepareOrderExportDownload: vi.fn(),
+      readOrderExportFileInfo: vi.fn(),
     },
     permissionsMock: {
       requireSessionPermission: vi.fn(),
@@ -87,6 +90,17 @@ describe('GET /api/orders/exports/[id]', () => {
     await expect(response.json()).resolves.toEqual({
       error: '导出文件正在生成',
     });
+  });
+
+  it('文件暂时无法读取时返回可重试的 503', async () => {
+    permissionsMock.requireSessionPermission.mockResolvedValue(actor);
+    exportMock.prepareOrderExportDownload.mockRejectedValue(new exportMock.OrderExportUnavailableError());
+
+    const response = await handleOrderExportDownload(request(), context());
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get('Retry-After')).toBe('5');
+    await expect(response.json()).resolves.toEqual({ error: '导出文件暂时无法读取，请稍后重试' });
   });
 
   it('returns a non-retryable terminal response when generation failed', async () => {

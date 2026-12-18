@@ -32,7 +32,12 @@ export type OrderPackagingView = {
   rows: readonly OrderPackagingRowView[];
   selection: OrderPackagingSelection;
   summary: string;
+  /** 包装组超过整单上限时的说明。 */
+  limitIssue?: string | null;
 };
+
+/** 包装组上限提示在错误定位中使用的字段标识。 */
+export const PACKAGING_GROUPS_FIELD_ID = 'packagingGroups';
 
 type RowChoice = 'BAG' | 'BOX_RED_CARD' | 'BOX_TACTILE' | 'UNPACKED';
 
@@ -116,6 +121,7 @@ export function OrderPackagingSection({
             { value: 'BOX', label: '装盒' },
           ]}
           disabled={disabled}
+          error={selection.type === 'UNPACKED' ? packaging.limitIssue ?? undefined : undefined}
           onChange={(type) => {
             if (type) onTypeChange(type, selection.box ?? 'RED_CARD');
           }}
@@ -151,6 +157,7 @@ export function OrderPackagingSection({
                 { value: 'MIXED_STYLE', label: '混装', disabled: rows.length < 2 },
               ]}
               disabled={disabled}
+              error={packaging.limitIssue ?? undefined}
               onChange={(mode) => {
                 if (mode) onMixingChange(mode === 'MIXED_STYLE');
               }}

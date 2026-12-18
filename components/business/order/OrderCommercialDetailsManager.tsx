@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useContext, useState, useTransition } from 'react';
+import { useActionState, useContext, useTransition } from 'react';
 import { formatMoneyPlain } from '@/lib/dashboard/format';
 import { cn } from '@/lib/utils';
 import {
@@ -18,7 +18,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
 import { ConfirmActionController, ConfirmActionDialog } from '@/components/ui-business';
 import { OrderEditorAuxiliaryContext, useOrderEditorAuxiliary } from './use-order-editor-auxiliary';
-import { CommercialFeeRecoveryNotice, useCommercialFeeRecovery, type CommercialFeeRecovery } from './use-commercial-fee-recovery';
+import { CommercialFeeUpdatedNotice, useCommercialFeeDraft } from './use-commercial-fee-draft';
+import { CommercialFeeRecoveryNotice,useCommercialFeeRecovery, type CommercialFeeRecovery } from './use-commercial-fee-recovery';
 
 type ManualChargeCode =
   | 'SAMPLE_FEE'
@@ -102,42 +103,38 @@ function ManualChargeEditor({
   const initialCategory = isManualChargeCode(charge?.category.code)
     ? charge.category.code
     : 'SAMPLE_FEE';
-  const [categoryCode, setCategoryCode] =
-    useState<ManualChargeCode>(initialCategory);
-  const [description, setDescription] = useState(charge?.description ?? '');
-  const [amount, setAmount] = useState(charge?.amount ?? '');
-  const [reason, setReason] = useState(charge?.overrideReason ?? '');
-  const [approvalReference, setApprovalReference] = useState(
-    charge?.approvalReference ?? '',
-  );
-  const [removeReason, setRemoveReason] = useState('');
+  const saved = {
+    categoryCode: initialCategory,
+    description: charge?.description ?? '',
+    amount: charge?.amount ?? '',
+    reason: charge?.overrideReason ?? '',
+    approvalReference: charge?.approvalReference ?? '',
+    removeReason: '',
+  };
+  const draft = useCommercialFeeDraft(saved, priceRevision, recovery);
+  const { categoryCode, description, amount, reason, approvalReference, removeReason } = draft.values;
   const [saveState, saveAction] = useActionState<
     OrderCommercialDetailMutationResult | null,
     unknown
-  >((previous, input) => recovery.run(saveOrderManualChargeAction, previous, input), null);
+  >((previous, input) => draft.submit(saveOrderManualChargeAction, previous, input), null);
   const [deleteState, deleteAction] = useActionState<
     OrderCommercialDetailMutationResult | null,
     unknown
-  >((previous, input) => recovery.run(deleteOrderManualChargeAction, previous, input), null);
+  >((previous, input) => draft.submit(deleteOrderManualChargeAction, previous, input), null);
   const [savePending, startSave] = useTransition();
   const [deletePending, startDelete] = useTransition();
 
   const removed = charge?.status === 'WAIVED';
-  const dirty = !removed && (
-    categoryCode !== initialCategory || description !== (charge?.description ?? '') ||
-    amount !== (charge?.amount ?? '') || reason !== (charge?.overrideReason ?? '') ||
-    approvalReference !== (charge?.approvalReference ?? '') || removeReason !== ''
-  );
+  const dirty = !removed && draft.isDirty;
   const auxiliary = useOrderEditorAuxiliary({ dirty, pending: savePending || deletePending });
   const disabled = auxiliary.blocked || savePending || deletePending || recovery.isBlocked;
-  function resetDraft() {
-    setCategoryCode(initialCategory);
-    setDescription(charge?.description ?? '');
-    setAmount(charge?.amount ?? '');
-    setReason(charge?.overrideReason ?? '');
-    setApprovalReference(charge?.approvalReference ?? '');
-    setRemoveReason('');
-  }
+  const latest: Record<string, string> = {
+    categoryCode: `费用类型 ${charge?.category.name ?? ''}`,
+    amount: `金额 ${formatMoneyPlain(saved.amount || 0)} 元`,
+    description: `收费说明 ${saved.description}`,
+    reason: `原因 ${saved.reason}`,
+    approvalReference: `审批信息 ${saved.approvalReference || '无'}`,
+  };
   const ready =
     description.trim().length > 0 &&
     amount.trim().length > 0 &&
@@ -162,15 +159,23 @@ function ManualChargeEditor({
         <dl className="grid gap-2 text-xs sm:grid-cols-2">
           <div>
             <dt className="text-muted-foreground">收费说明</dt>
-            <dd>{description}</dd>
+            <dd>{saved.description}</dd>
           </div>
           <div>
             <dt className="text-muted-foreground">移除说明</dt>
-            <dd>{reason}</dd>
+            <dd>{saved.reason}</dd>
           </div>
         </dl>
       ) : (
         <>
+          {draft.isOutdated ? (
+            <CommercialFeeUpdatedNotice
+              latest={draft.updatedFields.map((field) => latest[field]!)}
+              isNew={charge === null}
+              onKeep={draft.keepEdits}
+              onDiscard={draft.discard}
+            />
+          ) : null}
           <div className="grid min-w-0 gap-3 @min-[400px]/fee-row:grid-cols-2">
             <label className="space-y-1 text-xs">
               <span>费用类型</span>
@@ -178,7 +183,7 @@ function ManualChargeEditor({
                 className="w-full"
                 value={categoryCode}
                 onChange={(event) =>
-                  setCategoryCode(event.target.value as ManualChargeCode)
+                  draft.change('categoryCode', event.target.value as ManualChargeCode)
                 }
               >
                 {MANUAL_CHARGE_OPTIONS.map((option) => (
@@ -199,7 +204,7 @@ function ManualChargeEditor({
               <Input
                 inputMode="decimal"
                 value={amount}
-                onChange={(event) => setAmount(event.target.value)}
+                onChange={(event) => draft.change('amount', event.target.value)}
                 aria-label="整单费用金额"
               />
             </label>
@@ -209,7 +214,7 @@ function ManualChargeEditor({
             <Input
               maxLength={120}
               value={description}
-              onChange={(event) => setDescription(event.target.value)}
+              onChange={(event) => draft.change('description', event.target.value)}
             />
           </label>
           <label className="block space-y-1 text-xs">
@@ -217,7 +222,7 @@ function ManualChargeEditor({
             <Textarea
               maxLength={500}
               value={reason}
-              onChange={(event) => setReason(event.target.value)}
+              onChange={(event) => draft.change('reason', event.target.value)}
             />
           </label>
           {categoryCode === 'APPROVED_ADJUSTMENT' ? (
@@ -227,7 +232,7 @@ function ManualChargeEditor({
                 maxLength={500}
                 value={approvalReference}
                 onChange={(event) =>
-                  setApprovalReference(event.target.value)
+                  draft.change('approvalReference', event.target.value)
                 }
               />
             </label>
@@ -242,7 +247,7 @@ function ManualChargeEditor({
               {resultError(saveState)}
             </p>
           ) : null}
-          {!recovery.hasUnknownResult && saveState?.status === 'success' ? (
+          {!recovery.hasUnknownResult && saveState?.status === 'success' && saveState.priceRevision >= priceRevision ? (
             <p role="status" className="text-xs text-success-foreground">
               已保存，工单总额更新为 {saveState.totalAmount} 元。
             </p>
@@ -250,13 +255,13 @@ function ManualChargeEditor({
           <Button
             type="button"
             size="sm"
-            disabled={!ready || disabled}
+            disabled={!ready || disabled || draft.isOutdated}
             onClick={() =>
               startSave(() =>
                 saveAction({
                   orderId,
                   chargeId: charge?.id ?? null,
-                  expectedPriceRevision: priceRevision,
+                  expectedPriceRevision: draft.expectedPriceRevision,
                   categoryCode,
                   description,
                   amount,
@@ -275,7 +280,7 @@ function ManualChargeEditor({
                 <Input
                   maxLength={500}
                   value={removeReason}
-                  onChange={(event) => setRemoveReason(event.target.value)}
+                  onChange={(event) => draft.change('removeReason', event.target.value)}
                 />
               </label>
               {resultError(deleteState) ? (
@@ -284,13 +289,13 @@ function ManualChargeEditor({
                 </p>
               ) : null}
                   <ConfirmActionController level="L2"
-                    disabled={!removeReason.trim() || disabled}
+                    disabled={!removeReason.trim() || disabled || draft.isOutdated}
                     trigger={
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        disabled={!removeReason.trim() || disabled}
+                        disabled={!removeReason.trim() || disabled || draft.isOutdated}
                       >
                         {deletePending ? '正在移除…' : '移除并保留历史'}
                       </Button>
@@ -300,7 +305,7 @@ function ManualChargeEditor({
                         deleteAction({
                           orderId,
                           chargeId: charge.id,
-                          expectedPriceRevision: priceRevision,
+                          expectedPriceRevision: draft.expectedPriceRevision,
                           reason: removeReason,
                         }),
                       )
@@ -315,7 +320,7 @@ function ManualChargeEditor({
         </>
       )}
       </fieldset>
-      {auxiliary.managed && dirty ? <Button type="button" variant="outline" size="sm" disabled={savePending || deletePending || auxiliary.pending || recovery.isBlocked} onClick={resetDraft}>还原费用输入</Button> : null}
+      {auxiliary.managed && dirty ? <Button type="button" variant="outline" size="sm" disabled={savePending || deletePending || auxiliary.pending || recovery.isBlocked} onClick={draft.discard}>还原费用输入</Button> : null}
     </div>
   );
 }
@@ -333,36 +338,36 @@ function PlateDetailEditor({
   detail: PlateDetail | null;
   recovery: CommercialFeeRecovery;
 }) {
-  const [name, setName] = useState(detail?.name ?? '');
   // Existing rows retain their billing quantity and production metadata.
   const plateGroupId = detail?.plateGroupId ?? '';
   const specification = detail?.specification ?? '';
   const quantity = String(detail?.quantity ?? 1);
-  const [unitPrice, setUnitPrice] = useState(detail?.unitPrice ?? '');
-  const [remark, setRemark] = useState(detail?.remark ?? '');
-  const [removeReason, setRemoveReason] = useState('');
+  const saved = {
+    name: detail?.name ?? '',
+    unitPrice: detail?.unitPrice ?? '',
+    remark: detail?.remark ?? '',
+    removeReason: '',
+  };
+  const draft = useCommercialFeeDraft(saved, priceRevision, recovery);
+  const { name, unitPrice, remark, removeReason } = draft.values;
   const [saveState, saveAction] = useActionState<
     OrderCommercialDetailMutationResult | null,
     unknown
-  >((previous, input) => recovery.run(saveOrderPlateDetailAction, previous, input), null);
+  >((previous, input) => draft.submit(saveOrderPlateDetailAction, previous, input), null);
   const [deleteState, deleteAction] = useActionState<
     OrderCommercialDetailMutationResult | null,
     unknown
-  >((previous, input) => recovery.run(deleteOrderPlateDetailAction, previous, input), null);
+  >((previous, input) => draft.submit(deleteOrderPlateDetailAction, previous, input), null);
   const [savePending, startSave] = useTransition();
   const [deletePending, startDelete] = useTransition();
-  const dirty = (!detail || detail.isActive) && (
-    name !== (detail?.name ?? '') ||
-    unitPrice !== (detail?.unitPrice ?? '') || remark !== (detail?.remark ?? '') || removeReason !== ''
-  );
+  const dirty = (!detail || detail.isActive) && draft.isDirty;
   const auxiliary = useOrderEditorAuxiliary({ dirty, pending: savePending || deletePending });
   const disabled = auxiliary.blocked || savePending || deletePending || recovery.isBlocked;
-  function resetDraft() {
-    setName(detail?.name ?? '');
-    setUnitPrice(detail?.unitPrice ?? '');
-    setRemark(detail?.remark ?? '');
-    setRemoveReason('');
-  }
+  const latest: Record<string, string> = {
+    name: `制版名称 ${saved.name}`,
+    unitPrice: `单价 ${formatMoneyPlain(saved.unitPrice || 0)} 元`,
+    remark: `备注 ${saved.remark || '无'}`,
+  };
 
   if (detail && !detail.isActive) {
     return (
@@ -398,13 +403,21 @@ function PlateDetailEditor({
           </span>
         ) : null}
       </div>
+      {draft.isOutdated ? (
+        <CommercialFeeUpdatedNotice
+          latest={draft.updatedFields.map((field) => latest[field]!)}
+          isNew={detail === null}
+          onKeep={draft.keepEdits}
+          onDiscard={draft.discard}
+        />
+      ) : null}
       <div className="grid min-w-0 gap-3 @min-[400px]/fee-row:grid-cols-2">
         <label className="space-y-1 text-xs">
           <span>制版名称</span>
           <Input
             value={name}
             maxLength={120}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => draft.change('name', event.target.value)}
           />
         </label>
         <label className="space-y-1 text-xs">
@@ -412,7 +425,7 @@ function PlateDetailEditor({
           <Input
             inputMode="decimal"
             value={unitPrice}
-            onChange={(event) => setUnitPrice(event.target.value)}
+            onChange={(event) => draft.change('unitPrice', event.target.value)}
           />
         </label>
         <label className="space-y-1 text-xs @min-[400px]/fee-row:col-span-2">
@@ -420,7 +433,7 @@ function PlateDetailEditor({
           <Textarea
             value={remark}
             maxLength={500}
-            onChange={(event) => setRemark(event.target.value)}
+            onChange={(event) => draft.change('remark', event.target.value)}
           />
         </label>
       </div>
@@ -429,7 +442,7 @@ function PlateDetailEditor({
           {resultError(saveState)}
         </p>
       ) : null}
-      {!recovery.hasUnknownResult && saveState?.status === 'success' ? (
+      {!recovery.hasUnknownResult && saveState?.status === 'success' && saveState.priceRevision >= priceRevision ? (
         <p role="status" className="text-xs text-success-foreground">
           制版明细已保存，工单总额更新为 {saveState.totalAmount} 元。
         </p>
@@ -437,14 +450,14 @@ function PlateDetailEditor({
       <Button
         type="button"
         size="sm"
-        disabled={!ready || disabled}
+        disabled={!ready || disabled || draft.isOutdated}
         onClick={() =>
           startSave(() =>
             saveAction({
               orderId,
               orderItemId,
               plateDetailId: detail?.id ?? null,
-              expectedPriceRevision: priceRevision,
+              expectedPriceRevision: draft.expectedPriceRevision,
               name,
               plateGroupId,
               specification,
@@ -464,7 +477,7 @@ function PlateDetailEditor({
             <Input
               value={removeReason}
               maxLength={500}
-              onChange={(event) => setRemoveReason(event.target.value)}
+              onChange={(event) => draft.change('removeReason', event.target.value)}
             />
           </label>
           {resultError(deleteState) ? (
@@ -473,13 +486,13 @@ function PlateDetailEditor({
             </p>
           ) : null}
             <ConfirmActionController level="L2"
-              disabled={!removeReason.trim() || disabled}
+              disabled={!removeReason.trim() || disabled || draft.isOutdated}
               trigger={
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={!removeReason.trim() || disabled}
+                  disabled={!removeReason.trim() || disabled || draft.isOutdated}
                 >
                   {deletePending ? '正在移除…' : '移除并保留历史'}
                 </Button>
@@ -490,7 +503,7 @@ function PlateDetailEditor({
                     orderId,
                     orderItemId,
                     plateDetailId: detail.id,
-                    expectedPriceRevision: priceRevision,
+                    expectedPriceRevision: draft.expectedPriceRevision,
                     reason: removeReason,
                   }),
                 )
@@ -503,7 +516,7 @@ function PlateDetailEditor({
         </div>
       ) : null}
       </fieldset>
-      {auxiliary.managed && dirty ? <Button type="button" variant="outline" size="sm" disabled={savePending || deletePending || auxiliary.pending || recovery.isBlocked} onClick={resetDraft}>还原费用输入</Button> : null}
+      {auxiliary.managed && dirty ? <Button type="button" variant="outline" size="sm" disabled={savePending || deletePending || auxiliary.pending || recovery.isBlocked} onClick={draft.discard}>还原费用输入</Button> : null}
     </div>
   );
 }
@@ -554,7 +567,6 @@ export function OrderCommercialDetailsManager({
           <Disclosure className="min-w-0 py-3 first:pt-0 last:pb-0">
             <DisclosureSummary className="gap-2">添加整单费用<DisclosureIndicator /></DisclosureSummary>
             <ManualChargeEditor
-              key={`new-manual-${priceRevision}`}
               recovery={recovery}
               orderId={orderId}
               priceRevision={priceRevision}
@@ -588,7 +600,6 @@ export function OrderCommercialDetailsManager({
                     <Disclosure className="min-w-0 py-3 first:pt-0 last:pb-0">
                       <DisclosureSummary className="gap-2 text-xs">添加制版明细<DisclosureIndicator /></DisclosureSummary>
                       <PlateDetailEditor
-                        key={`new-plate-${item.id}-${priceRevision}`}
                         recovery={recovery}
                         orderId={orderId}
                         orderItemId={item.id}

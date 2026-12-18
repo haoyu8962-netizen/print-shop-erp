@@ -243,6 +243,21 @@ describe('admin order detail projection', () => {
     expect(JSON.stringify(request.proposedChanges)).toBe(original);
   });
 
+  it('版本对比列出只改每袋数量的申请，并定位到款式', () => {
+    const input = fixture();
+    input.order.changeRequests = [change({ proposedChanges: {
+      items: [{ operation: 'UPDATE', itemId: 'item-1', pack: 5 }],
+      packaging: { items: [{ itemId: 'item-1', mode: 'SINGLE_STYLE', before: 10, after: 5 }],
+        groups: [{ groupId: 'group-1', sequence: 1, mode: 'SINGLE_STYLE', before: 100, after: 200 }] },
+    } })];
+    expect(buildAdminOrderDetailModel(input).vdiff?.items).toEqual([
+      { id: 'change-1-0-pack', label: '第 1 款 · 每袋数量', before: '10 个', after: '5 个', targetItemId: 'item-1' },
+      { id: 'change-1-packaging-group-1', label: '袋数', before: '100 袋', after: '200 袋', targetItemId: null, targetSection: 'items' },
+    ]);
+    input.order.changeRequests = [change({ proposedChanges: { items: [{ operation: 'UPDATE', itemId: 'item-1', pack: 5 }] } })];
+    expect(buildAdminOrderDetailModel(input).vdiff?.items).toEqual([expect.objectContaining({ label: '第 1 款 · 每袋数量', before: '未记录', after: '5 个' })]);
+  });
+
   it('marks new items only when the approved snapshot proves they were absent', () => {
     const input = fixture();
     input.order.changeRequests = [change({ beforeSnapshot: { items: [] } })];

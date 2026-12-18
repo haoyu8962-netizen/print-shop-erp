@@ -1,8 +1,13 @@
+import Decimal from 'decimal.js';
 import type { InventoryCountMaterialRow } from './inventory-count';
+import { sumQuantitiesByUnit, type UnitQuantity } from './unit-quantity-totals';
 
 // 盘点页录入状态的纯逻辑层。刻意独立成文件（而不是塞进 lib/inventory-count.ts）：
 // 那个文件 import 了 db，客户端组件一旦按值 import 就会把 Prisma client 拖进
 // 浏览器包。这里只有 import type，node 环境可以直接测。
+
+/** 一次盘点最多提交的库位数，页面提示与提交校验共用。 */
+export const INVENTORY_COUNT_SUBMIT_LIMIT = 100;
 
 /** 表格行的 key，和服务端 `${materialId}:${locationId}` 同构。 */
 export function countKey(materialId: string, locationId: string): string {
@@ -20,6 +25,8 @@ export type CountEntry = {
    * 等于没装。这是整套守卫的支点，改这里之前先看 DECISIONS。
    */
   book: string;
+  /** 物料名称和编码，换到其他搜索结果后用来提示还有哪些没有提交。 */
+  material: string;
 };
 
 export type BookQuantitySnapshots = Readonly<Record<string, string>>;
@@ -75,18 +82,80 @@ export function sameBookQuantity(a: string, b: string): boolean {
   return left === right;
 }
 
+type CountDifferenceSummary = {
+  /** 实盘数与账面数不同的库位数 */
+  changed: number;
+  /** 盘盈、盘亏按物料计量单位分别合计，不同单位不相加 */
+  surplus: UnitQuantity[];
+  shortage: UnitQuantity[];
+};
+
+/** 页面顶部与确认框的盘点差异汇总；只统计启用物料中已填写的库位。 */
+export function summarizeCountDifferences(
+  rows: readonly InventoryCountMaterialRow[],
+  counts: Readonly<Record<string, CountEntry>>,
+  bookSnapshots: BookQuantitySnapshots,
+): CountDifferenceSummary {
+  let changed = 0;
+  const surplus: Array<{ unit: string; quantity: Decimal }> = [];
+  const shortage: Array<{ unit: string; quantity: Decimal }> = [];
+  for (const row of rows) {
+    if (!row.isActive) continue;
+    for (const location of row.locations) {
+      const key = countKey(row.id, location.locationId);
+      const counted = parseCountValue(counts[key]?.value ?? '');
+      if (counted === null) continue;
+      const book = bookSnapshots[key] ?? location.currentStock;
+      const diff = new Decimal(counted).minus(book);
+      if (diff.isZero()) continue;
+      changed += 1;
+      (diff.gt(0) ? surplus : shortage).push({ unit: row.unit, quantity: diff.abs() });
+    }
+  }
+  return {
+    changed,
+    surplus: sumQuantitiesByUnit(surplus),
+    shortage: sumQuantitiesByUnit(shortage),
+  };
+}
+
+/** 只去掉指定的行，其余录入和账面数保持原样。 */
+export function omitCountKeys<T>(
+  current: Readonly<Record<string, T>>,
+  keys: ReadonlySet<string>,
+): Record<string, T> {
+  return Object.fromEntries(
+    Object.entries(current).filter(([key]) => !keys.has(key)),
+  );
+}
+
+/** 已填写、但不在当前表格中的录入。提交只包含当前表格，这些会留到以后提交。 */
+export function listEntriesOutsideRows(
+  rows: readonly InventoryCountMaterialRow[],
+  counts: Readonly<Record<string, CountEntry>>,
+): CountEntry[] {
+  const shown = new Set(
+    rows.flatMap((row) =>
+      row.locations.map((location) => countKey(row.id, location.locationId)),
+    ),
+  );
+  return Object.values(omitCountKeys(counts, shown));
+}
+
 /**
  * 从当前表格数据 + 录入状态派生提交明细。
  *
  * bookQuantity 取 **entry.book**（这一行首次展示时钉住的账面数），**不是**
  * location.currentStock（最近一次 fetch 的显示值）。这两者在「录入后又刷新/
  * 搜索过」时会分叉，用后者等于把守卫关掉。
+ *
+ * 停用物料不能盘点，填写期间被停用的行不进入提交，录入保留到重新启用。
  */
 export function buildSubmittedItems(
   rows: readonly InventoryCountMaterialRow[],
   counts: Readonly<Record<string, CountEntry>>,
 ): SubmittedCountItem[] {
-  return rows.flatMap((row) =>
+  return rows.filter((row) => row.isActive).flatMap((row) =>
     row.locations.flatMap((location) => {
       const entry = counts[countKey(row.id, location.locationId)];
       const counted = parseCountValue(entry?.value ?? '');

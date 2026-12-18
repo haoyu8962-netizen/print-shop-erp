@@ -4,8 +4,8 @@ import {
   appendCreatePackagingGroup, applyOrderPackagingMixing, applyOrderPackagingType, applySpecPackagingType,
   createPackagingGroupIndex, createPackagingRows, orderPackagingSelection, summarizeCreatePackaging,
 } from '@/lib/order/create-packaging-selection';
-import type { OrderPackagingView } from './order-form-b/OrderPackagingSection';
-import { parsePastedReceiverAddress, pastedTextareaValue } from '@/lib/order/receiver-address-paste';
+import { PACKAGING_GROUPS_FIELD_ID, type OrderPackagingView } from './order-form-b/OrderPackagingSection';
+import { parsePastedReceiverAddress } from '@/lib/order/receiver-address-paste';
 import { ReceiverAddressPasteField } from './ReceiverAddressPasteField';
 // Tests and older callers import the parser from here.
 export { parsePastedReceiverAddress } from '@/lib/order/receiver-address-paste';
@@ -22,7 +22,7 @@ import {
   hasOnlyDesignNameErrors,
   unifyDesignNames,
 } from './order-form-design-names';
-import { MAX_ORDER_ITEMS_PER_ORDER } from '@/lib/order/limits';
+import { MAX_ORDER_ITEMS_PER_ORDER, packagingGroupLimitIssue } from '@/lib/order/limits';
 import { OrderSampleEntry, prepareSampleOrderEntry, useSampleOrderEntry } from './OrderSampleEntry';
 import { OrderCreateFeeDetails } from './OrderCreateFeeDetails';
 import { orderCreateFeeSummary } from './order-create-fee-summary';
@@ -36,23 +36,27 @@ import {
   type PackagingType,
 } from '@/lib/order/packaging-mode';
 import { AdminCreatePriceFields } from './AdminCreatePriceFields';
-import { adminCreatePriceFactsKey, calculateAdminCreatePrice, sumCreateKnownAmounts, adminPackagingPriceFactsKey, calculateAdminPackagingPrice } from '@/lib/order/admin-create-price';
+import { adminCreatePriceFactsKey, calculateAdminCreatePrice, replaceCreateKnownAmounts, sumCreateKnownAmounts, adminPackagingPriceFactsKey, calculateAdminPackagingPrice } from '@/lib/order/admin-create-price';
+import { partlyKnownAmount, shippingFeesByAddress } from './order-create-known-fees';
 import { WorkbenchOrderTransfer } from './WorkbenchOrderTransfer';
 import { LocalOrderDrafts } from './LocalOrderDrafts';
 import { ActionNotice } from '@/components/ui-business';
 import type { WorkbenchItemQuoteInput } from '@/lib/workbench/item-quote';
-import { orderItemSelectionUpdate, type OrderItemSelectionChange } from '@/lib/order/order-item-selection';
+import { matchWorkbenchTransferItem } from '@/lib/workbench/order-transfer';
+import type { OrderItemSelectionChange } from '@/lib/order/order-item-selection';
+import { designSelectionFacts, updateDesignSelection, type DesignSelectionIssue } from '@/lib/order/design-selection';
 import { OrderItemProductField } from './order-form-b/OrderItemFields';
 import { FieldError, FieldLabel } from './order-form-b/OrderFieldPrimitives';
 import { externalOrderCatalogCandidates } from '@/lib/order/order-item-catalog';
 import { orderItemFieldOptions } from './order-item-field-options';
 import {
-  createBlankItem,
   createExternalOrderItem,
   normalizeExternalOrderItem,
 } from '@/lib/order/order-item-configuration';
+import { unavailableOrderItemSelections } from '@/lib/order/order-item-availability';
 
 import { externalShipmentContactIssues } from '@/lib/order/external-shipment-contact';
+import { extraShipmentIssues } from './extra-shipment-issues';
 
 import {
   type BaseSyntheticEvent,
@@ -75,13 +79,12 @@ import {
   type SubmitHandler,
 } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
-import Link from 'next/link';
 import { OrderCreationLeaveBoundary, useOrderCompletion, useOrderLeaveReport, type LocalDraftSaveFailure } from './order-creation-leave';
 import { OrderCreatedSuccessView } from './OrderCreatedSuccessView';
 import { createOrderSchema, type CreateOrderInput } from '@/lib/auth/schemas';
@@ -95,10 +98,10 @@ import {
   OrderQuotedFeeCompleteness,
   OrderSettlementType,
 } from '@/generated/prisma/enums';
-import { createOrderAction, submitOrderAction } from '@/actions/order';
+import { createOrderAction } from '@/actions/order';
 import { quoteExternalCreateOrderAction } from '@/actions/create-order-quote';
 import type { CreateOrderMutationResult } from '@/actions/order.types';
-import type { CreateOrderPackagingQuotePreview } from '@/lib/order/create-order-quote-presentation';
+import type { CreateOrderPackagingQuotePreview, LatestOrderFees } from '@/lib/order/create-order-quote-presentation';
 import type {
   CreateOrderItemQuotePreview,
   CreateOrderQuoteResult,
@@ -110,10 +113,9 @@ import {
 import type { PendingDesignImage } from './pending-design-image';
 import { uploadOrderItemDesignFile } from './design-upload-client';
 import { formatDesignFileSize } from './design-file-display';
-import {
-  runCreateOrderAction,
-  runSubmitOrderAction,
-} from './order-create-invocation';
+import { runCreateOrderAction } from './order-create-invocation';
+import { readCreatedOrderSubmission, submitCreatedOrder } from './created-order-submission';
+import { CreatedOrderNotice } from './CreatedOrderNotice';
 import {
   OrderFormBRail,
   externalSalesOrderFormTotal,
@@ -132,6 +134,7 @@ import {
   beginOrderQuoteRequest,
   createOrderQuoteRequestGate,
   invalidateOrderQuoteRequests,
+  releasePendingOrderQuote,
   isCurrentOrderQuoteResponse,
 } from './create-order-quote-request';
 import {
@@ -145,12 +148,12 @@ import {
 } from './order-form-gaps';
 import {
   LocalOrderFormDraft,
-  localOrderFormDraftStorageKey,
   needsOrderItemLaminationSelection,
-  parseLocalOrderFormDraft,
   resolveNextOrderItemFig,
-  serializeLocalOrderFormDraft,
 } from './order-form-local-draft';
+import { orderDraftKey } from './order-draft-store';
+import { useStoredOrderDraft } from './use-stored-order-draft';
+import { LocalDraftConflictNotice } from './LocalDraftConflictNotice';
 import {
   ORDER_PRICING_ROUTE_LABELS,
   isLegacyStockFoilCraft,
@@ -220,7 +223,7 @@ export type OrderFormProps = {
   registerEditor?: (editor: OrderCreationEditor | null) => void;
   /**
    * 批量建单保活（审查 #47）：非当前工单的实例保持挂载但不在文档中，
-   * 此时不登记 editor、不挂离开守卫；草稿自动保存照常（各自独立的 draftScope）。
+   * 此时不登记 editor、不挂离开守卫；草稿自动保存照常（各自独立的 draftEntryId）。
    */
   active?: boolean;
   lifecycle?: OrderCreationLifecycle;
@@ -231,7 +234,10 @@ export type OrderFormProps = {
   externalSalesAccounts?: readonly ExternalSalesAccountOption[];
   externalCreateOrderOptions?: ExternalCreateOrderOptions;
   initialExternalPriceSnapshot?: ExternalCreateOrderPriceSnapshot;
+  /** 本机草稿所属账号。 */
   draftScope: string;
+  /** 批量建单中每张工单的草稿编号，各自保存，互不覆盖。 */
+  draftEntryId?: string;
 };
 
 type QuoteViewState = {
@@ -254,6 +260,8 @@ type PackagingQuoteViewState = {
 
 type ExternalCreateOrderQuoteViewState = {
   inputKey: string;
+  /** 只在等待返回期间填写，结果或错误返回后不再保留。 */
+  pendingRequestId?: number;
   result?: CreateOrderQuoteResult;
   error?: string;
 };
@@ -335,15 +343,17 @@ export function removeOrderItemRelations({
     .filter((shipment) =>
       shipment.itemQuantities.some((quantity) => quantity > 0),
     );
-  const nextGroups = packagingGroups.flatMap((group) => {
+  const nextGroups = packagingGroups.flatMap((group, groupIndex) => {
     const itemUnitsPerBag = group.itemUnitsPerBag.filter(
       (_, itemIndex) => !removed.has(itemIndex),
     );
     if (!usesExternalSalesPricing) {
       return [{ ...group, itemUnitsPerBag }];
     }
-    const selectedItemCount = itemUnitsPerBag.filter(
-      (quantity) => quantity > 0,
+    // 每包数量尚未填写的规格仍计入所属包装组。
+    const selectedItemCount = group.itemUnitsPerBag.filter(
+      (quantity, itemIndex) => !removed.has(itemIndex) &&
+        (quantity > 0 || createPackagingGroupIndex(packagingGroups, itemIndex) === groupIndex),
     ).length;
     if (selectedItemCount === 0) return [];
     return [
@@ -437,12 +447,12 @@ function formatChineseInteger(value: number): string {
   return result.replace(/^一十/, '十');
 }
 
-const LOCAL_DRAFT_STORAGE_UNAVAILABLE = '__local-draft-storage-unavailable__';
-
-function subscribeToBrowserStorage(onStoreChange: () => void) {
-  window.addEventListener('storage', onStoreChange);
-  return () => window.removeEventListener('storage', onStoreChange);
-}
+const LOCAL_DRAFT_FAILURE_TEXT: Record<LocalDraftSaveFailure, string> = {
+  unserializable: '本机草稿未保存，请留在本页，检查填写内容后重试。',
+  storage: '本地草稿保存失败，请不要在创建工单前关闭页面。',
+  unavailable: '本地草稿保存失败，请不要在创建工单前关闭页面。',
+  conflict: '草稿已在其他标签页改动，本页修改未保存。',
+};
 
 function subscribeToHydration() {
   return () => undefined;
@@ -458,13 +468,10 @@ function getServerHydratedSnapshot() {
   return false;
 }
 
-function getServerLocalDraftSnapshot(): string | null {
-  return null;
-}
-
 export function quoteFactsKey(
   item:
     | {
+        fig?: number;
         productId?: string | null;
         specification?: string | null;
         paperType?: string | null;
@@ -496,6 +503,7 @@ export function quoteFactsKey(
 ): string {
   return JSON.stringify({
     orderItemCount,
+    fig: item?.fig ?? null,
     productId: item?.productId ?? null,
     specification: item?.specification ?? null,
     paperType: item?.paperType ?? null,
@@ -550,6 +558,7 @@ function orderItemQuoteFacts(
   item: CreateOrderInput['items'][number],
 ): NonNullable<QuoteFacts> {
   return {
+    fig: item.fig,
     productId: item.productId,
     pricingRoute: item.pricingRoute,
     productStructure: item.productStructure,
@@ -656,16 +665,18 @@ function useOrderFormState({
   externalCreateOrderOptions,
   initialExternalPriceSnapshot,
   draftScope,
+  draftEntryId,
   workbenchTransferId,
   initialEditor,
   submissionId,
   registerEditor, active = true,
   lifecycle,
 }: OrderFormProps) {
+  const entryDraftScope = draftEntryId ? `${draftScope}:batch:${draftEntryId}` : draftScope;
   const sampleEditorRef = useRef(initialEditor?.sample);
   const [restoredSample, setRestoredSample] = useState(initialEditor?.sample);
   const { samplePurpose, chooseSamplePurpose: persistSamplePurpose } = useSampleOrderEntry(
-    draftScope, workbenchTransferId, initialEditor ? initialEditor.sample?.purpose ?? null : undefined,
+    entryDraftScope, workbenchTransferId, initialEditor ? initialEditor.sample?.purpose ?? null : undefined,
   );
   const captureSampleEditor = useCallback((snapshot: SampleOrderEditorSnapshot) => {
     sampleEditorRef.current = snapshot;
@@ -755,6 +766,8 @@ function useOrderFormState({
     name: 'destinationProvince',
   });
   const [state, setState] = useState<CreateOrderMutationResult | null>(null);
+  const [selectionIssue, setSelectionIssue] =
+    useState<(DesignSelectionIssue & { facts: string }) | null>(null);
   const [pendingDesigns, setPendingDesigns] = useState<
     Record<string, PendingDesignImage[]>
   >(() => Object.fromEntries(itemsArray.fields.map((field, index) => [field.id, initialEditor?.files[index] ?? []])));
@@ -808,6 +821,8 @@ function useOrderFormState({
     quoteToken: string;
     quotedFee: string;
     quotedFeeCompleteness: OrderQuotedFeeCompleteness;
+    latestFees: LatestOrderFees | null;
+    notice: string;
   } | null>(null);
   const [submittedOrder, setSubmittedOrder] = useState<{
     orderId: string;
@@ -832,6 +847,8 @@ function useOrderFormState({
     externalCreateOrderOptions,
     initialExternalPriceSnapshot,
     draftScope,
+    draftEntryId,
+    entryDraftScope,
     workbenchTransferId,
     initialEditor,
     registerEditor,
@@ -873,6 +890,8 @@ function useOrderFormState({
     watchedDestinationProvince,
     state,
     setState,
+    selectionIssue,
+    setSelectionIssue,
     pendingDesigns,
     setPendingDesigns,
     createdDraft,
@@ -931,6 +950,7 @@ type UseOrderLocalDraftsInput = Pick<
   ReturnType<typeof useOrderFormState>,
   | 'workbenchTransferId'
   | 'draftScope'
+  | 'draftEntryId'
   | 'isExternalSalesActor'
   | 'localDraftDecisionComplete'
   | 'watchedItems'
@@ -975,6 +995,7 @@ type UseOrderLocalDraftsInput = Pick<
 function useOrderLocalDrafts({
     workbenchTransferId,
     draftScope,
+    draftEntryId,
     isExternalSalesActor,
     localDraftDecisionComplete,
     watchedItems,
@@ -1016,53 +1037,29 @@ function useOrderLocalDrafts({
     watchedFormValues,
 }: UseOrderLocalDraftsInput) {
   const [transferReady, setTransferReady] = useState(!workbenchTransferId);
-  const existingLocalDraftKey = localOrderFormDraftStorageKey(
-    draftScope,
-    isExternalSalesActor,
-  );
-  const localDraftStorageKey = workbenchTransferId
-    ? `${existingLocalDraftKey}:workbench:${workbenchTransferId}`
-    : existingLocalDraftKey;
   const localDraftPricingScope = isExternalSalesActor
     ? 'external-sales' as const
     : 'internal' as const;
-  const getLocalDraftSnapshot = useCallback(() => {
-    try {
-      return window.localStorage.getItem(localDraftStorageKey);
-    } catch {
-      return LOCAL_DRAFT_STORAGE_UNAVAILABLE;
-    }
-  }, [localDraftStorageKey]);
+  const draftAccount = { scope: draftScope, pricingScope: localDraftPricingScope };
+  const accountDraftKey = orderDraftKey(draftAccount);
+  const localDraftStorageKey = orderDraftKey(draftAccount, { entryId: draftEntryId, transferId: workbenchTransferId });
   const hydrated = useSyncExternalStore(
     subscribeToHydration,
     getHydratedSnapshot,
     getServerHydratedSnapshot,
   );
-  const localDraftSnapshot = useSyncExternalStore(
-    subscribeToBrowserStorage,
-    getLocalDraftSnapshot,
-    getServerLocalDraftSnapshot,
-  );
-  const storedLocalDraft = useMemo(
-    () =>
-      localDraftSnapshot &&
-      localDraftSnapshot !== LOCAL_DRAFT_STORAGE_UNAVAILABLE
-        ? parseLocalOrderFormDraft(localDraftSnapshot, localDraftPricingScope)
-        : null,
-    [localDraftPricingScope, localDraftSnapshot],
-  );
-  const pendingLocalDraft = localDraftDecisionComplete
-    ? null
-    : storedLocalDraft;
+  const storedDraft = useStoredOrderDraft({ storageKey: localDraftStorageKey, pricingScope: localDraftPricingScope,
+    submissionId: clientSubmissionId, decided: localDraftDecisionComplete });
+  const pendingLocalDraft = storedDraft.pending;
   const localDraftReady = hydrated && pendingLocalDraft === null && transferReady;
   const missingLaminationIndex = watchedItems.findIndex(
     needsOrderItemLaminationSelection,
   );
   const detectedLocalDraftError = !hydrated
     ? null
-    : localDraftSnapshot === LOCAL_DRAFT_STORAGE_UNAVAILABLE
+    : storedDraft.unavailable
       ? '浏览器暂时无法使用本地草稿；本次填写不会自动保存在本机。'
-      : localDraftSnapshot && !storedLocalDraft
+      : storedDraft.unreadable
         ? '旧草稿无法恢复，请重新填写。'
         : null;
   const localDraftStatusError = localDraftError ?? detectedLocalDraftError;
@@ -1073,47 +1070,65 @@ function useOrderLocalDrafts({
     quoting: externalQuoteQuoting,
     logisticsQuoting: externalQuoteQuoting,
   });
+  // 工单已建后，本页的修改不会写入工单，全部控件锁定，调整在工单编辑页进行。
   const orderFormControlsDisabled =
-    !localDraftReady || submitting || uploading;
+    !localDraftReady || submitting || uploading || Boolean(createdDraft);
   const pendingDesignFileCount = Object.values(pendingDesigns).reduce(
     (total, queue) => total + queue.length,
     0,
   );
-  const [persistedValues, setPersistedValues] = useState<CreateOrderInput>(() => initialEditor?.persistedValues ?? structuredClone(getValues()));
+  const [persistedValues, setPersistedValues] = useState<CreateOrderInput | null>(() => (
+    initialEditor?.persistedValues === undefined ? structuredClone(getValues()) : initialEditor.persistedValues));
   const persistedValuesRef = useRef(persistedValues);
   const unsavedContent = JSON.stringify(getValues()) !== JSON.stringify(persistedValues);
   const [completion, setCompletion] = useState<{ draft: NonNullable<typeof createdDraft>; manualQuote: boolean; readyForProduction: boolean } | null>(null);
   const draftFailureRef = useRef<LocalDraftSaveFailure>('storage');
+  const { save: saveStoredDraft, remove: removeStoredDraft, readLatest: readLatestDraft } = storedDraft;
   const persistLocalDraftValues = useCallback(
-    (values: CreateOrderInput) => {
+    (values: CreateOrderInput, submissionStarted?: boolean) => {
       const savedAt = new Date();
-      const serialized = serializeLocalOrderFormDraft(
-        { ...values, nextItemFig: nextItemFigRef.current },
-        localDraftPricingScope,
-        savedAt,
-      );
-      if (!serialized) {
-        draftFailureRef.current = 'unserializable';
-        setLocalDraftError('本机草稿未保存，请留在本页，检查填写内容后重试。');
+      const failure = saveStoredDraft({ ...values, nextItemFig: nextItemFigRef.current }, savedAt, submissionStarted);
+      if (failure) {
+        draftFailureRef.current = failure;
+        setLocalDraftError(LOCAL_DRAFT_FAILURE_TEXT[failure]);
         return false;
       }
-      try {
-        window.localStorage.setItem(localDraftStorageKey, serialized);
-        setLocalDraftDecisionComplete(true);
-        setLastLocalDraftSavedAt(savedAt.toISOString());
-        setLocalDraftError(null);
-        persistedValuesRef.current = structuredClone(values);
-        setPersistedValues(persistedValuesRef.current);
-        return true;
-      } catch {
-        draftFailureRef.current = 'storage';
-        setLocalDraftError('本地草稿保存失败，请不要在创建工单前关闭页面。');
-        return false;
-      }
+      setLocalDraftDecisionComplete(true);
+      setLastLocalDraftSavedAt(savedAt.toISOString());
+      setLocalDraftError(null);
+      persistedValuesRef.current = structuredClone(values);
+      setPersistedValues(persistedValuesRef.current);
+      return true;
     },
-    [localDraftPricingScope, localDraftStorageKey, nextItemFigRef,
-      setLastLocalDraftSavedAt, setLocalDraftDecisionComplete, setLocalDraftError],
+    [saveStoredDraft, nextItemFigRef, setLastLocalDraftSavedAt, setLocalDraftDecisionComplete, setLocalDraftError],
   );
+  /** 带着建单编号写入草稿后再请求建单。只有草稿已被其他标签页改动时才停止。 */
+  function startDraftSubmission() {
+    return persistLocalDraftValues(getValues(), true) || draftFailureRef.current !== 'conflict';
+  }
+  const applyStoredDraft = useCallback((draft: LocalOrderFormDraft) => {
+    nextItemFigRef.current = resolveNextOrderItemFig(draft.values);
+    const restored = draft.values as unknown as CreateOrderInput;
+    handNamedDesignsRef.current.clear();
+    reset({ ...restored, items: unifyDesignNames(restored.items), clientSubmissionId });
+    persistedValuesRef.current = structuredClone(getValues());
+    setPersistedValues(persistedValuesRef.current);
+    setQuoteViews({});
+    setLogisticsQuote(null);
+    setPackagingQuote(null);
+    setExternalOrderQuote(null);
+    setPendingDesigns({});
+    setExpandedItem(0);
+    setLastLocalDraftSavedAt(draft.savedAt);
+    setLocalDraftDecisionComplete(true);
+    setLocalDraftError(null);
+  }, [clientSubmissionId, getValues, reset, handNamedDesignsRef, nextItemFigRef, setExpandedItem, setExternalOrderQuote,
+    setLastLocalDraftSavedAt, setLocalDraftDecisionComplete, setLocalDraftError,
+    setLogisticsQuote, setPackagingQuote, setPendingDesigns, setQuoteViews]);
+  function loadLatestDraft() {
+    const latest = readLatestDraft();
+    if (latest) applyStoredDraft(latest);
+  }
   // 离开保护由工作台统一管理（order-creation-leave）；这里只上报本单状态并取页头返回。
   const leave = useOrderLeaveReport(clientSubmissionId, { active, dirty: unsavedContent, pendingFileCount: pendingDesignFileCount,
     submitted: Boolean(submittedOrder), busy: submitting || uploading }, () => (persistLocalDraftValues(getValues()) ? null : draftFailureRef.current));
@@ -1126,9 +1141,10 @@ function useOrderLocalDrafts({
         const values = getValues();
         return { persistedValues: structuredClone(persistedValuesRef.current), sample: samplePurpose ? structuredClone(sampleEditorRef.current) : undefined, values: structuredClone(values), files: itemsArray.fields.map((field) => selectedDesignQueues[field.id] ?? []) };
       },
+      discardDraft: () => { try { return removeStoredDraft(); } catch { return null; } },
     });
     return () => registerEditor(null);
-  }, [registerEditor, active, getValues, persistedValues, itemsArray.fields, selectedDesignQueues, samplePurpose, sampleEditorRef,
+  }, [registerEditor, removeStoredDraft, active, getValues, persistedValues, itemsArray.fields, selectedDesignQueues, samplePurpose, sampleEditorRef,
     localDraftReady, submitting, uploading, createdDraft, pendingSubmission]);
 
   useEffect(() => {
@@ -1139,32 +1155,9 @@ function useOrderLocalDrafts({
     // 只有外部销售账号自动恢复；管理员（代建）须在恢复/放弃提示里明确选择，
     // 该提示同时说明图片和 CDR 文件不会保存在本地草稿中。
     if (!isExternalSalesActor || !pendingLocalDraft || !transferReady) return;
-    const timer = window.setTimeout(() => {
-      nextItemFigRef.current = resolveNextOrderItemFig(
-        pendingLocalDraft.values,
-      );
-      const restored = pendingLocalDraft.values as unknown as CreateOrderInput;
-      handNamedDesignsRef.current.clear();
-      reset({
-        ...restored,
-        items: unifyDesignNames(restored.items),
-        clientSubmissionId,
-      });
-      setQuoteViews({});
-      setLogisticsQuote(null);
-      setPackagingQuote(null);
-      setExternalOrderQuote(null);
-      setPendingDesigns({});
-      setExpandedItem(0);
-      setLastLocalDraftSavedAt(pendingLocalDraft.savedAt);
-      setLocalDraftDecisionComplete(true);
-      setLocalDraftError(null);
-    }, 0);
+    const timer = window.setTimeout(() => applyStoredDraft(pendingLocalDraft), 0);
     return () => window.clearTimeout(timer);
-  }, [clientSubmissionId, isExternalSalesActor, pendingLocalDraft, reset, transferReady,
-    handNamedDesignsRef, nextItemFigRef, setExpandedItem, setExternalOrderQuote,
-    setLastLocalDraftSavedAt, setLocalDraftDecisionComplete, setLocalDraftError,
-    setLogisticsQuote, setPackagingQuote, setPendingDesigns, setQuoteViews]);
+  }, [applyStoredDraft, isExternalSalesActor, pendingLocalDraft, transferReady]);
 
   useEffect(() => {
     if (!localDraftReady || pendingLocalDraft || createdDraft || !unsavedContent) {
@@ -1191,9 +1184,14 @@ function useOrderLocalDrafts({
 
   return {
     setTransferReady,
-    existingLocalDraftKey,
+    accountDraftKey,
     localDraftStorageKey,
     localDraftPricingScope,
+    localDraftConflict: storedDraft.conflict,
+    removeStoredDraft,
+    startDraftSubmission,
+    applyStoredDraft,
+    loadLatestDraft,
     pendingLocalDraft,
     localDraftReady,
     missingLaminationIndex,
@@ -1311,48 +1309,54 @@ function useOrderUploads({
   async function finishCreatedOrder(
     draft: NonNullable<UseOrderUploadsInput['createdDraft']>,
     queues: Record<string, PendingDesignImage[]>,
+    retry = false,
   ) {
     setUploading(true);
     setUploadError(null);
     let submittedManualQuote = draft.manualQuote;
     let readyForProduction = false;
     try {
+      if (retry && draft.intent !== 'draft') {
+        // 上次的提交可能已经生效，先核对原工单再决定是否继续。
+        const actual = await readCreatedOrderSubmission(draft.orderId);
+        if (actual.status === 'submitted') {
+          setCompletion({ draft, manualQuote: actual.manualQuote, readyForProduction: actual.readyForProduction });
+          return;
+        }
+        if (actual.status === 'blocked') {
+          setUploadError(actual.message);
+          return;
+        }
+      }
       const uploaded = await uploadPendingDesigns(draft, queues);
       if (!uploaded) return;
 
       setUploadProgress(null);
       if (draft.intent !== 'draft') {
-        const submitResult = await runSubmitOrderAction(() =>
-          submitOrderAction(draft.orderId, draft.quoteToken),
-        );
+        const submitResult = await submitCreatedOrder(draft.orderId, draft.quoteToken);
         if (submitResult.status === 'quote_changed') {
+          const notice = `草稿已安全保存：${submitResult.message}`;
           setSubmitQuoteChange({
             quoteToken: submitResult.quoteToken,
             quotedFee: submitResult.quotedFee,
             quotedFeeCompleteness: submitResult.quotedFeeCompleteness,
+            latestFees: submitResult.latestFees,
+            notice,
           });
           setCreatedDraft((current) =>
             current?.orderId === draft.orderId
               ? { ...current, quoteToken: submitResult.quoteToken }
               : current,
           );
-          setUploadError(
-            `草稿已安全保存：${submitResult.message}`,
-          );
+          setUploadError(notice);
           return;
         }
-        if (submitResult.status !== 'success') {
-          const message =
-            submitResult.status === 'error'
-              ? submitResult.message
-              : Object.values(submitResult.fieldErrors).flat().join('；');
-          setUploadError(`草稿已安全保存，但提交失败：${message}`);
+        if (submitResult.status === 'blocked') {
+          setUploadError(submitResult.message);
           return;
         }
-        readyForProduction = submitResult.readyForProduction === true;
-        submittedManualQuote =
-          submitResult.quotedFeeCompleteness ===
-          OrderQuotedFeeCompleteness.EXCLUDES_MANUAL_ITEMS;
+        readyForProduction = submitResult.readyForProduction;
+        submittedManualQuote = submitResult.manualQuote;
       }
 
       setCompletion({ draft, manualQuote: submittedManualQuote, readyForProduction });
@@ -1395,16 +1399,10 @@ type CreateOrderDraftCommandsInput = Pick<
   | 'setLocalDraftDecisionComplete'
   | 'setTransferReady'
   | 'pendingLocalDraft'
-  | 'nextItemFigRef'
-  | 'setQuoteViews'
-  | 'setLogisticsQuote'
-  | 'setPackagingQuote'
-  | 'setExternalOrderQuote'
-  | 'setPendingDesigns'
-  | 'setExpandedItem'
+  | 'applyStoredDraft'
+  | 'removeStoredDraft'
   | 'setLastLocalDraftSavedAt'
   | 'setLocalDraftError'
-  | 'localDraftStorageKey'
 >;
 
 function createOrderDraftCommands({
@@ -1418,46 +1416,16 @@ function createOrderDraftCommands({
     setLocalDraftDecisionComplete,
     setTransferReady,
     pendingLocalDraft,
-    nextItemFigRef,
-    setQuoteViews,
-    setLogisticsQuote,
-    setPackagingQuote,
-    setExternalOrderQuote,
-    setPendingDesigns,
-    setExpandedItem,
+    applyStoredDraft,
+    removeStoredDraft,
     setLastLocalDraftSavedAt,
     setLocalDraftError,
-    localDraftStorageKey,
 }: CreateOrderDraftCommandsInput) {
   function applyWorkbenchTransfer(input: WorkbenchItemQuoteInput): string | null {
-    const requested = { ...createBlankItem(crafts), ...input.item };
-    const normalized = normalizeExternalOrderItem({
-      item: requested,
-      crafts,
-      products,
-      paperMaterials: externalCreateOrderOptions?.papers,
-      preserveCustomSize: true,
-    });
-    const facts = (item: CreateOrderInput['items'][number]) =>
-      JSON.stringify([
-        item.productId,
-        item.pricingRoute,
-        item.specification,
-        item.paperType,
-        item.paperWeightGsm,
-        item.frontFoilColors,
-        item.backFoilColors,
-        item.foilTechnique,
-        item.hasLocalFoil,
-        item.lamination,
-        item.actualWidthMm,
-        item.customSizeRequested === true,
-        item.actualHeightMm,
-      ]);
-    if (facts(normalized) !== facts(requested))
-      return '产品资料已变更，请返回工作台重新选择';
+    const item = matchWorkbenchTransferItem(input, { crafts, products, papers: externalCreateOrderOptions?.papers });
+    if (!item) return '产品资料已变更，请返回工作台重新选择';
     const values = initialOrderFormValues(clientSubmissionId, {
-      ...normalized,
+      ...item,
       name: '',
       designGroupKey: globalThis.crypto.randomUUID(),
     });
@@ -1471,31 +1439,12 @@ function createOrderDraftCommands({
   }
 
   function restoreLocalDraft() {
-    if (!pendingLocalDraft) return;
-    nextItemFigRef.current = resolveNextOrderItemFig(
-      pendingLocalDraft.values,
-    );
-    const restored = pendingLocalDraft.values as unknown as CreateOrderInput;
-    handNamedDesignsRef.current.clear();
-    reset({
-      ...restored,
-      items: unifyDesignNames(restored.items),
-      clientSubmissionId,
-    });
-    setQuoteViews({});
-    setLogisticsQuote(null);
-    setPackagingQuote(null);
-    setExternalOrderQuote(null);
-    setPendingDesigns({});
-    setExpandedItem(0);
-    setLastLocalDraftSavedAt(pendingLocalDraft.savedAt);
-    setLocalDraftDecisionComplete(true);
-    setLocalDraftError(null);
+    if (pendingLocalDraft) applyStoredDraft(pendingLocalDraft);
   }
 
   function discardLocalDraft() {
     try {
-      window.localStorage.removeItem(localDraftStorageKey);
+      removeStoredDraft();
       setLocalDraftError(null);
     } catch {
       setLocalDraftError(
@@ -1508,7 +1457,7 @@ function createOrderDraftCommands({
 
   function clearLocalDraftAfterServerCreate() {
     try {
-      window.localStorage.removeItem(localDraftStorageKey);
+      removeStoredDraft();
       setLocalDraftError(null);
     } catch {
       setLocalDraftError('工单草稿已创建，但本机的表单草稿未能清除。');
@@ -1534,7 +1483,7 @@ type CreateOrderItemSelectionInput = Pick<
   | 'products'
   | 'handNamedDesignsRef'
   | 'form'
-  | 'setState'
+  | 'setSelectionIssue'
 >;
 
 function createOrderItemSelection({
@@ -1545,17 +1494,11 @@ function createOrderItemSelection({
     products,
     handNamedDesignsRef,
     form,
-    setState,
+    setSelectionIssue,
 }: CreateOrderItemSelectionInput) {
-  function commitExternalItem(
+  function commitOrderFormBItem(
     index: number,
     item: CreateOrderInput['items'][number],
-    options: {
-      paperKey?: ExternalOrderPaperKey;
-      resetPaper?: boolean;
-      resetSpecification?: boolean;
-      preserveCustomSize?: boolean;
-    } = {},
   ) {
     setValue(
       `items.${index}`,
@@ -1564,49 +1507,14 @@ function createOrderItemSelection({
         crafts,
         products,
         paperMaterials: externalCreateOrderOptions?.papers,
-        ...options,
-        preserveCustomSize: options.preserveCustomSize ?? true,
+        preserveCustomSize: true,
         preserveName: true,
+        keepUnavailable: true,
       }),
       { shouldDirty: true, shouldValidate: true },
     );
   }
 
-  function commitOrderFormBItem(
-    index: number,
-    item: CreateOrderInput['items'][number],
-    options: {
-      paperKey?: ExternalOrderPaperKey;
-      resetPaper?: boolean;
-      resetSpecification?: boolean;
-      preserveCustomSize?: boolean;
-    } = {},
-  ) {
-    commitExternalItem(index, item, {
-      paperKey: options.paperKey,
-      resetPaper: options.resetPaper,
-      resetSpecification: options.resetSpecification,
-      preserveCustomSize: options.preserveCustomSize,
-    });
-  }
-
-  function applyItemSelection(index: number, change: OrderItemSelectionChange) {
-    const selected = orderItemSelectionUpdate(
-      getValues(`items.${index}`),
-      change,
-      products,
-      externalCreateOrderOptions,
-    );
-    if (!selected) return;
-    if (change.type === 'customSize' || change.type === 'dimension') {
-      setValue(`items.${index}`, selected.item, {
-        shouldDirty: true,
-        shouldValidate: true,
-      });
-    } else {
-      commitOrderFormBItem(index, selected.item, selected.options);
-    }
-  }
   function changeDesignText(index: number, field: 'name' | 'artworkVersion', value: string) {
     const items = getValues('items');
     if (field === 'name') {
@@ -1641,36 +1549,15 @@ function createOrderItemSelection({
   }
 
   function changeItemSelection(index: number, change: OrderItemSelectionChange) {
-    const indexes = change.type === 'specification' || change.type === 'customSize' || change.type === 'dimension'
-      ? [index] : designItemIndexes(getValues('items'), index);
-    if (change.type === 'specification') {
-      // A specification is local to one line, but normalizing it may move the
-      // paper/weight; the design group must keep one material (schema refines
-      // designGroupKey on that), so refuse instead of silently diverging.
-      const sibling = designItemIndexes(getValues('items'), index).find((member) => member !== index);
-      if (sibling !== undefined) {
-        const selected = orderItemSelectionUpdate(getValues(`items.${index}`), change, products, externalCreateOrderOptions);
-        const candidate = selected ? normalizeExternalOrderItem({ item: selected.item, crafts, products,
-          paperMaterials: externalCreateOrderOptions?.papers, ...selected.options }) : null;
-        const other = getValues(`items.${sibling}`);
-        if (!candidate || candidate.paperType !== other.paperType || candidate.paperWeightGsm !== other.paperWeightGsm) {
-          setState({ status: 'error', message: '该规格在当前材料或克重下不可用，无法与设计款的其他规格共用，请先调整材料或增加独立设计款。' });
-          return;
-        }
-      }
-    }
-    if (indexes.length > 1 && (change.type === 'paper' || change.type === 'weight')) {
-      const candidates = indexes.map((member) => {
-        const selected = orderItemSelectionUpdate(getValues(`items.${member}`), change, products, externalCreateOrderOptions);
-        return selected ? normalizeExternalOrderItem({ item: selected.item, crafts, products,
-          paperMaterials: externalCreateOrderOptions?.papers, ...selected.options }) : null;
-      });
-      if (candidates.some((candidate) => !candidate || candidate.paperType !== candidates[0]?.paperType || candidate.paperWeightGsm !== candidates[0]?.paperWeightGsm)) {
-        setState({ status: 'error', message: '该材料或克重无法同时用于当前设计款的所有规格，请先调整规格或增加独立设计款。' });
-        return;
-      }
-    }
-    for (const member of indexes) applyItemSelection(member, change);
+    const items = getValues('items');
+    const result = updateDesignSelection({
+      items, index, change, catalog: { crafts, products, options: externalCreateOrderOptions },
+    });
+    setSelectionIssue(result.status === 'rejected'
+      ? { ...result.issue, facts: designSelectionFacts(items, index) } : null);
+    if (result.status !== 'updated') return;
+    for (const { index: member, item } of result.items)
+      setValue(`items.${member}`, item, { shouldDirty: true, shouldValidate: true });
   }
   const changeExternalRoute = (index: number, value: OrderItemPricingRoute) =>
     changeItemSelection(index, { type: 'route', value });
@@ -1958,19 +1845,24 @@ function createOrderPackagingCommands({
     });
   }
 
-  function resetShipmentCarrierFacts() {
+  /** 各地址的省份在到付期间保留，只是不参与报价和保存；重量按新的结算方式重新计算。 */
+  function changeSfCollect(collect: boolean) {
     invalidateOrderQuoteRequests(externalQuoteRequestGate.current);
     const chargeOptions = {
       shouldDirty: true,
       shouldValidate: true,
     } as const;
-    setValue('destinationProvince', null, chargeOptions);
+    const billingProvince = (current: string | null | undefined, address: string | null | undefined) =>
+      current || parsePastedReceiverAddress(address ?? '').province;
+    setValue('isSfCollect', collect, chargeOptions);
+    setValue('destinationProvince',
+      billingProvince(getValues('destinationProvince'), getValues('receiverAddress')), chargeOptions);
     setValue('quotedWeightKg', null, chargeOptions);
     setValue(
       'additionalShipments',
       getValues('additionalShipments').map((shipment) => ({
         ...shipment,
-        destinationProvince: null,
+        destinationProvince: billingProvince(shipment.destinationProvince, shipment.receiverAddress),
         quotedWeightKg: null,
       })),
       chargeOptions,
@@ -1983,7 +1875,7 @@ function createOrderPackagingCommands({
     changePackagingType,
     changePackagingMixing,
     changeExternalUnitsPerBag,
-    resetShipmentCarrierFacts,
+    changeSfCollect,
   };
 }
 
@@ -2036,7 +1928,7 @@ function useOrderQuoteInputs({
       shipments: [
         {
           shipmentKey: '1',
-          province: values.destinationProvince,
+          province: values.isSfCollect ? null : values.destinationProvince,
           billableWeightKg: null,
           itemQuantity: primaryItemQuantities.reduce(
             (sum, quantity) => sum + quantity,
@@ -2046,7 +1938,7 @@ function useOrderQuoteInputs({
         },
         ...additional.map((shipment, index) => ({
           shipmentKey: String(index + 2),
-          province: shipment.destinationProvince,
+          province: values.isSfCollect ? null : shipment.destinationProvince,
           billableWeightKg: null,
           itemQuantity: shipment.itemQuantities.reduce(
             (sum, quantity) => sum + quantity,
@@ -2058,6 +1950,13 @@ function useOrderQuoteInputs({
     };
   }, [getValues]);
 
+  const unavailableSelections = useMemo(() => watchedItems.flatMap((item, itemIndex) =>
+    unavailableOrderItemSelections(item, products, externalCreateOrderOptions?.papers,
+      externalCreateOrderOptions?.foilColors.map((foil) => foil.name)).map((issue) => ({
+      ...issue,
+      itemIndex,
+      summary: `第 ${item.fig ?? itemIndex + 1} 款：${issue.message}`,
+    }))), [watchedItems, products, externalCreateOrderOptions?.papers, externalCreateOrderOptions?.foilColors]);
   const automaticItemFactsKey = watchedItems
     .map((item) => quoteFactsKey(item, watchedItems.length))
     .join('|');
@@ -2073,6 +1972,7 @@ function useOrderQuoteInputs({
         resetSpecification: !item.specification,
         preserveCustomSize: true,
         preserveName: true,
+        keepUnavailable: true,
       });
       if (JSON.stringify(normalized) !== JSON.stringify(item)) {
         setValue(`items.${index}`, normalized, {
@@ -2148,6 +2048,7 @@ function useOrderQuoteInputs({
 
 
   return {
+    unavailableSelections,
     currentLogisticsQuoteInput,
     packagingShipments,
     currentPackagingQuoteInput,
@@ -2169,6 +2070,7 @@ type UseOrderQuoteProjectionInput = Pick<
   | 'currentPackagingQuoteInput'
   | 'currentLogisticsQuoteInput'
   | 'missingLaminationIndex'
+  | 'unavailableSelections'
   | 'watchedPackagingGroups'
   | 'externalOrderQuote'
 >;
@@ -2184,6 +2086,7 @@ function useOrderQuoteProjection({
     currentPackagingQuoteInput,
     currentLogisticsQuoteInput,
     missingLaminationIndex,
+    unavailableSelections,
     watchedPackagingGroups,
     externalOrderQuote,
 }: UseOrderQuoteProjectionInput) {
@@ -2209,7 +2112,7 @@ function useOrderQuoteProjection({
     shipments: [
       {
         shipmentKey: '1',
-        province: watchedDestinationProvince,
+        province: watchedIsSfCollect ? null : watchedDestinationProvince,
         billableWeightKg: null,
         itemQuantity: watchedPrimaryQuantities.reduce(
           (sum, quantity) => sum + quantity,
@@ -2219,7 +2122,7 @@ function useOrderQuoteProjection({
       },
       ...watchedShipments.map((shipment, index) => ({
         shipmentKey: String(index + 2),
-        province: shipment.destinationProvince,
+        province: watchedIsSfCollect ? null : shipment.destinationProvince,
         billableWeightKg: null,
         itemQuantity: shipment.itemQuantities.reduce(
           (sum, quantity) => sum + quantity,
@@ -2280,6 +2183,7 @@ function useOrderQuoteProjection({
   ]);
   const currentExternalQuoteRequestReady =
     missingLaminationIndex < 0 &&
+    unavailableSelections.length === 0 &&
     watchedItems.length > 0 &&
     watchedItems.every(
       (item) =>
@@ -2376,7 +2280,7 @@ function useOrderAutomaticQuote({
         groups: input.packagingGroups,
       });
       const logisticsInputKey = JSON.stringify(input.logistics);
-      setExternalOrderQuote({ inputKey: input.factsKey });
+      setExternalOrderQuote({ inputKey: input.factsKey, pendingRequestId: requestId });
       startExternalQuote(async () => {
         const response = await quoteExternalCreateOrderAction(input).catch(() => ({
           status: 'error' as const,
@@ -2392,6 +2296,7 @@ function useOrderAutomaticQuote({
             currentFieldIds: itemFieldIdsRef.current,
           })
         ) {
+          setExternalOrderQuote((current) => releasePendingOrderQuote(current, requestId));
           return;
         }
 
@@ -2502,6 +2407,22 @@ type ReadOrderQuotePresentationInput = Pick<
   | 'submitQuoteChange'
 >;
 
+/** 提交时重新核价后，复核窗口的逐项费用改用新凭证对应的报价，与新合计一致。 */
+function withLatestSubmitFees<T extends ReadOrderQuotePresentationInput>(input: T): T {
+  const quote = input.submitQuoteChange?.latestFees?.quote;
+  if (!quote) return input;
+  const { watchedItems, currentPackagingInputKey, currentLogisticsInputKey, currentExternalQuoteFactsKey } = input;
+  return {
+    ...input,
+    quoteViews: Object.fromEntries(input.itemsArray.fields.map((field, index) => [field.id, {
+      inputKey: quoteFactsKey(watchedItems[index], watchedItems.length), result: quote.items[index],
+    }])),
+    packagingQuote: { inputKey: currentPackagingInputKey, result: quote.packaging },
+    logisticsQuote: { inputKey: currentLogisticsInputKey, result: quote.logistics },
+    externalOrderQuote: { inputKey: currentExternalQuoteFactsKey, result: quote },
+  };
+}
+
 function readOrderQuotePresentation({
     state,
     watchedItems,
@@ -2584,9 +2505,11 @@ function readOrderQuotePresentation({
       shipments: shipmentGapInputs,
     },
   });
+  const packagingLimitIssue = packagingGroupLimitIssue(watchedPackagingGroups.length);
   const adminPriceGaps: Array<{ label: string; fieldId: string; itemIndex?: number }> = [
+    ...(packagingLimitIssue ? [{ label: packagingLimitIssue, fieldId: PACKAGING_GROUPS_FIELD_ID }] : []),
     ...adminPrices.flatMap((value, index) => value?.error ? [{ label: `款式 #${index + 1}：${value.error}`, fieldId: `items.${index}.adminPrice.amount`, itemIndex: index }] : []),
-    ...adminPackagingPrices.flatMap((value, index) => value?.error ? [{ label: `包装组 ${index + 1}：${value.error}`, fieldId: `packagingGroups.${index}.adminPrice.amount`, itemIndex: watchedPackagingGroups[index].itemUnitsPerBag.findIndex((units) => units > 0) }] : []),
+    ...adminPackagingPrices.flatMap((value, index) => value?.error ? [{ label: `包装组 ${index + 1}：${value.error}`, fieldId: `packagingGroups.${index}.adminPrice.amount`, itemIndex: watchedItems.findIndex((_, item) => createPackagingGroupIndex(watchedPackagingGroups, item) === index) }] : []),
   ];
   const orderFormBGaps = adminPriceGaps.map((gap) => gap.label);
   const totalQuantity = watchedItems.reduce(
@@ -2616,6 +2539,9 @@ function readOrderQuotePresentation({
         item.quoteStatus === 'complete'
           ? (result?.suggestedSubtotal ?? null)
           : null),
+      // 只有与当前款式条件一致的自动报价才能作为人工定价的起始金额。
+      suggestedAmount: result?.suggestedSubtotal ?? null,
+      suggestedAmountStale: Boolean(view) && !current,
       components:
         !manualPrice && item.quoteStatus === 'complete'
             ? (result?.components ?? []).map((component) => ({
@@ -2663,11 +2589,12 @@ function readOrderQuotePresentation({
         packagingAmount:
           currentLogisticsResult?.suggestedPackagingTotal ?? null,
         totalAmount: currentLogisticsResult?.suggestedTotal ?? null,
+        ...shippingFeesByAddress(currentLogisticsResult),
         shippingLabel: watchedIsSfCollect
           ? '快递费 · 顺丰到付'
           : watchedShipments.length > 0
             ? `快递费 中通 · ${watchedShipments.length + 1} 个地址`
-          : `快递费 中通${watchedDestinationProvince ? ` · ${watchedDestinationProvince}` : ' · 未填地址'}${typeof billableWeight === 'string' || typeof billableWeight === 'number' ? ` · ${billableWeight}kg` : ''}`,
+          : `快递费 中通 · ${watchedDestinationProvince || (watchedReceiverAddress?.trim() ? '省份待确认' : '未填地址')}${typeof billableWeight === 'string' || typeof billableWeight === 'number' ? ` · ${billableWeight}kg` : ''}`,
         packagingLabel: `纸箱耗材 ${totalQuantity.toLocaleString('zh-CN')}个`,
         message:
           logisticsQuote?.error ??
@@ -2680,7 +2607,12 @@ function readOrderQuotePresentation({
   const currentPackagingResult = packagingQuoteStale
     ? undefined
     : packagingQuote?.result;
+  const packagingGroupAmounts = watchedPackagingGroups.map((_, index) =>
+    (adminPackagingPrices[index]
+      ? adminPackagingPrices[index]?.price?.subtotal
+      : currentPackagingResult?.groups[index]?.suggestedSubtotal) ?? null);
   const railPackaging: ExternalSalesPackagingQuote = {
+    knownAmount: partlyKnownAmount(packagingGroupAmounts),
     status: externalQuoteQuoting
       ? 'loading'
       : !packagingQuote
@@ -2701,9 +2633,8 @@ function readOrderQuotePresentation({
       null,
   };
   if (adminPackagingPrices.some(Boolean)) {
-    const groups = watchedPackagingGroups.map((_, index) => adminPackagingPrices[index]?.price?.subtotal ?? currentPackagingResult?.groups[index]?.suggestedSubtotal ?? null);
-    railPackaging.amount = sumCreateKnownAmounts(groups);
-    railPackaging.status = groups.every((amount) => amount !== null) && !adminPackagingPrices.some((price) => price?.error) ? 'complete' : 'incomplete';
+    railPackaging.amount = sumCreateKnownAmounts(packagingGroupAmounts);
+    railPackaging.status = packagingGroupAmounts.every((amount) => amount !== null) ? 'complete' : 'incomplete';
     railPackaging.pricingSource = watchedPackagingGroups.every((_, index) => adminPackagingPrices[index]?.price) ? 'ADMIN' : 'MIXED';
     railPackaging.message = railPackaging.status === 'complete' ? null : '请核对包装价格';
   }
@@ -2712,13 +2643,13 @@ function readOrderQuotePresentation({
       ? externalOrderQuote.result
       : undefined;
   const currentCreateOrderQuote = currentExternalOrderQuote;
-  const displayedKnownTotal = hasAdminPrices ? sumCreateKnownAmounts([
-    ...railQuoteItems.map((item) => item.status === 'complete' ? item.amount : null),
-    ...watchedPackagingGroups.map((_, index) => adminPackagingPrices[index]
-      ? adminPackagingPrices[index]?.price?.subtotal
-      : currentPackagingResult?.groups[index]?.suggestedSubtotal),
-    railLogistics?.shippingAmount, railLogistics?.packagingAmount,
-  ]) : currentCreateOrderQuote?.knownTotal;
+  // 部分地址或包装组待核时，分类汇总为空；在整单已知合计上换入人工价，才不会漏掉已核出的部分。
+  const displayedKnownTotal = currentCreateOrderQuote && replaceCreateKnownAmounts(currentCreateOrderQuote.knownTotal, [
+    ...adminPrices.flatMap((value, index) => value
+      ? [{ automatic: currentCreateOrderQuote.items[index]?.suggestedSubtotal, agreed: value.price?.subtotal }] : []),
+    ...adminPackagingPrices.flatMap((value, index) => value
+      ? [{ automatic: currentCreateOrderQuote.packaging.groups[index]?.suggestedSubtotal, agreed: value.price?.subtotal }] : []),
+  ]);
   const displayedTotalSemantics = resolveCreatePriceTotalSemantics(hasAdminPrices, railQuoteItems, railPackaging.status, railLogistics.status, currentCreateOrderQuote);
 
   const externalRequiresManualQuote =
@@ -2750,6 +2681,7 @@ function readOrderQuotePresentation({
     railQuoteItems,
     railLogistics,
     currentPackagingResult,
+    packagingQuoteStale,
     railPackaging,
     currentExternalOrderQuote,
     currentCreateOrderQuote,
@@ -2766,7 +2698,10 @@ type CreateOrderSubmissionInput = Pick<
   ReturnType<typeof createOrderDraftCommands> &
   ReturnType<typeof useOrderUploads> &
   ReturnType<typeof readOrderQuotePresentation> &
+  ReturnType<typeof useOrderQuoteInputs> &
   ReturnType<typeof useOrderQuoteProjection>,
+  | 'unavailableSelections'
+  | 'handleSubmit'
   | 'setState'
   | 'setUploadError'
   | 'startSubmit'
@@ -2776,6 +2711,7 @@ type CreateOrderSubmissionInput = Pick<
   | 'persistedValuesRef'
   | 'getValues'
   | 'setPersistedValues'
+  | 'startDraftSubmission'
   | 'clearLocalDraftAfterServerCreate'
   | 'setCreatedDraft'
   | 'finishCreatedOrder'
@@ -2797,6 +2733,8 @@ type CreateOrderSubmissionInput = Pick<
 >;
 
 function createOrderSubmission({
+    unavailableSelections,
+    handleSubmit,
     setState,
     setUploadError,
     startSubmit,
@@ -2806,6 +2744,7 @@ function createOrderSubmission({
     persistedValuesRef,
     getValues,
     setPersistedValues,
+    startDraftSubmission,
     clearLocalDraftAfterServerCreate,
     setCreatedDraft,
     finishCreatedOrder,
@@ -2834,6 +2773,13 @@ function createOrderSubmission({
   ) {
     setState(null);
     setUploadError(null);
+    // 草稿已在其他标签页改动时，先由使用者选定保留哪一份，再用对应的编号建单。
+    if (!startDraftSubmission()) {
+      setPendingSubmission(null);
+      setState({ status: 'error', message: '草稿已在其他标签页改动，请先在表单上方选择保留哪一份，再创建工单。' });
+      setErrorFocusRequest((current) => current + 1);
+      return;
+    }
     startSubmit(async () => {
       const submittedData: CreateOrderInput = {
         ...data,
@@ -2915,7 +2861,7 @@ function createOrderSubmission({
     if (!data.receiverAddress?.trim()) issues.push('收货地址必填');
     if (!data.receiverPhone?.trim()) issues.push('收货电话必填');
     issues.push(...externalShipmentContactIssues(data.additionalShipments).map((issue) => issue.message));
-    if (!currentExternalOrderQuote?.quoteToken) {
+    if (!currentExternalOrderQuote?.quoteToken && unavailableSelections.length === 0) {
       issues.push('请等待最新费用报价完成');
     }
     data.items.forEach((item, index) => {
@@ -2968,6 +2914,12 @@ function createOrderSubmission({
       setErrorFocusRequest((current) => current + 1);
       return;
     }
+    if (unavailableSelections.length) {
+      if (intent !== 'draft') setSubmissionValidationVisible(true);
+      setErrorFocusMessage(unavailableSelections[0].summary);
+      setErrorFocusRequest((current) => current + 1);
+      return;
+    }
     if (adminPriceGaps.length) {
       setSubmissionValidationVisible(true);
       setErrorFocusMessage(adminPriceGaps[0].label);
@@ -2996,6 +2948,13 @@ function createOrderSubmission({
     setPendingSubmission(null);
     const submitter = (event?.nativeEvent as SubmitEvent | undefined)
       ?.submitter as HTMLButtonElement | null | undefined;
+    // 包装组超过上限时草稿也无法保存，先引导到包装设置。
+    const packagingLimitGap = adminPriceGaps.find((gap) => gap.fieldId === PACKAGING_GROUPS_FIELD_ID);
+    if (packagingLimitGap) {
+      if (submitter?.value !== 'draft') setSubmissionValidationVisible(true);
+      setErrorFocusMessage(packagingLimitGap.label);
+      return;
+    }
     if (submitter?.value === 'draft' && hasOnlyDesignNameErrors(invalid)) {
       // 与草稿的外部销售拦截一致：只提示外部销售与设计款名称，不亮出提交阶段校验。
       setDesignNameValidationVisible(true);
@@ -3010,19 +2969,26 @@ function createOrderSubmission({
           ? ADMIN_EXTERNAL_SALES_REQUIRED_MESSAGE
           : firstNameIssue ? designNameIssueSummary(firstNameIssue) : undefined,
       );
-      setErrorFocusRequest((current) => current + 1);
       return;
     }
     setErrorFocusMessage(undefined);
     setSubmissionValidationVisible(true);
-    setErrorFocusRequest((current) => current + 1);
+  };
+
+  const submitForm = async (event: BaseSyntheticEvent) => {
+    let rejected = false;
+    await handleSubmit(onValid, (invalid, submitEvent) => {
+      rejected = true;
+      onInvalid(invalid, submitEvent);
+    })(event);
+    // handleSubmit 完成后校验结果才进入错误摘要，此后再定位首个错误。
+    if (rejected) setErrorFocusRequest((current) => current + 1);
   };
 
   return {
     persistOrder,
     externalSubmissionIssues,
-    onValid,
-    onInvalid,
+    submitForm,
   };
 }
 
@@ -3093,10 +3059,10 @@ function readOrderSubmissionReviewItems({
           specification,
           dimensions,
           materialSummary: `${ORDER_PRICING_ROUTE_LABELS[item.pricingRoute]} · ${paper?.label ?? (item.paperType ? paperDisplayLabel(item.paperType) : '未选纸张')} ${item.paperWeightGsm ?? '—'}g`,
-          specificationWarning:
-            item.customSizeRequested
-              ? '自定义尺寸 · 需工厂核价'
-              : undefined,
+          specificationWarning: item.customSizeRequested || item.manualPaperWeight
+            ? `${[item.customSizeRequested ? '自定义尺寸' : null, item.manualPaperWeight ? '手填克重' : null]
+                .filter(Boolean).join('、')} · 需工厂核价`
+            : undefined,
           processSummary,
           facts: [
             ...(item.quantity === 1_000 &&
@@ -3173,6 +3139,7 @@ type ReadOrderFormPresentationInput = Pick<
   ReturnType<typeof readOrderQuotePresentation> &
   ReturnType<typeof createOrderSubmission> &
   ReturnType<typeof useOrderQuoteProjection>,
+  | 'unavailableSelections'
   | 'watchedItems'
   | 'expandedItem'
   | 'initialItem'
@@ -3198,6 +3165,7 @@ type ReadOrderFormPresentationInput = Pick<
 >;
 
 function readOrderFormPresentation({
+    unavailableSelections,
     watchedItems,
     expandedItem,
     initialItem,
@@ -3255,6 +3223,7 @@ function readOrderFormPresentation({
       error: row.error,
     })),
     selection: orderPackagingSelection(watchedPackagingGroups, watchedItems.length),
+    limitIssue: packagingGroupLimitIssue(watchedPackagingGroups.length),
     summary: summarizeCreatePackaging({
       rows: packagingRows,
       itemQuantities: watchedItems.map((item) => item.quantity),
@@ -3280,16 +3249,20 @@ function readOrderFormPresentation({
           )
         : false;
       const quantityMessage = errors.items?.[index]?.quantity?.message;
+      const unavailable = (field: (typeof unavailableSelections)[number]['field']) =>
+        unavailableSelections.find((issue) => issue.itemIndex === index && issue.field === field)?.message;
       const itemError = {
         route: errors.items?.[index]?.pricingRoute?.message,
-        paper: errors.items?.[index]?.paperType?.message,
-        weight: errors.items?.[index]?.paperWeightGsm?.message,
-        specification: errors.items?.[index]?.specification?.message,
+        paper: errors.items?.[index]?.paperType?.message ?? unavailable('paper'),
+        weight: errors.items?.[index]?.paperWeightGsm?.message ?? unavailable('weight'),
+        specification: errors.items?.[index]?.specification?.message ?? unavailable('specification'),
         dimensions: errors.items?.[index]?.actualWidthMm?.message ?? errors.items?.[index]?.actualHeightMm?.message,
         foilColors:
           errors.items?.[index]?.frontFoilColors?.message ??
           errors.items?.[index]?.backFoilColors?.message ??
-          errors.items?.[index]?.foilColors?.message,
+          errors.items?.[index]?.foilColors?.message ??
+          unavailable('foil-front') ??
+          unavailable('foil-back'),
         quantity:
           quantityMessage,
         designImage:
@@ -3312,6 +3285,7 @@ function readOrderFormPresentation({
         ];
       })
     : [];
+  const shipmentIssues = extraShipmentIssues(errors.additionalShipments, getValues('additionalShipments').length);
   const externalRHFOrderIssues = submissionValidationVisible
     ? [
         errors.externalSalesUserId?.message ?? null,
@@ -3329,6 +3303,7 @@ function readOrderFormPresentation({
         errors.receiverPhone?.message
           ? `收货电话：${errors.receiverPhone.message}`
           : null,
+        ...shipmentIssues.map((issue) => issue.summary),
       ].filter((message): message is string => Boolean(message))
     : [];
   const externalFieldErrors: OrderFormBErrors = {
@@ -3337,6 +3312,10 @@ function readOrderFormPresentation({
       ...Object.fromEntries([...formGaps, ...adminPriceGaps].map((gap) => [gap.label, { fieldId: gap.fieldId, itemIndex: gap.itemIndex }])),
       ...Object.fromEntries(shownDesignNameIssues.map((issue) => [
         designNameIssueSummary(issue), { fieldId: `items.${issue.index}.name`, itemIndex: issue.index },
+      ])),
+      ...Object.fromEntries(shipmentIssues.map((issue) => [issue.summary, { fieldId: issue.fieldId }])),
+      ...Object.fromEntries(unavailableSelections.map((issue) => [
+        issue.summary, { fieldId: `items.${issue.itemIndex}.${issue.field}`, itemIndex: issue.itemIndex },
       ])),
       [ADMIN_EXTERNAL_SALES_REQUIRED_MESSAGE]: { fieldId: 'externalSalesUserId' },
     },
@@ -3401,6 +3380,7 @@ function readOrderFormPresentation({
     packagingView,
     activeDesignNameIssue,
     externalFieldErrors,
+    unavailableSelections,
   };
 }
 
@@ -3415,12 +3395,13 @@ function useOrderFormController(props: OrderFormProps) {
   const quoteInputs = useOrderQuoteInputs({ ...state, ...drafts });
   const quoteProjection = useOrderQuoteProjection({ ...state, ...drafts, ...quoteInputs });
   useOrderAutomaticQuote({ ...state, ...drafts, ...quoteProjection });
-  const quoteView = readOrderQuotePresentation({ ...state, ...quoteInputs, ...quoteProjection });
+  const quoteView = readOrderQuotePresentation(withLatestSubmitFees({ ...state, ...quoteInputs, ...quoteProjection }));
   const submission = createOrderSubmission({
     ...state,
     ...drafts,
     ...uploads,
     ...draftCommands,
+    ...quoteInputs,
     ...quoteProjection,
     ...quoteView,
   });
@@ -3470,6 +3451,7 @@ function renderOrderFormExtras(model: ReturnType<typeof useOrderFormController>)
     expandedWatchedItem,
     adminPriceFacts,
     adminPrices,
+    railQuoteItems,
     externalQuoteQuoting,
     setExternalOrderQuote,
     watchedPackagingGroups,
@@ -3477,6 +3459,7 @@ function renderOrderFormExtras(model: ReturnType<typeof useOrderFormController>)
     packagingRows,
     packagingRowLabel,
     currentPackagingResult,
+    packagingQuoteStale,
     adminPackagingPrices,
   } = model;
   return {
@@ -3616,7 +3599,8 @@ function renderOrderFormExtras(model: ReturnType<typeof useOrderFormController>)
                 value={expandedWatchedItem.adminPrice}
                 factsKey={adminPriceFacts(expandedWatchedItem)}
                 disabled={orderFormControlsDisabled}
-                suggestedAmount={quoteViews[itemsArray.fields[expandedItem]?.id]?.result?.suggestedSubtotal}
+                suggestedAmount={railQuoteItems[expandedItem]?.suggestedAmount}
+                suggestedAmountStale={railQuoteItems[expandedItem]?.suggestedAmountStale}
                 error={adminPrices[expandedItem]?.error}
                 onChange={(price) => setValue(`items.${expandedItem}.adminPrice`, price, { shouldDirty: true, shouldValidate: true })}
               /> : null}
@@ -3631,6 +3615,7 @@ function renderOrderFormExtras(model: ReturnType<typeof useOrderFormController>)
                     scope={packagingRows.flatMap((row, item) => row.groupIndex === index ? [packagingRowLabel(item)] : []).join('、')}
                     note={packagingBoxType(group.mode) ? '包含盒子和装盒费用。' : ''}
                     suggestedAmount={currentPackagingResult?.groups[index]?.suggestedUnitPrice}
+                    suggestedAmountStale={packagingQuoteStale}
                     error={adminPackagingPrices[index]?.error}
                     onChange={(price) => setValue(`packagingGroups.${index}.adminPrice`, price, { shouldDirty: true, shouldValidate: true })}
                   />
@@ -3674,6 +3659,7 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
     orderFormControlsDisabled,
     errors,
     register,
+    getValues,
     setValue,
     itemsArray,
     submitting,
@@ -3682,7 +3668,10 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
     submissionValidationVisible,
     watchedShipments,
     watchedItems,
+    watchedIsSfCollect,
   } = model;
+  const issues = extraShipmentIssues(errors.additionalShipments, shipmentsArray.fields.length);
+  const fieldIssue = (fieldId: string) => issues.find((issue) => issue.fieldId === fieldId)?.message;
   return {
     afterShipping: (<fieldset
                   disabled={orderFormControlsDisabled}
@@ -3744,85 +3733,59 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
                             </Button>
                           </div>
                           <div className="mt-3 grid min-w-0 grid-cols-1 gap-3 @min-[560px]:grid-cols-2">
-                            <div>
-                              <Label
-                                htmlFor={`additionalShipments.${shipmentIndex}.receiverName`}
-                              >
-                                收货人
-                              </Label>
-                              <Input
-                                id={`additionalShipments.${shipmentIndex}.receiverName`}
-                                required
-                                aria-invalid={submissionValidationVisible && !watchedShipments[shipmentIndex]?.receiverName?.trim()}
-                                aria-describedby={submissionValidationVisible && !watchedShipments[shipmentIndex]?.receiverName?.trim() ? `extra-${shipmentIndex}-receiverName-error` : undefined}
-                                className="mt-2 h-10"
-                                {...register(
-                                  `additionalShipments.${shipmentIndex}.receiverName`,
-                                )}
-                              />
-                              <FieldError id={`extra-${shipmentIndex}-receiverName-error`} reservedLines={1}>
-                                {submissionValidationVisible && !watchedShipments[shipmentIndex]?.receiverName?.trim() ? '请填写收件人' : undefined}
-                              </FieldError>
-                            </div>
-                            <div>
-                              <Label
-                                htmlFor={`additionalShipments.${shipmentIndex}.receiverPhone`}
-                              >
-                                联系电话
-                              </Label>
-                              <Input
-                                id={`additionalShipments.${shipmentIndex}.receiverPhone`}
-                                required
-                                aria-invalid={submissionValidationVisible && !watchedShipments[shipmentIndex]?.receiverPhone?.trim()}
-                                aria-describedby={submissionValidationVisible && !watchedShipments[shipmentIndex]?.receiverPhone?.trim() ? `extra-${shipmentIndex}-receiverPhone-error` : undefined}
-                                className="mt-2 h-10"
-                                {...register(
-                                  `additionalShipments.${shipmentIndex}.receiverPhone`,
-                                )}
-                              />
-                              <FieldError id={`extra-${shipmentIndex}-receiverPhone-error`} reservedLines={1}>
-                                {submissionValidationVisible && !watchedShipments[shipmentIndex]?.receiverPhone?.trim() ? '请填写联系电话' : undefined}
-                              </FieldError>
-                            </div>
-                            <div>
-                              <Label
-                                htmlFor={`additionalShipments.${shipmentIndex}.expressCode`}
-                              >
-                                快递代码
-                              </Label>
-                              <Input
-                                id={`additionalShipments.${shipmentIndex}.expressCode`}
-                                className="mt-2 h-10"
-                                {...register(
-                                  `additionalShipments.${shipmentIndex}.expressCode`,
-                                )}
-                              />
-                            </div>
+                            {([
+                              { field: 'receiverName', label: '收货人', maxLength: 64, missing: '请填写收件人' },
+                              { field: 'receiverPhone', label: '联系电话', maxLength: 32, missing: '请填写联系电话' },
+                              { field: 'expressCode', label: '快递代码', maxLength: 32, missing: null },
+                            ] as const).map(({ field, label, maxLength, missing }) => {
+                              const path = `additionalShipments.${shipmentIndex}.${field}` as const;
+                              const error = fieldIssue(path) ?? (missing && submissionValidationVisible
+                                && !watchedShipments[shipmentIndex]?.[field]?.trim() ? missing : undefined);
+                              return (
+                                <div key={field}>
+                                  <Label htmlFor={path}>{label}</Label>
+                                  <Input
+                                    id={path}
+                                    maxLength={maxLength}
+                                    required={Boolean(missing)}
+                                    aria-invalid={Boolean(error)}
+                                    aria-describedby={error ? `${path}-error` : undefined}
+                                    className="mt-2 h-10"
+                                    {...register(path)}
+                                  />
+                                  <FieldError id={`${path}-error`} reservedLines={1}>{error}</FieldError>
+                                </div>
+                              );
+                            })}
                             <div className="@min-[560px]:col-span-2">
                               <ReceiverAddressPasteField
                                 id={`additionalShipments.${shipmentIndex}.receiverAddress`}
                                 label="详细地址"
                                 value={watchedShipments[shipmentIndex]?.receiverAddress ?? ''}
-                                invalid={Boolean(errors.additionalShipments?.[shipmentIndex]?.receiverAddress)}
-                                onChange={(next, parsed) => {
+                                invalid={Boolean(fieldIssue(`additionalShipments.${shipmentIndex}.receiverAddress`))}
+                                describedBy={fieldIssue(`additionalShipments.${shipmentIndex}.receiverAddress`)
+                                  ? `additionalShipments.${shipmentIndex}.receiverAddress-error` : undefined}
+                                showProvince={!watchedIsSfCollect}
+                                onChange={(next, change) => {
                                   setValue(`additionalShipments.${shipmentIndex}.receiverAddress`, next, {
                                     shouldDirty: true,
                                     shouldValidate: true,
                                   });
-                                  if (parsed.receiverName) {
-                                    setValue(`additionalShipments.${shipmentIndex}.receiverName`, parsed.receiverName, { shouldDirty: true });
+                                  for (const field of ['receiverName', 'receiverPhone'] as const) {
+                                    const path = `additionalShipments.${shipmentIndex}.${field}` as const;
+                                    const resolved = change.resolve(field, getValues(path));
+                                    if (resolved !== (getValues(path) ?? '')) {
+                                      setValue(path, resolved, { shouldDirty: true });
+                                    }
                                   }
-                                  if (parsed.receiverPhone) {
-                                    setValue(`additionalShipments.${shipmentIndex}.receiverPhone`, parsed.receiverPhone, { shouldDirty: true });
-                                  }
-                                  setValue(`additionalShipments.${shipmentIndex}.destinationProvince`, parsed.province, {
+                                  setValue(`additionalShipments.${shipmentIndex}.destinationProvince`, change.parsed.province, {
                                     shouldDirty: true,
                                     shouldValidate: true,
                                   });
                                 }}
                               />
-                              <FieldError reservedLines={1}>
-                                {errors.additionalShipments?.[shipmentIndex]?.receiverAddress?.message}
+                              <FieldError id={`additionalShipments.${shipmentIndex}.receiverAddress-error`} reservedLines={1}>
+                                {fieldIssue(`additionalShipments.${shipmentIndex}.receiverAddress`)}
                               </FieldError>
                             </div>
                           </div>
@@ -3844,6 +3807,9 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
                                     type="number"
                                     min={0}
                                     step={1}
+                                    aria-invalid={Boolean(fieldIssue(`additionalShipments.${shipmentIndex}.itemQuantities.${itemIndex}`))}
+                                    aria-describedby={fieldIssue(`additionalShipments.${shipmentIndex}.itemQuantities.${itemIndex}`)
+                                      ? `additionalShipments.${shipmentIndex}.itemQuantities-error` : undefined}
                                     className="mt-2 h-10"
                                     {...register(
                                       `additionalShipments.${shipmentIndex}.itemQuantities.${itemIndex}`,
@@ -3853,8 +3819,9 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
                                 </div>
                               ))}
                             </div>
-                            <FieldError reservedLines={2}>
-                              {errors.additionalShipments?.[shipmentIndex]?.itemQuantities?.message}
+                            <FieldError id={`additionalShipments.${shipmentIndex}.itemQuantities-error`} reservedLines={2}>
+                              {issues.filter((issue) => issue.fieldId.startsWith(`additionalShipments.${shipmentIndex}.itemQuantities.`))
+                                .map((issue) => issue.message).join('；') || undefined}
                             </FieldError>
                           </fieldset>
                         </li>
@@ -3865,10 +3832,10 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
   };
 }
 
-function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController>): Pick<Parameters<typeof OrderFormB>[0], 'onActiveIndexChange' | 'onAdd' | 'onAddSpecification' | 'onDuplicate' | 'onRemove' | 'onRemoveDesign' | 'onCustomNameChange' | 'onPurposeChange' | 'onRouteChange' | 'onPaperChange' | 'onWeightChange' | 'onSpecificationChange' | 'onFoilSidesChange' | 'onBackFoilToggle' | 'onFoilTechniqueChange' | 'onCustomSizeChange' | 'onDimensionChange' | 'onPrintFoilModeChange' | 'onLaminationChange' | 'onQuantityChange' | 'onPackagingTypeChange' | 'onPackagingMixingChange' | 'onUnitsPerBagChange' | 'onPendingDesignsChange' | 'onReceiverAddressChange' | 'onReceiverAddressPaste' | 'onReceiverNameChange' | 'onReceiverPhoneChange' | 'onSfCollectChange'> {
+function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController>): Pick<Parameters<typeof OrderFormB>[0], 'onActiveIndexChange' | 'onAdd' | 'onAddSpecification' | 'onDuplicate' | 'onRemove' | 'onRemoveDesign' | 'onCustomNameChange' | 'onPurposeChange' | 'onRouteChange' | 'onPaperChange' | 'onWeightChange' | 'onSpecificationChange' | 'onFoilSidesChange' | 'onBackFoilToggle' | 'onFoilTechniqueChange' | 'onCustomSizeChange' | 'onDimensionChange' | 'onPrintFoilModeChange' | 'onLaminationChange' | 'onQuantityChange' | 'onPackagingTypeChange' | 'onPackagingMixingChange' | 'onUnitsPerBagChange' | 'onPendingDesignsChange' | 'onReceiverAddressChange' | 'onReceiverNameChange' | 'onReceiverPhoneChange' | 'onSfCollectChange'> {
   const {
     externalCreateOrderOptions,
-    draftScope,
+    entryDraftScope,
     expandedItem,
     chooseSamplePurpose,
     changeExternalRoute,
@@ -3894,7 +3861,7 @@ function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController
     changePackagingMixing,
     changeExternalUnitsPerBag,
     updatePendingDesigns,
-    resetShipmentCarrierFacts,
+    changeSfCollect,
   } = model;
   return {
     onActiveIndexChange: (setExpandedItem),
@@ -3925,7 +3892,7 @@ function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController
               setExternalInputRevision((current) => current + 1);
             }),
     onPurposeChange: (externalCreateOrderOptions && !createdDraft ? (purpose) => {
-              prepareSampleOrderEntry(getValues(), expandedItem, draftScope, purpose);
+              prepareSampleOrderEntry(getValues(), expandedItem, entryDraftScope, purpose);
               chooseSamplePurpose(purpose);
             } : undefined),
     onRouteChange: ((route) =>
@@ -3976,44 +3943,20 @@ function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController
               const field = itemsArray.fields[expandedItem];
               if (field) updatePendingDesigns(field.id, images);
             }),
-    onReceiverAddressChange: ((value) => {
-              setValue('receiverAddress', value, {
-                shouldDirty: true,
-              });
-              const parsed = parsePastedReceiverAddress(value);
-              if (parsed.receiverName && !getValues('receiverName')) {
-                setValue('receiverName', parsed.receiverName, {
-                  shouldDirty: true,
-                });
+    onReceiverAddressChange: ((value, change) => {
+              const shouldValidate = change.source === 'paste';
+              setValue('receiverAddress', value, { shouldDirty: true, shouldValidate });
+              for (const field of ['receiverName', 'receiverPhone'] as const) {
+                const resolved = change.resolve(field, getValues(field));
+                if (resolved !== (getValues(field) ?? '')) {
+                  setValue(field, resolved, { shouldDirty: true });
+                }
               }
-              if (parsed.receiverPhone && !getValues('receiverPhone')) {
-                setValue('receiverPhone', parsed.receiverPhone, {
-                  shouldDirty: true,
-                });
-              }
-              setValue('destinationProvince', parsed.province, {
+              setValue('destinationProvince', change.parsed.province, {
                 shouldDirty: true,
+                shouldValidate,
               });
               setExternalInputRevision((current) => current + 1);
-            }),
-    onReceiverAddressPaste: ((event) => {
-              event.preventDefault();
-              const value = pastedTextareaValue(event);
-              const parsed = parsePastedReceiverAddress(value);
-              setValue('receiverAddress', value || null, {
-                shouldDirty: true,
-                shouldValidate: true,
-              });
-              setValue('receiverName', parsed.receiverName, {
-                shouldDirty: true,
-              });
-              setValue('receiverPhone', parsed.receiverPhone, {
-                shouldDirty: true,
-              });
-              setValue('destinationProvince', parsed.province, {
-                shouldDirty: true,
-                shouldValidate: true,
-              });
             }),
     onReceiverNameChange: ((value) => {
               setValue('receiverName', value, {
@@ -4027,28 +3970,13 @@ function orderFormChangeHandlers(model: ReturnType<typeof useOrderFormController
               });
               setExternalInputRevision((current) => current + 1);
             }),
-    onSfCollectChange: ((value) => {
-              setValue('isSfCollect', value, {
-                shouldDirty: true,
-                shouldValidate: true,
-              });
-              if (value) {
-                resetShipmentCarrierFacts();
-              } else {
-                setValue(
-                  'destinationProvince',
-                  parsePastedReceiverAddress(
-                    getValues('receiverAddress') ?? '',
-                  ).province,
-                  { shouldDirty: true, shouldValidate: true },
-                );
-              }
-            }),
+    onSfCollectChange: (changeSfCollect),
   };
 }
 
 function OrderFormFields({ model }: { model: ReturnType<typeof useOrderFormController> }) {
   const {
+    selectionIssue,
     externalCreateOrderOptions,
     canAssignExternalSales,
     expandedItem,
@@ -4146,6 +4074,7 @@ function OrderFormFields({ model }: { model: ReturnType<typeof useOrderFormContr
           fieldErrors={externalFieldErrors}
           errorFocusRequest={errorFocusRequest}
           errorFocusMessage={errorFocusMessage}
+          selectionIssue={selectionIssue?.facts === designSelectionFacts(watchedItems, expandedItem) ? selectionIssue : null}
           rail={
             <OrderFormBRail allowEditFees={canAssignExternalSales}
               itemCount={itemsArray.fields.length}
@@ -4192,44 +4121,30 @@ function OrderForm(props: OrderFormProps) {
   const {
     form,
     draftScope,
+    entryDraftScope,
     leave,
-    handleSubmit,
-    onValid,
-    onInvalid,
+    submitForm,
     pendingState,
     workbenchTransferId,
-    existingLocalDraftKey,
+    accountDraftKey,
     localDraftStorageKey,
     localDraftPricingScope,
+    localDraftConflict,
+    loadLatestDraft,
+    submitting,
     applyWorkbenchTransfer,
     setTransferReady,
     createdDraft,
     localDraftReady,
     missingLaminationIndex,
+    unavailableSelections,
+    setErrorFocusMessage,
+    setErrorFocusRequest,
     setExpandedItem,
     pendingLocalDraft,
     isExternalSalesActor,
     restoreLocalDraft,
     discardLocalDraft,
-    submitting,
-    uploading,
-    railQuoteItems,
-    railPackaging,
-    railLogistics,
-    displayedTotalSemantics,
-    currentCreateOrderQuote,
-    uploadError,
-    uploadProgress,
-    finishCreatedOrder,
-    pendingDesigns,
-    pendingSubmission,
-    setPendingSubmission,
-    externalReviewItems,
-    submitQuoteChange,
-    externalTotal,
-    externalReviewRequiresManualQuote,
-    serverGeneralError,
-    persistOrder,
     samplePurpose,
     externalCreateOrderOptions,
     clientSubmissionId,
@@ -4249,7 +4164,7 @@ function OrderForm(props: OrderFormProps) {
   } = model;
   if (samplePurpose && externalCreateOrderOptions) {
     return <OrderSampleEntry orderKey={clientSubmissionId} active={active} editorSnapshot={restoredSample} onEditorSnapshot={captureSampleEditor} lifecycle={lifecycle} canEditFees={canAssignExternalSales} form={form} purpose={samplePurpose} options={externalCreateOrderOptions}
-      crafts={crafts} draftScope={draftScope} itemIndex={expandedItem}
+      crafts={crafts} draftScope={entryDraftScope} itemIndex={expandedItem}
       initialItem={initialItem} choosePurpose={chooseSamplePurpose} onRouteChange={changeExternalRoute}
       externalSalesAccounts={externalSalesAccounts} onExternalSalesChange={changeExternalSales} />;
   }
@@ -4260,7 +4175,7 @@ function OrderForm(props: OrderFormProps) {
 
   return (
     <form
-      onSubmit={handleSubmit(onValid, onInvalid)}
+      onSubmit={submitForm}
       className="space-y-4"
       noValidate
       aria-busy={pendingState.busy}
@@ -4269,7 +4184,6 @@ function OrderForm(props: OrderFormProps) {
         <WorkbenchOrderTransfer
           id={workbenchTransferId}
           scope={draftScope}
-          existingDraftKey={existingLocalDraftKey}
           transferDraftKey={localDraftStorageKey}
           pricingScope={localDraftPricingScope}
           onApply={applyWorkbenchTransfer}
@@ -4278,11 +4192,15 @@ function OrderForm(props: OrderFormProps) {
       ) : null}
       {!createdDraft ? (
         <LocalOrderDrafts
-          baseKey={existingLocalDraftKey}
+          baseKey={accountDraftKey}
           pricingScope={localDraftPricingScope}
           currentId={workbenchTransferId}
           onNavigate={(href, event) => leave.guard?.(href)(event)}
         />
+      ) : null}
+      {localDraftConflict && !createdDraft ? (
+        <LocalDraftConflictNotice conflict={localDraftConflict} disabled={submitting}
+          onLoadLatest={loadLatestDraft} onSaveAsNew={lifecycle?.onSaveAsNew} />
       ) : null}
       {localDraftReady && missingLaminationIndex >= 0 ? (
         <ActionNotice
@@ -4308,6 +4226,22 @@ function OrderForm(props: OrderFormProps) {
           }
         />
       ) : null}
+      {localDraftReady && !createdDraft && unavailableSelections.length > 0 ? (
+        <ActionNotice
+          tone="warning"
+          title={unavailableSelections[0].summary}
+          description={`${unavailableSelections.length > 1 ? `共 ${unavailableSelections.length} 项需要重选。` : ''}原来的选择仍保留，重新选择后继续报价。`}
+          action={
+            <Button type="button" variant="outline" className="min-h-11"
+              onClick={() => {
+                setErrorFocusMessage(unavailableSelections[0].summary);
+                setErrorFocusRequest((current) => current + 1);
+              }}>
+              重新选择
+            </Button>
+          }
+        />
+      ) : null}
       {pendingLocalDraft && !isExternalSalesActor ? (
         <LocalDraftPromptSection {...{
           pendingLocalDraft: pendingLocalDraft, restoreLocalDraft: restoreLocalDraft, discardLocalDraft: discardLocalDraft,
@@ -4315,52 +4249,60 @@ function OrderForm(props: OrderFormProps) {
       ) : null}
 
       <OrderFormFields model={model} />
-      {createdDraft && createdDraft.intent === 'draft' ? (
-        <section
-          className={
-            uploadError
-              ? 'rounded-xl border border-warning/50 bg-warning/10 p-4'
-              : 'rounded-xl border border-primary/30 bg-primary/5 p-4'
-          }
-        >
-          <p className="font-semibold text-foreground">工单草稿已创建</p>
-          {uploading && uploadProgress ? (
-            <p role="status" aria-live="polite" className="mt-1 text-sm text-muted-foreground">
-              正在上传设计文件：{uploadProgress.completed} / {uploadProgress.total}
-            </p>
-          ) : null}
-          {uploadError ? (
-            <p role="alert" className="mt-1 break-words text-sm text-warning-foreground">
-              {uploadError}
-            </p>
-          ) : null}
-          {!uploading && uploadError ? (
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button
-                type="button"
-                onClick={() => void finishCreatedOrder(createdDraft, pendingDesigns)}
-              >
-                继续完成
-              </Button>
-              <Link
-                href={`/orders/${createdDraft.orderId}`}
-                onNavigate={leave.guard?.(`/orders/${createdDraft.orderId}`)}
-                className={buttonVariants({ variant: 'outline' })}
-              >
-                打开草稿
-              </Link>
-            </div>
-          ) : null}
-        </section>
+      <OrderFormSubmission model={model} />
+    </form>
+  );
+}
+
+function OrderFormSubmission({ model }: { model: ReturnType<typeof useOrderFormController> }) {
+  const {
+    leave,
+    createdDraft,
+    submitting,
+    uploading,
+    railQuoteItems,
+    railPackaging,
+    railLogistics,
+    displayedTotalSemantics,
+    currentCreateOrderQuote,
+    uploadError,
+    uploadProgress,
+    finishCreatedOrder,
+    pendingDesigns,
+    pendingSubmission,
+    setPendingSubmission,
+    externalReviewItems,
+    submitQuoteChange,
+    externalTotal,
+    externalReviewRequiresManualQuote,
+    serverGeneralError,
+    persistOrder,
+  } = model;
+  // 工单已建后退出复核，保留待提交内容，供用户继续完成。
+  const [reviewClosed, setReviewClosed] = useState(false);
+  const createdNotice = createdDraft ? {
+    order: createdDraft, error: uploadError, uploading, uploadProgress, pendingFileCount: Object.values(pendingDesigns).flat().length,
+    onNavigate: leave.guard?.(`/orders/${createdDraft.orderId}`),
+  } : null;
+  function closeReview() {
+    if (submitting || uploading) return;
+    if (createdDraft) setReviewClosed(true);
+    else setPendingSubmission(null);
+  }
+  return (
+    <>
+      {createdDraft && createdNotice && (createdDraft.intent === 'draft' || reviewClosed) ? (
+        <CreatedOrderNotice {...createdNotice} onContinue={() => {
+          if (createdDraft.intent === 'draft') void finishCreatedOrder(createdDraft, pendingDesigns, true);
+          else setReviewClosed(false);
+        }} />
       ) : null}
-      {pendingSubmission ? (
+      {pendingSubmission && !reviewClosed ? (
         <OrderSubmissionReviewDialog
           open
-          onOpenChange={(open) => {
-            if (!open && !submitting && !uploading && !createdDraft) {
-              setPendingSubmission(null);
-            }
-          }}
+          onOpenChange={(open) => { if (!open) closeReview(); }}
+          notice={createdNotice && uploadError ? <CreatedOrderNotice {...createdNotice} /> : undefined}
+          backLabel={createdDraft ? '返回' : '返回修改'}
           orderName={pendingSubmission.data.customName?.trim() || pendingSubmission.data.items[0]?.name || '新建工单'}
           remark={pendingSubmission.data.remark}
           items={externalReviewItems}
@@ -4379,6 +4321,7 @@ function OrderForm(props: OrderFormProps) {
           feeDetails={<OrderCreateFeeDetails
             quoteItems={railQuoteItems} packaging={railPackaging} logistics={railLogistics}
             usesExternalSalesPricing plateFee={currentCreateOrderQuote?.plateFee}
+            otherCharges={submitQuoteChange?.latestFees?.otherCharges}
           />}
           totalLabel={
             submitQuoteChange
@@ -4390,26 +4333,24 @@ function OrderForm(props: OrderFormProps) {
           totalRequiresManualQuote={
             externalReviewRequiresManualQuote
           }
-          totalNote={uploadError ?? serverGeneralError ?? orderCreateFeeSummary({
+          totalNote={serverGeneralError ?? orderCreateFeeSummary({
             quoteItems: railQuoteItems, packaging: railPackaging, logistics: railLogistics,
             usesExternalSalesPricing: true, totalSemantics: displayedTotalSemantics,
             plateFee: currentCreateOrderQuote?.plateFee,
           }).totalNote ?? undefined}
           confirmLabel={
             createdDraft && uploadError
-              ? '继续完成'
+              ? uploadError === submitQuoteChange?.notice ? '确认最新报价并提交' : '继续完成'
               : externalReviewRequiresManualQuote
               ? '确认提交并申请核价'
               : '确认无误，提交'
           }
           confirmPending={submitting || uploading}
           confirmDisabled={submitting || uploading}
-          onBack={() => {
-            if (!createdDraft) setPendingSubmission(null);
-          }}
+          onBack={closeReview}
           onConfirm={() => {
             if (createdDraft) {
-              void finishCreatedOrder(createdDraft, pendingDesigns);
+              void finishCreatedOrder(createdDraft, pendingDesigns, true);
               return;
             }
             persistOrder(
@@ -4422,7 +4363,7 @@ function OrderForm(props: OrderFormProps) {
           }}
         />
       ) : null}
-    </form>
+    </>
   );
 }
 

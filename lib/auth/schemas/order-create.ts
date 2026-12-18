@@ -6,7 +6,7 @@ import { OrderFoilTechnique, OrderItemPricingRoute, OrderLamination, OrderPackag
 import { MAX_ORDER_ITEM_FOIL_COLORS } from '../../order/foil-colors';
 import { hasDuplicateFoilColors } from '@/lib/order/foil-color-identity';
 import { orderDimensionMm, persistedOrderItemFoilSideColorsField } from '@/lib/auth/schemas/shared';
-import { MAX_ORDER_ITEMS_PER_ORDER } from '../../order/limits';
+import { MAX_ORDER_ITEMS_PER_ORDER, MAX_ORDER_PACKAGING_GROUPS, MAX_PAPER_LABEL_LENGTH, ORDER_ITEM_LIMIT_MESSAGE, ORDER_PACKAGING_GROUP_LIMIT_MESSAGE } from '../../order/limits';
 import { MAX_ORDER_ITEM_PRINT_COLORS } from '../../order/print-colors';
 import { MAX_ORDER_ITEM_FOIL_COLORS_PER_SIDE, isNewOrderPricingRoute, resolveOrderItemFoilSides } from '../../order/pricing-route';
 import { calculateCreateOrderBagCount, MAX_CREATE_ORDER_UNITS_PER_BAG, CREATE_ORDER_PACKAGING_LIMIT_MESSAGE } from '../../order/create-order-packaging';
@@ -52,7 +52,7 @@ const orderItemBaseSchema = z.object({
   customSizeRequested: z.boolean().transform((value): boolean | undefined => value || undefined).optional(),
   actualWidthMm: orderDimensionMm('实际宽度'),
   actualHeightMm: orderDimensionMm('实际高度'),
-  paperType: optionalTrimmedText('纸张', 32),
+  paperType: optionalTrimmedText('纸张', MAX_PAPER_LABEL_LENGTH),
   paperWeightGsm: z.preprocess(
     (value) => (value === '' || value === undefined ? null : value),
     z
@@ -62,6 +62,8 @@ const orderItemBaseSchema = z.object({
       .max(2_000, '纸张克重不能超过 2000g')
       .nullable(),
   ),
+  /** 建单页标记克重由管理员手填，与停用的目录克重区分；不保存到工单，核价仍按纸张目录判断。 */
+  manualPaperWeight: z.boolean().transform((value): boolean | undefined => value || undefined).optional(),
   quantity: orderItemQuantityField,
   pack: z.preprocess(
     (value) => (value === '' || value === undefined ? null : value),
@@ -362,6 +364,17 @@ const orderItemSchema = orderItemBaseSchema.superRefine((item, ctx) => {
 
 export type OrderItemInput = z.infer<typeof orderItemSchema>;
 
+/** 未提供编号的款式按顺序编号；同一工单内编号不能重复。返回最大的编号。 */
+function checkOrderItemFigs(items: readonly { fig?: number }[], ctx: z.RefinementCtx): number {
+  const seen = new Set<number>();
+  items.forEach((item, index) => {
+    const fig = item.fig ?? index + 1;
+    if (seen.has(fig)) ctx.addIssue({ code: 'custom', path: ['items', index, 'fig'], message: `款式编号 ${fig} 重复` });
+    seen.add(fig);
+  });
+  return Math.max(0, ...seen);
+}
+
 // 建议价由服务端根据当前生效规则计算。客户端只传业务事实，
 // 不传价格或规则快照，避免直接 POST 伪造报价结果。
 export const createOrderQuoteItemsSchema = z.object({
@@ -369,6 +382,7 @@ export const createOrderQuoteItemsSchema = z.object({
     .array(
       orderItemBaseSchema
         .pick({
+          fig: true,
           productId: true,
           specification: true,
           paperType: true,
@@ -397,7 +411,7 @@ export const createOrderQuoteItemsSchema = z.object({
         .superRefine(validateOrderItemPricingFacts),
     )
     .min(1, '至少需要一个款式')
-    .max(20, '单次最多计算 20 个款式'),
+    .max(MAX_ORDER_ITEMS_PER_ORDER, ORDER_ITEM_LIMIT_MESSAGE),
   // The form may preview one completed line while other lines are still being
   // edited.  Preserve the real order-level item count for packing/mixed-item
   // rules without asking the quote endpoint to accept invalid placeholder
@@ -408,7 +422,7 @@ export const createOrderQuoteItemsSchema = z.object({
     .min(1)
     .max(MAX_ORDER_ITEMS_PER_ORDER)
     .optional(),
-});
+}).superRefine((input, ctx) => { checkOrderItemFigs(input.items, ctx); });
 
 export type CreateOrderQuoteItemsInput = z.infer<
   typeof createOrderQuoteItemsSchema
@@ -509,7 +523,7 @@ const externalOrderChargeQuoteItemSchema = z.object({
     .min(1)
     .max(2_000)
     .nullable(),
-  paperType: optionalTrimmedText('纸张', 64).optional(),
+  paperType: optionalTrimmedText('纸张', MAX_PAPER_LABEL_LENGTH).optional(),
   productStructure: z.enum(OrderProductStructure),
 });
 
@@ -648,7 +662,7 @@ export const quoteCreateOrderPackagingGroupsSchema = z
         error: '包装组数据格式非法',
       })
       .min(1, '至少需要一个包装组')
-      .max(20, '单工单包装组不超过 20 组'),
+      .max(MAX_ORDER_PACKAGING_GROUPS, ORDER_PACKAGING_GROUP_LIMIT_MESSAGE),
   })
   .superRefine((input, ctx) => {
     const seen = new Set<string>();
@@ -769,15 +783,12 @@ export const createOrderSchema = z
       .default([]),
     packagingGroups: z
       .array(packagingGroupSchema)
-      .max(20, '单工单包装组不超过 20 组')
+      .max(MAX_ORDER_PACKAGING_GROUPS, ORDER_PACKAGING_GROUP_LIMIT_MESSAGE)
       .default([]),
     items: z
       .array(orderItemSchema)
       .min(1, '至少一个款式')
-      .max(
-        MAX_ORDER_ITEMS_PER_ORDER,
-        `单工单款式不超过 ${MAX_ORDER_ITEMS_PER_ORDER} 项`,
-      ),
+      .max(MAX_ORDER_ITEMS_PER_ORDER, ORDER_ITEM_LIMIT_MESSAGE),
   })
   .superRefine((input, ctx) => {
     const designFacts = new Map<string, string>();
@@ -802,8 +813,6 @@ export const createOrderSchema = z
     });
     if (input.purpose && input.purpose !== 'STANDARD' && input.packagingGroups.some((group) => group.adminPrice)) ctx.addIssue({ code: 'custom', path: ['packagingGroups'], message: '样品工单不单独收取包装加工费' });
     if (sample && input.packagingGroups.length) ctx.addIssue({ code: 'custom', path: ['packagingGroups'], message: '寄样品不收取入袋加工费' });
-    const seenFigs = new Set<number>();
-    let maximumFig = 0;
     input.items.forEach((item, itemIndex) => {
       if (item.pack != null && item.pack > MAX_CREATE_ORDER_UNITS_PER_BAG) {
         ctx.addIssue({
@@ -812,17 +821,8 @@ export const createOrderSchema = z
           message: CREATE_ORDER_PACKAGING_LIMIT_MESSAGE,
         });
       }
-      const fig = item.fig ?? itemIndex + 1;
-      maximumFig = Math.max(maximumFig, fig);
-      if (seenFigs.has(fig)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['items', itemIndex, 'fig'],
-          message: `款式编号 ${fig} 重复`,
-        });
-      }
-      seenFigs.add(fig);
     });
+    const maximumFig = checkOrderItemFigs(input.items, ctx);
     if (
       input.nextItemFig !== undefined &&
       input.nextItemFig <= maximumFig

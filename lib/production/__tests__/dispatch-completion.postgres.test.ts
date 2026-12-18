@@ -76,12 +76,14 @@ async function historicalRate(workerId: string, effectiveFrom: Date) {
       sourceSha256: template.sourceSha256, manifestSha256: template.manifestSha256, ruleSetSha256: template.ruleSetSha256, publishNote: '仅隔离测试：原日已生效的独立个人工价' } });
   });
 }
-async function fixture(quantity = 1000) {
+async function fixture(quantity = 1000, itemCount = 1) {
   const craft = await db.craft.findUniqueOrThrow({ where: { code: 'FLAT_FOIL_PARTIAL' } });
   const order = await db.order.create({ data: { orderNo: `DISPATCH-${randomUUID()}`, customName: '排单验收工单', submitterId: `${prefix}_sales`, createdById: admin.id, submitterRole: 'SALES', settlementType: 'EXTERNAL_SALES',
     status: 'CONFIRMED', pricingStatus: 'ADMIN_CONFIRMED', pricingConfirmedAt: new Date(), pricingConfirmedById: admin.id, confirmedFee: '100', totalAmount: '100',
-    items: { create: { name: '验收款', sequence: 1, quantity, craft: 'PARTIAL', pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL', productStructure: 'STANDARD_ENVELOPE', foilTechnique: 'FLAT', frontFoilColors: ['亚金'], crafts: [craft.id], paperType: '珠光纸' } } }, include: { items: true } });
-  await db.orderPackagingGroup.create({ data: { orderId: order.id, sequence: 1, mode: 'SINGLE_STYLE', actualBagCount: quantity, lines: { create: { orderItemId: order.items[0].id, unitsPerBag: 1 } } } });
+    items: { create: Array.from({ length: itemCount }, (_, index) => ({ name: index === 0 ? '验收款' : `验收款 ${index + 1}`, sequence: index + 1, quantity, craft: 'PARTIAL' as const, pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL' as const, productStructure: 'STANDARD_ENVELOPE' as const, foilTechnique: 'FLAT' as const, frontFoilColors: index === 0 ? ['亚金'] : ['亚金', '红金'], crafts: [craft.id], paperType: '珠光纸' })) } }, include: { items: { orderBy: { sequence: 'asc' } } } });
+  for (const [index, item] of order.items.entries()) {
+    await db.orderPackagingGroup.create({ data: { orderId: order.id, sequence: index + 1, mode: 'SINGLE_STYLE', actualBagCount: quantity, lines: { create: { orderItemId: item.id, unitsPerBag: 1 } } } });
+  }
   const { targets } = await currentDispatchTargets(db, order.id);
   const request = { requestKey: randomUUID(), orders: [{ id: order.id, revision: order.revision, version: order.workOrderVersion, assignments: Object.fromEntries(targets.map(target => [target.key, worker.id])) }] };
   return { order, request };
@@ -91,6 +93,9 @@ async function assigned() {
   await publishProductionDispatch(f.request, admin);
   const job = await db.productionJob.findFirstOrThrow({ where: { orderId: f.order.id } });
   return { ...f, job };
+}
+async function latestHoldId(orderId: string) {
+  return (await db.orderWorkflowDecision.findFirstOrThrow({ where: { orderId, action: 'HOLD' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] })).id;
 }
 function completion(job: { id: string; revision: number }, quantity = '1000') { return { jobId: job.id, revision: job.revision, quantity, mode: 'COMPLETE' as const, reason: '' }; }
 pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
@@ -298,7 +303,7 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     const f = await readyPending();
     const craft = await db.craft.create({ data: { code: `OUT_${randomUUID()}`, name: `验收外协${randomUUID()}`, isOutsource: true } });
     await db.orderItem.updateMany({ where: { orderId: f.order.id }, data: { craft: 'PRINT', crafts: [craft.id], hasLocalFoil: false, frontFoilColors: [] } });
-    const input = { idempotencyKey: randomUUID(), orderId: f.order.id, orderItemIds: [f.order.items[0].id], supplierName: '隔离测试供应商', craftDescription: '外协印刷', amount: '50', supplierContact: null, specialRequirement: null, totalQty: null, expectedDate: null, remark: null };
+    const input = { idempotencyKey: randomUUID(), orderId: f.order.id, orderItemIds: [f.order.items[0].id], itemQuantities: [{ orderItemId: f.order.items[0].id, quantity: f.order.items[0].quantity }], supplierName: '隔离测试供应商', craftDescription: '外协印刷', amount: '50', supplierContact: null, specialRequirement: null, totalQty: null, expectedDate: null, remark: null };
     const created = await createOutsourceOrder(input, admin);
     await expect(createOutsourceOrder(input, admin)).resolves.toEqual(created);
     expect((await db.order.findUniqueOrThrow({ where: { id: f.order.id } })).status).toBe('RELEASED');
@@ -311,7 +316,7 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     await db.$transaction(tx => prepareOrderForProductionInTx(tx, f.order.id, admin, new Date()));
     await db.productionOperation.updateMany({ where: { orderId: f.order.id }, data: { plannedQty: '999' } });
     const before = await db.order.update({ where: { id: f.order.id }, data: { status: 'CONFIRMED' } });
-    const input = { idempotencyKey: randomUUID(), orderId: f.order.id, orderItemIds: [f.order.items[0].id], supplierName: '隔离测试供应商', craftDescription: '外协印刷', amount: '50', supplierContact: null, specialRequirement: null, totalQty: null, expectedDate: null, remark: null };
+    const input = { idempotencyKey: randomUUID(), orderId: f.order.id, orderItemIds: [f.order.items[0].id], itemQuantities: [{ orderItemId: f.order.items[0].id, quantity: f.order.items[0].quantity }], supplierName: '隔离测试供应商', craftDescription: '外协印刷', amount: '50', supplierContact: null, specialRequirement: null, totalQty: null, expectedDate: null, remark: null };
     const created = await createOutsourceOrder(input, admin);
     await expect(createOutsourceOrder(input, admin)).resolves.toEqual(created);
     expect(await db.outsourceOrder.count({ where: { orderId: f.order.id } })).toBe(1);
@@ -591,6 +596,27 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     expect((await db.orderLog.findFirstOrThrow({ where: { orderId: f.order.id, action: 'PRODUCTION_QUANTITY_REJECTED' } })).changedFields).toMatchObject({ requestedQty: '990', workDate: todayShanghai(), notActuallyProduced: true });
     await registerProductionCompletion(completion(reset), worker);
   });
+  it('rejects an approval that also declares no production, then keeps explicit rejection and a single valid approval', async () => {
+    const f = await assigned(); await registerProductionCompletion({ ...completion(f.job, '999'), reason: '申报 999 个' }, worker);
+    const pending = await db.productionJob.findUniqueOrThrow({ where: { id: f.job.id } });
+    const contradictory = { ...completion(pending, '999'), mode: 'APPROVE' as const, reason: '已核实未生产，请驳回本次误报', notActuallyProduced: true };
+    await expect(registerProductionCompletion(contradictory, admin)).rejects.toThrow('没有实际生产');
+    expect(await db.productionJob.findUniqueOrThrow({ where: { id: f.job.id } })).toEqual(pending);
+    expect(await db.productionWage.count({ where: { jobId: f.job.id } })).toBe(0);
+    expect(await db.orderLog.count({ where: { orderId: f.order.id, action: 'PRODUCTION_REGISTERED' } })).toBe(0);
+    await expect(registerProductionCompletion({ ...contradictory, mode: 'REJECT', confirmedAdditionalProduction: true }, admin)).rejects.toThrow('额外实际生产');
+    await registerProductionCompletion({ ...contradictory, mode: 'REJECT' }, admin);
+    const reset = await db.productionJob.findUniqueOrThrow({ where: { id: f.job.id } });
+    expect(reset).toMatchObject({ status: 'PENDING', completedQty: null, requestedQty: null });
+    expect(await db.productionWage.count({ where: { jobId: f.job.id } })).toBe(0);
+    await registerProductionCompletion({ ...completion(reset, '999'), reason: '实际完成 999 个' }, worker);
+    const again = await db.productionJob.findUniqueOrThrow({ where: { id: f.job.id } });
+    const approval = { ...completion(again, '999'), mode: 'APPROVE' as const, reason: '逐箱核实 999 个' };
+    await registerProductionCompletion(approval, admin);
+    await expect(registerProductionCompletion(approval, admin)).resolves.toMatchObject({ status: 'COMPLETED' });
+    const entries = await db.productionWageEntry.findMany({ where: { wage: { jobId: f.job.id } } });
+    expect(entries.map(entry => entry.amount.toString())).toEqual(['199.8']);
+  });
   it('rejects stale reassignment and non-admin publication', async () => {
     const f = await assigned();
     await expect(publishProductionDispatch({ ...f.request, requestKey: randomUUID() }, admin)).rejects.toThrow('已修改');
@@ -641,7 +667,7 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     expect(job.workerId).toBe(worker.id); expect(job.manualPricing).toBe(true);
     await registerProductionCompletion(completion(job, '200'), worker);
     expect((await db.productionWage.findFirstOrThrow({ where: { jobId: job.id } })).amount).toBeNull();
-    await db.$transaction(async tx => { await expect(assertShipOrderReadinessInTx(tx, { orderId: redo.order.id, workOrderVersion: 1, settlementType: 'NO_CHARGE', isVersionedCommand: false, hasSubmittedShipmentDetails: true, simpleProduction: true, requiresOutsource: false })).resolves.toHaveLength(1); });
+    await db.$transaction(async tx => { await expect(assertShipOrderReadinessInTx(tx, { orderId: redo.order.id, workOrderVersion: 1, settlementType: 'NO_CHARGE', isVersionedCommand: false, hasSubmittedShipmentDetails: true, simpleProduction: true, requiresOutsource: false, outsourceCraftIds: [], outsourceScopeVersion: null })).resolves.toHaveLength(1); });
     const ready = await db.order.findUniqueOrThrow({ where: { id: redo.order.id }, include: { shipments: true } });
     const shipmentInput = { orderId: ready.id, shipmentId: ready.shipments[0].id, expectedVersion: ready.shipments[0].registrationVersion, expectedRevision: ready.revision, expectedEditVersion: ready.editVersion, expectedWorkOrderVersion: ready.workOrderVersion, expectedPriceRevision: ready.priceRevision, idempotencyKey: randomUUID(), trackingNo: 'TEST12345', carrierCode: 'ZTO' as const, carrierName: '', confirm: true };
     await registerShipment(shipmentInput, admin); await registerShipment(shipmentInput, admin);
@@ -689,6 +715,43 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     expect(await db.orderPrintJob.count({ where: { requestJobId: manual.jobId } })).toBe(0);
     await expect(recordPrintPage(await renderPage(), admin, baseUrl)).resolves.toBe('MARKED');
     expect(await db.orderPrintJob.count({ where: { requestJobId: manual.jobId, state: 'PRINTED' } })).toBe(1);
+  });
+
+  it('同一时刻创建的两项生产任务，完成其中一项后打印页仍可记为已打印', async () => {
+    const f = await fixture(1000, 2);
+    // 对调两款次序：先建的任务对应编号较大的款式，按来源索引读取与按存放次序读取得到相反次序。
+    const [firstItem, secondItem] = f.order.items;
+    await db.orderItem.update({ where: { id: firstItem.id }, data: { sequence: 99 } });
+    await db.orderItem.update({ where: { id: secondItem.id }, data: { sequence: 1 } });
+    await db.orderItem.update({ where: { id: firstItem.id }, data: { sequence: 2 } });
+    await publishProductionDispatch(f.request, admin);
+    const baseUrl = 'http://localhost:3000';
+    const jobIds = (await db.productionJob.findMany({ where: { orderId: f.order.id }, select: { id: true } })).map((job) => job.id).sort();
+    expect(jobIds).toHaveLength(2);
+    await db.productionJob.updateMany({ where: { orderId: f.order.id }, data: { createdAt: new Date('2026-12-02T02:00:00.000Z') } });
+    // 同一份数据分别按数据库默认方式和关闭索引扫描读取，读取方式不能影响纸面内容。
+    const readOrder = (indexScan: boolean) => db.$transaction(async (tx) => {
+      if (!indexScan) {
+        await tx.$executeRaw`SET LOCAL enable_indexscan = off`;
+        await tx.$executeRaw`SET LOCAL enable_bitmapscan = off`;
+      }
+      return (await getOrderForPrint(f.order.id, admin, baseUrl, tx))!;
+    });
+    const factoryName = (await getSetting('factory_name')).name;
+    const readBoth = async () => {
+      const pages = await Promise.all([true, false].map(async (indexScan) => readOrder(indexScan)));
+      expect(pages.map((page) => page.productionSteps.map((step) => step.id))).toEqual([jobIds, jobIds]);
+      return pages.map((page) => newPrintPageAttempt(page, factoryName));
+    };
+    const [before, beforeSeq] = await readBoth();
+    expect(beforeSeq.contentKey).toBe(before.contentKey);
+    // 逐项完成，只推进完成进度，纸面指令不变。
+    for (const id of jobIds) {
+      await registerProductionCompletion(completion(await db.productionJob.findUniqueOrThrow({ where: { id } })), worker);
+      expect((await db.productionJob.findUniqueOrThrow({ where: { id } })).status).toBe('COMPLETED');
+      expect((await readBoth()).map((page) => page.contentKey)).toEqual([before.contentKey, before.contentKey]);
+    }
+    await expect(recordPrintPage(beforeSeq, admin, baseUrl)).resolves.toBe('MARKED');
   });
 
   // 业主 2026-10-02 点打印即记已打印：批量打印文件按尝试整批记录，任一工单失败整批回滚（真实库事务）。
@@ -791,7 +854,7 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     const pending = await db.productionJob.findUniqueOrThrow({ where: { id: f.job.id } });
     await registerProductionCompletion({ ...completion(pending, '990'), mode: 'APPROVE', reason: '实际核定' }, admin);
     expect((await db.order.findUniqueOrThrow({ where: { id: f.order.id } })).status).toBe('ON_HOLD');
-    const result = await resumeFactoryOrder({ orderId: f.order.id, recoveryEvidence: { production: '数量已核实' }, idempotencyKey: randomUUID() }, admin);
+    const result = await resumeFactoryOrder({ orderId: f.order.id, holdDecisionId: await latestHoldId(f.order.id), recoveryEvidence: { production: '数量已核实' }, idempotencyKey: randomUUID() }, admin);
     expect(result.status).toBe('PACKING');
     expect((await db.productionWage.findFirstOrThrow({ where: { jobId: f.job.id } })).amount?.toString()).toBe('198');
   });
@@ -1169,7 +1232,7 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     const order = await db.order.findUniqueOrThrow({ where: { id: f.order.id } }); const sales = { id: order.submitterId, role: 'SALES' as const };
     const request = await createOrderChangeRequest({ orderId: order.id, expectedRevision: order.revision, expectedWorkOrderVersion: order.workOrderVersion, type: 'CANCEL', reason: '先核实生产', items: [] }, sales);
     await registerProductionCompletion({ ...completion(f.job), mode: 'BACKFILL', workDate: todayShanghai(), reason: '暂停前已经生产' }, admin);
-    await resumeFactoryOrder({ orderId: order.id, recoveryEvidence: { production: '实际数量已核定，取消待审批' }, idempotencyKey: randomUUID() }, admin);
+    await resumeFactoryOrder({ orderId: order.id, holdDecisionId: await latestHoldId(order.id), recoveryEvidence: { production: '实际数量已核定，取消待审批' }, idempotencyKey: randomUUID() }, admin);
     expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('RELEASED');
     expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).completedAt).toBeNull();
     await withdrawOrderChangeRequest({ requestId: request.id }, sales);
@@ -1401,6 +1464,9 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     await db.order.update({ where: { id: f.order.id }, data: { status: 'SHIPPED', shippedAt: new Date(), receiverName: '测试收件人', receiverPhone: '13800138000', receiverAddress: '广东省佛山市测试地址' } });
     const redo = await createReworkOrder({ idempotencyKey: randomUUID(), sourceOrderId: f.order.id, cause: 'LOGISTICS_DAMAGE', reason: '仅重新入袋', items: [{ sourceOrderItemId: f.order.items[0].id, quantity: 200, craftIds: [] }] }, admin);
     expect((await db.order.findUniqueOrThrow({ where: { id: redo.id } })).status).toBe('PACKING');
+    expect(await db.outsourceOrder.count({ where: { orderId: redo.id } })).toBe(0);
+    expect((await db.orderLog.findMany({ where: { orderId: redo.id, action: 'PRODUCTION_COMPLETED' }, select: { remark: true } })))
+      .toEqual([{ remark: '没有需要登记的生产步骤，转入打包' }]);
     expect(await db.productionJob.count({ where: { orderId: redo.id } })).toBe(0);
     expect(await db.productionWage.count({ where: { job: { orderId: redo.id } } })).toBe(0);
     expect(vi.mocked(dispatchNotification).mock.calls.filter(([event, payload]) => event === 'ORDER_COMPLETED' && 'orderId' in payload && payload.orderId === redo.id)).toHaveLength(1);

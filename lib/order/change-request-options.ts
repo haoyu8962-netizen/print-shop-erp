@@ -2,6 +2,7 @@ import { OrderStatus } from '../../generated/prisma/enums';
 import type { ShipmentStatus } from '../../generated/prisma/enums';
 import { ORDER_MODIFIABLE_STATUSES } from './editable-fields';
 import { hasShippedShipment } from './change-request-shipment-guard';
+import { isSampleOrder } from './purpose';
 
 /** 与 lib/order/change-request.ts 的 CANCELLABLE_BY_REQUEST_STATUSES 保持一致。 */
 const CANCELLATION_REQUEST_STATUSES: ReadonlySet<OrderStatus> = new Set<OrderStatus>([
@@ -25,9 +26,11 @@ export type OrderChangeRequestOptions = {
 
 /**
  * 销售详情页修改 / 取消申请入口的唯一判断。服务端闸口见
- * change-request-shipment-guard.ts；这里只决定界面是否提供入口。
+ * change-request-shipment-guard.ts；寄样品和打样改款须重新建单，由
+ * createOrderChangeRequest 拒绝。这里只决定界面是否提供入口。
  */
 export function resolveOrderChangeRequestOptions(input: {
+  purpose: string | null | undefined;
   status: OrderStatus;
   hasPendingChange: boolean;
   shipments: readonly { status: ShipmentStatus }[];
@@ -37,7 +40,7 @@ export function resolveOrderChangeRequestOptions(input: {
     !input.hasPendingChange && ORDER_MODIFIABLE_STATUSES.includes(input.status);
   return {
     canRequestModify,
-    allowItemChanges: canRequestModify && !shipped,
+    allowItemChanges: canRequestModify && !shipped && !isSampleOrder(input.purpose),
     canRequestCancellation:
       !input.hasPendingChange && !shipped && CANCELLATION_REQUEST_STATUSES.has(input.status),
     shipped,

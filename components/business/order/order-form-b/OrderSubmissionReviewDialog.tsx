@@ -71,6 +71,8 @@ export type OrderSubmissionReviewContentProps = {
   totalRequiresManualQuote?: boolean;
   totalNote?: string;
   headingHint?: string;
+  /** 固定显示在操作按钮上方的处理结果，不随内容滚动。 */
+  notice?: ReactNode;
   backLabel?: string;
   confirmLabel?: string;
   confirmPendingLabel?: string;
@@ -114,6 +116,7 @@ export function OrderSubmissionReviewContent({
   totalRequiresManualQuote = false,
   totalNote,
   headingHint = '重点核对数量与规格。',
+  notice,
   backLabel = '返回修改',
   confirmLabel = '确认无误，提交',
   confirmPendingLabel = '正在提交…',
@@ -370,6 +373,7 @@ export function OrderSubmissionReviewContent({
         ) : null}
       </div>
 
+      {notice ? <div className="max-h-[40dvh] shrink-0 overflow-y-auto border-t px-5 py-3 sm:px-6">{notice}</div> : null}
       <footer className="sticky bottom-0 grid shrink-0 grid-cols-[1fr_1.6fr] gap-2.5 border-t bg-card px-5 py-3.5 sm:px-6">
         <Button
           type="button"

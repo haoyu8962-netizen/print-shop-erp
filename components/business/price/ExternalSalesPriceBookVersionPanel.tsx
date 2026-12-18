@@ -30,11 +30,13 @@ import {
   externalPriceBusinessText,
   externalPriceRuleDisplayName,
 } from '@/lib/price/external-price-display';
+import { percentRangeLabel } from '@/lib/price/percent-range';
 import { CUSTOMER_PRICE_BOOK_VERSION_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 import { cn } from '@/lib/utils';
 import {
   customerPricingHref,
   customerPricingRuleHref,
+  PRICE_DRAFT_CHANGES_ANCHOR,
   priceVersionsHref,
   type CustomerPricingPurpose,
 } from '@/lib/navigation/rule-center';
@@ -367,9 +369,9 @@ function deltaLabel(change: CustomerPriceBookDraftImpactChangeDto): string {
   if (change.direction === 'ADDED') return '新增';
   if (change.direction === 'REMOVED') return '移除';
   if (change.direction === 'MIXED') return '多个金额涨跌不同';
-  if (change.deltaPercent !== null) {
+  if (change.deltaPercentMin !== null && change.deltaPercentMax !== null) {
     const amount = change.deltaAmount ? ` · ${signed(change.deltaAmount, ' 元')}` : '';
-    return `${signed(change.deltaPercent, '%')}${amount}`;
+    return `${percentRangeLabel(change.deltaPercentMin, change.deltaPercentMax)}${amount}`;
   }
   return change.changedFields.join('、');
 }
@@ -394,7 +396,7 @@ function DraftChanges({ preview, draft }: {
     grouped.set(key, group);
   }
   return (
-    <section aria-labelledby="draft-change-list-heading" className="min-w-0 overflow-hidden rounded-xl border bg-card">
+    <section id={PRICE_DRAFT_CHANGES_ANCHOR} aria-labelledby="draft-change-list-heading" className="min-w-0 scroll-mt-4 overflow-hidden rounded-xl border bg-card">
       <header className="flex min-w-0 flex-wrap items-center gap-2 border-b px-4 py-3">
         <h3 id="draft-change-list-heading" className="font-semibold">本次修改</h3>
         <Badge variant="secondary">{preview.changedItemCount} 项 · {preview.changedRuleCount} 档</Badge>
@@ -481,7 +483,7 @@ function DraftPublishPanel({
             调价原因：{draft.changeReason}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            更新于 {formatShanghaiDateTime(draft.updatedAt)}
+            更新于 {formatShanghaiDateTime(preview.draftUpdatedAt)}
           </p>
         </div>
         <Link
@@ -498,7 +500,7 @@ function DraftPublishPanel({
         <aside className="min-w-0">
           <PublishCustomerPriceBookDraftForm
             priceBookId={draft.id}
-            expectedDraftUpdatedAt={draft.updatedAt}
+            expectedDraftUpdatedAt={preview.draftUpdatedAt}
             defaultEffectiveFrom={defaultPublishAt}
             changeReason={draft.changeReason}
             impact={{
@@ -538,7 +540,7 @@ function DraftPublishPanel({
         <div className="border-t pt-3">
           <DiscardCustomerPriceBookDraftForm
             priceBookId={draft.id}
-            expectedDraftUpdatedAt={draft.updatedAt}
+            expectedDraftUpdatedAt={preview.draftUpdatedAt}
           />
         </div>
       </Disclosure>
@@ -600,6 +602,8 @@ export function ExternalSalesPriceBookVersionPanel({
 
       {draft && preview ? (
         <DraftPublishPanel
+          // 高风险确认、预约时间和说明只对当时核对的草稿内容有效。
+          key={`${draft.id}:${preview.draftUpdatedAt}`}
           draft={draft}
           preview={preview}
           defaultPublishAt={defaultPublishAt}

@@ -2,6 +2,7 @@ import { PageHeader } from '@/components/ui-business';
 import { settlementAdjustmentLabel, settlementMinimumNote } from '@/lib/salary/daily-minimum';
 import { SettledProductionWages } from '@/components/business/salary/ProductionWageRecords';
 import { formatRate } from '@/lib/format/unit-price';
+import { operationLabel } from '@/lib/production/operation-label';
 import { reportWageLines } from '@/lib/salary/report-display';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -10,7 +11,6 @@ import { cache } from 'react';
 import {
   Role,
   SalaryAdjustmentType,
-  PieceworkOperationType,
   ProductionReportEntryType,
   PieceworkSettlementStatus,
   WorkerType,
@@ -205,12 +205,16 @@ export default async function WorkerSalaryDetailPage({ params }: PageProps) {
             <li key={item.id} className="py-3 text-sm">
               <div className="flex min-w-0 flex-wrap items-start gap-3 sm:flex-nowrap">
                 <div className="min-w-0 flex-1">
-                  <Link
-                    href={`/worker/orders/${item.orderId}`}
-                    className="worker-wrap-anywhere inline-flex min-h-11 min-w-11 items-center font-sans tabular-nums text-foreground underline decoration-primary"
-                  >
-                    {item.orderNo}
-                  </Link>
+                  {item.orderDetailVisible ? (
+                    <Link
+                      href={`/worker/orders/${item.orderId}`}
+                      className="worker-wrap-anywhere inline-flex min-h-11 min-w-11 items-center font-sans tabular-nums text-foreground underline decoration-primary"
+                    >
+                      {item.orderNo}
+                    </Link>
+                  ) : (
+                    <p className="worker-wrap-anywhere font-sans tabular-nums font-medium">{item.orderNo}</p>
+                  )}
                   <p className="worker-wrap-anywhere mt-1">
                     {item.orderItemName} · {item.craftName}
                   </p>
@@ -251,12 +255,6 @@ export default async function WorkerSalaryDetailPage({ params }: PageProps) {
 type OperationSettlementDetailData = NonNullable<
   Awaited<ReturnType<typeof getWorkerPieceworkSettlementDetail>>
 >;
-
-const OPERATION_LABELS: Record<PieceworkOperationType, string> = {
-  PARTIAL: '局部烫金',
-  FULL: '专版烫金',
-  PACKING: '打包入袋',
-};
 
 function OperationSettlementDetail({
   settlement,
@@ -300,7 +298,7 @@ function OperationSettlementDetail({
                     {report.operation.order.orderNo}
                   </Link>
                   <p className="worker-wrap-anywhere mt-1">
-                    {OPERATION_LABELS[report.operation.operationType]}
+                    {operationLabel(report.operation.operationType, report.unit)}
                     {report.entryType === ProductionReportEntryType.ADJUSTMENT ? ' · 人工调整' : report.entryType === ProductionReportEntryType.REVERSAL
                       ? ' · 冲正'
                       : ''}

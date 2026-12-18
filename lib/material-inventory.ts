@@ -5,7 +5,9 @@ import {
 } from '../generated/prisma/client';
 import { db } from './db';
 import { todayShanghai } from './dashboard/shanghai-clock';
+import { materialStockValue } from './material-stock-value';
 import { sortBySearchRelevance } from './search-ranking';
+import { sumQuantitiesByUnit, type UnitQuantity } from './unit-quantity-totals';
 
 type MaterialRow = {
   id: string;
@@ -67,9 +69,13 @@ export type MaterialInventoryDashboard = {
     materialCount: number;
     activeMaterialCount: number;
     lowStockCount: number;
-    stockValue: string;
-    todayIn: string;
-    todayOut: string;
+    /** 已知参考成本的库存金额合计；有库存的物料全部缺参考成本时为空。 */
+    stockValue: string | null;
+    /** 有库存但缺参考成本、没有计入合计的物料种数。 */
+    missingCostCount: number;
+    /** 今日入库、出库按计量单位分别合计，不同单位不相加。 */
+    todayIn: UnitQuantity[];
+    todayOut: UnitQuantity[];
   };
 };
 
@@ -160,8 +166,8 @@ export async function getMaterialInventoryDashboard(
   const movementByMaterial = byMaterialId(movementRows);
   const todayByMaterial = byMaterialId(todayRows);
   let stockValueTotal = new Decimal(0);
-  let todayInTotal = new Decimal(0);
-  let todayOutTotal = new Decimal(0);
+  let stockedCount = 0;
+  let missingCostCount = 0;
 
   const rows = materials.map((material) => {
     const movement = movementByMaterial.get(material.id);
@@ -171,13 +177,15 @@ export async function getMaterialInventoryDashboard(
       material.safetyStock == null ? null : decimal(material.safetyStock);
     const averageCost =
       material.averageCost == null ? null : decimal(material.averageCost);
-    const stockValue = averageCost == null ? null : currentStock.times(averageCost);
+    const stockValue = materialStockValue(currentStock, averageCost);
     const todayIn = decimal(today?.totalIn);
     const todayOut = decimal(today?.totalOut);
 
-    if (stockValue) stockValueTotal = stockValueTotal.plus(stockValue);
-    todayInTotal = todayInTotal.plus(todayIn);
-    todayOutTotal = todayOutTotal.plus(todayOut);
+    if (stockValue !== null) stockValueTotal = stockValueTotal.plus(stockValue);
+    if (!currentStock.isZero()) {
+      stockedCount += 1;
+      if (averageCost == null) missingCostCount += 1;
+    }
 
     return {
       id: material.id,
@@ -192,8 +200,9 @@ export async function getMaterialInventoryDashboard(
       currentStock: currentStock.toFixed(2),
       safetyStock: safetyStock?.toFixed(2) ?? null,
       averageCost: averageCost?.toFixed(4) ?? null,
-      stockValue: stockValue?.toFixed(2) ?? null,
-      isBelowSafetyStock: safetyStock != null && currentStock.lte(safetyStock),
+      stockValue,
+      // 与出库提醒、经营分析相同：严格低于安全库存才算低库存
+      isBelowSafetyStock: safetyStock != null && currentStock.lt(safetyStock),
       transactionCount: count(movement?.transactionCount),
       totalIn: fixed(movement?.totalIn),
       totalOut: fixed(movement?.totalOut),
@@ -219,9 +228,16 @@ export async function getMaterialInventoryDashboard(
       materialCount: rankedRows.length,
       activeMaterialCount: rankedRows.filter((row) => row.isActive).length,
       lowStockCount: lowStockRows.length,
-      stockValue: stockValueTotal.toFixed(2),
-      todayIn: todayInTotal.toFixed(2),
-      todayOut: todayOutTotal.toFixed(2),
+      stockValue: missingCostCount > 0 && missingCostCount === stockedCount
+        ? null
+        : stockValueTotal.toFixed(2),
+      missingCostCount,
+      todayIn: sumQuantitiesByUnit(
+        rankedRows.map((row) => ({ unit: row.unit, quantity: row.todayIn })),
+      ),
+      todayOut: sumQuantitiesByUnit(
+        rankedRows.map((row) => ({ unit: row.unit, quantity: row.todayOut })),
+      ),
     },
   };
 }

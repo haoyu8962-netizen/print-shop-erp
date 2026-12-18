@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Prisma } from '../../../generated/prisma/client';
 import {
@@ -27,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   productFindMany: vi.fn(),
   craftFindMany: vi.fn(),
   materialFindMany: vi.fn(),
+  foilFindMany: vi.fn(),
   transaction: vi.fn(),
   PublishedCreateOrderPriceAdapterError: class extends Error {},
 }));
@@ -275,6 +277,10 @@ function txFor(
   order = draftOrder(),
   paperRows = availabilityRows(order),
 ) {
+  // 与数据库一致：按业务键覆盖原收费行，再汇总全部明细。
+  const chargeAmounts = new Map<string, string | null>(
+    (order.customerCharges as Array<{ businessKey?: string; amount: string | null }>).map((charge, index) => [charge.businessKey ?? `row-${index}`, charge.amount]),
+  );
   return {
     $executeRaw: vi.fn().mockResolvedValue(1),
     $queryRaw: vi.fn().mockResolvedValue(paperRows),
@@ -287,7 +293,11 @@ function txFor(
       update: vi.fn().mockResolvedValue({ id: 'pack-1' }),
     },
     orderCustomerCharge: {
-      upsert: vi.fn().mockResolvedValue({ id: 'charge' }),
+      upsert: vi.fn(async ({ create }: { create: { businessKey: string; amount: string | null } }) => {
+        chargeAmounts.set(create.businessKey, create.amount);
+        return { id: 'charge' };
+      }),
+      aggregate: vi.fn(async () => ({ _sum: { amount: [...chargeAmounts.values()].reduce((sum, amount) => sum.plus(amount ?? 0), new Decimal(0)).toFixed(2) } })),
     },
     customerChargeCategory: {
       findUnique: vi.fn().mockResolvedValue({
@@ -300,7 +310,10 @@ function txFor(
     },
     product: { findMany: mocks.productFindMany },
     craft: { findMany: mocks.craftFindMany },
-    material: { findMany: mocks.materialFindMany },
+    material: {
+      findMany: (args: { where?: { category?: unknown } }) =>
+        args.where?.category === 'FOIL' ? mocks.foilFindMany(args) : mocks.materialFindMany(args),
+    },
   };
 }
 
@@ -321,6 +334,7 @@ beforeEach(() => {
     { id: 'craft-partial', code: 'FLAT_FOIL_PARTIAL', isActive: true },
   ]);
   mocks.materialFindMany.mockResolvedValue([catalogPaper()]);
+  mocks.foilFindMany.mockResolvedValue([{ name: '亚金' }]);
   mocks.appendRevision.mockResolvedValue({
     pricingRevisionId: 'revision-2',
     priceRevision: 2,
@@ -407,8 +421,15 @@ describe('finalizeExternalOrderQuoteInTx', () => {
     expect(await currentQuoteToken(order)).not.toBe(token);
   });
 
-  it('预览与提交使用同一组 canonical 事实时 token 可直接验证', async () => {
+  it.each([
+    { title: '未提供编号时按顺序编号', figs: [undefined, undefined] as const },
+    { title: '删除前面的款式后保留原编号', figs: [2, 5] as const },
+  ])('预览与提交使用同一组 canonical 事实时 token 可直接验证：$title', async ({ figs }) => {
     const order = draftOrder({
+      items: [
+        item({ fig: figs[0] ?? 1 }),
+        item({ id: 'item-2', sequence: 2, fig: figs[1] ?? 2, name: '款式 2', productId: 'product-stock-large-2', quantity: 500 }),
+      ],
       shipments: [
         {
           id: 'shipment-1',
@@ -440,6 +461,7 @@ describe('finalizeExternalOrderQuoteInTx', () => {
         settlementType: OrderSettlementType.EXTERNAL_SALES,
         items: [
           {
+            fig: figs[0],
             productId: 'product-stock-large-1',
             pricingRoute: OrderItemPricingRoute.STOCK_BLANK,
             productStructure: OrderProductStructure.STANDARD_ENVELOPE,
@@ -464,6 +486,7 @@ describe('finalizeExternalOrderQuoteInTx', () => {
             isDoubleColor: false,
           },
           {
+            fig: figs[1],
             productId: 'product-stock-large-2',
             pricingRoute: OrderItemPricingRoute.STOCK_BLANK,
             productStructure: OrderProductStructure.STANDARD_ENVELOPE,
@@ -1357,6 +1380,29 @@ describe('finalizeExternalOrderQuoteInTx', () => {
     expect(tx.order.update).not.toHaveBeenCalled();
   });
 
+  it('专版手填克重通过纸张复核后由报价处理，其他路线与停用克重仍拒绝', async () => {
+    const papers = [
+      { id: 'paper-linen-150', name: '150g莱尼纹', normalizedName: '150g莱尼纹', specification: null, isActive: true, outOfStock: false },
+      { id: 'paper-linen-180', name: '180g莱尼纹', normalizedName: '180g莱尼纹', specification: null, isActive: false, outOfStock: false },
+    ];
+    const finalize = (facts: Record<string, unknown>) => {
+      const tx = txFor(draftOrder({ items: [item({ product: { paperMaterialId: null }, ...facts })] }), papers);
+      return finalizeExternalOrderQuoteInTx(tx as unknown as Prisma.TransactionClient, 'order-1', 'sales-1', NOW, null);
+    };
+    const custom = { pricingRoute: OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL };
+
+    mocks.readPublishedSnapshot.mockRejectedValueOnce(new Error('进入报价'));
+    await expect(finalize({ ...custom, paperType: '175g莱尼纹', paperWeightGsm: 175 })).rejects.toThrow('进入报价');
+    expect(mocks.readPublishedSnapshot).toHaveBeenCalledTimes(1);
+
+    await expect(finalize({ ...custom, paperType: '180g莱尼纹', paperWeightGsm: 180 })).rejects.toThrow('纸张“180g莱尼纹”已缺货或停用');
+    await expect(finalize({ ...custom, paperType: '120g莱尼纹', paperWeightGsm: 120 })).rejects.toThrow('请重新选择纸张后再提交');
+    await expect(finalize({ ...custom, paperType: '175g客供云纹纸', paperWeightGsm: 175 })).rejects.toThrow('请重新选择纸张后再提交');
+    await expect(finalize({ pricingRoute: OrderItemPricingRoute.COLOR_PRINT, paperType: '175g莱尼纹', paperWeightGsm: 175 }))
+      .rejects.toThrow('请重新选择纸张后再提交');
+    expect(mocks.readPublishedSnapshot).toHaveBeenCalledTimes(1);
+  });
+
   it('草稿改单留下的旧报价不能绕过纸张停用复核', async () => {
     const order = draftOrder({
       processingAmount: '300.00',
@@ -1413,8 +1459,20 @@ describe('finalizeExternalOrderQuoteInTx', () => {
     expect(tx.orderCustomerCharge.upsert).not.toHaveBeenCalled();
   });
 
+  it.each([OrderStatus.DRAFT, OrderStatus.REJECTED])('%s 工单的烫金颜色停用后在读价目前拒绝提交', async (status) => {
+    const blue = { frontFoilColors: ['哑金'], backFoilColors: ['蓝色'], foilColors: ['哑金', '蓝色'] };
+    const tx = txFor(draftOrder({ status, items: [item(blue)] }));
+    const submit = () => finalizeExternalOrderQuoteInTx(
+      tx as unknown as Prisma.TransactionClient, 'order-1', 'sales-1', NOW);
+    await expect(submit()).rejects.toThrow('第 1 款：烫金颜色「蓝金」已停用或不可选，请重新选择');
+    expect(mocks.readPublishedSnapshot).not.toHaveBeenCalled();
+    expect(tx.order.update).not.toHaveBeenCalled();
+    expect(tx.orderCustomerCharge.upsert).not.toHaveBeenCalled();
+  });
+
   it('历史已报价工单只读不可变快照，不重跑任何引擎', async () => {
     const order = draftOrder({
+      items: [item({ frontFoilColors: ['蓝色'], foilColors: ['蓝色'] })],
       status: OrderStatus.PENDING_FACTORY,
       processingAmount: '300.00',
       packagingAmount: '25.00',
@@ -1463,9 +1521,62 @@ describe('finalizeExternalOrderQuoteInTx', () => {
     });
     expect(mocks.readPublishedSnapshot).not.toHaveBeenCalled();
     expect(mocks.productFindMany).not.toHaveBeenCalled();
+    expect(mocks.foilFindMany).not.toHaveBeenCalled();
     expect(mocks.resolveLogistics).not.toHaveBeenCalled();
     expect(tx.order.update).not.toHaveBeenCalled();
     expect(tx.orderPriceVersionLock.createMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('重提时保留的整单收费', () => {
+  const charge = (overrides: Record<string, unknown>) => ({ id: 'charge-1', businessKey: 'MANUAL:charge-1', status: OrderCustomerChargeStatus.FINAL, amount: '30.00', category: { code: 'OTHER_PACKAGING_FEE' }, ...overrides });
+  const submit = async (customerCharges: ReturnType<typeof charge>[]) => {
+    const order = draftOrder({ status: OrderStatus.REJECTED, customerCharges });
+    const tx = txFor(order);
+    const call = (token: string | null) => finalizeExternalOrderQuoteInTx(tx as unknown as Prisma.TransactionClient, order.id, 'sales-1', NOW, token);
+    const offered = await call(null).then(() => { throw new Error('应先要求确认最新报价'); }, (error: unknown) => {
+      if (error instanceof ExternalOrderQuoteChangedError) return error;
+      throw error;
+    });
+    return { tx, offered, result: await call(offered.quoteToken) };
+  };
+
+  it('附加费计入确认金额、合计和核价记录，物流行按新报价重写而不重复计入', async () => {
+    const base = await submit([]);
+    const stale = charge({ id: 'old-freight', businessKey: 'SHIPMENT:1:SHIPPING_FEE', amount: '99.00', category: { code: 'SHIPPING_FEE' } });
+    const { offered, result } = await submit([charge({}), stale, charge({ id: 'removed', businessKey: 'MANUAL:removed', status: OrderCustomerChargeStatus.WAIVED, amount: '0.00' })]);
+    expect(new Decimal(result.totalAmount).minus(base.result.totalAmount).toFixed(2)).toBe('30.00');
+    expect(offered.quotedFee).toBe(result.totalAmount);
+    expect(result.quotedFee).toBe(result.totalAmount);
+    expect(offered.quoteToken).not.toBe(base.offered.quoteToken);
+    // 随新凭证返回的逐项费用相加等于待确认合计。
+    const { quote, otherCharges } = offered.latestFees;
+    expect(base.offered.latestFees.otherCharges).toBeNull();
+    expect(otherCharges).toEqual({ amount: '30.00', pending: false });
+    expect(quote.quoteToken).toBe(offered.quoteToken);
+    const details = [...quote.items.map((line) => line.suggestedSubtotal), quote.packaging.suggestedTotal, quote.logistics.suggestedTotal, otherCharges!.amount];
+    expect(details.reduce((sum, amount) => sum.plus(amount!), new Decimal(0)).toFixed(2)).toBe(offered.quotedFee);
+    expect(mocks.appendRevision).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
+      orderFeeSnapshot: expect.objectContaining({ quotedFee: result.totalAmount }),
+      metadata: expect.objectContaining({ knownAmounts: expect.objectContaining({ otherCharges: '30.00' }) }),
+    }));
+  });
+
+  it('保留的收费仍待核价时，报价标明不含待核款并转管理员确认', async () => {
+    const { offered, result } = await submit([charge({ businessKey: 'ORDER:PLATE_MAKING_FEE:PENDING', status: OrderCustomerChargeStatus.PENDING_AMOUNT, amount: null, category: { code: 'PLATE_MAKING_FEE' } })]);
+    expect([offered.quotedFeeCompleteness, result.quotedFeeCompleteness]).toEqual([OrderQuotedFeeCompleteness.EXCLUDES_MANUAL_ITEMS, OrderQuotedFeeCompleteness.EXCLUDES_MANUAL_ITEMS]);
+    expect(offered.latestFees.otherCharges).toEqual({ amount: '0.00', pending: true });
+    expect(mocks.appendRevision).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ status: 'PENDING_ADMIN_CONFIRMATION' }));
+  });
+
+  it('减免可抵扣至加工费为止，超出时说明处理方式且不写入', async () => {
+    // 快递 41.30 元、耗材 5.00 元，合计可减免 46.30 元。
+    const reduction = (amount: string) => charge({ amount, category: { code: 'APPROVED_ADJUSTMENT' } });
+    const { result } = await submit([reduction('-46.30')]);
+    expect(result.totalAmount).toBe(result.processingAmount);
+    mocks.appendRevision.mockClear();
+    await expect(submit([reduction('-46.31')])).rejects.toThrow('请联系管理员调整减免后重新提交');
+    expect(mocks.appendRevision).not.toHaveBeenCalled();
   });
 });
 

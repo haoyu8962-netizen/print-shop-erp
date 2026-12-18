@@ -1,14 +1,12 @@
 import { foilColorLabel } from '@/lib/order/foil-colors';
-import { paperDisplayLabel } from '@/lib/rules/paper-label';
+import { orderItemPaperLabel } from '@/lib/rules/paper-label';
 import 'server-only';
 
 import { canChangeOrderPackaging } from './editable-fields';
 
-import Decimal from 'decimal.js';
 import {
   DesignFileType,
   OrderChangeRequestStatus,
-  OrderCustomerChargeStatus,
   OrderItemPricingRoute,
   OrderPricingStatus,
   OrderPackagingMode,
@@ -21,7 +19,7 @@ import {
 import { getOrderScopeFilter } from '../auth/order-scope';
 import { db } from '../db';
 import { signDesignReadUrl } from '../oss/read-url';
-import { selectOrderCustomerFee } from './customer-fee';
+import { salesOrderFees, type SalesOrderFees } from './sales-order-fees';
 import { resolveOrderItemFoilSides } from './pricing-route';
 import { externalPriceBusinessText } from '../price/external-price-display';
 
@@ -52,12 +50,8 @@ export type SalesOrderDetail = {
     address: string | null;
   };
   workflowDecision?: { reason: string; note: string | null; affectedFigs: number[]; createdAt: string } | null;
-  feeLines: Array<{
-    id: string;
-    label: string;
-    amount: string | null;
-    estimated: boolean;
-  }>;
+  feeLines: SalesOrderFees['feeLines'];
+  originalFee: SalesOrderFees['originalFee'];
   items: Array<{
     id: string;
     sequence: number;
@@ -305,40 +299,6 @@ function mapSalesOrderDetail(
   row: SalesOrderDetailRecord,
   viewerId: string,
 ): SalesOrderDetail {
-  const pendingPrice =
-    row.pricingStatus === OrderPricingStatus.PENDING_ADMIN_CONFIRMATION;
-  const feeLines: SalesOrderDetail['feeLines'] = [];
-  const processing = new Decimal(row.processingAmount.toString()).minus(
-    row.packagingAmount.toString(),
-  );
-  if (!processing.isZero()) {
-    feeLines.push({
-      id: 'processing',
-      label: '款式加工费',
-      amount: processing.toFixed(2),
-      estimated: pendingPrice,
-    });
-  }
-  const packaging = new Decimal(row.packagingAmount.toString());
-  if (!packaging.isZero()) {
-    feeLines.push({
-      id: 'packaging',
-      label: '入袋加工费',
-      amount: packaging.toFixed(2),
-      estimated: pendingPrice,
-    });
-  }
-  for (const charge of row.customerCharges) {
-    feeLines.push({
-      id: charge.id,
-      label: row.shipments.length > 1 && charge.shipment
-        ? `地址 ${charge.shipment.sequence} · ${charge.description}`
-        : charge.description,
-      amount: charge.amount === null ? null : money(charge.amount),
-      estimated: charge.status === OrderCustomerChargeStatus.ESTIMATED,
-    });
-  }
-
   return {
     id: row.id,
     purpose: row.purpose,
@@ -353,7 +313,15 @@ function mapSalesOrderDetail(
     workOrderVersion: row.workOrderVersion,
     priceRevision: row.priceRevision,
     pricingStatus: row.pricingStatus,
-    totalAmount: selectOrderCustomerFee(row).amount,
+    ...salesOrderFees({
+      ...row,
+      customerCharges: row.customerCharges.map((charge) => ({
+        ...charge,
+        label: row.shipments.length > 1 && charge.shipment
+          ? `地址 ${charge.shipment.sequence} · ${charge.description}`
+          : charge.description,
+      })),
+    }),
     promisedDate: row.promisedDate?.toISOString().slice(0, 10) ?? null,
     expressCode: row.expressCode,
     packageRequirement: row.packageRequirement,
@@ -371,7 +339,6 @@ function mapSalesOrderDetail(
         affectedFigs: Array.isArray(decision.affectedFigs) ? decision.affectedFigs.filter((value): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0) : [],
         createdAt: decision.createdAt.toISOString() };
     })(),
-    feeLines,
     items: row.items.map((item) => ({
       id: item.id,
       sequence: item.sequence,
@@ -386,7 +353,7 @@ function mapSalesOrderDetail(
       specification: item.specification,
       paperType: item.paperType,
       paperWeightGsm: item.paperWeightGsm,
-      paper: formatPaper(item.paperType, item.paperWeightGsm),
+      paper: orderItemPaperLabel(item.paperType, item.paperWeightGsm),
       frontFoilColors: [...item.frontFoilColors],
       backFoilColors: [...item.backFoilColors],
       foilColors: [...item.foilColors],
@@ -453,13 +420,6 @@ function mapSalesOrderDetail(
   };
 }
 
-function formatPaper(rawType: string | null, weight: number | null): string | null {
-  if (!rawType) return null;
-  const type = paperDisplayLabel(rawType);
-  if (weight && new RegExp(`(?:^|\\D)${weight}\\s*g\\b`, 'i').test(type)) return type;
-  return weight ? `${type} ${weight}g` : type;
-}
-
 // Customer-visible, persisted configuration only. No catalog defaults, cost
 // records, price-rule snapshots or production identifiers cross this boundary.
 function salesItemDetails(item: SalesOrderDetailRecord['items'][number], legacyPackaging: boolean) {
@@ -473,7 +433,7 @@ function salesItemDetails(item: SalesOrderDetailRecord['items'][number], legacyP
   if (item.actualWidthMm != null && item.actualHeightMm != null) {
     add('实际尺寸', `${item.actualWidthMm.toString()} × ${item.actualHeightMm.toString()} mm`);
   }
-  add('纸张', formatPaper(item.paperType, item.paperWeightGsm));
+  add('纸张', orderItemPaperLabel(item.paperType, item.paperWeightGsm));
   add('稿件版本', item.artworkVersion);
   add('烫金方式', { UNSPECIFIED: '', NONE: '不烫金', FLAT: '平烫', RELIEF: '浮雕', RAISED: '激凸' }[item.foilTechnique]);
   const foil = resolveOrderItemFoilSides(item);
@@ -490,8 +450,4 @@ function salesItemDetails(item: SalesOrderDetailRecord['items'][number], legacyP
   }
   if (legacyPackaging && item.pack != null) add('每袋数量', `${item.pack} 个`);
   return details;
-}
-
-function money(value: { toString(): string }): string {
-  return new Decimal(value.toString()).toFixed(2);
 }

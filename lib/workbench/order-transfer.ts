@@ -1,4 +1,9 @@
 import { z } from 'zod';
+import type { CreateOrderInput } from '@/lib/auth/schemas';
+import { unavailableOrderItemSelections } from '@/lib/order/order-item-availability';
+import type { ExternalOrderCatalogProduct, ExternalOrderPaperMaterial } from '@/lib/order/order-item-catalog';
+import { createBlankItem, normalizeExternalOrderItem } from '@/lib/order/order-item-configuration';
+import type { PricingCraftIdentity } from '@/lib/order/pricing-route';
 import {
   workbenchItemQuoteSchema,
   type WorkbenchItemQuoteInput,
@@ -40,4 +45,41 @@ export function readWorkbenchTransfer(
   } catch {
     return null;
   }
+}
+
+/** 按当前目录核对带入的款式；纸张、克重、规格已停用或缺货，或匹配结果与报价时不同，返回 null。 */
+export function matchWorkbenchTransferItem(
+  input: WorkbenchItemQuoteInput,
+  { crafts, products, papers }: {
+    crafts: readonly PricingCraftIdentity[];
+    products: readonly ExternalOrderCatalogProduct[];
+    papers?: readonly ExternalOrderPaperMaterial[];
+  },
+): CreateOrderInput['items'][number] | null {
+  const requested = { ...createBlankItem(crafts), ...input.item };
+  if (unavailableOrderItemSelections(requested, products, papers).length > 0) return null;
+  const normalized = normalizeExternalOrderItem({
+    item: requested,
+    crafts,
+    products,
+    paperMaterials: papers,
+    preserveCustomSize: true,
+  });
+  const facts = (item: CreateOrderInput['items'][number]) =>
+    JSON.stringify([
+      item.productId,
+      item.pricingRoute,
+      item.specification,
+      item.paperType,
+      item.paperWeightGsm,
+      item.frontFoilColors,
+      item.backFoilColors,
+      item.foilTechnique,
+      item.hasLocalFoil,
+      item.lamination,
+      item.actualWidthMm,
+      item.customSizeRequested === true,
+      item.actualHeightMm,
+    ]);
+  return facts(normalized) === facts(requested) ? normalized : null;
 }

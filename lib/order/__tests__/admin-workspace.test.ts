@@ -1,5 +1,6 @@
 vi.mock('@/lib/order/production-readiness', () => ({ inspectOrderProductionReadinessInTx: vi.fn().mockResolvedValue(null) }));
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { canTransitionOrder } from '../status-machine';
 import {
   OrderChangeRequestStatus,
   OrderCustomerChargeStatus,
@@ -25,6 +26,7 @@ const { dbMock, previewMock, progressMock } = vi.hoisted(() => {
     },
     orderItem: { aggregate: vi.fn() },
     craft: { findMany: vi.fn() },
+    productionJob: { groupBy: vi.fn().mockResolvedValue([]) },
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
   };
@@ -70,6 +72,7 @@ import {
   parseAdminOrderWorkspaceQuery,
 } from '../admin-workspace-query';
 import { OrderChangeRequestError } from '../change-request';
+import { FULFILLMENT_PRICING_STATUSES } from '../fulfillment-pricing-policy';
 
 const actor = { id: 'admin-1', role: Role.ADMIN };
 
@@ -176,6 +179,11 @@ beforeEach(() => {
 
 describe('admin order workspace predicates', () => {
   it('separates actionable manual pricing from all-status incomplete-fee facts', () => {
+    const fulfillmentPending = {
+      status: { in: [...FULFILLMENT_PRICING_STATUSES] },
+      settlementType: { not: 'NO_CHARGE' },
+      pricingStatus: OrderPricingStatus.PENDING_ADMIN_CONFIRMATION,
+    };
     const incomplete = {
       confirmedFee: null,
       settledFee: null,
@@ -197,14 +205,15 @@ describe('admin order workspace predicates', () => {
             some: { status: OrderCustomerChargeStatus.PENDING_AMOUNT },
           },
         },
+        fulfillmentPending,
       ],
     };
 
     expect(adminIncompleteCustomerFeeWhere()).toEqual(incomplete);
-    expect(adminManualPricingWhere()).toEqual({
-      status: { in: [OrderStatus.PENDING_FACTORY, OrderStatus.SUBMITTED] },
-      ...incomplete,
-    });
+    expect(adminManualPricingWhere()).toEqual({ OR: [
+      { status: { in: [OrderStatus.PENDING_FACTORY, OrderStatus.SUBMITTED] }, ...incomplete },
+      { ...fulfillmentPending, confirmedFee: null, settledFee: null, NOT: { changeRequests: { some: { status: OrderChangeRequestStatus.PENDING } } } },
+    ] });
   });
 
   it('uses the same canonical + legacy awaiting-confirmation set for dashboard queues', () => {
@@ -261,7 +270,7 @@ describe('admin order workspace predicates', () => {
     });
     expect(JSON.stringify(where)).toContain('"submitterId":"sales-1"');
     // Exports must retain the same status, change-request and user filters.
-    await expect(resolveAdminWorkspaceResultWhere(actor, query, now)).resolves.toEqual(
+    await expect(resolveAdminWorkspaceResultWhere(actor, query, now, dbMock as unknown as Prisma.TransactionClient)).resolves.toEqual(
       where,
     );
   });
@@ -522,7 +531,31 @@ describe('admin order workspace predicates', () => {
     });
 
     expect(capabilities.confirm).toBe(false);
-    expect(capabilities.reject).toBe(true);
+    // 历史 SUBMITTED 不能转为 REJECTED，不提供驳回入口。
+    expect(capabilities.reject).toBe(false);
+  });
+
+  it.each([
+    [OrderStatus.PENDING_FACTORY, false, true],
+    [OrderStatus.PENDING_FACTORY, true, false],
+    [OrderStatus.SUBMITTED, false, false],
+    [OrderStatus.CONFIRMED, false, false],
+  ])('驳回入口只对可转为已驳回的状态开放：%s，待审批申请 %s', (status, hasPendingChange, expected) => {
+    const capabilities = resolveAdminOrderCapabilities({
+      status,
+      hasPendingChange,
+      manualPricing: false,
+      confirmationPreflightOk: true,
+      currentPricePreviewFailed: false,
+      confirmedFeePresent: false,
+      pricingPending: false,
+      hasShipment: false,
+      hasLiveOutsource: false,
+      hasIncompleteProduction: false,
+      printFacts: { printPending: false, pendingPrintJobId: null, canCreatePrint: false, canMarkPrinted: false },
+    });
+    expect(capabilities.reject).toBe(expected);
+    expect(capabilities.reject).toBe(canTransitionOrder(status, OrderStatus.REJECTED) && !hasPendingChange);
   });
 
   // 审计 L-13：只有当前代次还有待开工/进行中的工序或进度步骤时，“下发后无人扫码”才算停滞。
@@ -567,6 +600,7 @@ describe('admin order workspace predicates', () => {
 
     expect(detail?.capabilities.ship).toBe(false);
     expect(detail?.shipDisabledReason).toBe('生产工序尚未完成，请先核对报工');
+    expect(detail?.shipRecoveryHref).toBe(`/orders/${row.id}#detail-business-records`);
   });
 
   it.each([
@@ -628,6 +662,33 @@ describe('admin order workspace predicates', () => {
     expect(detail?.pendingChangeRequest?.approvalBlockedReason).toBeNull();
   });
 
+  it('只把当前版本待完成的生产任务及其版本交给批量完成确认', async () => {
+    const job = (id: string, status: string, revision: number, workOrderVersion = 2) => ({ id, revision, label: '烫金', status, factReview: null,
+      workerName: '王师傅', workOrderVersion, operationId: null, progressStepId: null, wages: [], wageSupplements: [] });
+    dbMock.order.findFirst.mockResolvedValue(adminOrderRecord({ status: OrderStatus.RELEASED, workOrderVersion: 2, simpleProduction: true,
+      productionJobs: [job('pending', 'PENDING', 3), job('done', 'COMPLETED', 1), job('requested', 'REQUESTED', 1), job('cancelled', 'CANCELLED', 1), job('old', 'PENDING', 0, 1)] }));
+
+    const detail = await getAdminOrderByOrderNo(actor, 'GD-260902-001');
+
+    expect(detail?.pendingProductionJobs).toEqual([{ id: 'pending', revision: 3 }]);
+  });
+
+  it('待补发提成按任务和师傅列出，同一人的补登记与上调只列一次，旧版任务也包含', async () => {
+    const job = (id: string, workOrderVersion: number, review: string | null, due: string[]) => ({ id, revision: 1, label: '烫金', status: 'COMPLETED', factReview: review ? { status: review } : null,
+      workerId: 'wang', workerName: '王师傅', workOrderVersion, operationId: null, progressStepId: null, wages: [], wageSupplements: due.map(workerId => ({ workerId, worker: { displayName: workerId === 'wang' ? '王师傅' : '李师傅' } })) });
+    dbMock.order.findFirst.mockResolvedValue(adminOrderRecord({ status: OrderStatus.SETTLED, workOrderVersion: 2, simpleProduction: true,
+      productionJobs: [job('current', 2, 'WAGES_DUE', ['wang', 'li', 'li']), job('old', 1, 'WAGES_DUE', []), job('closed', 1, 'DISMISSED', [])] }));
+
+    const detail = await getAdminOrderByOrderNo(actor, 'GD-260902-001');
+
+    expect(detail?.wagesDue).toEqual([
+      { jobId: 'current', workerId: 'wang', workerName: '王师傅', label: '烫金', version: 2 },
+      { jobId: 'current', workerId: 'li', workerName: '李师傅', label: '烫金', version: 2 },
+      { jobId: 'old', workerId: 'wang', workerName: '王师傅', label: '烫金', version: 1 },
+    ]);
+    expect(detail?.pendingProductionWages).toBe(false);
+  });
+
   it('keeps missing-delivery guidance actionable in packing', async () => {
     dbMock.order.findFirst.mockResolvedValue(adminOrderRecord({ status: OrderStatus.PACKING, _count: { shipments: 0 } }));
 
@@ -635,6 +696,7 @@ describe('admin order workspace predicates', () => {
 
     expect(detail?.capabilities.ship).toBe(false);
     expect(detail?.shipDisabledReason).toBe('缺少发货地址，无法发货');
+    expect(detail?.shipRecoveryHref).toBe('/orders/order-1#shipment-registration');
   });
 
   it('resolves print-export membership from unresolved current-version requests', async () => {
@@ -645,6 +707,7 @@ describe('admin order workspace predicates', () => {
       actor,
       query,
       new Date('2026-09-02T00:00:00.000Z'),
+      dbMock as unknown as Prisma.TransactionClient,
     );
 
     expect(where).toEqual({
@@ -709,14 +772,16 @@ describe('admin order workspace predicates', () => {
       Object.entries(counts).map(([status, count]) => ({ status, _count: { _all: count } }));
     dbMock.order.groupBy
       .mockResolvedValueOnce(groups({ PENDING_FACTORY: 2, SUBMITTED: 1, CONFIRMED: 4, ON_HOLD: 2, RELEASED: 3, FOILING: 2, PACKING: 1, SHIPPED: 2, SETTLED: 2, CANCELLED: 1, FINISHED: 1, REJECTED: 1, DRAFT: 1 }))
-      .mockResolvedValueOnce(groups({ PENDING_FACTORY: 1, CONFIRMED: 1, RELEASED: 1, SHIPPED: 1, SETTLED: 1, REJECTED: 1 }));
-    const queueCounts = { todo: 13, print: 1, production: 8, shipped: 2, done: 4, all: 23 };
+      .mockResolvedValueOnce(groups({ PENDING_FACTORY: 1, CONFIRMED: 1, RELEASED: 1, SHIPPED: 1, SETTLED: 1, REJECTED: 1 }))
+      .mockResolvedValueOnce(groups({ PENDING_FACTORY: 1, ON_HOLD: 1, PACKING: 1, SHIPPED: 1 }));
+    // 待下发检查、已确认和暂停共 9 张，其他状态待审核申请 4 张，其他状态待核价 2 张。
+    const queueCounts = { todo: 15, print: 1, production: 8, shipped: 2, done: 4, all: 23 };
     const signalCounts = {
-      'pending-quantity': 0, 'pending-confirmation': 3, 'pending-pricing': 1, 'pending-release': 3,
+      'pending-quantity': 0, 'pending-confirmation': 3, 'pending-pricing': 4, 'pending-release': 3,
       'pending-change': 6, 'on-hold': 2, overdue: 6, 'due-today': 7,
     };
     dbMock.order.count
-      .mockResolvedValueOnce(1).mockResolvedValueOnce(1)
+      .mockResolvedValueOnce(1)
       .mockResolvedValueOnce(6).mockResolvedValueOnce(7).mockResolvedValueOnce(0)
       .mockResolvedValueOnce(2).mockResolvedValueOnce(3).mockResolvedValueOnce(4);
     dbMock.orderItem.aggregate.mockResolvedValue({
@@ -735,12 +800,15 @@ describe('admin order workspace predicates', () => {
     expect(dbMock.order.groupBy).toHaveBeenNthCalledWith(2, {
       by: ['status'], where: { AND: [buildAdminWorkspaceBaseWhere(actor, query), adminSignalWhere('pending-change', now)] }, _count: { _all: true },
     });
-    for (const [index, signal] of (['pending-pricing', 'overdue', 'due-today', 'pending-quantity'] as const).entries()) {
+    expect(dbMock.order.groupBy).toHaveBeenNthCalledWith(3, {
+      by: ['status'], where: { AND: [buildAdminWorkspaceBaseWhere(actor, query), adminSignalWhere('pending-pricing', now)] }, _count: { _all: true },
+    });
+    for (const [index, signal] of (['overdue', 'due-today', 'pending-quantity'] as const).entries()) {
       expect(dbMock.order.count.mock.calls[index + 1]?.[0]).toEqual({
         where: { AND: [buildAdminWorkspaceBaseWhere(actor, query), adminSignalWhere(signal, now)] },
       });
     }
-    expect(dbMock.order.count).toHaveBeenCalledTimes(8);
+    expect(dbMock.order.count).toHaveBeenCalledTimes(7);
     expect(dbMock.$transaction).toHaveBeenCalledWith(expect.any(Function), {
       isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 15_000,
     });
@@ -757,7 +825,7 @@ describe('admin order workspace predicates', () => {
       _sum: { quantity: true },
     });
     expect(dbMock.order.aggregate).toHaveBeenCalledTimes(3);
-    const summaryCountStart = 5;
+    const summaryCountStart = 4;
     expect(dbMock.order.count.mock.calls[summaryCountStart]?.[0]).toEqual({
       where: {
         AND: [expect.any(Object), adminManualPricingWhere()],
@@ -824,7 +892,8 @@ describe('admin order workspace predicates', () => {
     for (const hasPendingChange of [false, true]) {
       dbMock.order.groupBy.mockReset()
         .mockResolvedValueOnce([{ status, _count: { _all: 1 } }])
-        .mockResolvedValueOnce(hasPendingChange ? [{ status, _count: { _all: 1 } }] : []);
+        .mockResolvedValueOnce(hasPendingChange ? [{ status, _count: { _all: 1 } }] : [])
+        .mockResolvedValueOnce([]);
       const page = await loadAdminOrderWorkspace(actor, parseAdminOrderWorkspaceQuery({ queue: 'all' }).query);
       expect(page.total).toBe(1);
       expect(page.counts).toEqual({
@@ -843,14 +912,14 @@ describe('admin order workspace predicates', () => {
     const now = new Date('2026-09-10T00:00:00Z');
     const query = parseAdminOrderWorkspaceQuery({ queue: 'production', signal: 'overdue', q: '客户搜索', starred: 'yes', page: '3' }).query;
     dbMock.order.groupBy.mockResolvedValueOnce([{ status: OrderStatus.RELEASED, _count: { _all: 3 } }]).mockResolvedValueOnce([]);
-    dbMock.order.count.mockResolvedValueOnce(0).mockResolvedValueOnce(0).mockResolvedValueOnce(2).mockResolvedValueOnce(0).mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+    dbMock.order.count.mockResolvedValueOnce(0).mockResolvedValueOnce(2).mockResolvedValueOnce(0).mockResolvedValueOnce(0).mockResolvedValueOnce(1);
     const page = await loadAdminOrderWorkspace(actor, query, now);
     expect(page.counts.queues.production).toBe(3);
     expect(page.counts.signals.overdue).toBe(2);
     expect(page.total).toBe(1);
     expect(page.page).toBe(1);
     expect(dbMock.order.groupBy).toHaveBeenNthCalledWith(1, { by: ['status'], where: buildAdminWorkspaceBaseWhere(actor, query), _count: { _all: true } });
-    expect(dbMock.order.count).toHaveBeenNthCalledWith(6, { where: buildAdminWorkspaceResultWhere(actor, query, now) });
+    expect(dbMock.order.count).toHaveBeenNthCalledWith(5, { where: buildAdminWorkspaceResultWhere(actor, query, now) });
     expect(dbMock.order.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: buildAdminWorkspaceResultWhere(actor, query, now), skip: 0 }));
   });
 
@@ -946,6 +1015,21 @@ describe('admin order workspace predicates', () => {
     expect(pending?.capabilities.confirm).toBe(false);
   });
 
+  it.each([
+    { name: '收费工单已结算', overrides: {}, unbilled: true },
+    { name: '收费工单按金额取消', overrides: { status: OrderStatus.CANCELLED }, unbilled: true },
+    { name: '已有账单', overrides: { agentMonthlyBillItem: { bill: { id: 'bill-1', period: '2026-09', status: 'DRAFT' } } }, unbilled: false },
+    { name: '免费重做已结算', overrides: { settlementType: 'NO_CHARGE', billingMode: 'NO_CHARGE', settledFee: new Prisma.Decimal(0) }, unbilled: false },
+    { name: '尚未结算', overrides: { status: OrderStatus.SHIPPED, settledFee: null, settledAt: null }, unbilled: false },
+    { name: '历史完工单没有结算时间', overrides: { status: OrderStatus.FINISHED, settledAt: null }, unbilled: false },
+  ])('$name时未出账标记与月账资格一致', async ({ overrides, unbilled }) => {
+    dbMock.order.findFirst.mockResolvedValue(adminOrderRecord({
+      status: OrderStatus.SETTLED, settlementType: 'EXTERNAL_SALES', billingMode: 'CHARGE',
+      settledFee: new Prisma.Decimal('100.00'), settledAt: new Date('2026-09-02T09:00:00.000Z'), ...overrides,
+    }));
+    expect((await getAdminOrderByOrderNo(actor, 'GD-260902-001'))?.unbilled).toBe(unbilled);
+  });
+
   it('aggregates canonical craft types independently of display dictionary names', async () => {
     const record = adminOrderRecord();
     const crafts = ['PRINT', 'PARTIAL', 'FULL', 'PARTIAL', null];
@@ -965,6 +1049,14 @@ describe('admin order workspace predicates', () => {
     const detail = await getAdminOrderByOrderNo(actor, 'GD-260902-001', new Date('2026-09-01T16:00:00.000Z'));
     expect(detail?.statusSummary).toBe('驳回：设计图有误 · 第二款需重传设计图');
     expect(detail?.promisedDaysLeft).toBe(8);
+  });
+
+  it('只在暂停中的工单上返回当前暂停记录', async () => {
+    const decision = { id: 'hold-2', toStatus: OrderStatus.ON_HOLD, reasonCode: 'DESIGN_ERROR', reasonNote: '第二款文字有误' };
+    dbMock.order.findFirst.mockResolvedValue(adminOrderRecord({ status: OrderStatus.ON_HOLD, workflowDecisions: [decision] }));
+    expect((await getAdminOrderByOrderNo(actor, 'GD-260902-001'))?.currentHold).toEqual({ id: 'hold-2', reasonCode: 'DESIGN_ERROR', reasonNote: '第二款文字有误' });
+    dbMock.order.findFirst.mockResolvedValue(adminOrderRecord({ status: OrderStatus.RELEASED, workflowDecisions: [decision] }));
+    expect((await getAdminOrderByOrderNo(actor, 'GD-260902-001'))?.currentHold).toBeNull();
   });
 
   it('does not use an unrelated workflow reason or keep countdowns on shipped orders', async () => {

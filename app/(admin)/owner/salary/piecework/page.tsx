@@ -2,10 +2,7 @@ import Decimal from 'decimal.js';
 import Form from 'next/form';
 import Link from 'next/link';
 import { Calculator, Download, FileText } from 'lucide-react';
-import {
-  PieceworkOperationType,
-  PieceworkSettlementStatus,
-} from '@/generated/prisma/enums';
+import { PieceworkSettlementStatus } from '@/generated/prisma/enums';
 import { requirePermission } from '@/lib/auth/permissions';
 import { parseStrictYmd } from '@/lib/auth/schemas';
 import { yesterdayShanghai } from '@/lib/cron/schedule';
@@ -25,12 +22,6 @@ import {
 import { NativeSelect } from '@/components/ui/native-select';
 
 export const metadata = { title: '工序计件结算' };
-
-const OPERATION_LABELS: Record<PieceworkOperationType, string> = {
-  PARTIAL: '局部烫金',
-  FULL: '专版烫金',
-  PACKING: '打包入袋',
-};
 
 type PageProps = {
   searchParams: Promise<{
@@ -65,6 +56,8 @@ export default async function PieceworkSettlementPage({
   const unpaidTotal = data.settlements
     .filter((row) => row.status !== PieceworkSettlementStatus.PAID)
     .reduce((sum, row) => sum.plus(row.payableAmount), new Decimal(0));
+  const alreadyLockedCount = data.candidates.filter((row) => row.settled).length;
+  const lockableCount = data.candidates.length - alreadyLockedCount;
 
   return (
     <div className="space-y-6">
@@ -75,10 +68,16 @@ export default async function PieceworkSettlementPage({
             title: '计件结算已锁定',
             description: `${name} 的报工已结算。`,
           }),
-          lockedCount: (count) => ({
-            title: '当日结算处理完成',
-            description: `本次新锁定 ${Number(count) || 0} 人。`,
-          }),
+          lockedCount: (value) => {
+            const count = Number(value) || 0;
+            return {
+              tone: count > 0 ? 'success' : 'info',
+              title: '当日结算处理完成',
+              description: `${count > 0 ? `本次新锁定 ${count} 人。` : '本次没有新锁定的师傅。'}${
+                alreadyLockedCount > 0 ? `另有 ${alreadyLockedCount} 人当日工资已锁定，仍有待补发或待核定的生产，请从列表进入工单处理。` : ''
+              }`,
+            };
+          },
           paid: (name) => ({
             title: '已标记发放',
             description: `${name} 的计件工资已标记为已发放。`,
@@ -91,9 +90,8 @@ export default async function PieceworkSettlementPage({
         actions={
           <div className="flex flex-wrap gap-2">
             <a
-              href={`/api/salary/piecework-settlements/export?from=${workDate}&to=${workDate}`}
+              href={`/api/salary/piecework-settlements/export?from=${workDate}&to=${workDate}${status ? `&status=${status}` : ''}`}
               className={buttonVariants({ variant: 'outline' })}
-
               download
             >
               <Download className="mr-2 size-4" />
@@ -125,9 +123,10 @@ export default async function PieceworkSettlementPage({
         />
         <StatCard
           label="待结算师傅"
-          value={`${data.candidates.length} 人`}
+          value={`${lockableCount} 人`}
           icon={Calculator}
           tone={data.candidates.length > 0 ? 'warning' : 'neutral'}
+          hint={alreadyLockedCount > 0 ? `另有 ${alreadyLockedCount} 人已锁定，仍有待办` : undefined}
         />
       </div>
 
@@ -138,11 +137,12 @@ export default async function PieceworkSettlementPage({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-semibold">待锁定报工</h2>
-              <p className="text-sm text-muted-foreground">含出勤日薪。当天提成与日薪保底合并结算；全天请假且当天只有管理员代登记的，只计提成、不计日薪保底。</p>
+              <p className="text-sm text-muted-foreground">含出勤日薪，以及只完成浮雕、激凸等非计件工艺的日薪。当天提成与日薪保底合并结算；全天请假且当天只有管理员代登记的，只计提成、不计日薪保底。</p>
             </div>
             <LockPieceworkSettlementDayForm
+              key={workDate}
               workDate={workDate}
-              candidateCount={data.candidates.length}
+              candidateCount={lockableCount}
               returnTo={returnTo}
             />
           </div>
@@ -174,10 +174,7 @@ export default async function PieceworkSettlementPage({
                       </td>
                       <td className="px-4 py-3 text-xs">
                         {Object.entries(row.operationCounts)
-                          .map(
-                            ([type, count]) =>
-                              `${OPERATION_LABELS[type as PieceworkOperationType] ?? type} ${count}`,
-                          )
+                          .map(([label, count]) => `${label} ${count}`)
                           .join(' · ')}
                       </td>
                       <td className="px-4 py-3 text-center font-sans tabular-nums">
@@ -191,12 +188,14 @@ export default async function PieceworkSettlementPage({
                         {row.obligations.map(item => <p key={item.id}><Link href={`/orders/${item.orderId}#production-job-${item.jobId}`} className="inline-flex min-h-11 items-center text-sm underline">{item.kind === 'SUPPLEMENT' ? '提成待补发' : item.status === 'WAGES_DUE' ? '工资待补发' : item.status === 'REQUESTED' ? '数量待核定' : '历史生产待核对'} · {item.orderName} · v{item.version}</Link></p>)}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {!row.obligations.length && row.pendingPricing === 0 && <LockPieceworkSettlementForm
+                        {row.settled && <p className="text-xs text-muted-foreground">当日工资已锁定</p>}
+                        {!row.settled && !row.obligations.length && row.pendingPricing === 0 && <LockPieceworkSettlementForm
                           reporterId={row.reporterId}
                           reporterName={row.reporterName}
                           workDate={workDate}
                           reportCount={row.reportCount}
                           amount={row.payableAmount}
+                          previewBasis={row.previewBasis}
                           returnTo={returnTo}
                         />}
                       </td>
@@ -244,7 +243,7 @@ export default async function PieceworkSettlementPage({
                       </p>
                     </td>
                     <td className="px-4 py-3 text-center font-sans tabular-nums">
-                      {row._count.items}
+                      {row._count.items + row._count.productionWages}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right font-sans tabular-nums">
                       {formatMoney(row.reportAmount)}

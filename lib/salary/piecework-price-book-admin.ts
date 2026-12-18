@@ -315,9 +315,32 @@ function storedRulesMatch(
   });
 }
 
+/** 与发布事务相同的生效时间检查：不能早于数据库当前时间，且须晚于尚未截止的已发布版本。 */
+async function scheduleIssues(
+  manifest: PieceworkPriceBookManifest,
+  bookStatus: PieceworkPriceBookStatus | null,
+  now: Date | undefined,
+): Promise<string[]> {
+  const effectiveFrom = manifest.effectiveFrom ? new Date(manifest.effectiveFrom) : null;
+  if (bookStatus === PieceworkPriceBookStatus.PUBLISHED || !effectiveFrom || !Number.isFinite(effectiveFrom.getTime())) {
+    return [];
+  }
+  const issues: string[] = [];
+  if (effectiveFrom < (now ?? await databaseClockNow(db))) issues.push('计件工价簿不能追溯发布');
+  const previous = await db.pieceworkPriceBook.findFirst({
+    where: { workerId: null, status: 'PUBLISHED', effectiveTo: null }, orderBy: { version: 'desc' },
+  });
+  if (previous?.effectiveFrom && previous.effectiveFrom >= effectiveFrom) {
+    issues.push(`仍有 ${formatDateTimeShanghai(previous.effectiveFrom)} 生效的调价计划，请查看该计划；新工价只能安排在其后`);
+  }
+  return issues;
+}
+
 export async function previewPieceworkPriceBookPublication(
   manifest: PieceworkPriceBookManifest,
   sourceSha256: string,
+  /** 测试用时钟；不传时读取数据库当前时间，与发布事务一致。 */
+  now?: Date,
 ): Promise<PieceworkPublicationPreview> {
   const issues = validatePieceworkManifestForPublication(manifest);
   if (!SHA256.test(sourceSha256)) issues.push('manifest 原始文件 SHA-256 非法');
@@ -341,6 +364,7 @@ export async function previewPieceworkPriceBookPublication(
     issues.push('计件工价簿已发布；apply 只能做同 manifest 幂等复放');
   }
   if (book && ![2, 3, 4].includes(book.rules.length)) issues.push('草稿工价规则数量不正确');
+  issues.push(...await scheduleIssues(manifest, book?.status ?? null, now));
 
   return {
     bookId: book?.id ?? null,
@@ -396,6 +420,29 @@ export async function assertActivePieceworkAdmin(
     username: String(actor.username),
     displayName: actor.displayName,
   };
+}
+
+/** 包装工价按单位选填：补上草稿缺少的单位，去掉本次不发布且未填金额的占位。 */
+async function alignDraftPackingRules(
+  tx: Prisma.TransactionClient,
+  priceBookId: string,
+  draftRules: StoredPieceworkRule[],
+  publishedRules: PieceworkPriceBookManifestRule[],
+): Promise<StoredPieceworkRule[]> {
+  const aligned: StoredPieceworkRule[] = [];
+  for (const rule of draftRules) {
+    const unused = rule.operationType === 'PACKING' && rule.amount === null &&
+      !publishedRules.some((published) => published.operationType === 'PACKING' && published.unit === rule.unit);
+    if (unused) await tx.pieceworkPriceRule.delete({ where: { id: rule.id } });
+    else aligned.push(rule);
+  }
+  for (const published of publishedRules) {
+    if (published.operationType !== 'PACKING' || aligned.some((rule) => rule.operationType === 'PACKING' && rule.unit === published.unit)) continue;
+    aligned.push(await tx.pieceworkPriceRule.create({ data: {
+      priceBookId, operationType: 'PACKING', unit: published.unit, amount: null,
+    } }));
+  }
+  return aligned;
 }
 
 export async function publishPieceworkPriceBook(
@@ -505,15 +552,10 @@ export async function publishPieceworkPriceBook(
     if (book.updatedAt.getTime() !== input.expectedDraftUpdatedAt.getTime()) {
       throw new PieceworkPriceBookAdminError('计件工价草稿已变更，请重新加载后核对');
     }
-    if (book.rules.length === 3 && normalizedRules.some((rule) => rule.unit === 'PER_BOX')) {
-      const added = await tx.pieceworkPriceRule.create({ data: {
-        priceBookId: book.id, operationType: 'PACKING', unit: 'PER_BOX', amount: null,
-      } });
-      book.rules.push(added);
-    }
-    if (book.rules.length !== normalizedRules.length) throw new PieceworkPriceBookAdminError('草稿工价与发布规则不一致');
+    const draftRules = await alignDraftPackingRules(tx, book.id, book.rules as StoredPieceworkRule[], normalizedRules);
+    if (draftRules.length !== normalizedRules.length) throw new PieceworkPriceBookAdminError('草稿工价与发布规则不一致');
     const existingByType = new Map(
-      (book.rules as StoredPieceworkRule[]).map((rule) => [
+      draftRules.map((rule) => [
         `${rule.operationType}:${rule.unit}`,
         rule,
       ]),

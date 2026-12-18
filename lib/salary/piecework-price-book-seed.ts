@@ -74,21 +74,15 @@ export async function ensurePieceworkPriceBookV1PlaceholderInTx(
     };
   }
 
-  const existingByType = new Map(
-    existing.rules.map((rule) => [rule.operationType, rule]),
-  );
-  for (const expected of V1_PLACEHOLDER_RULES) {
-    const current = existingByType.get(expected.operationType);
-    if (current && current.unit !== expected.unit) {
-      throw new Error(
-        `计件草稿 v1 的 ${expected.operationType} 单位已是 ${current.unit}，` +
-          `seed 拒绝覆盖为 ${expected.unit}`,
-      );
-    }
-  }
-
+  // 包装工价选填，草稿中的包装规则以已保存的选择为准；这里只补发布必需的烫金规则。
   const missing = V1_PLACEHOLDER_RULES.filter(
-    (expected) => !existingByType.has(expected.operationType),
+    (expected) =>
+      expected.operationType !== PieceworkOperationType.PACKING &&
+      !existing.rules.some(
+        (rule) =>
+          rule.operationType === expected.operationType &&
+          rule.unit === expected.unit,
+      ),
   );
   const created =
     missing.length === 0

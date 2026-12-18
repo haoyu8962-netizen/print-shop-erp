@@ -44,6 +44,10 @@ export async function handleOrderPdfGet(_req: NextAuthRequest, ctx: Params): Pro
     throw error;
   }
   const requestUrl = new URL(_req.url);
+  // Nginx 的 $arg_jobid 不分参数名大小写；JOBID 之类写法若被当作渲染请求，就能借任务查询的额度反复渲染。
+  if ([...requestUrl.searchParams.keys()].some((name) => name !== 'jobId' && name.toLowerCase() === 'jobid')) {
+    return NextResponse.json({ error: 'Invalid job id' }, { status: 400 });
+  }
   const view = requestUrl.searchParams.get('view');
   const statuses = requestUrl.searchParams.getAll('status');
   if (statuses.length > 1 || (statuses.length === 1 && (statuses[0] !== '1' || !requestUrl.searchParams.get('jobId') || backgroundJobsMode() !== 'durable'))) {
@@ -81,6 +85,7 @@ export async function handleOrderPdfGet(_req: NextAuthRequest, ctx: Params): Pro
     return pdfStatusPage({ title: 'PDF 生成服务暂不可用', message: '打印配置异常，请联系管理员；也可以使用网页打印。', code: 'PDF_CONFIGURATION_INVALID', status: 503, retryUrl: pdfRetryUrl(_req.url) });
   }
   let pdf: Buffer;
+  let servedJobId: string | null = null;
   if (requestedJobId !== null || (renderMode === 'queued' && backgroundJobsMode() === 'durable')) {
     const jobId =
       requestedJobId ??
@@ -92,6 +97,7 @@ export async function handleOrderPdfGet(_req: NextAuthRequest, ctx: Params): Pro
         ...(requestUrl.searchParams.get('regenerate') === '1' ? { regenerationKey: randomUUID() } : {}),
         snapshotKey,
       }));
+    servedJobId = jobId;
     const result = await waitForOrderPdfJob(jobId, {
       timeoutMs: statusOnly ? 1_000 : Number(process.env.PDF_JOB_WAIT_MS) || 10_000,
       signal: _req.signal,
@@ -123,9 +129,10 @@ export async function handleOrderPdfGet(_req: NextAuthRequest, ctx: Params): Pro
       });
     }
     if (result.status === 'failed') {
+      const failure = pdfFailure(result.errorCode);
       return pdfStatusPage({
-        title: 'PDF 生成失败',
-        ...pdfFailure(result.errorCode),
+        title: failure.status === 409 ? '工单内容已更新' : 'PDF 生成失败',
+        ...failure,
         retryUrl: pdfRetryUrl(_req.url),
       });
     }
@@ -200,6 +207,8 @@ export async function handleOrderPdfGet(_req: NextAuthRequest, ctx: Params): Pro
       'Content-Disposition': buildAttachmentHeader(buildOrderPdfFilename(order)).replace(/^attachment/, view === 'inline' ? 'inline' : 'attachment'),
       'Content-Length': String(pdf.byteLength),
       'Cache-Control': 'private, no-store',
+      'X-Pdf-Render-Mode': servedJobId === null ? 'direct' : 'queued',
+      ...(servedJobId === null ? {} : { 'X-Pdf-Job-Id': servedJobId }),
     },
   });
 }

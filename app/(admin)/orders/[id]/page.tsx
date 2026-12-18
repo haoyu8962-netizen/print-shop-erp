@@ -4,19 +4,21 @@ import { ProductionJobPanel } from '@/components/business/production/ProductionJ
 import { CreateOrderOutsourceLink } from '@/components/business/outsource/CreateOrderOutsourceLink';
 import { hasPermission } from '@/lib/auth/permissions-dict';
 import { HistoricalBlankPriceEditor } from '@/components/business/order/HistoricalBlankPriceEditor';
+import { OrderOperationResult } from '@/components/business/order/OrderOperationResult';
 import { readHistoricalBlankPriceEditor } from '@/lib/order/confirm-historical-blank-price';
 import { listOrderReportDisputes } from '@/lib/production/report-dispute';
 import { ReportDisputeAdminPanel } from '@/components/business/production/ReportDisputeAdminPanel';
 import { OrderWagePanel } from '@/components/business/salary/OrderWagePanel';
 import { PayrollPassForm } from '@/components/business/production/PayrollPassForm';
+import { operationLabel } from '@/lib/production/operation-label';
 import { productionOperationPassCount } from '@/lib/production/operation-quantity';
 import { canEditAllOrderFees } from '@/lib/order/admin-fee-policy';
 import { AdminOrderFeeEditor } from '@/components/business/order/AdminOrderFeeEditor';
 import { getOrderProductionReadiness } from '@/lib/order/production-readiness-query';
 import { ProductionReadinessWarning } from '@/components/business/order/ProductionReadinessWarning';
-import { getLegacyProductionFactsRepair } from '@/lib/order/legacy-production-facts-presentation';
+import { getLegacyProductionFactsRepair, purposeNeedsProductionFacts } from '@/lib/order/legacy-production-facts-presentation';
 import { LegacyProductionFactsRepairForm } from '@/components/business/order/LegacyProductionFactsRepairForm';
-import { PACKAGING_MODE_LABELS } from '@/lib/order/packaging-mode';
+import { PACKAGING_MODE_LABELS, packagingUnit } from '@/lib/order/packaging-mode';
 import { OrderActivity } from '@/components/business/order/OrderActivity';
 import { PrintPageLink } from '@/components/business/order/PrintPageLink';
 import { readOrderActivity } from '@/lib/order/activity';
@@ -43,7 +45,6 @@ import {
   OrderSettlementType,
   OrderStatus,
   OutsourceStatus,
-  PieceworkOperationType,
   ProductionOperationStatus,
   Role,
 } from '../../../../generated/prisma/enums';
@@ -82,7 +83,8 @@ import { CancelOrderForm } from '@/components/business/order/CancelOrderForm';
 import { UrgentToggleForm } from '@/components/business/order/UrgentToggleForm';
 import { SfCollectToggleForm } from '@/components/business/order/SfCollectToggleForm';
 import { FulfillmentPricingReviewForm } from '@/components/business/order/FulfillmentPricingReviewForm';
-import { isFulfillmentPricingStatus } from '@/lib/order/fulfillment-pricing-policy';
+import { isFreightOnlyPricingPending } from '@/lib/order/fulfillment-pricing-policy';
+import { adminOrderFeeEntries } from '@/lib/order/admin-fee-entries';
 import { DesignUploadPanel } from '@/components/business/order/DesignUploadPanel';
 import { signDesignReadUrl } from '@/lib/oss/read-url';
 import { OrderMaterialUsageEstimate } from '@/components/business/bom/OrderMaterialUsageEstimate';
@@ -94,7 +96,7 @@ import { getOrderPieceworkSummary } from '@/lib/salary/daily';
 import { HighlightedRemark } from '@/components/business/order/HighlightedRemark';
 import { formatFoilColors } from '@/lib/order/foil-colors';
 import { listExternalCreateOrderFoilOptions } from '@/lib/material';
-import { hasLogisticsChargeRows, orderBillsLogistics } from '@/lib/order/settlement';
+import { hasLogisticsChargeRows } from '@/lib/order/settlement';
 import {
   getReworkCraftOptions,
   reworkItemRequiresUnitsPerBagInput,
@@ -102,6 +104,7 @@ import {
 import { ReworkOrderForm } from '@/components/business/order/ReworkOrderForm';
 import { OrderPricingReviewForm } from '@/components/business/order/OrderPricingReviewForm';
 import { OrderCommercialDetailsManager } from '@/components/business/order/OrderCommercialDetailsManager';
+import { CommercialFeesAfterSubmitNotice } from '@/components/business/order/CommercialFeesAfterSubmitNotice';
 import { SettledOrderCorrectionForm } from '@/components/business/order/SettledOrderCorrectionForm';
 import { readSettledOrderCorrectionAvailability } from '@/lib/order/settled-correction';
 import { OrderChangeFieldDiff } from '@/components/business/order/OrderChangeFieldDiff';
@@ -111,7 +114,6 @@ import { formatMoney, formatMoneyPlain } from '@/lib/dashboard/format';
 import { formatUnitPrice } from '@/lib/format/unit-price';
 import { ORDER_SETTLEMENT_LABELS } from '@/lib/order/settlement';
 import {
-  isOrderPricingReviewAllowedStatus,
   ORDER_PRICING_STATUS,
   orderPricingStatusLabel,
 } from '@/lib/order/pricing-status';
@@ -202,21 +204,8 @@ async function readAdminDetailContext(
   // 发货与结算权限：order:ship = ADMIN（见 permissions.ts）。
   // action 层仍会重新校验，这里只控制界面入口。
   const canShipOrSettle = true;
-  const canRepairProductionFacts = order.purpose !== 'SAMPLE_SHIPMENT';
-  const repairFacts = canRepairProductionFacts ? getLegacyProductionFactsRepair(order) : null;
-  const isExternalSalesOrder =
-    'settlementType' in order &&
-    order.settlementType === OrderSettlementType.EXTERNAL_SALES;
-  // Delivery billed through logistics rows (external sales; internal orders
-  // submitted since 2026-09-18): ship-time confirmation, fulfilment
-  // corrections and the 顺丰到付 toggle behave the same for all of them.
-  const billsLogistics =
-    'settlementType' in order &&
-    orderBillsLogistics({
-      settlementType: order.settlementType as OrderSettlementType,
-      purpose: order.purpose,
-      hasLogisticsRows: hasLogisticsChargeRows(order.customerCharges),
-    });
+  const canRepairProductionFacts = purposeNeedsProductionFacts(order.purpose);
+  const repairFacts = getLegacyProductionFactsRepair(order);
   const isChargeableOrder =
     'settlementType' in order &&
     order.settlementType !== OrderSettlementType.NO_CHARGE;
@@ -232,8 +221,18 @@ async function readAdminDetailContext(
       : null;
   const showSavedPricingReadiness = canRepairProductionFacts && pricingStatus === ORDER_PRICING_STATUS.ADMIN_CONFIRMED && (order.status === OrderStatus.SUBMITTED || order.status === OrderStatus.PENDING_FACTORY);
   const savedPricingReadiness = showSavedPricingReadiness ? await getOrderProductionReadiness(order.id) : undefined;
-  const isPricingPending =
-    pricingStatus === ORDER_PRICING_STATUS.PENDING_ADMIN_CONFIRMATION;
+  // 与编辑页共用：按用途和状态开放收费入口。计物流的工单（外部销售与寄样）在发货确认、
+  // 物流费用更正和顺丰到付切换上行为一致。
+  const feeEntries = adminOrderFeeEntries({
+    status: order.status,
+    purpose: order.purpose,
+    settlementType: 'settlementType' in order ? String(order.settlementType) : null,
+    pricingStatus,
+    priceRevision,
+    hasLogisticsRows: hasLogisticsChargeRows(order.customerCharges),
+  });
+  const billsLogistics = feeEntries.billsLogistics;
+  const isPricingPending = feeEntries.pricingPending;
   const hasLiveOutsource = order.outsourceOrders.some(
     (row) =>
       row.status === OutsourceStatus.SENT ||
@@ -249,20 +248,22 @@ async function readAdminDetailContext(
     isOrderEditable(order.status);
   // 急单 toggle lives in the FULL fieldset only (DRAFT/SUBMITTED).
   const canToggleUrgent = editableFieldsetForStatus(order.status) === 'FULL' && canEdit;
-  // Mirrors the gate in lib/order/commercial-details.ts.
-  const canAdminManageCommercialDetails =
-    (order.purpose ?? 'STANDARD') === 'STANDARD' &&
-    isExternalSalesOrder &&
-    order.status !== OrderStatus.SETTLED &&
-    order.status !== OrderStatus.FINISHED &&
-    order.status !== OrderStatus.CANCELLED;
-  const canShowPricingReviewForm =
-    isChargeableOrder &&
-    (isPricingPending || order.purpose === 'PROOF') &&
-    isOrderPricingReviewAllowedStatus(order.status, order.purpose);
-  const canReviewFulfillmentPricing =
-    billsLogistics &&
-    isFulfillmentPricingStatus(order.status);
+  // 待审申请期间不开放收费修改：保存会推进业务版本，使申请无法批准（与编辑页、全部收费编辑一致）。
+  const canAdminManageCommercialDetails = feeEntries.commercialDetails && !pendingChangeRequest;
+  const commercialDetailsAfterSubmit = feeEntries.commercialDetailsAfterSubmit && !pendingChangeRequest;
+  const canShowPricingReviewForm = feeEntries.pricingReview && !pendingChangeRequest;
+  const canReviewFulfillmentPricing = feeEntries.fulfillmentReview && !pendingChangeRequest;
+  // 打样配送费用包含在整单总价中，不提供配送方式切换。
+  const supportsSfCollect = order.purpose !== 'PROOF' && canEditOrderSfCollect(order.status);
+  const canToggleSfCollect = supportsSfCollect && !pendingChangeRequest;
+  const feeChangesPausedByRequest = Boolean(pendingChangeRequest) &&
+    (feeEntries.commercialDetails || feeEntries.pricingReview || feeEntries.fulfillmentReview || supportsSfCollect);
+  // 添加过地址或修改过内容的待核价需核对整单收费，不能只确认物流费用。
+  const needsFullFeeReview = feeEntries.fulfillmentReview && isPricingPending &&
+    'settlementType' in order && canEditAllOrderFees(order) && !isFreightOnlyPricingPending(order.pricingRevisions);
+  const pricingStatusMessage = orderPricingStatusMessage({
+    isPricingPending, needsFullFeeReview, fulfillmentReview: feeEntries.fulfillmentReview, paused: feeChangesPausedByRequest,
+  });
   // 业主 2026-10-01：发货即结算后，月账单确认前仍可更正结算金额。
   const settledCorrection = order.status === OrderStatus.SETTLED
     ? await readSettledOrderCorrectionAvailability(order.id)
@@ -275,9 +276,6 @@ async function readAdminDetailContext(
       .reduce((sum, charge) => sum.plus(String(charge.amount)), new Decimal(0));
     return total.isZero() ? null : formatMoney(total);
   })();
-  const canToggleSfCollect =
-    order.purpose !== 'PROOF' &&
-    canEditOrderSfCollect(order.status);
   // 设计图增删仅 DRAFT（提交后的增删属于 A05，等业主拍板）；所有权
   // 与编辑一致。lib/order-design.ts 是真闸口，这里 UI-only。
   const canEditDesigns = order.status === OrderStatus.DRAFT && canEdit;
@@ -387,7 +385,7 @@ async function readAdminDetailContext(
     order.customerCharges.some((charge) => charge.status === 'PENDING_AMOUNT') ||
     Boolean(historicalBlankPrices?.items.some((item) => item.unitPrice === null));
   const hasPricingDetails = Boolean(isChargeableOrder && pricingStatus) ||
-    (canAdminManageCommercialDetails && priceRevision !== null) ||
+    (canAdminManageCommercialDetails && priceRevision !== null) || commercialDetailsAfterSubmit ||
     (canViewCommercialAmounts && order.customerCharges.length > 0);
 
   return {
@@ -422,8 +420,12 @@ async function readAdminDetailContext(
     canEdit,
     canToggleUrgent,
     canAdminManageCommercialDetails,
+    commercialDetailsAfterSubmit,
     canShowPricingReviewForm,
+    feeChangesPausedByRequest,
+    pricingStatusMessage,
     canReviewFulfillmentPricing,
+    needsFullFeeReview,
     settledCorrection,
     manualFreightToWaive,
     canToggleSfCollect,
@@ -465,14 +467,20 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
     isPricingPending,
     pendingChangeRequest,
     canAdminManageCommercialDetails,
+    commercialDetailsAfterSubmit,
     canShowPricingReviewForm,
+    feeChangesPausedByRequest,
+    pricingStatusMessage,
     canReviewFulfillmentPricing,
+    needsFullFeeReview,
     settledCorrection,
     manualCustomerCharges,
     inlineOperations,
   } = context;
   return {
-    readiness: (<Fragment key="readiness"><ProductionReadinessWarning readiness={savedPricingReadiness} saved />{repairFacts ? <LegacyProductionFactsRepairForm canRepair={canRepairProductionFacts} key={`repair-${order.revision}`} facts={repairFacts} /> : null}</Fragment>),
+    readiness: (<Fragment key="readiness"><ProductionReadinessWarning readiness={savedPricingReadiness} saved />
+      {/* 结果层只按工单挂载：补录表单随版本重建，资料补齐后移除，保存结果仍要看得到。 */}
+      <OrderOperationResult key={`repair-result-${order.id}`}>{repairFacts ? <LegacyProductionFactsRepairForm canRepair={canRepairProductionFacts} key={`repair-${order.revision}`} facts={repairFacts} /> : null}</OrderOperationResult></Fragment>),
     pricing: (<Fragment key="pricing">{isChargeableOrder && pricingStatus ? (
         <section
           id="pricing-review"
@@ -486,11 +494,7 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
             <div>
               <h3 className="text-base font-semibold">工单价格状态</h3>
               <p className="mt-1 text-sm text-muted-foreground">
-                {isPricingPending
-                  ? canReviewFulfillmentPricing
-                    ? '物流费用待核对，核对前不能发货或结算。'
-                    : '价格待管理员确认，确认前不可排产。'
-                  : '价格已确认。'}
+                {pricingStatusMessage}
               </p>
             </div>
             {/* 待工厂核价 = 主强调（§4.3），不是失败。 */}
@@ -520,9 +524,17 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
               </dd>
             </div>
           </dl>
+          {/* 结果层只按工单挂载：下面的表单随工单和价格版本重建，保存结果由这一层保留。 */}
+          <OrderOperationResult key={`pricing-result-${order.id}`} priceRevision={priceRevision}>
           {historicalBlankPrices ? <HistoricalBlankPriceEditor
-            key={`material-${historicalBlankPrices.orderRevision}-${historicalBlankPrices.priceRevision}`}
+            // 按工单挂载：确认一款后价格修订变化，其他款式已填写的单价不能随重建丢失。
+            key={`material-${order.id}`}
             {...historicalBlankPrices} /> : null}
+          {feeChangesPausedByRequest ? (
+            <p role="status" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+              工单有待审核修改申请，处理申请后才能修改费用。
+            </p>
+          ) : null}
           {!pendingChangeRequest && 'settlementType' in order && canEditAllOrderFees(order) ? <AdminOrderFeeEditor canEditCommercial={canAdminManageCommercialDetails} key={`all-fees-${order.revision}-${priceRevision}`} orderId={order.id} /> : null}
           {canShowPricingReviewForm && inlineOperations?.pricing !== 'factory' ? (
             <div className="border-t pt-4">
@@ -532,7 +544,7 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
               />
             </div>
           ) : null}
-          {canReviewFulfillmentPricing && inlineOperations?.pricing !== 'fulfillment' ? (
+          {canReviewFulfillmentPricing && !needsFullFeeReview && inlineOperations?.pricing !== 'fulfillment' ? (
             <FulfillmentPricingReviewForm
               key={`fulfillment-${order.id}-${order.revision}-${priceRevision}`}
               collapsible
@@ -547,6 +559,7 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
               }))}
             />
           ) : null}
+          </OrderOperationResult>
           {settledCorrection?.allowed ? (
             <SettledOrderCorrectionForm
               // 按工单挂载：更正成功后页面刷新带来新修订号，表单不重建，成功回执与展开状态保留。
@@ -608,7 +621,7 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
             };
           })}
         />
-      ) : null}</Fragment>),
+      ) : commercialDetailsAfterSubmit ? <CommercialFeesAfterSubmitNotice /> : null}</Fragment>),
     customerCharges: (<Fragment key="customerCharges">{canViewCommercialAmounts && order.customerCharges.length > 0 ? (
         <section className="space-y-3 rounded-xl border bg-card p-4 shadow-sm sm:p-6">
           <h3 className="text-base font-semibold">对客收费明细</h3>
@@ -719,6 +732,7 @@ function renderAdminDetailActions(context: AdminDetailContext) {
     canEdit,
     canToggleUrgent,
     canReviewFulfillmentPricing,
+    needsFullFeeReview,
     manualFreightToWaive,
     canToggleSfCollect,
     canManageOutsource,
@@ -756,8 +770,10 @@ function renderAdminDetailActions(context: AdminDetailContext) {
               <UrgentToggleForm orderId={order.id} currentValue={order.isUrgent} />
             ) : null}
             {canReviewFulfillmentPricing ? (
-              // 物流核对已在「当前待办」时不再重复入口；与当前待办同用「核对物流费用」。
-              inlineOperations?.pricing === 'fulfillment' ? null : (
+              // 核价已在「当前待办」时不再重复入口；与当前待办同用「核对物流费用」或「编辑全部收费」。
+              inlineOperations?.pricing === 'fulfillment' || inlineOperations?.pricing === 'fees' ? null : needsFullFeeReview ? (
+                <Link href="#admin-fee-editor" className={buttonVariants({ variant: 'outline', size: 'sm' })}>编辑全部收费</Link>
+              ) : (
                 <Link href="#fulfillment-pricing" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
                   {isPricingPending ? '核对物流费用' : '更正物流费用'}
                 </Link>
@@ -842,7 +858,7 @@ function renderAdminDetailActions(context: AdminDetailContext) {
     payrollPass: (<Fragment key="payrollPass">
       {['CONFIRMED', 'RELEASED', 'FOILING', 'PACKING', 'SCHEDULING', 'IN_PRODUCTION'].includes(order.status) && productionOperations.some((op) => op.operationType === 'PARTIAL' && ['PENDING', 'IN_PROGRESS'].includes(op.status)) && <section className="space-y-3 rounded-xl border bg-card p-4 sm:p-6">
         <h3 className="text-base font-semibold">师傅计薪次数</h3>
-        <div className="grid gap-3 sm:grid-cols-2">{productionOperations.filter((op) => op.operationType === 'PARTIAL' && ['PENDING', 'IN_PROGRESS'].includes(op.status)).map((op) => <PayrollPassForm key={`${op.id}:${op.payrollRevision}`} operationId={op.id} revision={op.payrollRevision} passCount={op.payrollPassCount ?? productionOperationPassCount(op.operationType, op.sources)} sequences={op.sources.flatMap((s) => s.orderItem ? [s.orderItem.sequence] : [])} />)}</div>
+        <div className="grid gap-3 sm:grid-cols-2">{productionOperations.filter((op) => op.operationType === 'PARTIAL' && ['PENDING', 'IN_PROGRESS'].includes(op.status)).map((op) => <div key={op.id} className="min-w-0 space-y-2"><OrderOperationResult key={`payroll-result-${op.id}`}><PayrollPassForm key={`${op.id}:${op.payrollRevision}`} operationId={op.id} revision={op.payrollRevision} passCount={op.payrollPassCount ?? productionOperationPassCount(op.operationType, op.sources)} sequences={op.sources.flatMap((s) => s.orderItem ? [s.orderItem.sequence] : [])} /></OrderOperationResult></div>)}</div>
       </section>}
     </Fragment>),
     packaging: (<Fragment key="packaging"><OrderPackagingGroupsSection
@@ -919,6 +935,8 @@ function renderAdminDetailDelivery(context: AdminDetailContext) {
                       运单号：{shipment.trackingNo}
                     </p>
                   ) : null}
+                  {/* 结果层按地址挂载：登记表单随登记版本重建，最后一票发货后整块移除，结果仍要看得到。 */}
+                  <OrderOperationResult key={`shipment-result-${shipment.id}`}>
                   {order.status !== OrderStatus.CANCELLED && order.status !== OrderStatus.FINISHED ? (
                     <ShipmentRegistrationForm key={`${shipment.id}:${shipment.registrationVersion}`}
                       orderId={order.id} shipmentId={shipment.id} version={shipment.registrationVersion}
@@ -931,6 +949,7 @@ function renderAdminDetailDelivery(context: AdminDetailContext) {
                       labels={shipment.labels.map((label) => ({ id: label.id, createdAt: label.createdAt.toISOString() }))}
                     />
                   ) : null}
+                  </OrderOperationResult>
                 </CardContent>
               </Card>
             </li>
@@ -1146,7 +1165,7 @@ function renderAdminDetailItems(context: AdminDetailContext) {
                       ? (operationsByOrderItemId.get(item.id) ?? [])
                           .map(
                             (operation) =>
-                              `${PRODUCTION_OPERATION_LABELS[operation.operationType]}：${productionOperationStatusLabel(operation.status)}`,
+                              `${operationLabel(operation.operationType, operation.unit)}：${orderOperationStatusLabel(order.simpleProduction, operation)}`,
                           )
                           .join('；')
                       : item.tasks
@@ -1625,10 +1644,10 @@ export default async function OrderDetailPage({ params, searchParams }: PageProp
   if (user.role !== Role.ADMIN) notFound();
   const order = await getOrderDetail(id, { id: user.id, role: user.role });
   // 打印网格是按款式排的，所以阈值也按「单个款式的设计图数」判定，
-  // 不是整单累加。
+  // 不是整单累加；与打印模板一致，只计会印出的图片，不计 CDR 文件。
   const maxDesignsPerItem = Math.max(
     0,
-    ...(order?.items ?? []).map((item) => item.designs.length),
+    ...(order?.items ?? []).map((item) => item.designs.filter((design) => design.fileType === 'IMAGE').length),
   );
   if (!order) notFound();
   const context = await readAdminDetailContext(order, user);
@@ -1664,7 +1683,7 @@ export default async function OrderDetailPage({ params, searchParams }: PageProp
     <AdminOrderDetailView simpleProduction={order.simpleProduction} productionOwners={presentation.workspace.productionOwners} model={model} canEdit={canEdit} prints={presentation.prints}
       printHint={maxDesignsPerItem >= DESIGN_GRID_WARN_THRESHOLD
         ? `有款式含 ${maxDesignsPerItem} 张设计图，建议分款式打印以保证清晰度` : undefined}
-      decision={<AdminOrderDetailDecision key={`${order.revision}:${order.workOrderVersion}:${presentation.workspace.pendingPrintJobId}`} order={presentation.workspace}
+      decision={<AdminOrderDetailDecision key={order.id} order={presentation.workspace}
         requiresPaperRecall={presentation.prints.some((print) => print.version < order.workOrderVersion || print.state === 'PRINTED')} />}
       packaging={detailSections.packaging}
       itemDetails={detailSections.itemDetails}
@@ -1715,7 +1734,7 @@ function OrderBasicSummarySection({
             value={productionOperations
               .map(
                 (operation) =>
-                  `${PRODUCTION_OPERATION_LABELS[operation.operationType]}（${productionOperationStatusLabel(operation.status)}）`,
+                  `${operationLabel(operation.operationType, operation.unit)}（${orderOperationStatusLabel(order.simpleProduction, operation)}）`,
               )
               .join('；')}
           />
@@ -1783,6 +1802,9 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
               (sum, line) => sum + line.unitsPerBag,
               0,
             );
+            const unpacked = group.mode === 'UNPACKED';
+            const unit = packagingUnit(group.mode);
+            const priceLabel = unpacked ? '包装' : unit === '盒' ? '装盒' : '入袋';
             return (
               <li
                 key={group.id}
@@ -1794,12 +1816,14 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
                       包装组 #{group.sequence}
                       {group.name ? ` · ${group.name}` : ''}
                     </h4>
-                    <p className="mt-1 font-sans tabular-nums text-muted-foreground">
-                      实际 {formatQuantity(group.actualBagCount)} 袋
-                      {unitsPerBag > 0
-                        ? ` · 每袋共 ${formatQuantity(unitsPerBag)} 个`
-                        : ''}
-                    </p>
+                    {unpacked ? null : (
+                      <p className="mt-1 font-sans tabular-nums text-muted-foreground">
+                        实际 {formatQuantity(group.actualBagCount)} {unit}
+                        {unitsPerBag > 0
+                          ? ` · 每${unit}共 ${formatQuantity(unitsPerBag)} 个`
+                          : ''}
+                      </p>
+                    )}
                   </div>
                   <Badge variant="outline">
                     {PACKAGING_MODE_LABELS[group.mode]}
@@ -1807,17 +1831,19 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
                 </div>
                 {canViewCommercialAmounts &&
                   'unitPrice' in group &&
-                  'subtotal' in group ? (
+                  'subtotal' in group &&
+                  // 不包装没有包装费；历史记录保存过费用时仍列出。
+                  !(unpacked && Number(group.subtotal) === 0) ? (
                   <>
                     <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 rounded-md border bg-muted/20 p-3 text-xs">
                       <div>
-                        <dt className="text-muted-foreground">入袋单价</dt>
+                        <dt className="text-muted-foreground">{priceLabel}单价</dt>
                         <dd className="font-sans font-medium tabular-nums">
-                          {formatUnitPrice(String(group.unitPrice))} / 袋
+                          {formatUnitPrice(String(group.unitPrice))}{unpacked ? '' : ` / ${unit}`}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-muted-foreground">入袋小计</dt>
+                        <dt className="text-muted-foreground">{priceLabel}小计</dt>
                         <dd className="font-sans font-medium tabular-nums">
                           {formatMoney(String(group.subtotal))}
                         </dd>
@@ -1838,7 +1864,7 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
                         group.priceOverrideReason ? (
                         <div className="col-span-2">
                           <dt className="text-muted-foreground">
-                            入袋费改价说明
+                            {priceLabel}费改价说明
                           </dt>
                           <dd className="admin-wrap-anywhere mt-0.5">
                             {String(group.priceOverrideReason)}
@@ -1849,7 +1875,7 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
                     {'pricingSnapshot' in group ? (
                       <PricingSnapshotBreakdown
                         pricingSnapshot={group.pricingSnapshot}
-                        title="入袋计价明细"
+                        title={`${priceLabel}计价明细`}
                         className="mt-3"
                       />
                     ) : null}
@@ -1857,12 +1883,19 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
                 ) : null}
                 {group.lines.length === 0 ? (
                   <p className="mt-3 text-xs text-muted-foreground">
-                    未记录每袋款式组成
+                    未记录包装款式组成
                   </p>
                 ) : (
                   <ul className="mt-3 space-y-2">
-                    {group.lines.map((line) => (
-                      <li
+                    {group.lines.map((line) => {
+                      const quantity = order.items.find((item) => item.id === line.orderItem.id)?.quantity ?? 0;
+                      // 历史工单的一款可能分在多个包装组，各组数量没有记录，只能显示本款总数。
+                      const shared = order.packagingGroups.some((other) => other.id !== group.id &&
+                        other.lines.some((row) => row.orderItem.id === line.orderItem.id));
+                      const allocations = order.shipments.flatMap((shipment) => shipment.lines
+                        .filter((row) => row.orderItem.id === line.orderItem.id && row.quantity > 0)
+                        .map((row) => `地址 ${shipment.sequence}：${formatQuantity(row.quantity)} 个`));
+                      return <li
                         key={line.id}
                         className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 rounded-md bg-muted/40 px-3 py-2"
                       >
@@ -1870,14 +1903,16 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
                           #{line.orderItem.sequence} {line.orderItem.name}
                         </span>
                         <span className="font-sans text-xs tabular-nums text-muted-foreground">
-                          每袋 {formatQuantity(line.unitsPerBag)} 个 · 全组{' '}
-                          {formatQuantity(
-                            line.unitsPerBag * group.actualBagCount,
-                          )}{' '}
-                          个
+                          {unpacked ? '' : `每${unit} ${formatQuantity(line.unitsPerBag)} 个 · `}
+                          {shared ? '本款' : '全组'} {formatQuantity(quantity)} 个
                         </span>
-                      </li>
-                    ))}
+                        {allocations.length > 1 ? (
+                          <span className="w-full font-sans text-xs tabular-nums text-muted-foreground">
+                            {allocations.join(' · ')}
+                          </span>
+                        ) : null}
+                      </li>;
+                    })}
                   </ul>
                 )}
               </li>
@@ -1938,11 +1973,26 @@ const FOIL_TECHNIQUE_LABELS: Record<OrderFoilTechnique, string> = {
 
 
 
-const PRODUCTION_OPERATION_LABELS: Record<PieceworkOperationType, string> = {
-  [PieceworkOperationType.PARTIAL]: '局部烫金',
-  [PieceworkOperationType.FULL]: '专版烫金',
-  [PieceworkOperationType.PACKING]: '打包入袋',
-};
+function orderPricingStatusMessage({ isPricingPending, needsFullFeeReview, fulfillmentReview, paused }: {
+  isPricingPending: boolean; needsFullFeeReview: boolean; fulfillmentReview: boolean; paused: boolean;
+}): string {
+  if (!isPricingPending) return '价格已确认。';
+  if (needsFullFeeReview) return paused
+    ? '新增地址或修改内容后费用待核对，核对前不能发货或结算。'
+    : '新增地址或修改内容后费用待核对，请在“编辑全部收费”中核对并保存；核对前不能发货或结算。';
+  return fulfillmentReview ? '物流费用待核对，核对前不能发货或结算。' : '价格待管理员确认，确认前不可排产。';
+}
+
+// 单人生产的打包不安排师傅、不登记，完工后工序仍保留待处理状态。
+function orderOperationStatusLabel(
+  simpleProduction: boolean,
+  operation: { operationType: string; status: ProductionOperationStatus },
+): string {
+  if (simpleProduction && operation.operationType === 'PACKING' && operation.status === ProductionOperationStatus.PENDING) {
+    return '无需登记';
+  }
+  return productionOperationStatusLabel(operation.status);
+}
 
 function productionOperationStatusLabel(
   status: ProductionOperationStatus,

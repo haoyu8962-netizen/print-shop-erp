@@ -893,7 +893,7 @@ describe('order detail commercial visibility', () => {
     requireSessionMock.mockResolvedValue({ user: { id: 'admin-1', role: Role.ADMIN } });
     getOrderDetailMock.mockResolvedValue({
       ...orderFixture(), status, pricingStatus: 'PENDING_ADMIN_CONFIRMATION',
-      priceRevision: 1, pricingRevisions: [],
+      priceRevision: 1, pricingRevisions: [{ status: 'PENDING_ADMIN_CONFIRMATION', source: 'SF_COLLECT_CHANGED_PENDING' }],
     });
     const html = renderToStaticMarkup(await OrderDetailPage({ params: Promise.resolve({ id: 'order-1' }) }));
     expect(html).toContain('fulfillment-pricing-review');
@@ -902,6 +902,63 @@ describe('order detail commercial visibility', () => {
     expect(html).toContain('href="#fulfillment-pricing"');
     expect(sfCollectTogglePropsMock).not.toHaveBeenCalled();
     expect(fulfillmentPricingPropsMock).toHaveBeenCalledWith(expect.objectContaining({ isPricingPending: true }));
+  });
+
+  it.each([OrderStatus.CONFIRMED, OrderStatus.RELEASED, OrderStatus.PACKING])('履约状态 %s 的工单添加地址后引导到编辑全部收费，不再给出物流费用表单', async (status) => {
+    requireSessionMock.mockResolvedValue({ user: { id: 'admin-1', role: Role.ADMIN } });
+    getOrderDetailMock.mockResolvedValue({
+      ...orderFixture(), status, pricingStatus: 'PENDING_ADMIN_CONFIRMATION',
+      priceRevision: 1, pricingRevisions: [{ status: 'PENDING_ADMIN_CONFIRMATION', source: 'SHIPMENT_ADDED' }],
+    });
+    const html = renderToStaticMarkup(await OrderDetailPage({ params: Promise.resolve({ id: 'order-1' }) }));
+    expect(html).toContain('请在“编辑全部收费”中核对并保存');
+    expect(html).toContain('href="#admin-fee-editor"');
+    expect(html).toContain('all-fee-editor');
+    expect(html).not.toContain('fulfillment-pricing-review');
+    expect(html).not.toContain('href="#fulfillment-pricing"');
+  });
+
+  const pendingRequest = { ...orderFixture().changeRequests[0]!, id: 'change-2', status: OrderChangeRequestStatus.PENDING, reviewRemark: null };
+  it.each([
+    { status: OrderStatus.SUBMITTED, purpose: 'STANDARD' },
+    { status: OrderStatus.CONFIRMED, purpose: 'STANDARD' },
+    { status: OrderStatus.ON_HOLD, purpose: 'STANDARD' },
+    { status: OrderStatus.PACKING, purpose: 'STANDARD' },
+    { status: OrderStatus.SUBMITTED, purpose: 'SAMPLE_SHIPMENT' },
+    { status: OrderStatus.PACKING, purpose: 'SAMPLE_SHIPMENT' },
+  ])('$purpose 工单在 $status 有待审核申请时不提供物流费用和配送方式修改，处理后恢复', async ({ status, purpose }) => {
+    requireSessionMock.mockResolvedValue({ user: { id: 'admin-1', role: Role.ADMIN } });
+    const order = { ...orderFixture(), status, purpose, pricingStatus: 'AUTO_CONFIRMED', priceRevision: 1, pricingRevisions: [] };
+    const render = async (changeRequests: unknown[]) => {
+      getOrderDetailMock.mockResolvedValue({ ...order, changeRequests });
+      return renderToStaticMarkup(await OrderDetailPage({ params: Promise.resolve({ id: 'order-1' }) }));
+    };
+    const paused = await render([pendingRequest]);
+    expect(paused).not.toContain('fulfillment-pricing-review');
+    expect(paused).not.toContain('href="#fulfillment-pricing"');
+    expect(paused).not.toContain('sf-collect-toggle');
+    expect(paused).toContain('工单有待审核修改申请，处理申请后才能修改费用。');
+
+    const open = await render([]);
+    expect(open).toContain(status === OrderStatus.SUBMITTED ? 'sf-collect-toggle' : 'href="#fulfillment-pricing"');
+    expect(open).not.toContain('工单有待审核修改申请，处理申请后才能修改费用。');
+  });
+
+  it.each([
+    { source: 'SF_COLLECT_CHANGED_PENDING', message: '物流费用待核对，核对前不能发货或结算。' },
+    { source: 'SHIPMENT_ADDED', message: '新增地址或修改内容后费用待核对，核对前不能发货或结算。' },
+  ])('费用待核对（$source）又有待审核申请时说明原因，不指向已收起的收费入口', async ({ source, message }) => {
+    requireSessionMock.mockResolvedValue({ user: { id: 'admin-1', role: Role.ADMIN } });
+    getOrderDetailMock.mockResolvedValue({
+      ...orderFixture(), status: OrderStatus.CONFIRMED, pricingStatus: 'PENDING_ADMIN_CONFIRMATION',
+      priceRevision: 1, pricingRevisions: [{ status: 'PENDING_ADMIN_CONFIRMATION', source }], changeRequests: [pendingRequest],
+    });
+    const html = renderToStaticMarkup(await OrderDetailPage({ params: Promise.resolve({ id: 'order-1' }) }));
+    expect(html).toContain(message);
+    expect(html).toContain('工单有待审核修改申请，处理申请后才能修改费用。');
+    for (const entry of ['编辑全部收费', 'href="#admin-fee-editor"', 'href="#fulfillment-pricing"', 'fulfillment-pricing-review', 'all-fee-editor', 'sf-collect-toggle']) {
+      expect(html).not.toContain(entry);
+    }
   });
 
   it('管理员工单详情只读展示无计件进度及完成数', async () => {

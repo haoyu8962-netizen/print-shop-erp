@@ -66,7 +66,13 @@ export function ChannelForm(props: Props) {
   };
 
   return (
-    <form action={formAction} aria-busy={pending} className="space-y-5">
+    <form
+      action={formAction}
+      // 保存没有通过时保留已填内容；浏览器默认会在提交后清空。
+      onReset={(event) => event.preventDefault()}
+      aria-busy={pending}
+      className="space-y-5"
+    >
       <div className="space-y-2">
         <Label htmlFor="channelKey">通知目标标识</Label>
         {isCreate ? (

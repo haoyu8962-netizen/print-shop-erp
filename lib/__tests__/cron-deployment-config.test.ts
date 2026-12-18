@@ -1,8 +1,9 @@
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
+import { HOST_CRON_TASKS, hostCronCommand } from '../cron/host-schedule';
 
 const EXPECTED_ENDPOINTS = [
   'daily-salary',
@@ -31,6 +32,31 @@ describe('cron deployment configuration', () => {
       (match) => match[1],
     );
     expect(scheduled.sort()).toEqual([...EXPECTED_ENDPOINTS].sort());
+  });
+
+  it('运维页的主机任务清单与部署计划、接口目录逐项一致', async () => {
+    const [crontab, routes] = await Promise.all([
+      readFile(resolve('deploy/crontab.example'), 'utf8'),
+      readdir(resolve('app/api/cron')),
+    ]);
+
+    const deployed = Array.from(
+      crontab.matchAll(
+        /^# (.+)（(.+)）\n(\S+ \S+ \S+ \S+ \S+) (\/usr\/local\/sbin\/print-shop-erp-cron [a-z-]+)$/gm,
+      ),
+      ([, name, timing, schedule, command]) => ({ name, timing, schedule, command }),
+    );
+    expect(
+      HOST_CRON_TASKS.map(({ endpoint, name, timing, schedule }) => ({
+        name,
+        timing,
+        schedule,
+        command: hostCronCommand(endpoint),
+      })),
+    ).toEqual(deployed);
+    expect(HOST_CRON_TASKS.map((task) => task.endpoint).sort()).toEqual(
+      routes.filter((name) => name !== '__tests__').sort(),
+    );
   });
 
   it('从不把 Bearer 头放进 curl 的命令行参数', async () => {

@@ -159,5 +159,51 @@ test.describe('notification urgent wire — golden path', () => {
     // 防 placeholder 漏：messageContent 不含 raw `{...}` 字面量。
     expect(mineUrgent[0]!.messageContent).not.toMatch(/\{[a-z]+\}/i);
     expect(mineSubmitted[0]!.messageContent).not.toMatch(/\{[a-z]+\}/i);
+    // 群里看到的进度与工单提交后的状态一致。
+    const { rows: [order] } = await withDb((db) => db.query<{ status: string }>(
+      'SELECT status::text FROM "Order" WHERE id=$1',
+      [orderId],
+    ));
+    expect(order!.status).toBe('CONFIRMED');
+    expect(mineSubmitted[0]!.messageContent).toContain('新工单已提交，待安排生产');
+    expect(mineSubmitted[0]!.messageContent).not.toContain('待工厂确认');
+  });
+
+  test('寄样单提交后直接待发货，新单通知提示待发货', async ({ page }) => {
+    test.setTimeout(120_000);
+    const { channelId } = await seedNotificationWireFixture();
+    await login(page, {
+      from: '/orders/new',
+      username: E2E_USERS.sales.username,
+      password: E2E_PASSWORD,
+    });
+    await page.getByRole('button', { name: '寄样品', exact: true }).click();
+    await page.getByLabel('样品名称').fill(`寄样通知 ${uniqueSuffix()}`);
+    await page.getByLabel('样品数量').fill('2');
+    await page.getByLabel('收货人', { exact: true }).fill('通知验收');
+    await page.getByLabel('手机号', { exact: true }).fill('13800000000');
+    await page.getByLabel('收件省份').selectOption('浙江');
+    await page.getByLabel('收货地址', { exact: true }).fill('浙江省杭州市测试地址');
+    await page.getByRole('checkbox', { name: '顺丰到付', exact: true }).check();
+    await page.getByRole('button', { name: '核对费用', exact: true }).click();
+    const save = page.getByRole('button', { name: '保存工单', exact: true });
+    await expect(save).toBeEnabled({ timeout: 30_000 });
+    await save.click();
+    await page.getByRole('button', { name: '查看已保存工单', exact: true }).click();
+    await page.waitForURL(/\/orders\/(?!new$)[a-z0-9]+$/, { timeout: 45_000 });
+    const orderId = new URL(page.url()).pathname.split('/').pop()!;
+    await page.getByRole('button', { name: '提交工单', exact: true }).click();
+    await page.getByRole('button', { name: '确认最新报价并提交', exact: true }).click();
+    await expect.poll(() => withDb(async (db) => (
+      await db.query<{ status: string }>('SELECT status::text FROM "Order" WHERE id=$1', [orderId])
+    ).rows[0]?.status), { timeout: 30_000 }).toBe('PACKING');
+
+    const messages = async () => (
+      await readNotificationLogs({ eventType: 'ORDER_SUBMITTED', channelId })
+    ).filter((log) => log.relatedOrderId === orderId).map((log) => log.messageContent);
+    await expect.poll(async () => (await messages()).length, { timeout: 15_000 }).toBe(1);
+    const [message] = await messages();
+    expect(message).toContain('新工单已提交，待发货');
+    expect(message).not.toContain('待工厂确认');
   });
 });

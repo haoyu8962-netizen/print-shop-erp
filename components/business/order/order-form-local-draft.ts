@@ -20,6 +20,15 @@ export type LocalOrderFormDraft = {
   pricingScope: LocalOrderFormDraftPricingScope;
   savedAt: string;
   values: JsonObject;
+} & LocalDraftSubmission;
+
+/** 随草稿保存的建单编号，换标签页恢复后仍按同一编号建单。 */
+export type LocalDraftSubmission = {
+  submissionId?: string;
+  /** 已用该编号请求过建单；恢复时先核对工单是否已存在。 */
+  submissionStarted?: boolean;
+  /** 草稿开始填写的时间，决定批量恢复时的排列顺序。 */
+  startedAt?: string;
 };
 
 // 客户名称/简称与关联客户已退役（业主 2026-09-27）：customerRef / customerPartyId
@@ -54,6 +63,7 @@ const ITEM_FACT_KEYS = [
   'actualHeightMm',
   'paperType',
   'paperWeightGsm',
+  'manualPaperWeight',
   'quantity',
   'pack',
   'crafts',
@@ -151,6 +161,64 @@ function pickValues(
   return picked;
 }
 
+/**
+ * 恢复一个款式的草稿。没填完的尺寸、数量等原样保留，完整性在报价和建单时检查；
+ * 工单类型已停用或列表字段缺损、编辑器无法显示时返回 null。
+ */
+export function sanitizeOrderItemDraft(
+  item: unknown,
+  includeInternalFacts: boolean,
+): Record<string, JsonValue> | null {
+  const picked = pickValues(item, [
+    ...ITEM_FACT_KEYS,
+    ...(includeInternalFacts ? ITEM_INTERNAL_FACT_KEYS : []),
+  ]);
+  if (
+    !picked ||
+    typeof picked.pricingRoute !== 'string' ||
+    !isNewOrderPricingRoute(picked.pricingRoute as OrderItemPricingRoute)
+  )
+    return null;
+  // Incomplete scalar inputs can be restored for editing. These lists are
+  // always present in a form draft and are consumed as arrays by the editor.
+  if (
+    [
+      'crafts',
+      'frontFoilColors',
+      'backFoilColors',
+      'foilColors',
+      'printColors',
+    ].some(
+      (key) =>
+        !Array.isArray(picked[key]) ||
+        !(picked[key] as JsonValue[]).every(
+          (entry) => typeof entry === 'string',
+        ),
+    )
+  )
+    return null;
+  if (picked.customSizeRequested === undefined && picked.pricingRoute === OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL &&
+      picked.actualWidthMm === null && picked.actualHeightMm === null && typeof picked.specification === 'string' &&
+      parseCatalogDimensions(picked.specification)) {
+    picked.customSizeRequested = true;
+  }
+  if (
+    !Object.values(OrderLamination).some(
+      (value) => value === picked.lamination,
+    )
+  ) {
+    // Old drafts omitted this fact. Preserve the other entered fields, but
+    // never turn an unknown coated-paper finishing into a default price.
+    picked.lamination =
+      picked.pricingRoute === OrderItemPricingRoute.COLOR_PRINT &&
+      typeof picked.paperType === 'string' &&
+      isCoatedOrderPaper(picked.paperType)
+        ? null
+        : OrderLamination.NONE;
+  }
+  return picked;
+}
+
 export function sanitizeOrderFormDraftValues(
   value: unknown,
   pricingScope: LocalOrderFormDraftPricingScope,
@@ -168,55 +236,10 @@ export function sanitizeOrderFormDraftValues(
     root.externalSalesUserId = value.externalSalesUserId;
   }
   const items = value.items.map((item, itemIndex) => {
-    const picked = pickValues(item, [
-      ...ITEM_FACT_KEYS,
-      ...(includeInternalFacts ? ITEM_INTERNAL_FACT_KEYS : []),
-    ]);
-    if (
-      !picked ||
-      typeof picked.pricingRoute !== 'string' ||
-      !isNewOrderPricingRoute(picked.pricingRoute as OrderItemPricingRoute)
-    )
-      return null;
-    // Incomplete scalar inputs can be restored for editing. These lists are
-    // always present in a form draft and are consumed as arrays by the editor.
-    if (
-      [
-        'crafts',
-        'frontFoilColors',
-        'backFoilColors',
-        'foilColors',
-        'printColors',
-      ].some(
-        (key) =>
-          !Array.isArray(picked[key]) ||
-          !(picked[key] as JsonValue[]).every(
-            (entry) => typeof entry === 'string',
-          ),
-      )
-    )
-      return null;
+    const picked = sanitizeOrderItemDraft(item, includeInternalFacts);
+    if (!picked) return null;
     if (!Number.isSafeInteger(picked.fig) || Number(picked.fig) < 1) {
       picked.fig = itemIndex + 1;
-    }
-    if (picked.customSizeRequested === undefined && picked.pricingRoute === OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL &&
-        picked.actualWidthMm === null && picked.actualHeightMm === null && typeof picked.specification === 'string' &&
-        parseCatalogDimensions(picked.specification)) {
-      picked.customSizeRequested = true;
-    }
-    if (
-      !Object.values(OrderLamination).some(
-        (value) => value === picked.lamination,
-      )
-    ) {
-      // Old drafts omitted this fact. Preserve the other entered fields, but
-      // never turn an unknown coated-paper finishing into a default price.
-      picked.lamination =
-        picked.pricingRoute === OrderItemPricingRoute.COLOR_PRINT &&
-        typeof picked.paperType === 'string' &&
-        isCoatedOrderPaper(picked.paperType)
-          ? null
-          : OrderLamination.NONE;
     }
     if (!Number.isSafeInteger(picked.pack) || Number(picked.pack) < 1) {
       const legacyPack = packagingGroupValues
@@ -262,15 +285,23 @@ export function serializeLocalOrderFormDraft(
   values: unknown,
   pricingScope: LocalOrderFormDraftPricingScope,
   now: Date = new Date(),
+  submission: LocalDraftSubmission = {},
 ): string | null {
   const sanitized = sanitizeOrderFormDraftValues(values, pricingScope);
   if (!sanitized || Number.isNaN(now.getTime())) return null;
   return JSON.stringify({
+    ...submission,
     version: LOCAL_ORDER_DRAFT_VERSION,
     pricingScope,
     savedAt: now.toISOString(),
     values: sanitized,
   } satisfies LocalOrderFormDraft);
+}
+
+const ORDER_SUBMISSION_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
+export function isOrderSubmissionId(value: unknown): value is string {
+  return typeof value === 'string' && ORDER_SUBMISSION_ID.test(value);
 }
 
 export function parseLocalOrderFormDraft(
@@ -299,6 +330,9 @@ export function parseLocalOrderFormDraft(
     );
     if (!values) return null;
     return {
+      ...(isOrderSubmissionId(parsed.submissionId) ? { submissionId: parsed.submissionId } : {}),
+      ...(parsed.submissionStarted === true ? { submissionStarted: true } : {}),
+      ...(typeof parsed.startedAt === 'string' && Number.isFinite(Date.parse(parsed.startedAt)) ? { startedAt: parsed.startedAt } : {}),
       version: LOCAL_ORDER_DRAFT_VERSION,
       pricingScope: expectedPricingScope,
       savedAt: parsed.savedAt,

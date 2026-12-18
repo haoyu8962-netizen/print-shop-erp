@@ -36,6 +36,8 @@ export type SubmittedShipmentCustomerCharges = {
   shippingFee: string | null;
   packingMaterialFee: string | null;
   overrideReason: string | null;
+  /** 纸箱费自己的说明；不传时与快递费共用 overrideReason。 */
+  packingMaterialOverrideReason?: string | null;
 };
 
 export type ResolvedOrderCustomerCharge = {
@@ -50,9 +52,24 @@ export type ResolvedOrderCustomerCharge = {
   quantity: string | null;
   unit: string | null;
   suggestedAmount: string | null;
-  amount: string;
+  /** 没有建议价且未填写时为空，须由管理员填写；零元只表示免收或人工核定为零。 */
+  amount: string | null;
   pricingSnapshot: Prisma.InputJsonObject;
   overrideReason: string | null;
+};
+
+type SubmittedOrderCustomerCharges = {
+  isSfCollect: boolean;
+  samplePackaging?: { ruleCode: string | null };
+  shipments: SubmittedShipmentCustomerCharges[];
+};
+
+export type ResolvedExternalOrderCharges = {
+  priceBook: ExternalOrderChargePriceBookSnapshot;
+  charges: ResolvedOrderCustomerCharge[];
+  /** 已有金额的合计，不含待核收费。 */
+  totalAmount: string;
+  requiresAdminConfirmation: boolean;
 };
 
 type PriceBookRuleRow = {
@@ -497,7 +514,7 @@ function resolveAmount(params: {
   requireExplicitConfirmation: boolean;
   allowPending: boolean;
 }): {
-  amount: string;
+  amount: string | null;
   suggestedAmount: string | null;
   overrideReason: string | null;
   requiresAdminConfirmation: boolean;
@@ -519,7 +536,16 @@ function resolveAmount(params: {
   }
   const submitted = parseSubmittedAmount(params.submitted, params.label);
   if (params.allowPending) {
-    const amount = submitted ?? suggested ?? new Decimal(0);
+    const amount = submitted ?? suggested;
+    if (!amount) {
+      // 说明由同一地址的两项费用共用，未填价的一项不沿用，否则会被当作已核定。
+      return {
+        amount: null,
+        suggestedAmount: null,
+        overrideReason: null,
+        requiresAdminConfirmation: true,
+      };
+    }
     const differs = suggested === null || !amount.equals(suggested);
     return {
       amount: amount.toFixed(2),
@@ -567,8 +593,8 @@ function resolveAmount(params: {
 }
 
 /**
- * Creation-time resolver for external sales. Missing or advisory prices are
- * persisted as provisional (suggestion when available, otherwise zero) so the
+ * Creation-time resolver for external sales. Missing or advisory prices stay
+ * provisional (the suggestion when available, otherwise no amount) so the
  * sales user can create a DRAFT; only the ADMIN finalization path may turn the
  * order into a confirmed price revision.
  */
@@ -597,25 +623,30 @@ export async function resolveExternalOrderChargesForProvisionalCreation(
   );
 }
 
+/** 未发货的分货或取消到付可传 allowPending，缺价收费以空金额返回。 */
 export async function resolveExternalOrderChargesForFinalization(
   client: Prisma.TransactionClient,
-  input: {
-    isSfCollect: boolean;
-    samplePackaging?: { ruleCode: string | null };
-    shipments: SubmittedShipmentCustomerCharges[];
-  },
+  input: SubmittedOrderCustomerCharges,
   priceBookId: string,
   now: Date,
-  options: {
-    /** Only for an unshipped order reverting from SF collect to prepaid freight. */
-    allowPending?: boolean;
-  } = {},
-): Promise<{
-  priceBook: Omit<LoadedLogisticsPriceBook, 'rules' | 'ruleRowsByCode' | 'categoryIdByCode'>;
-  charges: ResolvedOrderCustomerCharge[];
-  totalAmount: string;
-  requiresAdminConfirmation: boolean;
-}> {
+  options: { allowPending: boolean },
+): Promise<ResolvedExternalOrderCharges>;
+/** 定稿路径：任何一项缺少金额都会拒绝，返回的收费必有金额。 */
+export async function resolveExternalOrderChargesForFinalization(
+  client: Prisma.TransactionClient,
+  input: SubmittedOrderCustomerCharges,
+  priceBookId: string,
+  now: Date,
+): Promise<Omit<ResolvedExternalOrderCharges, 'charges'> & {
+  charges: (ResolvedOrderCustomerCharge & { amount: string })[];
+}>;
+export async function resolveExternalOrderChargesForFinalization(
+  client: Prisma.TransactionClient,
+  input: SubmittedOrderCustomerCharges,
+  priceBookId: string,
+  now: Date,
+  options: { allowPending?: boolean } = {},
+): Promise<ResolvedExternalOrderCharges> {
   return resolveExternalOrderCharges(
     client,
     input,
@@ -628,21 +659,12 @@ export async function resolveExternalOrderChargesForFinalization(
 
 async function resolveExternalOrderCharges(
   client: Prisma.TransactionClient,
-  input: {
-    isSfCollect: boolean;
-    samplePackaging?: { ruleCode: string | null };
-    shipments: SubmittedShipmentCustomerCharges[];
-  },
+  input: SubmittedOrderCustomerCharges,
   now: Date,
   priceBookId?: string,
   snapshotLockHeld = false,
   allowPending = false,
-): Promise<{
-  priceBook: Omit<LoadedLogisticsPriceBook, 'rules' | 'ruleRowsByCode' | 'categoryIdByCode'>;
-  charges: ResolvedOrderCustomerCharge[];
-  totalAmount: string;
-  requiresAdminConfirmation: boolean;
-}> {
+): Promise<ResolvedExternalOrderCharges> {
   const book = await loadLogisticsPriceBook(
     client,
     now,
@@ -688,7 +710,9 @@ async function resolveExternalOrderCharges(
     const packaging = resolveAmount({
       line: shipmentQuote.packaging,
       submitted: submitted.packingMaterialFee,
-      overrideReason: submitted.overrideReason,
+      overrideReason: submitted.packingMaterialOverrideReason === undefined
+        ? submitted.overrideReason
+        : submitted.packingMaterialOverrideReason,
       label: `地址 ${shipmentQuote.shipmentKey} 纸箱费`,
       requireExplicitConfirmation: false,
       allowPending,
@@ -724,7 +748,9 @@ async function resolveExternalOrderCharges(
         businessKey: `SHIPMENT:${shipmentQuote.shipmentKey}:${categoryCode}`,
         status: line.waived
           ? OrderCustomerChargeStatus.WAIVED
-          : OrderCustomerChargeStatus.ESTIMATED,
+          : resolved.amount === null
+            ? OrderCustomerChargeStatus.PENDING_AMOUNT
+            : OrderCustomerChargeStatus.ESTIMATED,
         description: line.name,
         quantity: isShipping
           ? resolvedBillableWeightKg
@@ -769,7 +795,7 @@ async function resolveExternalOrderCharges(
     },
     charges,
     totalAmount: charges
-      .reduce((sum, charge) => sum.plus(charge.amount), new Decimal(0))
+      .reduce((sum, charge) => (charge.amount === null ? sum : sum.plus(charge.amount)), new Decimal(0))
       .toFixed(2),
     requiresAdminConfirmation,
   };

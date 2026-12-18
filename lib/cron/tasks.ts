@@ -2,6 +2,7 @@ import Decimal from 'decimal.js';
 import { Role } from '../../generated/prisma/enums';
 import { cleanupExpiredAgentMonthlyBillExports } from '../agent-monthly-billing/export';
 import { scrubTerminalAgentMonthlyBillExportFilters } from '../agent-monthly-billing/export-retention';
+import { backgroundJobErrorCode } from '../background-jobs/policy';
 import {
   BillGenerationUnexpectedError,
   generateBillsForPeriod,
@@ -25,6 +26,7 @@ import {
 import {
   getPieceworkSettlementDay,
   lockPieceworkSettlementsForDate,
+  PieceworkSettlementBatchInterruptedError,
   type PieceworkSettlementBatchResult,
 } from '../salary/piecework-settlement';
 
@@ -46,20 +48,37 @@ export async function runDailySalaryTask(
   fence?: ExecutionFence,
 ) {
   await assertExecutionFence(fence);
-  const result = await lockPieceworkSettlementsForDate({
-    workDate: date,
-    actor: {
-      id: 'system',
-      role: Role.ADMIN,
-      username: 'system',
-      displayName: '系统日结',
-    },
-  });
+  let result: PieceworkSettlementBatchResult;
+  try {
+    result = await lockPieceworkSettlementsForDate({
+      workDate: date,
+      actor: { scheduledTask: 'CRON_DAILY_SALARY', displayName: '系统日结' },
+      ...(fence ? { fence } : {}),
+    });
+  } catch (error) {
+    if (error instanceof PieceworkSettlementBatchInterruptedError) {
+      const { settled, errors } = error.partialResult;
+      logPartialBatchProgress('daily-salary', settled.length, errors.length);
+    }
+    throw error;
+  }
   const { settled, errors } = result;
   if (errors.length > 0) {
     logPartialBatchProgress('daily-salary', settled.length, errors.length);
     throw new DailySalaryBatchIncompleteError(result);
   }
+  try {
+    return await announceDailySalary(date, fence);
+  } catch (error) {
+    // 执行权失效时任务记录已归新的执行者，保持原异常。
+    if (fence?.signal?.aborted) throw error;
+    logPartialBatchProgress('daily-salary', settled.length, 0);
+    throw new DailySalarySummaryError(result, error);
+  }
+}
+
+/** 全部锁定后，按已保存的结算汇总当日金额并通知。 */
+async function announceDailySalary(date: string, fence?: ExecutionFence) {
   await assertExecutionFence(fence);
   const day = await getPieceworkSettlementDay({ workDate: date });
   const totalAmount = day.settlements
@@ -69,6 +88,7 @@ export async function runDailySalaryTask(
     )
     .toFixed(2);
   if (day.settlements.length > 0) {
+    await assertExecutionFence(fence);
     await dispatchNotification(
       'DAILY_WORKER_SALARY',
       {
@@ -95,6 +115,17 @@ export class DailySalaryBatchIncompleteError extends Error {
     super('piecework settlement batch contains unresolved reporter errors');
     this.name = 'DailySalaryBatchIncompleteError';
     this.partialResult = partialResult;
+  }
+}
+
+/** 当日工资已锁定，汇总或通知失败；携带本轮锁定结果供任务记录保存。 */
+class DailySalarySummaryError extends Error {
+  readonly partialResult: PieceworkSettlementBatchResult & { errorCodes: string[] };
+
+  constructor(result: PieceworkSettlementBatchResult, cause: unknown) {
+    super('daily salary summary failed after settlements were locked', { cause });
+    this.name = 'DailySalarySummaryError';
+    this.partialResult = { ...result, errorCodes: [backgroundJobErrorCode(cause)] };
   }
 }
 

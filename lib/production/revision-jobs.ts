@@ -5,6 +5,7 @@ import { assertNoHistoricalProductionReview } from './fact-guards';
 import { reopenAssignedProductionInTx } from './order-state';
 import { salaryIdentityLockKey } from '@/lib/salary/hourly-lock';
 import { ProductionInputError } from './input-error';
+import { productionStartedAt } from './production-scope';
 
 function fingerprint(snapshot: Prisma.JsonValue) {
   return snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot) && typeof snapshot.fingerprint === 'string' ? snapshot.fingerprint : null;
@@ -81,12 +82,11 @@ export async function inheritProductionJobsInTx(tx: Prisma.TransactionClient, or
       && fingerprint(prior.snapshot) === target.fingerprint && quantity.eq(prior.plannedQty.toString())
       && Object.keys(priorQuantities).length === Object.keys(production.quantities).length
       && Object.entries(production.quantities).every(([id, qty]) => qty === priorQuantities[id]);
-    const startedAt = typeof priorSnapshot.productionStartedAt === 'string' ? priorSnapshot.productionStartedAt : (prior.operation?.createdAt ?? prior.progressStep?.createdAt)?.toISOString();
     const next = await tx.productionJob.create({ data: { orderId, workOrderVersion: order.workOrderVersion,
       operationId: link.operationId, progressStepId: link.progressStepId, workerId: prior.workerId, workerName: prior.workerName,
       sourceKey: target.key, label: target.label, plannedQty: quantity.toString(), status: quantity.isZero() ? 'CARRIED' : 'PENDING',
       manualPricing: order.kind === 'REWORK' || previouslyProduced, snapshot: { ...target.snapshot, previousJobId: prior.id,
-        ...(continuation ? { productionStartedAt: startedAt, continuedFromJobId: prior.id } : {}),
+        ...(continuation ? { productionStartedAt: productionStartedAt(prior)?.toISOString(), continuedFromJobId: prior.id } : {}),
         carriedQty: done.toString(), actualCarriedQuantities: production.actualQuantities, fulfilledQuantities: production.fulfilledQuantities,
         productionQuantities: production.quantities, reason: previouslyProduced ? '工单改版新增生产' : '首次生产' } } });
     if (continuation) continuations.set(prior.id, next.id);

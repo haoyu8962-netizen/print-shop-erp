@@ -1,6 +1,5 @@
 import 'server-only';
 
-import Decimal from 'decimal.js';
 import {
   DesignFileType,
   OrderChangeRequestStatus,
@@ -18,6 +17,7 @@ import {
 } from '../admin/table';
 import { getOrderScopeFilter } from '../auth/order-scope';
 import { db } from '../db';
+import { orderItemPaperLabel } from '../rules/paper-label';
 import { promisedDateAlert } from './promised-date';
 import { signDesignReadUrl } from '../oss/read-url';
 import {
@@ -27,7 +27,7 @@ import {
   type OrderListSearchParams,
   type OrderListViewKey,
 } from './list-query';
-import { selectOrderCustomerFee } from './customer-fee';
+import { salesOrderFees, type SalesOrderFees } from './sales-order-fees';
 
 export const SALES_ORDER_LIST_VIEWS = [
   'todo',
@@ -110,12 +110,8 @@ export type SalesOrderListRow = {
     crafts: string[];
     thumbnail: { url: string; previewUrl: string; fileName: string } | null;
   }>;
-  feeLines: Array<{
-    id: string;
-    label: string;
-    amount: string | null;
-    estimated: boolean;
-  }>; 
+  feeLines: SalesOrderFees['feeLines'];
+  originalFee: SalesOrderFees['originalFee'];
   pricingAttentionReason: string | null;
   pendingChangeRequest: {
     id: string;
@@ -418,22 +414,14 @@ export async function listSalesOrdersPage(
   );
   const orderBy = orderListOrderBy(safeQuery.sort, safeQuery.dir);
 
-  const rows =
-    safeQuery.view === 'todo'
-      ? await db.order.findMany({
-          where,
-          select: salesOrderSelect,
-          orderBy,
-          skip: window.skip,
-          take: window.take,
-        })
-      : await listSalesRowsWithAttentionFirst({
-          where,
-          latestRejectedOrderIds,
-          orderBy,
-          skip: window.skip,
-          take: window.take,
-        });
+  // 所有视图同一排序后再分页（SPEC §3.1.1）；需关注工单只在行内标出，另有独立筛选。
+  const rows = await db.order.findMany({
+    where,
+    select: salesOrderSelect,
+    orderBy,
+    skip: window.skip,
+    take: window.take,
+  });
 
   const craftNameById = await loadCraftNameMap(rows);
 
@@ -478,56 +466,6 @@ async function loadCraftNameMap(
         })
       : [];
   return new Map(crafts.map((craft) => [craft.id, craft.name]));
-}
-
-async function listSalesRowsWithAttentionFirst(input: {
-  where: Prisma.OrderWhereInput;
-  latestRejectedOrderIds: readonly string[];
-  orderBy: Prisma.OrderOrderByWithRelationInput[];
-  skip: number;
-  take: number;
-}): Promise<SalesOrderRecord[]> {
-  const attentionWhere: Prisma.OrderWhereInput = {
-    AND: [
-      input.where,
-      salesNeedsActionWhere(input.latestRejectedOrderIds),
-    ],
-  };
-  const attentionTotal = await db.order.count({ where: attentionWhere });
-  const attentionSkip = Math.min(input.skip, attentionTotal);
-  const attentionTake = Math.min(
-    input.take,
-    Math.max(0, attentionTotal - attentionSkip),
-  );
-  const normalSkip = Math.max(0, input.skip - attentionTotal);
-  const normalTake = input.take - attentionTake;
-
-  const [attentionRows, normalRows] = await Promise.all([
-    attentionTake > 0
-      ? db.order.findMany({
-          where: attentionWhere,
-          select: salesOrderSelect,
-          orderBy: input.orderBy,
-          skip: attentionSkip,
-          take: attentionTake,
-        })
-      : Promise.resolve([]),
-    normalTake > 0
-      ? db.order.findMany({
-          where: {
-            AND: [
-              input.where,
-              { NOT: salesNeedsActionWhere(input.latestRejectedOrderIds) },
-            ],
-          },
-          select: salesOrderSelect,
-          orderBy: input.orderBy,
-          skip: normalSkip,
-          take: normalTake,
-        })
-      : Promise.resolve([]),
-  ]);
-  return [...attentionRows, ...normalRows];
 }
 
 export async function getSalesOrderListSummary(
@@ -611,7 +549,7 @@ function mapSalesOrderRow(
       name: item.name,
       quantity: item.quantity,
       specification: item.specification,
-      paper: formatPaper(item.paperType, item.paperWeightGsm),
+      paper: orderItemPaperLabel(item.paperType, item.paperWeightGsm),
       crafts: item.crafts
         .map((craftId) => craftNameById.get(craftId))
         .filter((name): name is string => Boolean(name)),
@@ -639,7 +577,10 @@ function mapSalesOrderRow(
     isUrgent: row.isUrgent,
     revision: row.revision,
     pricingStatus: row.pricingStatus,
-    totalAmount: selectOrderCustomerFee(row).amount,
+    ...salesOrderFees({
+      ...row,
+      customerCharges: row.customerCharges.map((charge) => ({ ...charge, label: charge.description })),
+    }),
     promisedDate: row.promisedDate?.toISOString().slice(0, 10) ?? null,
     dueAlert,
     createdAt: row.createdAt.toISOString(),
@@ -658,7 +599,6 @@ function mapSalesOrderRow(
     craftSummary: summarizeCrafts(items),
     thumbnail,
     items,
-    feeLines: buildFeeLines(row),
     pricingAttentionReason,
     pendingChangeRequest: pendingChange
       ? {
@@ -695,41 +635,6 @@ function mapSalesOrderRow(
   };
 }
 
-function buildFeeLines(row: SalesOrderRecord): SalesOrderListRow['feeLines'] {
-  const lines: SalesOrderListRow['feeLines'] = [];
-  const processing = new Decimal(row.processingAmount.toString()).minus(
-    row.packagingAmount.toString(),
-  );
-  if (!processing.isZero()) {
-    lines.push({
-      id: 'processing',
-      label: '款式加工费',
-      amount: processing.toFixed(2),
-      estimated:
-        row.pricingStatus === OrderPricingStatus.PENDING_ADMIN_CONFIRMATION,
-    });
-  }
-  const packaging = new Decimal(row.packagingAmount.toString());
-  if (!packaging.isZero()) {
-    lines.push({
-      id: 'packaging',
-      label: '入袋加工费',
-      amount: packaging.toFixed(2),
-      estimated:
-        row.pricingStatus === OrderPricingStatus.PENDING_ADMIN_CONFIRMATION,
-    });
-  }
-  for (const charge of row.customerCharges) {
-    lines.push({
-      id: charge.id,
-      label: charge.description,
-      amount: charge.amount === null ? null : money(charge.amount),
-      estimated: charge.status === 'ESTIMATED',
-    });
-  }
-  return lines;
-}
-
 function summarizeCrafts(items: SalesOrderListRow['items']): string {
   const values = [
     ...new Set(
@@ -744,21 +649,12 @@ function summarizeCrafts(items: SalesOrderListRow['items']): string {
   return values.length > 3 ? `${shown} 等 ${values.length} 项` : shown;
 }
 
-function formatPaper(type: string | null, weight: number | null): string | null {
-  if (!type) return null;
-  return weight ? `${type} ${weight}g` : type;
-}
-
 function carrierLabel(shipment: { carrierCode: string | null; carrierName: string | null; expressCode: string | null }): string {
   if (shipment.carrierName?.trim()) return shipment.carrierName.trim();
   if (shipment.carrierCode === 'ZTO') return '中通';
   if (shipment.carrierCode === 'SF') return '顺丰';
   if (shipment.carrierCode === 'OTHER') return '其他快递';
   return shipment.expressCode?.trim() || shipment.carrierCode?.trim() || '快递';
-}
-
-function money(value: { toString(): string } | string | number): string {
-  return new Decimal(value.toString()).toFixed(2);
 }
 
 function shanghaiMonthRange(now: Date): { start: Date; end: Date } {

@@ -45,7 +45,8 @@ vi.mock('@/lib/stock-transfer', () => ({
 }));
 vi.mock('next/cache', () => ({ revalidatePath: revalidatePathMock }));
 
-import { postInventoryCountAction } from '../owner-inventory';
+import { createStockTransfer } from '@/lib/stock-transfer';
+import { createStockTransferAction, postInventoryCountAction } from '../owner-inventory';
 
 const ownerActor = {
   id: 'actor-owner',
@@ -78,6 +79,22 @@ beforeEach(() => {
   permissionsMock.requirePermission.mockReset().mockResolvedValue(ownerActor);
   postingMock.postInventoryCount.mockReset();
   revalidatePathMock.mockReset();
+});
+
+it('盘点和调拨遇到并发冲突时返回可再次提交的提示', async () => {
+  const conflict = Object.assign(new Error('deadlock detected'), { code: 'P2010', meta: { code: '40P01' } });
+  const result = { status: 'error', message: '其他单据正在更新同一物料的库存，本次没有保存，请再次提交' };
+  postingMock.postInventoryCount.mockRejectedValueOnce(conflict);
+  expect(await postInventoryCountAction(null, fd(validItems))).toEqual(result);
+
+  const transfer = new FormData();
+  for (const [key, value] of Object.entries({
+    idempotencyKey: '00000000-0000-4000-8000-000000000001', materialId: 'mat1',
+    sourceLocationId: 'loc1', destinationLocationId: 'loc2', quantity: '1',
+  })) transfer.set(key, value);
+  vi.mocked(createStockTransfer).mockRejectedValueOnce(conflict);
+  expect(await createStockTransferAction(null, transfer)).toEqual(result);
+  expect(revalidatePathMock).not.toHaveBeenCalled();
 });
 
 describe('postInventoryCountAction', () => {

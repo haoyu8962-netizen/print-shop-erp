@@ -20,8 +20,9 @@ vi.mock('@/actions/workbench', () => ({
   quoteWorkbenchItemAction: mocks.quote,
 }));
 vi.mock('@/actions/create-order-quote', () => ({ quoteSampleOrderAction: vi.fn() }));
-vi.mock('@/actions/order', () => ({ createOrderAction: vi.fn(), submitOrderAction: vi.fn() }));
-vi.mock('@/actions/design-upload', () => ({ signDesignUploadAction: vi.fn(), recordDesignUploadAction: vi.fn(), deleteOrderItemDesignAction: vi.fn() }));
+vi.mock('@/actions/order', () => ({ createOrderAction: vi.fn(), submitOrderAction: vi.fn(), readOrderSubmissionResultAction: vi.fn(), findCreatedOrdersAction: vi.fn() }));
+vi.mock('@/actions/design-upload', () => ({ signDesignUploadAction: vi.fn(), recordDesignUploadAction: vi.fn(), deleteOrderItemDesignAction: vi.fn(),
+  listOrderItemDesignsAction: vi.fn(async () => ({ ok: true, designs: [] })), refreshDesignFilesAction: vi.fn() }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mocks.push, replace: mocks.push }),
 }));
@@ -63,6 +64,7 @@ beforeEach(async () => {
   await commands.setReducedMotion(false);
   expect(matchMedia('(prefers-reduced-motion: reduce)').matches).toBe(false);
   vi.clearAllMocks();
+  sessionStorage.clear();
   mocks.quote.mockResolvedValue(success);
   document.documentElement.lang = 'zh-CN';
   host = document.createElement('div');
@@ -439,6 +441,78 @@ it('resolves duplicated products only after explicit selection and never silentl
     .poll(() => mocks.quote.mock.calls.at(-1)?.[0].item.quantity)
     .toBe(500);
   expect(mocks.quote.mock.calls.at(-1)?.[0].item.productId).toBe('custom2');
+});
+
+/** 卸载后用新的材料目录重新打开工作台，打样内容从本机草稿恢复。 */
+function reopen(catalog: typeof options) {
+  flushSync(() => root.unmount());
+  root = createRoot(host);
+  mocks.quote.mockClear();
+  render(false, catalog);
+}
+const storedProofItem = () => {
+  const draft = sessionStorage.getItem('workbench-sample:v1:sales');
+  return draft ? JSON.parse(draft).item : null;
+};
+const alternativePaper = { ...options.papers[0]!, id: 'other', code: 'OTHER', name: '冰白纸' };
+
+it('彩印打样的纸张缺货后，改覆膜和叠加烫金都不更换纸张', async () => {
+  render();
+  await page.getByRole('button', { name: '打样', exact: true }).click();
+  await page.getByRole('group', { name: '工艺类型' }).getByRole('button', { name: '彩印', exact: true }).click();
+  await expect.poll(() => storedProofItem()?.paperType).toBe('200g铜版纸');
+  const original = storedProofItem();
+  reopen({
+    ...options,
+    products: [...options.products, { ...options.products[2]!, id: 'color-other', paperType: '160g冰白纸', paperMaterialId: 'other', weight: 160 }],
+    papers: [...options.papers.map((paper) => paper.id === 'coated' ? { ...paper, outOfStock: true } : paper), alternativePaper],
+  });
+  const papers = page.getByRole('group', { name: '纸张材质' });
+  await expect.element(papers.getByRole('button', { name: '冰白珠光纸', exact: true })).toBeEnabled();
+  const finishing = page.getByRole('group', { name: '覆膜' }).getByRole('button', { name: '触感膜', exact: true });
+  await finishing.click();
+  await expect.poll(() => storedProofItem()?.lamination).toBe(OrderLamination.SOFT_TOUCH);
+  expect(storedProofItem()).toEqual({ ...original, lamination: OrderLamination.SOFT_TOUCH });
+  await expect.element(finishing).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('group', { name: '叠加烫金' }).getByRole('button', { name: '局部烫金', exact: true }).click();
+  await expect.poll(() => storedProofItem()?.hasLocalFoil).toBe(true);
+  expect(storedProofItem()).toMatchObject({ paperType: '200g铜版纸', paperWeightGsm: 200, lamination: OrderLamination.SOFT_TOUCH });
+  await expect.element(papers).toHaveAccessibleDescription('铜版纸 200g 已停用或缺货，请重新选择纸张');
+});
+
+it('打样草稿的纸张和烫金颜色停用后改回普通单，重选之前不报价也不能新建工单', async () => {
+  render();
+  await page.getByRole('button', { name: '打样', exact: true }).click();
+  await expect.poll(() => storedProofItem()?.paperType).toBe('160g珠光艳闪');
+  reopen({
+    ...options,
+    products: options.products.map((product) => product.id === null
+      ? { ...product, selectionKey: 'blank:other:large', paperType: '160g冰白纸', paperMaterialId: 'other' } : product),
+    papers: [options.papers[1]!, alternativePaper],
+    foilColors: options.foilColors.slice(1),
+  });
+  const issue = '艳红珠光纸 160g 已停用或缺货，请重新选择纸张';
+  const notice = page.getByRole('status', { name: issue, exact: true });
+  await expect.element(notice).toHaveTextContent('共 2 项需要重选');
+  await expect.element(page.getByRole('group', { name: '烫金颜色', exact: true }))
+    .toHaveAccessibleDescription('烫金颜色「亚金」已停用或不可选，请重新选择');
+  await page.getByRole('group', { name: '工单类型' }).getByRole('button', { name: '局部烫金', exact: true }).click();
+  const create = page.getByRole('button', { name: '按此款式新建工单', exact: true });
+  await expect.element(create).toBeDisabled();
+  await expect.element(page.getByRole('complementary').getByText(issue)).toBeVisible();
+  const front = page.getByRole('group', { name: '正面烫金颜色', exact: true });
+  await front.getByRole('button', { name: '红金', exact: true }).click();
+  await front.getByRole('button', { name: '移除第 1 色 亚金', exact: true }).click();
+  await expect.element(notice).not.toHaveTextContent('需要重选。');
+  expect(mocks.quote).not.toHaveBeenCalled();
+  const replacement = page.getByRole('group', { name: '纸张材质' }).getByRole('button', { name: '冰白珠光纸', exact: true });
+  await notice.getByRole('button', { name: '重新选择', exact: true }).click();
+  await expect.element(replacement).toHaveFocus();
+  await replacement.click();
+  await expect.element(notice).not.toBeInTheDocument();
+  await expect.poll(() => mocks.quote.mock.calls.at(-1)?.[0].item)
+    .toMatchObject({ paperType: '160g冰白纸', paperWeightGsm: 160, frontFoilColors: ['红色'] });
+  await expect.element(create).toBeEnabled();
 });
 
 it('also supports reduced-motion without making it the normal-animation test prerequisite', async () => {

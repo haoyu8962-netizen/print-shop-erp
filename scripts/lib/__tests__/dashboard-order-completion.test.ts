@@ -39,6 +39,8 @@ function shell(
     reworkCause: null,
     reworkReason: null,
     requiresOutsource: false,
+    outsourceCraftIds: [],
+    outsourceScopeVersion: null,
     isUrgent: suffix === '3-urgent',
     customName: null,
     customerRef: null,

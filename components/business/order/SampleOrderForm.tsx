@@ -2,45 +2,38 @@
 
 import type { OrderCreationLifecycle } from './order-creation-editor';
 import type { SampleOrderFormState, SampleOrderContext, SavedSampleDraft } from './sample-order-types';
-export type { SampleOrderFormState, SampleOrderContext, SavedSampleDraft } from './sample-order-types';
+export type { SampleOrderFormState, SampleOrderContext } from './sample-order-types';
 import { useCallback, useId, useRef, useState } from 'react';
 import { useOrderCompletion, useOrderLeaveNavigation } from './order-creation-leave';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { createOrderAction, submitOrderAction } from '@/actions/order';
+import { createOrderAction, findCreatedOrdersAction, submitOrderAction } from '@/actions/order';
 import { quoteSampleOrderAction } from '@/actions/create-order-quote';
+import type { CreatedOrderMatch } from '@/lib/order/submission-result';
 import { createOrderSchema, type CreateOrderInput } from '@/lib/auth/schemas';
 import type { SampleOrderQuote } from '@/lib/order/sample-order';
 import { createBlankItem } from '@/lib/order/order-item-configuration';
 import { buildExternalCreateOrderPayload } from '@/lib/order/external-create-order-payload';
 import { ZTO_PROVINCE_OPTIONS } from '@/lib/price/external-order-charges';
 import { formatMoney } from '@/lib/dashboard/format';
-import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { ReceiverAddressPasteField } from './ReceiverAddressPasteField';
-import { applyParsedReceiverFact } from '@/lib/order/receiver-address-paste';
+import { BillingProvinceMessage, billingProvinceA11yProps } from './BillingProvinceMessage';
+import { checkBillingProvince } from '@/lib/order/receiver-address-paste';
 import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ActionNotice } from '@/components/ui-business';
-import { DesignUploadPanel } from './DesignUploadPanel';
+import { SavedItemDesigns } from './SavedItemDesigns';
 import type { ExternalSalesAccountOption } from '@/lib/order/external-sales-association';
 import { ADMIN_EXTERNAL_SALES_REQUIRED_MESSAGE } from '@/lib/order/settlement';
 import { NoExternalSalesEmptyState } from './NoExternalSalesEmptyState';
 import { SampleExternalSalesField } from './SampleExternalSalesField';
 
-export const EMPTY_SAMPLE_FORM: SampleOrderFormState = {
-  name: '',
-  quantity: '1',
-  receiverName: '',
-  receiverPhone: '',
-  receiverAddress: '',
-  province: '',
-  packing: '',
-  collect: false,
-  remark: '',
-};
 const emptySampleContext: SampleOrderContext = {
   externalSalesUserId: null, promisedDate: null, isUrgent: false,
   expressCode: null, customName: undefined, packageRequirement: null,
@@ -54,21 +47,48 @@ type SampleOrderFormProps = {
   onContextChange?: (context: SampleOrderContext) => void;
   purpose: 'SAMPLE_SHIPMENT' | 'PROOF';
   item?: CreateOrderInput['items'][number];
+  /** 款式有停用的材料或颜色时传入：核对费用和保存都改为定位到需要重选的选项。 */
+  onReselectItem?: () => void;
   value: SampleOrderFormState;
   onChange: (value: SampleOrderFormState) => void;
   draft: SavedSampleDraft | null;
   onDraftChange: (value: SavedSampleDraft) => void;
+  /** 返回本张工单固定的建单编号；没有收到保存结果时继续沿用，不会重复建单。 */
+  beginSubmission: () => string;
+  /** 保留当前内容，换成新的建单编号。 */
+  onSaveAsNew?: () => void;
   onComplete: () => void;
+  /** 保存或提交工单期间为 true。 */
   onBusyChange?: (busy: boolean) => void;
+  /** 打样设计文件上传或删除期间为 true。 */
+  onUploadingChange?: (uploading: boolean) => void;
 };
+
+/** 寄样品只有名称和数量，没有材料与工艺。 */
+function sampleShipmentItem(name: string, quantity: string): CreateOrderInput['items'][number] {
+  return {
+    ...createBlankItem([]),
+    name,
+    quantity: Number(quantity),
+    pricingRoute: 'MANUAL_QUOTE',
+    pack: null,
+    crafts: [],
+    frontFoilColors: [],
+    backFoilColors: [],
+    foilColors: [],
+    foilTechnique: 'NONE',
+    hasLocalFoil: null,
+  };
+}
 
 function completeSavedSample(
   draft: SavedSampleDraft, intent: 'draft' | 'submit' | 'fees',
   lifecycle: OrderCreationLifecycle | undefined, onComplete: () => void, navigate: (url: string) => void,
 ) {
   lifecycle?.onCompleted({ orderId: draft.orderId, orderNo: draft.orderId, intent });
-  if (lifecycle?.retainResult && intent !== 'fees') return;
+  // 样品完成后一律清除本机的填写内容和用途；批量建单只是不跳转。
   onComplete();
+  if (lifecycle?.retainResult && intent !== 'fees') return;
   navigate(`/orders/${draft.orderId}${intent === 'fees' ? '#admin-fee-editor' : ''}`);
 }
 
@@ -76,12 +96,16 @@ export function SampleOrderForm({
   lifecycle,
   purpose,
   item,
+  onReselectItem,
   value,
   onChange,
   draft,
   onDraftChange,
+  beginSubmission,
+  onSaveAsNew,
   onComplete,
   onBusyChange,
+  onUploadingChange,
   context,
   canEditFees = false,
   externalSalesAccounts,
@@ -91,7 +115,7 @@ export function SampleOrderForm({
   const router = useRouter();
   const leave = useOrderLeaveNavigation();
   const [completion, setCompletion] = useState<{ draft: SavedSampleDraft; intent: 'draft' | 'submit' | 'fees' } | null>(null);
-  const requestId = useRef<{ key: string; id: string } | null>(null);
+  const [earlierOrder, setEarlierOrder] = useState<CreatedOrderMatch | null>(null);
   const {
     name,
     quantity,
@@ -108,27 +132,20 @@ export function SampleOrderForm({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
-  // 上传状态同时上报建单工作台，页头返回在上传中锁定（离开会卸载上传进度）。
-  const onUploadingChange = lifecycle?.onUploadingChange;
+  // 上传状态同时上报离开保护，上传中不能离开（离开会卸载上传进度）。
+  const onEntryUploadingChange = lifecycle?.onUploadingChange;
   const reportUploading = useCallback((value: boolean) => {
     setUploading(value);
     onUploadingChange?.(value);
-  }, [onUploadingChange]);
+    onEntryUploadingChange?.(value);
+  }, [onUploadingChange, onEntryUploadingChange]);
+  function reportSaving(value: boolean) {
+    setBusy(value);
+    onBusyChange?.(value);
+    lifecycle?.onBusyChange?.(value);
+  }
   const [salesError, setSalesError] = useState<string | null>(null);
   const salesField = useRef<HTMLSelectElement>(null);
-  const sampleItem: CreateOrderInput['items'][number] = {
-    ...createBlankItem([]),
-    name,
-    quantity: Number(quantity),
-    pricingRoute: 'MANUAL_QUOTE',
-    pack: null,
-    crafts: [],
-    frontFoilColors: [],
-    backFoilColors: [],
-    foilColors: [],
-    foilTechnique: 'NONE',
-    hasLocalFoil: null,
-  };
   const facts = {
     purpose,
     customName: purpose === 'PROOF' ? context?.customName || item?.name : name,
@@ -145,7 +162,7 @@ export function SampleOrderForm({
     remark,
     isUrgent: context?.isUrgent ?? false,
     isSfCollect: collect,
-    items: [purpose === 'PROOF' ? item : sampleItem],
+    items: [purpose === 'PROOF' ? item : sampleShipmentItem(name, quantity)],
     additionalShipments: [],
     packagingGroups:
       purpose === 'PROOF'
@@ -162,6 +179,11 @@ export function SampleOrderForm({
   const factsKey = JSON.stringify(facts);
   const currentQuote = quotedFacts === factsKey ? quote : null;
   function input() {
+    if (onReselectItem) {
+      setError(null);
+      onReselectItem();
+      return null;
+    }
     const parsed = createOrderSchema.safeParse(facts);
     if (!receiverName.trim() || !receiverPhone.trim()) {
       setError('请填写收货人和手机号');
@@ -188,7 +210,6 @@ export function SampleOrderForm({
       setError('报价暂时不可用，请重试');
     } finally {
       setBusy(false);
-      lifecycle?.onBusyChange?.(false);
     }
   }
   async function create() {
@@ -200,22 +221,22 @@ export function SampleOrderForm({
     }
     const data = input();
     if (!data || !currentQuote) return;
-    setBusy(true);
-    onBusyChange?.(true);
-    lifecycle?.onBusyChange?.(true);
+    reportSaving(true);
     setError(null);
     try {
-      if (requestId.current?.key !== factsKey)
-        requestId.current = { key: factsKey, id: crypto.randomUUID() };
+      const clientSubmissionId = beginSubmission();
       const result = await createOrderAction(
         null,
         {
-          ...buildExternalCreateOrderPayload({ ...data, clientSubmissionId: lifecycle?.submissionId ?? requestId.current.id }),
+          ...buildExternalCreateOrderPayload({ ...data, clientSubmissionId }),
           ...(context?.externalSalesUserId ? { externalSalesUserId: context.externalSalesUserId } : {}),
         },
       );
       if (result.status !== 'success') {
         if (result.status === 'invalid') setSalesError(result.fieldErrors.externalSalesUserId?.[0] ?? null);
+        const earlier = result.status === 'error' ? await findEarlierOrder(clientSubmissionId) : null;
+        setEarlierOrder(earlier);
+        if (earlier) return;
         setError(
           result.status === 'error'
             ? result.message
@@ -223,20 +244,18 @@ export function SampleOrderForm({
         );
         return;
       }
+      setEarlierOrder(null);
       lifecycle?.onCreated({ orderId: result.orderId, orderNo: result.orderNo, intent: 'draft' });
       onDraftChange({ orderId: result.orderId, itemIds: result.itemIds });
     } catch {
-      setError('工单保存失败，请重试');
+      setError('没有收到保存结果，工单可能已经保存。请再次点「保存工单」核对，不会多建工单。');
     } finally {
-      setBusy(false);
-      onBusyChange?.(false);
-      lifecycle?.onBusyChange?.(false);
+      reportSaving(false);
     }
   }
   async function submit(editFees = false) {
     if (!draft || busy || uploading) return;
-    setBusy(true);
-    lifecycle?.onBusyChange?.(true);
+    reportSaving(true);
     setError(null);
     try {
       const result = await submitOrderAction(
@@ -244,7 +263,6 @@ export function SampleOrderForm({
         quote?.quoteToken ?? null,
       );
       if (result.status === 'success') {
-        requestId.current = null;
         setCompletion({ draft, intent: editFees ? 'fees' : 'submit' });
         return;
       }
@@ -272,13 +290,13 @@ export function SampleOrderForm({
     } catch {
       setError('提交失败，请重试');
     } finally {
-      setBusy(false);
-      lifecycle?.onBusyChange?.(false);
+      reportSaving(false);
     }
   }
   useOrderCompletion(completion, busy || uploading, (completed) => {
     setCompletion(null);
-    if (lifecycle?.submissionId) leave?.finishOrder(lifecycle.submissionId);
+    // 只结束样品；同一张待建工单里的普通单可能还有没上传的设计文件。
+    if (lifecycle?.submissionId) leave?.finishOrder(`${lifecycle.submissionId}:sample`);
     completeSavedSample(completed.draft, completed.intent, lifecycle, onComplete, (url) => {
       if (leave) leave.navigate(url);
       else router.push(url);
@@ -286,7 +304,6 @@ export function SampleOrderForm({
   });
   function completeDraft() {
     if (!draft || busy || uploading || leave?.pending) return;
-    requestId.current = null;
     setCompletion({ draft, intent: 'draft' });
   }
   if (externalSalesAccounts?.length === 0 && !draft) return <NoExternalSalesEmptyState />;
@@ -333,15 +350,16 @@ export function SampleOrderForm({
           >
             保存工单
           </Button>
+          {earlierOrder ? <EarlierOrderNotice order={earlierOrder} disabled={busy}
+            onNavigate={leave?.guard(`/orders/${earlierOrder.orderId}`)}
+            onSaveAsNew={onSaveAsNew && (() => { setEarlierOrder(null); onSaveAsNew(); })} /> : null}
         </>
       ) : (
         <>
           {purpose === 'PROOF' ? (
-            <DesignUploadPanel
+            <SavedItemDesigns
               orderId={draft.orderId}
               orderItemId={draft.itemIds[0]!}
-              designs={[]}
-              canEdit
               onBusyChange={reportUploading}
             />
           ) : null}
@@ -370,6 +388,40 @@ export function SampleOrderForm({
       )}
       {error ? <ActionNotice tone="error" title={error} /> : null}
     </Card>
+  );
+}
+
+/** 按建单编号核对之前的请求是否已经建好工单；核对不到时按原提示处理。 */
+async function findEarlierOrder(submissionId: string): Promise<CreatedOrderMatch | null> {
+  const matches = await findCreatedOrdersAction([submissionId]).catch(() => []);
+  return matches[0] ?? null;
+}
+
+/** 上次保存已经建好工单，本页内容后来又改过时的说明和入口。 */
+function EarlierOrderNotice({ order, disabled, onNavigate, onSaveAsNew }: {
+  order: CreatedOrderMatch;
+  disabled: boolean;
+  onNavigate?: (event: { preventDefault(): void }) => void;
+  onSaveAsNew?: () => void;
+}) {
+  return (
+    <ActionNotice
+      tone="warning"
+      title={`工单 ${order.orderNo} 上次已经保存，这次修改的内容没有写入`}
+      description="请打开工单核对，需要调整时在工单里修改。"
+      action={
+        <div className="flex flex-wrap gap-2">
+          <Link href={`/orders/${order.orderId}`} onNavigate={onNavigate} className={cn(buttonVariants({ variant: 'outline' }), 'min-h-11')}>
+            打开工单
+          </Link>
+          {onSaveAsNew ? (
+            <Button type="button" variant="outline" className="min-h-11" disabled={disabled} onClick={onSaveAsNew}>
+              按当前内容另建工单
+            </Button>
+          ) : null}
+        </div>
+      }
+    />
   );
 }
 
@@ -405,6 +457,10 @@ function SampleOrderFields({
   ) {
     onChange({ ...value, [key]: next });
   }
+  // 打样和顺丰到付不按省份计算快递费。
+  const provinceCheck = purpose === 'SAMPLE_SHIPMENT' && !collect
+    ? checkBillingProvince(receiverAddress, province)
+    : null;
   return (
     <fieldset
       disabled={busy}
@@ -442,13 +498,13 @@ function SampleOrderFields({
         label="收货地址"
         className={purpose === 'SAMPLE_SHIPMENT' ? 'sm:col-span-2' : undefined}
         value={receiverAddress}
-        onChange={(next, parsed, source) =>
+        onChange={(next, change) =>
           onChange({
             ...value,
             receiverAddress: next,
-            receiverName: applyParsedReceiverFact(value.receiverName, parsed.receiverName, source),
-            receiverPhone: applyParsedReceiverFact(value.receiverPhone, parsed.receiverPhone, source),
-            province: applyParsedReceiverFact(value.province, parsed.province, source),
+            receiverName: change.resolve('receiverName', value.receiverName),
+            receiverPhone: change.resolve('receiverPhone', value.receiverPhone),
+            province: change.resolveBillingProvince(value.province),
           })
         }
       />
@@ -474,6 +530,7 @@ function SampleOrderFields({
         <NativeSelect
           id={`${uid}-province`}
           value={province}
+          {...billingProvinceA11yProps(`${uid}-province`, provinceCheck)}
           onChange={(e) => change('province', e.target.value)}
         >
           <option value="">请选择省份</option>
@@ -483,6 +540,7 @@ function SampleOrderFields({
             </option>
           ))}
         </NativeSelect>
+        <BillingProvinceMessage fieldId={`${uid}-province`} check={provinceCheck} />
       </div>
       {purpose === 'SAMPLE_SHIPMENT' ? (
         <>
@@ -494,6 +552,10 @@ function SampleOrderFields({
               onChange={(e) => change('packing', e.target.value)}
             >
               <option value="">最小包装</option>
+              {/* 恢复草稿后还没有包装列表；缺少对应选项时浏览器会显示成第一项。 */}
+              {packing && !packagingOptions.some((option) => option.code === packing) ? (
+                <option value={packing}>原来选的包装，核对费用后显示规格</option>
+              ) : null}
               {packagingOptions.map((option) => (
                 <option key={option.code} value={option.code}>
                   {option.label} · {formatMoney(option.amount)}

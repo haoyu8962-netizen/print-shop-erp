@@ -15,11 +15,10 @@ const command = { orderId: 'order', itemId: 'item', expectedOrderRevision: 3, ex
 const admin = { id: 'admin', role: Role.ADMIN };
 const item = { id: 'item', orderId: 'order', pricingRoute: 'STOCK_BLANK', paperType: '红卡',
   paperWeightGsm: 180, specification: '中号封80×115', quantity: 1000,
-  unitPrice: '0.5', fixedFee: '20', subtotal: '520', pricingSnapshot: null };
+  unitPrice: '0.5', fixedFee: '20', subtotal: '520', suggestedSubtotal: null, pricingSnapshot: null };
 function order(overrides: Record<string, unknown> = {}) {
   return { id: 'order', status: 'FOILING', revision: 3, priceRevision: 2,
-    pricingStatus: 'AUTO_CONFIRMED', pricingConfirmedAt: new Date('2026-09-10T00:00:00Z'),
-    pricingConfirmedById: null, items: [item], ...overrides };
+    pricingStatus: 'AUTO_CONFIRMED', items: [item], ...overrides };
 }
 beforeEach(() => {
   vi.clearAllMocks();
@@ -34,8 +33,8 @@ describe('explicit historical material confirmation', () => {
     const data = mocks.tx.orderItem.update.mock.calls[0]![0].data;
     expect(Object.keys(data)).toEqual(['pricingSnapshot']);
     expect(data.pricingSnapshot.blankMaterialConfirmation).toMatchObject({ unitPrice: '0.1234', itemId: 'item', orderId: 'order', actorId: 'admin', reason: command.reason });
-    expect(mocks.revision).toHaveBeenCalledWith(mocks.tx, expect.objectContaining({ expectedPriceRevision: 2, incrementOrderRevision: false, status: 'AUTO_CONFIRMED' }));
-    expect(mocks.tx.order.update).toHaveBeenCalledWith({ where: { id: 'order' }, data: { pricingConfirmedAt: order().pricingConfirmedAt, pricingConfirmedById: null } });
+    expect(mocks.revision).toHaveBeenCalledWith(mocks.tx, expect.objectContaining({ expectedPriceRevision: 2, incrementOrderRevision: false, status: 'AUTO_CONFIRMED', confirmation: 'UNCHANGED' }));
+    expect(mocks.tx.order.update).not.toHaveBeenCalled();
     expect(mocks.tx.orderLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: 'BLANK_MATERIAL_PRICE_CONFIRMED' }) }));
   });
   it('allows changing previously confirmed material price using the next price version', async () => {

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { requireReleasePrerequisite } from './release-prerequisite';
 import { expectA11yGate, expectViewportGate, attachCandidateScreenshot } from '../visual/ui-gates';
@@ -317,5 +318,43 @@ test('不计薪报工刷新去重与再报一批经过真实页面和数据库',
   await expect(page).toHaveURL(`/worker/tasks/${stepId}?reportBatch=2`);
   await submit();
   await expect.poll(count).toBe(3);
+  await expectNoNextErrorOverlay(page);
+});
+
+test('昨天报工的回执丢失，今天在原地址重试不重复记录', async ({ page }) => {
+  expect(productionOperationE2eIsolationFailure(), 'requires a disposable E2E database').toBeNull();
+  const id = `e2e-midnight-progress-${Date.now()}`;
+  const stepId = `${id}-step`;
+  await withDb(async db => {
+    await db.query("SET TIME ZONE 'UTC'");
+    const userId = async (username: string) => (await db.query('SELECT id FROM "User" WHERE username=$1', [username])).rows[0].id as string;
+    const owner = await userId(E2E_USERS.owner!.username);
+    const reporter = await userId(worker.username);
+    await db.query(`INSERT INTO "Order" (id,"orderNo","submitterId","submitterRole","createdById","settlementType",status,"workOrderVersion","customName","scheduledAt","createdAt","updatedAt") VALUES ($1,$1,$2,'SALES',$2,'EXTERNAL_SALES','RELEASED',1,'跨日重试报工测试',NOW(),NOW(),NOW())`, [id, owner]);
+    await db.query(`INSERT INTO "OrderItem" (id,"orderId",sequence,name,"pricingRoute","productStructure",quantity,"foilTechnique",crafts,"createdAt","updatedAt") VALUES ($1,$2,1,'跨日重试款','CUSTOM_SINGLE_FLAT_FOIL','STANDARD_ENVELOPE',1000,'FLAT',ARRAY[]::text[],NOW(),NOW())`, [`${id}-item`, id]);
+    await db.query(`INSERT INTO "Craft" (id,name,code,"defaultWorkerType","defaultMachineType","inHouseMachineTypes","isActive","isOutsource","createdAt","updatedAt") VALUES ($1,$1,$1,'MACHINE','HAND_PRESS',ARRAY[]::"MachineType"[],true,false,NOW(),NOW())`, [`${id}-craft`]);
+    await db.query(`INSERT INTO "ProductionProgressStep" (id,"orderId","workOrderVersion","orderItemId","craftId","craftCode","craftName",status,"plannedQty","createdAt","updatedAt") VALUES ($1,$2,1,$3,$4,'MIDNIGHT_TEST','覆膜','IN_PROGRESS',1000,NOW(),NOW())`, [stepId, id, `${id}-item`, `${id}-craft`]);
+    // 昨天由旧版本写入的第 0 批，标识中含昨天的上海日期。
+    const reportedAt = new Date(Date.now() - 86_400_000);
+    const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(reportedAt);
+    const key = `report:${createHash('sha256').update(JSON.stringify(['progress', stepId, reporter, 10, 0, 0, null, date, 0])).digest('hex')}`;
+    await db.query(`INSERT INTO "ProductionProgressReport" (id,"progressStepId","reporterId","completedQty","idempotencyKey","reportedAt") VALUES ($1,$2,$3,10,$4,$5)`, [`${id}-report`, stepId, reporter, key, reportedAt]);
+  });
+  const count = () => withDb(async db => Number((await db.query('SELECT count(*) AS count FROM "ProductionProgressReport" WHERE "progressStepId"=$1', [stepId])).rows[0].count));
+  await login(page, { from: `/worker/tasks/${stepId}?reportBatch=0`, username: worker.username, password: E2E_PASSWORD });
+  await expect(page).toHaveURL(`/worker/tasks/${stepId}?reportBatch=0`);
+  const section = page.locator('section').filter({ has: page.getByRole('heading', { name: '扫码报进度', exact: true }) });
+  const submit = async (expected: string) => {
+    await section.getByRole('spinbutton', { name: '本次合格完成数', exact: true }).fill('10');
+    await section.getByRole('button', { name: '提交扫码报工', exact: true }).click();
+    await section.getByRole('button', { name: '确认报工', exact: true }).click();
+    await expect(section.getByRole('status')).toContainText(expected);
+  };
+  await submit(REPEATED_BATCH_TEXT);
+  await expect.poll(count).toBe(1);
+  await page.getByRole('link', { name: '再报一批', exact: true }).click();
+  await expect(page).toHaveURL(`/worker/tasks/${stepId}?reportBatch=1`);
+  await submit('已记录本次生产进度');
+  await expect.poll(count).toBe(2);
   await expectNoNextErrorOverlay(page);
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { blankPriceIdentity } from '@/lib/price/blank-price-identity';
-import { PAPER_DISPLAY_ORDER, paperDisplayLabel, paperDisplayRank, paperSearchValues } from '../paper-label';
+import { orderItemPaperLabel, PAPER_DISPLAY_ORDER, paperDisplayLabel, paperDisplayRank, paperSearchValues } from '../paper-label';
 
 // Display-only: persisted catalog facts keep their stored names; every render site
 // must go through this so the create form, order detail, print view, export and
@@ -17,6 +17,14 @@ describe('paperDisplayLabel', () => {
     expect(paperDisplayLabel('160g杂色珠光')).toBe('160g杂色珠光纸');
     expect(paperDisplayLabel('杂色珠光 160g · 大号封')).toBe('杂色珠光纸 160g · 大号封');
     expect(paperDisplayLabel('160g杂色珠光 / 红卡')).toBe('160g杂色珠光纸 / 红卡纸');
+  });
+
+  it('款式纸张展示名加克重，名称已含同一克重时不重复', () => {
+    expect(orderItemPaperLabel('160g珠光艳闪', 160)).toBe('160g艳红珠光纸');
+    expect(orderItemPaperLabel('珠光艳闪', 160)).toBe('艳红珠光纸 160g');
+    expect(orderItemPaperLabel('160g珠光艳闪', 180)).toBe('160g艳红珠光纸 180g');
+    expect(orderItemPaperLabel('触感纸', null)).toBe('触感纸');
+    expect(orderItemPaperLabel(null, 160)).toBeNull();
   });
 
   it('is idempotent and leaves other papers and box names untouched', () => {
@@ -55,10 +63,27 @@ describe('paperSearchValues', () => {
     expect(paperSearchValues('160g杂色珠光纸')).toEqual(['160g杂色珠光纸', '160g杂色珠光']);
   });
 
-  it('keeps stored or partial text as the only term', () => {
+  it('keeps stored text and names without a renamed term as the only term', () => {
     expect(paperSearchValues('珠光艳闪')).toEqual(['珠光艳闪']);
-    expect(paperSearchValues('珠光')).toEqual(['珠光']);
     expect(paperSearchValues('触感纸')).toEqual(['触感纸']);
+    expect(paperSearchValues('160g')).toEqual(['160g']);
+  });
+
+  // F186: users type part of what the screen shows; stored names differ in the middle.
+  it('reaches the stored spellings from a fragment of a displayed name', () => {
+    expect(paperSearchValues('艳红')).toEqual(['艳红', '珠光艳闪']);
+    // 珠光暗红 already contains 暗红, so only 珠光闪红 is added.
+    expect(paperSearchValues('暗红')).toEqual(['暗红', '珠光闪红']);
+    expect(paperSearchValues('红珠光')).toEqual(['红珠光', '珠光闪红', '珠光暗红', '珠光艳闪']);
+    // 冰白纸 shows as 冰白珠光纸; the other stored names already contain 珠光.
+    expect(paperSearchValues('珠光')).toEqual(['珠光', '冰白纸']);
+    expect(paperSearchValues('红')).toEqual(['红', '珠光艳闪']);
+  });
+
+  it('reaches the stored spellings when the text runs into or out of a displayed name', () => {
+    expect(paperSearchValues('160g艳红')).toEqual(['160g艳红', '160g珠光艳闪']);
+    expect(paperSearchValues('160g暗红珠光')).toEqual(['160g暗红珠光', '160g珠光闪红', '160g珠光暗红']);
+    expect(paperSearchValues('光纸')).toContain('冰白纸');
   });
 });
 

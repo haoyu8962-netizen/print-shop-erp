@@ -10,7 +10,10 @@ import {
   type BackgroundJobQueue,
 } from '../../generated/prisma/client';
 import { db } from '../db';
-import { isNotificationEvent } from '../notification/events';
+import {
+  isNotificationEvent,
+  NOTIFICATION_JOB_CANCELLED_ERROR,
+} from '../notification/events';
 import { scrubAgentMonthlyBillExportFiltersForBackgroundJob } from '../agent-monthly-billing/export-retention';
 import { scrubOrderExportFiltersForBackgroundJob } from '../order/export-retention';
 import {
@@ -105,6 +108,14 @@ export async function enqueueBackgroundJob(
     if (backgroundJobRequiresOwnerResolution(job)) {
       return { job, created: false, requeued: false };
     }
+    // 人工重发固定了原收件群和原内容。重复的业务触发不能换成新路由，
+    // 由管理员在原任务上重试，或在通知页结束处理。
+    if (hasManualReplayTargets(job)) {
+      return { job, created: false, requeued: false };
+    }
+    if (input.keepDead) {
+      return { job, created: false, requeued: false };
+    }
     const updated = await client.backgroundJob.updateMany({
       where: {
         id: job.id,
@@ -150,6 +161,15 @@ export async function enqueueBackgroundJob(
   }
 
   return { job, created: false, requeued: false };
+}
+
+function hasManualReplayTargets(job: Pick<BackgroundJob, 'type' | 'payload'>): boolean {
+  return (
+    job.type === BACKGROUND_JOB_TYPES.NOTIFICATION &&
+    job.payload !== null &&
+    typeof job.payload === 'object' &&
+    'manualReplay' in job.payload
+  );
 }
 
 type ClaimedRow = {
@@ -398,7 +418,7 @@ export async function failBackgroundJob(
     lastErrorCode: initialErrorCode,
   });
   let exhausted =
-    (job.type === BACKGROUND_JOB_TYPES.CDR_BUNDLE && initialErrorCode === 'CdrBundleStaleError') || job.attempts >= job.maxAttempts || terminalNotificationFailure;
+    (job.type === BACKGROUND_JOB_TYPES.CDR_BUNDLE && ['CdrBundleStaleError', 'CdrBundleOutOfScopeError'].includes(initialErrorCode)) || job.attempts >= job.maxAttempts || terminalNotificationFailure;
 
   await db.$transaction(async (tx) => {
     // availableAt 之后要被 claim 拿 `availableAt <= now()` 比较，所以退避
@@ -430,13 +450,20 @@ export async function failBackgroundJob(
           updatedAt: at,
         },
       });
-      if (stranded.count > 0) {
+      // 以日志为准：此前写成 UNKNOWN 的群没有核对前，任务不能按其他错误重试或结束。
+      const unresolved = await tx.notificationLog.count({
+        where: {
+          deliveryKey: job.dedupeKey,
+          status: NotificationStatus.UNKNOWN,
+        },
+      });
+      if (stranded.count > 0 || unresolved > 0) {
         exhausted = true;
         errorCode = NOTIFICATION_DELIVERY_UNKNOWN_ERROR_CODE;
-        partialResult = addStrandedUnknowns(
-          partialResult,
-          stranded.count,
-        );
+        partialResult = addUnresolvedUnknowns(partialResult, {
+          stranded: stranded.count,
+          unresolved,
+        });
       }
     }
     const updated = await tx.backgroundJob.updateMany({
@@ -640,7 +667,8 @@ export async function retryDeadBackgroundJob(jobId: string): Promise<boolean> {
     }
     // Terminal export rows no longer retain their raw filter params. Reusing
     // the old job would therefore be both invalid and misleading; the admin
-    // must request a fresh export from the order list with current filters.
+    // must request a fresh export from that export's own page (see
+    // backgroundJobExportRequestPage) with current filters.
     if (
       job.type === BACKGROUND_JOB_TYPES.ORDER_EXPORT ||
       job.type === BACKGROUND_JOB_TYPES.AGENT_MONTHLY_BILL_EXPORT
@@ -692,8 +720,10 @@ export async function retryDeadBackgroundJob(jobId: string): Promise<boolean> {
     });
     if (updated.count !== 1) return false;
     if (job.type === 'CDR_BUNDLE') {
+      // 最后一次执行可能在写入可用下载包之后才中断；已就绪的包继续可下载，
+      // 处理器会直接沿用它结束任务。
       await tx.designBundle.updateMany({
-        where: { backgroundJobId: jobId },
+        where: { backgroundJobId: jobId, status: 'FAILED' },
         data: { status: 'PENDING', lastErrorCode: null },
       });
     }
@@ -718,9 +748,9 @@ function backgroundJobPartialResult(
   return error.partialResult as Prisma.InputJsonValue;
 }
 
-function addStrandedUnknowns(
+function addUnresolvedUnknowns(
   partialResult: Prisma.InputJsonValue | undefined,
-  count: number,
+  counts: { stranded: number; unresolved: number },
 ): Prisma.InputJsonObject {
   const base: Prisma.InputJsonObject =
     partialResult &&
@@ -738,11 +768,41 @@ function addStrandedUnknowns(
     : [];
   return {
     ...base,
-    unknown: priorUnknown + count,
-    errorCodes: priorErrorCodes.includes(STRANDED_NOTIFICATION_DELIVERY_ERROR)
-      ? priorErrorCodes
-      : [...priorErrorCodes, STRANDED_NOTIFICATION_DELIVERY_ERROR],
+    unknown: Math.max(priorUnknown + counts.stranded, counts.unresolved),
+    errorCodes:
+      counts.stranded === 0 ||
+      priorErrorCodes.includes(STRANDED_NOTIFICATION_DELIVERY_ERROR)
+        ? priorErrorCodes
+        : [...priorErrorCodes, STRANDED_NOTIFICATION_DELIVERY_ERROR],
   };
+}
+
+/**
+ * 取消通知任务后不会再发送：明确未送达、等待重试的群结束为失败。
+ * 送达结果不明的群仍留在人工核对流程里。
+ */
+async function closeCancelledNotificationDeliveries(
+  tx: Prisma.TransactionClient,
+  jobId: string,
+  at: Date,
+): Promise<void> {
+  const job = await tx.backgroundJob.findUnique({
+    where: { id: jobId },
+    select: { type: true, dedupeKey: true },
+  });
+  if (job?.type !== BACKGROUND_JOB_TYPES.NOTIFICATION) return;
+  await tx.notificationLog.updateMany({
+    where: { deliveryKey: job.dedupeKey, status: NotificationStatus.RETRYING },
+    data: {
+      status: NotificationStatus.FAILED,
+      errorMessage: NOTIFICATION_JOB_CANCELLED_ERROR,
+      deliveryAttemptId: null,
+      deliveryJobAttempt: null,
+      deliveryStateVersion: { increment: 1 },
+      lastAttemptAt: at,
+      updatedAt: at,
+    },
+  });
 }
 
 export async function cancelPendingBackgroundJob(jobId: string): Promise<boolean> {
@@ -760,6 +820,7 @@ export async function cancelPendingBackgroundJob(jobId: string): Promise<boolean
       },
     });
     if (updated.count !== 1) return false;
+    await closeCancelledNotificationDeliveries(tx, jobId, at);
     await tx.designBundle.updateMany({
       where: { backgroundJobId: jobId, status: 'PENDING' },
       data: { status: 'FAILED', lastErrorCode: 'CancelledByOperator' },

@@ -11,7 +11,7 @@ import {
   OrderPrintJobError,
 } from './print-jobs';
 import { InvalidOrderTransitionError } from './status-machine';
-import { completeOrderProductionAtPlan, PlannedCompletionError } from '../production/planned-completion';
+import { completeOrderProductionAtPlan, PlannedCompletionError, type ReviewedProductionJob } from '../production/planned-completion';
 
 export const ADMIN_ORDER_BATCH_COMMANDS = [
   'RELEASE_AND_CREATE_PRINT',
@@ -28,6 +28,8 @@ export type AdminOrderBatchItem = {
   expectedRevision: number;
   expectedWorkOrderVersion: number;
   requestJobId?: string;
+  /** 批量完成生产必填：管理员确认时列表上的待完成任务及其版本。 */
+  expectedProductionJobs?: ReviewedProductionJob[];
 };
 
 export type AdminOrderBatchItemResult =
@@ -177,11 +179,14 @@ export async function runAdminOrderBatch(
           break;
         case 'COMPLETE_PRODUCTION':
           // 业主 2026-10-01：按计划数量代师傅登记完成并计提成，逐单一个事务。
+          if (!item.expectedProductionJobs?.length) throw new AdminOrderWorkflowError('INVALID_INPUT', '缺少已核对的生产任务，请刷新列表后重新选择');
           await completeOrderProductionAtPlan(
             {
               orderId: item.orderId,
               expectedRevision: item.expectedRevision,
               expectedWorkOrderVersion: item.expectedWorkOrderVersion,
+              expectedProductionJobs: item.expectedProductionJobs,
+              idempotencyKey,
             },
             actor,
           );

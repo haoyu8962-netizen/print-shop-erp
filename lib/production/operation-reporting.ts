@@ -23,12 +23,13 @@ import {
   type ProductionCompletionTx,
 } from '../production-completion';
 import { resolveReporterPieceworkRate } from '../salary/piecework-rate-selection';
-import { PieceworkPricingError, calculatePieceworkAmount } from '../salary/piecework-pricing';
+import { PieceworkPricingError, assertPieceworkAmountInRange, calculatePieceworkAmount } from '../salary/piecework-pricing';
 import {
   pieceworkReportingDayGateLockKey,
   pieceworkSettlementLockKey,
 } from '../salary/piecework-lock';
 import { employmentCoversDate } from '../salary/employment';
+import { reportingClosedNotice } from './reportable-order';
 import {
   operationTypeForReporterAccount,
   type OperationReporterAccount,
@@ -555,18 +556,8 @@ function assertOperationIsReportable(operation: ReportableOperation): void {
       '该工序已终态，不能再追加报工',
     );
   }
-  if (
-    operation.order.status !== OrderStatus.SCHEDULING &&
-    operation.order.status !== OrderStatus.IN_PRODUCTION &&
-    operation.order.status !== OrderStatus.RELEASED &&
-    operation.order.status !== OrderStatus.FOILING &&
-    operation.order.status !== OrderStatus.PACKING
-  ) {
-    throw new OperationReportingError(
-      'ORDER_NOT_REPORTABLE',
-      `工单状态 ${operation.order.status} 不允许报工`,
-    );
-  }
+  const closedNotice = reportingClosedNotice(operation.order.status);
+  if (closedNotice) throw new OperationReportingError('ORDER_NOT_REPORTABLE', closedNotice);
 }
 
 async function computeCompletedAggregate(
@@ -701,26 +692,36 @@ async function appendPricedProductionReport(
     throw new OperationReportingError('PIECEWORK_RATE_UNAVAILABLE', '适用工价已调整，请刷新核对后重新报工');
   }
 
-  const priced = calculatePieceworkAmount(
-    {
-      operationType: operation.operationType,
-      unit: operation.unit,
-      completedQty: parsed.completed.toString(),
-      defectQty: parsed.defect.toString(),
-      reworkQty: parsed.rework.toString(),
-      ...(operation.operationType === PieceworkOperationType.PARTIAL
-        ? { passCount: operation.payrollPassCount ?? plan.passCount }
-        : {}),
-    },
-    {
-      operationType: rule.operationType,
-      unit: rule.unit,
-      amount: rule.amount.toString(),
-    },
-  );
-  const foil = await priceFoilReport(tx, { operation, reporterId: account.id, priceBookId: book.id,
-    completedQty: priced.completedQty, baseAmount: priced.amount, passCount: operation.payrollPassCount ?? plan.passCount, rule });
-  if (foil) priced.amount = foil.amount;
+  let priced;
+  let foil;
+  try {
+    priced = calculatePieceworkAmount(
+      {
+        operationType: operation.operationType,
+        unit: operation.unit,
+        completedQty: parsed.completed.toString(),
+        defectQty: parsed.defect.toString(),
+        reworkQty: parsed.rework.toString(),
+        ...(operation.operationType === PieceworkOperationType.PARTIAL
+          ? { passCount: operation.payrollPassCount ?? plan.passCount }
+          : {}),
+      },
+      {
+        operationType: rule.operationType,
+        unit: rule.unit,
+        amount: rule.amount.toString(),
+      },
+    );
+    foil = await priceFoilReport(tx, { operation, reporterId: account.id, priceBookId: book.id,
+      completedQty: priced.completedQty, baseAmount: priced.amount, passCount: operation.payrollPassCount ?? plan.passCount, rule });
+    if (foil) {
+      assertPieceworkAmountInRange(foil.amount);
+      priced.amount = foil.amount;
+    }
+  } catch (error) {
+    if (error instanceof PieceworkPricingError) throw new OperationReportingError('INVALID_INPUT', error.message);
+    throw error;
+  }
   if (foil?.reviewRequired) await tx.productionOperation.update({ where: { id: operation.id }, data: { payrollReviewRequired: true } });
   const report = await tx.productionReport.create({
     data: {

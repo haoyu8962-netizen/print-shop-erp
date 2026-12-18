@@ -49,7 +49,8 @@ describe.skipIf(!isolated)('real PostgreSQL + XLSX export snapshot', () => {
     const key = `snapshot-${randomUUID()}`;
     const order = await db.order.create({ data: {
       orderNo: key, submitterId: actor.id, createdById: actor.id, submitterRole: 'SALES', settlementType: 'EXTERNAL_SALES',
-      totalAmount: '122.00', processingAmount: '122.00',
+      status: 'CONFIRMED', pricingStatus: 'ADMIN_CONFIRMED', pricingConfirmedAt: new Date(), pricingConfirmedById: actor.id,
+      totalAmount: '122.00', processingAmount: '122.00', confirmedFee: '122.00',
       items: { create: { sequence: 1, name: 'snapshot fixture', pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL', productStructure: 'STANDARD_ENVELOPE', quantity: 1010, foilTechnique: 'FLAT', crafts: [], unitPrice: preview.suggestedUnitPrice!, fixedFee: preview.suggestedFixedFee!, subtotal: preview.suggestedSubtotal! } },
     } });
     const persisted = await db.orderItem.findFirstOrThrow({ where: { orderId: order.id } });
@@ -58,7 +59,7 @@ describe.skipIf(!isolated)('real PostgreSQL + XLSX export snapshot', () => {
     const request = await requestOrderExport({ actor, requestKey: randomUUID(), scope: 'selected', params: {}, selectedOrderIds: [order.id], durable: false });
     hooks.afterOrderRead = async () => {
       await db.$transaction(async tx => {
-        await tx.order.update({ where: { id: order.id }, data: { totalAmount: '222.00', processingAmount: '222.00' } });
+        await tx.order.update({ where: { id: order.id }, data: { totalAmount: '222.00', processingAmount: '222.00', confirmedFee: '222.00' } });
         await tx.orderItem.updateMany({ where: { orderId: order.id }, data: { subtotal: '222.00', fixedFee: '100.09' } });
       });
     };

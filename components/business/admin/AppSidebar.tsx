@@ -102,11 +102,19 @@ function parseCollapse(raw: string): Record<string, boolean> {
   }
 }
 
+// 浏览器存储读写失败（禁用、已满）时，本次打开期间改用内存中的展开状态。
+let collapseStorageUnavailable = false;
+
 function writeSidebarCollapse(next: Record<string, boolean>) {
   const raw = JSON.stringify(next);
-  window.localStorage.setItem(SIDEBAR_COLLAPSE_KEY, raw);
   cachedCollapseRaw = raw;
   cachedCollapseValue = next;
+  try {
+    window.localStorage.setItem(SIDEBAR_COLLAPSE_KEY, raw);
+    collapseStorageUnavailable = false;
+  } catch {
+    collapseStorageUnavailable = true;
+  }
   sidebarCollapseListeners.forEach((listener) => listener());
 }
 
@@ -120,7 +128,14 @@ function subscribeSidebarCollapse(listener: () => void) {
 }
 
 function getSidebarCollapseSnapshot() {
-  const raw = window.localStorage.getItem(SIDEBAR_COLLAPSE_KEY) ?? '';
+  if (collapseStorageUnavailable) return cachedCollapseValue;
+  let raw: string;
+  try {
+    raw = window.localStorage.getItem(SIDEBAR_COLLAPSE_KEY) ?? '';
+  } catch {
+    collapseStorageUnavailable = true;
+    return cachedCollapseValue;
+  }
   if (raw === cachedCollapseRaw) return cachedCollapseValue;
   cachedCollapseRaw = raw;
   cachedCollapseValue = parseCollapse(raw);

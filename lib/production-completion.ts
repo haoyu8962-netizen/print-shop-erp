@@ -4,6 +4,7 @@ import {
   type OrderExternalSalesFacts,
 } from './order/external-sales-name';
 import {
+  type OrderPurpose,
   OrderStatus,
   OutsourceStatus,
   ProductionOperationStatus,
@@ -11,9 +12,11 @@ import {
 } from '../generated/prisma/enums';
 import { transitionOrder } from './order/status-machine';
 import {
+  applyOutsourceScope,
   collectOutsourceCraftIds,
   findUndercoveredOutsourceItems,
   outsourceCoverageApplies,
+  type OutsourceScopeFacts,
 } from './outsource/coverage';
 import type { NotificationPayloadFor } from './notification/events';
 import { enqueueNotificationInTransaction } from './notification/transactional-outbox';
@@ -40,7 +43,10 @@ export type ProductionCompletionTx = {
     }) => Promise<{
       id: string;
       status: OrderStatus;
+      purpose?: OrderPurpose;
       requiresOutsource?: boolean;
+      outsourceCraftIds?: string[];
+      outsourceScopeVersion?: number | null;
       simpleProduction?: boolean;
       workOrderVersion: number;
       orderNo: string;
@@ -168,7 +174,7 @@ function blocked(
 export async function findRequiredOutsourceBlocker(
   tx: Pick<ProductionCompletionTx, 'outsourceOrder' | 'orderItem' | 'craft'>,
   orderId: string,
-  order: { requiresOutsource?: boolean },
+  order: { requiresOutsource?: boolean } & OutsourceScopeFacts,
 ): Promise<ProductionCompletionOutcome | null> {
   if (!outsourceCoverageApplies(order)) return null;
   // where 里的 orderId 同时解决了 OutsourceOrder.orderId 可空的问题：
@@ -220,7 +226,7 @@ export async function findRequiredOutsourceBlocker(
         });
   const uncovered = findUndercoveredOutsourceItems(
     items,
-    collectOutsourceCraftIds(crafts),
+    collectOutsourceCraftIds(applyOutsourceScope(order, crafts)),
     outsourceOrders,
   );
   if (uncovered.length > 0) {
@@ -236,6 +242,14 @@ export async function findRequiredOutsourceBlocker(
   return null;
 }
 
+// 只有适用外协覆盖时才写外协收货；走到这里时外协闸口已确认全部收货。
+// 单人生产只剩打包的工单既没有外协也没有需要登记的步骤，按真实情况记录。
+function completionRemark(coverageApplies: boolean, internalWorkCount: number, done: '工单完工' | '生产完成'): string {
+  if (coverageApplies) return internalWorkCount === 0 ? `外协全部收货，${done}` : '内部生产步骤与外协全部完成';
+  if (internalWorkCount === 0) return done === '工单完工' ? '没有需要登记的生产步骤，工单完工' : '没有需要登记的生产步骤，转入打包';
+  return done === '工单完工' ? '全部生产步骤完工' : '全部生产步骤完成';
+}
+
 export async function maybeCompleteProductionOrder(
   tx: ProductionCompletionTx,
   orderId: string,
@@ -248,7 +262,10 @@ export async function maybeCompleteProductionOrder(
     select: {
       id: true,
       status: true,
+      purpose: true,
       requiresOutsource: true,
+      outsourceCraftIds: true,
+      outsourceScopeVersion: true,
       simpleProduction: true,
       workOrderVersion: true,
       orderNo: true,
@@ -257,7 +274,8 @@ export async function maybeCompleteProductionOrder(
       completedAt: true,
     },
   });
-  if (!order) return notApplicable();
+  // 寄样直接待发货，没有生产完成这一事实。
+  if (!order || order.purpose === 'SAMPLE_SHIPMENT') return notApplicable();
   if (order.simpleProduction) {
     if (await tx.orderChangeRequest.count({ where: { orderId, status: 'PENDING' } })) return blocked('INTERNAL_TASKS');
     if (await tx.productionFactReview.count({ where: { job: { orderId }, status: { in: ['OPEN', 'CONFLICT'] } } })) return blocked('INTERNAL_TASKS');
@@ -371,12 +389,7 @@ export async function maybeCompleteProductionOrder(
         changedFields: {
           status: { before: order.status, after: OrderStatus.COMPLETED },
         },
-        remark:
-          internalWorkCount === 0
-            ? '外协全部收货，工单完工'
-            : coverageApplies
-              ? '内部生产步骤与外协全部完成'
-              : '全部生产步骤完工',
+        remark: completionRemark(coverageApplies, internalWorkCount, '工单完工'),
       },
     });
   } else {
@@ -410,12 +423,7 @@ export async function maybeCompleteProductionOrder(
             after: order.workOrderVersion,
           },
         },
-        remark:
-          internalWorkCount === 0
-            ? '外协全部收货，生产完成'
-            : coverageApplies
-              ? '内部生产步骤与外协全部完成'
-              : '全部生产步骤完成',
+        remark: completionRemark(coverageApplies, internalWorkCount, '生产完成'),
       },
     });
   }

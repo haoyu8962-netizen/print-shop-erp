@@ -53,9 +53,14 @@ export type PrintShipment = {
   receiverAddress?: string | null;
   expressCode?: string | null;
   carrierCode?: string | null;
+  /** 选择“其他”时登记的物流公司名称。 */
+  carrierName?: string | null;
+  /** 管理员登记过该地址的物流资料；未登记时 carrierCode 只是默认值。 */
+  carrierRegistered?: boolean;
   trackingNo?: string | null;
   lines: Array<{
     orderItemSequence: number;
+    orderItemFig?: number | null;
     orderItemName: string;
     quantity: number;
   }>;
@@ -63,7 +68,9 @@ export type PrintShipment = {
 
 export type PrintOrderItem = {
   id: string;
+  // sequence 只用于排序；纸面图号与详情一致，用已保存的图号，历史空值才用序号。
   sequence: number;
+  fig?: number | null;
   name: string;
   pricingRoute:
     | 'STOCK_BLANK'
@@ -72,6 +79,10 @@ export type PrintOrderItem = {
     | 'MANUAL_QUOTE';
   artworkVersion?: string | null;
   specification?: string | null;
+  // 实际生产宽高（毫米，十进制文本）；改尺寸后留空表示交工厂核定。
+  customSizeRequested: boolean;
+  actualWidthMm: string | null;
+  actualHeightMm: string | null;
   paperType?: string | null;
   paperWeightGsm?: number | null;
   quantity: number;

@@ -68,6 +68,44 @@ test.describe('shared workbench calculator', () => {
     await expect(page.getByRole('spinbutton', { name: '宽度', exact: true })).toHaveValue('90.5');
     await expect(page.getByRole('spinbutton', { name: '高度', exact: true })).toHaveValue('165');
   });
+  test('重选当前工单类型或从寄样、打样返回时保留自定义尺寸和全部颜色，更换类型才重新选择', async ({ page }) => {
+    await openWorkbench(page);
+    await ready(page);
+    const type = (name: string) => page.getByRole('group', { name: '工单类型', exact: true }).getByRole('button', { name, exact: true });
+    const gold = page.getByRole('button', { name: /^亚金，/ });
+    const red = page.getByRole('button', { name: /^红金(，|$)/ });
+    const custom = page.getByRole('checkbox', { name: '改尺寸（转管理员终价）' });
+    const expectConditions = async () => {
+      await expect(type('专版烫金')).toHaveAttribute('aria-pressed', 'true');
+      await expect(custom).toBeChecked();
+      await expect(page.getByRole('spinbutton', { name: '宽度', exact: true })).toHaveValue('88');
+      await expect(page.getByRole('spinbutton', { name: '高度', exact: true })).toHaveValue('162');
+      await expect(gold).toHaveAttribute('aria-pressed', 'true');
+      await expect(red).toHaveAttribute('aria-pressed', 'true');
+      await expect(quote(page).getByText('所选尺寸需要管理员单独核价')).toBeVisible();
+    };
+    await type('专版烫金').click();
+    await red.click();
+    await custom.check();
+    await page.getByRole('spinbutton', { name: '宽度', exact: true }).fill('88');
+    await page.getByRole('spinbutton', { name: '高度', exact: true }).fill('162');
+    await expectConditions();
+
+    await type('专版烫金').click();
+    await expectConditions();
+    for (const purpose of ['寄样品', '打样']) {
+      await type(purpose).click();
+      await expect(type(purpose)).toHaveAttribute('aria-pressed', 'true');
+      await type('专版烫金').click();
+      await expectConditions();
+    }
+
+    await type('局部烫金').click();
+    await expect(type('局部烫金')).toHaveAttribute('aria-pressed', 'true');
+    await expect(custom).toHaveCount(0);
+    await expect(gold).toHaveAttribute('aria-pressed', 'true');
+    await expect(red).toHaveAttribute('aria-pressed', 'false');
+  });
   test('sales changes markup locally, transfers identical item facts, and sees the same processing lines in order entry', async ({
     page,
   }) => {

@@ -1,6 +1,7 @@
 import { paperDisplayLabel } from '@/lib/rules/paper-label';
 import { isRetiredPaper } from '@/lib/rules/paper-availability';
 import { BOX_PRICE_RULES, boxPriceRuleDefinition } from '@/lib/price/box-packaging-rules';
+import { CARTON_SEGMENT_QUANTITY, COLOR_MANUAL_QUOTE_TIER } from '@/lib/price/fixed-price-tiers';
 import 'server-only';
 import { updateBlankPriceMatrixFormAction } from '@/actions/blank-paper';
 
@@ -39,6 +40,7 @@ import type {
 } from '@/lib/price/customer-price-section-workspace';
 import {
   RULE_CENTER_HREFS,
+  priceDraftChangesHref,
   priceVersionsHref,
 } from '@/lib/navigation/rule-center';
 import { cn } from '@/lib/utils';
@@ -89,6 +91,8 @@ type FieldTarget = {
 type FormAssembly = {
   rows: CustomerPriceSectionFormContext['rows'];
   blankCells: Parameters<typeof updateBlankPriceMatrixFormAction>[0]['cells'];
+  /** 空白封矩阵按纸张和规格生成输入框，这里记录草稿规则编号对应的单元格。 */
+  blankCellIdByRule: Map<string, string>;
   bindings: CustomerPriceSectionFormBinding[];
   rowIndexByRule: Map<CustomerPriceSectionRuleDto, number>;
   warnings: Set<string>;
@@ -169,14 +173,15 @@ const PRINT_PRODUCTS = [
   { code: 'EXT-COLOR-ICE-WHITE-160-MID', label: '冰白160g 中号' },
 ] as const;
 
-const ADD_PAPER_CODES = [
+/** 纸张加价的展示顺序；价目里其他纸张加价排在后面。 */
+const ADD_PAPER_ORDER: readonly string[] = [
   'CUSTOM_PAPER_VARIEGATED_PEARL_160',
   'CUSTOM_PAPER_LINEN_150',
   'CUSTOM_PAPER_RED_CARD_180',
   'CUSTOM_PAPER_RED_CARD_230',
   'CUSTOM_PAPER_GOLD_GLITTER_230',
   'CUSTOM_PAPER_SOFT_TOUCH_200',
-] as const;
+];
 
 const ADD_CRAFTS = [
   {
@@ -333,6 +338,7 @@ function buildFormAssembly(
   const assembly: FormAssembly = {
     rows: [],
     blankCells: [],
+    blankCellIdByRule: new Map(),
     bindings: [],
     rowIndexByRule: new Map(),
     warnings: new Set(),
@@ -384,6 +390,8 @@ function focusedInputId(
   focusRuleId: string | null | undefined,
 ): string | null {
   if (!focusRuleId) return null;
+  const blankCellId = assembly.blankCellIdByRule.get(focusRuleId);
+  if (blankCellId) return blankCellId;
   const rowIndex = assembly.rows.findIndex((row) => row.ruleId === focusRuleId);
   if (rowIndex < 0) return null;
 
@@ -549,7 +557,7 @@ function draftSummary(
     changeReason: source.draft.changeReason,
     changedCount: source.draft.changedCount,
     lastSavedLabel: formatShanghaiDateTime(source.draft.updatedAt),
-    compareHref: sectionHref(section, { changed: 1 }),
+    compareHref: priceDraftChangesHref(source.draft.id),
     publishHref: priceVersionsHref(source.draft.id),
   };
 }
@@ -845,10 +853,15 @@ function renderBlank(
         const selected = matched ? effectiveRule(matched) : null;
         if (matches.length > 1) assembly.warnings.add(`${paper}${column.label}有重复价格，请先修复价格规则。`);
         const id = `blank.${material?.id ?? paper}.${column.key}`;
+        if (matched?.draft) assembly.blankCellIdByRule.set(matched.draft.id, id);
         const editable = Boolean(draft && material?.available && !issue && matches.length <= 1);
-        if (editable && material) assembly.blankCells.push({ inputName: id, paperId: material.id, specificationKey: column.key });
         const amount = selected?.isActive ? selected.amount : null;
-        return { id, columnKey: column.key, value: amount !== null && amount !== undefined && Number(amount) > 0 ? amount : null,
+        const value = amount !== null && Number(amount) > 0 ? amount : null;
+        if (editable && material) {
+          assembly.blankCells.push({ inputName: id, paperId: material.id, paperLabel: material.label,
+            specificationKey: column.key, shownAmount: value });
+        }
+        return { id, columnKey: column.key, value,
           editable, disabled: Boolean(issue || matches.length > 1), changed: matched?.changed ?? false,
           emptyLabel: stopped ? '已停用' : issue || matches.length > 1 ? '资料异常' : '未启用' };
       });
@@ -1013,11 +1026,18 @@ function renderAdds(
   workspace: CustomerPriceSectionWorkspaceDto,
   assembly: FormAssembly,
 ) {
-  const paperAdjustments = ADD_PAPER_CODES.map((code) =>
-    ruleByCode(workspace.rules, code),
-  )
-    .filter((rule): rule is CustomerPriceSectionRuleDto => Boolean(rule))
-    .map((rule) =>
+  const paperOrder = (code: string) => {
+    const index = ADD_PAPER_ORDER.indexOf(code);
+    return index < 0 ? ADD_PAPER_ORDER.length : index;
+  };
+  const paperAdjustments = workspace.rules
+    .flatMap((rule) => {
+      const code = upper(effectiveRule(rule)?.code);
+      return code.startsWith('CUSTOM_PAPER_') ? [{ code, rule }] : [];
+    })
+    .sort((left, right) =>
+      paperOrder(left.code) - paperOrder(right.code) || left.code.localeCompare(right.code))
+    .map(({ rule }) =>
       adjustmentRow(
         assembly,
         rule,
@@ -1064,6 +1084,10 @@ function renderPrint(
       const matched = productRules.find(
         (rule) => printTierKey(upper(effectiveRule(rule)?.code)) === column.key,
       );
+      const manualQuote = Boolean(matched) &&
+        product.code === COLOR_MANUAL_QUOTE_TIER.productCode &&
+        column.key === `Q${COLOR_MANUAL_QUOTE_TIER.quantity}` &&
+        selectedFieldValue(matched!, 'amount') === null;
       return {
         ...(matched
           ? ruleField(
@@ -1071,9 +1095,11 @@ function renderPrint(
               `print.${product.code}.${column.key}`,
               [matched],
               'amount',
+              { allowEdit: !manualQuote },
             )
           : missingField(`print.${product.code}.${column.key}`)),
         columnKey: column.key,
+        ...(manualQuote ? { emptyLabel: '人工核价' } : {}),
       };
     });
     return { key: product.code, label: product.label, cells };
@@ -1157,6 +1183,9 @@ function renderShip(
         (effectiveRule(left)?.minQty ?? Number.MAX_SAFE_INTEGER) -
         (effectiveRule(right)?.minQty ?? Number.MAX_SAFE_INTEGER),
     );
+  const lastCarton = cartonRules.at(-1);
+  const lastLimitFixed = lastCarton !== undefined &&
+    selectedFieldValue(lastCarton, 'maxQty') === CARTON_SEGMENT_QUANTITY;
   const cartonTiers: CustomerCartonPricingTierRow[] = cartonRules.map(
     (rule, index) => {
       const next = cartonRules[index + 1];
@@ -1164,6 +1193,7 @@ function renderShip(
       if (next) {
         targets.push({ rule: next, field: 'minQty', integerOffset: 1 });
       }
+      const fixedLimit = rule === lastCarton && lastLimitFixed;
       return {
         key: effectiveRule(rule)?.code ?? `carton-${index}`,
         name: `第${index + 1}档`,
@@ -1172,6 +1202,7 @@ function renderShip(
           `ship.carton.${index}.maxQuantity`,
           selectedFieldValue(rule, 'maxQty'),
           targets,
+          fixedLimit ? { allowEdit: false, changed: false } : {},
         ),
         fee: ruleField(
           assembly,
@@ -1182,7 +1213,6 @@ function renderShip(
       };
     },
   );
-  const lastCarton = cartonRules.at(-1);
 
   const zoneRules = workspace.rules
     .filter(
@@ -1283,7 +1313,7 @@ function renderShip(
         segmentLength: readonlyField(
           'ship.carton.segmentLength',
           lastCarton ? selectedFieldValue(lastCarton, 'maxQty') : null,
-          lastCarton?.changed ?? false,
+          !lastLimitFixed && (lastCarton?.changed ?? false),
         ),
         segmentFee: readonlyField(
           'ship.carton.segmentFee',
@@ -1361,7 +1391,12 @@ export function CustomerPricingDedicatedSection({
         {focusTargetId ? (
           <CustomerPricingRuleFocus targetId={focusTargetId} />
         ) : null}
-        <CustomerPricingSectionDraftForm saveAction={saveAction}>
+        <CustomerPricingSectionDraftForm
+          draftVersion={workspace.sources
+            .map(({ draft }) => draft ? `${draft.id}:${draft.updatedAt}` : '')
+            .join('|')}
+          saveAction={saveAction}
+        >
           {sectionViewWithStatus}
         </CustomerPricingSectionDraftForm>
         <SelectedCreateDraftDialog

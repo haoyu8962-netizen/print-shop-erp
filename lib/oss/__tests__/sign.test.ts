@@ -106,6 +106,19 @@ describe('signDesignUpload — validation (runs before STS signing)', () => {
     expect(assumeRoleMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [150 * 1024 * 1024, 'ok'],
+    [200 * 1024 * 1024, 'ok'],
+    [200 * 1024 * 1024 + 1, 'invalid'],
+  ])('CDR 上限 200 MB：%s 字节签发结果为 %s', async (fileSize, status) => {
+    const r = await signDesignUpload(
+      { ...validParams, fileType: DesignFileType.CDR, fileName: 'art.cdr', fileSize, mimeType: 'application/octet-stream' },
+      configuredEnv,
+    );
+    expect(r.status).toBe(status);
+    if (r.status === 'invalid') expect(r.fieldErrors.fileSize).toEqual(['文件过大（CDR 文件上限 200 MB）']);
+  });
+
   it('accepts valid CDR (under CDR limit, .cdr extension)', async () => {
     const r = await signDesignUpload(
       {

@@ -16,10 +16,10 @@ describe('progress craft lane', () => {
     expect(await progressCraftIdsForReporter(db, { ...account, ...override })).toEqual([]);
     expect(findMany).not.toHaveBeenCalled();
   });
-  it('requires matching machine lane, active in-house craft and supports configured compatible machines', async () => {
+  it('requires matching machine lane and active craft, ignoring the later outsource flag of released steps', async () => {
     const { db, findMany } = client();
     expect(await progressCraftIdsForReporter(db, account)).toEqual(['gluing']);
-    expect(findMany).toHaveBeenCalledWith({ where: { isActive: true, isOutsource: false, defaultWorkerType: 'MACHINE', OR: [
+    expect(findMany).toHaveBeenCalledWith({ where: { isActive: true, defaultWorkerType: 'MACHINE', OR: [
       { inHouseMachineTypes: { has: 'GLUE' } },
       { inHouseMachineTypes: { isEmpty: true }, defaultMachineType: 'GLUE' },
     ] }, select: { id: true } });
@@ -27,6 +27,6 @@ describe('progress craft lane', () => {
   it('non-machine lane uses job type without imposing a personal assignment', async () => {
     const { db, findMany } = client();
     await progressCraftIdsForReporter(db, { ...account, workerType: WorkerType.PACKER, machineType: null });
-    expect(findMany).toHaveBeenCalledWith({ where: { isActive: true, isOutsource: false, defaultWorkerType: 'PACKER' }, select: { id: true } });
+    expect(findMany).toHaveBeenCalledWith({ where: { isActive: true, defaultWorkerType: 'PACKER' }, select: { id: true } });
   });
 });

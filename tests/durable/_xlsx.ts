@@ -10,6 +10,34 @@ export function readWorkbookXml(file: Buffer): string {
   return sheets.map(([, xml]) => xml).join('\n');
 }
 
+/** 一行数据，以表头为键；空单元格为 null，数字保持文件中的原文。 */
+export type WorkbookRow = Record<string, string | null>;
+
+/** 按工作表名称读取全部数据行，供逐列核对导出内容。 */
+export function readWorkbookSheets(file: Buffer): Record<string, WorkbookRow[]> {
+  const entries = readZipEntries(file);
+  const workbook = entries.get('xl/workbook.xml');
+  if (!workbook) throw new Error('Download has no XLSX workbook');
+  const names = [...workbook.matchAll(/<sheet name="([^"]*)"/g)].map((match) => unescapeXml(match[1]!));
+  return Object.fromEntries(names.map((name, index) => {
+    const xml = entries.get(`xl/worksheets/sheet${index + 1}.xml`);
+    if (!xml) throw new Error(`Download has no worksheet ${name}`);
+    const [header = [], ...rows] = [...xml.matchAll(/<row [^>]*>([\s\S]*?)<\/row>/g)].map((row) => readCells(row[1]!));
+    return [name, rows.map((cells) => Object.fromEntries(header.map((title, column) => [title ?? '', cells[column] ?? null])))];
+  }));
+}
+
+function readCells(row: string): Array<string | null> {
+  return [...row.matchAll(/<c [^>]*?(?:\/>|>([\s\S]*?)<\/c>)/g)].map((cell) => {
+    const value = cell[1]?.match(/<(?:v|t)(?: [^>]*)?>([\s\S]*?)<\/(?:v|t)>/);
+    return value ? unescapeXml(value[1]!) : null;
+  });
+}
+
+function unescapeXml(text: string): string {
+  return text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&amp;', '&');
+}
+
 function readZipEntries(file: Buffer): Map<string, string> {
   const endSignature = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
   const endOffset = file.lastIndexOf(endSignature);

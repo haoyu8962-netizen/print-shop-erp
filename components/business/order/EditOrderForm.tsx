@@ -8,7 +8,6 @@ import { OrderExternalSalesField } from './OrderExternalSalesField';
 import type { EditableShipment } from '@/lib/order/edit-shipment-fields';
 import { OrderReceiverContactFields } from './OrderReceiverContactFields';
 import { ReceiverAddressPasteField } from './ReceiverAddressPasteField';
-import { applyParsedReceiverFact } from '@/lib/order/receiver-address-paste';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { ActionNotice } from '@/components/ui-business';
 import Link from 'next/link';
@@ -49,6 +48,8 @@ type Props = {
   shipments?: readonly EditableShipment[];
   isExternalSales?: boolean;
   isSfCollect?: boolean;
+  /** 工单按收件省份另计运费（打样与免费单不另计），改地址时要核对省份。 */
+  billsFreight?: boolean;
   blocked?: boolean;
   busy?: boolean;
   packagingDetails?: ReactNode;
@@ -76,6 +77,7 @@ export function EditOrderForm({
   shipments,
   isExternalSales = false,
   isSfCollect = false,
+  billsFreight = true,
   blocked = false,
   busy = false,
   packagingDetails,
@@ -205,7 +207,7 @@ export function EditOrderForm({
         <OrderDeliveryFieldsSection {...{
           delivery, shipments, pendingLocked,
           setDelivery, isExternalSales, changeDelivery, state,
-          isSfCollect,
+          isSfCollect, billsFreight,
         }} />
       ) : null}
 
@@ -276,6 +278,7 @@ type RenderOrderDeliveryFieldsOptions = {
   ) => void;
   state: OrderMutationResult | null;
   isSfCollect: boolean;
+  billsFreight: boolean;
 };
 
 function OrderDeliveryFieldsSection({
@@ -287,6 +290,7 @@ function OrderDeliveryFieldsSection({
   changeDelivery,
   state,
   isSfCollect,
+  billsFreight,
 }: RenderOrderDeliveryFieldsOptions): ReactNode {
   return (
     <Card aria-label="配送信息">
@@ -316,7 +320,6 @@ function OrderDeliveryFieldsSection({
               </legend>
               <OrderReceiverContactFields
                 idPrefix={`edit-shipment-${index}`}
-                controlled
                 receiverName={row.receiverName}
                 receiverPhone={row.receiverPhone}
                 disabled={disabled}
@@ -335,11 +338,11 @@ function OrderDeliveryFieldsSection({
                 maxLength={256}
                 disabled={disabled}
                 value={row.receiverAddress ?? ''}
-                onChange={(next, parsed, source) => {
+                onChange={(next, change) => {
                   changeDelivery(index, 'receiverAddress', next);
-                  const name = applyParsedReceiverFact(row.receiverName, parsed.receiverName, source);
+                  const name = change.resolve('receiverName', row.receiverName);
                   if (name !== (row.receiverName ?? '')) changeDelivery(index, 'receiverName', name);
-                  const phone = applyParsedReceiverFact(row.receiverPhone, parsed.receiverPhone, source);
+                  const phone = change.resolve('receiverPhone', row.receiverPhone);
                   if (phone !== (row.receiverPhone ?? '')) changeDelivery(index, 'receiverPhone', phone);
                 }}
               />
@@ -357,10 +360,10 @@ function OrderDeliveryFieldsSection({
                 </div>
                 <div className="self-center text-sm">
                   <span className="text-muted-foreground">计费省份：</span>
-                  {isSfCollect ? '顺丰到付' : (row.destinationProvince ?? '未核定')}
+                  {isSfCollect ? '顺丰到付' : billsFreight ? (row.destinationProvince ?? '未核定') : '不另计运费'}
                 </div>
               </div>
-              {addressChanged && !isSfCollect ? (
+              {addressChanged && !isSfCollect && billsFreight ? (
                 <div className="rounded-md border border-warning/40 p-3">
                   <label className="flex min-h-11 items-center gap-1 text-sm">
                     <Checkbox
@@ -469,7 +472,6 @@ function OrderBasicFieldsSection({
           <>
             <div className="sm:col-span-2">
               <OrderReceiverContactFields
-                controlled
                 receiverName={mainReceiver.name}
                 receiverPhone={mainReceiver.phone}
                 onNameChange={(name) => setMainReceiver((current) => ({ ...current, name }))}
@@ -499,11 +501,11 @@ function OrderBasicFieldsSection({
                 value={mainReceiver.address}
                 invalid={fieldErrors(state, 'receiverAddress').length > 0}
                 describedBy={fieldErrors(state, 'receiverAddress')[0] ? 'receiverAddress-error' : undefined}
-                onChange={(next, parsed, source) =>
+                onChange={(next, change) =>
                   setMainReceiver((current) => ({
                     address: next,
-                    name: applyParsedReceiverFact(current.name, parsed.receiverName, source),
-                    phone: applyParsedReceiverFact(current.phone, parsed.receiverPhone, source),
+                    name: change.resolve('receiverName', current.name),
+                    phone: change.resolve('receiverPhone', current.phone),
                   }))
                 }
                 after={

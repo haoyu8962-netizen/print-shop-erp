@@ -1,7 +1,7 @@
 // 工艺字典（SPEC §6.1 / 附录 B）、产品字典与分类树（SPEC §4.1 / 附录 C）
 // 由 lib/auth/schemas.ts 按域拆出（2026-09-14）；对外仍通过 lib/auth/schemas.ts 统一导出。
 import { z } from 'zod';
-import { ProductCategory } from '../../../generated/prisma/enums';
+import { MachineType, ProductCategory } from '../../../generated/prisma/enums';
 import { formBoolean, productTextFieldOptional } from './shared';
 
 // Code is the stable machine-facing identifier — referenced by production
@@ -37,10 +37,16 @@ const sortOrderField = z.coerce
   .min(1, '排序必须 ≥ 1（建议从 10 起，每 10 留一档）')
   .max(9999, '排序过大');
 
+// 能否留空取决于工艺是否厂内生产及其已有设置，由 lib/craft.ts 判断。
+const craftMachineTypesField = z
+  .array(z.nativeEnum(MachineType, { message: '生产机型无效，请重新选择' }))
+  .default([]);
+
 export const createCraftSchema = z.object({
   name: craftNameField,
   code: optionalCraftCodeField,
   isOutsource: formBoolean,
+  machineTypes: craftMachineTypesField,
   sortOrder: sortOrderField,
 });
 
@@ -49,6 +55,7 @@ export type CreateCraftInput = z.infer<typeof createCraftSchema>;
 export const updateCraftSchema = z.object({
   name: craftNameField,
   isOutsource: formBoolean,
+  machineTypes: craftMachineTypesField,
   sortOrder: sortOrderField,
 });
 

@@ -131,6 +131,28 @@ describe('writeAuditLog', () => {
     });
   });
 
+  it('定时任务的用户字段留空，来源写入显示名称和 trigger', async () => {
+    await writeAuditLog({
+      actor: { scheduledTask: 'CRON_DAILY_SALARY', displayName: '系统日结' },
+      action: 'LOCK',
+      entityType: 'PieceworkSettlement',
+      entityId: 'settlement-1',
+      requestMetadata: { source: 'piecework-settlement' },
+    });
+
+    expect(dbMock.businessAuditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          actorId: null,
+          actorRole: null,
+          actorUsername: null,
+          actorDisplayName: '系统日结',
+          requestMetadata: { source: 'piecework-settlement', trigger: 'CRON_DAILY_SALARY' },
+        }),
+      }),
+    );
+  });
+
   it('can write through the caller transaction client', async () => {
     const tx = {
       businessAuditLog: { create: vi.fn().mockResolvedValue({ id: 'audit2' }) },

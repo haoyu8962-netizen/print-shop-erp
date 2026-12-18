@@ -62,6 +62,7 @@ describe('resolveUnknownNotification', () => {
     status: 'UNKNOWN',
     errorMessage: 'HTTP 500',
     deliveryKey: 'notification:ORDER_SUBMITTED:order-1',
+    destinationFingerprint: 'a'.repeat(64),
     deliveryStateVersion: 7,
     sentAt: null,
     lastAttemptAt: attemptedAt,
@@ -102,6 +103,7 @@ describe('resolveUnknownNotification', () => {
       rearmed: false,
       completed: true,
       retiredClosedCount: 0,
+      unverifiableClosedCount: 0,
     });
 
     expect(txMock.notificationLog.updateMany).toHaveBeenCalledWith({
@@ -149,6 +151,7 @@ describe('resolveUnknownNotification', () => {
       rearmed: false,
       completed: true,
       retiredClosedCount: 0,
+      unverifiableClosedCount: 0,
     });
 
     expect(txMock.notificationLog.updateMany).toHaveBeenCalledWith({
@@ -207,6 +210,7 @@ describe('resolveUnknownNotification', () => {
       rearmed: false,
       completed: true,
       retiredClosedCount: 0,
+      unverifiableClosedCount: 0,
     });
 
     expect(txMock.backgroundJob.updateMany).toHaveBeenCalledWith({
@@ -248,6 +252,7 @@ describe('resolveUnknownNotification', () => {
       rearmed: false,
       completed: true,
       retiredClosedCount: 0,
+      unverifiableClosedCount: 0,
     });
 
     expect(txMock.notificationLog.updateMany).toHaveBeenCalledWith(
@@ -361,6 +366,7 @@ describe('resolveUnknownNotification', () => {
           rearmed: false,
           completed: false,
           retiredClosedCount: 2,
+          unverifiableClosedCount: 0,
         });
 
         for (const row of retrying) {
@@ -443,7 +449,7 @@ describe('resolveUnknownNotification', () => {
       .mockResolvedValueOnce(1)
       .mockResolvedValueOnce(0);
     txMock.notificationLog.findMany.mockResolvedValue([
-      { id: 'log-1', deliveryStateVersion: 8 },
+      { id: 'log-1', deliveryStateVersion: 8, destinationFingerprint: 'a'.repeat(64) },
     ]);
 
     await expect(
@@ -459,6 +465,7 @@ describe('resolveUnknownNotification', () => {
       rearmed: false,
       completed: false,
       retiredClosedCount: 0,
+      unverifiableClosedCount: 0,
     });
     expect(txMock.notificationLog.updateMany.mock.calls[0]![0]).toEqual(
       expect.objectContaining({
@@ -479,6 +486,7 @@ describe('resolveUnknownNotification', () => {
       rearmed: true,
       completed: false,
       retiredClosedCount: 0,
+      unverifiableClosedCount: 0,
     });
 
     expect(txMock.backgroundJob.updateMany).toHaveBeenCalledTimes(1);

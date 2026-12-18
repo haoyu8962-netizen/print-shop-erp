@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { test, expect } from '@playwright/test';
-import { E2E_USERS, E2E_PASSWORD, getUserIdByUsername, login, seedDashboardSnapshot, expectNoNextErrorOverlay } from './_helpers';
+import { prepareAssignedProduction } from './_assigned-production';
+import { E2E_USERS, E2E_PASSWORD, getUserIdByUsername, login, seedDashboardSnapshot, expectNoNextErrorOverlay, withDb } from './_helpers';
 
 test('analytics filters, detail links, five read-only views and CSV exports work together', async ({ page }) => {
   test.setTimeout(120_000);
@@ -37,6 +39,174 @@ test('analytics filters, detail links, five read-only views and CSV exports work
   const orderLink = details.locator('a[href^="/orders/"]').first();
   const href = await orderLink.getAttribute('href');
   await orderLink.click(); await expect(page).toHaveURL(new RegExp(`${href}$`));
+});
+
+test('待核加工费在总览、订单与收费和导出中说明一致，只有快递费待核的工单照常显示加工费', async ({ page }) => {
+  test.setTimeout(150_000);
+  const data = prepareAssignedProduction<{ salesId: string; freight: { orderNo: string; amount: string }; item: { orderNo: string } }>(`
+    const { createExternalDraft, submitWithLatestQuote } = require('./lib/order/__tests__/fixtures/external-order.ts');
+    const submitted = async (input) => {
+      const orderId = await createExternalDraft(facts.sales, input);
+      await submitWithLatestQuote(orderId, facts.sales);
+      const order = await db.order.update({ where: { id: orderId }, data: { customName: null, submittedAt: new Date('2026-05-21T04:00:00Z') } });
+      return { orderNo: order.orderNo, amount: order.processingAmount.toFixed(2) };
+    };
+    return { salesId: facts.sales.id,
+      freight: await submitted({ quantity: 2200, unitsPerBag: 10 }),
+      item: await submitted({ quantity: 1000, unitsPerBag: 1, mixedSecondStyle: true, customSizeSecondStyle: true, isSfCollect: true }) };
+  `);
+  const query = `from=2026-05-21&to=2026-05-21&sales=${data.salesId}`;
+  const hint = '含入袋加工费；1 单待核价，仅含已报价部分';
+  await login(page, { from: `/owner/analytics?${query}`, username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+  await expect(page.locator('[data-slot="dashboard-charts-deferred"]').getByText(hint, { exact: true })).toBeVisible();
+
+  await page.goto(`/owner/analytics?view=orders&${query}`);
+  const report = page.locator('[data-slot="analytics-report"]:visible');
+  await expect(report.getByText(hint, { exact: true })).toBeVisible();
+  const details = page.getByRole('region', { name: '工单明细', exact: true });
+  const amount = (orderNo: string) => details.getByRole('row').filter({ hasText: orderNo }).getByRole('cell').nth(4);
+  await expect(amount(data.freight.orderNo)).toContainText(data.freight.amount);
+  await expect(amount(data.item.orderNo)).toHaveText('待核对');
+
+  for (const view of ['overview', 'orders']) {
+    const response = await page.request.get(`/api/owner/analytics/export?view=${view}&${query}`);
+    expect(response.status()).toBe(200);
+    const rows = (await response.text()).split('\r\n').map(line => line.slice(1, -1).split('","'));
+    const row = (label: string) => rows.find(cells => cells[0] === label) ?? [];
+    expect(row('加工费')[2]).toBe(hint);
+    expect(row(data.freight.orderNo)[4]).toBe(data.freight.amount);
+    expect(row(data.item.orderNo)[4]).toBe('待核对');
+  }
+  await expectNoNextErrorOverlay(page);
+});
+
+test('纸张分布按现行名称合并，点开后的单数、数量和导出与该行一致', async ({ page }) => {
+  test.setTimeout(150_000);
+  const data = prepareAssignedProduction<{ salesId: string }>(`
+    const { createExternalDraft, submitWithLatestQuote } = require('./lib/order/__tests__/fixtures/external-order.ts');
+    for (const [quantity, paperType] of [[1000, '160g杂色珠光'], [2000, '160g杂色珠光纸'], [3000, '160g冰白纸']]) {
+      const orderId = await createExternalDraft(facts.sales, { quantity, unitsPerBag: 1 });
+      await submitWithLatestQuote(orderId, facts.sales);
+      await db.order.update({ where: { id: orderId }, data: { submittedAt: new Date('2026-05-22T04:00:00Z') } });
+      await db.orderItem.updateMany({ where: { orderId }, data: { paperType } });
+    }
+    return { salesId: facts.sales.id };
+  `);
+  const query = `view=structure&from=2026-05-22&to=2026-05-22&sales=${data.salesId}`;
+  await login(page, { from: `/owner/analytics?${query}`, username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+  const papers = page.getByRole('region', { name: '纸张分布', exact: true });
+  const details = page.getByRole('region', { name: '款式明细', exact: true });
+  const cells = (name: string) => papers.getByRole('row').filter({ hasText: name }).getByRole('cell');
+  await expect(cells('160g杂色珠光纸')).toHaveText(['160g杂色珠光纸', '2', '3000']);
+  await expect(cells('160g冰白珠光纸')).toHaveText(['160g冰白珠光纸', '1', '3000']);
+  await expect(details.getByText('160g冰白珠光纸', { exact: true })).toBeVisible();
+
+  await papers.getByRole('link', { name: '160g杂色珠光纸', exact: true }).click();
+  await expect(page.getByLabel('纸张全称', { exact: true })).toHaveValue('160g杂色珠光纸');
+  await expect(cells('160g冰白珠光纸')).toHaveCount(0);
+  await expect(cells('160g杂色珠光纸')).toHaveText(['160g杂色珠光纸', '2', '3000']);
+  await expect(details.getByText('160g杂色珠光纸', { exact: true })).toHaveCount(2);
+
+  const response = await page.request.get(`/api/owner/analytics/export?${query}&paper=${encodeURIComponent('160g冰白纸')}`);
+  expect(response.status()).toBe(200);
+  const csv = await response.text();
+  expect(csv).toContain('"纸张","160g冰白珠光纸"');
+  expect(csv).toContain('"160g冰白珠光纸","1","3000"');
+  expect(csv).not.toContain('冰白纸');
+  await expectNoNextErrorOverlay(page);
+});
+
+test('采购汇总里超过 120 字的供应商全称，点开链接和按名称导出都能筛出该供应商', async ({ page }) => {
+  test.setTimeout(90_000);
+  const suffix = randomUUID().slice(0, 8);
+  const supplierName = `长名称供应商${suffix}`.padEnd(125, '丙');
+  await withDb(async (db) => {
+    const material = (await db.query<{ id: string }>('SELECT id FROM "Material" ORDER BY "createdAt" LIMIT 1')).rows[0];
+    if (!material) throw new Error('隔离库缺少物料');
+    await db.query(
+      `INSERT INTO "PurchaseOrder" (id,"purchaseNo","supplierCode","supplierName",status,"createdAt","updatedAt")
+       VALUES ($1,$2,$3,$4,'ORDERED','2026-04-14T04:00:00Z',now() AT TIME ZONE 'UTC')`,
+      [`e2e-long-supplier-${suffix}`, `PO-LONG-${suffix}`, `LONG-${suffix}`, supplierName],
+    );
+    await db.query(
+      `INSERT INTO "PurchaseOrderItem" (id,"purchaseOrderId","materialId",quantity,"unitCost","updatedAt")
+       VALUES ($1,$2,$3,7,1,now() AT TIME ZONE 'UTC')`,
+      [`e2e-long-supplier-item-${suffix}`, `e2e-long-supplier-${suffix}`, material.id],
+    );
+  });
+  const query = 'view=inventory&from=2026-04-14&to=2026-04-14';
+  await login(page, { from: `/owner/analytics?${query}`, username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+  await page.getByRole('region', { name: '供应商采购', exact: true }).getByRole('link', { name: supplierName, exact: true }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get('supplier') === supplierName);
+  await expect(page.getByLabel('供应商全称', { exact: true })).toHaveValue(supplierName);
+  await expect(page.getByRole('alert').filter({ hasText: '筛选条件无效' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: '采购下单明细', exact: true }).getByText(`PO-LONG-${suffix}`, { exact: true })).toBeVisible();
+
+  const response = await page.request.get(`/api/owner/analytics/export?${query}&supplier=${encodeURIComponent(supplierName)}`);
+  expect(response.status()).toBe(200);
+  expect(await response.text()).toContain(`PO-LONG-${suffix}`);
+  const tooLong = await page.request.get(`/api/owner/analytics/export?${query}&supplier=${encodeURIComponent(supplierName.padEnd(129, '丙'))}`);
+  expect(tooLong.status()).toBe(400);
+  await expectNoNextErrorOverlay(page);
+});
+
+test('大额采购的明细、供应商合计与总额在页面和导出中逐分一致', async ({ page }) => {
+  test.setTimeout(90_000);
+  const suffix = randomUUID().slice(0, 8);
+  const supplier = `大额供应商${suffix}`, purchaseId = `e2e-large-${suffix}`;
+  await withDb(async db => {
+    await db.query('INSERT INTO "Material" (id,code,name,category,unit,"updatedAt") VALUES ($1,$2,$3,\'OTHER\',\'件\',NOW())', [purchaseId, `E2E-LARGE-${suffix}`, `大额物料${suffix}`]);
+    await db.query('INSERT INTO "PurchaseOrder" (id,"purchaseNo","supplierCode","supplierName","createdAt","updatedAt") VALUES ($1,$2,$3,$4,\'2026-05-23 04:00:00\',NOW())', [purchaseId, `E2E-LARGE-${suffix}`, `E2E-LARGE-${suffix}`, supplier]);
+    for (const [index, quantity, unitCost] of [[1, '1000000001.01', '100001'], [2, '1000000000.01', '900000']]) {
+      await db.query('INSERT INTO "PurchaseOrderItem" (id,"purchaseOrderId","materialId",quantity,"unitCost","updatedAt") VALUES ($1,$2,$3,$4,$5,NOW())', [`${purchaseId}-${index}`, purchaseId, purchaseId, quantity, unitCost]);
+    }
+  });
+  const query = `view=inventory&from=2026-05-23&to=2026-05-23&supplier=${encodeURIComponent(supplier)}`;
+  await login(page, { from: `/owner/analytics?${query}`, username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+  const details = page.getByRole('region', { name: '采购下单明细', exact: true });
+  await expect(details.getByRole('row').filter({ hasText: '1000000001.01' }).getByRole('cell').last()).toHaveText('¥ 100,001,000,101,001.01');
+  await expect(page.getByRole('region', { name: '供应商采购', exact: true }).getByRole('row').filter({ hasText: supplier }).getByRole('cell').nth(2)).toHaveText('¥ 1,000,001,000,110,001.01');
+  await expect(page.locator('[data-slot="analytics-report"]:visible').getByText('¥ 1,000,001,000,110,001.01', { exact: true })).toHaveCount(2);
+
+  const response = await page.request.get(`/api/owner/analytics/export?${query}`);
+  expect(response.status()).toBe(200);
+  const csv = await response.text();
+  expect(csv).toContain('"100001000101001.01"');
+  expect(csv).toContain('"采购已知金额","1000001000110001.01"');
+  await expectNoNextErrorOverlay(page);
+});
+
+test('销售转岗后仍可在筛选中按姓名选到本人，页面与导出都能查到原工单', async ({ page }) => {
+  test.setTimeout(150_000);
+  const data = prepareAssignedProduction<{ salesId: string; orderNo: string }>(`
+    const { createExternalDraft, submitWithLatestQuote } = require('./lib/order/__tests__/fixtures/external-order.ts');
+    const orderId = await createExternalDraft(facts.sales, { quantity: 1000, unitsPerBag: 1 });
+    await submitWithLatestQuote(orderId, facts.sales);
+    const order = await db.order.update({ where: { id: orderId }, data: { customName: null, submittedAt: new Date('2026-05-24T04:00:00Z') } });
+    return { salesId: facts.sales.id, orderNo: order.orderNo };
+  `);
+  const name = `转岗销售${randomUUID().slice(0, 8)}`;
+  await withDb(db => db.query('UPDATE "User" SET role=\'WORKER\', "workerType"=\'MACHINE\', "machineType"=\'HAND_PRESS\', "displayName"=$2 WHERE id=$1', [data.salesId, name]));
+  await login(page, { from: '/owner/analytics?view=orders&from=2026-05-24&to=2026-05-24', username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+  const sales = page.getByRole('combobox', { name: '销售', exact: true });
+  await expect(sales.locator('option').filter({ hasText: name })).toHaveCount(1);
+  await expect(sales.locator('optgroup[label="已转岗，有历史数据"] option').filter({ hasText: name })).toHaveCount(1);
+  await sales.selectOption({ label: name });
+  await page.getByRole('button', { name: '筛选', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`sales=${data.salesId}`));
+  await expect(page.getByRole('navigation', { name: '分析明细分页' })).toContainText('共 1 条');
+  await expect(page.getByRole('row').filter({ has: page.getByRole('link', { name: data.orderNo, exact: true }) })).toContainText(name);
+  await page.reload();
+  await expect(sales.locator('option:checked')).toHaveText(name);
+
+  await page.getByRole('navigation', { name: '经营分析视图' }).getByRole('link', { name: '经营总览', exact: true }).click();
+  await expect(page.locator('[data-slot="dashboard-chart-ranking-card"]')).toContainText(name);
+  await expect(sales.locator('option:checked')).toHaveText(name);
+
+  const response = await page.request.get(`/api/owner/analytics/export?view=orders&from=2026-05-24&to=2026-05-24&sales=${data.salesId}`);
+  expect(response.status()).toBe(200);
+  expect(await response.text()).toContain(`"${data.orderNo}","${name}"`);
+  await expectNoNextErrorOverlay(page);
 });
 
 test('analytics rejects invalid ranges and unauthorized CSV sessions', async ({ page }) => {

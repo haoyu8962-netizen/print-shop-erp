@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -128,4 +129,44 @@ it('requires the acknowledgement tick, keeps L3 non-red and renames the dismiss 
   await expect.element(action).toBeEnabled();
   await action.click();
   expect(confirm).toHaveBeenCalledExactlyOnceWith('客户撤单');
+});
+
+it('enforces the minimum reason length and keeps a caller-held reason only after confirming', async () => {
+  const submit = vi.fn();
+  function KeptReasonForm() {
+    const [reason, setReason] = useState('');
+    return <>
+      <form id="kept-reason-form" onSubmit={(event) => {
+        event.preventDefault();
+        submit(new FormData(event.currentTarget).get('reason'));
+      }} />
+      <ConfirmActionController level="L3" formId="kept-reason-form" reasonLabel="改期原因" reasonMinLength={2}
+        reason={reason} onReasonChange={setReason} trigger={<Button>调整生效时间</Button>}>
+        <ConfirmActionDialog action="调整生效时间" changes={[]} consequences={['新时间之后的工单受影响。']} confirmText="确认改期" />
+      </ConfirmActionController>
+    </>;
+  }
+  flushSync(() => root.render(<KeptReasonForm />));
+  const open = () => page.getByRole('button', { name: '调整生效时间' }).click();
+  const reason = page.getByRole('textbox', { name: /改期原因/ });
+  const action = page.getByRole('button', { name: '确认改期', exact: true });
+  await open();
+  await expect.element(page.getByText('必填，至少 2 个字符，最多 500 个字符。')).toBeVisible();
+  await reason.fill('缓');
+  await expect.element(action).toBeDisabled();
+  await reason.fill('延后到下月');
+  await action.click();
+  expect(submit).toHaveBeenCalledExactlyOnceWith('延后到下月');
+  await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument();
+
+  // 关闭后表单再次提交（如在表单内按回车），不会带上上次的原因。
+  await expect.poll(() => document.querySelector<HTMLInputElement>('input[type="hidden"][name="reason"]')?.value).toBe('');
+  document.querySelector<HTMLFormElement>('#kept-reason-form')!.requestSubmit();
+  expect(submit).toHaveBeenLastCalledWith('');
+
+  await open();
+  await expect.element(reason).toHaveValue('延后到下月');
+  await page.getByRole('button', { name: '取消', exact: true }).click();
+  await open();
+  await expect.element(reason).toHaveValue('');
 });

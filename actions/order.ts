@@ -88,6 +88,7 @@ import { Role } from '@/generated/prisma/enums';
 import { ProductionOperationMaterializationError } from '@/lib/production/operation-materialization-service';
 import { ProductionInputError } from '@/lib/production/input-error';
 import { cancelReworkOrder, ReworkCancelError } from '@/lib/order/rework-cancel';
+import { findOrdersBySubmissionIds, readOrderSubmissionResult, type CreatedOrderMatch, type OrderSubmissionResult } from '@/lib/order/submission-result';
 
 // Accepts a pre-parsed `CreateOrderInput` rather than FormData because
 // items is a nested array and `FormData` flattens poorly. The UI layer
@@ -231,6 +232,7 @@ export async function submitOrderAction(
         quoteToken: err.quoteToken,
         quotedFee: err.quotedFee,
         quotedFeeCompleteness: err.quotedFeeCompleteness,
+        latestFees: err.latestFees,
         message: err.message,
       };
     }
@@ -242,6 +244,23 @@ export async function submitOrderAction(
     }
     throw err;
   }
+}
+
+/** 建单页没有收到提交回执时核对原工单，只返回本人（管理员为全部）的工单。 */
+export async function readOrderSubmissionResultAction(
+  orderId: unknown,
+): Promise<OrderSubmissionResult> {
+  const actor = await requirePermission('order:create');
+  if (typeof orderId !== 'string' || !orderId) return { state: 'missing' };
+  return readOrderSubmissionResult(orderId, actor);
+}
+
+/** 恢复本机草稿前核对其建单编号是否已有工单；只返回本人创建的。 */
+export async function findCreatedOrdersAction(submissionIds: unknown): Promise<CreatedOrderMatch[]> {
+  const actor = await requirePermission('order:create');
+  if (!Array.isArray(submissionIds)) return [];
+  const ids = submissionIds.filter((id): id is string => typeof id === 'string' && id.length <= 64).slice(0, 20);
+  return ids.length > 0 ? findOrdersBySubmissionIds(ids, actor) : [];
 }
 
 export async function cancelOrderAction(
@@ -678,7 +697,8 @@ export async function reviewOrderChangeRequestAction(
     revalidatePath('/worker/orders');
     return { status: 'success', requestStatus: request.status };
   } catch (error) {
-    if (error instanceof OrderChangeRequestError) {
+    // 生产情况待核实属于可处理的业务提示，需带回具体师傅、工序和核对步骤。
+    if (error instanceof OrderChangeRequestError || error instanceof ProductionInputError) {
       return { status: 'error', message: error.message };
     }
     throw error;
@@ -734,7 +754,7 @@ export async function previewOrderCancellationSettlementAction(
       preview: await previewOrderCancellationSettlement(parsed.data, actor),
     };
   } catch (error) {
-    if (error instanceof OrderChangeRequestError) {
+    if (error instanceof OrderChangeRequestError || error instanceof ProductionInputError) {
       return { status: 'error', message: error.message };
     }
     throw error;
@@ -765,7 +785,7 @@ export async function previewOrderChangeRequestPricingAction(
     );
     return { status: 'success', preview };
   } catch (error) {
-    if (error instanceof OrderChangeRequestError) {
+    if (error instanceof OrderChangeRequestError || error instanceof ProductionInputError) {
       return { status: 'error', message: error.message };
     }
     throw error;

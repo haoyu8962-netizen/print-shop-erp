@@ -272,7 +272,7 @@ describe('durable order PDF jobs', () => {
     ).resolves.toEqual({ status: 'failed', errorCode: 'JobNotFound' });
   });
 
-  it('拒绝返回同一工单的旧版 PDF 任务', async () => {
+  it.each([BackgroundJobStatus.SUCCEEDED, BackgroundJobStatus.PENDING])('同一工单升版后的旧任务（%s）提示工单已更新，不返回旧文件', async (status) => {
     dbMock.backgroundJob.findUnique.mockResolvedValue({
       type: 'ORDER_PDF',
       payload: {
@@ -280,9 +280,10 @@ describe('durable order PDF jobs', () => {
         expectedWorkOrderVersion: 2,
         actor: { id: 'user-1', role: Role.ADMIN },
       },
-      status: BackgroundJobStatus.SUCCEEDED,
+      status,
       result: { artifactName: 'old-version.pdf' },
       lastErrorCode: null,
+      createdAt: new Date(),
     });
 
     await expect(
@@ -293,7 +294,21 @@ describe('durable order PDF jobs', () => {
           workOrderVersion: 3,
         },
       }),
-    ).resolves.toEqual({ status: 'failed', errorCode: 'JobNotFound' });
+    ).resolves.toEqual({ status: 'failed', errorCode: 'OrderPdfVersionStaleError' });
+    expect(dbMock.backgroundWorkerHeartbeat.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('旧版任务属于其他操作人时仍按找不到任务处理', async () => {
+    dbMock.backgroundJob.findUnique.mockResolvedValue({
+      type: 'ORDER_PDF',
+      payload: { orderId: 'order-1', expectedWorkOrderVersion: 2, actor: { id: 'other-user', role: Role.ADMIN } },
+      status: BackgroundJobStatus.PENDING,
+      result: null,
+      lastErrorCode: null,
+    });
+    await expect(waitForOrderPdfJob('job-pdf', {
+      expected: { orderId: 'order-1', actorId: 'user-1', actorRole: Role.ADMIN, workOrderVersion: 3 },
+    })).resolves.toEqual({ status: 'failed', errorCode: 'JobNotFound' });
   });
 
   it('工人渲染前发现工单已升版时失败关闭', async () => {

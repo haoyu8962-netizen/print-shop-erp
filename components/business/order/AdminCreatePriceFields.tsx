@@ -16,6 +16,7 @@ export function AdminCreatePriceFields({
   onChange,
   disabled,
   suggestedAmount,
+  suggestedAmountStale = false,
   error,
   title = '款式加工费',
   priceLabel = '本款加工费（元）',
@@ -28,7 +29,10 @@ export function AdminCreatePriceFields({
   factsKey: string;
   onChange: (value: Price | undefined) => void;
   disabled: boolean;
+  /** 与 factsKey 对应条件一致的自动报价；条件已变化时不传旧金额。 */
   suggestedAmount?: string | null;
+  /** 已有报价对应的是之前的条件，新报价尚未返回。 */
+  suggestedAmountStale?: boolean;
   error?: string;
   title?: string;
   priceLabel?: string;
@@ -70,6 +74,8 @@ export function AdminCreatePriceFields({
           <span className="text-sm text-muted-foreground">
             自动报价 {formatRate(suggestedAmount)}
           </span>
+        ) : suggestedAmountStale ? (
+          <span className="text-sm text-muted-foreground">自动报价待更新</span>
         ) : null}
       </div>
       {value ? (

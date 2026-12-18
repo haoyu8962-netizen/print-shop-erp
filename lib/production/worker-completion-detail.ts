@@ -8,7 +8,7 @@ export function getWorkerCompletionJob(id: string, workerId: string) {
   return db.productionJob.findFirst({
     where: { id, workerId },
     include: {
-      order: { select: { id: true, orderNo: true, customName: true, workOrderVersion: true, remark: true } },
+      order: { select: { id: true, orderNo: true, customName: true, workOrderVersion: true, remark: true, items: { select: { id: true, sequence: true } } } },
       wages: { where: { workerId } },
     },
   });

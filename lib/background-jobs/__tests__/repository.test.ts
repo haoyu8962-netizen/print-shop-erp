@@ -15,7 +15,7 @@ const { dbMock } = vi.hoisted(() => ({
       create: vi.fn(),
       update: vi.fn(),
     },
-    notificationLog: { updateMany: vi.fn() },
+    notificationLog: { updateMany: vi.fn(), count: vi.fn() },
     designBundle: { updateMany: vi.fn() },
     orderExport: { updateMany: vi.fn() },
     agentMonthlyBillExport: { updateMany: vi.fn() },
@@ -88,6 +88,7 @@ beforeEach(() => {
   dbMock.orderExport.updateMany.mockResolvedValue({ count: 0 });
   dbMock.agentMonthlyBillExport.updateMany.mockResolvedValue({ count: 0 });
   dbMock.notificationLog.updateMany.mockResolvedValue({ count: 0 });
+  dbMock.notificationLog.count.mockResolvedValue(0);
   dbMock.$executeRaw.mockReset().mockResolvedValue(0);
   dbMock.$queryRaw.mockReset().mockResolvedValue([{ now: DB_NOW }]);
   dbMock.$transaction.mockReset().mockImplementation(async (callback) =>
@@ -280,6 +281,59 @@ describe('enqueueBackgroundJob', () => {
 
     expect(dbMock.backgroundJob.updateMany).not.toHaveBeenCalled();
     expect(dbMock.backgroundJob.findUnique).toHaveBeenCalledTimes(1);
+  });
+
+  it('人工重发的任务耗尽次数后，重复触发不覆盖原目标', async () => {
+    const exhausted = {
+      id: 'job-notification-replay',
+      type: 'NOTIFICATION',
+      status: BackgroundJobStatus.DEAD,
+      attempts: 4,
+      maxAttempts: 4,
+      lastErrorCode: 'NotificationDeliveryError',
+      payload: {
+        event: 'PRODUCTION_STAGNANT',
+        payload: { orderId: 'order-1' },
+        manualReplay: { targets: [{ logId: 'log-1', stateVersion: 2 }] },
+      },
+    };
+    dbMock.backgroundJob.createMany.mockResolvedValue({ count: 0 });
+    dbMock.backgroundJob.findUnique.mockResolvedValue(exhausted);
+
+    await expect(
+      enqueueBackgroundJob({
+        type: 'NOTIFICATION',
+        queue: BackgroundJobQueue.LIGHT,
+        dedupeKey: 'notification:PRODUCTION_STAGNANT:order-1:release-1',
+        payload: { event: 'PRODUCTION_STAGNANT', payload: { orderId: 'order-1' } },
+      }),
+    ).resolves.toEqual({ job: exhausted, created: false, requeued: false });
+    expect(dbMock.backgroundJob.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('定时复扫再次提交已停止的同一提醒时保持停止，不续加次数', async () => {
+    const exhausted = {
+      id: 'job-notification-rescan',
+      type: 'NOTIFICATION',
+      status: BackgroundJobStatus.DEAD,
+      attempts: 4,
+      maxAttempts: 4,
+      lastErrorCode: 'NotificationDeliveryFailedError',
+      payload: { event: 'PRODUCTION_STAGNANT', payload: { orderId: 'order-1' } },
+    };
+    dbMock.backgroundJob.createMany.mockResolvedValue({ count: 0 });
+    dbMock.backgroundJob.findUnique.mockResolvedValue(exhausted);
+
+    await expect(
+      enqueueBackgroundJob({
+        type: 'NOTIFICATION',
+        queue: BackgroundJobQueue.LIGHT,
+        dedupeKey: 'notification:PRODUCTION_STAGNANT:order-1:release-1',
+        payload: { event: 'PRODUCTION_STAGNANT', payload: { orderId: 'order-1' } },
+        keepDead: true,
+      }),
+    ).resolves.toEqual({ job: exhausted, created: false, requeued: false });
+    expect(dbMock.backgroundJob.updateMany).not.toHaveBeenCalled();
   });
 
   it('does not let a stale terminal reader overwrite a newer generation', async () => {
@@ -1226,13 +1280,13 @@ describe('terminal CDR state', () => {
     });
   });
 
-  it('terminates a stale CDR snapshot on its first attempt', async () => {
+  it.each(['CdrBundleStaleError', 'CdrBundleOutOfScopeError'])('terminates a stale CDR selection on its first attempt (%s)', async (name) => {
     dbMock.backgroundJob.updateMany.mockResolvedValue({ count: 1 });
     dbMock.backgroundJobAttempt.update.mockResolvedValue({});
-    await failBackgroundJob({ ...claimed, attempts: 1 }, Object.assign(new Error('changed'), { name: 'CdrBundleStaleError' }), new Date('2026-07-17T08:01:00Z'));
+    await failBackgroundJob({ ...claimed, attempts: 1 }, Object.assign(new Error('changed'), { name }), new Date('2026-07-17T08:01:00Z'));
     expect(dbMock.designBundle.updateMany).toHaveBeenCalledWith({
       where: { backgroundJobId: 'job-cdr', status: 'PENDING' },
-      data: { status: 'FAILED', lastErrorCode: 'CdrBundleStaleError' },
+      data: { status: 'FAILED', lastErrorCode: name },
     });
   });
 
@@ -1269,7 +1323,7 @@ describe('terminal CDR state', () => {
 
     await expect(retryDeadBackgroundJob('job-cdr')).resolves.toBe(true);
     expect(dbMock.designBundle.updateMany).toHaveBeenCalledWith({
-      where: { backgroundJobId: 'job-cdr' },
+      where: { backgroundJobId: 'job-cdr', status: 'FAILED' },
       data: { status: 'PENDING', lastErrorCode: null },
     });
   });
@@ -1306,14 +1360,10 @@ describe('terminal order export state', () => {
       },
       data: { status: 'FAILED', lastErrorCode: 'OrderExportError' },
     });
-    const scrubCall = dbMock.$executeRaw.mock.calls.at(-1);
-    expect((scrubCall?.[0] as TemplateStringsArray).join('?')).toContain(
-      '"filters" = jsonb_build_object(',
-    );
-    expect((scrubCall?.[0] as TemplateStringsArray).join('?')).not.toContain(
-      'filterHash',
-    );
-    expect(scrubCall?.[1]).toBe('job-export');
+    const scrub = dbMock.$executeRaw.mock.calls.at(-1)?.[0] as Prisma.Sql;
+    expect(scrub.sql).toContain('"filters" = jsonb_build_object(');
+    expect(scrub.sql).not.toContain('filterHash');
+    expect(scrub.values).toEqual(['job-export']);
   });
 
   it('keeps the export PENDING while the job remains retryable', async () => {
@@ -1339,14 +1389,10 @@ describe('terminal order export state', () => {
       where: { backgroundJobId: 'job-export', status: 'PENDING' },
       data: { status: 'FAILED', lastErrorCode: 'CancelledByOperator' },
     });
-    const scrubCall = dbMock.$executeRaw.mock.calls.at(-1);
-    expect((scrubCall?.[0] as TemplateStringsArray).join('?')).toContain(
-      '"filters" = jsonb_build_object(',
-    );
-    expect((scrubCall?.[0] as TemplateStringsArray).join('?')).not.toContain(
-      'filterHash',
-    );
-    expect(scrubCall?.[1]).toBe('job-export');
+    const scrub = dbMock.$executeRaw.mock.calls.at(-1)?.[0] as Prisma.Sql;
+    expect(scrub.sql).toContain('"filters" = jsonb_build_object(');
+    expect(scrub.sql).not.toContain('filterHash');
+    expect(scrub.values).toEqual(['job-export']);
   });
 
   it('rejects manual retry after terminal export filters have been scrubbed', async () => {
@@ -1359,14 +1405,10 @@ describe('terminal order export state', () => {
     await expect(retryDeadBackgroundJob('job-export')).resolves.toBe(false);
     expect(dbMock.backgroundJob.updateMany).not.toHaveBeenCalled();
     expect(dbMock.orderExport.updateMany).not.toHaveBeenCalled();
-    const scrubCall = dbMock.$executeRaw.mock.calls.at(-1);
-    expect((scrubCall?.[0] as TemplateStringsArray).join('?')).toContain(
-      '"filters" = jsonb_build_object(',
-    );
-    expect((scrubCall?.[0] as TemplateStringsArray).join('?')).not.toContain(
-      'filterHash',
-    );
-    expect(scrubCall?.[1]).toBe('job-export');
+    const scrub = dbMock.$executeRaw.mock.calls.at(-1)?.[0] as Prisma.Sql;
+    expect(scrub.sql).toContain('"filters" = jsonb_build_object(');
+    expect(scrub.sql).not.toContain('filterHash');
+    expect(scrub.values).toEqual(['job-export']);
   });
 });
 

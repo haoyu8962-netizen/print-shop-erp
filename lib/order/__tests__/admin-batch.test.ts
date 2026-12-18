@@ -69,6 +69,8 @@ function item(orderId: string) {
   };
 }
 
+const reviewed = (orderId: string) => ({ ...item(orderId), expectedProductionJobs: [{ id: `job-${orderId}`, revision: 1 }] });
+
 describe('admin order batch whitelist', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -86,12 +88,19 @@ describe('admin order batch whitelist', () => {
     ]);
   });
 
+  it('批量完成生产缺少已核对的任务时跳过，不调用登记', async () => {
+    const result = await runAdminOrderBatch({ requestId: 'batch-complete-missing', command: 'COMPLETE_PRODUCTION', items: [item('a'), { ...item('b'), expectedProductionJobs: [] }] }, admin);
+    expect(result.items.map(row => row.code)).toEqual(['INVALID_INPUT', 'INVALID_INPUT']);
+    expect(mocks.completeProduction).not.toHaveBeenCalled();
+  });
+
   it('completes production per order and skips curated planned-completion refusals without aborting the batch', async () => {
     mocks.completeProduction
       .mockRejectedValueOnce(new PlannedCompletionError('QUANTITY_PENDING', '有 1 个生产任务数量待审批，请先审批'))
       .mockResolvedValueOnce({ completedJobs: [{ id: 'job-b' }] });
-    const result = await runAdminOrderBatch({ requestId: 'batch-complete-1', command: 'COMPLETE_PRODUCTION', items: [item('a'), item('b')] }, admin);
-    expect(mocks.completeProduction).toHaveBeenNthCalledWith(2, { orderId: 'b', expectedRevision: 4, expectedWorkOrderVersion: 2 }, admin);
+    const result = await runAdminOrderBatch({ requestId: 'batch-complete-1', command: 'COMPLETE_PRODUCTION', items: [reviewed('a'), reviewed('b')] }, admin);
+    expect(mocks.completeProduction).toHaveBeenNthCalledWith(2, { orderId: 'b', expectedRevision: 4, expectedWorkOrderVersion: 2,
+      expectedProductionJobs: [{ id: 'job-b', revision: 1 }], idempotencyKey: expect.stringMatching(/^admin-order-batch:[a-f\d]{64}$/) }, admin);
     expect(result.items).toEqual([
       { orderId: 'a', status: 'skipped', code: 'QUANTITY_PENDING', message: '有 1 个生产任务数量待审批，请先审批' },
       { orderId: 'b', status: 'success', code: 'OK' },

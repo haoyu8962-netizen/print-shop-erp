@@ -8,6 +8,14 @@ export type OrderCustomerFeeSource =
   | 'QUOTED'
   | 'LEGACY';
 
+/** 金额依据的名称，与详情“费用记录”三个阶段同名，避免“¥ 130.00 估 / 确认”读成已确认。 */
+export const CUSTOMER_FEE_SOURCE_LABELS: Record<OrderCustomerFeeSource, string> = {
+  SETTLED: '结算金额',
+  CONFIRMED: '确认金额',
+  QUOTED: '提交报价',
+  LEGACY: '历史金额',
+};
+
 export type OrderCustomerFee = {
   amount: string;
   source: OrderCustomerFeeSource;

@@ -72,7 +72,7 @@ export default async function EditOwnerPartyPage({ params, searchParams }: PageP
 
       <section className="rounded-xl border bg-card p-6 shadow-sm">
         <PartyForm
-          key={`${party.id}-${party.updatedAt.toISOString()}`}
+          key={party.id}
           mode="edit"
           supplement={supplement}
           action={boundUpdate}

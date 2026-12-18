@@ -1,15 +1,18 @@
 import { assertProductionFactsReadyForChange, productionFactsToken } from '@/lib/production/fact-guards';
 import { preserveCarriedCompletionInTx, reconcileProductionOrderInTx } from '@/lib/production/order-state';
 import { productionMinimumByItem } from '@/lib/production/cancellation-production';
+import { orderLinkPath } from '@/lib/order/order-link';
 import { canConfirmHistoricalBlankPrice } from './historical-blank-price-input';
 import { sameHistoricalBlankIdentity } from './historical-blank-price';
 import { assertBlankPriceAdmissionInTx, BlankPriceAdmissionError } from './blank-price-admission';
 import { subtotalReconciles } from './subtotal-reconciliation';
-import { packagingBoxType } from './packaging-mode';
+import { isMixedPackaging, packagingBoxType } from './packaging-mode';
+import { calculatePackagingBagCount } from './packaging-bag-count';
 import { isAwaitingFactoryConfirmation } from './factory-confirmation-preflight';
 import { prepareOrderForProductionInTx } from './production-readiness';
 import { dispatchPreparedProduction, type PreparedProductionNotification } from '../production/preparation-notification';
 import { OrderChangeRequestError } from './change-request-error';
+import { resolveCancellationAllocation, scannedMinimumByItem, type ProducedAllocationBasis, type ProducedItem } from './cancellation-allocation';
 import { assertChangeRequestRespectsShippedShipments } from './change-request-shipment-guard';
 import { ORDER_MODIFIABLE_STATUSES, canChangeOrderPackaging } from './editable-fields';
 import { LOGISTICS_CHARGE_CATEGORY_CODES } from './settlement';
@@ -62,8 +65,9 @@ import {
 import { calculateExternalOrderCharges } from '../price/external-order-charges';
 import { maybeCompleteProductionOrder, dispatchProductionCompletionNotification, type ProductionCompletionNotification, type ProductionCompletionTx } from '../production-completion';
 import { MAX_ORDER_ITEMS_PER_ORDER } from './limits';
-import { resolveOrderChangeStageInTx } from './change-stage';
+import { REPRINT_CHANGE_STATUSES, VERSIONED_CHANGE_STATUSES, resolveOrderChangeStageInTx } from './change-stage';
 import { proposedDueDateText, readProposedDueDate, dueDateChangePreview } from './change-due-date';
+import { collectPackagingChanges, type OrderPackagingChanges } from './change-request-display';
 import { orderCascadeLockKey } from './locks';
 import {
   applyPendingPlateChargeWaiverInTx,
@@ -77,8 +81,9 @@ import {
   upsertPendingPlateChargeInTx,
 } from './pending-plate-charge';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
+import { reductionLimitMessage, reductionLimitMessageInTx, sumReductions } from './receivable-total';
 import { ORDER_PRICING_STATUS } from './pricing-status';
-import { closeOrderForCancellationInTx, terminateObsoleteCompletionDeliveryInTx } from './cancellation-kernel';
+import { closeOrderForCancellationInTx, settleCompletionDeliveryAfterChangeInTx } from './cancellation-kernel';
 import {
   createOrderPrintRequestInTx,
   supersedeOlderOrderPrintRequestsInTx,
@@ -120,22 +125,11 @@ const CANCELLABLE_BY_REQUEST_STATUSES: OrderStatus[] = [
   OrderStatus.FOILING,
   OrderStatus.PACKING,
 ];
-const VERSIONED_CHANGE_STATUSES = new Set<OrderStatus>([
-  OrderStatus.CONFIRMED,
-  OrderStatus.RELEASED,
-  OrderStatus.FOILING,
-  OrderStatus.PACKING,
-]);
 const PLATE_PRESERVING_PRODUCTION_STATUSES = new Set<OrderStatus>([
   ...VERSIONED_CHANGE_STATUSES,
   // Legacy workflow state: production may already have consumed a physical
   // plate even though the row predates work-order generations.
   OrderStatus.IN_PRODUCTION,
-]);
-const REPRINT_CHANGE_STATUSES = new Set<OrderStatus>([
-  OrderStatus.RELEASED,
-  OrderStatus.FOILING,
-  OrderStatus.PACKING,
 ]);
 type ReprintChangeStatus =
   | typeof OrderStatus.RELEASED
@@ -156,6 +150,33 @@ function checkedOrderTotal(value: Decimal): string {
     );
   }
   return value.toFixed(2);
+}
+
+/** 修改后的工单合计不得低于加工费；减免由管理员先行调整。 */
+function assertReductionsCovered(input: {
+  processingAmount: Decimal.Value;
+  totalAmount: Decimal.Value;
+  customerCharges: ReadonlyArray<{ amount: { toString(): string } | null }>;
+}): void {
+  const limit = reductionLimitMessage({
+    processingAmount: input.processingAmount,
+    totalAmount: input.totalAmount,
+    reductionAmount: sumReductions(input.customerCharges.map((charge) => charge.amount)),
+  });
+  if (limit) throw new OrderChangeRequestError(limit);
+}
+
+/** 收费明细写入后按已存金额计算工单合计。 */
+async function checkedReceivableTotalInTx(
+  tx: Prisma.TransactionClient,
+  orderId: string,
+  processingAmount: string,
+): Promise<string> {
+  const charges = await tx.orderCustomerCharge.aggregate({ where: { orderId }, _sum: { amount: true } });
+  const totalAmount = new Decimal(processingAmount).plus(charges._sum.amount ?? 0);
+  const limit = await reductionLimitMessageInTx(tx, { orderId, processingAmount, totalAmount });
+  if (limit) throw new OrderChangeRequestError(limit);
+  return checkedOrderTotal(totalAmount);
 }
 
 /**
@@ -222,11 +243,12 @@ const CANCELLATION_REQUEST_INCLUDE = {
       productionWorkOrderProgress: {
         select: {
           workOrderVersion: true,
+          operationId: true,
           stage: true,
           workOrderProgressQuantity: true,
         },
       },
-      productionOperations: { select: { id: true, status: true, workOrderVersion: true, operationType: true, carriedWorkOrderProgressQty: true } },
+      productionOperations: { select: { id: true, status: true, workOrderVersion: true, operationType: true, carriedWorkOrderProgressQty: true, sources: { select: { orderItemId: true } } } },
       productionProgressSteps: { select: { id: true, status: true } },
       outsourceOrders: {
         where: {
@@ -564,8 +586,11 @@ export async function createOrderChangeRequest(
         throw new OrderChangeRequestError('该工单已有待审核申请，请等待管理员处理');
       }
 
+      // 修改申请没有新款式的包装安排，整单无法计算入袋费用。
+      if (input.items.some((change) => change.operation === 'ADD')) {
+        throw new OrderChangeRequestError('已保存的工单不能增加款式，请新建工单录入新款式及其包装');
+      }
       assertUniqueUpdateTargets(input.items);
-      assertOrderItemLimit(order.items.length, input.items);
       const itemIds = new Set(order.items.map((item) => item.id));
       for (const change of input.items) {
         const referencedId =
@@ -574,7 +599,7 @@ export async function createOrderChangeRequest(
           throw new OrderChangeRequestError('申请中包含不属于该工单的款式');
         }
       }
-      const itemById = new Map(order.items.map((item) => [item.id, item]));
+      const itemById = indexOrderItems(order);
       const normalizedChanges = normalizeProposedChanges(input.items, itemById);
       const pricingNow = await databaseClockNow(tx);
       const resolvedChanges = await resolveProposedChangeCatalogIdentities(
@@ -627,6 +652,7 @@ export async function createOrderChangeRequest(
       const modifyChangesPricing =
         input.type !== 'CANCEL' &&
         hasPricingFactChanges(resolvedChanges, itemById);
+      let packaging = projectedPackagingChanges(order.packagingGroups ?? [], resolvedChanges, null);
       if (modifyChangesPricing) {
         const primaryShipment = order.shipments.find(
           (shipment) => shipment.sequence === 1,
@@ -636,7 +662,7 @@ export async function createOrderChangeRequest(
             '工单缺少主收货地址，不能安全预检修改后计价',
           );
         }
-        await calculateProjectedOrderQuote({
+        const projected = await calculateProjectedOrderQuote({
           client: tx,
           now: pricingNow,
           orderStatus: order.status,
@@ -649,6 +675,7 @@ export async function createOrderChangeRequest(
           packagingGroups: order.packagingGroups,
           changes: resolvedChanges,
         });
+        packaging = projectedPackagingChanges(order.packagingGroups ?? [], resolvedChanges, projected.calculation);
       }
 
       const created = await tx.orderChangeRequest.create({
@@ -676,6 +703,7 @@ export async function createOrderChangeRequest(
           proposedChanges: {
             items: resolvedChanges.map(toStoredProposedChange),
             ...(promisedDate !== undefined ? { promisedDate } : {}),
+            ...(packaging ? { packaging } : {}),
           },
         },
         include: {
@@ -717,7 +745,7 @@ export async function createOrderChangeRequest(
           // Deliberately do not forward the free-text reason: it may contain a
           // customer name, price, phone number, or other sensitive detail.
           summary: `${actor.role === Role.ADMIN ? '管理员' : '销售'}已提交${requestKind}申请，待工厂确认`,
-          deepLink: `/orders#wo=${encodeURIComponent(order.orderNo)}`,
+          deepLink: orderLinkPath(order.orderNo),
         };
         const queued = await enqueueNotificationInTransaction(
           tx as unknown as EnqueueClient,
@@ -1304,6 +1332,9 @@ function assertNoCrossGroupItemMembership(
   }
 }
 
+/** 以前留下的加款申请缺少包装安排，只能拒绝或撤回。 */
+const STORED_ADD_REFUSAL = '已保存的工单不能增加款式，请拒绝本申请，再新建工单录入新款式及其包装';
+
 function assertPackagingChangeRequestSupported(input: {
   changes: readonly NormalizedProposedItemChange[];
   groups: readonly PackagingMembershipGroup[];
@@ -1320,9 +1351,7 @@ function assertPackagingChangeRequestSupported(input: {
     input.groups.length > 0 &&
     input.changes.some((change) => change.operation === 'ADD')
   ) {
-    throw new OrderChangeRequestError(
-      '当前工单已有包装组；新增款式必须同时指定每袋组成，当前修改申请暂不支持',
-    );
+    throw new OrderChangeRequestError(STORED_ADD_REFUSAL);
   }
   assertNoCrossGroupItemMembership(input.groups);
 }
@@ -3025,17 +3054,41 @@ function projectedQuoteItems(input: {
   return projected;
 }
 
-function projectPackagingUnits(
-  groups: readonly PackagingProjectionGroup[],
-  changes: readonly ResolvedProposedItemChange[],
-): PackagingProjectionGroup[] {
-  const updates = new Map(
+/** 每袋（盒）数量以包装明细为准；只有款式不在唯一一条明细中时才用款式行上的旧值。 */
+function indexOrderItems<T extends { id: string; pack: number | null }>(
+  order: { items: readonly T[]; packagingGroups?: readonly Pick<PackagingProjectionGroup, 'lines'>[] },
+): Map<string, T> {
+  const lines = (order.packagingGroups ?? []).flatMap((group) => group.lines);
+  return new Map(order.items.map((item) => {
+    const own = lines.filter((line) => line.orderItemId === item.id);
+    return [item.id, own.length === 1 ? { ...item, pack: own[0]!.unitsPerBag } : item];
+  }));
+}
+
+function proposedUnitsByItem(changes: readonly ResolvedProposedItemChange[]): Map<string, number> {
+  return new Map(
     changes.flatMap((change) =>
       change.operation === 'UPDATE' && change.pack !== undefined
         ? [[change.itemId, change.pack] as const]
         : [],
     ),
   );
+}
+
+function projectedPackagingChanges(
+  groups: readonly PackagingProjectionGroup[],
+  changes: readonly ResolvedProposedItemChange[],
+  calculation: CatalogCreateOrderQuoteCalculation | null,
+): OrderPackagingChanges | null {
+  return collectPackagingChanges(groups, proposedUnitsByItem(changes),
+    new Map(calculation?.quote.packagingGroups.map((group) => [group.groupKey, group.bagCount])));
+}
+
+function projectPackagingUnits(
+  groups: readonly PackagingProjectionGroup[],
+  changes: readonly ResolvedProposedItemChange[],
+): PackagingProjectionGroup[] {
+  const updates = proposedUnitsByItem(changes);
   for (const itemId of updates.keys()) {
     const memberships = groups.flatMap((group) =>
       group.lines.filter((line) => line.orderItemId === itemId),
@@ -3124,6 +3177,9 @@ async function calculateProjectedOrderQuote(input: {
       })
     : isChangeRequestQuoteResolvable(calculation);
   if (!applicable) {
+    if (input.changes.some((change) => change.operation === 'ADD')) {
+      throw new OrderChangeRequestError(STORED_ADD_REFUSAL);
+    }
     if (
       calculation.quote.manualReasons.some(
         (reason) =>
@@ -3483,6 +3539,7 @@ function factoryConfirmationCurrentAmount(input: {
     .plus(packagingAmount)
     .plus(logisticsAmount)
     .plus(otherChargeAmount);
+  assertReductionsCovered({ processingAmount: itemAmount.plus(packagingAmount), totalAmount: total, customerCharges: input.customerCharges });
   if (!total.isFinite() || total.isNegative() || total.gt(DECIMAL_12_2_MAX)) {
     throw new OrderChangeRequestError(
       '工单总额超过可保存上限 9,999,999,999.99 元',
@@ -3736,6 +3793,7 @@ export type OrderChangePricingPreviewItem = {
 export type OrderChangePricingPreview = {
   productionFactsToken?: string;
   promisedDateChange?: { before: string | null; after: string | null };
+  packaging?: OrderPackagingChanges | null;
   requestId: string;
   orderId: string;
   baseRevision: number;
@@ -3936,7 +3994,7 @@ export async function previewOrderChangeRequestPricing(
     const proposedChanges = readProposedChanges(request.proposedChanges);
     // 与批准路径同一道发货闸口：已有地址发货后不给出改款式/数量的计价预览。
     assertChangeRequestRespectsShippedShipments({ phase: 'REVIEW', isCancellation: false, itemChangeCount: proposedChanges.length, shipments: request.order.shipments });
-    const itemById = new Map(request.order.items.map((item) => [item.id, item]));
+    const itemById = indexOrderItems(request.order);
     const normalizedChanges = normalizeProposedChanges(
       proposedChanges,
       itemById,
@@ -4107,8 +4165,16 @@ export async function previewOrderChangeRequestPricing(
     const projectedTotal = new Decimal(projected.calculation.quote.knownTotal)
       .plus(resolvedPendingTotal)
       .plus(preservedCharges);
-    const checkedProjectedTotal = checkedOrderTotal(projectedTotal);
     const complete = unresolvedPendingCharges.length === 0;
+    if (complete) {
+      assertReductionsCovered({
+        processingAmount: [...projected.calculation.quote.items, ...projected.calculation.quote.packagingGroups]
+          .reduce((sum, row) => sum.plus(row.amount ?? 0), new Decimal(0)),
+        totalAmount: projectedTotal,
+        customerCharges: request.order.customerCharges,
+      });
+    }
+    const checkedProjectedTotal = checkedOrderTotal(projectedTotal);
     const newTotal = complete ? checkedProjectedTotal : null;
     const approvalToken = createOrderChangeApprovalToken({
       requestId: request.id,
@@ -4129,6 +4195,7 @@ export async function previewOrderChangeRequestPricing(
       productionFactsToken: factsToken,
       quotedAt: quotedAt.toISOString(),
       promisedDateChange: dueDateChangePreview(request.proposedChanges, request.order.promisedDate),
+      packaging: projectedPackagingChanges(request.order.packagingGroups ?? [], changes, projected.calculation),
       complete,
       requiresReviewRemark: false,
       totalExcludesPendingPlateFee:
@@ -4367,15 +4434,7 @@ export async function confirmOrderPricingAtCurrentPublishedVersionInTx(
     select: { subtotal: true },
   });
   const processingAmount = orderTotal(refreshedItems, packaging.total);
-  const customerChargeTotal = await tx.orderCustomerCharge.aggregate({
-    where: { orderId: order.id },
-    _sum: { amount: true },
-  });
-  const confirmedFee = checkedOrderTotal(
-    new Decimal(processingAmount).plus(
-      customerChargeTotal._sum.amount ?? 0,
-    ),
-  );
+  const confirmedFee = await checkedReceivableTotalInTx(tx, order.id, processingAmount);
   await tx.order.update({
     where: { id: order.id },
     data: {
@@ -4595,7 +4654,8 @@ export async function previewFactoryConfirmationPriceDiff(
 
 export type CancellationSettlementReference = {
   referenceSettleFee: string;
-  calculation: 'CURRENT_PUBLISHED_ENGINE_V1' | 'PERSISTED_ITEM_FORMULA_V1' | 'ZERO_PRODUCTION';
+  calculation: 'CURRENT_PUBLISHED_ENGINE_V1' | 'PERSISTED_ITEM_FORMULA_V1' | 'ZERO_PRODUCTION'
+    | 'PROOF_ORDER_TOTAL_V1' | 'PROOF_PARTIAL_MANUAL_V1' | 'MIXED_PACKAGING_MANUAL_V1';
   components: {
     itemProcessing: string;
     bagging: string;
@@ -4603,11 +4663,12 @@ export type CancellationSettlementReference = {
     preservedManualCharges: string;
     shipping: '0.00';
   };
-  allocation: Array<{ orderItemId: string; producedQty: number }>;
+  allocation: ProducedItem[];
   priceVersions: PriceVersionEvidence;
 };
 
 export type CancellationSettlementPreview = CancellationSettlementReference & {
+  allocationBasis: ProducedAllocationBasis;
   productionFactsToken?: string;
   priceRevision: number;
   quoteToken: string;
@@ -4617,8 +4678,9 @@ function cancellationSettlementPreview(
   request: CancellationRequest,
   producedQty: number,
   reference: CancellationSettlementReference,
+  allocationBasis: ProducedAllocationBasis,
 ): CancellationSettlementPreview {
-  return { ...reference, priceRevision: request.order.priceRevision,
+  return { ...reference, allocationBasis, priceRevision: request.order.priceRevision,
     quoteToken: createOrderChangeApprovalToken({
       requestId: request.id, baseRevision: request.baseRevision,
       priceRevision: request.order.priceRevision,
@@ -4632,46 +4694,18 @@ function cancellationSettlementPreview(
   };
 }
 
-/** Deterministic largest-remainder allocation for the aggregate producedQty. */
-export function allocateCancellationProducedQuantity(
-  items: readonly { id: string; sequence: number; quantity: number }[],
-  producedQty: number,
-): Array<{ orderItemId: string; producedQty: number }> {
-  const totalQty = items.reduce((sum, item) => sum + item.quantity, 0);
-  if (
-    totalQty < 1 ||
-    !Number.isSafeInteger(producedQty) ||
-    producedQty < 0 ||
-    producedQty > totalQty
-  ) {
-    throw new OrderChangeRequestError('已产数量不能超过工单总数量');
-  }
-  const rows = items.map((item) => {
-    const exact = new Decimal(producedQty).mul(item.quantity).div(totalQty);
-    const base = exact.floor().toNumber();
-    return { item, base, remainder: exact.minus(base) };
+function cancellationAllocation(request: CancellationRequest, producedQty: number, producedItems?: readonly ProducedItem[]) {
+  const { order } = request;
+  const registered = productionMinimumByItem(order.productionJobs ?? []);
+  return resolveCancellationAllocation({
+    items: order.items,
+    minimums: registered.size > 0 ? registered : scannedMinimumByItem({
+      items: order.items, workOrderVersion: order.workOrderVersion,
+      operations: order.productionOperations ?? [], progress: order.productionWorkOrderProgress,
+    }),
+    producedQty,
+    producedItems,
   });
-  let remaining = producedQty - rows.reduce((sum, row) => sum + row.base, 0);
-  rows.sort(
-    (left, right) =>
-      right.remainder.comparedTo(left.remainder) ||
-      left.item.sequence - right.item.sequence ||
-      left.item.id.localeCompare(right.item.id),
-  );
-  for (const row of rows) {
-    if (remaining < 1) break;
-    if (row.base < row.item.quantity) {
-      row.base += 1;
-      remaining -= 1;
-    }
-  }
-  return rows
-    .sort(
-      (left, right) =>
-        left.item.sequence - right.item.sequence ||
-        left.item.id.localeCompare(right.item.id),
-    )
-    .map((row) => ({ orderItemId: row.item.id, producedQty: row.base }));
 }
 
 export function cancellationReferenceFromCalculation(input: {
@@ -4730,6 +4764,29 @@ export function cancellationReferenceFromCalculation(input: {
   };
 }
 
+/**
+ * 打样整单价已含加工、装袋、纸箱和运费。全部完工按整单价结算；只完成部分数量时没有可推算的单价，
+ * 参考价只列出原整单价，最终金额由管理员核定。
+ */
+function proofCancellationReference(
+  request: CancellationRequest,
+  producedQty: number,
+  allocation: CancellationSettlementReference['allocation'],
+): CancellationSettlementReference {
+  if (request.order.confirmedFee === null) {
+    throw new OrderChangeRequestError('打样整单价尚未核定，请先完成核价，再计算取消结算');
+  }
+  const total = new Decimal(request.order.confirmedFee).toFixed(2);
+  const orderedQty = request.order.items.reduce((sum, item) => sum + item.quantity, 0);
+  return {
+    referenceSettleFee: total,
+    calculation: producedQty === orderedQty ? 'PROOF_ORDER_TOTAL_V1' : 'PROOF_PARTIAL_MANUAL_V1',
+    components: { itemProcessing: '0.00', bagging: '0.00', carton: '0.00', preservedManualCharges: total, shipping: '0.00' },
+    allocation,
+    priceVersions: { processing: null, logistics: null },
+  };
+}
+
 function validateCancellationProducedQuantity(
   request: CancellationRequest,
   producedQty: number | undefined,
@@ -4779,21 +4836,40 @@ function validateCancellationProducedQuantity(
   return value;
 }
 
+/**
+ * 已产款式的包装组。混装各款已产数量对应的袋数不同，或只有一款已产时，逐款数量不能说明实际装了多少袋；
+ * 该组按不包装计 0 元，由管理员清点后核定金额。
+ */
+function producedPackagingGroups(
+  groups: CancellationRequest['order']['packagingGroups'],
+  producedByItem: ReadonlyMap<string, number>,
+) {
+  let requiresManualCount = false;
+  const produced = groups.flatMap((group) => {
+    const lines = group.lines.filter((line) => (producedByItem.get(line.orderItemId) ?? 0) > 0);
+    if (lines.length === 0) return [];
+    const uncountable = isMixedPackaging(group.mode) && !calculatePackagingBagCount({
+      mode: group.mode,
+      itemQuantities: lines.map((line) => producedByItem.get(line.orderItemId)!),
+      itemUnitsPerBag: lines.map((line) => line.unitsPerBag),
+    }).complete;
+    requiresManualCount ||= uncountable;
+    return [{
+      groupKey: group.id,
+      mode: uncountable ? OrderPackagingMode.UNPACKED : group.mode,
+      items: lines.map((line) => ({ itemKey: line.orderItemId, unitsPerBag: line.unitsPerBag })),
+    }];
+  });
+  return { groups: produced, requiresManualCount };
+}
+
 async function cancellationSettlementReferenceInTx(
   tx: Prisma.TransactionClient,
   request: CancellationRequest,
   producedQty: number,
+  allocation: ProducedItem[],
   now: Date,
 ): Promise<CancellationSettlementReference> {
-  const minimums = productionMinimumByItem(request.order.productionJobs ?? []);
-  if ([...minimums].some(([id, qty]) => !request.order.items.some(item => item.id === id && qty.lte(item.quantity)))) throw new OrderChangeRequestError('历史实际生产超出当前款式数量，请核对取消结算，原生产工资保持不变');
-  const minimumTotal = [...minimums.values()].reduce((sum, qty) => sum.plus(qty), new Decimal(0));
-  const additional = new Decimal(producedQty).minus(minimumTotal);
-  if (additional.isNegative()) throw new OrderChangeRequestError('已产数量少于已核定的实际生产');
-  const remainder = additional.isZero() ? [] : allocateCancellationProducedQuantity(
-    request.order.items.map(item => ({ ...item, quantity: new Decimal(item.quantity).minus(minimums.get(item.id) ?? 0).toNumber() })), additional.toNumber());
-  const allocation = request.order.items.map(item => ({ orderItemId: item.id,
-    producedQty: (minimums.get(item.id) ?? new Decimal(0)).plus(remainder.find(row => row.orderItemId === item.id)?.producedQty ?? 0).toNumber() }));
   if (producedQty === 0) {
     return {
       referenceSettleFee: '0.00',
@@ -4844,6 +4920,7 @@ async function cancellationSettlementReferenceInTx(
       priceVersions: { processing: null, logistics: null },
     };
   }
+  if (request.order.purpose === 'PROOF') return proofCancellationReference(request, producedQty, allocation);
   const primaryShipment = request.order.shipments.find(
     (shipment) => shipment.sequence === 1,
   );
@@ -4852,6 +4929,7 @@ async function cancellationSettlementReferenceInTx(
   const active = projected.filter(
     (item) => (allocationById.get(item.sourceItemId) ?? 0) > 0,
   );
+  const packaging = producedPackagingGroups(request.order.packagingGroups, allocationById);
   let calculation: CatalogCreateOrderQuoteCalculation;
   try {
     calculation = await calculateCreateOrderQuoteFromCatalogInTx(tx, {
@@ -4862,21 +4940,7 @@ async function cancellationSettlementReferenceInTx(
           ...item.facts,
           quantity: allocationById.get(item.sourceItemId)!,
         })),
-        packagingGroups: request.order.packagingGroups.flatMap((group) => {
-          const lines = group.lines.filter(
-            (line) => (allocationById.get(line.orderItemId) ?? 0) > 0,
-          );
-          return lines.length === 0
-            ? []
-            : [{
-                groupKey: group.id,
-                mode: group.mode,
-                items: lines.map((line) => ({
-                  itemKey: line.orderItemId,
-                  unitsPerBag: line.unitsPerBag,
-                })),
-              }];
-        }),
+        packagingGroups: packaging.groups,
         isSfCollect: request.order.isSfCollect,
         shipments: [
           {
@@ -4907,11 +4971,12 @@ async function cancellationSettlementReferenceInTx(
         ),
     )
     .reduce((sum, charge) => sum.plus(charge.amount ?? 0), new Decimal(0));
-  return cancellationReferenceFromCalculation({
+  const reference = cancellationReferenceFromCalculation({
     calculation,
     preservedManualCharges,
     allocation,
   });
+  return packaging.requiresManualCount ? { ...reference, calculation: 'MIXED_PACKAGING_MANUAL_V1' } : reference;
 }
 
 export async function previewOrderCancellationSettlement(
@@ -4952,13 +5017,15 @@ export async function previewOrderCancellationSettlement(
       request,
       input.producedQty,
     );
+    const { allocation, basis } = cancellationAllocation(request, producedQty, input.producedItems);
     const reference = await cancellationSettlementReferenceInTx(
       tx,
       request,
       producedQty,
+      allocation,
       await databaseClockNow(tx),
     );
-    return { ...cancellationSettlementPreview(request, producedQty, reference), productionFactsToken: request.order.simpleProduction ? await productionFactsToken(tx, request.orderId) : undefined };
+    return { ...cancellationSettlementPreview(request, producedQty, reference, basis), productionFactsToken: request.order.simpleProduction ? await productionFactsToken(tx, request.orderId) : undefined };
   });
 }
 
@@ -5057,14 +5124,19 @@ async function reviewOrderCancellationRequest(
     if (request.order.confirmedFee === null) {
       throw new OrderChangeRequestError('工单缺少已确认费用，禁止猜测取消结算');
     }
+    const { allocation, basis: allocationBasis } = cancellationAllocation(request, producedQty, input.producedItems);
     const reference = await cancellationSettlementReferenceInTx(
       tx,
       request,
       producedQty,
+      allocation,
       reviewedAt,
     );
-    if (input.expectedQuoteToken !== cancellationSettlementPreview(request, producedQty, reference).quoteToken) {
+    if (input.expectedQuoteToken !== cancellationSettlementPreview(request, producedQty, reference, allocationBasis).quoteToken) {
       throw new OrderChangeRequestError('参考结算价已变化，请重新计算并核对后批准取消');
+    }
+    if (allocationBasis === 'COUNTED' && !input.reviewRemark?.trim()) {
+      throw new OrderChangeRequestError('已逐款填写已产数量，请在审核备注中写明清点依据');
     }
     const settleFee = new Decimal(
       input.settleFee ?? reference.referenceSettleFee,
@@ -5079,6 +5151,12 @@ async function reviewOrderCancellationRequest(
     const settleFeeText = settleFee.toFixed(2);
     const settlementDelta = settleFee.minus(reference.referenceSettleFee);
     const adjustmentReason = input.settleFeeAdjustmentReason?.trim() || null;
+    if (reference.calculation === 'PROOF_PARTIAL_MANUAL_V1' && (input.settleFee == null || !adjustmentReason)) {
+      throw new OrderChangeRequestError('打样只完成部分数量，请核定最终结算金额并填写依据');
+    }
+    if (reference.calculation === 'MIXED_PACKAGING_MANUAL_V1' && (input.settleFee == null || !adjustmentReason)) {
+      throw new OrderChangeRequestError('混装各款已产数量不能换算包装数量，请清点已装数量，核定最终结算金额并填写依据');
+    }
     if (!settlementDelta.isZero() && !adjustmentReason) {
       throw new OrderChangeRequestError('调整参考结算金额必须填写原因');
     }
@@ -5115,6 +5193,8 @@ async function reviewOrderCancellationRequest(
           },
           calculationComponents: { before: null, after: reference.components },
           producedAllocation: { before: null, after: reference.allocation },
+          producedAllocationBasis: { before: null, after: allocationBasis },
+          ...(allocationBasis === 'COUNTED' ? { producedAllocationReason: { before: null, after: input.reviewRemark!.trim() } } : {}),
           priceVersions: { before: null, after: reference.priceVersions },
         },
         remark:
@@ -5274,13 +5354,7 @@ async function persistApprovedModificationPricingInTx(input: {
     if (!pureProcessingAmount.equals(nextProcessingAmount)) {
       throw new OrderChangeRequestError('持久化加工费与纯引擎输出不一致');
     }
-    const customerChargeTotal = await tx.orderCustomerCharge.aggregate({
-      where: { orderId: request.order.id },
-      _sum: { amount: true },
-    });
-    nextTotal = checkedOrderTotal(
-      new Decimal(nextProcessingAmount).plus(customerChargeTotal._sum.amount ?? 0),
-    );
+    nextTotal = await checkedReceivableTotalInTx(tx, request.order.id, nextProcessingAmount);
   }
   await tx.order.update({
     where: { id: request.order.id },
@@ -5308,18 +5382,6 @@ async function persistApprovedModificationPricingInTx(input: {
         : {}),
     },
   });
-  if (versionedProductionChange) {
-    // A completion job for the superseded paper-work-order must not announce
-    // itself as the current production truth after this transaction commits.
-    // RUNNING jobs additionally re-check the payload generation immediately
-    // before webhook I/O in notification/notify.ts.
-    await terminateObsoleteCompletionDeliveryInTx(tx, {
-      orderId: request.order.id,
-      workOrderVersion: currentWorkOrderVersion,
-      now: reviewedAt,
-      jobReason: 'SupersededWorkOrderVersion',
-    });
-  }
   const resolvedPendingLineCodes = new Set(
     [...pendingChargeResolutions.keys()].map((businessKey) => {
       const shipmentKey = businessKey.slice(
@@ -5511,7 +5573,8 @@ async function finalizeApprovedModificationInTx(input: {
     nextPricingStatus,
     versionedProductionChange,
   } = pricing;
-  const rematerializedProduction = isReprintChangeStatus(request.order.status)
+  // 寄样没有生产工序，修改资料只更新工单和纸质版本，暂停状态与核价保持不变。
+  const rematerializedProduction = isReprintChangeStatus(request.order.status) && request.order.purpose !== 'SAMPLE_SHIPMENT'
     ? await activateProductionOperationsInTx(
         tx,
         request.order.id,
@@ -5827,7 +5890,7 @@ export async function reviewOrderChangeRequest(
     // authoritative guard for legacy pending requests and any state change
     // that occurred after the proposal was recorded.
     assertOrderItemLimit(request.order.items.length, proposedChanges);
-    const itemById = new Map(request.order.items.map((item) => [item.id, item]));
+    const itemById = indexOrderItems(request.order);
     const normalizedChanges = normalizeProposedChanges(
       proposedChanges,
       itemById,
@@ -5997,6 +6060,9 @@ export async function reviewOrderChangeRequest(
         request.order.simpleProduction ? request.order.completedAt : undefined,
       );
       completionNotification = completion.notification ?? completionNotification;
+    }
+    if (pricing.versionedProductionChange) {
+      await settleCompletionDeliveryAfterChangeInTx(tx, { orderId: request.order.id, previousCompletedAt: request.order.completedAt, now: reviewedAt });
     }
     return reviewed;
   }).catch((error: unknown) => {

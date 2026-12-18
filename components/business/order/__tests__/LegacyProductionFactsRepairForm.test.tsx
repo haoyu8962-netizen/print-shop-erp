@@ -5,7 +5,7 @@ const hooks = vi.hoisted(() => ({ state: null as RepairLegacyProductionFactsResu
 vi.mock('@/actions/order-production-facts', () => ({ repairLegacyProductionFactsAction: vi.fn() }));
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), useActionState: () => [hooks.state, () => {}, hooks.pending] }));
 import { LegacyProductionFactsRepairForm } from '../LegacyProductionFactsRepairForm';
-const facts = { orderId: 'order-1', expectedOrderRevision: 2, needsPackaging: true, packagingMode: undefined,
+const facts = { orderId: 'order-1', expectedOrderRevision: 2, needsPackaging: true, packagingMode: undefined, hasPendingRequest: false,
   items: [{ id: 'item-1', name: '红包', sequence: 1, quantity: 751, craft: null, pack: null }, { id: 'item-2', name: '旧款', sequence: 2, quantity: 100, craft: 'FULL' as const, pack: 10 }] };
 beforeEach(() => { hooks.state = null; hooks.pending = false; });
 describe('LegacyProductionFactsRepairForm SSR', () => {
@@ -23,6 +23,10 @@ describe('LegacyProductionFactsRepairForm SSR', () => {
   });
   it('服务端未授权展示时不渲染表单', () => {
     expect(renderToStaticMarkup(<LegacyProductionFactsRepairForm canRepair={false} facts={facts} />)).toBe('');
+  });
+  it('有待审核申请时只提示先处理申请，不提供表单', () => {
+    const html = renderToStaticMarkup(<LegacyProductionFactsRepairForm canRepair facts={{ ...facts, hasPendingRequest: true }} />);
+    expect(html).toContain('请先批准或拒绝申请，再补录'); expect(html).not.toContain('<form');
   });
   it('invalid 显示行级错误', () => {
     hooks.state = { status: 'invalid', fieldErrors: { 'items.0.craft': ['请选择工艺'] } };

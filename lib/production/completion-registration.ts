@@ -1,6 +1,6 @@
 import { ProductionConflictError, ProductionInputError } from '@/lib/production/input-error';
 import Decimal from 'decimal.js';
-import { productionScopesOverlap } from './production-scope';
+import { productionScopesOverlap, productionStartedAt } from './production-scope';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Prisma } from '@/generated/prisma/client';
@@ -62,6 +62,9 @@ export async function registerProductionCompletionInTx(tx: Prisma.TransactionCli
   options: { recordSource?: PlannedCompletionRecordSource } = {}) {
   const input = completionSchema.parse(raw);
   if (options.recordSource && input.mode !== 'BACKFILL') throw new ProductionInputError('代登记只能按补登记处理');
+  // 声明与操作相互矛盾时不取任何一方：未生产只能驳回，驳回不能同时声明有额外生产。
+  if (input.notActuallyProduced && input.mode !== 'REJECT') throw new ProductionInputError('已勾选没有实际生产，只能驳回数量申请；确有生产请取消勾选后核定实际数量');
+  if (input.mode === 'REJECT' && input.confirmedAdditionalProduction) throw new ProductionInputError('已勾选额外实际生产，不能按没有实际生产驳回；请核对后只保留一项');
   const requestHash = createHash('sha256').update(JSON.stringify([actor.id, input])).digest('hex');
   if (input.mode !== 'COMPLETE') await assertProductionAdmin(tx, actor);
   else if (actor.role !== 'WORKER') throw new ProductionInputError('请使用生产师傅账号登记完成');
@@ -104,7 +107,8 @@ export async function registerProductionCompletionInTx(tx: Prisma.TransactionCli
       return { orderId: job.orderId, status: 'CONFLICT', conflict };
     }
   } else if (historical && !['APPROVE', 'REJECT'].includes(input.mode)) throw new ProductionInputError('请从历史生产核对入口处理');
-  if (!['RECOVER', 'REJECT'].includes(input.mode)) await assertNoHistoricalProductionReview(tx, job.orderId, job.id);
+  // 已提交的申请必须能先核定或驳回，旧版核对要等它有结论后才能继续；新的登记仍须等旧版核对完成。
+  if (!['RECOVER', 'REJECT', 'APPROVE'].includes(input.mode)) await assertNoHistoricalProductionReview(tx, job.orderId, job.id);
   if (!['PENDING', 'REQUESTED'].includes(job.status) && !(job.status === 'CANCELLED' && (input.mode === 'RECOVER' || (input.mode === 'REJECT' && job.requestedQty && job.factReview && ['OPEN', 'CONFLICT'].includes(job.factReview.status))))) throw new ProductionInputError('该生产任务已经处理，请刷新查看');
   if (input.mode === 'REJECT') {
     if (!job.requestedQty || !input.reason || input.notActuallyProduced !== true || !job.workDate) throw new ProductionInputError('请确认没有实际生产，并填写驳回依据；已生产但数量有误请核定正确数量');
@@ -125,7 +129,7 @@ export async function registerProductionCompletionInTx(tx: Prisma.TransactionCli
   if (input.mode !== 'COMPLETE' && !input.reason) throw new ProductionInputError('请填写核定或补登记说明');
   const now = await databaseClockNow(tx);
   const day = input.mode === 'COMPLETE' ? todayShanghai(now) : job.workDate?.toISOString().slice(0, 10) ?? input.workDate;
-  const releasedAt = typeof snapshot.productionStartedAt === 'string' ? new Date(snapshot.productionStartedAt) : job.operation?.createdAt ?? job.progressStep?.createdAt;
+  const releasedAt = productionStartedAt(job);
   if (!day || !releasedAt || day > todayShanghai(now) || day < todayShanghai(releasedAt)) throw new ProductionInputError('生产日期须在原任务下发至今天之间，请核对日期');
   await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('print-shop-erp:piecework-price-book:publish'))`;
   const { workDate, settlement } = await lockProductionFactDay(tx, job.workerId, day);
@@ -134,6 +138,8 @@ export async function registerProductionCompletionInTx(tx: Prisma.TransactionCli
   if (!employmentCoversDate(workDate, worker)) throw new ProductionInputError('生产日期不在师傅的雇佣期间，请核对日期');
   const quantity = new Decimal(input.quantity);
   const basis = await completionPricingBasis(tx, job, job.requestedAt ?? (day === todayShanghai(now) ? now : new Date(`${day}T12:00:00+08:00`)));
+  // 数量申请会固定当时的工价，提成超过上限时不能提交，否则之后无法核定。
+  const amount = priceCompletionQuantity(basis, quantity);
   if (input.mode === 'COMPLETE' && !quantity.eq(job.plannedQty.toString())) {
     if (!input.reason) throw new ProductionInputError('请填写数量修改原因');
     await tx.productionJob.update({ where: { id: job.id }, data: { status: 'REQUESTED', requestedQty: input.quantity, requestReason: input.reason, requestedAt: now, workDate,
@@ -146,7 +152,6 @@ export async function registerProductionCompletionInTx(tx: Prisma.TransactionCli
   const actualByItem = input.itemQuantities ?? (items.length === 1 ? { [items[0].id]: quantity.toString() } : quantity.eq(job.plannedQty.toString()) ? plannedByItem : null);
   if (!actualByItem || Object.keys(actualByItem).length !== items.length || items.some(item => actualByItem[item.id] === undefined)
     || !Object.values(actualByItem).reduce((sum, qty) => sum.plus(qty), new Decimal(0)).eq(quantity)) throw new ProductionInputError('请逐款核对实际生产数量，各款合计须与核定数量一致');
-  const amount = priceCompletionQuantity(basis, quantity);
   const wageSnapshot: Prisma.InputJsonObject = { ...basis, jobId: job.id, workerName: job.workerName, completedQty: quantity.toString(), actualItemQuantities: actualByItem, actorId: actor.id, workDate: day, reason: input.reason,
     ...(input.mode === 'RECOVER' ? { resolution: input.confirmedAdditionalProduction ? 'ADDITIONAL_PRODUCTION' : 'RECOVERED', projectionPending: !input.confirmedAdditionalProduction } : {}) };
   const recordSource = options.recordSource ?? (input.mode === 'COMPLETE' ? 'WORKER_SCAN' : input.mode === 'BACKFILL' ? 'ADMIN_BACKFILL' : input.mode === 'RECOVER' ? 'HISTORICAL_REVIEW' : 'QUANTITY_APPROVAL');
@@ -154,9 +159,11 @@ export async function registerProductionCompletionInTx(tx: Prisma.TransactionCli
     snapshot: { ...snapshot, registrationPricing: basis, registrationRequestHash: requestHash, actualItemQuantities: actualByItem,
       fulfilledQuantities: Object.fromEntries(items.map(item => [item.id, String(item.quantity)])) },
     recordedById: actor.id, recordSource, revision: { increment: 1 } } });
-  if (settlement && job.operationId) {
-    const evidence = { ...wageSnapshot, settlementId: settlement.id,
-      ...await lateDailyMinimumEvidence(tx, { workerId: job.workerId, workDate, jobId: job.id, recordSource, amount, settlement }) };
+  const late = settlement && await lateDailyMinimumEvidence(tx, { workerId: job.workerId, workDate, jobId: job.id, recordSource, amount: job.operationId ? amount : '0.00', settlement });
+  // 非计件登记没有提成；只有让请假冻结日的保底生效并产生差额时才形成待补发。
+  const wagesDue = !!late && (!!job.operationId || ('floorAfter' in late && late.floorAfter && !late.floorBefore && late.expectedAmount !== '0.00'));
+  if (settlement && wagesDue) {
+    const evidence = { ...wageSnapshot, settlementId: settlement.id, ...late };
     await tx.productionFactReview.upsert({ where: { jobId: job.id }, create: { jobId: job.id, jobRevision: job.revision + 1, status: 'WAGES_DUE', periodStart: workDate, periodEnd: workDate, reason: input.reason, evidence, createdById: actor.id, resolvedById: actor.id, resolvedAt: now },
       update: { jobRevision: job.revision + 1, status: 'WAGES_DUE', periodStart: workDate, periodEnd: workDate, reason: input.reason, evidence, resolvedById: actor.id, resolvedAt: now, revision: { increment: 1 } } });
   } else {
@@ -171,7 +178,7 @@ export async function registerProductionCompletionInTx(tx: Prisma.TransactionCli
   }
   await tx.orderLog.create({ data: { orderId: job.orderId, operatorId: actor.id, action: 'PRODUCTION_REGISTERED', remark: input.reason || null,
     changedFields: { jobId: job.id, workerId: job.workerId, workerName: job.workerName, plannedQty: job.plannedQty.toString(), requestedQty: job.requestedQty?.toString() ?? null,
-      actualQty: quantity.toString(), actualItemQuantities: actualByItem, workDate: day, source: options.recordSource ?? input.mode, settledDayWagesDue: !!settlement && !!job.operationId } } });
+      actualQty: quantity.toString(), actualItemQuantities: actualByItem, workDate: day, source: options.recordSource ?? input.mode, settledDayWagesDue: wagesDue } } });
   if (input.mode === 'RECOVER') await reconcileResolvedHistoryInTx(tx, job.orderId, actor.id);
   const completed = await reconcileProductionOrderInTx(tx, job.orderId, actor.id, now);
   return { orderId: job.orderId, status: 'COMPLETED', notification: completed.notification };

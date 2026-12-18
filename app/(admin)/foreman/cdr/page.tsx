@@ -6,9 +6,11 @@ import {
   listEligibleOrders,
   listRecentBundles,
 } from '@/lib/cdr/bundle';
+import { presentCdrHistory } from '@/lib/cdr/history';
 import { parseStrictYmd } from '@/lib/auth/schemas';
 import { isMockMode } from '@/lib/cdr/zip';
 import { CreateBundleForm } from '@/components/business/cdr/CreateBundleForm';
+import type { RecentBundleSnapshot } from '@/components/business/cdr/CreateBundleReceipt';
 import { PendingBundleRefresher } from '@/components/business/cdr/PendingBundleRefresher';
 import { RegenerateBundleForm } from '@/components/business/cdr/RegenerateBundleForm';
 import { RevokeBundleForm } from '@/components/business/cdr/RevokeBundleForm';
@@ -55,6 +57,11 @@ export default async function ForemanCdrPage({
 
   const eligibleOrdersPromise = listEligibleOrders({ from, to });
   const recentBundlesPromise = listRecentBundles(20);
+  // 创建区只用它更新本次提交的状态，不等待它；读取失败时保留提交时的结果。
+  const bundleSnapshot = recentBundlesPromise.then((rows): RecentBundleSnapshot => {
+    const now = new Date();
+    return { now: now.toISOString(), bundles: rows.map((row) => presentCdrHistory(row, now)) };
+  }).catch(() => null);
   const mock = isMockMode();
 
   return (
@@ -82,6 +89,7 @@ export default async function ForemanCdrPage({
             from={from}
             to={to}
             eligibleOrdersPromise={eligibleOrdersPromise}
+            bundleSnapshot={bundleSnapshot}
           />
         </Suspense>
       </ErrorBoundary>
@@ -105,10 +113,12 @@ async function CdrEligibleOrdersSection({
   from,
   to,
   eligibleOrdersPromise,
+  bundleSnapshot,
 }: {
   from: string;
   to: string;
   eligibleOrdersPromise: EligibleOrdersPromise;
+  bundleSnapshot: Promise<RecentBundleSnapshot>;
 }) {
   const eligible = await eligibleOrdersPromise;
 
@@ -126,6 +136,7 @@ async function CdrEligibleOrdersSection({
         submittedAt: order.submittedAt.toISOString(),
         cdrCount: order.cdrCount,
       }))}
+      recentBundles={bundleSnapshot}
     />
   );
 }
@@ -181,6 +192,7 @@ async function CdrRecentBundlesSection({
                 const expired = bundle.expiresAt.getTime() < nowMs;
                 const isMock = bundle.zipFileUrl.startsWith('mock://');
                 const regenerateProps = {
+                  bundleId: bundle.id,
                   from: formatDateInputShanghai(bundle.dateRangeFrom),
                   to: formatDateInputShanghai(
                     new Date(bundle.dateRangeTo.getTime() - 1),

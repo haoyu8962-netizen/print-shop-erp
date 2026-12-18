@@ -3,23 +3,24 @@ import { createBillSettlementDetail } from './settlement-detail';
 import { Prisma } from '../../generated/prisma/client';
 import {
   AgentMonthlyBillStatus,
-  OrderBillingMode,
-  OrderSettlementType,
   OrderStatus,
   Role,
 } from '../../generated/prisma/enums';
+import { formatMoney } from '../dashboard/format';
 import { db } from '../db';
 import {
   assertExecutionFence,
   type ExecutionFence,
 } from '../execution-fence';
 import { lockSettlementCutoffExclusive } from '../finance/settlement-cutoff-lock';
+import { MONTHLY_BILLABLE_ORDER_WHERE } from './eligibility';
 import { AgentMonthlyBillingError, AgentMonthlyBillFrozenError } from './errors';
 import {
   lockAgentBill,
   lockAgentBillCredit,
   lockAgentPeriod,
 } from './locks';
+import { BILL_AMOUNT_MAX } from './limits';
 import {
   agentBillPeriodRange,
   assertClosedAgentBillPeriod,
@@ -31,9 +32,6 @@ import type {
 } from './types';
 
 type Tx = Prisma.TransactionClient;
-
-/** AgentMonthlyBill 金额列为 DECIMAL(12,2)。 */
-const BILL_AMOUNT_MAX = new Decimal('9999999999.99');
 
 const ELIGIBLE_ORDER_SELECT = {
   id: true,
@@ -92,10 +90,7 @@ function candidateWhere(
   const { start, end } = agentBillPeriodRange(period);
   return {
     ...(agentUserId ? { submitterId: agentUserId } : {}),
-    settlementType: OrderSettlementType.EXTERNAL_SALES,
-    billingMode: OrderBillingMode.CHARGE,
-    status: { in: [OrderStatus.SETTLED, OrderStatus.CANCELLED] },
-    settledFee: { not: null },
+    ...MONTHLY_BILLABLE_ORDER_WHERE,
     settledAt: { gte: start, lt: end },
   };
 }
@@ -135,6 +130,12 @@ async function readEligibleOrders(
   });
 }
 
+/** 跨月调整分摊时已按上限控制，超限只可能来自工单合计。返回原因，未超限返回 null。 */
+function subtotalLimitReason(memberSubtotal: Decimal): string | null {
+  if (memberSubtotal.lte(BILL_AMOUNT_MAX)) return null;
+  return `工单合计 ${formatMoney(memberSubtotal)} 超出账单金额上限 ${formatMoney(BILL_AMOUNT_MAX)}，请核对工单结算金额`;
+}
+
 async function recalculateDraftTotals(
   tx: Tx,
   billId: string,
@@ -156,6 +157,8 @@ async function recalculateDraftTotals(
   const memberSubtotal = decimal(
     members._sum.settledFeeSnapshot ?? '0',
   );
+  const limitReason = subtotalLimitReason(memberSubtotal);
+  if (limitReason) throw new AgentMonthlyBillingError(limitReason);
   const adjustmentAmount = decimal(adjustments._sum.amount ?? '0');
   const totalAmount = memberSubtotal.plus(adjustmentAmount);
   await tx.agentMonthlyBill.update({
@@ -523,6 +526,18 @@ export async function generateAgentMonthlyBillsForPeriod(
     });
     const userById = new Map(users.map((user) => [user.id, user] as const));
     const generated: AgentMonthlyBillGenerationRow[] = [];
+    const unchanged: AgentMonthlyBillGenerationRow[] = [];
+
+    // 全部销售共用一个事务，写入前先排除合计超限的销售，原有草稿保持不变。
+    const subtotals = new Map<string, Decimal>();
+    for (const order of candidates) {
+      subtotals.set(order.submitterId, decimal(order.settledFee).plus(subtotals.get(order.submitterId) ?? 0));
+    }
+    for (const [agentUserId, subtotal] of subtotals) {
+      const limitReason = subtotalLimitReason(subtotal);
+      if (!limitReason) continue;
+      errors.push({ agentUserId, message: `销售 ${userById.get(agentUserId)?.displayName ?? agentUserId}：${limitReason}` });
+    }
 
     const rejectedAgents = new Set(errors.map((error) => error.agentUserId));
     for (const agentUserId of agentIds) {
@@ -573,7 +588,7 @@ export async function generateAgentMonthlyBillsForPeriod(
       await lockAgentBill(tx, bill.id);
 
       if (bill.status !== AgentMonthlyBillStatus.DRAFT) {
-        generated.push(await frozenBillResult(tx, bill));
+        unchanged.push(await frozenBillResult(tx, bill));
         continue;
       }
       const synchronized = await synchronizeDraftBillInTx(tx, {
@@ -594,6 +609,6 @@ export async function generateAgentMonthlyBillsForPeriod(
       });
     }
 
-    return { period, generated, errors };
+    return { period, generated, unchanged, errors };
   });
 }

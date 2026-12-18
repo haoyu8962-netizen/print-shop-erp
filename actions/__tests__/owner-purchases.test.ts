@@ -37,6 +37,7 @@ import {
   createPurchaseOrderAction,
   cancelPurchaseOrderAction,
   cancelPurchaseReceiptAction,
+  createPurchaseReceiptAction,
 } from '../owner-purchases';
 
 const ownerActor = {
@@ -69,6 +70,24 @@ it('returns a structured creation conflict for recovery without changing the nat
   for (const [key, value] of Object.entries({ supplierPartyId: 'supplier', materialId: 'material', quantity: '124', unitCost: '2.5', draftId: '11111111-1111-4111-8111-111111111111', clientRequestId: '22222222-2222-4222-8222-222222222222' })) form.set(key, value);
   expect(await createPurchaseOrderAction(null, form)).toEqual({ status: 'error', message: '当前内容不同，请核对原单据', creationConflict: true });
   expect(revalidatePathMock).not.toHaveBeenCalled();
+});
+
+const transactionConflict = Object.assign(new Error('deadlock detected'), {
+  code: 'P2010', meta: { driverAdapterError: { cause: { originalCode: '40P01' } } },
+});
+const conflictResult = { status: 'error', message: '其他单据正在更新同一物料的库存，本次没有保存，请再次提交' };
+
+it('收货和取消收货遇到并发冲突时返回可再次提交的提示，其他异常继续抛出', async () => {
+  const receipt = new FormData();
+  for (const [key, value] of Object.entries({ idempotencyKey: '22222222-2222-4222-8222-222222222222', purchaseOrderItemId: 'item-1', quantity: '3' })) receipt.set(key, value);
+  purchaseMock.createPurchaseReceipt.mockRejectedValueOnce(transactionConflict);
+  expect(await createPurchaseReceiptAction('purchase-1', null, receipt)).toEqual(conflictResult);
+  purchaseMock.cancelPurchaseReceipt.mockRejectedValueOnce(transactionConflict);
+  expect(await cancelPurchaseReceiptAction('receipt-1', null, reasonForm('送错'))).toEqual(conflictResult);
+  expect(revalidatePathMock).not.toHaveBeenCalled();
+
+  purchaseMock.createPurchaseReceipt.mockRejectedValueOnce(new Error('未知错误'));
+  await expect(createPurchaseReceiptAction('purchase-1', null, receipt)).rejects.toThrow('未知错误');
 });
 
 describe('cancelPurchaseReceiptAction', () => {

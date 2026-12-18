@@ -81,9 +81,9 @@ describe('nginx.conf.example 登录限流契约', () => {
       /limit_req_zone\s+\$binary_remote_addr\s+zone=erp_auth/,
     );
 
-    // erp_heavy 不受本次改动影响，仍按客户端 IP 限流（PDF 的 GET 也要限）。
+    // erp_heavy 仍按客户端 IP 限流会渲染的 PDF 请求，key 见下方 PDF 限流用例。
     expect(conf).toMatch(
-      /limit_req_zone\s+\$binary_remote_addr\s+zone=erp_heavy:10m\s+rate=10r\/m;/,
+      /limit_req_zone\s+\$erp_pdf_render_key\s+zone=erp_heavy:10m\s+rate=10r\/m;/,
     );
   });
 
@@ -106,6 +106,94 @@ describe('nginx.conf.example 登录限流契约', () => {
     for (const [name, value] of PROXY_FORWARD_HEADERS) {
       expect(body).toMatch(proxyHeaderPattern(name, value));
     }
+  });
+});
+
+/** 读取示例里 PDF location 的限流配置，按 nginx limit_req（nodelay）的漏桶规则模拟同一来源的请求。 */
+function pdfRateLimiter() {
+  const zones = new Map([...conf.matchAll(/limit_req_zone\s+\$(\S+)\s+zone=(\w+):\S+\s+rate=(\d+)r\/m;/g)]
+    .map(([, key, zone, rate]) => [zone, { key, perSecond: Number(rate) / 60 }]));
+  const pdf = locationBody('location ~ ^/api/orders/[^/]+/pdf$ {');
+  const limits = [...pdf.matchAll(/limit_req\s+zone=(\w+)\s+burst=(\d+)\s+nodelay;/g)].map(([, zone, burst]) => {
+    const config = zones.get(zone);
+    if (!config) throw new Error(`缺少 ${zone} 的 limit_req_zone`);
+    return { ...config, burst: Number(burst), excess: 0, last: null as number | null };
+  });
+  // 只支持本文件用到的变量：客户端地址、原始查询串 $args、$arg_名称（与 nginx 相同，参数名不分大小写），
+  // 以及由它们组成的 map（先比完全相同的值，再按顺序比 ~ 正则，最后取 default）。
+  const unquote = (value: string) => value.replace(/^"(.*)"$/, '$1');
+  const variableValue = (name: string, url: URL): string => {
+    if (name === 'binary_remote_addr') return 'client';
+    if (name === 'args') return url.search.slice(1);
+    const arg = name.match(/^arg_(\w+)$/);
+    if (arg) return url.search.slice(1).split('&').map((pair) => pair.split('='))
+      .find(([key]) => key.toLowerCase() === arg[1].toLowerCase())?.[1] ?? '';
+    const map = conf.match(new RegExp(`map\\s+("[^"]*"|\\S+)\\s+\\$${name}\\s*\\{([^}]*)\\}`));
+    if (!map) throw new Error(`缺少 ${name} 的 map`);
+    const source = interpolate(unquote(map[1]), url);
+    const entries = [...map[2].matchAll(/^\s*("[^"]*"|\S+)\s+("[^"]*"|\S+);/gm)].map(([, key, target]) => [unquote(key), target] as const);
+    const target = entries.find(([key]) => key === source)?.[1]
+      ?? entries.find(([key]) => key.startsWith('~') && new RegExp(key.slice(1)).test(source))?.[1]
+      ?? entries.find(([key]) => key === 'default')?.[1] ?? '';
+    return interpolate(unquote(target), url);
+  };
+  const interpolate = (template: string, url: URL) => template.replace(/\$(\w+)/g, (_, name: string) => variableValue(name, url));
+  const keyFor = (variable: string, url: URL) => variableValue(variable, url);
+  return (seconds: number, path: string) => {
+    const url = new URL(path, 'https://erp.test');
+    const counted = limits.filter((limit) => keyFor(limit.key, url) !== '');
+    // 与 ngx_http_limit_req 相同：首个请求的超额为 0，之后按速率扣减再加 1，超过 burst 即拒绝且不记账。
+    const next = counted.map((limit) => limit.last === null ? 0 : Math.max(limit.excess - limit.perSecond * (seconds - limit.last) + 1, 0));
+    if (counted.some((limit, index) => next[index] > limit.burst)) return 429;
+    counted.forEach((limit, index) => { limit.excess = next[index]; limit.last = seconds; });
+    return 200;
+  };
+}
+
+describe('nginx.conf.example PDF 限流', () => {
+  it('等待页两分钟内每 3 秒查询一次，完成后打开 PDF，都不会收到 429', () => {
+    const request = pdfRateLimiter();
+    const statuses = [request(0, '/api/orders/o1/pdf')];
+    for (let second = 3; second <= 120; second += 3) statuses.push(request(second, '/api/orders/o1/pdf?jobId=j1&status=1'));
+    statuses.push(request(121, '/api/orders/o1/pdf?jobId=j1'));
+    expect(statuses.filter((status) => status === 429)).toEqual([]);
+  });
+
+  it('同一来源两个等待页同时查询也不会收到 429', () => {
+    const request = pdfRateLimiter();
+    const statuses = [request(0, '/api/orders/o1/pdf'), request(1, '/api/orders/o2/pdf')];
+    for (let second = 3; second <= 120; second += 3) {
+      statuses.push(request(second, '/api/orders/o1/pdf?jobId=j1&status=1'), request(second + 1, '/api/orders/o2/pdf?jobId=j2&status=1'));
+    }
+    expect(statuses.filter((status) => status === 429)).toEqual([]);
+  });
+
+  it('会触发渲染的请求仍按 10 次每分钟限流，带 jobId 的取回请求单独计数', () => {
+    const request = pdfRateLimiter();
+    const renders = Array.from({ length: 4 }, (_, index) => request(index, '/api/orders/o1/pdf?regenerate=1'));
+    expect(renders).toEqual([200, 200, 200, 429]);
+    // 带 jobId 的请求只取回已有任务，不会渲染；它们单独计数，也不占渲染额度。
+    expect(request(4, '/api/orders/o1/pdf?jobId=j1')).toBe(200);
+    expect(request(5, '/api/orders/o1/pdf')).toBe(429);
+  });
+
+  it.each(['JOBID', 'jobid', 'JobId'])('参数名写成 %s 的重新生成请求仍按渲染请求计数', (name) => {
+    // 应用只认区分大小写的 jobId，这类请求在应用里会新建渲染，不能计入任务查询的额度。
+    const request = pdfRateLimiter();
+    const renders = Array.from({ length: 4 }, (_, index) => request(index, `/api/orders/o1/pdf?${name}=1&regenerate=1`));
+    expect(renders).toEqual([200, 200, 200, 429]);
+  });
+
+  it('同一来源五个等待页查询已被限流时，生成完成后的打开不受影响', () => {
+    const request = pdfRateLimiter();
+    const opens: number[] = [];
+    for (let second = 3; second <= 120; second += 3) {
+      for (let page = 0; page < 5; page += 1) request(second + page * 0.5, `/api/orders/o${page}/pdf?jobId=j${page}&status=1`);
+      // 每轮查询之后都有一页完成并立即打开。
+      opens.push(request(second + 2.6, `/api/orders/o${second % 5}/pdf?jobId=j${second % 5}`));
+    }
+    expect(request(121, '/api/orders/o1/pdf?jobId=j1&status=1')).toBe(429);
+    expect(opens.filter((status) => status === 429)).toEqual([]);
   });
 });
 

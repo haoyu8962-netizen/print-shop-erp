@@ -100,7 +100,9 @@ function OperationPieceworkSalaryContent({
   const pageParam = firstParam(sp.page);
   const settlementKey = `${explicitFrom ?? ''}|${explicitTo ?? ''}|${sp.status ?? ''}|${pageParam ?? ''}`;
   const rangeKey = `${explicitFrom ?? ''}|${explicitTo ?? ''}`;
-  const settlementProps = { actor, from: explicitFrom, to: explicitTo, status: sp.status, page: pageParam, rangeLabel };
+  // 同页三张列表各翻各的页：链接只替换本列表页码，保留日期、发放状态和其他列表的页码。
+  const listParams = { from: explicitFrom, to: explicitTo, status: sp.status, page: pageParam, wagePage: firstParam(sp.wagePage), pendingPage: firstParam(sp.pendingPage) };
+  const settlementProps = { actor, from: explicitFrom, to: explicitTo, status: sp.status, page: pageParam, rangeLabel, listParams };
 
   // 结算汇总/列表、生产工资、待结算报工三块取数互不依赖：各自 Suspense 分区并行加载。
   return (
@@ -119,10 +121,10 @@ function OperationPieceworkSalaryContent({
       />
       {invalidRange && <p role="alert" className="text-destructive">开始日期晚于结束日期，请修改后查询。</p>}
       <Suspense key={`wages|${rangeKey}|${firstParam(sp.wagePage) ?? ''}`} fallback={<SectionLoading label="生产工资" />}>
-        <WorkerProductionWages actor={actor} from={explicitFrom} to={explicitTo} page={sp.wagePage} />
+        <WorkerProductionWages actor={actor} from={explicitFrom} to={explicitTo} page={sp.wagePage} otherParams={listParams} />
       </Suspense>
       <Suspense key={`pending|${rangeKey}|${firstParam(sp.pendingPage) ?? ''}`} fallback={<SectionLoading label="待结算报工" />}>
-        <WorkerPendingReports actor={actor} from={explicitFrom} to={explicitTo} page={sp.pendingPage} />
+        <WorkerPendingReports actor={actor} from={explicitFrom} to={explicitTo} page={sp.pendingPage} otherParams={listParams} />
       </Suspense>
       <Suspense key={`list|${settlementKey}`} fallback={<SectionLoading label="已结算工资" />}>
         <SettlementList {...settlementProps} />
@@ -150,6 +152,7 @@ type SettlementSectionProps = {
   status?: string;
   page?: string;
   rangeLabel: string;
+  listParams: Record<string, string | undefined>;
 };
 
 function settlementPage({ actor, from, to, status, page }: SettlementSectionProps) {
@@ -162,13 +165,13 @@ async function SettlementSummary(props: SettlementSectionProps) {
 }
 
 async function SettlementList(props: SettlementSectionProps) {
-  const { from: explicitFrom, to: explicitTo, rangeLabel } = props;
+  const { rangeLabel, listParams } = props;
   const sp = { status: props.status };
   const result = await settlementPage(props);
   const settlements = result.rows;
   return (
     <>
-      <nav aria-label="发放状态" className="flex flex-wrap gap-2">{[['', '全部结算'], ['unpaid', '待发放'], ['paid', '已发放']].map(([value, label]) => <Link key={value} href={`/worker/salary?${salaryQuery({ from: explicitFrom, to: explicitTo, status: value })}`} scroll={false} aria-current={(sp.status ?? '') === value ? 'page' : undefined} className={buttonVariants({ variant: (sp.status ?? '') === value ? 'selected' : 'outline', className: 'relative min-h-11 px-3' })}>{label}<LinkPendingHint /></Link>)}</nav>
+      <nav aria-label="发放状态" className="flex flex-wrap gap-2">{[['', '全部结算'], ['unpaid', '待发放'], ['paid', '已发放']].map(([value, label]) => <Link key={value} href={`/worker/salary?${salaryQuery({ ...listParams, status: value, page: undefined })}`} scroll={false} aria-current={(sp.status ?? '') === value ? 'page' : undefined} className={buttonVariants({ variant: (sp.status ?? '') === value ? 'selected' : 'outline', className: 'relative min-h-11 px-3' })}>{label}<LinkPendingHint /></Link>)}</nav>
       <h2 className="font-semibold">{sp.status === 'unpaid' ? '待发放工资' : sp.status === 'paid' ? '已发放工资' : '已结算工资'}{rangeLabel}</h2>
       {result.productionObligations.length > 0 && <section className="space-y-3 rounded-xl border bg-card p-4" aria-label="生产工资待办"><h2 className="font-semibold">生产工资待办</h2><p className="text-sm text-muted-foreground">以下记录尚未计入已结算工资，管理员核对后处理。</p><ul className="space-y-2">{result.productionObligations.map(item => <li key={item.id} className="min-w-0 break-words text-sm">{item.kind === 'SUPPLEMENT' ? <p className="flex min-h-11 items-center">{item.orderName} · {item.label} · v{item.version}</p> : <Link href={`/worker/orders/${item.orderId}`} className="inline-flex min-h-11 items-center underline">{item.orderName} · {item.label} · v{item.version}</Link>}<p>{item.kind === 'SUPPLEMENT' ? '提成已核定，工资待补发' : item.status === 'WAGES_DUE' ? '实际生产已核定，工资待补发' : item.status === 'REQUESTED' ? `数量待核定：${item.quantity} 个` : '历史生产待核对'}{item.workDate ? ` · ${item.workDate}` : ` · ${item.periodStart} 至 ${item.periodEnd}`}</p></li>)}</ul></section>}
       {settlements.length === 0 ? (
@@ -210,7 +213,7 @@ async function SettlementList(props: SettlementSectionProps) {
           ))}
         </ul>
       )}
-      {result.pageCount > 1 && <AdminPagination basePath="/worker/salary" {...result} queryParams={{ from: explicitFrom, to: explicitTo, status: sp.status }} />}
+      {result.pageCount > 1 && <AdminPagination basePath="/worker/salary" {...result} queryParams={listParams} />}
     </>
   );
 }

@@ -9,7 +9,7 @@ import type { PricingCraftIdentity } from '@/lib/order/pricing-route';
 import type { ExternalSalesAccountOption } from '@/lib/order/external-sales-association';
 import { WorkbenchCalculator } from '@/components/business/workbench/WorkbenchCalculator';
 import { PageHeader } from '@/components/ui-business';
-import { EMPTY_SAMPLE_FORM, type SampleOrderFormState } from './SampleOrderForm';
+import { EMPTY_SAMPLE_FORM, type SampleOrderFormState } from './sample-order-types';
 import { useOrderLeaveReport } from './order-creation-leave';
 
 type SamplePurpose = 'SAMPLE_SHIPMENT' | 'PROOF';
@@ -115,6 +115,8 @@ export function prepareSampleOrderEntry(current: CreateOrderInput, itemIndex: nu
         receiverAddress: current.receiverAddress ?? '', province: current.destinationProvince ?? '',
         collect: current.isSfCollect ?? false, remark: current.remark ?? '' },
       draft: null,
+      // 没有收到保存结果就换了用途再回来时，沿用原编号，不会多建工单。
+      submissionId: saved?.draft ? null : saved?.submissionId ?? null,
       context: { customName: current.customName, packageRequirement: current.packageRequirement, externalSalesUserId: current.externalSalesUserId,
         promisedDate: current.promisedDate,
         isUrgent: current.isUrgent, expressCode: current.expressCode },

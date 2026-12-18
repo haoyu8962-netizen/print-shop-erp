@@ -1,4 +1,5 @@
 import { isValidPackagingUnitsPerBag, MAX_PACKAGING_UNITS_PER_BAG } from './packaging-units';
+import { orderLinkPath } from './order-link';
 import { isMixedPackaging, packagingModeWithStyleCount, packagingBoxType } from './packaging-mode';
 import {
   OrderBillingMode,
@@ -21,6 +22,7 @@ import {
 import { orderCascadeLockKey } from './locks';
 import { createOrderRequestFingerprint, matchesCreateOrderRequest } from './create-request-fingerprint';
 import { dispatchNotification } from '../notification/dispatch';
+import { orderSubmittedSummary } from '../notification/order-submitted-summary';
 import { enqueueNotificationInTransaction } from '../notification/transactional-outbox';
 import type { EnqueueClient } from '../background-jobs/repository';
 import { backgroundJobsMode } from '../background-jobs/mode';
@@ -144,8 +146,8 @@ async function enqueueReworkNotificationsInTx(
           submitterName: payload.submitter.displayName,
           customerRef: payload.customerRef,
           urgentMark: payload.isUrgent ? '🚨 急单' : '',
-          summary: payload.status === 'PACKING' ? '重做工单已完成生产，待发货' : payload.status === 'RELEASED' ? '重做工单已下发生产' : '重做工单已提交，待工厂确认',
-          deepLink: `/orders#wo=${encodeURIComponent(payload.orderNo)}`,
+          summary: orderSubmittedSummary('rework', payload.status),
+          deepLink: orderLinkPath(payload.orderNo),
         },
         { dedupeKey: `notification:ORDER_SUBMITTED:${payload.id}` },
       )
@@ -1062,8 +1064,8 @@ export async function createReworkOrder(
           submitterName: payload.submitter.displayName,
           customerRef: payload.customerRef,
           urgentMark: payload.isUrgent ? '🚨 急单' : '',
-          summary: payload.status === 'PACKING' ? '重做工单已完成生产，待发货' : payload.status === 'RELEASED' ? '重做工单已下发生产' : '重做工单已提交，待工厂确认',
-          deepLink: `/orders#wo=${encodeURIComponent(payload.orderNo)}`,
+          summary: orderSubmittedSummary('rework', payload.status),
+          deepLink: orderLinkPath(payload.orderNo),
         },
         { dedupeKey: `notification:ORDER_SUBMITTED:${payload.id}` },
       );

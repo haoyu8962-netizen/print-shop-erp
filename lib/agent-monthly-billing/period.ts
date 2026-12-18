@@ -19,12 +19,20 @@ export function assertAgentBillPeriod(value: string): void {
   }
 }
 
+/** 账期对应的上海日历月是否已经结束；只有结束的月份才能生成账单。 */
+export function isClosedAgentBillPeriod(
+  period: string,
+  now: Date = new Date(),
+): boolean {
+  return isAgentBillPeriod(period) && period < currentShanghaiYearMonth(now);
+}
+
 export function assertClosedAgentBillPeriod(
   period: string,
   now: Date = new Date(),
 ): void {
   assertAgentBillPeriod(period);
-  if (period >= currentShanghaiYearMonth(now)) {
+  if (!isClosedAgentBillPeriod(period, now)) {
     throw new AgentMonthlyBillingError('只能生成已结束的上海日历月账单');
   }
 }

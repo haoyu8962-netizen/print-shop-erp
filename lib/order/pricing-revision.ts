@@ -1,4 +1,5 @@
 import type { Prisma } from "../../generated/prisma/client";
+import type { AdminPricingConfirmation } from "./admin-pricing-snapshot";
 import {
   ORDER_PRICING_STATUS,
   type OrderPricingStatusValue,
@@ -16,6 +17,8 @@ type FreshPricingOrder = {
   revision: number;
   priceRevision: number;
   pricingStatus: string;
+  pricingConfirmedAt: Date | null;
+  pricingConfirmedById: string | null;
   processingAmount: { toString(): string } | string;
   packagingAmount: { toString(): string } | string;
   totalAmount: { toString(): string } | string;
@@ -82,6 +85,11 @@ export type AppendOrderPricingRevisionInput = {
   source: string;
   actorId: string | null;
   now: Date;
+  /**
+   * 沿用已有核价时，原确认人和时间与本次操作人分开记录：传入原议价的确认信息，
+   * 或用 UNCHANGED 保留工单现有的确认人和时间。省略时由本次操作人在当前时间确认。
+   */
+  confirmation?: AdminPricingConfirmation | "UNCHANGED";
   expectedPriceRevision?: number;
   incrementOrderRevision?: boolean;
   remark?: string | null;
@@ -107,6 +115,42 @@ export class OrderPricingRevisionError extends Error {
 
 function text(value: { toString(): string } | string | null): string | null {
   return value === null ? null : value.toString();
+}
+
+function resolveConfirmation(
+  input: AppendOrderPricingRevisionInput,
+  order: Pick<
+    FreshPricingOrder,
+    "pricingStatus" | "pricingConfirmedAt" | "pricingConfirmedById"
+  >,
+): { confirmedAt: Date | null; confirmedById: string | null } {
+  if (input.status === ORDER_PRICING_STATUS.PENDING_ADMIN_CONFIRMATION) {
+    return { confirmedAt: null, confirmedById: null };
+  }
+  let source: { actorId: string | null; confirmedAt: Date | null };
+  if (input.confirmation === "UNCHANGED") {
+    if (order.pricingStatus !== input.status) {
+      throw new OrderPricingRevisionError("价格状态已变化，不能沿用原核价确认");
+    }
+    source = {
+      actorId: order.pricingConfirmedById,
+      confirmedAt: order.pricingConfirmedAt,
+    };
+  } else {
+    source = input.confirmation ?? {
+      actorId: input.actorId,
+      confirmedAt: input.now,
+    };
+  }
+  const isAdminConfirmed =
+    input.status === ORDER_PRICING_STATUS.ADMIN_CONFIRMED;
+  if (isAdminConfirmed && !source.actorId) {
+    throw new OrderPricingRevisionError("管理员确认修订缺少操作人");
+  }
+  return {
+    confirmedAt: source.confirmedAt,
+    confirmedById: isAdminConfirmed ? source.actorId : null,
+  };
 }
 
 /**
@@ -143,6 +187,8 @@ export async function appendOrderPricingRevisionInTx(
       revision: true,
       priceRevision: true,
       pricingStatus: true,
+      pricingConfirmedAt: true,
+      pricingConfirmedById: true,
       processingAmount: true,
       packagingAmount: true,
       totalAmount: true,
@@ -226,15 +272,7 @@ export async function appendOrderPricingRevisionInTx(
   const nextPriceRevision = order.priceRevision + 1;
   const nextOrderRevision =
     order.revision + (input.incrementOrderRevision ? 1 : 0);
-  const isAdminConfirmed =
-    input.status === ORDER_PRICING_STATUS.ADMIN_CONFIRMED;
-  const isPending =
-    input.status === ORDER_PRICING_STATUS.PENDING_ADMIN_CONFIRMATION;
-  const confirmedAt = isPending ? null : input.now;
-  const confirmedById = isAdminConfirmed ? input.actorId : null;
-  if (isAdminConfirmed && !confirmedById) {
-    throw new OrderPricingRevisionError("管理员确认修订缺少操作人");
-  }
+  const { confirmedAt, confirmedById } = resolveConfirmation(input, order);
   const orderFeeSnapshot = input.orderFeeSnapshot ?? order;
 
   const snapshot = {
@@ -243,6 +281,9 @@ export async function appendOrderPricingRevisionInTx(
     pricedAt: input.now.toISOString(),
     previousPriceRevision: order.priceRevision,
     actorId: input.actorId,
+    confirmation: confirmedAt
+      ? { actorId: confirmedById, confirmedAt: confirmedAt.toISOString() }
+      : null,
     order: {
       id: order.id,
       orderNo: order.orderNo,

@@ -16,6 +16,7 @@ Next 16.3.4 为每次浏览器 Server Action 建立独立调试请求标识。�
 ## 采购/BOM 补资料后返回与重复提交（2026-09-27）
 
 - 看到“继续上次录入”时，确认当前账号后续填；同一账号重新登录也需确认。不同标签页不会自动共享后续输入，复制标签页提示冲突时返回原页或明确另建。
+- 补资料返回后显示“正在恢复录入，请稍候…”时，表单和续填、另建、重新填写都暂不可用，避免稍后到达的回填覆盖新内容。每次核对最多等待 8 秒；补充的资料核对失败时保留其余录入，手动选择该资料即可。
 - 显示“暂时无法确认是否已经创建”时可重新核对，也可继续原录入重试；沿用同一请求标识，不先清空存储或重复新建。已创建时打开原单据，内容变化先核对差异，再决定是否另建。
 - 无法暂存时保留原标签页，在新标签页补资料后回原页点击“更新可选资料”。新标签页没有原录入属于预期，不能因此重填并重复创建。
 - 排障只检查对应用户和表单的 `erp:form-draft:v1:` 键、授权创建记录与审计。不要删除 `FormCreationRequest` 来“允许重试”；数据库禁止改写该去重证据。暂存仅保留 24 小时、最多 8 份；过期、损坏或权限不再适用的内容不会自动恢复。
@@ -182,12 +183,20 @@ pnpm exec prisma generate
 
 ### Puppeteer / Chromium 找不到
 
-本地或 CI：
+Playwright 与 Puppeteer 各用各的浏览器，只装 Playwright 的 Chromium 不能生成 PDF。缺少 Puppeteer Chrome 时：
+
+- `pnpm check:pdf` 报 `PdfBrowserUnavailableError`；
+- `pnpm dev` 在 inline 模式报 `PDF_PREFLIGHT_FAILED`，在默认的 durable 模式先记录 `PDF_BROWSER_UNAVAILABLE`，约 4 分钟后报 `DEV_WORKERS_NOT_READY`，网站都不会启动；
+- 默认 E2E 通过同一入口启动，也会停在等待服务的阶段。
+
+本地安装两种浏览器，再检查 PDF：
 
 ```bash
 pnpm test:e2e:install
-pnpm exec playwright install chromium
+pnpm check:pdf
 ```
+
+只缺 PDF 浏览器时运行 `pnpm exec puppeteer browsers install chrome`。无法下载时，把 `PUPPETEER_EXECUTABLE_PATH` 设为本机已有 Chrome 或 Chromium 可执行文件的绝对路径，再运行 `pnpm check:pdf`。若改报 `PdfArtifactStorageError`，浏览器已经可用，问题在 PDF 文件目录：开发环境把 `PDF_ARTIFACT_DIR` 设为空值或当前账号可写的绝对路径。
 
 生产使用系统 Chromium、PM2 环境和中文字体，按[部署指南](./docs/部署指南.md)排查。浏览器可启动不代表中文 PDF 正常，仍需实际打开 PDF 检查字形。
 

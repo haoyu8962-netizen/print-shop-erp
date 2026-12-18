@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useEffect, useRef, useState } from 'react';
+import { useActionState, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { FileSpreadsheet, X } from 'lucide-react';
 import { requestOrderExportAction, type OrderExportActionResult } from '@/actions/order-export';
@@ -21,7 +21,9 @@ import { ORDER_EXPORT_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 import { SalesBillExportButton } from '@/components/business/billing/SalesBillExportButton';
 import {
   ORDER_EXPORT_POLLING_TIMEOUT_MS,
+  finishedOrderExportsMessage,
   pendingOrderExportSignature,
+  waitingOrderExports,
 } from './order-export-polling';
 
 export type OrderExportView = {
@@ -57,24 +59,20 @@ export function OrderExportControls({
   const [pausedSignature, setPausedSignature] = useState<string | null>(null);
   const pollingPaused =
     hasPending && pausedSignature === pendingSignature;
-  const readyCount = recent.filter(
-    (item) => item.status === OrderExportStatus.READY,
-  ).length;
   const pendingDefinition =
     ORDER_EXPORT_STATUS_REGISTRY[OrderExportStatus.PENDING];
 
   // 轮询把状态从「生成中」改成「已生成」并插入下载按钮，视觉上很明显，
   // 但读屏器用户全程无感知——DOM 变了没人告诉他们。用一个**常驻**的
   // live region 播报（live region 必须先于内容存在于 DOM，条件挂载的
-  // 播报不出来），只在 pending → 完成的那一刻写入文案。
-  const wasPendingRef = useRef(hasPending);
+  // 播报不出来），按任务编号比较，只说明刚结束的任务各自的结果。
   const [liveMessage, setLiveMessage] = useState('');
-  useEffect(() => {
-    if (wasPendingRef.current && !hasPending && readyCount > 0) {
-      setLiveMessage('导出已生成，可以下载。');
-    }
-    wasPendingRef.current = hasPending;
-  }, [hasPending, readyCount]);
+  const [tracked, setTracked] = useState(() => ({ recent, waiting: waitingOrderExports(new Set(), recent) }));
+  if (tracked.recent !== recent) {
+    setTracked({ recent, waiting: waitingOrderExports(tracked.waiting, recent) });
+    const finished = finishedOrderExportsMessage(tracked.waiting, recent);
+    if (finished) setLiveMessage(finished);
+  }
 
   useEffect(() => {
     if (!hasPending || pollingPaused) return;

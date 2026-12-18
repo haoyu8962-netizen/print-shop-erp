@@ -39,9 +39,9 @@ export function parseSalesHistoryPreview(input: unknown) {
     const conflictingTotals = totals.some(total => !total.eq(totals[0]));
     const quantity = conflictingTotals ? null : totals[0] ?? null;
     const processing = new Decimal(parts[0] ?? 0).plus(parts[1] ?? 0).plus(parts[2] ?? 0);
-    if (processing.gt('9999999999.99')) throw new Error('Processing amount exceeds database range');
+    if (sum.gt('9999999999.99')) throw new Error('Component total exceeds database range');
     return { ...row, amount, parts, balanced, conflictingTotals, quantityRaw: row.quantity, quantity: quantity?.toNumber() ?? null,
-      processing: processing.toFixed(2),
+      processing: processing.toFixed(2), componentTotal: sum.toFixed(2),
       difference: amount === null ? null : sum.minus(amount).toFixed(2) };
   });
 }

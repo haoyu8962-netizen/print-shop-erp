@@ -1,4 +1,5 @@
 import type { ReporterOperationDetail } from '@/lib/production/operation-portal';
+import type { OperationQuantityUnit } from '@/lib/production/operation-label';
 import { DesignImageGallery } from '@/components/business/order/DesignImageGallery';
 import { HighlightedRemark } from '@/components/business/order/HighlightedRemark';
 import { signDesignReadUrl } from '@/lib/oss/read-url';
@@ -6,7 +7,7 @@ import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { formatFoilColors } from '@/lib/order/foil-colors';
 import { paperDisplayLabel } from '@/lib/rules/paper-label';
 
-export function WorkerOperationSources({ sources }: { sources: ReporterOperationDetail['sources'] }) {
+export function WorkerOperationSources({ sources, packageUnit }: { sources: ReporterOperationDetail['sources']; packageUnit: OperationQuantityUnit }) {
   return (
         <section className="min-w-0 space-y-3">
           <h2 className="text-base font-semibold">设计与生产要求</h2>
@@ -56,12 +57,12 @@ export function WorkerOperationSources({ sources }: { sources: ReporterOperation
                     : ''}
                 </h3>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  计划 {source.packagingGroup.actualBagCount} 袋
+                  计划 {source.packagingGroup.actualBagCount} {packageUnit}
                 </p>
                 <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
                   {source.packagingGroup.lines.map((line) => (
                     <li key={line.orderItem.sequence}>
-                      #{line.orderItem.sequence} · {line.orderItem.name} · 每袋 {line.unitsPerBag} 个
+                      #{line.orderItem.sequence} · {line.orderItem.name} · 每{packageUnit} {line.unitsPerBag} 个
                     </li>
                   ))}
                 </ul>

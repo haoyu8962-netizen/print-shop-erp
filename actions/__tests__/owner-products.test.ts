@@ -364,6 +364,29 @@ describe('updateQuoteProductAction', () => {
     );
   });
 
+  it('分类被改为空白封后，彩印产品保持原分类仍可改名', async () => {
+    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
+    productMock.getProductSummary.mockResolvedValue({
+      id: 'p1',
+      code: 'CP-1',
+      category: ProductCategory.COLOR_PRINT,
+      categoryNodeId: 'cat_custom',
+    });
+    productMock.getProductCategoryNodeSummary.mockResolvedValue({
+      id: 'cat_custom',
+      legacyCategory: ProductCategory.BLANK_STOCK,
+    });
+    productMock.updateProduct.mockResolvedValue({ id: 'p1' });
+
+    const result = await updateQuoteProductAction('p1', null, fd({ ...baseUpdate, name: '新名称' }));
+
+    expect(result.status).toBe('success');
+    expect(productMock.updateProduct).toHaveBeenCalledWith(
+      'p1',
+      expect.objectContaining({ categoryNodeId: 'cat_custom', name: '新名称' }),
+    );
+  });
+
   it('建单产品更新不接受自带纸料分类', async () => {
     permissionsMock.requirePermission.mockResolvedValue(ownerActor);
     productMock.getProductCategoryNodeSummary.mockResolvedValue({

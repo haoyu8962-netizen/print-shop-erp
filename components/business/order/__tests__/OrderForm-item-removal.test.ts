@@ -18,6 +18,7 @@ vi.mock('../design-upload-client', () => ({
   uploadOrderItemDesignFile: vi.fn(),
 }));
 
+import { createPackagingGroupIndex } from '@/lib/order/create-packaging-selection';
 import {
   quoteFactsKey,
   removeOrderItemRelations,
@@ -56,6 +57,21 @@ describe('OrderForm item removal invariants', () => {
       { name: '混装', mode: 'SINGLE_STYLE', actualBagCount: 100, itemUnitsPerBag: [2, 0] },
       { name: '保留', mode: 'SINGLE_STYLE', actualBagCount: 20, itemUnitsPerBag: [0, 5] },
     ]);
+  });
+
+  it('每包数量留空时移除其他规格，保留的规格仍有自己的包装组', () => {
+    const result = removeOrderItemRelations({
+      index: 0, remainingItemCount: 3, usesExternalSalesPricing: true, additionalShipments: [],
+      packagingGroups: [
+        { name: '混装', mode: 'MIXED_STYLE', actualBagCount: 100, itemUnitsPerBag: [5, 5, 0, 0] },
+        { name: '单独包装', mode: 'BOX_RED_CARD', actualBagCount: 100, itemUnitsPerBag: [0, 0, 0, 0] },
+      ],
+    });
+    expect(result.packagingGroups).toEqual([
+      { name: '混装', mode: 'MIXED_STYLE', actualBagCount: 100, itemUnitsPerBag: [5, 0, 0] },
+      { name: '单独包装', mode: 'BOX_RED_CARD', actualBagCount: 100, itemUnitsPerBag: [0, 0, 0] },
+    ]);
+    expect([0, 1, 2].map((index) => createPackagingGroupIndex(result.packagingGroups, index))).toEqual([0, 0, 1]);
   });
 
   it('normalizes each remaining packaging group and removes empty shipments', () => {

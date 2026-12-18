@@ -14,6 +14,7 @@ import { getMaterialInventoryDashboard } from '@/lib/material-inventory';
 import { MATERIAL_CATEGORY_LABELS } from '@/lib/material';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { formatMoney } from '@/lib/dashboard/format';
+import { unitQuantityText } from '@/lib/unit-quantity-totals';
 import {
   EmptyState,
   FilterClearLink,
@@ -44,6 +45,13 @@ function qty(value: string, unit?: string): string {
 function stockValueText(value: string | null): string {
   if (value == null) return '-';
   return formatMoney(value);
+}
+
+type DashboardTotals = Awaited<ReturnType<typeof getMaterialInventoryDashboard>>['totals'];
+
+function stockValueBasis({ stockValue, missingCostCount }: DashboardTotals): string {
+  if (missingCostCount === 0) return '库存 × 参考成本';
+  return `${missingCostCount} 种有库存的物料缺少参考成本，${stockValue === null ? '暂时无法计算' : '未计入'}`;
 }
 
 export default async function ForemanMaterialsPage({ searchParams }: PageProps) {
@@ -79,22 +87,22 @@ export default async function ForemanMaterialsPage({ searchParams }: PageProps) 
           tone={dashboard.totals.lowStockCount > 0 ? 'warning' : 'neutral'}
         />
         <StatCard
-          label="库存金额"
+          label={dashboard.totals.stockValue !== null && dashboard.totals.missingCostCount > 0 ? '已知库存金额' : '库存金额'}
           value={stockValueText(dashboard.totals.stockValue)}
           icon={PackageCheck}
           tone="neutral"
-          hint="库存 × 参考成本；采购入库不会自动更新参考成本"
+          hint={`${stockValueBasis(dashboard.totals)}；采购入库不会自动更新参考成本`}
         />
         <StatCard
           label="今日入库"
-          value={dashboard.totals.todayIn}
+          value={unitQuantityText(dashboard.totals.todayIn)}
           icon={TrendingUp}
           tone="neutral"
           hint={`上海日期 ${dashboard.date}`}
         />
         <StatCard
           label="今日出库"
-          value={dashboard.totals.todayOut}
+          value={unitQuantityText(dashboard.totals.todayOut)}
           icon={TrendingUp}
           tone="neutral"
           hint={`上海日期 ${dashboard.date}`}

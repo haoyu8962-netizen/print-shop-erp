@@ -91,7 +91,9 @@ export function orderShippingRecoveryHref(input: OrderShippingAvailabilityInput)
     case 'CHANGE': case 'STATUS': return '#order-detail-actions';
     case 'PRICING': return '#pricing-review';
     case 'OUTSOURCE': case 'OUTSOURCE_GAP': return '/foreman/outsource';
-    case 'PRODUCTION': case 'PRODUCTION_REQUESTED': case 'PRODUCTION_UNASSIGNED': return '#detail-business-records';
+    // 数量审批面板在生产记录区。
+    case 'PRODUCTION_REQUESTED': return '#detail-production-records';
+    case 'PRODUCTION': case 'PRODUCTION_UNASSIGNED': return '#detail-business-records';
     case 'ADDRESS': return isOrderEditable(input.status) ? '#shipment-registration' : null;
     case null: return '#shipment-registration';
   }

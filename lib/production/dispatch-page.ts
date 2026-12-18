@@ -1,8 +1,12 @@
+import { MachineType } from '@/generated/prisma/enums';
+import { machineTypeLabel } from '@/lib/auth/role-labels';
+import { craftMachineTypes } from '@/lib/craft-machine-types';
 import { db } from '@/lib/db';
 import { currentDispatchTargets } from '@/lib/production/dispatch-targets';
 import { operationTypeForReporterAccount } from '@/lib/production/reporter-operation-lane';
 import { progressCraftIdsForReporter } from '@/lib/production/progress-reporter-lane';
 import { DispatchPlanValidationError } from './dispatch-plan-error';
+import { productionTaskStyles } from './task-styles';
 
 type Client = typeof db;
 
@@ -12,8 +16,32 @@ type DispatchPageTask = {
   quantity: string;
   workerId: string;
   locked: boolean;
+  styles: { id: string; text: string }[];
   options: { id: string; name: string }[];
+  missingWorker?: MissingWorkerReason;
 };
+
+/** 没有可选师傅的原因：工艺没有选择生产机型，或缺少这些主机型的在职师傅。 */
+type MissingWorkerReason =
+  | { kind: 'CRAFT_MACHINE_TYPES'; craftId: string; craftName: string }
+  | { kind: 'WORKER'; machineNames: string };
+
+type CurrentDispatch = Awaited<ReturnType<typeof currentDispatchTargets>>;
+
+function missingWorkerReason(
+  target: CurrentDispatch['targets'][number],
+  crafts: CurrentDispatch['crafts'],
+): MissingWorkerReason {
+  let machineTypes: MachineType[] = [];
+  if (target.operationType === 'PARTIAL') machineTypes = [MachineType.HAND_PRESS];
+  else if (target.operationType === 'FULL') machineTypes = [MachineType.WINDMILL];
+  else {
+    const craft = crafts.find((row) => row.id === target.craftId);
+    if (craft) machineTypes = craftMachineTypes(craft);
+    if (craft && machineTypes.length === 0) return { kind: 'CRAFT_MACHINE_TYPES', craftId: craft.id, craftName: craft.name };
+  }
+  return { kind: 'WORKER', machineNames: machineTypes.map(machineTypeLabel).join('或') };
+}
 
 type DispatchPageOrder = {
   id: string;
@@ -47,7 +75,7 @@ export async function loadDispatchPageOrders(ids: string[], client: Client = db)
       rows.push({ ...error.order, tasks: [], issues: error.issues });
       continue;
     }
-    const { order, targets } = current;
+    const { order, crafts, targets } = current;
     if (!targets.length) {
       rows.push({ id, name: order.customName || order.orderNo, revision: order.revision, version: order.workOrderVersion, tasks: [],
         issues: [order.purpose === 'SAMPLE_SHIPMENT' ? '寄样工单无需安排生产师傅，请在工单中处理发货。' : '此工单没有需要分配师傅的厂内任务，请在工单中处理外协、包装或发货。'] });
@@ -86,7 +114,9 @@ export async function loadDispatchPageOrders(ids: string[], client: Client = db)
           quantity: job?.plannedQty.toString() ?? target.quantity,
           workerId: job?.workerId ?? '',
           locked: !!job && job.status !== 'PENDING',
+          styles: productionTaskStyles(job?.snapshot ?? target.snapshot, order.items),
           options,
+          ...(options.length ? {} : { missingWorker: missingWorkerReason(target, crafts) }),
         };
       }),
     });

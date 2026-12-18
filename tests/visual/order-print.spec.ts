@@ -4,6 +4,7 @@ import { writeFileSync } from 'node:fs';
 import { Client } from 'pg';
 import qrcode from 'qrcode';
 import { buildQrSvg } from '../../lib/order/qr';
+import { getAssignedLabel } from '../../lib/order/print-production-scope';
 import type { PrintOrder } from '../../lib/order/print-types';
 import {
   cleanupPrintableOrderStressFixture,
@@ -181,6 +182,9 @@ async function standaloneOrderFixture(): Promise<PrintOrder> {
     name: `新春平安封 ${index + 1}`,
     pricingRoute: 'STOCK_BLANK',
     specification: '大号封 90×165',
+    customSizeRequested: false,
+    actualWidthMm: null,
+    actualHeightMm: null,
     paperType: '珠光纸',
     paperWeightGsm: 160,
     quantity: 1000,
@@ -324,6 +328,28 @@ test.describe('OrderPrintLayout 截图回归', () => {
     await expectDeclaredPagination(page);
   });
 
+  test('四款都改尺寸时尺寸完整印在一行，且仍只打印一页', async ({ page }) => {
+    const order = await standaloneOrderFixture();
+    order.items.forEach((item, index) => {
+      item.customSizeRequested = true;
+      item.actualWidthMm = index === 3 ? null : '190.25';
+      item.actualHeightMm = index === 3 ? null : '265.75';
+    });
+    await page.setContent(buildStandaloneHtml(order));
+    await waitForPrintReady(page, 1);
+    const sizes = page.locator('.items tbody .item-size');
+    await expect(sizes).toHaveText([
+      '改尺寸 190.25×265.75 毫米', '改尺寸 190.25×265.75 毫米', '改尺寸 190.25×265.75 毫米', '改尺寸待核定',
+    ]);
+    for (const size of await sizes.all()) {
+      const heightInFontSizes = await size.evaluate((node) =>
+        node.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(node).fontSize));
+      expect(heightInFontSizes, '尺寸应在同一行内完整显示').toBeLessThan(2);
+      await expect(size.locator('xpath=following-sibling::*')).toHaveText('原规格 大号封 90×165');
+    }
+    await expectDeclaredPagination(page);
+  });
+
   test('长测试编号不会挤压页眉或增加单款页数', async ({ page }) => {
     const order = await standaloneOrderFixture();
     order.orderNo = 'e2e-sales-status-3a45a04f-1ee6-4340-bd40-6de653334496-42828677-155d-405a-a2fc-d57dd57db6ef';
@@ -439,6 +465,60 @@ test.describe('OrderPrintLayout 截图回归', () => {
     await page.locator('.work-order-document').screenshot({ path: screenshot });
     await test.info().attach('standalone-order.png', { path: screenshot, contentType: 'image/png' });
   });
+
+  // 页数上限取自工序行只印师傅姓名时的旧版面；逐款新增数量把行撑高后也不得超过。
+  for (const { styles, foils, itemCrafts, shipments, maxSheets } of [
+    { styles: 3, foils: ['局部烫金'], itemCrafts: ['覆膜', '模切'], shipments: 2, maxSheets: 2 },
+    { styles: 12, foils: ['局部烫金', '局部烫金', '局部烫金', '专版烫金'], itemCrafts: ['覆膜', '模切'], shipments: 1, maxSheets: 7 },
+    { styles: 12, foils: ['局部烫金', '局部烫金', '局部烫金', '专版烫金'], itemCrafts: ['覆膜', '模切'], shipments: 3, maxSheets: 8 },
+    { styles: 40, foils: ['局部烫金', '局部烫金', '局部烫金', '专版烫金'], itemCrafts: [], shipments: 2, maxSheets: 9 },
+  ]) {
+    test(`改版工单 ${styles} 款、${foils.length} 项烫金、${shipments} 个地址，印出逐款新增数量后不多于 ${maxSheets} 页`, async ({ page }) => {
+      const order = await standaloneOrderFixture();
+      const [firstItem, firstGroup, firstShipment] = [order.items[0]!, order.packagingGroups[0]!, order.shipments[0]!];
+      const added = (index: number) => index % 3 === 2 ? 0 : 1_200 + index * 110;
+      order.simpleProduction = true;
+      order.items = Array.from({ length: styles }, (_, index) => ({
+        ...firstItem, id: `item-${index + 1}`, sequence: index + 1, fig: index + 1, name: `新春平安封 ${index + 1}`,
+        pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL', quantity: 1_000 + added(index), frontFoilColors: index % 2 ? ['哑金', '红金'] : ['哑金'],
+        designs: [{ ...firstItem.designs[0]!, id: `design-${index + 1}` }],
+      }));
+      order.packagingGroups = order.items.map((item, index) => ({
+        ...firstGroup, id: `group-${index}`, sequence: index + 1, mode: 'SINGLE_STYLE', actualBagCount: 100,
+        lines: [{ orderItemId: item.id, orderItemSequence: item.sequence, unitsPerBag: 10 }],
+      }));
+      order.shipments = Array.from({ length: shipments }, (_, index) => ({
+        ...firstShipment, id: `shipment-${index}`, sequence: index + 1,
+        lines: order.items.map((item) => ({ orderItemSequence: item.sequence, orderItemName: item.name, quantity: 100 + item.sequence * 10 + index })),
+      }));
+      const job = (id: string, craftName: string, owned: PrintOrder['items']) => {
+        const quantities = owned.map((item) => [item.id, String(item.quantity - 1_000)] as const);
+        const plannedQty = quantities.reduce((sum, [, quantity]) => sum + Number(quantity), 0);
+        return {
+          id, source: 'OPERATION' as const, craftName, quantityUnit: '个' as const, plannedQty, completedQty: 0, defectQty: 0,
+          scopeLabel: getAssignedLabel({
+            workerName: '欧阳师傅', status: plannedQty ? 'PENDING' : 'CARRIED',
+            snapshot: { items: owned, productionQuantities: Object.fromEntries(quantities) },
+          }, order.items),
+        };
+      };
+      order.productionSteps = [
+        ...foils.map((craft, lane) => job(`foil-${lane}`, craft, order.items.filter((_, index) => index % foils.length === lane))),
+        ...itemCrafts.flatMap((craft) => order.items.map((item) => job(`${craft}-${item.id}`, craft, [item]))),
+      ];
+      await page.setContent(buildStandaloneHtml(order));
+      await waitForPrintReady(page);
+      expect(await page.locator('.work-order-document > .sheet').count()).toBeLessThanOrEqual(maxSheets);
+      // 合并分页不丢行、不乱序，图稿与地址仍各出现一次。
+      const steps = await page.locator('.flow .step').allTextContents();
+      expect(steps).toHaveLength(order.productionSteps.length);
+      order.productionSteps.forEach((step, index) => expect(steps[index]).toContain(step.craftName));
+      await expect(page.locator('.art .thumb')).toHaveCount(styles);
+      await expect(page.locator('.ship-list > .ship')).toHaveCount(shipments);
+      await expectSingleOrderQrPerSheet(page);
+      await expectDeclaredPagination(page);
+    });
+  }
 
   test('50 款长名称聚合工序保留明细且 PDF 物理页数与页脚一致', async ({ page }) => {
     const order = await standaloneOrderFixture();

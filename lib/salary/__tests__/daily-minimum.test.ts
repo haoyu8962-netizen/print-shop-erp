@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { dailyMinimumEligibility, dailyMinimumPay, frozenPlannedLeaveExclusion, hasDailyMinimum, hasMinimumProduction, isPlannedCompletionSource, lateCommissionDifference, lateLeaveCommissionDifference, PLANNED_LEAVE_EXCLUSION, settlementAdjustmentLabel, settlementMinimumNote } from '../daily-minimum';
+import { dailyMinimumEligibility as resolveEligibility, dailyMinimumPay, frozenPlannedLeaveExclusion, hasDailyMinimum, hasMinimumProduction, isPlannedCompletionSource, lateCommissionDifference, lateLeaveCommissionDifference, PLANNED_LEAVE_EXCLUSION, settlementAdjustmentLabel, settlementMinimumNote } from '../daily-minimum';
+
+type EligibilityInput = Parameters<typeof resolveEligibility>[0];
+const dailyMinimumEligibility = (input: Omit<EligibilityInput, 'production'> & Partial<Pick<EligibilityInput, 'production'>>) => resolveEligibility({ production: [], ...input });
 
 describe('师傅每日保底', () => {
   it.each([['0', '100.00', '100.00'], ['99.99', '0.01', '100.00'], ['100', '0.00', '100.00'], ['100.01', '0.00', '100.01'], ['150', '0.00', '150.00']])('%s 元当日提成', (amount, topup, payable) => {
@@ -39,7 +42,20 @@ describe('全天请假的代登记日不计日薪保底', () => {
   const wage = (id: string, recordSource: string | null, extra: { snapshot?: unknown; completedQty?: string } = {}) =>
     ({ id, snapshot: extra.snapshot, job: { workDate: new Date(day), completedQty: extra.completedQty ?? '1000', recordSource } });
   const report = (qty: string) => ({ operation: { id: 'op' }, reportedCompletedQty: qty });
-  const none = { exclusion: null, excludedWageIds: [] };
+  const none = { exclusion: null, excludedWageIds: [], excludedJobIds: [] };
+  const base = { workDate: day, hasWorkAttendance: false, fullDayLeave: false, reports: [], wages: [] };
+  it('非计件生产单独成立发薪依据，生效日前仍不发', () => {
+    const production = [{ jobId: 'emboss', recordSource: 'WORKER_SCAN' }];
+    expect(dailyMinimumEligibility({ ...base, production })).toEqual({ eligible: true, ...none });
+    expect(dailyMinimumEligibility({ ...base, workDate: '2026-10-05', production })).toEqual({ eligible: false, ...none });
+  });
+  it('全天请假时非计件代登记不计保底，真实登记照发', () => {
+    const planned = { jobId: 'planned', recordSource: 'ADMIN_BATCH' };
+    expect(dailyMinimumEligibility({ ...base, fullDayLeave: true, wages: [wage('w1', 'SHIPMENT_AUTO')], production: [planned] }))
+      .toEqual({ eligible: false, exclusion: 'FULL_DAY_LEAVE_PLANNED_COMPLETION_ONLY', excludedWageIds: ['w1'], excludedJobIds: ['planned'] });
+    expect(dailyMinimumEligibility({ ...base, fullDayLeave: true, production: [planned, { jobId: 'real', recordSource: 'ADMIN_BACKFILL' }] })).toEqual({ eligible: true, ...none });
+    expect(dailyMinimumEligibility({ ...base, fullDayLeave: true, production: [planned, { recordSource: null }] })).toEqual({ eligible: true, ...none });
+  });
   it('只认批量完成和确认发货为代登记', () => {
     expect(['ADMIN_BATCH', 'SHIPMENT_AUTO'].map(isPlannedCompletionSource)).toEqual([true, true]);
     expect(['WORKER_SCAN', 'ADMIN_BACKFILL', 'QUANTITY_APPROVAL', 'HISTORICAL_REVIEW', null, undefined].map(isPlannedCompletionSource)).toEqual([false, false, false, false, false, false]);
@@ -59,7 +75,7 @@ describe('全天请假的代登记日不计日薪保底', () => {
   });
   it.each(['ADMIN_BATCH', 'SHIPMENT_AUTO'])('全天请假且当天只有 %s 代登记：不发保底并留排除证据', source => {
     expect(dailyMinimumEligibility({ workDate: day, hasWorkAttendance: false, fullDayLeave: true, reports: [], wages: [wage('w1', source)] }))
-      .toEqual({ eligible: false, exclusion: 'FULL_DAY_LEAVE_PLANNED_COMPLETION_ONLY', excludedWageIds: ['w1'] });
+      .toEqual({ eligible: false, exclusion: 'FULL_DAY_LEAVE_PLANNED_COMPLETION_ONLY', excludedWageIds: ['w1'], excludedJobIds: [] });
   });
   it.each(['WORKER_SCAN', 'ADMIN_BACKFILL', 'QUANTITY_APPROVAL', 'HISTORICAL_REVIEW'])('全天请假但另有 %s 真实登记：照发', source => {
     expect(dailyMinimumEligibility({ workDate: day, hasWorkAttendance: false, fullDayLeave: true, reports: [], wages: [wage('w1', 'ADMIN_BATCH'), wage('w2', source)] })).toEqual({ eligible: true, ...none });

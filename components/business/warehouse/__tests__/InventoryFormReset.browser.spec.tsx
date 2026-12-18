@@ -29,7 +29,7 @@ it.each(['movement', 'receipt'] as const)('%s confirms and submits the same defa
     await page.getByRole('combobox', { name: '原因', exact: true }).selectOptions('OTHER');
   }
   await location.selectOptions('side'); await quantity.fill('2'); await prepare.click();
-  await expect.element(page.getByRole('alertdialog')).toHaveTextContent('分仓 / 旁库位');
+  await expect.element(page.getByRole('alertdialog')).toHaveTextContent('库位：WH · 分仓 / SIDE · 旁库位');
   if (kind === 'receipt') await expect.element(page.getByRole('alertdialog')).toHaveTextContent('物料：采购物料甲');
   await page.getByRole('alertdialog').getByRole('button', { name: kind === 'movement' ? '确认提交出入库' : '收货过账', exact: true }).click();
   await vi.waitFor(() => expect(action).toHaveBeenCalledTimes(1));

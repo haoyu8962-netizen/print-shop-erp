@@ -3,7 +3,7 @@ import { expect, test, type Browser } from '@playwright/test';
 import { Client } from 'pg';
 import { assertActivatedE2eDatabase } from '../../scripts/lib/e2e-environment';
 import AxeBuilder from '@axe-core/playwright';
-import { login, E2E_PASSWORD, seedE2eProductionOperationFixture } from './_helpers';
+import { login, E2E_PASSWORD, seedE2eProductionOperationFixture, withDb } from './_helpers';
 
 async function reportTen(browser: Browser, operationId: string) {
   const workerContext = await browser.newContext({ baseURL: test.info().project.use.baseURL });
@@ -89,6 +89,40 @@ test('管理员编辑、发布计件工价，重复发布与并发修改不覆�
     expect(after[0].amount).toBe(new Decimal(after[0].chargeableQty).mul('0.0080').toDecimalPlaces(2).toFixed(2));
     expect((await check.query('SELECT count(*)::int AS count FROM "BusinessAuditLog" WHERE action = \'PUBLISH_VERSION\' AND "entityType" = \'PieceworkPriceBook\' AND "entityId" = (SELECT id FROM "PieceworkPriceBook" WHERE version = $1)', [Number(publishedVersion)])).rows[0].count).toBe(1);
   } finally { await check.end(); }
+  expect(errors).toEqual([]);
+});
+
+test('统一工价只填装盒也能发布，再次调价可以恢复入袋', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await login(page, { from: '/owner/rules/employee-pay' });
+  const section = page.getByRole('region', { name: '计件工价', exact: true });
+  // 最后一轮恢复入袋工价，供同库的其他用例登记包装。
+  for (const { bag, box, packing } of [
+    { bag: '', box: '0.2500', packing: ['PER_BOX 0.2500'] },
+    { bag: '0.3000', box: '0.5000', packing: ['PER_BAG 0.3000', 'PER_BOX 0.5000'] },
+  ]) {
+    const create = section.getByRole('button', { name: '新建调价草稿' });
+    await expect(create.or(section.locator('#piecework-draft'))).toBeVisible();
+    if (await create.isVisible()) await create.click();
+    await section.getByLabel('包装入袋（元/袋）').fill(bag);
+    await section.getByLabel('包装装盒（元/盒）').fill(box);
+    await section.getByLabel('调价依据', { exact: true }).fill('包装选填验收');
+    await section.getByLabel('调整说明').fill('核对包装工价');
+    await section.getByLabel('生效方式').selectOption('immediate');
+    await section.getByRole('button', { name: '保存草稿', exact: true }).click();
+    await expect(section.getByRole('status')).toContainText('草稿已保存');
+    await section.getByRole('button', { name: '核对并发布' }).click();
+    const confirmation = section.getByRole('form', { name: '发布工价' });
+    const version = Number(await confirmation.locator('input[name="version"]').inputValue());
+    await confirmation.getByRole('button', { name: '发布工价', exact: true }).click();
+    await expect(section.getByRole('status')).toContainText('工价已发布');
+    const stored = await withDb((client) => client.query<{ status: string; packing: string[] }>(`SELECT b.status::text,
+      array_agg(r.unit::text || ' ' || r.amount::text ORDER BY r.unit::text) FILTER (WHERE r."operationType" = 'PACKING') AS packing
+      FROM "PieceworkPriceBook" b JOIN "PieceworkPriceRule" r ON r."priceBookId" = b.id WHERE b.version = $1 GROUP BY b.status`, [version]));
+    expect(stored.rows).toEqual([{ status: 'PUBLISHED', packing }]);
+  }
   expect(errors).toEqual([]);
 });
 

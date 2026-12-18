@@ -1,6 +1,7 @@
 "use client";
 import { ProductionReadinessWarning } from './ProductionReadinessWarning';
 import { packagingUnit, PACKAGING_MODE_LABELS } from '@/lib/order/packaging-mode';
+import { draftPackagingGroupSubtotal } from '@/lib/order/packaging-subtotal';
 
 import {
   type Dispatch,
@@ -26,6 +27,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { externalPriceBusinessText } from "@/lib/price/external-price-display";
 import { useOrderEditorAuxiliary } from './use-order-editor-auxiliary';
+import { useOrderOperationResult } from './OrderOperationResult';
 
 type Props = { orderId: string; variant?: 'page' | 'drawer'; onSuccess?: () => void };
 
@@ -308,15 +310,28 @@ function PricingReviewShipmentFields({ preview, shipmentDrafts, setShipmentDraft
   );
 }
 
+function pricingConfirmedText(result: Extract<FinalizeOrderPricingMutationResult, { status: 'success' }>) {
+  return `费用已确认：包装费 ${result.packagingAmount}，加工费合计 ${result.processingAmount}，工单总额 ${result.totalAmount}。`;
+}
+
 function useOrderPricingReview({ orderId, variant = 'page', onSuccess }: Props) {
   const [previewState, previewAction] = useActionState<
     PreviewOrderPricingReviewResult | null,
     unknown
   >(previewOrderPricingReviewAction, null);
+  const operationResult = useOrderOperationResult();
   const [finalizeState, finalizeAction] = useActionState<
     FinalizeOrderPricingMutationResult | null,
     unknown
-  >(finalizeOrderPricingAction, null);
+  >(async (previous, command) => {
+    operationResult?.clear();
+    const next = await finalizeOrderPricingAction(previous, command);
+    // 确认后核价表单随新版本重建或移除，结果交给外层保留。
+    if (next.status === "success") {
+      operationResult?.report({ title: pricingConfirmedText(next), priceRevision: next.priceRevision });
+    }
+    return next;
+  }, null);
   const [previewPending, startPreviewTransition] = useTransition();
   const [finalizePending, startFinalizeTransition] = useTransition();
   const [itemDrafts, setItemDrafts] = useState<Record<string, ItemDraft>>({});
@@ -500,6 +515,7 @@ function useOrderPricingReview({ orderId, variant = 'page', onSuccess }: Props) 
   return {
     variant,
     finalizeState,
+    showsOperationResultOutside: operationResult !== null,
     previewPending,
     finalizePending,
     itemDrafts,
@@ -753,12 +769,8 @@ function PricingReviewItemAndPackagingFields({ model }: { model: ReturnType<type
                       }
                     />
                   </label>
-                  <div className="space-y-1 text-xs">
-                    <span>包装费小计</span>
-                    <p className="min-h-10 rounded-md border bg-muted/40 px-3 py-2 font-sans tabular-nums">
-                      {group.currentSubtotal}
-                    </p>
-                  </div>
+                  <PackagingSubtotalPreview group={group} unitPrice={draft.unitPrice} />
+
                 </div>
                 {!group.complete ? (
                   <label className="block space-y-1 text-xs">
@@ -789,11 +801,46 @@ function PricingReviewItemAndPackagingFields({ model }: { model: ReturnType<type
   </>);
 }
 
+/** 待核价包装组按当前单价和实际袋（盒）数即时计算小计，与保存规则一致，并保留原小计供对照。 */
+function PackagingSubtotalPreview({ group, unitPrice }: {
+  group: OrderPricingReviewPreview['packagingGroups'][number];
+  unitPrice: string;
+}) {
+  const box = "min-h-10 rounded-md border bg-muted/40 px-3 py-2 font-sans tabular-nums";
+  if (group.complete) {
+    return (
+      <div className="space-y-1 text-xs">
+        <span>包装费小计</span>
+        <p data-slot="packaging-subtotal" className={box}>{group.currentSubtotal}</p>
+      </div>
+    );
+  }
+  const next = draftPackagingGroupSubtotal(unitPrice, group.actualBagCount);
+  const changed = next !== null && group.currentSubtotal !== "" && next !== group.currentSubtotal;
+  const basis = group.mode === "UNPACKED"
+    ? null
+    : `按 ${group.actualBagCount.toLocaleString("zh-CN")} ${packagingUnit(group.mode)}计算`;
+  return (
+    <div className="space-y-1 text-xs">
+      <span>确认后包装费小计</span>
+      <p data-slot="packaging-subtotal" aria-live="polite" className={box}>
+        {next ?? "请填写最多 4 位小数的单价"}
+      </p>
+      {basis || changed ? (
+        <p className="text-muted-foreground">
+          {[basis, changed ? `原小计 ${group.currentSubtotal}` : null].filter(Boolean).join("；")}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function OrderPricingReviewForm(props: Parameters<typeof useOrderPricingReview>[0]) {
   const model = useOrderPricingReview(props);
   const {
     variant,
     finalizeState,
+    showsOperationResultOutside,
     previewPending,
     finalizePending,
     shipmentDrafts,
@@ -1022,11 +1069,9 @@ export function OrderPricingReviewForm(props: Parameters<typeof useOrderPricingR
               {finalizeError}
             </p>
           ) : null}
-          {finalizeState?.status === "success" ? (
+          {finalizeState?.status === "success" && !showsOperationResultOutside ? (
             <p role="status" className="text-sm text-success-foreground">
-              费用已确认：包装费 {finalizeState.packagingAmount}，加工费合计{" "}
-              {finalizeState.processingAmount}，工单总额{" "}
-              {finalizeState.totalAmount}。
+              {pricingConfirmedText(finalizeState)}
             </p>
           ) : null}
 

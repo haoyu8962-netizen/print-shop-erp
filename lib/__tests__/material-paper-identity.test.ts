@@ -106,11 +106,42 @@ describe('PLAN S4 paper identity write guard', () => {
     expect(await paperIdentityMutationError(client, { ...paper, name: '160g新纸' }, paper)).toContain('价格');
     expect(tx.customerPriceRule.findMany).toHaveBeenCalledWith({ select: { triggerCondition: true } });
   });
+  it.each([
+    ['价格规则使用原名称时不能只改大小写', '160g云纹X纸', '160g云纹x纸', '160g云纹X纸', true],
+    ['价格规则使用原名称时不能换成乘号', '160g云纹X纸', '160g云纹×纸', '160g 云纹X纸', true],
+    ['可以改回价格规则使用的名称', '160g云纹x纸', '160g云纹X纸', '160g云纹X纸', false],
+    ['没有价格规则使用原名称时可以改大小写', '160g云纹X纸', '160g云纹x纸', '180g云纹X纸', false],
+    ['只调整空格不算改名', '160g云纹X纸', '160g 云纹X 纸', '160g云纹X纸', false],
+  ])('%s', async (_label, from, to, rulePaper, blocked) => {
+    const { tx, client } = fixture();
+    tx.customerPriceRule.findMany.mockResolvedValue([{ triggerCondition: { paperTypes: [rulePaper] } }]);
+    const error = await paperIdentityMutationError(client, { ...paper, name: to }, { ...paper, name: from });
+    if (blocked) expect(error).toContain('仍被产品、价格');
+    else expect(error).toBeNull();
+    expect(tx.billOfMaterial.count).not.toHaveBeenCalled();
+  });
   it('direct BOM identity reference is protected even when a duplicate paper exists', async () => {
     const { tx, client } = fixture();
     tx.material.findMany.mockResolvedValue([paper]);
     tx.billOfMaterial.count.mockResolvedValue(1);
     expect(await paperIdentityMutationError(client, { ...paper, name: '160g新纸' }, paper)).toContain('用料');
+  });
+  it.each([
+    ['补填尺寸可以保存', { specification: '160g' }, { specification: '160g A4' }, null],
+    ['尺寸写在克重前也可以保存', { specification: '160g' }, { specification: '787×1092mm 160g' }, null],
+    ['规格混入其他文字时拒绝', { specification: '160g' }, { specification: '160g 红色' }, '规格只能填写克重和尺寸'],
+    ['尺寸写在克重前时混入其他文字仍然拒绝', { specification: '160g' }, { specification: 'A4 160g 红色' }, '规格只能填写克重和尺寸'],
+    ['异常规格之间互换仍然拒绝', { specification: '160g 红色' }, { specification: '160g 蓝色' }, '规格只能填写克重和尺寸'],
+    ['异常规格可以改回名称表示的纸张', { specification: '160g 红色' }, { specification: '160g' }, null],
+    ['克重只写在规格里时也可以改回', { name: '红卡', specification: '160g 红色' }, { name: '红卡', specification: '160g A4' }, null],
+    ['异常规格不能改成另一种纸张', { specification: '160g 红色' }, { name: '160g红色', specification: '160g' }, '用料或历史订单引用'],
+    ['异常规格不能借改回换克重', { name: '红卡', specification: '160g 红色' }, { name: '红卡', specification: '180g' }, '用料或历史订单引用'],
+  ] as const)('空白封用料清单使用的纸张：%s', async (_label, from, to, expected) => {
+    const { tx, client } = fixture();
+    tx.billOfMaterial.count.mockResolvedValue(1);
+    const error = await paperIdentityMutationError(client, { ...paper, ...to }, { ...paper, ...from });
+    if (expected) expect(error).toContain(expected);
+    else expect(error).toBeNull();
   });
   it('historical order facts protect paper identity after Product is removed', async () => {
     const { tx, client } = fixture();

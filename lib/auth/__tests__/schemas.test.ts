@@ -64,6 +64,13 @@ describe('attendance schema', () => {
       recordAttendanceSchema.safeParse({ ...attendance, otHours: 9 }).success,
     ).toBe(false);
   });
+
+  it.each(['7.833333333333334', '-1', '八小时'])('工时 %s 的提示写明字段和可填范围', (value) => {
+    for (const [field, label] of [['normalHours', '正常工时'], ['otHours', '加班工时']] as const) {
+      const parsed = recordAttendanceSchema.safeParse({ ...attendance, normalHours: '0', otHours: '0', [field]: value });
+      expect(parsed.error?.issues.map(({ path, message }) => [path, message])).toEqual([[[field], `${label}请填 0 到 24 之间的数字，最多两位小数`]]);
+    }
+  });
 });
 
 describe('production task dispute schemas', () => {
@@ -451,6 +458,7 @@ describe('outsource mutation schemas', () => {
     idempotencyKey: requestKey,
     orderId: 'order-1',
     orderItemIds: ['item-1'],
+    itemQuantities: [{ orderItemId: 'item-1', quantity: 1000 }],
     supplierName: '外协厂',
     supplierContact: null,
     craftDescription: null,
@@ -494,9 +502,23 @@ describe('outsource mutation schemas', () => {
       createOutsourceSchema.safeParse({
         ...createPayload,
         orderItemIds: ['item-1', 'item-2'],
+        itemQuantities: ['item-1', 'item-2'].map((orderItemId) => ({ orderItemId, quantity: 9_999_999 })),
         totalQty: 19_999_998,
       }).success,
     ).toBe(true);
+  });
+
+  it.each([
+    ['缺少逐款数量', undefined],
+    ['少一款', []],
+    ['款式不一致', [{ orderItemId: 'item-2', quantity: 1000 }]],
+    ['同一款重复', [{ orderItemId: 'item-1', quantity: 400 }, { orderItemId: 'item-1', quantity: 600 }]],
+  ])('外协逐款数量必须与所选款式对应：%s', (_name, itemQuantities) => {
+    const result = createOutsourceSchema.safeParse({ ...createPayload, itemQuantities });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({ path: ['itemQuantities'], message: '款式数量不完整，请刷新页面后重新勾选' }),
+    ]);
   });
 
   it('validates confirmed outsource money and its audit reason', () => {
@@ -1310,6 +1332,47 @@ describe('updatePartySchema', () => {
     expect(updatePartySchema.safeParse({ ...validParty, code: '' }).success).toBe(
       false,
     );
+  });
+});
+
+describe('往来方默认联系人长度', () => {
+  const longName = '长'.repeat(70);
+  const contactIssues = (result: { success: boolean; error?: { issues: { path: PropertyKey[]; message: string }[] } }) =>
+    (result.error?.issues ?? []).filter((issue) => issue.path[0] === 'primaryContactName').map((issue) => issue.message);
+
+  it('名称超过 64 字、联系人留空但填了电话或微信时要求填写联系人', () => {
+    for (const extra of [{ primaryContactPhone: '13800000000' }, { primaryContactPhone: '', primaryContactWechat: 'wx-long' }]) {
+      for (const schema of [createPartySchema, updatePartySchema]) {
+        const r = schema.safeParse({ ...validParty, code: 'LONG-1', name: longName, primaryContactName: '', ...extra });
+        expect(r.success).toBe(false);
+        expect(contactIssues(r)).toEqual(['名称超过 64 个字，不能作为联系人，请填写联系人']);
+      }
+    }
+  });
+
+  it('名称正好 64 字、联系人留空时仍可用名称作联系人', () => {
+    const r = createPartySchema.safeParse({ ...validParty, name: '长'.repeat(64), primaryContactName: '' });
+    expect(r.success).toBe(true);
+  });
+
+  it('名称超过 64 字但没有任何联系方式时不要求联系人', () => {
+    expect(createPartySchema.safeParse({
+      ...validParty, name: longName, primaryContactName: '', primaryContactPhone: '', primaryContactWechat: '',
+    }).success).toBe(true);
+  });
+
+  it('早先把名称写作联系人的单位原样保存可以通过', () => {
+    const r = updatePartySchema.safeParse({
+      ...validParty, code: 'LONG-1', name: longName, primaryContactName: longName, primaryContactPhone: '13800000000',
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it('与名称不同的联系人仍限 64 字', () => {
+    expect(contactIssues(updatePartySchema.safeParse({
+      ...validParty, code: 'LONG-1', name: longName, primaryContactName: '联'.repeat(65),
+    }))).toEqual(['默认联系人过长（最多 64 个字符）']);
+    expect(createPartySchema.safeParse({ ...validParty, primaryContactName: '联'.repeat(64) }).success).toBe(true);
   });
 });
 
@@ -2185,6 +2248,36 @@ describe('createOrderCostEntrySchema', () => {
         createOrderCostEntrySchema.safeParse({ ...base, category }).success,
         category,
       ).toBe(false);
+    }
+  });
+
+  it('数量、单价、金额含千位分隔符时返回字段错误而不是抛异常', () => {
+    const result = createOrderCostEntrySchema.safeParse({
+      ...base,
+      quantity: '1,000',
+      unitPrice: '1',
+      amount: '1000',
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues.map((issue) => issue.path[0])).toContain(
+        'quantity',
+      );
+    }
+
+    for (const [quantity, unitPrice, amount] of [
+      ['2', '1,5', '3'],
+      ['2', '3', '1,000'],
+      ['2条', '3', '6'],
+    ]) {
+      expect(() =>
+        createOrderCostEntrySchema.safeParse({
+          ...base,
+          quantity,
+          unitPrice,
+          amount,
+        }),
+      ).not.toThrow();
     }
   });
 

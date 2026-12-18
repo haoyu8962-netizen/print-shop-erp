@@ -61,4 +61,14 @@ describe('admin batch review and receipts', () => {
       items: [{ orderId: order.id, status: 'skipped', code: 'WORKER_UNAVAILABLE', message: '王师傅 今天不在雇佣期，请先改派生产任务' }] } });
     expect(rows[0]).toMatchObject({ outcome: 'skipped', reason: '王师傅 今天不在雇佣期，请先改派生产任务' });
   });
+  it('保留确认时的待完成任务版本，生产登记变化时说明恢复办法', () => {
+    const baseline = batchOrder();
+    const order = batchOrder({ capabilities: { ...baseline.capabilities, completeProduction: true }, pendingProductionJobs: [{ id: 'job-1', revision: 2 }] });
+    const reviewed = snapshotBatchSelection('COMPLETE_PRODUCTION', batchSelection([order]), [order]);
+    expect(reviewed[0].pendingProductionJobs).toEqual([{ id: 'job-1', revision: 2 }]);
+    const message = '生产登记已变化，请打开工单核对是否实际生产，再重新选择';
+    const rows = batchReceiptRows('COMPLETE_PRODUCTION', reviewed, { status: 'success', result: { command: 'COMPLETE_PRODUCTION', successCount: 0, skippedCount: 1, failedCount: 0, notAttemptedCount: 0,
+      items: [{ orderId: order.id, status: 'skipped', code: 'PRODUCTION_CHANGED', message }] } });
+    expect(rows[0]).toMatchObject({ outcome: 'skipped', reason: message });
+  });
 });

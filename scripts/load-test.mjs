@@ -6,6 +6,20 @@ import { randomBytes } from 'node:crypto';
 import { cpus, totalmem } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import {
+  judgeSalaryExport,
+  pdfQueueEvidence,
+  pdfQueueEvidenceSatisfied,
+  readSalaryWorkbookStats,
+  summarizePdfQueueEvidence,
+} from './load-test-judge.mjs';
+import {
+  assertReadPages,
+  countBy,
+  distribution,
+  rolePaths,
+  summarizeHttpSamples,
+} from './lib/load-test-read.mjs';
 
 const DEFAULT_BASE_URL = 'http://127.0.0.1:3000';
 const DEFAULT_DENIED_HOSTS = new Set(['bag.sshapi.cn']);
@@ -380,24 +394,6 @@ async function loginWithBrowser(browser, url, credentials, ipIndex) {
   }
 }
 
-function rolePaths(role, configuredPaths) {
-  const defaults = {
-    ADMIN: ['/owner', '/orders'],
-    SALES: ['/orders'],
-    WORKER: ['/worker'],
-  };
-  const paths = configuredPaths ?? defaults[role];
-  if (!Array.isArray(paths) || paths.length === 0) {
-    throw new Error(`No read paths configured for role ${role}`);
-  }
-  for (const path of paths) {
-    if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) {
-      throw new Error('Credential paths must start with one / and remain local');
-    }
-  }
-  return paths;
-}
-
 async function runReadScenario(url, headers, sessions) {
   const concurrency = positiveInteger('concurrency', 28);
   const durationSeconds = positiveNumber('duration-seconds', 60);
@@ -440,6 +436,30 @@ async function runReadScenario(url, headers, sessions) {
         urls: requestUrls,
       }));
 
+  const fetchPage = async (worker, requestUrl) => {
+    const target = workerTargets[worker];
+    const sample = await timedFetch(requestUrl, {
+      headers: {
+        ...headers,
+        cookie: target.cookie,
+        accept: 'text/html,application/xhtml+xml',
+        'x-real-ip': documentationIp(worker + 1),
+      },
+      timeoutMs,
+    });
+    if (sample.status === 200 && !sample.contentType.includes('text/html')) {
+      sample.error = `unexpected content type: ${sample.contentType || '(missing)'}`;
+    }
+    sample.role = target.role;
+    return sample;
+  };
+
+  // 共享会话的各并发读取同一组页面，只核对一次。
+  await assertReadPages(
+    sessions ? workerTargets : workerTargets.slice(0, 1),
+    fetchPage,
+  );
+
   const deadline = performance.now() + durationSeconds * 1_000;
   const samples = [];
   await Promise.all(
@@ -449,22 +469,7 @@ async function runReadScenario(url, headers, sessions) {
         let sequence = worker;
         while (performance.now() < deadline) {
           const requestUrl = target.urls[sequence % target.urls.length];
-          const sample = await timedFetch(requestUrl, {
-            headers: {
-              ...headers,
-              cookie: target.cookie,
-              accept: 'text/html,application/xhtml+xml',
-              'x-real-ip': documentationIp(worker + 1),
-            },
-            timeoutMs,
-          });
-          if (
-            sample.status === 200 &&
-            !sample.contentType.includes('text/html')
-          ) {
-            sample.error = `unexpected content type: ${sample.contentType || '(missing)'}`;
-          }
-          sample.role = target.role;
+          const sample = await fetchPage(worker, requestUrl);
           samples.push(sample);
           sequence += 1;
           await delay(jitter(thinkMs, 0.25));
@@ -488,6 +493,7 @@ async function runReadScenario(url, headers, sessions) {
       ? countBy(sessions, (session) => session.role)
       : { SHARED: concurrency },
     p95LimitMs: positiveNumber('p95-ms', 2_000),
+    p99LimitMs: positiveNumber('p99-ms', 4_000),
   });
 }
 
@@ -516,10 +522,15 @@ async function runSalaryExportScenario(url, headers) {
           'x-real-ip': documentationIp(worker + 1),
         },
         timeoutMs,
+        keepBody: true,
       }),
     ),
   );
 
+  const formal = executionMode === 'formal';
+  const minRows = Math.max(9_000, preflight?.thresholds?.minSalaryRows ?? 0);
+  const minWorkers = Math.max(50, preflight?.thresholds?.minSalaryWorkers ?? 0);
+  const workbooks = [];
   for (const sample of samples) {
     if (
       sample.status === 200 &&
@@ -529,10 +540,26 @@ async function runSalaryExportScenario(url, headers) {
         sample.bodyHexPrefix !== '504b0304')
     ) {
       sample.error = 'invalid XLSX response';
+    } else if (sample.status === 200) {
+      let stats = null;
+      try {
+        stats = readSalaryWorkbookStats(sample.body);
+      } catch {
+        stats = null;
+      }
+      workbooks.push(stats);
+      sample.error = judgeSalaryExport({
+        formal,
+        workerId,
+        stats,
+        minRows,
+        minWorkers,
+      });
     }
+    delete sample.body;
   }
 
-  return summarizeHttpSamples(samples, {
+  const summary = summarizeHttpSamples(samples, {
     concurrency,
     durationSeconds: null,
     paths: [requestUrl.pathname],
@@ -542,6 +569,14 @@ async function runSalaryExportScenario(url, headers) {
     workerId: workerId ?? null,
     p95LimitMs: positiveNumber('p95-ms', 10_000),
   });
+  return {
+    ...summary,
+    workbook: {
+      targetWorkers: minWorkers,
+      targetRows: minRows,
+      observed: workbooks.filter(Boolean),
+    },
+  };
 }
 
 async function runPdfScenario(url, headers) {
@@ -632,7 +667,13 @@ async function runPdfScenario(url, headers) {
       passed:
         count === requestedCount &&
         summary.unexpectedErrors === 0 &&
-        (executionMode !== 'formal' || healthSummary.formalReady) &&
+        (executionMode !== 'formal' ||
+          (healthSummary.formalReady &&
+            pdfQueueEvidenceSatisfied({
+              evidence: summary.queueEvidence,
+              completed: summary.completed,
+              healthOrderModes: healthSummary.orderModes,
+            }))) &&
         summary.completionLatencyMs.mean <= positiveNumber('mean-ms', 8_300),
     },
   };
@@ -684,6 +725,7 @@ async function fetchPdfUntilComplete(initialUrl, { headers, timeoutMs }) {
         firstResponseMs,
         completionMs: performance.now() - started,
         bytes: sample.bytes,
+        ...pdfQueueEvidence(sample.headers),
         error: null,
       };
     }
@@ -753,7 +795,7 @@ function retryTarget(headers, currentUrl) {
   };
 }
 
-async function timedFetch(url, { headers, timeoutMs }) {
+async function timedFetch(url, { headers, timeoutMs, keepBody = false }) {
   const started = performance.now();
   try {
     const response = await fetch(url, {
@@ -773,6 +815,7 @@ async function timedFetch(url, { headers, timeoutMs }) {
       bytes: body.byteLength,
       bodyPrefix,
       bodyHexPrefix,
+      ...(keepBody ? { body: Buffer.from(body) } : {}),
       contentType: response.headers.get('content-type') ?? '',
       headers: Object.fromEntries(response.headers.entries()),
       error: null,
@@ -809,36 +852,6 @@ async function readJobHealth(url) {
   }
 }
 
-function summarizeHttpSamples(samples, configured) {
-  const latencyMs = distribution(samples.map((sample) => sample.durationMs));
-  const statuses = countBy(samples, (sample) => String(sample.status));
-  const unexpectedErrors = samples.filter(
-    (sample) => sample.status !== 200 || sample.error !== null,
-  ).length;
-  return {
-    requests: samples.length,
-    bytes: samples.reduce((sum, sample) => sum + sample.bytes, 0),
-    statuses,
-    unexpectedErrors,
-    latencyMs,
-    requestsPerSecond:
-      configured.durationSeconds === null
-        ? null
-        : round(samples.length / configured.durationSeconds),
-    byPath: summarizeHttpByPath(samples),
-    byRole: summarizeHttpGroups(samples, (sample) => sample.role ?? 'UNKNOWN'),
-    errors: countBy(
-      samples.filter((sample) => sample.error),
-      (sample) => sample.error,
-    ),
-    configured,
-    thresholds: {
-      p95LimitMs: configured.p95LimitMs,
-      passed: unexpectedErrors === 0 && latencyMs.p95 <= configured.p95LimitMs,
-    },
-  };
-}
-
 function summarizePdfSamples(samples) {
   const completed = samples.filter(
     (sample) => sample.status === 200 && sample.error === null,
@@ -860,6 +873,7 @@ function summarizePdfSamples(samples) {
     completionLatencyMs: distribution(
       samples.map((sample) => sample.completionMs),
     ),
+    queueEvidence: summarizePdfQueueEvidence(samples),
     totalBytes: samples.reduce((sum, sample) => sum + sample.bytes, 0),
     maxAttempts: Math.max(0, ...samples.map((sample) => sample.attempts)),
     schedulingDelayMs: distribution(
@@ -877,6 +891,10 @@ function summarizeHealth(samples) {
     (sample) => sample.status === 200 && sample.body,
   );
   const modes = countBy(successful, (sample) => sample.body.mode ?? '(missing)');
+  const orderModes = countBy(
+    successful,
+    (sample) => sample.body.pdf?.orderMode ?? '(missing)',
+  );
   const maxPendingLight = Math.max(
     0,
     ...successful.map((sample) => sample.body.jobs?.pending?.LIGHT ?? 0),
@@ -928,6 +946,7 @@ function summarizeHealth(samples) {
     samples: samples.length,
     statuses: countBy(samples, (sample) => String(sample.status)),
     modes,
+    orderModes,
     maxPending: { LIGHT: maxPendingLight, HEAVY: maxPendingHeavy },
     maxRunning,
     maxStaleRunning,
@@ -942,33 +961,6 @@ function summarizeHealth(samples) {
   };
 }
 
-function summarizeHttpByPath(samples) {
-  return summarizeHttpGroups(samples, (sample) => sample.url);
-}
-
-function summarizeHttpGroups(samples, keyFor) {
-  const groups = new Map();
-  for (const sample of samples) {
-    const key = String(keyFor(sample));
-    const group = groups.get(key) ?? [];
-    group.push(sample);
-    groups.set(key, group);
-  }
-  return Object.fromEntries(
-    [...groups.entries()].map(([path, group]) => [
-      path,
-      {
-        requests: group.length,
-        statuses: countBy(group, (sample) => String(sample.status)),
-        unexpectedErrors: group.filter(
-          (sample) => sample.status !== 200 || sample.error !== null,
-        ).length,
-        latencyMs: distribution(group.map((sample) => sample.durationMs)),
-      },
-    ]),
-  );
-}
-
 function countByRolePaths(sessions) {
   const result = {};
   for (const session of sessions) {
@@ -977,35 +969,6 @@ function countByRolePaths(sessions) {
     result[session.role] = [...paths].sort();
   }
   return result;
-}
-
-function distribution(values) {
-  if (values.length === 0) {
-    return { min: 0, mean: 0, p50: 0, p95: 0, p99: 0, max: 0 };
-  }
-  const sorted = [...values].sort((a, b) => a - b);
-  return {
-    min: round(sorted[0]),
-    mean: round(sorted.reduce((sum, value) => sum + value, 0) / sorted.length),
-    p50: round(quantile(sorted, 0.5)),
-    p95: round(quantile(sorted, 0.95)),
-    p99: round(quantile(sorted, 0.99)),
-    max: round(sorted.at(-1)),
-  };
-}
-
-function quantile(sorted, percentile) {
-  const index = Math.max(0, Math.ceil(sorted.length * percentile) - 1);
-  return sorted[index];
-}
-
-function countBy(items, keyFor) {
-  const counts = {};
-  for (const item of items) {
-    const key = String(keyFor(item));
-    counts[key] = (counts[key] ?? 0) + 1;
-  }
-  return counts;
 }
 
 async function loadFormalPreflight() {
@@ -1050,6 +1013,9 @@ async function loadFormalPreflight() {
     ['dev', '(unset)'].includes(report.configuration.appVersion)
   ) {
     throw new Error('Formal preflight must confirm a non-dev APP_VERSION');
+  }
+  if (report.configuration?.pdfOrderMode !== 'queued') {
+    throw new Error('Formal preflight must confirm PDF_ORDER_MODE=queued');
   }
   if (report.configuration?.ossConfigured !== true) {
     throw new Error('Formal preflight must confirm a complete test OSS configuration');
@@ -1108,10 +1074,6 @@ function delay(ms) {
   return new Promise((resolveDelay) => setTimeout(resolveDelay, ms));
 }
 
-function round(value) {
-  return Math.round(value * 100) / 100;
-}
-
 function printHelp() {
   console.log(`Usage:
   pnpm test:load read [options]
@@ -1134,7 +1096,7 @@ Remote safety acknowledgements:
 
 Read options:
   --concurrency 28 --duration-seconds 60 --think-ms 1000
-  --paths /orders,/owner --p95-ms 2000
+  --paths /orders,/owner --p95-ms 2000 --p99-ms 4000
   Formal: --credentials-file /secure/load-test-users.json
           --login-burst 6 --login-spacing-ms 6000
 

@@ -8,25 +8,30 @@ import {
   lockSettlementCutoffShared,
 } from '../finance/settlement-cutoff-lock';
 import {
+  AgentMonthlyBillAllocationUnfinishedError,
   AgentMonthlyBillingError,
   AgentMonthlyBillNotFoundError,
+  AgentMonthlyBillReceiptConflictError,
+  AgentMonthlyBillReviewRequiredError,
   InvalidAgentMonthlyBillTransitionError,
 } from './errors';
 import {
   reflowDraftCreditsInTx,
   synchronizeDraftBillInTx,
 } from './generation';
+import { BILL_AMOUNT_MAX } from './limits';
 import {
   lockAgentBill,
   lockAgentBillRequest,
   lockAgentPeriod,
   lockAgentSurcharges,
 } from './locks';
+import { billAdjustmentKind, creditAllocationSummary, type CreditAllocationSummary } from './presentation';
+import { readAgentBillReviewToken } from './review-token';
 import type { AgentMonthlyBillActor } from './types';
+import { findUnfinishedAdjustments } from './unfinished-adjustments';
 
 type Tx = Prisma.TransactionClient;
-
-const MONEY_MAX = new Decimal('9999999999.99');
 
 function assertAdmin(actor: AgentMonthlyBillActor): void {
   if (actor.role !== Role.ADMIN) {
@@ -65,7 +70,7 @@ function positiveMoney(value: string): Decimal {
     !parsed.isFinite() ||
     parsed.lte(0) ||
     parsed.decimalPlaces() > 2 ||
-    parsed.gt(MONEY_MAX)
+    parsed.gt(BILL_AMOUNT_MAX)
   ) {
     throw new AgentMonthlyBillingError('调整金额必须是大于 0 且最多两位小数的金额');
   }
@@ -92,15 +97,20 @@ export type ConfirmAgentMonthlyBillResult = {
 /**
  * Refreshes and freezes one bill under the global exclusive settlement gate.
  * A zero total is atomically confirmed, receipted for 0, and moved to PAID.
+ * reviewToken 是管理员核对页面时的 agentBillReviewToken。重算后的内容与它不同时只保存
+ * 更新后的草稿，不确认，抛出 AgentMonthlyBillReviewRequiredError。
  */
 export async function confirmAgentMonthlyBill(
   billId: string,
   actor: AgentMonthlyBillActor,
   idempotencyKey: string,
+  reviewToken: string,
 ): Promise<ConfirmAgentMonthlyBillResult> {
   assertAdmin(actor);
   const requestKey = normalizeIdempotencyKey(idempotencyKey);
-  return db.$transaction(async (tx) => {
+  const outcome = await db.$transaction(async (tx): Promise<
+    ConfirmAgentMonthlyBillResult | { reviewRequired: string }
+  > => {
     // Required global order: cutoff -> agent-period -> bill -> request.
     await lockSettlementCutoffExclusive(tx);
     const identity = await billIdentity(tx, billId);
@@ -125,6 +135,12 @@ export async function confirmAgentMonthlyBill(
       if (!current.confirmedAt) {
         throw new AgentMonthlyBillingError('账单确认或结清时间缺失，请联系管理员核对账单');
       }
+      // 重复提交同一内容照常返回；内容不同说明管理员看到的不是已确认的账单。
+      if ((await readAgentBillReviewToken(tx, billId)) !== reviewToken) {
+        throw new InvalidAgentMonthlyBillTransitionError(
+          '账单已确认，内容与当前页面不同，请刷新页面核对',
+        );
+      }
       return {
         billId: current.id,
         status: current.status,
@@ -139,6 +155,10 @@ export async function confirmAgentMonthlyBill(
       agentUserId: current.agentUserId,
       period: current.period,
     });
+    if ((await readAgentBillReviewToken(tx, billId)) !== reviewToken) {
+      // 正常返回以保存更新后的草稿，管理员刷新后才能看到并核对新内容。
+      return { reviewRequired: synchronized.totalAmount };
+    }
     const total = new Decimal(synchronized.totalAmount);
     if (total.isNegative()) {
       throw new InvalidAgentMonthlyBillTransitionError(
@@ -195,6 +215,10 @@ export async function confirmAgentMonthlyBill(
       paidAt: null,
     };
   });
+  if ('reviewRequired' in outcome) {
+    throw new AgentMonthlyBillReviewRequiredError(outcome.reviewRequired);
+  }
+  return outcome;
 }
 
 export type MarkAgentMonthlyBillPaidInput = {
@@ -235,12 +259,21 @@ export async function markAgentMonthlyBillPaid(
         status: true,
         totalAmount: true,
         receipt: {
-          select: { amount: true, receivedAt: true },
+          select: { amount: true, receivedAt: true, paymentMethod: true, referenceNo: true },
         },
       },
     });
     if (!bill) throw new AgentMonthlyBillNotFoundError();
     if (bill.status === AgentMonthlyBillStatus.PAID && bill.receipt) {
+      // 资料相同属于重复提交，照常返回；不同说明本次资料没有保存，须告知已登记的内容。
+      if (bill.receipt.paymentMethod !== paymentMethod || bill.receipt.referenceNo !== referenceNo) {
+        throw new AgentMonthlyBillReceiptConflictError({
+          amount: new Decimal(bill.receipt.amount).toFixed(2),
+          receivedAt: bill.receipt.receivedAt,
+          paymentMethod: bill.receipt.paymentMethod,
+          referenceNo: bill.receipt.referenceNo,
+        });
+      }
       return {
         billId: input.billId,
         status: AgentMonthlyBillStatus.PAID,
@@ -300,7 +333,7 @@ async function allocateCreditsAcrossOpenDrafts(
   agentUserId: string,
   afterPeriod: string,
   creditId: string,
-): Promise<{ billIds: string[]; creditAllocated: boolean }> {
+): Promise<{ billIds: string[]; allocation: CreditAllocationSummary }> {
   return db.$transaction(async (tx) => {
     await lockSettlementCutoffShared(tx);
     const drafts = await tx.agentMonthlyBill.findMany({
@@ -313,11 +346,16 @@ async function allocateCreditsAcrossOpenDrafts(
       orderBy: [{ period: 'asc' }, { id: 'asc' }],
     });
     await reflowDraftCreditsInTx(tx, agentUserId, drafts);
-    // 重算的草稿不等于本笔已入账：补收可能因更早草稿或金额上限留待之后。
-    const creditAllocations = drafts.length > 0
-      ? await tx.agentMonthlyBillAdjustment.count({ where: { creditId } })
-      : 0;
-    return { billIds: drafts.map((bill) => bill.id), creditAllocated: creditAllocations > 0 };
+    // 重算的草稿不等于本笔已入账：补收可能因更早草稿或金额上限留待之后，抵扣可能只计入一部分。
+    // 也不能只看草稿：中断后重试时，本笔可能已随账单确认计入。与来源明细共用同一合计口径。
+    const credit = await tx.agentMonthlyBillCredit.findUniqueOrThrow({
+      where: { id: creditId },
+      select: {
+        requestedAmount: true,
+        allocations: { select: { amount: true, bill: { select: { status: true } } } },
+      },
+    });
+    return { billIds: drafts.map((bill) => bill.id), allocation: creditAllocationSummary(credit) };
   });
 }
 
@@ -325,6 +363,8 @@ async function allocateCreditsAcrossOpenDrafts(
  * Persists the correction as an immutable root fact first. Allocation is a
  * separate transaction, so absence/failure of a future DRAFT never loses the
  * approved credit.
+ * 分摊失败时抛出 AgentMonthlyBillAllocationUnfinishedError：记录已经保存，只能用
+ * resumeAgentMonthlyBillCreditAllocation 继续计入，不能重新录入。
  */
 export async function createAgentMonthlyBillCredit(
   input: CreateAgentMonthlyBillCreditInput,
@@ -334,8 +374,10 @@ export async function createAgentMonthlyBillCredit(
   requestedAmount: string;
   /** 本次重排过的草稿账单（用于刷新页面），不代表本笔都已计入。 */
   allocatedBillIds: string[];
-  /** 本笔抵扣 / 补收是否已有分摊落在草稿账单上。 */
+  /** 本笔抵扣 / 补收是否已有金额计入后续账单（含已确认账单）。 */
   creditAllocated: boolean;
+  /** 本笔金额分为已计入已确认账单、草稿暂计与待计入三部分。 */
+  allocation: CreditAllocationSummary;
 }> {
   assertAdmin(actor);
   const amount = positiveMoney(input.amount);
@@ -408,6 +450,19 @@ export async function createAgentMonthlyBillCredit(
         '只能对已确认账单中的工单录入抵扣或补收',
       );
     }
+    // 上一笔保存后分摊中断时，先完成它再录新的；用途是避免重复录入，与金额、原因是否相同无关。
+    const [unfinished] = freshSource.credits.length > 0
+      ? await findUnfinishedAdjustments({
+        itemId: input.sourceItemId,
+        agentUserId: source.bill.agentUserId,
+        period: source.bill.period,
+      }, tx)
+      : [];
+    if (unfinished) {
+      throw new AgentMonthlyBillingError(
+        `该工单有一笔${billAdjustmentKind(unfinished.requestedAmount)}已保存，尚未计入后续账单，请刷新页面完成计入后再录入`,
+      );
+    }
     // 与触发器 validate_agent_monthly_bill_credit 同一规则：结算金额加全部抵扣 / 补收后不能为负。
     const netAfter = freshSource.credits.reduce(
       (sum, credit) => sum.plus(credit.requestedAmount),
@@ -455,7 +510,7 @@ export async function createAgentMonthlyBillCredit(
       const worstDraftTotal = new Decimal(earliestDraft?.memberSubtotal.toString() ?? '0')
         .plus(pendingSurcharge)
         .plus(signed);
-      if (netAfter.gt(MONEY_MAX) || worstDraftTotal.gt(MONEY_MAX)) {
+      if (netAfter.gt(BILL_AMOUNT_MAX) || worstDraftTotal.gt(BILL_AMOUNT_MAX)) {
         throw new AgentMonthlyBillingError('补收金额过大，超出账单金额上限，请核对后重新录入');
       }
     }
@@ -478,15 +533,60 @@ export async function createAgentMonthlyBillCredit(
     };
   });
 
-  const allocation = await allocateCreditsAcrossOpenDrafts(
-    root.agentUserId,
-    root.sourcePeriod,
-    root.creditId,
-  );
-  return {
-    creditId: root.creditId,
-    requestedAmount: root.requestedAmount,
-    allocatedBillIds: allocation.billIds,
-    creditAllocated: allocation.creditAllocated,
-  };
+  return allocateSavedCredit(root);
+}
+
+async function allocateSavedCredit(saved: {
+  creditId: string;
+  requestedAmount: string;
+  agentUserId: string;
+  sourcePeriod: string;
+}) {
+  try {
+    const allocation = await allocateCreditsAcrossOpenDrafts(
+      saved.agentUserId,
+      saved.sourcePeriod,
+      saved.creditId,
+    );
+    return {
+      creditId: saved.creditId,
+      requestedAmount: saved.requestedAmount,
+      allocatedBillIds: allocation.billIds,
+      creditAllocated: new Decimal(allocation.allocation.remaining).lt(allocation.allocation.requested),
+      allocation: allocation.allocation,
+    };
+  } catch (cause) {
+    throw new AgentMonthlyBillAllocationUnfinishedError(
+      saved.creditId,
+      billAdjustmentKind(saved.requestedAmount),
+      { cause },
+    );
+  }
+}
+
+/** 为已保存的抵扣或补收重新分摊，不新增记录；重复执行结果相同。 */
+export async function resumeAgentMonthlyBillCreditAllocation(
+  input: { expectedBillId: string; creditId: string },
+  actor: AgentMonthlyBillActor,
+) {
+  assertAdmin(actor);
+  const credit = await db.agentMonthlyBillCredit.findUnique({
+    where: { id: input.creditId },
+    select: {
+      id: true,
+      requestedAmount: true,
+      sourceItem: {
+        select: { billId: true, bill: { select: { agentUserId: true, period: true } } },
+      },
+    },
+  });
+  if (!credit || credit.sourceItem.billId !== input.expectedBillId) {
+    throw new AgentMonthlyBillingError('抵扣或补收记录不属于当前账单，请返回账单重新选择');
+  }
+  return allocateSavedCredit({
+    creditId: credit.id,
+    requestedAmount: new Decimal(credit.requestedAmount).toFixed(2),
+    agentUserId: credit.sourceItem.bill.agentUserId,
+    sourcePeriod: credit.sourceItem.bill.period,
+  });
 }

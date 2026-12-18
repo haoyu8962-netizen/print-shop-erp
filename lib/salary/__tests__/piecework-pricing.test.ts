@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assertPieceworkAmountInRange,
   calculatePieceworkAmount,
   PieceworkPricingError,
 } from '../piecework-pricing';
@@ -171,6 +172,11 @@ describe('calculatePieceworkAmount', () => {
           amount: '9999999999.9999',
         },
       ),
-    ).toThrow('计件金额超出可存储范围');
+    ).toThrow('计件金额超过可保存上限');
+  });
+
+  it('金额恰好等于上限时可以计薪，多一分就拒绝', () => {
+    expect(() => assertPieceworkAmountInRange('999999999999.99')).not.toThrow();
+    expect(() => assertPieceworkAmountInRange('1000000000000.00')).toThrow(PieceworkPricingError);
   });
 });

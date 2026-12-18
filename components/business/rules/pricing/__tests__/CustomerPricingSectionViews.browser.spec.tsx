@@ -13,7 +13,14 @@ vi.mock('next/link', () => ({
   useLinkStatus: () => ({ pending: false }),
 }));
 
-import { CustomerBlankPricingSectionView, CustomerTiersPricingSectionView } from '../CustomerPricingSectionViews';
+import {
+  CustomerAddsPricingSectionView,
+  CustomerBlankPricingSectionView,
+  CustomerMachinePricingSectionView,
+  CustomerPrintPricingSectionView,
+  CustomerShipPricingSectionView,
+  CustomerTiersPricingSectionView,
+} from '../CustomerPricingSectionViews';
 
 function pricingView(value: number) {
   return (
@@ -125,6 +132,110 @@ for (const editable of [false, true]) {
     }
   }
 }
+
+const editableField = (id: string) => ({ id, value: '1', editable: true });
+
+it.each([
+  ['机烫', ['rate', 'flat'], <CustomerMachinePricingSectionView key="machine" rate={editableField('rate')}
+    flatFee={editableField('flat')} jumpQuantity={editableField('jump')} plateFee={editableField('plate')} />],
+  ['专版加价', ['paper', 'setup'], <CustomerAddsPricingSectionView key="adds"
+    paperAdjustments={[{ key: 'paper', label: '莱尼纹', unit: '元/个', value: editableField('paper') }]}
+    craftAdjustments={[{ key: 'setup', label: '调版费', unit: '元', value: editableField('setup') }]} />],
+  ['彩印', ['print', 'foil'], <CustomerPrintPricingSectionView key="print" columns={[{ key: 'q100', label: '100' }]}
+    rows={[{ key: 'coated', label: '铜版', cells: [{ ...editableField('print'), columnKey: 'q100' }] }]}
+    foilCells={[{ ...editableField('foil'), columnKey: 'q100' }]} />],
+  ['发货', ['bag', 'mixed', 'box', 'carton', 'segment', 'first', 'increment'], <CustomerShipPricingSectionView key="ship"
+    box={[{ label: '空盒', field: editableField('box') }]}
+    bag={{ normalFee: editableField('bag'), mixedFee: editableField('mixed') }}
+    carton={{
+      tiers: [{ key: 'tier', maxQuantity: editableField('upper'), fee: editableField('carton') }],
+      segmentLength: editableField('length'), segmentFee: editableField('segment'),
+    }}
+    shipping={{
+      unitWeights: [], maxQuantity: editableField('max'),
+      zones: [{ key: 'a', name: 'A', provinces: ['广东'], firstWeightFee: editableField('first'),
+        incrementFee: editableField('increment'), incrementKilograms: 1 }],
+    }} />],
+])('%s金额输入接受四位小数并拒绝更多位数', async (_section, amountIds, view) => {
+  const host = document.createElement('form');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    flushSync(() => root.render(view));
+    await settleEffects();
+    for (const id of amountIds) {
+      const input = host.querySelector<HTMLInputElement>(`input#${id}`)!;
+      for (const [value, accepted] of [['2.85', true], ['130.0512', true], ['0.03125', false]] as const) {
+        input.value = value;
+        expect(input.checkValidity(), `${id} ${value}`).toBe(accepted);
+      }
+    }
+  } finally {
+    flushSync(() => root.unmount());
+    host.remove();
+  }
+});
+
+it.each([375, 1280, 1920])('彩印调价输入框完整显示带小数的总价 %i', async (width) => {
+  await page.viewport(width, 800);
+  const host = document.createElement('div');
+  host.style.width = `${width >= 1024 ? width - 304 : width - 32}px`;
+  document.body.append(host);
+  const root = createRoot(host);
+  const values = ['1520', '130.05', '1520.05', '130.0512', '1520.0512'];
+  const columns = Array.from({ length: 13 }, (_, index) => ({ key: `q${index}`, label: `${index}` }));
+  const cells = columns.map(({ key }, index) => ({
+    id: `print-${index}`, columnKey: key, value: values[index % values.length]!, editable: true,
+  }));
+  try {
+    flushSync(() => root.render(<CustomerPrintPricingSectionView columns={columns}
+      rows={[{ key: 'coated', label: '铜版200g 大号', cells }]}
+      foilCells={cells.map((cell) => ({ ...cell, id: `foil-${cell.id}` }))} />));
+    await settleEffects();
+    const inputs = [...host.querySelectorAll<HTMLInputElement>('input[type="number"]')];
+    expect(inputs).toHaveLength(26);
+    for (const input of inputs) {
+      expect(input.scrollWidth, input.value).toBeLessThanOrEqual(input.clientWidth);
+    }
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+  } finally {
+    flushSync(() => root.unmount());
+    host.remove();
+  }
+});
+
+it.each([
+  ['调价时', true],
+  ['只查看时', false],
+])('彩印人工核价档%s显示说明，不提供输入框，文字完整', async (_label, editable) => {
+  await page.viewport(1280, 800);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const columns = Array.from({ length: 13 }, (_, index) => ({ key: `q${index}`, label: `${index}` }));
+  const cells = columns.map(({ key }, index) => ({ id: `print-${index}`, columnKey: key, value: '320', editable }));
+  try {
+    flushSync(() => root.render(<CustomerPrintPricingSectionView columns={columns}
+      rows={[{ key: 'ice', label: '冰白160g 中号', cells: [
+        ...cells.slice(0, 12),
+        { id: 'manual', columnKey: 'q12', value: null, editable: false, emptyLabel: '人工核价' },
+      ] }]}
+      foilCells={[]} />));
+    await settleEffects();
+    expect(host.querySelectorAll('input')).toHaveLength(editable ? 12 : 0);
+    const manual = host.querySelector<HTMLElement>('#manual')!;
+    expect(manual.textContent).toBe('人工核价');
+    expect(manual.dataset.priceLabel).toBe('冰白160g 中号12档整单总价');
+    expect(manual.scrollWidth).toBeLessThanOrEqual(manual.clientWidth);
+    expect(manual.getBoundingClientRect().height).toBe(32);
+    const text = document.createRange();
+    text.selectNodeContents(manual);
+    expect(text.getClientRects()).toHaveLength(1);
+  } finally {
+    flushSync(() => root.unmount());
+    host.remove();
+  }
+});
 
 it('专版单价允许服务端支持的四位小数且拒绝额外精度', async () => {
   const host = document.createElement('form');

@@ -7,13 +7,15 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { analyticsUrl, type AnalyticsFilters as Filters } from '@/lib/analytics/filters';
+import type { AnalyticsSalesOption } from '@/lib/analytics/queries';
 
 export function AnalyticsFilters({ filters, sales, crafts, presets }: {
-  filters: Filters; sales: { id: string; displayName: string }[]; crafts: { id: string; name: string }[];
+  filters: Filters; sales: AnalyticsSalesOption[]; crafts: { id: string; name: string }[];
   presets: { label: string; from: string; to: string }[];
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const movedSales = sales.filter(sale => !sale.current);
   return <div className="min-w-0 space-y-3">
     <div className="flex flex-wrap gap-2" role="group" aria-label="快捷时间范围">
       {presets.map(preset => <Link key={preset.label}  href={analyticsUrl(filters, { from: preset.from, to: preset.to, page: 1 })} prefetch={false} className={buttonVariants({ variant: filters.from === preset.from && filters.to === preset.to ? 'selected' : 'outline', className: "min-h-11" })}>{preset.label}</Link>)}
@@ -32,7 +34,8 @@ export function AnalyticsFilters({ filters, sales, crafts, presets }: {
         {filters.view !== 'inventory' ? <label className="min-w-0 text-sm">销售<NativeSelect name="sales" defaultValue={filters.sales} className="mt-1 w-full min-w-0">
           <option value="">全部销售</option>
           {filters.sales && !sales.some(sale => sale.id === filters.sales) ? <option value={filters.sales}>所选销售</option> : null}
-          {sales.map(sale => <option key={sale.id} value={sale.id}>{sale.displayName}</option>)}
+          {sales.filter(sale => sale.current).map(sale => <option key={sale.id} value={sale.id}>{sale.displayName}</option>)}
+          {movedSales.length ? <optgroup label="已转岗，有历史数据">{movedSales.map(sale => <option key={sale.id} value={sale.id}>{sale.displayName}</option>)}</optgroup> : null}
         </NativeSelect></label> : <label className="min-w-0 text-sm">供应商全称<Input name="supplier" defaultValue={filters.supplier} className="mt-1 min-h-11" /></label>}
         {filters.view !== 'overview' && filters.view !== 'inventory' ? <>
           <label className="min-w-0 text-sm">客户全称<Input name="customer" defaultValue={filters.customer} className="mt-1 min-h-11" /></label>

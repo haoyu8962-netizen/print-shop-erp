@@ -4,6 +4,7 @@ import {
   OrderFoilTechnique,
   OrderItemPricingRoute,
 } from '@/generated/prisma/enums';
+import { MAX_PAPER_LABEL_LENGTH } from '@/lib/order/limits';
 import { NEW_ORDER_PRICING_ROUTES } from '@/lib/order/pricing-route';
 import type { CreateOrderManualReasonCode } from '@/lib/price/create-order/types';
 
@@ -64,9 +65,8 @@ export const workbenchQuoteSchema = z
     productId: z.string().trim().min(1).max(128).nullable().default(null),
     selectionKey: z.string().trim().min(1).max(256).optional(),
     specification: z.string().trim().min(1).max(64),
-    // This is a catalog selection label: material name (64) + up to 2000g (5).
-    // The action resolves it into paper name and weight before order validation.
-    paperType: z.string().trim().min(1).max(69),
+    // 目录中显示的完整纸张名称，报价前再分成纸名和克重。
+    paperType: z.string().trim().min(1).max(MAX_PAPER_LABEL_LENGTH),
     pricingRoute: z.enum(NEW_ORDER_PRICING_ROUTES),
     quantity: z.number().int().min(1).max(9_999_999),
     frontFoilColors: z.array(z.string().trim().min(1).max(32)).max(3),

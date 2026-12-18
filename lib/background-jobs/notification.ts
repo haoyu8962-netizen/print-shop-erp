@@ -35,7 +35,7 @@ const FANOUT_SPACING_MS = 3_500;
 export async function enqueueNotificationJob<E extends NotificationEvent>(
   event: E,
   payload: NotificationPayloadFor<E>,
-  options: { dedupeKey?: string; spreadIndex?: number } = {},
+  options: { dedupeKey?: string; spreadIndex?: number; keepDead?: boolean } = {},
   client?: EnqueueClient,
 ): Promise<{ jobId: string; created: boolean; requeued: boolean }> {
   const body = JSON.parse(JSON.stringify({ event, payload })) as Prisma.InputJsonValue;
@@ -54,6 +54,7 @@ export async function enqueueNotificationJob<E extends NotificationEvent>(
     // slot 入库即过期，整批瞬间出队、直接撞上企业微信 20 条/分钟限额。
     // spreadIndex 缺省或为 0 时仍留 undefined，使用列的数据库 now() 默认值。
     availableAt: await spreadAvailableAt(options.spreadIndex, client),
+    ...(options.keepDead ? { keepDead: true } : {}),
   }, client);
   return { jobId: job.id, created, requeued };
 }

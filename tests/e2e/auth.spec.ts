@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { login, ADMIN_USERNAME, ADMIN_PASSWORD, expectNoNextErrorOverlay } from './_helpers';
+import { login, ADMIN_USERNAME, ADMIN_PASSWORD, E2E_PASSWORD, E2E_USERS, expectNoNextErrorOverlay, withDb } from './_helpers';
+import { isolateE2eLoginClient } from './_login-client';
 
 test.describe('登录闸口', () => {
   test('未登录访问受保护页面 → 重定向到 /login', async ({ page }) => {
@@ -72,6 +73,50 @@ test.describe('登录闸口', () => {
   });
 });
 
+
+for (const role of ['owner', 'sales'] as const) {
+  test(`${role} 未登录时打开通知里的工单链接，登录后进入该工单详情`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const orderNo = `GD-LINK-${role}-${Date.now()}`;
+    const orderId = `e2e-order-link-${role}-${Date.now()}`;
+    await withDb((db) => db.query(
+      `INSERT INTO "Order" (id, "orderNo", "submitterId", "submitterRole", "createdById", "settlementType", "customName", status, "updatedAt")
+       SELECT $1, $2, u.id, 'SALES', u.id, 'EXTERNAL_SALES', '通知链接工单', 'DRAFT', now() AT TIME ZONE 'UTC'
+       FROM "User" u WHERE u.username = $3`,
+      [orderId, orderNo, E2E_USERS.sales.username],
+    ));
+    const signIn = async (path: string) => {
+      await page.context().clearCookies();
+      await isolateE2eLoginClient(page);
+      await page.goto(path);
+      await expect(page).toHaveURL(/\/login\?/);
+      await expect(page.locator('input[name="from"]')).toHaveValue(`/orders?wo=${encodeURIComponent(orderNo)}`);
+      await page.locator('#username').fill(E2E_USERS[role].username);
+      await page.locator('#password').fill(E2E_PASSWORD);
+      await page.getByRole('button', { name: '登录', exact: true }).click();
+      await expect(page).toHaveURL(`/orders/${orderId}`);
+    };
+    // 现行通知地址，以及已经发出的旧片段地址。
+    await signIn(`/orders?wo=${encodeURIComponent(orderNo)}`);
+    await signIn(`/orders#wo=${encodeURIComponent(orderNo)}`);
+    await page.goto('/orders?wo=GD-NOT-EXISTS');
+    await expect(page.getByText('无法打开工单 GD-NOT-EXISTS', { exact: true })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
+
+test('返回地址含未编码的中文时，登录后照常回到该页面', async ({ page }) => {
+  await isolateE2eLoginClient(page);
+  const response = page.waitForResponse((candidate) => candidate.request().method() === 'POST' && new URL(candidate.url()).pathname === '/login');
+  await page.goto('/login?from=/orders?q=张三');
+  await page.locator('#username').fill(E2E_USERS.sales.username);
+  await page.locator('#password').fill(E2E_PASSWORD);
+  await page.getByRole('button', { name: '登录', exact: true }).click();
+  expect((await response).status()).toBeLessThan(400);
+  await expect(page).toHaveURL((url) => url.pathname === '/orders' && url.searchParams.get('q') === '张三');
+  await expectNoNextErrorOverlay(page);
+});
 
 test('水合前输入的用户名在失败提交后仍保留，修正密码可登录', async ({ page }) => {
   let releaseScripts!: () => void;

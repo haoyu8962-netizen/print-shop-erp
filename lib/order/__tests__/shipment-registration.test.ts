@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
 import { Decimal } from '@/generated/prisma/internal/prismaNamespace';
 import { Role } from '@/generated/prisma/enums';
-const mocks = vi.hoisted(() => ({ tx: { $executeRaw: vi.fn(), order: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn() }, orderShipment: { update: vi.fn() }, orderShipmentLabel: { create: vi.fn() }, orderLog: { findFirst: vi.fn(), create: vi.fn() } }, ship: vi.fn(), settle: vi.fn(), ready: vi.fn() }));
+const mocks = vi.hoisted(() => ({ tx: { $executeRaw: vi.fn(), order: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn() }, orderShipment: { update: vi.fn() }, orderShipmentLabel: { create: vi.fn() }, orderCustomerCharge: { findMany: vi.fn() }, orderLog: { findFirst: vi.fn(), create: vi.fn() } }, ship: vi.fn(), settle: vi.fn(), ready: vi.fn() }));
 vi.mock('@/lib/notification/dispatch', () => ({ dispatchNotification: vi.fn() }));
 vi.mock('@/lib/db', () => ({ db: { $transaction: (work: (tx: typeof mocks.tx) => unknown) => work(mocks.tx) } }));
 vi.mock('@/lib/order', () => ({ OrderInvariantError: class extends Error {}, shipOrder: mocks.ship, assertShipOrderReadinessInTx: mocks.ready }));
@@ -18,7 +18,11 @@ beforeEach(() => {
   mocks.tx.order.findUnique.mockResolvedValue({ id: 'order', orderNo: 'GD1', shipments: [row], status: 'PACKING', pricingStatus: 'AUTO_CONFIRMED', confirmedFee: new Decimal(25), revision: 1, editVersion: 1, workOrderVersion: 1, priceRevision: 1 });
   mocks.tx.order.findUniqueOrThrow.mockResolvedValue({ revision: 2, workOrderVersion: 1, confirmedFee: new Decimal(25) });
   mocks.tx.orderShipment.update.mockImplementation(({ data }) => ({ ...row, ...data }));
+  mocks.tx.orderCustomerCharge.findMany.mockResolvedValue(charges('20', '5'));
 });
+const charges = (shipping: string, packing: string) => [
+  { businessKey: 'SHIPMENT:1:PACKING_MATERIAL', amount: new Decimal(packing) }, { businessKey: 'SHIPMENT:1:SHIPPING_FEE', amount: new Decimal(shipping) },
+];
 describe('shipment registration', () => {
   it('rejects non administrators before accessing data', async () => {
     await expect(registerShipment(input, { ...actor, role: Role.SALES })).rejects.toThrow();
@@ -69,8 +73,24 @@ describe('shipment registration', () => {
     expect(mocks.tx.orderShipment.update).toHaveBeenCalledTimes(1);
     expect(mocks.settle).not.toHaveBeenCalled();
   });
+  it('到付工单保留已发货地址的原物流公司时可以更正单号，换成其他公司则拒绝', async () => {
+    const order = await mocks.tx.order.findUnique();
+    const shipped = { ...row, status: 'SHIPPED', carrierCode: 'OTHER', carrierName: '德邦快递', trackingNo: 'DB1' };
+    mocks.tx.order.findUnique.mockResolvedValue({ ...order, isSfCollect: true, shipments: [shipped, { ...row, id: 's2', sequence: 2 }] });
+    await registerShipment({ ...input, confirm: false, carrierCode: 'OTHER', carrierName: '德邦快递', trackingNo: 'DB2' }, actor);
+    expect(mocks.tx.orderShipment.update.mock.calls[0][0].data).toMatchObject({ trackingNo: 'DB2', carrierCode: 'OTHER', carrierName: '德邦快递' });
+    for (const changed of [{ carrierCode: 'OTHER' as const, carrierName: '跨越速运' }, { carrierCode: 'ZTO' as const, carrierName: '' }]) {
+      await expect(registerShipment({ ...input, confirm: false, ...changed }, actor)).rejects.toThrow('本单为顺丰到付');
+    }
+    expect(mocks.tx.orderShipment.update).toHaveBeenCalledTimes(1);
+  });
   it('does not settle when final shipping changes the confirmed charge', async () => {
     mocks.tx.order.findUniqueOrThrow.mockResolvedValue({ revision: 2, workOrderVersion: 1, confirmedFee: new Decimal(30) });
+    await expect(registerShipment(input, actor)).rejects.toThrow('物流费用有变化');
+    expect(mocks.settle).not.toHaveBeenCalled();
+  });
+  it('发货后快递费和纸箱费增减相抵、合计不变时也不结算', async () => {
+    mocks.tx.orderCustomerCharge.findMany.mockResolvedValueOnce(charges('20', '5')).mockResolvedValueOnce(charges('21', '4'));
     await expect(registerShipment(input, actor)).rejects.toThrow('物流费用有变化');
     expect(mocks.settle).not.toHaveBeenCalled();
   });

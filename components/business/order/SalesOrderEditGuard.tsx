@@ -43,6 +43,10 @@ export function SalesOrderEditGuard({ children }: { children: ReactNode }) {
         if (saving.current.getAttribute('aria-busy') === 'true') sawBusy.current = true;
         if (!saving.current.isConnected || (sawBusy.current && saving.current.getAttribute('aria-busy') !== 'true')) {
           saving.current = null; sawBusy.current = false; setSaving(false);
+          // 保存结束后表单可能已由程序恢复为原内容，这类变化没有输入事件，须重新核对。
+          for (const form of dirtyForms.current) {
+            if (orderEditFormFingerprint(form) === baselines.current.get(form)) dirtyForms.current.delete(form);
+          }
         }
       }
       busyRegion.current = root.current?.querySelector('[aria-busy="true"]') ?? document.querySelector('[role="dialog"] [aria-busy="true"]');

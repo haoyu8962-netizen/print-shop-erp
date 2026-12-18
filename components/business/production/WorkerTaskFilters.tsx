@@ -5,15 +5,17 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { FilterClearLink, LinkPendingHint } from '@/components/ui-business';
 import { cn } from '@/lib/utils';
+import { buildTableHref } from '@/lib/admin/table';
 
 // next/form 的 action 是路由路径，不是可见文案。
 const WORKER_TASKS = { href: '/worker/tasks' } as const;
 const WORKER_TASK_FILTER_FORM_ID = 'worker-task-filters';
 
-export function WorkerTaskFilters({ query, view }: { query: string; view: string }) {
+/** 切换任务范围只重置下方列表的页码，保留搜索和上方生产列表的页码。 */
+export function WorkerTaskFilters({ query, view, productionPage }: { query: string; view: string; productionPage?: string }) {
   return <div className="space-y-3">
     <nav aria-label="任务范围" className="flex flex-wrap gap-2 rounded-xl border bg-card p-2">
-      {[['paid', '本岗位待做'], ['progress', '共享进度']].map(([value, label]) => <Link key={value} href={`/worker/tasks?${new URLSearchParams({ view: value, q: query })}`} scroll={false} aria-current={view === value ? 'page' : undefined} className={cn(buttonVariants({ variant: view === value ? 'selected' : 'ghost' }), 'relative min-h-11 px-3 font-medium')}>{label}<LinkPendingHint /></Link>)}
+      {[['paid', '本岗位待做'], ['progress', '共享进度']].map(([value, label]) => <Link key={value} href={buildTableHref(WORKER_TASKS.href, { view: value, q: query, productionPage }, {})} scroll={false} aria-current={view === value ? 'page' : undefined} className={cn(buttonVariants({ variant: view === value ? 'selected' : 'ghost' }), 'relative min-h-11 px-3 font-medium')}>{label}<LinkPendingHint /></Link>)}
       <Link href="/worker/reports" className="inline-flex min-h-11 items-center rounded-md px-3 font-medium">我已报工</Link>
     </nav>
     {/* next/form 软导航不重建非受控字段：key 取已应用查询，提交 / 清除 / 后退时按 URL 重建。 */}

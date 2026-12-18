@@ -570,7 +570,39 @@ function dateOnlyRangeFilter(
   };
 }
 
-function globalSearchFilter(query: string): Prisma.OrderWhereInput {
+const ACTIVE_JOB = { status: { not: 'CANCELLED' } } as const satisfies Prisma.ProductionJobWhereInput;
+
+/** 工单上显示派工时保存的姓名，师傅改名后两个姓名都可查询。 */
+function workerNameJobWhere(query: string): Prisma.ProductionJobWhereInput {
+  const contains = textContains(query);
+  return { ...ACTIVE_JOB, OR: [{ workerName: contains }, { worker: { displayName: contains } }] };
+}
+
+/**
+ * 生产任务只在自己所属的工单版本内说明由谁负责，而关系条件不能比较任务与工单的版本号。
+ * 这里读出条件涉及的师傅有任务的版本号，供 buildOrderWhere 逐个版本匹配。
+ */
+export async function loadWorkerJobVersions(
+  client: Pick<Prisma.TransactionClient, 'productionJob'>,
+  filters: Pick<OrderListFilters, 'q' | 'workerId'>,
+): Promise<number[]> {
+  const jobs: Prisma.ProductionJobWhereInput[] = [
+    ...(filters.q ? [workerNameJobWhere(filters.q)] : []),
+    ...(filters.workerId ? [{ ...ACTIVE_JOB, workerId: filters.workerId }] : []),
+  ];
+  if (jobs.length === 0) return [];
+  const versions = await client.productionJob.groupBy({
+    by: ['workOrderVersion'],
+    where: { OR: jobs },
+    orderBy: { workOrderVersion: 'asc' },
+  });
+  return versions.map((row) => row.workOrderVersion);
+}
+
+function globalSearchFilter(
+  query: string,
+  workerJobVersions: readonly number[],
+): Prisma.OrderWhereInput {
   const contains = textContains(query);
   return {
     OR: [
@@ -616,9 +648,36 @@ function globalSearchFilter(query: string): Prisma.OrderWhereInput {
           },
         },
       },
+      ...workerJobVersions.map((workOrderVersion) => ({
+        workOrderVersion,
+        productionJobs: { some: { workOrderVersion, ...workerNameJobWhere(query) } },
+      })),
       { searchPinyin: contains },
       { searchPinyinInitials: contains },
     ],
+  };
+}
+
+/** 当前版本中由该师傅负责、且符合款式条件的工单；任务经工序来源或进度步骤对应到款式。 */
+function assignedItemWhere(
+  workerId: string,
+  item: Prisma.OrderItemWhereInput,
+  workOrderVersion: number,
+): Prisma.OrderWhereInput {
+  const job = { workOrderVersion, productionJob: { is: { ...ACTIVE_JOB, workerId } } };
+  return {
+    workOrderVersion,
+    items: {
+      some: {
+        AND: [
+          item,
+          { OR: [
+            { operationSources: { some: { operation: job } } },
+            { productionProgressSteps: { some: job } },
+          ] },
+        ],
+      },
+    },
   };
 }
 
@@ -649,13 +708,15 @@ function effectiveCustomerFeeWhere(
   };
 }
 
+/** 按姓名搜索或指定师傅时，须传入 loadWorkerJobVersions 的结果，否则只匹配历史任务。 */
 export function buildOrderWhere(
   actor: { id: string; role: Role },
   filters: OrderListFilters,
+  workerJobVersions: readonly number[] = [],
 ): Prisma.OrderWhereInput {
   const conditions: Prisma.OrderWhereInput[] = [getOrderScopeFilter(actor)];
 
-  if (filters.q) conditions.push(globalSearchFilter(filters.q));
+  if (filters.q) conditions.push(globalSearchFilter(filters.q, workerJobVersions));
   if (filters.orderNo) conditions.push({ orderNo: textContains(filters.orderNo) });
   if (filters.customName) conditions.push({ customName: textContains(filters.customName) });
   if (filters.submitterId) conditions.push({ submitterId: filters.submitterId });
@@ -733,10 +794,19 @@ export function buildOrderWhere(
     ...(filters.foilColors.length > 0
       ? { foilColors: { hasSome: foilColorSearchValues(filters.foilColors) } }
       : {}),
+  };
+  const taskItemWhere: Prisma.OrderItemWhereInput = {
+    ...itemWhere,
     ...(Object.keys(taskWhere).length > 0 ? { tasks: { some: taskWhere } } : {}),
   };
-  if (Object.keys(itemWhere).length > 0) {
-    conditions.push({ items: { some: itemWhere } });
+  if (Object.keys(taskItemWhere).length > 0) {
+    const { workerId } = filters;
+    // 任务状态和机型只有历史任务记录，带这两项条件时不匹配现行生产任务。
+    const assigned = workerId && filters.taskStatuses.length === 0 && filters.machineTypes.length === 0
+      ? workerJobVersions.map((version) => assignedItemWhere(workerId, itemWhere, version))
+      : [];
+    const matched: Prisma.OrderWhereInput = { items: { some: taskItemWhere } };
+    conditions.push(assigned.length > 0 ? { OR: [matched, ...assigned] } : matched);
   }
 
   const outsourceWhere: Prisma.OutsourceOrderWhereInput = {
@@ -853,6 +923,8 @@ export async function getOrderListFilterOptions(
             displayName: true,
             role: true,
             isActive: true,
+            // 已转岗为师傅的历史业务员仍可按其提交的工单筛选。
+            submittedOrders: { select: { id: true }, take: 1 },
           },
         })
       : Promise.resolve([]),
@@ -876,7 +948,7 @@ export async function getOrderListFilterOptions(
       label: craft.isActive ? craft.name : `${craft.name}（已停用）`,
     })),
     submitters: users
-      .filter((user) => user.role !== Role.WORKER)
+      .filter((user) => user.role !== Role.WORKER || user.submittedOrders.length > 0)
       .map((user) => ({
         id: user.id,
         label: userLabel(user),

@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   snapshot: vi.fn(),
   products: vi.fn(),
   materials: vi.fn(),
+  foils: vi.fn(),
   catalogCrafts: vi.fn(),
 }));
 vi.mock('@/lib/auth/permissions', () => ({
@@ -51,7 +52,10 @@ const craft = {
 };
 const tx = {
   product: { findMany: mocks.products },
-  material: { findMany: mocks.materials },
+  material: {
+    findMany: (args: { where?: { category?: unknown } }) =>
+      args.where?.category === 'FOIL' ? mocks.foils(args) : mocks.materials(args),
+  },
   craft: { findMany: mocks.catalogCrafts },
 };
 const input = {
@@ -78,6 +82,7 @@ beforeEach(() => {
   mocks.snapshot.mockResolvedValue(CREATE_ORDER_GOLDEN_SNAPSHOT);
   mocks.products.mockResolvedValue([product]);
   mocks.catalogCrafts.mockResolvedValue([craft]);
+  mocks.foils.mockResolvedValue([{ name: '哑金' }, { name: '红金' }, { name: '银' }]);
   mocks.materials.mockResolvedValue([
     {
       id: 'paper',
@@ -484,9 +489,9 @@ describe('workbench automatic quote failure guidance', () => {
 });
 
 
-it('quotes a full 32-character paper name with its catalog weight without truncating its identity', async () => {
+it.each([32, 33, 64])('quotes a full %i-character paper name with its catalog weight without truncating its identity', async (length) => {
   const custom = useFoilCatalog('CUSTOM_FLAT_FOIL');
-  const paperType = '纸'.repeat(32);
+  const paperType = '纸'.repeat(length);
   const longProduct = { ...product, category: 'CUSTOM_FLAT_FOIL', paperType, paperMaterialId: 'paper', weight: null };
   const paper = { id: 'paper', name: paperType, specification: '160g', weight: 160, isActive: true, outOfStock: false };
   mocks.options.mockResolvedValue({ products: [longProduct], papers: [paper], foilColors: [{ name: '哑金' }] });

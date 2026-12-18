@@ -70,7 +70,7 @@ export async function listOrderReportDisputes(orderId: string, actor: Actor) {
   return db.productionReportDispute.findMany({ where: { report: { operation: { orderId } } },
     orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
     include: { resolvedBy: { select: { displayName: true } }, report: { select: {
-      reportedAt: true, amount: true, reporter: { select: { displayName: true } }, operation: { select: { operationType: true } },
+      reportedAt: true, unit: true, amount: true, reporter: { select: { displayName: true } }, operation: { select: { operationType: true } },
     } } },
   });
 }

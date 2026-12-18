@@ -6,7 +6,7 @@ import { readConfirmedHistoricalBlankPrice, type HistoricalBlankItem } from '../
 import { planBlankBomMigration, type BlankBomMigrationInput } from '../../lib/bom/blank-target-migration';
 
 type Paper = { id: string; name: string; specification: string | null; isActive: boolean; outOfStock: boolean };
-type Book = { id: string; version: number; isActive: boolean; effectiveFrom: string; effectiveTo: string | null; notes: unknown };
+type Book = { id: string; version: number; isActive: boolean; effectiveFrom: Date; effectiveTo: Date | null; notes: unknown };
 type Rule = { id: string; priceBookId: string; productId: string | null; amount: string | null; isActive: boolean; kind: string; calculationType: string | null; triggerCondition: unknown; product?: { code: string | null; paperType: string | null; weight: number | null; specification: string | null } | null };
 export type BlankPricePreflightInput = {
   at: Date; papers: Paper[]; books: Book[]; rules: Rule[];
@@ -18,8 +18,8 @@ function workflowStatus(notes: unknown): unknown {
     ? notes.workflow.status : null;
 }
 export function buildBlankPricePolicyPreflight(input: BlankPricePreflightInput) {
-  const currentBooks = input.books.filter((book) => book.isActive && new Date(book.effectiveFrom) <= input.at &&
-    (!book.effectiveTo || new Date(book.effectiveTo) > input.at));
+  const currentBooks = input.books.filter((book) => book.isActive && book.effectiveFrom <= input.at &&
+    (!book.effectiveTo || book.effectiveTo > input.at));
   const duplicatePaperGroups = new Map<string, string[]>();
   for (const paper of input.papers) {
     const fact = blankPaperFact(paper);
@@ -42,7 +42,7 @@ export function buildBlankPricePolicyPreflight(input: BlankPricePreflightInput) 
   }
   const currentRules = validRules.filter(({ rule }) => currentBooks.some((book) => book.id === rule.priceBookId));
   const liveBookIds = new Set(input.books.filter((book) =>
-    (book.isActive && (!book.effectiveTo || new Date(book.effectiveTo) > input.at)) || workflowStatus(book.notes) === 'DRAFT',
+    (book.isActive && (!book.effectiveTo || book.effectiveTo > input.at)) || workflowStatus(book.notes) === 'DRAFT',
   ).map((book) => book.id));
   // Bound historical rules used zero as an explicit quote. Unbound rules are
   // already on the new policy, where zero intentionally disables a cell.
@@ -71,7 +71,7 @@ export function buildBlankPricePolicyPreflight(input: BlankPricePreflightInput) 
   return {
     policy: 'POSITIVE_BLANK_PRICE_V1',
     versionSelection: { currentCount: currentBooks.length, currentIds: currentBooks.map((book) => book.id),
-      scheduledIds: input.books.filter((book) => book.isActive && new Date(book.effectiveFrom) > input.at).map((book) => book.id),
+      scheduledIds: input.books.filter((book) => book.isActive && book.effectiveFrom > input.at).map((book) => book.id),
       draftIds: input.books.filter((book) => workflowStatus(book.notes) === 'DRAFT').map((book) => book.id) },
     prices: { totalRows: input.rules.length, currentRows: currentRules.length,
       positive: currentRules.filter(({ rule }) => rule.isActive && rule.amount !== null && new Decimal(rule.amount).gt(0)).length,

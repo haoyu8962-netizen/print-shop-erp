@@ -1,4 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { BOX_PRICE_RULES } from '../box-packaging-rules';
+import { calculateCreateOrderQuote } from '../create-order';
+import {
+  CREATE_ORDER_GOLDEN_SNAPSHOT,
+  createGoldenOrderInput,
+  createGoldenOrderItem,
+} from './fixtures/create-order-golden-fixtures';
 import {
   validateDraftPriceBookRules,
   type DraftPriceRuleForValidation,
@@ -198,6 +205,56 @@ function bagging(
     ...overrides,
   });
 }
+
+function boxing([redCard, tactile, labor]: readonly [string, string, string]): DraftPriceRuleForValidation[] {
+  return BOX_PRICE_RULES.map((definition, index) =>
+    bagging({
+      id: `box-${index}`,
+      code: definition.code,
+      name: definition.name,
+      calculationType: 'PER_BOX',
+      amount: [redCard, tactile, labor][index]!,
+      exclusiveGroup: definition.group,
+      triggerCondition: {
+        schemaVersion: 1,
+        target: 'PACKAGING_GROUP',
+        packagingModes: [...definition.modes],
+      },
+    }),
+  );
+}
+
+describe('装盒合计单价', () => {
+  it.each([
+    ['两种盒型都未超过上限', ['999999.4999', '1.8', '0.5'], []],
+    ['红卡盒合计超过上限', ['999999.5', '1.8', '0.5'], ['BOX_RED_CARD']],
+    ['触感盒合计超过上限', ['1.3', '999999.5', '0.5'], ['BOX_TACTILE']],
+    ['装盒加工费过高，两种盒型都超过上限', ['1.3', '1.8', '999999'], ['BOX_RED_CARD', 'BOX_TACTILE']],
+  ] as const)('%s', (_label, rates, rejected) => {
+    const item = createGoldenOrderItem({ quantity: 10 });
+    const unquoted = (['BOX_RED_CARD', 'BOX_TACTILE'] as const).filter((mode) =>
+      calculateCreateOrderQuote({
+        ...createGoldenOrderInput([item], {
+          packagingGroups: [{ groupKey: 'box', mode, items: [{ itemKey: item.itemKey, unitsPerBag: 5 }] }],
+        }),
+        includeOrderCharges: false,
+      }, {
+        ...CREATE_ORDER_GOLDEN_SNAPSHOT,
+        boxing: { redCardEmptyBox: rates[0], tactileEmptyBox: rates[1], packingPerBox: rates[2] },
+      }).packagingGroups[0]?.status !== 'QUOTED');
+    expect(unquoted).toEqual(rejected);
+
+    const issues = validateDraftPriceBookRules({ purpose: 'PROCESSING', rules: [rule(), ...boxing(rates)] });
+    expect(issues).toEqual(rejected.map((mode) => {
+      const index = mode === 'BOX_RED_CARD' ? 0 : 1;
+      return {
+        path: `rules.box-${index}.amount`,
+        ruleId: `box-${index}`,
+        message: `${BOX_PRICE_RULES[index].name} ${rates[index]} 元加上${BOX_PRICE_RULES[2].name} ${rates[2]} 元，超过每盒单价上限 999999.9999 元，请调低其中一项`,
+      };
+    }));
+  });
+});
 
 describe('validateDraftPriceBookRules', () => {
   it('accepts a processing rule set understood by the production quote engine', () => {

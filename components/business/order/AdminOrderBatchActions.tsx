@@ -79,6 +79,7 @@ export function AdminOrderBatchActions({
       expectedRevision: order.revision,
       expectedWorkOrderVersion: order.workOrderVersion,
       ...(order.pendingPrintJobId ? { requestJobId: order.pendingPrintJobId } : {}),
+      ...(command === 'COMPLETE_PRODUCTION' ? { expectedProductionJobs: order.pendingProductionJobs } : {}),
     }));
     batchResult.begin(command, reviewedOrders);
     startTransition(async () => {

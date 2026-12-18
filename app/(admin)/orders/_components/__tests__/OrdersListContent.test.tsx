@@ -292,12 +292,8 @@ describe('OrdersListContent', () => {
       workers: [],
       crafts: [],
     });
-    expect(workspaceElement?.props.billingStats).toEqual({
-      receivableAmount: '0.00',
-      receivableBillCount: 0,
-      unbilledOrderCount: 0,
-      draftBillCount: 0,
-    });
+    // 统计读取失败不能用零值冒充，交给看板卡显示无法读取。
+    expect(workspaceElement?.props.billingStats).toBeNull();
     expect(workspaceElement?.props.issues).toEqual([
       '筛选选项暂时无法加载',
       '账单统计暂时无法加载',

@@ -5,7 +5,7 @@ import { Client } from 'pg';
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '../../generated/prisma/client';
 import { resolveExternalOrderChargesForFinalization } from '../../lib/price/order-charge-service';
-import { login, E2E_USERS } from './_helpers';
+import { login, readNotificationLogs, seedNotificationWireFixture, E2E_USERS } from './_helpers';
 
 const PROCESSING_AMOUNT = '25.00';
 const SHIPMENTS = [
@@ -94,6 +94,42 @@ async function seedExternalSalesPackingOrder(db: Client, id: string) {
   return { receivable, salesId };
 }
 
+test('登记其他物流公司后，打印件印出登记的公司名称', async ({ page }) => {
+  test.skip(process.env.E2E_APPEND_ONLY_DATABASE_ISOLATED !== '1', 'Requires an isolated database');
+  test.setTimeout(150_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const db = new Client({ connectionString: process.env.DATABASE_URL });
+  await db.connect();
+  const id = `ship-e2e-${randomUUID()}`;
+  try {
+    await seedExternalSalesPackingOrder(db, id);
+    await login(page, { username: 'e2e-owner', password: 'e2e-test-password-1234', from: `/orders/${id}` });
+    const first = page.locator('#detail-delivery-records').locator('li').filter({ has: page.getByRole('textbox', { name: '运单号', exact: true }) }).nth(0);
+    await first.getByRole('textbox', { name: '运单号', exact: true }).fill('DB-PRINT-1');
+    await first.getByRole('combobox', { name: '物流公司', exact: true }).selectOption('OTHER');
+    await first.getByRole('textbox', { name: '物流公司名称', exact: true }).fill('德邦快递');
+    await first.getByRole('button', { name: '保存物流资料', exact: true }).click();
+    // 保存后页面刷新会换成新的表单，成功提示随旧表单消失；等刷新后的工单动态，不依赖该提示。
+    await expect(page.getByRole('region', { name: '操作事件', exact: true }).getByText('保存地址 1 物流资料', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(first.getByRole('button', { name: '保存物流资料', exact: true })).toBeEnabled();
+    await expect(first.getByRole('textbox', { name: '物流公司名称', exact: true })).toHaveValue('德邦快递');
+    expect((await db.query('SELECT "carrierCode","carrierName","trackingNo" FROM "OrderShipment" WHERE id=$1', [`${id}-1`])).rows[0]).toEqual({ carrierCode: 'OTHER', carrierName: '德邦快递', trackingNo: 'DB-PRINT-1' });
+
+    await page.goto(`/print/orders/${id}`);
+    await expect(page.locator('html')).toHaveAttribute('data-print-pagination', 'ready');
+    const receivers = page.locator('.ship .who');
+    await expect(receivers).toHaveCount(SHIPMENTS.length);
+    await expect(receivers.first()).toContainText('德邦快递');
+    await expect(page.locator('body')).not.toContainText('OTHER');
+    // PDF 由同一打印页生成。
+    const pdf = await page.request.get(`/api/orders/${id}/pdf`);
+    expect(pdf.status()).toBe(200);
+    expect((await pdf.body()).subarray(0, 5).toString()).toBe('%PDF-');
+    expect(errors).toEqual([]);
+  } finally { await db.end(); }
+});
+
 test('逐地址登记、面单历史与最后一票应收确认', async ({ page }) => {
   test.skip(process.env.E2E_APPEND_ONLY_DATABASE_ISOLATED !== '1', 'Requires an isolated database');
   test.setTimeout(120_000);
@@ -102,6 +138,7 @@ test('逐地址登记、面单历史与最后一票应收确认', async ({ page 
   const id = `ship-e2e-${randomUUID()}`;
   try {
     const { receivable } = await seedExternalSalesPackingOrder(db, id);
+    const { channelId } = await seedNotificationWireFixture();
     await login(page, { username: 'e2e-owner', password: 'e2e-test-password-1234' });
     await page.goto(`/orders/${id}`);
     const delivery = page.locator('#detail-delivery-records');
@@ -116,24 +153,33 @@ test('逐地址登记、面单历史与最后一票应收确认', async ({ page 
     await first.getByRole('button', { name: '保存物流资料', exact: true }).click();
     await expect.poll(async () => (await db.query('SELECT "registrationVersion" FROM "OrderShipment" WHERE id=$1', [`${id}-1`])).rows[0].registrationVersion).toBe(1);
     await expect(first.getByRole('button', { name: '确认该地址已发货', exact: true })).toBeEnabled();
+    await expect(first.getByRole('status').filter({ hasText: '物流资料已保存' })).toBeInViewport();
     await expect(secondDraft.getByRole('textbox', { name: '运单号', exact: true })).toHaveValue('SF-UNSAVED-2');
     await first.getByRole('button', { name: '确认该地址已发货', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: '确认发货', exact: true }).click();
     await expect.poll(async () => (await db.query('SELECT status FROM "OrderShipment" WHERE id=$1', [`${id}-1`])).rows[0].status).toBe('SHIPPED');
     expect((await db.query('SELECT status,"settledFee" FROM "Order" WHERE id=$1', [id])).rows[0]).toEqual({ status: 'PACKING', settledFee: null });
     await expect(first.getByRole('button', { name: '确认该地址已发货', exact: true })).toHaveCount(0);
+    await expect(first.getByRole('status').filter({ hasText: '该地址已发货' })).toBeInViewport();
     const second = delivery.locator('li').filter({ has: page.getByRole('textbox', { name: '运单号', exact: true }) }).nth(1);
     await second.getByRole('textbox', { name: '运单号', exact: true }).fill('SF-TEST-2');
     await second.getByRole('combobox', { name: '物流公司', exact: true }).selectOption('SF');
     await second.getByRole('button', { name: '确认该地址已发货', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: '确认发货', exact: true }).click();
     await expect.poll(async () => (await db.query('SELECT status FROM "Order" WHERE id=$1', [id])).rows[0].status).toBe('SETTLED');
+    // 最后登记的是地址二，发货通知仍写首个地址的运单号，与工单主运单号一致。
+    const shippedMessages = async () => (await readNotificationLogs({ eventType: 'ORDER_SHIPPED', channelId }))
+      .filter((log) => log.relatedOrderId === id).map((log) => log.messageContent);
+    await expect.poll(async () => (await shippedMessages()).length, { timeout: 15_000 }).toBe(1);
+    expect((await shippedMessages())[0]).toContain('ZTO-TEST-1');
+    expect((await db.query('SELECT "trackingNo" FROM "Order" WHERE id=$1', [id])).rows[0].trackingNo).toBe('ZTO-TEST-1');
     // 应收 = 加工费 + 价目簿按每个地址省份、计费重量与件数算出的快递费和包装材料费。
     const order = (await db.query('SELECT "settledFee","settledAt" FROM "Order" WHERE id=$1', [id])).rows[0];
     expect(order.settledFee).toBe(receivable); expect(order.settledAt).not.toBeNull();
     const finalized = await db.query(`SELECT count(*)::int AS n FROM "OrderCustomerCharge" WHERE "orderId"=$1 AND status IN ('FINAL','WAIVED') AND "finalizedAt" IS NOT NULL`, [id]);
     expect(finalized.rows[0].n).toBe(SHIPMENTS.length * 2);
     await expect(page.getByText('已结算', { exact: true }).first()).toBeVisible();
+    await expect(second.getByRole('status').filter({ hasText: '全部地址已发货，费用已确认' })).toBeVisible();
     await expect(page.getByRole('link', { name: '前往结算', exact: true })).toHaveCount(0);
     await expect(page.getByText(/发货（.*）/)).toHaveCount(0);
     await expect(page.getByText('当前工单状态不支持发货', { exact: true })).toHaveCount(0);

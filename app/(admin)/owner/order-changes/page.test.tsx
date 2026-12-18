@@ -94,6 +94,16 @@ describe('OrderChangesPage', () => {
     expect(html).toContain('第 2 / 2 页');
   });
 
+  it('只改每袋数量的申请在待办摘要中列出前后数量和袋数', async () => {
+    listPendingMock.mockResolvedValue({ rows: [{ ...pendingRows[0]!, proposedChanges: {
+      items: [{ operation: 'UPDATE', itemId: 'item-1', pack: 5 }],
+      packaging: { items: [{ itemId: 'item-1', mode: 'SINGLE_STYLE', before: 10, after: 5 }],
+        groups: [{ groupId: 'group-1', sequence: 1, mode: 'SINGLE_STYLE', before: 100, after: 200 }] },
+    } }], total: 1, page: 1, pageSize: 20, pageCount: 1 });
+    const html = renderToStaticMarkup(await OrderChangesPage({ searchParams: Promise.resolve({}) })).replaceAll('<!-- -->', '');
+    expect(html).toContain('修改款式每袋数量 10 个 → 5 个；袋数 100 袋 → 200 袋');
+  });
+
   it('distinguishes modify and cancel summaries without treating cancel as item data', async () => {
     const element = await OrderChangesPage({
       searchParams: Promise.resolve({}),

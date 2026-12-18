@@ -12,8 +12,12 @@ import { db } from '../db';
 import {
   OperationReportingError,
 } from './operation-reporting';
+import { REPORTABLE_ORDER_STATUSES } from './reportable-order';
 import { operationTypeForReporterAccount } from './reporter-operation-lane';
 import { productionOperationPassCount } from './operation-quantity';
+
+/** 工序详情与师傅工单页的可见范围一致；暂停或结束的工单只读，能否报工由 orderStatus 判断。 */
+const READABLE_SCAN_ORDER = { simpleProduction: false, status: { not: OrderStatus.SUBMITTED } };
 
 export type ReporterOperationListItem = {
   id: string;
@@ -40,6 +44,7 @@ export type ReporterOperationListItem = {
 };
 
 export type ReporterOperationDetail = ReporterOperationListItem & {
+  orderStatus: OrderStatus;
   packageRequirement: string | null;
   orderRemark: string | null;
   sources: Array<{
@@ -92,6 +97,7 @@ export type ReporterProgressListItem = {
 };
 
 export type ReporterProgressDetail = ReporterProgressListItem & {
+  orderStatus: OrderStatus;
   packageRequirement: string | null;
   orderRemark: string | null;
   item: {
@@ -261,18 +267,7 @@ export async function listProductionOperationsForReporter(
           ProductionOperationStatus.IN_PROGRESS,
         ],
       },
-      order: {
-        simpleProduction: false,
-        status: {
-          in: [
-            OrderStatus.RELEASED,
-            OrderStatus.FOILING,
-            OrderStatus.PACKING,
-            OrderStatus.SCHEDULING,
-            OrderStatus.IN_PRODUCTION,
-          ],
-        },
-      },
+      order: { simpleProduction: false, status: { in: REPORTABLE_ORDER_STATUSES } },
     },
     select: {
       id: true,
@@ -390,7 +385,7 @@ export async function getProductionOperationForReporter(
 ): Promise<ReporterOperationDetail | null> {
   const operationType = await getReporterOperationType(actor);
   const operation = await db.productionOperation.findFirst({
-    where: { id: operationId, operationType, order: { simpleProduction: false, status: { in: [OrderStatus.RELEASED, OrderStatus.FOILING, OrderStatus.PACKING, OrderStatus.SCHEDULING, OrderStatus.IN_PRODUCTION] } } },
+    where: { id: operationId, operationType, order: READABLE_SCAN_ORDER },
     select: {
       id: true,
       orderId: true,
@@ -408,6 +403,7 @@ export async function getProductionOperationForReporter(
           customName: true,
           isUrgent: true,
           promisedDate: true,
+          status: true,
           workOrderVersion: true,
           packageRequirement: true,
           remark: true,
@@ -521,6 +517,7 @@ export async function getProductionOperationForReporter(
     workOrderStage: workOrderProgress.stage,
     workOrderTotalQty: workOrderProgress.orderTotal.toString(),
     workOrderProgressQty: workOrderProgress.completed.toString(),
+    orderStatus: operation.order.status,
     packageRequirement: operation.order.packageRequirement,
     orderRemark: operation.order.remark,
     sources: operation.sources.map((source) => ({
@@ -547,18 +544,7 @@ export async function listProductionProgressForReporter(
           ProductionOperationStatus.IN_PROGRESS,
         ],
       },
-      order: {
-        simpleProduction: false,
-        status: {
-          in: [
-            OrderStatus.RELEASED,
-            OrderStatus.FOILING,
-            OrderStatus.PACKING,
-            OrderStatus.SCHEDULING,
-            OrderStatus.IN_PRODUCTION,
-          ],
-        },
-      },
+      order: { simpleProduction: false, status: { in: REPORTABLE_ORDER_STATUSES } },
     },
     select: {
       id: true,
@@ -617,7 +603,7 @@ export async function getProductionProgressForReporter(
 ): Promise<ReporterProgressDetail | null> {
   const craftIds = await assertActiveProgressReporter(actor);
   const step = await db.productionProgressStep.findFirst({
-    where: { id: progressStepId, craftId: { in: craftIds }, order: { simpleProduction: false, status: { in: [OrderStatus.RELEASED, OrderStatus.FOILING, OrderStatus.PACKING, OrderStatus.SCHEDULING, OrderStatus.IN_PRODUCTION] } } },
+    where: { id: progressStepId, craftId: { in: craftIds }, order: READABLE_SCAN_ORDER },
     select: {
       id: true,
       orderId: true,
@@ -633,6 +619,7 @@ export async function getProductionProgressForReporter(
           customName: true,
           isUrgent: true,
           promisedDate: true,
+          status: true,
           workOrderVersion: true,
           packageRequirement: true,
           remark: true,
@@ -677,6 +664,7 @@ export async function getProductionProgressForReporter(
     ...progressTotals(step.reports, step.carriedCompletedQty),
     orderItemSequence: step.orderItem.sequence,
     orderItemName: step.orderItem.name,
+    orderStatus: step.order.status,
     packageRequirement: step.order.packageRequirement,
     orderRemark: step.order.remark,
     item: step.orderItem,
