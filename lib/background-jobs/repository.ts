@@ -113,6 +113,9 @@ export async function enqueueBackgroundJob(
     if (hasManualReplayTargets(job)) {
       return { job, created: false, requeued: false };
     }
+    if (input.keepDead) {
+      return { job, created: false, requeued: false };
+    }
     const updated = await client.backgroundJob.updateMany({
       where: {
         id: job.id,

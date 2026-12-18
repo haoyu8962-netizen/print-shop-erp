@@ -50,7 +50,8 @@ export async function dispatchNotification<E extends NotificationEvent>(
   // spreadIndex：批量扇出时传循环下标，durable 模式据此把 availableAt 摊开，
   // 避免整批同时打向企业微信被限流（见 background-jobs/notification.ts 的
   // FANOUT_SPACING_MS）。inline 模式忽略它 —— dev/test 本来就不真发。
-  options: { dedupeKey?: string; spreadIndex?: number } = {},
+  // keepDead：定时复扫同一事实时传 true，已停止的提醒不再自动续加投递次数（见 enqueueBackgroundJob）。
+  options: { dedupeKey?: string; spreadIndex?: number; keepDead?: boolean } = {},
 ): Promise<void> {
   const safePayload = sanitizeNotificationPayload(event, payload);
   if (backgroundJobsMode() === 'durable') {

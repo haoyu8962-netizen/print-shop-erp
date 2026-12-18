@@ -639,6 +639,7 @@ pending/unavailable 另有 `phase`（queued/rendering/merging）。
 - 交期逾期通知（`ORDER_OVERDUE`）在每次发送和人工重发前按 `scanOverdueOrders` 的口径重新核对工单：已不在需要催交的状态（如已发货、已取消）或交期已改到今天及以后时不发送，处理方式同上。仍逾期的首次发送和自动重试按工单当前的交期、逾期天数与状态重新生成内容；人工重发沿用原内容。
 - 通知任务等待重试时：管理员取消任务（`cancelPendingBackgroundJob`），同一事务内把该投递键下 `RETRYING` 的日志关闭为 `FAILED` / `notification job cancelled before send`（通知页显示“发送任务已取消，未发送”）；规则停用或群移出规则后，下一轮执行把这些日志关闭为 `FAILED` / `notification target removed before send`。`UNKNOWN` 日志两种情况都不改动，仍走人工核对。
 - 带有 `manualReplay` 的通知任务耗尽次数后，同一 `dedupeKey` 的业务触发不会重新入队，也不覆盖原收件群和原内容（`enqueueBackgroundJob` 返回 `requeued: false`）。管理员可在后台任务页重试原任务，或在通知页选择“不再补发”。
+- `/api/cron/production-alerts` 每 10 分钟复扫，对同一次下发（`releaseKey`）或同一条报工记录重复提交同一 `dedupeKey`，入队时传 `keepDead: true`：已耗尽次数的生产提醒保持 `DEAD`、次数不变并留在通知页待处理，不再随复扫自动续加投递次数；明确补发由管理员在后台任务页重试原任务。重新下发会产生新的 `releaseKey`，照常建新任务。
 
 ### PDF 单张下载、状态查询与恢复（2026-09-30）
 

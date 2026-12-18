@@ -188,6 +188,7 @@ describe('runProductionAlertNotificationTask', () => {
         dedupeKey:
           'notification:PRODUCTION_PROGRESS_ANOMALY:order-1:progress-edge-1',
         spreadIndex: 0,
+        keepDead: true,
       },
     );
     expect(dispatch).toHaveBeenNthCalledWith(
@@ -203,6 +204,7 @@ describe('runProductionAlertNotificationTask', () => {
         dedupeKey:
           'notification:PRODUCTION_STAGNANT:order-2:release-order-2-v1',
         spreadIndex: 1,
+        keepDead: true,
       },
     );
     for (const call of dispatch.mock.calls) {
