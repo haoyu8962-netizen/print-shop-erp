@@ -1669,6 +1669,7 @@ export async function finalizeOrderPricing(
       },
     });
     let productionReadiness: { ready: boolean; issues: string[] } | undefined;
+    let finalPriceRevision = revision.priceRevision;
     if (
       order.status === OrderStatus.PENDING_FACTORY ||
       order.status === OrderStatus.SUBMITTED || order.status === OrderStatus.CONFIRMED
@@ -1677,6 +1678,8 @@ export async function finalizeOrderPricing(
       preparationNotification = prepared.notification;
       scheduledNotification = prepared.scheduledNotification;
       productionReadiness = { ready: prepared.ready, issues: prepared.issues };
+      // 备产会再写一版价格修订；返回给页面的应是事务结束时的版本，否则核价结果会被当成旧结果收起。
+      finalPriceRevision = prepared.priceRevision ?? finalPriceRevision;
       if (!prepared.ready) {
         await tx.orderLog.create({ data: {
           orderId: order.id, operatorId: actor.id, action: 'PRICING_CONFIRMED_NOT_READY',
@@ -1730,7 +1733,7 @@ export async function finalizeOrderPricing(
 
     return {
       orderId: order.id,
-      priceRevision: revision.priceRevision,
+      priceRevision: finalPriceRevision,
       packagingAmount,
       processingAmount,
       totalAmount,

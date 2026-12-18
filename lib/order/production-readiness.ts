@@ -19,6 +19,8 @@ export type ProductionReadinessResult = {
   issues: string[];
   notification?: ProductionCompletionNotification;
   scheduledNotification?: PreparedProductionNotification;
+  /** 本次备产写入新价格修订时为写入后的价格版本；未写入时不返回。 */
+  priceRevision?: number;
 };
 
 /** Read-only readiness inspection, also used by the drawer. Never reprices or persists. */
@@ -107,7 +109,7 @@ export async function prepareOrderForProductionInTx(
     where: { id: order.id },
     data: { status: OrderStatus.CONFIRMED, confirmedFee: total.toFixed(2) },
   });
-  await appendOrderPricingRevisionInTx(tx, {
+  const readyRevision = await appendOrderPricingRevisionInTx(tx, {
     orderId: order.id, actorId: actor.id, now,
     status: order.pricingStatus,
     confirmation: 'UNCHANGED',
@@ -123,5 +125,5 @@ export async function prepareOrderForProductionInTx(
     remark: '自动完成接单校验；保留原报价，后续费用调整单独留痕',
   } });
   const activated = await activateUnassignedOrderInTx(tx, orderId, actor.id, now);
-  return { status: activated?.status ?? OrderStatus.CONFIRMED, ready: true, issues: [], ...(activated?.notification ? { notification: activated.notification } : {}), ...(activated?.scheduledNotification ? { scheduledNotification: activated.scheduledNotification } : {}) };
+  return { status: activated?.status ?? OrderStatus.CONFIRMED, ready: true, issues: [], priceRevision: readyRevision.priceRevision, ...(activated?.notification ? { notification: activated.notification } : {}), ...(activated?.scheduledNotification ? { scheduledNotification: activated.scheduledNotification } : {}) };
 }

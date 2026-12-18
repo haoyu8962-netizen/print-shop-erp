@@ -34,7 +34,9 @@ beforeEach(() => vi.clearAllMocks());
 describe('automatic preparation for production', () => {
   it('accepts saved Decimal totals, preserves quote and creates no production/print side effects', async () => {
     const { tx, call } = client();
-    await expect(call()).resolves.toEqual({ ready: true, status: OrderStatus.CONFIRMED, issues: [] });
+    append.mockResolvedValueOnce({ pricingRevisionId: 'rev-4', priceRevision: 4, orderRevision: 3, snapshot: {} });
+    // 返回写入后的价格版本，调用方据此给页面结果标版本。
+    await expect(call()).resolves.toEqual({ ready: true, status: OrderStatus.CONFIRMED, issues: [], priceRevision: 4 });
     expect(tx.$executeRaw).toHaveBeenCalledOnce();
     expect(tx.order.update).toHaveBeenCalledWith({ where: { id: 'order-1' }, data: { status: OrderStatus.CONFIRMED, confirmedFee: '15.60' } });
     expect(append).toHaveBeenCalledWith(tx, expect.objectContaining({ source: 'ORDER_READY_FOR_PRODUCTION', expectedPriceRevision: 3, incrementOrderRevision: true,

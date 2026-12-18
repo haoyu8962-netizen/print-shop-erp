@@ -277,7 +277,8 @@ function AdministratorOrderEdit({order, external, pending, pricingPending, canPr
         {/* 结果层只按工单挂载：资料补齐后补录表单移除，保存结果仍要看得到。 */}
         <OrderOperationResult key={`repair-result-${order.id}`}>{canRepairProductionFacts && repairFacts ? <LegacyProductionFactsRepairForm canRepair={canRepairProductionFacts} key={`repair-${order.revision}`} facts={repairFacts} /> : null}</OrderOperationResult>
         {/* 编辑器随编辑版本重建，费用区的核价、收费和物流费用结果由外层按工单保留。 */}
-        <OrderOperationResult key={`editor-result-${order.id}`}>
+        {/* 传入价格版本：之后添加地址等改动让总额变化时，旧的收费或核价结果随之收起。 */}
+        <OrderOperationResult key={`editor-result-${order.id}`} priceRevision={'priceRevision' in order ? Number(order.priceRevision) : null}>
         <AdminOrderEditor
           key={`${order.id}:${order.editVersion}`}
           orderId={order.id}
