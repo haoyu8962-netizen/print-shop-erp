@@ -14,6 +14,7 @@ vi.mock('@/lib/db', () => ({ db: dbMock }));
 import {
   BusinessCodeExhaustedError,
   nextBusinessCode,
+  reserveCustomBusinessCode,
   resolveBusinessCode,
 } from '../business-code';
 
@@ -66,6 +67,16 @@ describe('resolveBusinessCode', () => {
     expect(dbMock.businessCodeSequence.upsert).not.toHaveBeenCalled();
     expect(dbMock.$executeRaw).toHaveBeenCalledTimes(1);
     expect(dbMock.$executeRaw.mock.calls[0]!.slice(1)).toEqual(['MATERIAL', 42]);
+  });
+
+  it('编辑时只为符合自动编码格式的编码推进计数，空编码不处理', async () => {
+    await reserveCustomBusinessCode('PARTY', null);
+    await reserveCustomBusinessCode('PARTY', 'SUP-A');
+    await reserveCustomBusinessCode('PRODUCT', 'PTY-000007');
+    expect(dbMock.$executeRaw).not.toHaveBeenCalled();
+
+    await reserveCustomBusinessCode('PARTY', ' PTY-000007 ');
+    expect(dbMock.$executeRaw.mock.calls[0]!.slice(1)).toEqual(['PARTY', 7]);
   });
 
   it('generates a code when the field is blank', async () => {

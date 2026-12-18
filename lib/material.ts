@@ -19,7 +19,7 @@ import {
   type SortDirection,
 } from './admin/table';
 import { db } from './db';
-import { resolveBusinessCode } from './business-code';
+import { reserveCustomBusinessCode, resolveBusinessCode } from './business-code';
 import { dispatchNotification } from './notification/dispatch';
 import { enqueueNotificationInTransaction } from './notification/transactional-outbox';
 import type { EnqueueClient } from './background-jobs/repository';
@@ -493,6 +493,7 @@ export async function updateMaterial(
     ) {
       await assertActivePaperNameAvailable(tx, data.name, id);
     }
+    if (target.code !== data.code) await reserveCustomBusinessCode('MATERIAL', data.code, tx);
 
     return tx.material.update({
       where: { id },
