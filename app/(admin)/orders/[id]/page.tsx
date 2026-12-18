@@ -1150,7 +1150,7 @@ function renderAdminDetailItems(context: AdminDetailContext) {
                       ? (operationsByOrderItemId.get(item.id) ?? [])
                           .map(
                             (operation) =>
-                              `${operationLabel(operation.operationType, operation.unit)}：${productionOperationStatusLabel(operation.status)}`,
+                              `${operationLabel(operation.operationType, operation.unit)}：${orderOperationStatusLabel(order.simpleProduction, operation)}`,
                           )
                           .join('；')
                       : item.tasks
@@ -1719,12 +1719,7 @@ function OrderBasicSummarySection({
             value={productionOperations
               .map(
                 (operation) =>
-                  `${operationLabel(operation.operationType, operation.unit)}（${
-                    // 单人生产的打包不安排师傅、不登记，完工后工序仍保留待处理状态。
-                    order.simpleProduction && operation.operationType === 'PACKING' && operation.status === ProductionOperationStatus.PENDING
-                      ? '无需登记'
-                      : productionOperationStatusLabel(operation.status)
-                  }）`,
+                  `${operationLabel(operation.operationType, operation.unit)}（${orderOperationStatusLabel(order.simpleProduction, operation)}）`,
               )
               .join('；')}
           />
@@ -1971,6 +1966,17 @@ function orderPricingStatusMessage({ isPricingPending, needsFullFeeReview, fulfi
     ? '新增地址或修改内容后费用待核对，核对前不能发货或结算。'
     : '新增地址或修改内容后费用待核对，请在“编辑全部收费”中核对并保存；核对前不能发货或结算。';
   return fulfillmentReview ? '物流费用待核对，核对前不能发货或结算。' : '价格待管理员确认，确认前不可排产。';
+}
+
+// 单人生产的打包不安排师傅、不登记，完工后工序仍保留待处理状态。
+function orderOperationStatusLabel(
+  simpleProduction: boolean,
+  operation: { operationType: string; status: ProductionOperationStatus },
+): string {
+  if (simpleProduction && operation.operationType === 'PACKING' && operation.status === ProductionOperationStatus.PENDING) {
+    return '无需登记';
+  }
+  return productionOperationStatusLabel(operation.status);
 }
 
 function productionOperationStatusLabel(

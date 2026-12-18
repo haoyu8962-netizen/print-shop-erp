@@ -68,10 +68,18 @@ test('单人生产完工后打包显示无需登记，旧扫码流程仍显示�
   await login(page);
 
   const operationsRow = page.locator('section[aria-label="生产概况与业务资料"] div').filter({ has: page.getByText('计件生产工序', { exact: true }) });
+  // 每款「设计文件与工艺资料」里的生产工序须与概况一致。
+  const itemOperationsRow = async (orderId: string) => {
+    const disclosure = page.locator(`#detail-design-item-${orderId}-item`);
+    await disclosure.locator('> summary').click();
+    return disclosure.locator('dt:text-is("生产工序") + dd');
+  };
 
   await page.goto(`/orders/${simpleOrderId}`);
   await expect(operationsRow.locator('dd')).toHaveText('专版烫金（已完工）；打包入袋（无需登记）');
+  await expect(await itemOperationsRow(simpleOrderId)).toHaveText('专版烫金：已完工；打包入袋：无需登记');
 
   await page.goto(`/orders/${legacyOrderId}`);
   await expect(operationsRow.locator('dd')).toHaveText('专版烫金（已完工）；打包入袋（待报工）');
+  await expect(await itemOperationsRow(legacyOrderId)).toHaveText('专版烫金：已完工；打包入袋：待报工');
 });
