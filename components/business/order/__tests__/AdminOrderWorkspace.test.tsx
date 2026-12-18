@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -69,6 +70,16 @@ describe('AdminOrderWorkspace', () => {
     expect(html).toContain('富行列表');
   });
 
+  it('账单统计读取失败时待收款卡提示无法读取，不显示零元零张，仍链接到待收账单', () => {
+    const query = parseAdminOrderWorkspaceQuery({}).query;
+    const html = renderWorkspace(query, undefined, null);
+    const card = /<a[^>]*href="\/owner\/agent-bills\?status=CONFIRMED"[^>]*>([\s\S]*?)<\/a>/.exec(html)?.[1] ?? '';
+    expect(card).toContain('暂时无法读取');
+    expect(card).toContain('待收款 · 刷新后重试');
+    expect(card).not.toContain('¥');
+    expect(card).not.toMatch(/\d+ 张/);
+  });
+
   it('筛选选项读取失败时仍保留已应用的业务员和工艺线，可选「全部」清除', () => {
     const query = parseAdminOrderWorkspaceQuery({ queue: 'all', submitterId: 'sales-9', craftId: 'craft-9' }).query;
     const html = renderWorkspace(query, { submitters: [], workers: [], crafts: [] });
@@ -105,18 +116,19 @@ function renderWorkspace(
     workers: [],
     crafts: [{ id: 'craft-1', label: '局部烫金' }],
   },
+  billingStats: ComponentProps<typeof AdminOrderWorkspace>['billingStats'] = {
+    receivableAmount: '998.50',
+    receivableBillCount: 2,
+    unbilledOrderCount: 3,
+    draftBillCount: 1,
+  },
 ) {
   return renderToStaticMarkup(
     <AdminOrderWorkspace
       query={query}
       issues={[]}
       options={options}
-      billingStats={{
-        receivableAmount: '998.50',
-        receivableBillCount: 2,
-        unbilledOrderCount: 3,
-        draftBillCount: 1,
-      }}
+      billingStats={billingStats}
       exportControls={<span>导出工单</span>}
       selectedExportRequestKey="selected-export-request"
       data={{

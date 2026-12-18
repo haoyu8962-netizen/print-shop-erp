@@ -68,7 +68,8 @@ export function AdminOrderWorkspace({
   query: AdminOrderWorkspaceQuery;
   issues: readonly string[];
   options: OrderListFilterOptions;
-  billingStats: BillingStats;
+  /** 读取失败时为 null。 */
+  billingStats: BillingStats | null;
   exportControls: ReactNode;
   selectedExportRequestKey: string;
 }) {
@@ -393,7 +394,7 @@ function AdminOrderDecisionDashboard({
 }: {
   query: AdminOrderWorkspaceQuery;
   counts: AdminOrderWorkspacePage['counts']['signals'];
-  billingStats: BillingStats;
+  billingStats: BillingStats | null;
 }) {
   // 9 张卡（8 个信号 + 待收款）宽容器 9 列一行；窄容器（<56rem）不再排成 3×3（手机上占约 240px），
   // 改为单行横向滚动，卡片按内容取宽、最窄 6rem，375 宽露出第 4 张的一角提示可滑（审查 L-8）。
@@ -456,13 +457,26 @@ function AdminOrderDecisionDashboard({
           DECISION_CARD_LAYOUT,
         )}
       >
-        {/* 不用 admin-wrap-anywhere：金额只允许在「¥」后的空格处换行，数字本身不拆开。 */}
-        <span className="block max-w-full font-sans text-sm font-semibold tabular-nums @min-[56rem]:text-base">
-          {formatMoney(billingStats.receivableAmount)}
-        </span>
-        <span className="mt-0.5 block text-xs font-semibold text-muted-foreground">
-          待收款 · {billingStats.receivableBillCount.toLocaleString('zh-CN')} 张
-        </span>
+        {billingStats ? (
+          <>
+            {/* 不用 admin-wrap-anywhere：金额只允许在「¥」后的空格处换行，数字本身不断开。 */}
+            <span className="block max-w-full font-sans text-sm font-semibold tabular-nums @min-[56rem]:text-base">
+              {formatMoney(billingStats.receivableAmount)}
+            </span>
+            <span className="mt-0.5 block text-xs font-semibold text-muted-foreground">
+              待收款 · {billingStats.receivableBillCount.toLocaleString('zh-CN')} 张
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="block max-w-full text-sm font-semibold text-muted-foreground @min-[56rem]:text-base">
+              暂时无法读取
+            </span>
+            <span className="mt-0.5 block text-xs font-semibold text-muted-foreground">
+              待收款 · 刷新后重试
+            </span>
+          </>
+        )}
       </Link>
       </AdminOrderScrollStrip>
     </section>
