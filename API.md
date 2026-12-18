@@ -638,7 +638,7 @@ pending/unavailable 另有 `phase`（queued/rendering/merging）。
 
 开发单张下载默认 `PDF_ORDER_MODE=direct`；生产必须显式配置 direct 或 queued，缺少/非法配置返回 503 `PDF_CONFIGURATION_INVALID`。direct 模式：在 Web Node 进程生成，不入队、不要求 HEAVY 心跳或产物存储。相同账号/角色/工单/完整打印内容/base URL 合并并发请求，最多缓存五分钟（每进程 32 MiB、16 份；超大文件只返回不缓存）。每进程最多四个不同请求在途，Chromium 串行执行，每次独立上下文；包含等待在内上限 45 秒。超过容量返回恢复页 503 `PDF_BUSY`；客户端断开只结束自己的等待（499 空响应），不取消其他订阅者。每次下载仍复核当前身份、资源所有权和完整内容（包括未升版修改），内容改变返回 409。`regenerate=1` 绕过完成缓存，但仍合并同内容的在途请求。HTTP 始终 `private, no-store`，与服务内部短时复用不同。
 
-`PDF_ORDER_MODE=queued` 使用原 durable 队列路径；后台模式为 inline 时返回 503 `PDF_CONFIGURATION_INVALID`，不静默改用 direct。已有 `jobId` 在 durable 模式下继续走原授权任务，不会误生成新任务；重复、空或非法 jobId 返回 400。旧任务内容标识与当前内容不同或缺失时拒绝返回产物，提示重新生成。批量打印接口始终沿用原队列。单张 PDF 的 `view=inline` 协议保留，页面“打印”入口使用 `/print/orders/:id?autoprint=1`，减少对浏览器 PDF 插件的依赖。
+`PDF_ORDER_MODE=queued` 使用原 durable 队列路径；后台模式为 inline 时返回 503 `PDF_CONFIGURATION_INVALID`，不静默改用 direct。已有 `jobId` 在 durable 模式下继续走原授权任务，不会误生成新任务；重复、空或非法 jobId 返回 400。旧任务内容标识与当前内容不同或缺失时拒绝返回产物，提示重新生成。任务、工单和账号都匹配，但工单在排队或生成期间已升版或打印内容已变化时，用原 jobId 下载或查询返回 409 `PDF_VERSION_CHANGED`（标题“工单内容已更新”），重试入口改为重新生成当前内容；属于其他账号、角色或工单的 jobId 仍按任务不存在处理。批量打印接口始终沿用原队列。单张 PDF 的 `view=inline` 协议保留，页面“打印”入口使用 `/print/orders/:id?autoprint=1`，减少对浏览器 PDF 插件的依赖。
 
 `GET /api/orders/:id/pdf?jobId=...&status=1` 仅用于 durable 已有任务，不创建新任务。重复或非法 status、缺 jobId、inline 模式下查询状态均返回 400。仍先验证账号、工单范围及任务绑定；200 JSON `{state:"ready"}` 仅在读取产物并完成生成后权限/版本复核后返回，不包含 PDF 字节或存储位置。202 JSON 返回 `{state:"pending", title, message, retryUrl}`；失败响应返回 `{state:"failed", title, message, retryUrl, code?}`，沿用 409/500/503。所有响应不允许公共缓存；401/404 沿用认证及资源拒绝协议。
 

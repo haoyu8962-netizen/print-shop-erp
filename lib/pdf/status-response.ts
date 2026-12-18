@@ -18,6 +18,7 @@ function failureDetails(code: string | null) {
 
 export function pdfFailure(code: string | null) {
   const failure = failureDetails(code);
+  if (failure.code === 'PDF_VERSION_CHANGED') return { ...failure, status: 409 };
   const status = ['PDF_BUSY', 'PDF_BROWSER_UNAVAILABLE', 'PDF_FONT_UNAVAILABLE',
     'PDF_STORAGE_UNAVAILABLE', 'PDF_BROWSER_VERSION_MISMATCH'].includes(failure.code) ? 503 : 500;
   return { ...failure, status };

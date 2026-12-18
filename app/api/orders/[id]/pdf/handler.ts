@@ -125,9 +125,10 @@ export async function handleOrderPdfGet(_req: NextAuthRequest, ctx: Params): Pro
       });
     }
     if (result.status === 'failed') {
+      const failure = pdfFailure(result.errorCode);
       return pdfStatusPage({
-        title: 'PDF 生成失败',
-        ...pdfFailure(result.errorCode),
+        title: failure.status === 409 ? '工单内容已更新' : 'PDF 生成失败',
+        ...failure,
         retryUrl: pdfRetryUrl(_req.url),
       });
     }

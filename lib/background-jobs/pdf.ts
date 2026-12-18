@@ -212,7 +212,11 @@ export async function waitForOrderPdfJob(
       // different user/order.
       return { status: 'failed', errorCode: 'JobNotFound' };
     }
-    if (options.expected?.snapshotKey && asRecord(job.payload).snapshotKey !== options.expected.snapshotKey) {
+    // 任务、工单和操作人都已核对：此后的版本或内容不同属于工单已更新，提示重新生成。
+    if (options.expected && (
+      asRecord(job.payload).expectedWorkOrderVersion !== options.expected.workOrderVersion ||
+      (options.expected.snapshotKey && asRecord(job.payload).snapshotKey !== options.expected.snapshotKey)
+    )) {
       return { status: 'failed', errorCode: 'OrderPdfVersionStaleError' };
     }
     if (job.status === BackgroundJobStatus.SUCCEEDED) {
@@ -261,7 +265,6 @@ function matchesExpectedPdfJob(
     orderId: string;
     actorId: string;
     actorRole: Role;
-    workOrderVersion: number;
   },
 ): boolean {
   if (job.type !== BACKGROUND_JOB_TYPES.ORDER_PDF) return false;
@@ -272,7 +275,6 @@ function matchesExpectedPdfJob(
       payload.orderId === expected.orderId &&
       actor.id === expected.actorId &&
       actor.role === expected.actorRole &&
-      payload.expectedWorkOrderVersion === expected.workOrderVersion &&
       (payload.mode === undefined || payload.mode === 'order')
     );
   } catch {

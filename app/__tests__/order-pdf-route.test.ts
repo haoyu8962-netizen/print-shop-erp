@@ -206,6 +206,18 @@ it('polls the same authorized task as private JSON without enqueueing a new task
   expect(mocks.enqueue).not.toHaveBeenCalled();
 });
 
+it('原任务所属工单已更新时查询返回 409，并提示重新生成当前内容', async () => {
+  mocks.mode.mockReturnValue('durable');
+  mocks.wait.mockResolvedValue({ status: 'failed', errorCode: 'OrderPdfVersionStaleError' });
+  const response = await request('?jobId=job-old&status=1');
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ state: 'failed', title: '工单内容已更新', code: 'PDF_VERSION_CHANGED', retryUrl: '/api/orders/order-1/pdf?regenerate=1' });
+  const page = await request('?jobId=job-old');
+  expect(page.status).toBe(409);
+  expect(await page.text()).toContain('<h1 id="title">工单内容已更新</h1>');
+  expect(mocks.enqueue).not.toHaveBeenCalled();
+});
+
 it.each(['?status=bad', '?status=1', '?status=1&status=1&jobId=job-1'])('rejects an invalid polling request %s', async (query) => {
   mocks.mode.mockReturnValue('durable');
   expect((await request(query)).status).toBe(400);
