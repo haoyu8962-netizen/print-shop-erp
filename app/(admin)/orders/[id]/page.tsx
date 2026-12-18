@@ -1719,7 +1719,12 @@ function OrderBasicSummarySection({
             value={productionOperations
               .map(
                 (operation) =>
-                  `${operationLabel(operation.operationType, operation.unit)}（${productionOperationStatusLabel(operation.status)}）`,
+                  `${operationLabel(operation.operationType, operation.unit)}（${
+                    // 单人生产的打包不安排师傅、不登记，完工后工序仍保留待处理状态。
+                    order.simpleProduction && operation.operationType === 'PACKING' && operation.status === ProductionOperationStatus.PENDING
+                      ? '无需登记'
+                      : productionOperationStatusLabel(operation.status)
+                  }）`,
               )
               .join('；')}
           />
