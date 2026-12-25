@@ -6,13 +6,13 @@ import { PieceworkSettlementStatus } from '@/generated/prisma/enums';
 import { requirePermission } from '@/lib/auth/permissions';
 import { parseStrictYmd } from '@/lib/auth/schemas';
 import { yesterdayShanghai } from '@/lib/cron/schedule';
-import { formatDateTimeShanghai } from '@/lib/format/dates';
+import { formatDateTimeShanghai, formatYmd } from '@/lib/format/dates';
 import { formatMoney } from '@/lib/dashboard/format';
 import { getPieceworkSettlementDay } from '@/lib/salary/piecework-settlement';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
 import { EmptyState, PageHeader, StatCard, TableScrollArea, ReceiptNotice, FilterClearLink } from '@/components/ui-business';
+import { PieceworkSettlementStatusBadge } from '@/components/business/salary/SalaryStatusBadge';
 import { readReceipt } from '@/lib/admin/receipt';
 import {
   LockPieceworkSettlementDayForm,
@@ -149,7 +149,7 @@ export default async function PieceworkSettlementPage({
           {data.candidates.length === 0 ? (
             <EmptyState
               icon={FileText}
-              title={`${workDate} 没有待锁定报工`}
+              title={`${formatYmd(workDate)} 没有待锁定报工`}
             />
           ) : (
             <TableScrollArea label="待锁定报工明细" className="rounded-xl border bg-card shadow-sm">
@@ -213,7 +213,7 @@ export default async function PieceworkSettlementPage({
         {data.settlements.length === 0 ? (
           <EmptyState
             icon={FileText}
-            title={`${workDate} 暂无符合筛选的结算`}
+            title={`${formatYmd(workDate)} 暂无符合筛选的结算`}
           />
         ) : (
           <TableScrollArea label="已锁定计件结算" className="rounded-xl border bg-card shadow-sm">
@@ -233,8 +233,8 @@ export default async function PieceworkSettlementPage({
               <tbody className="divide-y">
                 {data.settlements.map((row) => (
                   <tr key={row.id}>
-                    <td className="px-4 py-3 font-sans tabular-nums">
-                      {row.workDate}
+                    <td className="whitespace-nowrap px-4 py-3 font-sans tabular-nums">
+                      {formatYmd(row.workDate)}
                     </td>
                     <td className="px-4 py-3">
                       <p className="font-medium">{row.reporter.displayName}</p>
@@ -252,7 +252,7 @@ export default async function PieceworkSettlementPage({
                       {formatMoney(row.payableAmount)}
                     </td>
                     <td className="px-4 py-3 text-center">
-                      <SettlementStatus status={row.status} />
+                      <PieceworkSettlementStatusBadge status={row.status} />
                     </td>
                     <td className="px-4 py-3 text-xs text-muted-foreground">
                       {row.paidAt
@@ -325,29 +325,15 @@ function FilterBar({
           <option value={PieceworkSettlementStatus.PAID}>已发放</option>
         </NativeSelect>
       </label>
-      <Button type="submit" size="sm">
+      <Button type="submit" variant="outline">
         筛选
       </Button>
       <FilterClearLink formId="salary-piecework-filters"
         href="/owner/salary/piecework"
-        className={buttonVariants({ size: 'sm', variant: 'ghost' })}
+        className={buttonVariants({ variant: 'ghost' })}
       >
         清除筛选
       </FilterClearLink>
     </Form>
   );
-}
-
-function SettlementStatus({
-  status,
-}: {
-  status: PieceworkSettlementStatus;
-}) {
-  if (status === PieceworkSettlementStatus.PAID) {
-    return <Badge variant="secondary">已发放</Badge>;
-  }
-  if (status === PieceworkSettlementStatus.LOCKED) {
-    return <Badge variant="outline">已锁定</Badge>;
-  }
-  return <Badge variant="outline">草稿</Badge>;
 }

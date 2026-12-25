@@ -58,7 +58,7 @@ describe('AttendanceRecordDialog 保存回执', () => {
   it('保存成功后给出 role="status" 回执，并写明是哪一天', () => {
     const html = render({ status: 'success' });
 
-    expect(html).toMatch(/<p role="status"[^>]*>[\s\S]*?2026-08-21[\s\S]*?<\/p>/);
+    expect(html).toMatch(/<p role="status"[^>]*>[\s\S]*?2026\/08\/21[\s\S]*?<\/p>/);
     expect(html).toContain('已保存');
   });
 
@@ -71,11 +71,11 @@ describe('AttendanceRecordDialog 保存回执', () => {
 
     expect(firstSuccess).toContain('role="status"');
     expect(duringSecondSave).not.toContain('role="status"');
-    expect(duringSecondSave).not.toContain('已保存 2026-08-21 的考勤');
+    expect(duringSecondSave).not.toContain('已保存 2026/08/21 的考勤');
     // 完成后重新挂载；即使文案和第一次一样，读屏器也能把
     // 新插入的 status 当作新回执。
     expect(secondSuccess).toContain('role="status"');
-    expect(secondSuccess).toContain('已保存 2026-08-21 的考勤');
+    expect(secondSuccess).toContain('已保存 2026/08/21 的考勤');
   });
 
   it('一进面板不播报任何东西', () => {

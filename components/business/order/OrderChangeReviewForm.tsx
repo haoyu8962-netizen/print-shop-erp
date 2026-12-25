@@ -1,5 +1,6 @@
 'use client';
 
+import { formatYmd } from '@/lib/format/dates';
 import { foilColorLabel } from '@/lib/order/foil-colors';
 
 import type * as React from 'react';
@@ -206,7 +207,7 @@ export function orderChangeApprovalConfirmation(
     changes.push({ label: group.label, old: group.before, new: group.after });
   }
   if (preview.promisedDateChange) {
-    changes.push({ label: '承诺交期', old: preview.promisedDateChange.before ?? '待定', new: preview.promisedDateChange.after ?? '待定' });
+    changes.push({ label: '承诺交期', old: formatYmd(preview.promisedDateChange.before, '待定'), new: formatYmd(preview.promisedDateChange.after, '待定') });
   }
   const consequences: string[] = [];
   if (preview.totalExcludesPendingPlateFee) {
@@ -309,7 +310,7 @@ export function OrderChangePricingPreviewPanel({
       </div>
 
       {preview.promisedDateChange ? (
-        <p className="text-sm">承诺交期：{preview.promisedDateChange.before ?? '未设置'} → {preview.promisedDateChange.after ?? '未设置'}</p>
+        <p className="text-sm">承诺交期：{formatYmd(preview.promisedDateChange.before, '未设置')} → {formatYmd(preview.promisedDateChange.after, '未设置')}</p>
       ) : null}
       {groupPackagingChangeTexts(preview.packaging).map((group) => (
         <p key={group.groupId} className="text-sm">{group.label}：{group.before} → {group.after}</p>
@@ -547,7 +548,7 @@ export function OrderChangeCompactPreview({ preview, currentItems }: {
       </ul>
       <dl data-slot="order-change-amounts" className="space-y-2 text-sm">
         {groupPackagingChangeTexts(preview.packaging).map((group) => <div key={group.groupId} className="flex justify-between gap-3"><dt>{group.label}</dt><dd>{group.before} → {group.after}</dd></div>)}
-        {preview.promisedDateChange ? <div className="flex justify-between gap-3"><dt>承诺交期</dt><dd>{preview.promisedDateChange.before ?? '未设置'} → {preview.promisedDateChange.after ?? '未设置'}</dd></div> : null}
+        {preview.promisedDateChange ? <div className="flex justify-between gap-3"><dt>承诺交期</dt><dd>{formatYmd(preview.promisedDateChange.before, '未设置')} → {formatYmd(preview.promisedDateChange.after, '未设置')}</dd></div> : null}
         <div className="flex justify-between gap-3"><dt>原金额</dt><dd className="font-semibold">{formatMoney(preview.oldTotal)}</dd></div>
         <div className="flex justify-between gap-3"><dt>{preview.totalExcludesPendingPlateFee ? '修改后已知费用（不含版费）' : '修改后金额'}</dt><dd className="font-semibold">{preview.newTotal === null ? '待核定' : formatMoney(preview.newTotal)}</dd></div>
         {!preview.totalExcludesPendingPlateFee && preview.delta !== null && <div className="flex justify-between gap-3"><dt>差额</dt><dd>{formatMoneyDelta(preview.delta)}</dd></div>}

@@ -19,6 +19,7 @@ import { PaymentStatusBadge } from '@/components/business/salary/SalaryStatusBad
 import { PageHeader, TableScrollArea } from '@/components/ui-business';
 import type { LegacyMachineRuleSnapshot } from '@/lib/salary/legacy-machine-snapshot';
 import { formatRate } from '@/lib/format/unit-price';
+import { BreadcrumbEntity } from '@/components/business/admin/breadcrumb-entity';
 
 type PageProps = { params: Promise<{ id: string }> };
 
@@ -56,6 +57,7 @@ export default async function DailySalaryDetailPage({ params }: PageProps) {
 
   return (
     <div className="space-y-6">
+      <BreadcrumbEntity label={`${salary.worker.displayName} · ${formatDateShanghai(salary.date)}`} />
       <PageHeader
         title={`${salary.worker.displayName} · ${formatDateShanghai(salary.date)}`}
         subtitle="历史日薪明细"

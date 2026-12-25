@@ -25,9 +25,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui-business";
+import { PRICING_REVIEW_STATUS_REGISTRY } from "@/lib/ui/status-registry";
 import { externalPriceBusinessText } from "@/lib/price/external-price-display";
 import { useOrderEditorAuxiliary } from './use-order-editor-auxiliary';
 import { useOrderOperationResult } from './OrderOperationResult';
+
+function PricingReviewStatusBadge({ complete }: { complete: boolean }) {
+  const definition = PRICING_REVIEW_STATUS_REGISTRY[complete ? "QUOTED" : "MANUAL_REQUIRED"];
+  return <StatusBadge tone={definition.tone}>{definition.label}</StatusBadge>;
+}
 
 type Props = { orderId: string; variant?: 'page' | 'drawer'; onSuccess?: () => void };
 
@@ -585,11 +592,7 @@ function PricingReviewItemAndPackagingFields({ model }: { model: ReturnType<type
                 #{item.sequence} · {externalPriceBusinessText(item.name)} ·{" "}
                 {item.quantity.toLocaleString("zh-CN")} 个
               </p>
-              <Badge
-                variant="secondary"
-              >
-                {item.complete ? "已报价" : "待人工核价"}
-              </Badge>
+              <PricingReviewStatusBadge complete={item.complete} />
             </div>
             {item.complete ? (
               <p className="mt-2 font-sans text-xs tabular-nums text-muted-foreground">
@@ -733,11 +736,7 @@ function PricingReviewItemAndPackagingFields({ model }: { model: ReturnType<type
                       ? ` · ${group.actualBagCount.toLocaleString("zh-CN")} ${packagingUnit(group.mode)}`
                       : null}
                   </p>
-                  <Badge
-                    variant="secondary"
-                  >
-                    {group.complete ? "已报价" : "待人工核价"}
-                  </Badge>
+                  <PricingReviewStatusBadge complete={group.complete} />
                 </div>
                 {group.errors.length > 0 ? (
                   <p className="text-xs text-destructive">
@@ -998,7 +997,7 @@ export function OrderPricingReviewForm(props: Parameters<typeof useOrderPricingR
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <p className="font-medium">{charge.description}</p>
-                        <Badge variant="secondary">待人工核价</Badge>
+                        <PricingReviewStatusBadge complete={false} />
                       </div>
                       {charge.errors.length > 0 ? (
                         <p className="text-xs text-destructive">

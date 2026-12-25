@@ -7,7 +7,7 @@ import type { CreateBundleResult } from '@/actions/foreman-cdr.types';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ActionNotice, DisabledReason, EmptyState, PendingButton, TableScrollArea } from '@/components/ui-business';
-import { formatDateTimeShanghai } from '@/lib/format/dates';
+import { formatDateTimeShanghai, formatYmd } from '@/lib/format/dates';
 import { CreateBundleReceipt, type RecentBundleSnapshot } from './CreateBundleReceipt';
 
 type EligibleOrder = {
@@ -83,7 +83,7 @@ export function CreateBundleForm({
 
       <div className="flex items-center justify-between">
         <h2 className="text-base font-semibold">
-          候选工单（{from === to ? from : `${from} → ${to}`}）
+          候选工单（{from === to ? formatYmd(from) : `${formatYmd(from)} → ${formatYmd(to)}`}）
         </h2>
         <div className="text-xs text-muted-foreground">
           已选 {selectedOrders.length} 单 · 共 {totalCdr} 个 CDR 文件

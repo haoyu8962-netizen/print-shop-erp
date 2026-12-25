@@ -9,7 +9,7 @@ import { MACHINE_TYPE_LABELS } from '@/lib/auth/role-labels';
 import { parseStrictYmd } from '@/lib/auth/schemas';
 import { todayShanghai } from '@/lib/dashboard/shanghai-clock';
 import { formatMoney } from '@/lib/dashboard/format';
-import { formatDateShanghai } from '@/lib/format/dates';
+import { formatDateShanghai, formatYmd } from '@/lib/format/dates';
 import {
   listDailyWorkerSalaries,
   listMachineWorkersForSalary,
@@ -122,7 +122,7 @@ export default async function DailySalaryPage({ searchParams }: PageProps) {
       {rows.length === 0 ? (
         <EmptyState
           icon={FileText}
-          title={`${selectedDate} 暂无历史日薪记录`}
+          title={`${formatYmd(selectedDate)} 暂无历史日薪记录`}
           description="该页不再生成或重算日薪。"
         />
       ) : (
@@ -259,12 +259,12 @@ function FilterBar({
           ))}
         </NativeSelect>
       </label>
-      <Button type="submit" size="sm">
+      <Button type="submit" variant="outline">
         筛选
       </Button>
       <FilterClearLink formId="salary-daily-filters"
         href="/owner/salary/daily"
-        className={buttonVariants({ size: 'sm', variant: 'ghost' })}
+        className={buttonVariants({ variant: 'ghost' })}
       >
         清除筛选
       </FilterClearLink>

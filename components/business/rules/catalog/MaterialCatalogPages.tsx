@@ -54,6 +54,7 @@ import {
 } from '@/lib/material';
 import { listActiveWarehouseLocationOptions } from '@/lib/warehouse';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
+import { BreadcrumbEntity } from '@/components/business/admin/breadcrumb-entity';
 
 type MaterialListRouteBase = '/owner/materials' | '/owner/rules/papers';
 
@@ -80,7 +81,7 @@ export type MaterialCatalogDetailProps = {
 };
 
 function decimal(value: unknown): string {
-  if (value === null || value === undefined) return '-';
+  if (value === null || value === undefined) return '—';
   return String(value);
 }
 
@@ -338,7 +339,8 @@ export async function EditMaterialCatalogItem({
   };
 
   return (
-    <div className="space-y-6">
+    <FormPageContainer>
+      <BreadcrumbEntity label={externalPriceBusinessText(material.name)} />
       <ReceiptNotice receipt={receipt} noun={paperOnly ? '纸张' : '物料'} />
       {paperOnly ? (
         <RuleCenterPageHeader
@@ -389,9 +391,9 @@ export async function EditMaterialCatalogItem({
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b text-left text-muted-foreground">
-                <th className="py-2 pr-3">仓库</th>
-                <th className="py-2 pr-3">库位</th>
-                <th className="py-2 pr-3 text-right">库存</th>
+                <th className="px-3 py-2">仓库</th>
+                <th className="px-3 py-2">库位</th>
+                <th className="px-3 py-2 text-right">库存</th>
               </tr>
             </thead>
             <tbody>
@@ -403,9 +405,9 @@ export async function EditMaterialCatalogItem({
               ) : (
                 locationStocks.map((stock) => (
                   <tr key={stock.id} className="border-b last:border-0">
-                    <td className="py-3 pr-3"><div>{stock.warehouse.name}</div><div className="font-sans tabular-nums text-xs text-muted-foreground">{stock.warehouse.code}</div></td>
-                    <td className="py-3 pr-3"><div>{stock.location.name}</div><div className="font-sans tabular-nums text-xs text-muted-foreground">{stock.location.code}</div></td>
-                    <td className="py-3 pr-3 text-right font-sans tabular-nums text-xs">
+                    <td className="px-3 py-3"><div>{stock.warehouse.name}</div><div className="font-sans tabular-nums text-xs text-muted-foreground">{stock.warehouse.code}</div></td>
+                    <td className="px-3 py-3"><div>{stock.location.name}</div><div className="font-sans tabular-nums text-xs text-muted-foreground">{stock.location.code}</div></td>
+                    <td className="px-3 py-3 text-right font-sans tabular-nums text-xs">
                       {decimal(stock.currentStock)} {material.unit}
                     </td>
                   </tr>
@@ -427,6 +429,6 @@ export async function EditMaterialCatalogItem({
           action={paperOnly ? setPaperActiveAction : undefined}
         />
       </section>
-    </div>
+    </FormPageContainer>
   );
 }

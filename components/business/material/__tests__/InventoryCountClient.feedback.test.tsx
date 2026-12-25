@@ -49,7 +49,7 @@ describe('InventoryCountClient structured feedback contract', () => {
       /id="inventory-count-items"[^>]*aria-busy="true"/,
     );
     expect(html).toContain('正在读取…');
-    expect(html).toContain('正在读取库存...');
+    expect(html).toContain('正在读取库存…');
   });
 
   it('maps each server validation family to a real summary target', () => {

@@ -4,27 +4,35 @@ import { buttonVariants } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { EmptyState, StatCard } from '@/components/ui-business';
 import { formatUnitPrice } from '@/lib/format/unit-price';
+import { formatYmd } from '@/lib/format/dates';
 import { formatMoney } from '@/lib/dashboard/format';
 import { analyticsUrl, type AnalyticsFilters } from '@/lib/analytics/filters';
 import type { AnalyticsCell, AnalyticsGroup, AnalyticsMetric, AnalyticsReport, AnalyticsTable } from '@/lib/analytics/types';
 
-function cellText(cell: AnalyticsCell) {
+// CSV 导出沿用 lib/analytics 的 YYYY-MM-DD；界面日期列按 ui-规范 §4.2 显示 YYYY/MM/DD。
+function cellText(cell: AnalyticsCell, column?: string) {
   if (cell.value === null) return cell.format ? '待核对' : '未填写';
   if (cell.format === 'money') return formatMoney(cell.value);
   if (cell.format === 'price') return formatUnitPrice(cell.value);
+  if (column?.endsWith('日期')) return formatYmd(cell.value);
   return cell.value;
 }
 export function AnalyticsMetrics({ metrics }: { metrics: AnalyticsMetric[] }) {
   return <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">{metrics.map(metric => <StatCard key={metric.label} label={metric.label} value={cellText(metric)} hint={metric.hint} />)}</div>;
 }
+// 数字列右对齐（ui-规范 §4.1）：只认数据自带的 format，不从文本猜，避免纯数字的客户名或规格被误判。
+function isNumericColumn(rows: AnalyticsTable['rows'], index: number) {
+  return rows.some(row => row[index]?.format !== undefined);
+}
 function AnalyticsDataTable({ table, limit }: { table: AnalyticsTable; limit?: number }) {
   const rows = limit ? table.rows.slice(0, limit) : table.rows;
+  const numeric = table.columns.map((_, index) => isNumericColumn(table.rows, index));
   return <section className="min-w-0 space-y-3" aria-label={table.title}>
     <h2 className="text-base font-semibold">{table.title}</h2>
     {table.note ? <p className="text-sm text-muted-foreground">{table.note}</p> : null}
     {rows.length ? <div className="min-w-0 overflow-hidden rounded-xl border bg-card focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2"><Table label={table.title}>
-      <TableHeader><TableRow>{table.columns.map(column => <TableHead key={column} scope="col">{column}</TableHead>)}</TableRow></TableHeader>
-      <TableBody>{rows.map((row, index) => <TableRow key={index}>{row.map((cell, cellIndex) => <TableCell key={cellIndex} className={cell.format ? 'whitespace-nowrap font-sans tabular-nums' : 'min-w-28 max-w-80 break-words'}>{cell.href ? <Link href={cell.href} prefetch={false} className="inline-flex min-h-11 items-center text-primary underline underline-offset-4">{cellText(cell)}</Link> : cellText(cell)}</TableCell>)}</TableRow>)}</TableBody>
+      <TableHeader><TableRow>{table.columns.map((column, index) => <TableHead key={column} scope="col" className={numeric[index] ? 'text-right' : undefined}>{column}</TableHead>)}</TableRow></TableHeader>
+      <TableBody>{rows.map((row, index) => <TableRow key={index}>{row.map((cell, cellIndex) => <TableCell key={cellIndex} className={numeric[cellIndex] ? 'whitespace-nowrap text-right font-sans tabular-nums' : cell.format ? 'whitespace-nowrap font-sans tabular-nums' : 'min-w-28 max-w-80 whitespace-normal wrap-anywhere'}>{cell.href ? <Link href={cell.href} prefetch={false} className="inline-flex min-h-11 items-center text-primary underline underline-offset-4">{cellText(cell, table.columns[cellIndex])}</Link> : cellText(cell, table.columns[cellIndex])}</TableCell>)}</TableRow>)}</TableBody>
     </Table></div> : <EmptyState kind="no-result" noun="记录" />}
     {limit && table.rows.length > limit ? <p className="text-sm text-muted-foreground">显示前 {limit} 项，共 {table.rows.length} 项；导出包含全部结果。</p> : null}
   </section>;

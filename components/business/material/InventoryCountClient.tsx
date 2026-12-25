@@ -33,6 +33,7 @@ import {
 import { unitQuantityText } from '@/lib/unit-quantity-totals';
 import { MATERIAL_CATEGORY_LABELS } from '@/lib/material-labels';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
+import { ActiveStatusBadge } from '@/components/business/master-data/ActiveStatusBadge';
 
 type ApiResponse = { materials: InventoryCountMaterialRow[] };
 
@@ -80,7 +81,7 @@ export function createInventoryCountSubmitGate() {
 }
 
 function decimal(value: string | null): string {
-  return value === null || value === '' ? '-' : value;
+  return value === null || value === '' ? '—' : value;
 }
 
 function diffTone(diff: number): 'outline' | 'secondary' | 'destructive' {
@@ -364,7 +365,7 @@ function InventoryCountSearch({ model }: { model: ReturnType<typeof useInventory
     <form
       id="inventory-count-search-form"
       aria-busy={fetchPending}
-      className="flex flex-col gap-2 rounded-lg border bg-card p-3 shadow-sm sm:flex-row"
+      className="flex flex-col gap-2 rounded-xl border bg-card p-3 shadow-sm sm:flex-row"
       onSubmit={(event) => {
         event.preventDefault();
         setSubmittedQuery(query);
@@ -384,7 +385,7 @@ function InventoryCountSearch({ model }: { model: ReturnType<typeof useInventory
         />
       </div>
       <div className="flex gap-2">
-        <Button type="submit" disabled={fetchPending} aria-busy={fetchPending}>
+        <Button type="submit" variant="outline" disabled={fetchPending} aria-busy={fetchPending}>
           {fetchPending ? '正在读取…' : '搜索'}
         </Button>
         <Button
@@ -490,7 +491,7 @@ export function InventoryCountClient(props: Parameters<typeof useInventoryCountC
             </thead>
             <tbody>
               {fetchPending && rows.length === 0 ? (
-                <EmptyRow text="正在读取库存..." />
+                <EmptyRow text="正在读取库存…" />
               ) : rows.length === 0 ? (
                 <EmptyRow text="暂无匹配物料" />
               ) : (
@@ -588,7 +589,7 @@ export function InventoryCountClient(props: Parameters<typeof useInventoryCountC
                         </td>
                         <td className="px-4 py-3 text-right align-top">
                           {diff === null ? (
-                            <span className="text-muted-foreground">-</span>
+                            <span className="text-muted-foreground">—</span>
                           ) : (
                             <Badge variant={diffTone(diff)}>
                               {diff > 0 ? '+' : ''}{diff.toFixed(2)} {row.unit}
@@ -711,9 +712,10 @@ function MaterialCells({
         )}
       </td>
       <td rowSpan={rowSpan} className="px-4 py-3 align-top">
-        <Badge variant={row.isActive ? 'outline' : 'secondary'}>
-          {MATERIAL_CATEGORY_LABELS[row.category]}
-        </Badge>
+        <div className="flex flex-wrap gap-1">
+          <Badge variant="outline">{MATERIAL_CATEGORY_LABELS[row.category]}</Badge>
+          {row.isActive ? null : <ActiveStatusBadge active={false} />}
+        </div>
       </td>
     </>
   );

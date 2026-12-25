@@ -23,7 +23,7 @@ export function BillDashboard({ data, accounts, expanded }: { expanded: boolean;
         <ul className="space-y-1">{data.periods.map((row) => <li key={row.period}>
           <Link href={buildTableHref(list, {}, { period: row.period })} className="flex min-h-11 items-center gap-3 rounded-md p-2 hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
             <span className="shrink-0 text-sm">{row.period}</span>
-            <span aria-hidden className="flex h-3 min-w-0 flex-1 overflow-hidden rounded bg-muted">
+            <span aria-hidden className="flex h-3 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
               <span className="bg-primary" style={{ width: `${percent(row.confirmed, monthMax)}%` }} />
               <span className="bg-success" style={{ width: `${percent(row.paid, monthMax)}%` }} />
               <span className="bg-muted-foreground" style={{ width: `${percent(row.draft, monthMax)}%` }} />
@@ -54,7 +54,7 @@ export function BillDashboard({ data, accounts, expanded }: { expanded: boolean;
                       </span>
                       <span className="shrink-0 tabular-nums">{formatMoney(row.amount)} · {row.count} 张</span>
                     </span>
-                    <span aria-hidden className="block h-2 overflow-hidden rounded bg-muted">
+                    <span aria-hidden className="block h-2 overflow-hidden rounded-full bg-muted">
                       <span className="block h-full bg-primary" style={{ width: `${percent(row.amount, accountMax)}%` }} />
                     </span>
                   </Link>

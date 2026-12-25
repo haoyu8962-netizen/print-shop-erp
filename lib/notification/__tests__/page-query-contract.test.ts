@@ -30,7 +30,7 @@ describe('owner notification page query contract', () => {
     expect(page).toContain('NOTIFICATION_STATUS_REGISTRY[status]');
     expect(page).toContain('BACKGROUND_JOB_STATUS_REGISTRY[status]');
     expect(page).not.toContain('hasDeadLetterJob={log.hasDeadLetterJob}');
-    expect(page).toContain('<UiStatusBadge tone={definition.tone}');
+    expect(page).toContain('<StatusBadge tone={definition.tone}');
     expect(page).toContain('href="/owner/background-jobs"');
     expect(page).toContain('查看失败记录');
     expect(page).not.toContain('无持久任务');

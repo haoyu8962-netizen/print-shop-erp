@@ -21,14 +21,14 @@ export async function CdrWorkbenchSection({ searchParams }: { searchParams: Prom
   const filter = parsed.success ? parsed.data : cdrWorkbenchFilterSchema.parse({});
   const [{ orders, total, page }, history] = await Promise.all([listWorkbenchOrders(filter), listRecentBundles(20)]);
   return <Card id="cdr-download" className="min-w-0">
-    <CardHeader><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">CDR 下载</h2><Button nativeButton={false} render={<Link href="/foreman/cdr" />} variant="ghost">按日期汇总</Button></div></CardHeader>
+    <CardHeader><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-semibold">CDR 下载</h2><Button nativeButton={false} render={<Link href="/foreman/cdr" />} variant="ghost">按日期汇总</Button></div></CardHeader>
     <CardContent className="min-w-0 space-y-4">
       <Form action="/owner#cdr-download" key={JSON.stringify(filter)} className="flex flex-wrap items-end gap-3">
         <label className="min-w-0 space-y-1 text-xs text-muted-foreground">工单范围<NativeSelect name="cdrScope" defaultValue={filter.scope} className="block"><option value="pending">待生产</option><option value="all">全部已提交工单</option></NativeSelect></label>
         <label className="min-w-0 space-y-1 text-xs text-muted-foreground">提交起日<Input name="cdrFrom" type="date" defaultValue={filter.from} className="block w-auto max-w-full" /></label>
         <label className="min-w-0 space-y-1 text-xs text-muted-foreground">提交止日<Input name="cdrTo" type="date" defaultValue={filter.to} className="block w-auto max-w-full" /></label>
         <label className="min-w-0 flex-1 basis-48 space-y-1 text-xs text-muted-foreground">搜索工单或外部销售<Input name="cdrQ" maxLength={100} defaultValue={filter.q} placeholder="工单号 / 名称 / 销售账号" /></label>
-        <Button type="submit" variant="outline">筛选</Button><Button nativeButton={false} render={<Link href="/owner#cdr-download" />} variant="ghost">重置</Button>
+        <Button type="submit" variant="outline">筛选</Button><Button nativeButton={false} render={<Link href="/owner#cdr-download" />} variant="ghost">清除筛选</Button>
       </Form>
       {!parsed.success && <ActionNotice tone="error" title="筛选条件无效，已显示默认范围" />}
       <p className="text-xs text-muted-foreground">{filter.scope === 'pending' ? '待生产含待安排、已下发及历史排产工单，不含寄样；缺少 CDR 的工单列在待处理中。不限日期时包含往日工单。' : '全部范围含暂停、取消和已完成工单，请核对状态。'} 共 {total} 单，本页 {orders.length} 单。</p>

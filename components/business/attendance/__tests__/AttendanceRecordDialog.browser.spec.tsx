@@ -38,7 +38,7 @@ it('同月切换员工后，面板初值来自新员工，保存用新员工的 
   await normal.fill('3');
 
   renderFor('worker-b', '员工乙', { normalHours: '6.5', remark: '乙的备注' });
-  await expect.element(page.getByText(`员工乙 · ${date}`)).toBeVisible();
+  await expect.element(page.getByText(`员工乙 · ${date.replaceAll("-", "/")}`)).toBeVisible();
   await expect.element(remark).toHaveValue('乙的备注');
   await expect.element(normal).toHaveValue(6.5);
 
@@ -77,7 +77,7 @@ it('保存等待期间所有录入入口都不可用，收到回执时面板与�
   await expect.element(page.getByRole('spinbutton', { name: '正常工时', exact: true })).toBeDisabled();
   await expect.element(page.getByRole('textbox', { name: '备注', exact: true })).toBeDisabled();
   finish({ status: 'success' });
-  await expect.element(page.getByRole('status')).toHaveTextContent(`已保存 ${date} 的考勤`);
+  await expect.element(page.getByRole('status')).toHaveTextContent(`已保存 ${date.replaceAll('-', '/')} 的考勤`);
   expect(mocks.record.mock.calls[0]![1]).toMatchObject({ workUnits: '0', leaveUnits: '1' });
 });
 

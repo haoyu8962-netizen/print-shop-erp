@@ -8,6 +8,7 @@ import {
   PageHeader,
   StatusBadge as UiStatusBadge,
   TableScrollArea,
+  EmptyState,
 } from '@/components/ui-business';
 import { UrgentBadge } from '@/components/business/order/UrgentBadge';
 import { OUTSOURCE_STATUS_REGISTRY } from '@/lib/ui/status-registry';
@@ -42,9 +43,7 @@ export default async function OutsourceListPage({
       />
 
       {rows.length === 0 ? (
-        <div className="rounded-xl border bg-card p-6 text-sm text-muted-foreground">
-          暂无外协单。先选择工单，再创建外协。
-        </div>
+        <EmptyState title="暂无外协单" description="先选择工单，再创建外协。" />
       ) : (
         <TableScrollArea
           label="外协单列表"

@@ -28,6 +28,7 @@ import {
 } from '@/lib/product';
 import { ActiveStatusBadge } from '@/components/business/master-data/ActiveStatusBadge';
 import { FormPendingScope } from '@/components/business/form/FormPendingScope';
+import { BreadcrumbEntity } from '@/components/business/admin/breadcrumb-entity';
 
 export type ProductCategoryCatalogDetailProps = {
   params: Promise<{ id: string }>;
@@ -152,7 +153,8 @@ export async function EditProductCategoryCatalogItem({
 
   return (
     <FormPendingScope>
-    <div className="space-y-6">
+    <FormPageContainer>
+      <BreadcrumbEntity label={node.name} />
       <ReceiptNotice receipt={receipt} noun="产品结构分类" />
       <RuleCenterPageHeader
         title={`编辑产品结构分类：${node.name}`}
@@ -188,7 +190,7 @@ export async function EditProductCategoryCatalogItem({
           />
         </section>
       ) : null}
-    </div>
+    </FormPageContainer>
     </FormPendingScope>
   );
 }

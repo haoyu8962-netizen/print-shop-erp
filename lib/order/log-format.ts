@@ -3,7 +3,7 @@
 // value-formatting rules.
 
 import { ORDER_STATUS_REGISTRY } from '../ui/status-registry';
-import { formatDateTimeShanghai } from '../format/dates';
+import { formatDateTimeShanghai, formatYmd } from '../format/dates';
 
 const FIELD_LABELS: Record<string, string> = {
   payrollPassCount: '计薪过版次数',
@@ -125,8 +125,8 @@ export function formatLogValue(
   }
   // 日期字段：diff 里的 Date 落 JSON 后是 ISO 串，只展示日期部分
   if (fieldName === 'promisedDate') {
-    if (value instanceof Date) return value.toISOString().slice(0, 10);
-    if (typeof value === 'string') return value.slice(0, 10);
+    if (value instanceof Date) return formatYmd(value.toISOString().slice(0, 10));
+    if (typeof value === 'string') return formatYmd(value.slice(0, 10));
   }
   if (fieldName === 'completedAt') {
     const completedAt =

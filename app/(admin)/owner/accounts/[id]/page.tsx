@@ -16,6 +16,7 @@ import { ToggleActiveButton } from '@/components/business/account/ToggleActiveBu
 import { requirePermission } from '@/lib/auth/permissions';
 import { hasPermission } from '@/lib/auth/permissions-dict';
 import { getSession } from '@/lib/auth/session';
+import { BreadcrumbEntity } from '@/components/business/admin/breadcrumb-entity';
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -54,6 +55,7 @@ export default async function EditAccountPage({ params, searchParams }: PageProp
   return (
     <FormPage>
       <ReceiptNotice receipt={receipt} noun="账号" />
+      <BreadcrumbEntity label={account.displayName} />
       <PageHeader
         title={`编辑用户：${account.displayName}`}
         subtitle={<>用户名 <span className="font-mono">{account.username}</span></>}

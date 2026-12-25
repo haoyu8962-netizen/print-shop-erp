@@ -44,6 +44,7 @@ import {
   listProductsPage,
   type ProductActiveStatusFilter,
 } from '@/lib/product';
+import { BreadcrumbEntity } from '@/components/business/admin/breadcrumb-entity';
 
 export type ProductCatalogListProps = {
   searchParams: Promise<{
@@ -308,7 +309,8 @@ export async function EditProductCatalogItem({
   };
 
   return (
-    <div className="space-y-6">
+    <FormPageContainer>
+      <BreadcrumbEntity label={externalPriceBusinessText(product.name)} />
       <ReceiptNotice receipt={receipt} noun="产品资料" />
       <RuleCenterPageHeader
         title={`编辑产品资料：${
@@ -362,6 +364,6 @@ export async function EditProductCatalogItem({
           />
         </section>
       ) : null}
-    </div>
+    </FormPageContainer>
   );
 }

@@ -13,6 +13,8 @@ import {
   NOTIFICATION_PAYLOAD_FIELDS,
   RETIRED_NOTIFICATION_PAYLOAD_FIELDS,
 } from '@/lib/notification/payload-fields';
+import { notificationEventLabel } from '@/lib/notification/event-labels';
+import { BreadcrumbEntity } from '@/components/business/admin/breadcrumb-entity';
 
 export const metadata = { title: '编辑事件规则 · 推送配置' };
 
@@ -50,27 +52,30 @@ export default async function EditRulePage({
 
   return (
     <FormPage>
+      <BreadcrumbEntity label={notificationEventLabel(event)} />
       <PageHeader
         title="编辑事件规则"
       />
-      <RuleForm
-        eventType={event}
-        initial={{
-          messageTemplate: rule.messageTemplate,
-          channelIds: rule.channelIds,
-          isActive: rule.isActive,
-          updatedAt: rule.updatedAt.toISOString(),
-        }}
-        channels={channels.map((c) => ({
-          id: c.id,
-          channelKey: c.channelKey,
-          channelName: c.channelName,
-          isActive: c.isActive,
-          selectionIssue: c.selectionIssue,
-        }))}
-        payloadFields={payloadFields}
-        action={action}
-      />
+      <section className="rounded-xl border bg-card p-6 shadow-sm">
+        <RuleForm
+          eventType={event}
+          initial={{
+            messageTemplate: rule.messageTemplate,
+            channelIds: rule.channelIds,
+            isActive: rule.isActive,
+            updatedAt: rule.updatedAt.toISOString(),
+          }}
+          channels={channels.map((c) => ({
+            id: c.id,
+            channelKey: c.channelKey,
+            channelName: c.channelName,
+            isActive: c.isActive,
+            selectionIssue: c.selectionIssue,
+          }))}
+          payloadFields={payloadFields}
+          action={action}
+        />
+      </section>
     </FormPage>
   );
 }

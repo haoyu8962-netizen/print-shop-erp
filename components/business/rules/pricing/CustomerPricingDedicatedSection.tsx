@@ -25,7 +25,8 @@ import {
   type ExternalSalesChargeWorkspaceStatus,
 } from '@/components/business/price/RulePriceWorkspaceStatusBand';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
+import { StatusBadge } from '@/components/ui-business';
+import { PRICE_WORKSPACE_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 import { buttonVariants } from '@/components/ui/button';
 import {
   CustomerPriceBookPurpose,
@@ -678,6 +679,7 @@ function CompactVersionStatus({
   const unavailable = !source.currentBook;
   if (!scheduled && !unavailable) return null;
   const purposeLabel = sourcePurposeLabel(workspace, source);
+  const status = PRICE_WORKSPACE_STATUS_REGISTRY[scheduled ? 'SCHEDULED' : 'UNAVAILABLE'];
   const message = scheduled
     ? `第 ${scheduled.version} 版已安排在 ${formatShanghaiDateTime(
         scheduled.effectiveFrom,
@@ -689,9 +691,9 @@ function CompactVersionStatus({
       aria-label={`${purposeLabel}价格状态`}
       className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border bg-muted/20 px-3 py-2"
     >
-      <Badge variant={scheduled ? 'secondary' : 'destructive'}>
-        {purposeLabel} · {scheduled ? '等待生效' : '暂无生效价'}
-      </Badge>
+      <StatusBadge tone={status.tone} dot={status.dot}>
+        {purposeLabel} · {status.label}
+      </StatusBadge>
       <p className="admin-wrap-anywhere text-xs leading-5 text-muted-foreground">
         {message}
       </p>

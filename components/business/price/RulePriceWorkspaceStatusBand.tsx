@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { GitCompareArrows } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { StatusBadge } from '@/components/ui-business';
+import { PRICE_WORKSPACE_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 import { buttonVariants } from '@/components/ui/button';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { cn } from '@/lib/utils';
@@ -49,12 +50,7 @@ export function RulePriceWorkspaceStatusBand({
         <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <Badge
-                variant="outline"
-                className="border-warning/50 bg-warning/15 text-foreground"
-              >
-                调价草稿 v{draft.version}
-              </Badge>
+              <StatusBadge tone="warning">调价草稿 v{draft.version}</StatusBadge>
               <span className="font-sans text-sm font-semibold tabular-nums">
                 {draft.changedCount} 处未发布
               </span>
@@ -92,13 +88,12 @@ export function RulePriceWorkspaceStatusBand({
     );
   }
 
-  const status = {
-    CURRENT: ['当前生效', ''],
-    SCHEDULED: ['等待生效', '计划版本生效前不能再发起调价。'],
-    UNAVAILABLE: ['暂无生效价', '请在价格版本中检查。'],
+  const status = PRICE_WORKSPACE_STATUS_REGISTRY[workspaceStatus];
+  const description = createDraftBlockedReason ?? {
+    CURRENT: '',
+    SCHEDULED: '计划版本生效前不能再发起调价。',
+    UNAVAILABLE: '请在价格版本中检查。',
   }[workspaceStatus];
-
-  const description = createDraftBlockedReason ?? status[1];
 
   return (
     <section
@@ -107,7 +102,7 @@ export function RulePriceWorkspaceStatusBand({
     >
       <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Badge variant="secondary">{status[0]}</Badge>
+          <StatusBadge tone={status.tone} dot={status.dot}>{status.label}</StatusBadge>
           {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
         </div>
         {createDraftEditor ? null : createDraftHref ? (

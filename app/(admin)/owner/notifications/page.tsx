@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
 import { AdminPagination } from '@/components/business/admin/AdminDataTable';
 import { requirePermission } from '@/lib/auth/permissions';
@@ -21,8 +20,9 @@ import { DeleteChannelButton } from '@/components/business/notification/DeleteCh
 import { TestChannelButton } from '@/components/business/notification/TestChannelButton';
 import { NotificationResolutionReceipt } from '@/components/business/notification/NotificationResolutionReceipt';
 import { LegacyNotificationChannels } from '@/components/business/notification/LegacyNotificationChannels';
+import { ActiveStatusBadge } from '@/components/business/master-data/ActiveStatusBadge';
 import { UnknownNotificationActions } from '@/components/business/notification/UnknownNotificationActions';
-import { EnvNotice, ErrorState, PageHeader, StatusBadge as UiStatusBadge, TableEmptyState, TableScrollArea, ReceiptNotice } from '@/components/ui-business';
+import { ActionNotice, EnvNotice, ErrorState, PageHeader, StatusBadge, TableEmptyState, TableScrollArea, ReceiptNotice } from '@/components/ui-business';
 import { readReceipt } from '@/lib/admin/receipt';
 import { paginationWindow, parsePositiveInt } from '@/lib/admin/table';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
@@ -34,6 +34,9 @@ import type {
 import {
   BACKGROUND_JOB_STATUS_REGISTRY,
   NOTIFICATION_STATUS_REGISTRY,
+  SMART_BOT_BINDING_REGISTRY,
+  SMART_BOT_CONNECTION_REGISTRY,
+  type StatusDefinition,
 } from '@/lib/ui/status-registry';
 import { managementNotificationRoleForEvent } from '@/lib/notification/events';
 import { unknownNotificationRetryUnavailableReason } from '@/lib/notification/unknown-retry-availability';
@@ -122,13 +125,12 @@ export default async function OwnerNotificationsPage({
       />
 
       {recentFailures > 0 ? (
-        <div
-          data-slot="notifications-owner-alert"
-          className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"
-        >
-          🚨 过去 24 小时内有 <strong>{recentFailures}</strong>{' '}
-          条推送失败、结果不明或重试已耗尽。见下方待人工处理队列与
-          &ldquo;最近推送日志&rdquo;详情。
+        <div data-slot="notifications-owner-alert">
+          <ActionNotice
+            tone="error"
+            title={`过去 24 小时内有 ${recentFailures} 条推送失败、结果不明或重试已耗尽。`}
+            description="请处理下方“待人工处理”，并核对“最近推送日志”。"
+          />
         </div>
       ) : null}
 
@@ -374,13 +376,11 @@ function NotificationChannelsSection({ channels }: {
                     </td>
                     <td className="px-3 py-2 text-center">
                       {smartBotUnbound ? (
-                        <Badge variant="outline">未绑定</Badge>
+                        <RegistryBadge definition={SMART_BOT_BINDING_REGISTRY.UNBOUND} />
                       ) : smartBotIdentityMismatch ? (
-                        <Badge variant="destructive">机器人已变更</Badge>
-                      ) : c.isActive ? (
-                        <Badge>启用</Badge>
+                        <RegistryBadge definition={SMART_BOT_BINDING_REGISTRY.BOT_CHANGED} />
                       ) : (
-                        <Badge variant="outline">已停用</Badge>
+                        <ActiveStatusBadge active={c.isActive} />
                       )}
                     </td>
                     <td className="px-3 py-2 text-center font-mono text-xs">
@@ -468,11 +468,7 @@ function NotificationRulesSection({ rules }: {
                     {firstLine(r.messageTemplate)}
                   </td>
                   <td className="px-3 py-2 text-center">
-                    {r.isActive ? (
-                      <Badge>启用</Badge>
-                    ) : (
-                      <Badge variant="outline">未启用</Badge>
-                    )}
+                    <ActiveStatusBadge active={r.isActive} />
                   </td>
                   <td className="px-3 py-2 text-center text-xs">
                     {notificationRouteLabel(r.eventType, r.channelIds.length)}
@@ -513,7 +509,7 @@ function SmartBotConnectionPanel({
     >
       <div className="flex flex-wrap items-center gap-2">
         <strong>智能机器人长连接</strong>
-        <Badge variant={presentation.badgeVariant}>{presentation.label}</Badge>
+        <RegistryBadge definition={SMART_BOT_CONNECTION_REGISTRY[status ?? 'UNKNOWN']} />
         <span className="text-xs text-muted-foreground">
           {lastSeenAt
             ? `最近心跳 ${formatDateTimeShanghai(lastSeenAt)}`
@@ -530,59 +526,43 @@ function SmartBotConnectionPanel({
 function smartBotConnectionPresentation(
   status: SmartBotConnectionStatus | null,
 ): {
-  label: string;
   description: string;
-  badgeVariant: 'default' | 'outline' | 'destructive';
   danger: boolean;
 } {
   switch (status) {
     case 'CONNECTED':
       return {
-        label: '已连接',
         description: '',
-        badgeVariant: 'default',
         danger: false,
       };
     case 'CONNECTING':
       return {
-        label: '连接中',
         description: '后台处理进程正在连接企业微信，请稍后刷新查看。',
-        badgeVariant: 'outline',
         danger: false,
       };
     case 'DISCONNECTED':
       return {
-        label: '暂时断开',
         description: '企业微信连接暂时中断，后台处理进程会自动重连；网页仍可正常使用。',
-        badgeVariant: 'outline',
         danger: false,
       };
     case 'AUTH_FAILED':
       return {
-        label: '认证失败',
         description: '请立即轮换或核对机器人凭据，更新受限环境中的凭据，并重启后台处理进程。',
-        badgeVariant: 'destructive',
         danger: true,
       };
     case 'CONNECTION_CONFLICT':
       return {
-        label: '连接冲突',
         description: '同一机器人被另一条长连接占用。请确认只运行一个后台处理进程，并排查其他连接者。',
-        badgeVariant: 'destructive',
         danger: true,
       };
     case 'NOT_CONFIGURED':
       return {
-        label: '未配置',
         description: '后台处理进程尚未获得完整的机器人凭据，当前不能绑定或真实推送。',
-        badgeVariant: 'destructive',
         danger: true,
       };
     default:
       return {
-        label: '状态未知',
         description: '未读到后台处理进程的连接心跳，请检查后台处理进程是否运行及版本是否一致。',
-        badgeVariant: 'destructive',
         danger: true,
       };
   }
@@ -597,17 +577,20 @@ function MessageSummaryCell({ log }: { log: { messageContent: string; orderNo: s
   );
 }
 
+function RegistryBadge({ definition }: { definition: StatusDefinition }) {
+  return (
+    <StatusBadge tone={definition.tone} dot={definition.dot}>
+      {definition.label}
+    </StatusBadge>
+  );
+}
+
 function NotificationStatusBadge({
   status,
 }: {
   status: NotificationStatus;
 }) {
-  const definition = NOTIFICATION_STATUS_REGISTRY[status];
-  return (
-    <UiStatusBadge tone={definition.tone} dot={definition.dot}>
-      {definition.label}
-    </UiStatusBadge>
-  );
+  return <RegistryBadge definition={NOTIFICATION_STATUS_REGISTRY[status]} />;
 }
 
 function BackgroundJobStatusBadge({
@@ -618,16 +601,16 @@ function BackgroundJobStatusBadge({
   hasDurableJob: boolean;
 }) {
   if (!hasDurableJob) {
-    return <UiStatusBadge tone="neutral">不可重发</UiStatusBadge>;
+    return <StatusBadge tone="neutral">不可重发</StatusBadge>;
   }
   if (!status) {
-    return <UiStatusBadge tone="danger">记录缺失</UiStatusBadge>;
+    return <StatusBadge tone="danger">记录缺失</StatusBadge>;
   }
   const definition = BACKGROUND_JOB_STATUS_REGISTRY[status];
   return (
-    <UiStatusBadge tone={definition.tone} dot={definition.dot}>
+    <StatusBadge tone={definition.tone} dot={definition.dot}>
       {definition.label}
-    </UiStatusBadge>
+    </StatusBadge>
   );
 }
 

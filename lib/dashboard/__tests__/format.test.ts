@@ -35,8 +35,8 @@ describe('formatMoney', () => {
   });
 
   it('负数（账单退款 / 调整场景）', () => {
-    expect(formatMoney('-100')).toBe('¥ -100.00');
-    expect(formatMoney('-1234.5')).toBe('¥ -1,234.50');
+    expect(formatMoney('-100')).toBe('-¥ 100.00');
+    expect(formatMoney('-1234.5')).toBe('-¥ 1,234.50');
   });
 
   it('Decimal.js 实例直接传入', () => {
@@ -76,8 +76,8 @@ describe('formatMoney', () => {
   });
 
   it('负数的千分位只出现在数字之间', () => {
-    expect(formatMoney('-999.99')).toBe('¥ -999.99');
-    expect(formatMoney('-100000')).toBe('¥ -100,000.00');
+    expect(formatMoney('-999.99')).toBe('-¥ 999.99');
+    expect(formatMoney('-100000')).toBe('-¥ 100,000.00');
   });
 });
 
@@ -94,5 +94,11 @@ describe('formatMoneyDelta', () => {
     expect(formatMoneyDelta('-1234.5')).toBe('-¥ 1,234.50');
     expect(formatMoneyDelta(0)).toBe('¥ 0.00');
     expect(formatMoneyDelta(new Decimal('0.00'))).toBe('¥ 0.00');
+  });
+
+  it('舍入为零的差额不带符号', () => {
+    expect(formatMoneyDelta('-0.001')).toBe('¥ 0.00');
+    expect(formatMoneyDelta('0.004')).toBe('¥ 0.00');
+    expect(formatMoneyDelta('-0.005')).toBe('-¥ 0.01');
   });
 });

@@ -12,9 +12,11 @@ import {
   OutsourceStatus,
   PurchaseOrderStatus,
   PurchaseReceiptStatus,
+  PieceworkSettlementStatus,
   ProductionOperationStatus,
   ProductionTaskDisputeStatus,
   ShipmentStatus,
+  SmartBotConnectionStatus,
   TaskStatus,
 } from '@/generated/prisma/enums';
 import type { RuleCenterEffect } from '@/lib/navigation/rule-center';
@@ -220,6 +222,26 @@ export const BACKGROUND_JOB_STATUS_REGISTRY: StatusRegistry<BackgroundJobStatus>
   [BackgroundJobStatus.CANCELLED]: { label: '已取消', tone: 'danger' },
 };
 
+/**
+ * 智能机器人长连接。会自动恢复的两档（连接中 / 暂时断开）与需要人工处理的
+ * 三档（danger）分开；读不到心跳时按 UNKNOWN 展示。
+ */
+export const SMART_BOT_CONNECTION_REGISTRY: StatusRegistry<SmartBotConnectionStatus | 'UNKNOWN'> = {
+  [SmartBotConnectionStatus.CONNECTED]: { label: '已连接', tone: 'success' },
+  [SmartBotConnectionStatus.CONNECTING]: { label: '连接中', tone: 'info', dot: true },
+  [SmartBotConnectionStatus.DISCONNECTED]: { label: '暂时断开', tone: 'warning', dot: true },
+  [SmartBotConnectionStatus.AUTH_FAILED]: { label: '认证失败', tone: 'danger' },
+  [SmartBotConnectionStatus.CONNECTION_CONFLICT]: { label: '连接冲突', tone: 'danger' },
+  [SmartBotConnectionStatus.NOT_CONFIGURED]: { label: '未配置', tone: 'danger' },
+  UNKNOWN: { label: '状态未知', tone: 'danger' },
+};
+
+/** 通知目标在「启用 / 停用」之前要先满足的绑定前提。 */
+export const SMART_BOT_BINDING_REGISTRY: StatusRegistry<'UNBOUND' | 'BOT_CHANGED'> = {
+  UNBOUND: { label: '未绑定', tone: 'warning' },
+  BOT_CHANGED: { label: '机器人已变更', tone: 'danger' },
+};
+
 export const PAYMENT_DISPLAY_STATUS = {
   PAID: 'PAID',
   UNPAID: 'UNPAID',
@@ -238,6 +260,31 @@ export function paymentStatusDefinition(isPaid: boolean): StatusDefinition {
     isPaid ? PAYMENT_DISPLAY_STATUS.PAID : PAYMENT_DISPLAY_STATUS.UNPAID
   ];
 }
+
+/**
+ * 工序计件结算。锁定后等待发放是待办 → warning，与历史日薪的「未发」同档；
+ * 列表与明细两页共用，避免各写一份。
+ */
+export const PIECEWORK_SETTLEMENT_STATUS_REGISTRY: StatusRegistry<PieceworkSettlementStatus> = {
+  [PieceworkSettlementStatus.DRAFT]: { label: '草稿', tone: 'neutral' },
+  [PieceworkSettlementStatus.LOCKED]: { label: '已锁定', tone: 'warning' },
+  [PieceworkSettlementStatus.PAID]: { label: '已发放', tone: 'success' },
+};
+
+/** 师傅端「未结算报工」每条记录的派生展示态，不落库。 */
+export const PENDING_WAGE_REPORT_STATUS_REGISTRY: StatusRegistry<
+  'REVIEW_REQUIRED' | 'OPERATION_OPEN' | 'READY'
+> = {
+  REVIEW_REQUIRED: { label: '待核定', tone: 'warning' },
+  OPERATION_OPEN: { label: '工序未完成', tone: 'neutral' },
+  READY: { label: '待结算', tone: 'info' },
+};
+
+/** 工单核价表单里每个款式 / 包装组 / 整单费用的派生展示态。 */
+export const PRICING_REVIEW_STATUS_REGISTRY: StatusRegistry<'QUOTED' | 'MANUAL_REQUIRED'> = {
+  QUOTED: { label: '已报价', tone: 'success' },
+  MANUAL_REQUIRED: { label: '待人工核价', tone: 'warning' },
+};
 
 /**
  * 工单详情「对客收费明细」每一笔收费的展示状态（2026-10-01 审查 D-10）。
@@ -401,6 +448,12 @@ export const ORDER_CHANGE_REQUEST_TYPE_REGISTRY: StatusRegistry<OrderChangeReque
   [OrderChangeRequestType.CANCEL]: { label: '取消申请', tone: 'neutral' },
 };
 
+/** 销售工单列表上「还有申请在审」的标记：与 PENDING 申请同为 warning。 */
+export const PENDING_ORDER_CHANGE_REGISTRY: StatusRegistry<OrderChangeRequestType> = {
+  [OrderChangeRequestType.MODIFY]: { label: '修改申请中', tone: 'warning', dot: true },
+  [OrderChangeRequestType.CANCEL]: { label: '取消申请中', tone: 'warning', dot: true },
+};
+
 export const OUTSOURCE_STATUS_REGISTRY: StatusRegistry<OutsourceStatus> = {
   [OutsourceStatus.SENT]: {
     label: '已发出',
@@ -476,7 +529,7 @@ export const PRODUCTION_OPERATION_STATUS_REGISTRY: StatusRegistry<ProductionOper
   },
   [ProductionOperationStatus.IN_PROGRESS]: {
     label: '进行中',
-    tone: 'warning',
+    tone: 'info',
     dot: true,
   },
   [ProductionOperationStatus.COMPLETED]: {
@@ -636,6 +689,15 @@ export const CUSTOMER_PRICE_BOOK_VERSION_STATUS_REGISTRY: StatusRegistry<Custome
     label: '历史',
     tone: 'neutral',
   },
+};
+
+/** 单个价格工作区当前能不能用、能不能调价；缺生效价会拦住计价，所以是 danger。 */
+export const PRICE_WORKSPACE_STATUS_REGISTRY: StatusRegistry<
+  'CURRENT' | 'SCHEDULED' | 'UNAVAILABLE'
+> = {
+  CURRENT: { label: '当前生效', tone: 'success' },
+  SCHEDULED: { label: '等待生效', tone: 'info', dot: true },
+  UNAVAILABLE: { label: '暂无生效价', tone: 'danger' },
 };
 
 /**

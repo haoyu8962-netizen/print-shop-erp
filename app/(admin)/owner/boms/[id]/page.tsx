@@ -15,6 +15,7 @@ import {
 } from '@/lib/product';
 import { BLANK_SPECIFICATIONS } from '@/lib/price/blank-paper';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
+import { BreadcrumbEntity } from '@/components/business/admin/breadcrumb-entity';
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -76,6 +77,7 @@ export default async function OwnerBomDetailPage({ params, searchParams }: PageP
     <div className="space-y-6">
       <VerifiedDraftReceipt actorId={actor.id} kind="bom-new" entityId={id} receipt={receipt} />
       <ReceiptNotice receipt={receipt} noun="用料清单" />
+      <BreadcrumbEntity label={externalPriceBusinessText(bom.name)} />
       <PageHeader
         title={externalPriceBusinessText(bom.name)}
         subtitle={`${await targetLabel(bom)} · 版本 ${bom.version} · 基准产量 ${bom.baseQuantity}`}
@@ -88,9 +90,9 @@ export default async function OwnerBomDetailPage({ params, searchParams }: PageP
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b text-left text-muted-foreground">
-                <th className="py-2 pr-3">物料</th>
-                <th className="py-2 pr-3 text-right">基准用量</th>
-                <th className="py-2 pr-3">备注</th>
+                <th className="px-3 py-2">物料</th>
+                <th className="px-3 py-2 text-right">基准用量</th>
+                <th className="px-3 py-2">备注</th>
               </tr>
             </thead>
             <tbody>
@@ -102,7 +104,7 @@ export default async function OwnerBomDetailPage({ params, searchParams }: PageP
               ) : (
                 bom.items.map((item) => (
                   <tr key={item.id} className="border-b last:border-0">
-                    <td className="py-3 pr-3">
+                    <td className="px-3 py-3">
                       {item.material.code} ·{' '}
                       {externalPriceBusinessText(item.material.name)}
                       {!item.material.isActive ? (
@@ -111,10 +113,10 @@ export default async function OwnerBomDetailPage({ params, searchParams }: PageP
                         </span>
                       ) : null}
                     </td>
-                    <td className="py-3 pr-3 text-right font-sans tabular-nums text-xs">
+                    <td className="px-3 py-3 text-right font-sans tabular-nums text-xs">
                       {String(item.quantity)} {item.material.unit}
                     </td>
-                    <td className="py-3 pr-3 text-muted-foreground">
+                    <td className="px-3 py-3 text-muted-foreground">
                       {item.remark ?? '—'}
                     </td>
                   </tr>

@@ -1,6 +1,5 @@
 import Link from 'next/link';
 import { buttonVariants } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import {
   Table,
   TableBody,
@@ -12,6 +11,7 @@ import {
 import type { BomSummary } from '@/lib/bom';
 import { BLANK_SPECIFICATIONS } from '@/lib/price/blank-paper';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
+import { ActiveStatusBadge } from '@/components/business/master-data/ActiveStatusBadge';
 
 function targetLabel(
   bom: BomSummary,
@@ -43,7 +43,7 @@ export function BomsTable({
     <Table label="用料清单列表">
       <TableHeader>
         <TableRow>
-          <TableHead>BOM</TableHead>
+          <TableHead>用料清单</TableHead>
           <TableHead>目标</TableHead>
           <TableHead className="text-right">版本</TableHead>
           <TableHead className="text-right">基准产量</TableHead>
@@ -70,9 +70,7 @@ export function BomsTable({
             </TableCell>
             <TableCell className="text-right font-sans tabular-nums">{bom._count.items}</TableCell>
             <TableCell>
-              <Badge variant={bom.isActive ? 'outline' : 'secondary'}>
-                {bom.isActive ? '启用' : '停用'}
-              </Badge>
+              <ActiveStatusBadge active={bom.isActive} />
             </TableCell>
             <TableCell>
               <Link

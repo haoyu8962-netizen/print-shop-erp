@@ -10,12 +10,13 @@ import type { CdrWorkbenchOrder, CdrWorkbenchScope } from '@/lib/cdr/workbench-m
 import { cdrClientProgress, shouldAutoDownload, cdrPollExpired, CDR_POLL_INTERVAL_MS } from '@/lib/cdr/client-progress';
 import type { CdrHistoryRow } from '@/lib/cdr/history';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
-import { CDR_FILE_PACKAGE_STATUS_REGISTRY, DESIGN_BUNDLE_DISPLAY_STATUS_REGISTRY, ORDER_STATUS_REGISTRY } from '@/lib/ui/status-registry';
+import { CDR_FILE_PACKAGE_STATUS_REGISTRY, DESIGN_BUNDLE_DISPLAY_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 import type { OrderStatus } from '@/generated/prisma/enums';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
 import { ActionNotice, EmptyState, EnvNotice, LongTaskReceipt, PendingButton, StatusBadge, useCopyToClipboard } from '@/components/ui-business';
+import { OrderStatusBadge } from '@/components/business/order/OrderStatusBadge';
 import { RevokeBundleForm } from './RevokeBundleForm';
 
 export function CdrWorkbench({ scope, orders, bundles, mock, now }: {
@@ -138,7 +139,7 @@ export function CdrWorkbench({ scope, orders, bundles, mock, now }: {
                 <span className="min-w-0 text-sm"><span className="block break-words">{order.name}</span><span className="text-xs text-muted-foreground">{order.orderNo} · {order.fileCount} 个 CDR</span></span>
               </label>
               <StatusBadge tone={CDR_FILE_PACKAGE_STATUS_REGISTRY[order.packageState].tone}>{CDR_FILE_PACKAGE_STATUS_REGISTRY[order.packageState].label}</StatusBadge>
-              <span className="text-xs text-muted-foreground">{ORDER_STATUS_REGISTRY[order.status as OrderStatus]?.label ?? order.status}</span>
+              <OrderStatusBadge status={order.status as OrderStatus} />
               <Button nativeButton={false} render={<Link href={`/orders/${order.id}`} />} variant="ghost">查看工单</Button>
             </div>)}
           </div>

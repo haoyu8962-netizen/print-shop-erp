@@ -304,7 +304,7 @@ function FilterBar({
           ))}
         </NativeSelect>
       </div>
-      <Button type="submit" size="sm">
+      <Button type="submit" variant="outline">
         切换
       </Button>
     </Form>

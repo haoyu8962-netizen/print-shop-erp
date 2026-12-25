@@ -4,6 +4,7 @@ import type * as React from 'react';
 
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { formatMoney } from '@/lib/dashboard/format';
+import { formatYmd } from '@/lib/format/dates';
 
 import {
   useEffect,
@@ -821,8 +822,8 @@ function buildEditorChanges(
   if (date !== (props.form.initial.promisedDate ?? ''))
     differences.push({
       label: '承诺交期',
-      before: props.form.initial.promisedDate ?? '未设置',
-      after: date || '未设置',
+      before: formatYmd(props.form.initial.promisedDate, '未设置'),
+      after: formatYmd(date, '未设置'),
     });
   return { differences, itemChanges };
 }

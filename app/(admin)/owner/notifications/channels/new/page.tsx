@@ -14,7 +14,9 @@ export default async function NewChannelPage() {
       <PageHeader
         title="新建通知目标"
       />
-      <ChannelForm mode="create" action={createChannelAction} />
+      <section className="rounded-xl border bg-card p-6 shadow-sm">
+        <ChannelForm mode="create" action={createChannelAction} />
+      </section>
     </FormPage>
   );
 }

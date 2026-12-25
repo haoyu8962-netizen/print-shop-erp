@@ -1275,7 +1275,7 @@ function renderAdminDetailHistory(context: AdminDetailContext) {
               </p>
             </div>
             {pendingChangeRequest ? (
-              <Badge variant="outline">有待审核申请</Badge>
+              <StatusBadge tone="warning">有待审核申请</StatusBadge>
             ) : null}
           </div>
           <ol className="space-y-3">

@@ -15,16 +15,18 @@ import {
   formatDateInputShanghai,
   formatDateShanghai,
   formatDateTimeShanghai,
+  formatYmd,
 } from '@/lib/format/dates';
 import { operationLabel } from '@/lib/production/operation-label';
 import { REPORT_UNIT_LABELS } from '@/lib/salary/report-display';
 import { getPieceworkSettlementDetail } from '@/lib/salary/piecework-settlement';
 import { settlementAdjustmentLabel, settlementMinimumNote } from '@/lib/salary/daily-minimum';
 import { MarkPieceworkSettlementPaidForm } from '@/components/business/salary/PieceworkSettlementActions';
+import { PieceworkSettlementStatusBadge } from '@/components/business/salary/SalaryStatusBadge';
 import { buttonVariants } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { PageHeader, TableScrollArea } from '@/components/ui-business';
-import { BreadcrumbParent } from '@/components/business/admin/breadcrumb-entity';
+import { PageHeader, TableEmptyState, TableScrollArea } from '@/components/ui-business';
+import { BreadcrumbEntity, BreadcrumbParent } from '@/components/business/admin/breadcrumb-entity';
 import { formatRate } from '@/lib/format/unit-price';
 
 type PageProps = { params: Promise<{ id: string }> };
@@ -62,10 +64,11 @@ export default async function PieceworkSettlementDetailPage({
     <div className="space-y-6">
       {/* 返回工序计件结算由面包屑父级承担，回到本单所在的结算日期。 */}
       <BreadcrumbParent href={`/owner/salary/piecework?date=${workDate}`} />
+      <BreadcrumbEntity label={`${settlement.reporter.displayName} · ${formatYmd(workDate)}`} />
       <PageHeader
-        title={`${settlement.reporter.displayName} · ${workDate}`}
+        title={`${settlement.reporter.displayName} · ${formatYmd(workDate)}`}
         subtitle="已结算报工明细"
-        status={<SettlementStatus status={settlement.status} />}
+        status={<PieceworkSettlementStatusBadge status={settlement.status} />}
         actions={
           <div className="flex flex-wrap gap-2">
             <a
@@ -81,7 +84,7 @@ export default async function PieceworkSettlementDetailPage({
       />
 
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-        <Summary label="状态" value={<SettlementStatus status={settlement.status} />} />
+        <Summary label="状态" value={<PieceworkSettlementStatusBadge status={settlement.status} />} />
         <Summary label="报工金额" value={formatMoney(settlement.reportAmount)} />
         <Summary label={settlementAdjustmentLabel(settlement.snapshot)} value={formatMoney(settlement.adjustmentAmount)} />
         <Summary label="应发" value={formatMoney(settlement.payableAmount)} strong />
@@ -130,6 +133,9 @@ export default async function PieceworkSettlementDetailPage({
               </tr>
             </thead>
             <tbody className="divide-y">
+              {settlement.items.length === 0 ? (
+                <TableEmptyState colSpan={9} title="暂无报工明细" description="本单只含日薪或完工提成。" />
+              ) : null}
               {settlement.items.map(({ report }) => (
                 <tr key={report.id}>
                   <td className="px-4 py-3">
@@ -203,18 +209,4 @@ function Summary({
       </div>
     </div>
   );
-}
-
-function SettlementStatus({
-  status,
-}: {
-  status: PieceworkSettlementStatus;
-}) {
-  if (status === PieceworkSettlementStatus.PAID) {
-    return <Badge variant="secondary">已发放</Badge>;
-  }
-  if (status === PieceworkSettlementStatus.LOCKED) {
-    return <Badge variant="outline">已锁定</Badge>;
-  }
-  return <Badge variant="outline">草稿</Badge>;
 }

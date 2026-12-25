@@ -21,7 +21,7 @@ test('从外协列表选择工单后真实创建外协', async ({ page }) => {
   await page.getByLabel('外协厂名 *', { exact: true }).fill(supplierName);
   await page.getByRole('button', { name: '创建并标记已发出', exact: true }).click();
   await expect(page).toHaveURL(/\/foreman\/outsource\/(?!new)[a-z0-9_-]+$/i);
-  await page.getByRole('navigation', { name: '后台主导航', exact: true }).getByRole('link', { name: '外协', exact: true }).click();
+  await page.getByRole('navigation', { name: '后台主导航', exact: true }).getByRole('link', { name: '外协单', exact: true }).click();
   await expect(page).toHaveURL(/\/foreman\/outsource$/);
   await expect(page.getByRole('heading', { name: '外协单', exact: true })).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: supplierName })).toBeVisible();

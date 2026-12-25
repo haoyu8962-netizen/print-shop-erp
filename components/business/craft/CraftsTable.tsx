@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { RULE_CENTER_HREFS } from '@/lib/navigation/rule-center';
+import { ActiveStatusBadge } from '@/components/business/master-data/ActiveStatusBadge';
 
 export function CraftsTable({
   crafts,
@@ -48,11 +49,7 @@ export function CraftsTable({
             </TableCell>
             <TableCell>
               <div className="flex flex-wrap gap-1">
-                {c.isActive ? (
-                  <Badge variant="outline">启用</Badge>
-                ) : (
-                  <Badge variant="secondary">停用</Badge>
-                )}
+                <ActiveStatusBadge active={c.isActive} />
                 {isRetiredCraft(c) ? (
                   <Badge variant="secondary">历史 / 已退役</Badge>
                 ) : null}

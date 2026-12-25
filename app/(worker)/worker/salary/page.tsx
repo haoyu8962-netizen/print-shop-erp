@@ -24,7 +24,7 @@ import {
   MACHINE_TYPE_LABELS,
   WORKER_TYPE_LABELS,
 } from '@/lib/auth/role-labels';
-import { formatDateShanghai } from '@/lib/format/dates';
+import { formatDateShanghai, formatYmd } from '@/lib/format/dates';
 import { Badge } from '@/components/ui/badge';
 import { EmptyState, PageHeader, SectionLoading, FilterClearLink, LinkPendingHint } from '@/components/ui-business';
 import { PaymentStatusBadge } from '@/components/business/salary/SalaryStatusBadge';
@@ -173,7 +173,7 @@ async function SettlementList(props: SettlementSectionProps) {
     <>
       <nav aria-label="发放状态" className="flex flex-wrap gap-2">{[['', '全部结算'], ['unpaid', '待发放'], ['paid', '已发放']].map(([value, label]) => <Link key={value} href={`/worker/salary?${salaryQuery({ ...listParams, status: value, page: undefined })}`} scroll={false} aria-current={(sp.status ?? '') === value ? 'page' : undefined} className={buttonVariants({ variant: (sp.status ?? '') === value ? 'selected' : 'outline', className: 'relative min-h-11 px-3' })}>{label}<LinkPendingHint /></Link>)}</nav>
       <h2 className="font-semibold">{sp.status === 'unpaid' ? '待发放工资' : sp.status === 'paid' ? '已发放工资' : '已结算工资'}{rangeLabel}</h2>
-      {result.productionObligations.length > 0 && <section className="space-y-3 rounded-xl border bg-card p-4" aria-label="生产工资待办"><h2 className="font-semibold">生产工资待办</h2><p className="text-sm text-muted-foreground">以下记录尚未计入已结算工资，管理员核对后处理。</p><ul className="space-y-2">{result.productionObligations.map(item => <li key={item.id} className="min-w-0 break-words text-sm">{item.kind === 'SUPPLEMENT' ? <p className="flex min-h-11 items-center">{item.orderName} · {item.label} · v{item.version}</p> : <Link href={`/worker/orders/${item.orderId}`} className="inline-flex min-h-11 items-center underline">{item.orderName} · {item.label} · v{item.version}</Link>}<p>{item.kind === 'SUPPLEMENT' ? '提成已核定，工资待补发' : item.status === 'WAGES_DUE' ? '实际生产已核定，工资待补发' : item.status === 'REQUESTED' ? `数量待核定：${item.quantity} 个` : '历史生产待核对'}{item.workDate ? ` · ${item.workDate}` : ` · ${item.periodStart} 至 ${item.periodEnd}`}</p></li>)}</ul></section>}
+      {result.productionObligations.length > 0 && <section className="space-y-3 rounded-xl border bg-card p-4" aria-label="生产工资待办"><h2 className="font-semibold">生产工资待办</h2><p className="text-sm text-muted-foreground">以下记录尚未计入已结算工资，管理员核对后处理。</p><ul className="space-y-2">{result.productionObligations.map(item => <li key={item.id} className="min-w-0 break-words text-sm">{item.kind === 'SUPPLEMENT' ? <p className="flex min-h-11 items-center">{item.orderName} · {item.label} · v{item.version}</p> : <Link href={`/worker/orders/${item.orderId}`} className="inline-flex min-h-11 items-center underline">{item.orderName} · {item.label} · v{item.version}</Link>}<p>{item.kind === 'SUPPLEMENT' ? '提成已核定，工资待补发' : item.status === 'WAGES_DUE' ? '实际生产已核定，工资待补发' : item.status === 'REQUESTED' ? `数量待核定：${item.quantity} 个` : '历史生产待核对'}{item.workDate ? ` · ${formatYmd(item.workDate)}` : ` · ${formatYmd(item.periodStart)} 至 ${formatYmd(item.periodEnd)}`}</p></li>)}</ul></section>}
       {settlements.length === 0 ? (
         <EmptyState
           icon={WalletCards}

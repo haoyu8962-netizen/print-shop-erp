@@ -60,10 +60,7 @@ export default async function WorkerOrdersPage({ searchParams }: PageProps) {
                       <span className="worker-wrap-anywhere min-w-0 font-sans tabular-nums text-sm">
                         {order.orderNo}
                       </span>
-                      <OrderStatusBadge
-                        status={order.status}
-                        className="border-border bg-background text-foreground"
-                      />
+                      <OrderStatusBadge status={order.status} />
                       {order.isUrgent ? <UrgentBadge /> : null}
                     </div>
                     <p className="worker-wrap-anywhere mt-2 text-sm">

@@ -6,7 +6,8 @@ export const EMPTY_NO_ACCESS_HOME_HREF = '/owner';
 
 // 空态措辞（docs/ui-规范.md §5.5）：无数据「暂无X」，有筛选「没有匹配的X」。
 export function emptyNoDataTitle(noun: string): string {
-  return `暂无${noun}`;
+  // 中文与西文之间留一个空格（「暂无 CDR 下载包」）。
+  return /^[A-Za-z0-9]/.test(noun) ? `暂无 ${noun}` : `暂无${noun}`;
 }
 
 export function emptyNoDataDescription(noun: string): string {

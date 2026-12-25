@@ -20,6 +20,7 @@ import {
 } from '@/lib/material';
 import { listActiveWarehouseLocationOptions } from '@/lib/warehouse';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
+import { BreadcrumbEntity } from '@/components/business/admin/breadcrumb-entity';
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -27,7 +28,7 @@ type PageProps = {
 };
 
 function decimal(value: unknown): string {
-  if (value === null || value === undefined) return '-';
+  if (value === null || value === undefined) return '—';
   return String(value);
 }
 
@@ -74,6 +75,7 @@ export default async function EditForemanMaterialPage({ params, searchParams }: 
   return (
     <FormPage>
       <ReceiptNotice receipt={receipt} noun="物料" />
+      <BreadcrumbEntity label={externalPriceBusinessText(material.name)} />
       <PageHeader
         title={`编辑物料：${externalPriceBusinessText(material.name)}`}
         subtitle={`${MATERIAL_CATEGORY_LABELS[material.category]} · 当前库存 ${decimal(material.currentStock)} ${material.unit}`}
@@ -110,9 +112,9 @@ export default async function EditForemanMaterialPage({ params, searchParams }: 
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b text-left text-muted-foreground">
-                <th className="py-2 pr-3">仓库</th>
-                <th className="py-2 pr-3">库位</th>
-                <th className="py-2 pr-3 text-right">库存</th>
+                <th className="px-3 py-2">仓库</th>
+                <th className="px-3 py-2">库位</th>
+                <th className="px-3 py-2 text-right">库存</th>
               </tr>
             </thead>
             <tbody>
@@ -125,9 +127,9 @@ export default async function EditForemanMaterialPage({ params, searchParams }: 
               ) : (
                 locationStocks.map((stock) => (
                   <tr key={stock.id} className="border-b last:border-0">
-                    <td className="py-3 pr-3"><div>{stock.warehouse.name}</div><div className="font-sans tabular-nums text-xs text-muted-foreground">{stock.warehouse.code}</div></td>
-                    <td className="py-3 pr-3"><div>{stock.location.name}</div><div className="font-sans tabular-nums text-xs text-muted-foreground">{stock.location.code}</div></td>
-                    <td className="py-3 pr-3 text-right font-sans tabular-nums text-xs">
+                    <td className="px-3 py-3"><div>{stock.warehouse.name}</div><div className="font-sans tabular-nums text-xs text-muted-foreground">{stock.warehouse.code}</div></td>
+                    <td className="px-3 py-3"><div>{stock.location.name}</div><div className="font-sans tabular-nums text-xs text-muted-foreground">{stock.location.code}</div></td>
+                    <td className="px-3 py-3 text-right font-sans tabular-nums text-xs">
                       {decimal(stock.currentStock)} {material.unit}
                     </td>
                   </tr>

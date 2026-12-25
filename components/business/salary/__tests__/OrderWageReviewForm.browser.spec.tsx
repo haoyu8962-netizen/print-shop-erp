@@ -23,7 +23,7 @@ it.each(['12.50', '-8.00', '0.00'])('previews the actual residual adjustment %s 
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
   flushSync(() => root.render(<OrderWageReviewForm wage={wage} />));
   expect(host.textContent).not.toContain('抵消已作废报工的人工调整');
-  await expect.element(page.getByRole('textbox', { name: '张师傅 2026-10-01 核定提成' })).toHaveAttribute('readonly');
+  await expect.element(page.getByRole('textbox', { name: '张师傅 2026/10/01 核定提成' })).toHaveAttribute('readonly');
   await page.getByRole('textbox', { name: '核定原因' }).fill('核对原报工');
   await page.getByRole('button', { name: '核对提成' }).click();
   await expect.element(page.getByRole('heading', { name: '核定工单提成' })).toBeVisible();

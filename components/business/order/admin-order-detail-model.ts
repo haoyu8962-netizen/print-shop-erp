@@ -11,7 +11,7 @@ import type { listOrderProductionOperations, listOrderProductionProgressSteps } 
 import { actionLabel, formatOrderLogChanges } from '@/lib/order/log-format';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { resolveOrderItemFoilSides } from '@/lib/order/pricing-route';
-import { formatDateTimeShanghai } from '@/lib/format/dates';
+import { formatDateTimeShanghai, formatYmd } from '@/lib/format/dates';
 import { orderDetailAmounts } from '@/lib/order/detail-amounts';
 import { orderExternalSalesName } from '@/lib/order/external-sales-name';
 
@@ -112,6 +112,9 @@ function personName(value: unknown): string | null {
   return typeof name === 'string' ? name : null;
 }
 
+function displayYmd(value: unknown): string {
+  return typeof value === 'string' ? formatYmd(value) : display(value);
+}
 function display(value: unknown, foil = false): string {
   if (value === null || value === undefined || value === '') return '—';
   if (Array.isArray(value)) return value.filter((entry): entry is string => typeof entry === 'string').map((entry) => foil ? foilColorLabel(entry) : entry).join('、') || '无';
@@ -141,7 +144,7 @@ function changeDiffs(request: Order['changeRequests'][number], currentItemIds: S
     typeof item.id === 'string' ? [[item.id, item] as const] : []));
   const rows: DetailDiff[] = [];
   if ('promisedDate' in proposal && proposal.promisedDate !== before.promisedDate) {
-    rows.push({ id: `${request.id}-due`, label: '承诺交期', before: display(before.promisedDate), after: display(proposal.promisedDate), targetItemId: null, targetSection: 'overview' });
+    rows.push({ id: `${request.id}-due`, label: '承诺交期', before: displayYmd(before.promisedDate), after: displayYmd(proposal.promisedDate), targetItemId: null, targetSection: 'overview' });
   }
   for (const [index, raw] of records(proposal.items).entries()) {
     const change = orderChangeDisplayFields(raw);
@@ -264,7 +267,7 @@ export function buildAdminOrderDetailModel(input: AdminOrderDetailInput): AdminO
     version: order.workOrderVersion, status: order.status,
     sales: detailExternalSalesName(order),
     craft: workspace.craftTags?.join(' · ') || workspace.craftSummary,
-    due: workspace.promisedDate?.slice(0, 10) ?? null, dueLeft, qty: workspace.totalQuantity, isUrgent: order.isUrgent,
+    due: workspace.promisedDate ? formatYmd(workspace.promisedDate.slice(0, 10)) : null, dueLeft, qty: workspace.totalQuantity, isUrgent: order.isUrgent,
     items, orderFees, total: monetaryFacts.totalAmount, feeSource: monetaryFacts.feeSource, feeStages,
     pricingStatus: monetaryFacts.pricingStatus, totalEstimated: monetaryFacts.estimated,
     itemProcessingAmount: monetaryFacts.itemProcessingAmount, processingEstimated: monetaryFacts.processingEstimated,

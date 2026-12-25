@@ -145,12 +145,12 @@ export default async function AgentMonthlyBillsPage({ searchParams }: PageProps)
             ))}
           </NativeSelect>
         </label>
-        <Button type="submit" size="sm">
+        <Button type="submit" variant="outline">
           筛选
         </Button>
         <FilterClearLink formId="agent-bill-filters"
           href="/owner/agent-bills"
-          className={buttonVariants({ size: 'sm', variant: 'ghost' })}
+          className={buttonVariants({ variant: 'ghost' })}
         >
           清除筛选
         </FilterClearLink>

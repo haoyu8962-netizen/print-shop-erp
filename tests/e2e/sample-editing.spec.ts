@@ -39,7 +39,7 @@ for (const [purpose, submitted] of [['寄样品', 'PACKING'], ['打样', 'PENDIN
       await admin.getByLabel('承诺交期', { exact: true }).fill('2027-03-03');
       await admin.getByRole('button', { name: '保存修改…', exact: true }).click();
       const dialog = admin.getByRole('alertdialog', { name: '保存工单修改', exact: true });
-      await expect(dialog).toContainText('2027-03-03', { timeout: 30_000 });
+      await expect(dialog).toContainText('2027/03/03', { timeout: 30_000 });
       await dialog.getByRole('button', { name: '保存修改', exact: true }).click();
       await expect(admin).toHaveURL(`/orders/${id}`, { timeout: 30_000 });
       expect(await orderFacts(id)).toEqual({ ...before, due: '2027-03-03' });

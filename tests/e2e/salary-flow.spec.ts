@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { formatYmd } from '../../lib/format/dates';
 import { E2E_PASSWORD, login } from './_helpers';
 import { expectReadableAcrossThemes } from './_viewport-themes';
 import { archiveHourlyPayroll, salaryLedger, seedSalaryLedgerFixture, withLedgerDb } from './release-ledger-fixtures';
@@ -7,7 +8,7 @@ type Fixture = Awaited<ReturnType<typeof seedSalaryLedgerFixture>>;
 
 async function attendancePanel(page: Page, fixture: Fixture) {
   await page.goto(`/foreman/attendance?month=${fixture.month}&workerId=${fixture.worker.id}`);
-  const panel = page.locator('details').filter({ hasText: `${fixture.worker.name} · ${fixture.date}` });
+  const panel = page.locator('details').filter({ hasText: `${fixture.worker.name} · ${formatYmd(fixture.date)}` });
   await panel.locator('summary').click();
   await expect(panel.getByRole('button', { name: '保存', exact: true })).toBeVisible();
   return panel;
@@ -27,7 +28,7 @@ test('打包考勤录入走真实管理页面，历史时薪月结存档月份�
   await panel.getByLabel('正常工时', { exact: true }).fill('8');
   await panel.getByLabel('加班工时', { exact: true }).fill('2');
   await panel.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(panel.getByRole('status')).toContainText(`已保存 ${fixture.date} 的考勤`);
+  await expect(panel.getByRole('status')).toContainText(`已保存 ${formatYmd(fixture.date)} 的考勤`);
   let ledger = await salaryLedger(fixture.worker.id, fixture.month);
   expect(ledger.attendance).toHaveLength(1);
   expect(ledger.attendance[0]).toMatchObject({ normalHours: '8.00', otHours: '2.00',
@@ -35,7 +36,7 @@ test('打包考勤录入走真实管理页面，历史时薪月结存档月份�
   const attendanceId = ledger.attendance[0]!.id;
   panel = await attendancePanel(page, fixture);
   await panel.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(panel.getByRole('status')).toContainText(`已保存 ${fixture.date} 的考勤`);
+  await expect(panel.getByRole('status')).toContainText(`已保存 ${formatYmd(fixture.date)} 的考勤`);
   ledger = await salaryLedger(fixture.worker.id, fixture.month);
   expect(ledger.attendance).toHaveLength(1);
   expect(ledger.attendance[0]!.id).toBe(attendanceId);
@@ -83,7 +84,7 @@ test('工时段精确到分钟时，快速填全勤可以直接保存；工时�
     await panel.getByRole('button', { name: /快速填/ }).click();
     await expect(normal).toHaveValue('7.83');
     await panel.getByRole('button', { name: '保存', exact: true }).click();
-    await expect(panel.getByRole('status')).toContainText(`已保存 ${fixture.date} 的考勤`);
+    await expect(panel.getByRole('status')).toContainText(`已保存 ${formatYmd(fixture.date)} 的考勤`);
     const saved = await salaryLedger(fixture.worker.id, fixture.month);
     expect(saved.attendance).toMatchObject([{ normalHours: '7.83', otHours: '0.00', workUnits: '1.0' }]);
 
@@ -109,7 +110,7 @@ test('把请假改成 0 天后，保存和再次打开都不再带原来的请�
   let panel = await attendancePanel(page, fixture);
   const save = async () => {
     await panel.getByRole('button', { name: '保存', exact: true }).click();
-    await expect(panel.getByRole('status')).toContainText(`已保存 ${fixture.date} 的考勤`);
+    await expect(panel.getByRole('status')).toContainText(`已保存 ${formatYmd(fixture.date)} 的考勤`);
   };
   await panel.getByLabel('实际上班', { exact: true }).selectOption('0');
   await panel.getByLabel('请假', { exact: true }).selectOption('1');

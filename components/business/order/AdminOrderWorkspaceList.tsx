@@ -33,6 +33,7 @@ import { AdminOrderBatchActions } from './AdminOrderBatchActions';
 import { AdminOrderProgress } from './AdminOrderProgress';
 import { AdminOrderBatchResultProvider } from './AdminOrderBatchResultProvider';
 import styles from './AdminOrderWorkspace.module.css';
+import { formatYmd } from '@/lib/format/dates';
 
 export function AdminOrderWorkspaceList({
   orders,
@@ -409,7 +410,7 @@ function DueCell({ order }: { order: AdminOrderWorkspaceRow }) {
         alert?.kind === 'overdue' ? 'text-destructive' : alert && 'text-warning-foreground',
       )}
     >
-      <time dateTime={date}>{date}</time>
+      <time dateTime={date}>{formatYmd(date)}</time>
       {hint ? <span className="mt-0.5 block text-xs">{hint}</span> : null}
     </p>
   );

@@ -27,6 +27,7 @@ import {
   type ExternalSalesChargeWorkspaceStatus,
 } from './RulePriceWorkspaceStatusBand';
 import { NativeSelect } from '@/components/ui/native-select';
+import { ActiveStatusBadge } from '@/components/business/master-data/ActiveStatusBadge';
 
 const RULE_PRICE_FILTER_FORM_ID = 'rule-price-filters';
 
@@ -525,7 +526,7 @@ function TierPreview({
         className="w-full min-w-[34rem] border-collapse text-sm"
       >
         <thead>
-          <tr className="border-b bg-muted/30 text-left text-xs font-bold tracking-wide text-muted-foreground">
+          <tr className="text-left">
             <th className="px-3 py-2">数量档</th>
             <th className="px-3 py-2 text-right">当前价</th>
             {hasDraft ? (
@@ -740,7 +741,7 @@ function PriceMatrix({
       <TableScrollArea label="客户计价规则矩阵" className="min-w-0 rounded-xl border bg-card shadow-sm">
         <table className="w-full min-w-[58rem] border-collapse text-sm">
           <thead>
-            <tr className="border-b-2 border-foreground bg-muted/20 text-left text-xs font-semibold tracking-wide text-muted-foreground">
+            <tr className="text-left">
               <th className="px-3 py-2.5">收费项目</th>
               <th className="px-3 py-2.5">适用范围</th>
               <th className="px-3 py-2.5">数量与档位</th>
@@ -852,10 +853,11 @@ function RuleRows({
         ) : null}
         <td className="px-3 py-3">
           <div className="flex flex-col items-start gap-1">
-            <Badge variant="outline">
-              {item.statusLabel ??
-                (item.status === 'ACTIVE' ? '已启用' : '已停用')}
-            </Badge>
+            {item.statusLabel ? (
+              <Badge variant="outline">{item.statusLabel}</Badge>
+            ) : (
+              <ActiveStatusBadge active={item.status === 'ACTIVE'} />
+            )}
             {item.automation === 'MANUAL' ? (
               <span className="text-xs text-muted-foreground">需人工确认</span>
             ) : null}

@@ -340,7 +340,7 @@ function FilterBar({ from, to }: { from: string; to: string }) {
           className="w-auto"
         />
       </div>
-      <Button type="submit" size="sm">
+      <Button type="submit" variant="outline">
         刷新候选工单
       </Button>
     </Form>

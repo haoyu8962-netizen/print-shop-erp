@@ -35,6 +35,7 @@ import {
 import type {
   CustomerPriceRuleDraftEditorDto,
 } from '@/lib/price/customer-price-book-admin';
+import { formatLocalDateTime } from '@/lib/format/dates';
 import { percentRangeLabel } from '@/lib/price/percent-range';
 import {
   RULE_CENTER_HREFS,
@@ -731,7 +732,7 @@ export function PublishCustomerPriceBookDraftForm({
             <dt className="text-muted-foreground">生效方式</dt>
             <dd className="font-medium">
               {effectiveFrom
-                ? `${effectiveFrom.replace('T', ' ')}（上海时间）`
+                ? `${formatLocalDateTime(effectiveFrom)}（上海时间）`
                 : '立即生效'}
             </dd>
           </div>
@@ -1077,7 +1078,7 @@ export function RescheduleCustomerPriceBookForm({
           </Button>
         }
         cancelLabel="保持原时间">
-        <ConfirmActionDialog action={`调整第 ${version} 版生效时间`} changes={[{label: "生效时间", old: defaultEffectiveFrom.replace("T", " "), new: effectiveFrom.replace("T", " ")}]} consequences={[
+        <ConfirmActionDialog action={`调整第 ${version} 版生效时间`} changes={[{label: "生效时间", old: formatLocalDateTime(defaultEffectiveFrom), new: formatLocalDateTime(effectiveFrom)}]} consequences={[
           '新生效时间之后的新建或重新报价工单受影响。',
         ]} confirmText="确认改期" />
       </ConfirmActionController>
