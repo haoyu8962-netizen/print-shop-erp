@@ -718,7 +718,7 @@ pnpm test:admin-ui               # 或 test:worker-ui / test:e2e / test:release
 ```
 
 `tests/e2e/global-setup.ts` 会在隔离库里幂等 upsert 各角色测试账号（密码见该文件的 `E2E_PASSWORD`）。
-打印像素基线是 darwin-chromium 的，只在 macOS 上用 `--config=playwright.release.config.ts` 复现 / 更新；
+Darwin Chromium 打印基线按系统主版本选择。macOS 26 和 27 各有 13 张，使用 [开发指南](DEVELOPMENT.md) 中的严格比较命令复现，更新前须先确认。
 `pnpm test:release -- <spec> -g <名字>` 的 `-g` 不会被 pnpm 透传，要用 `pnpm exec playwright test …`。
 用完的隔离库记得 `DROP DATABASE`，本机已经堆过 28 个。
 

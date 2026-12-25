@@ -461,7 +461,7 @@ gates:
 | ui-business deep import | 同上，规则 `deep`（§3.1） | | 同上 |
 | 文案禁词 | `scripts/ui-copy/check.mjs` + `scripts/ui-copy/policy.json`（§7） | 语法树追踪的可见文案 | 全仓 error，逐条豁免 |
 | 响应式 / 触控 / axe | `tests/visual/ui-gates.ts` | 9 视口 × 明暗；`≤768` 触控 <44 失败；axe wcag2a/2aa/21a/21aa | error |
-| 打印像素 | `tests/visual/order-print.spec.ts` | 8 张基线 | error，更新须写进 commit message |
+| 打印像素 | `tests/visual/order-print.spec.ts` | macOS 26 和 27 各 13 张基线 | error，更新须事先确认并写进 commit message |
 
 - `scripts/ui-tokens/baseline.json` 是存量豁免清单（对应附录 A-1 / A-2 / A-6），按「规则 + 文件 + 原文」匹配，不按行号。迁移完成一处必须同时删除对应条目，否则 stale error。重新生成：`pnpm lint:ui:baseline`（只在迁移批次合并时由迁移任务运行，不在功能 PR 里运行）。
 - PR 模板 checklist：文案对照 §7、颜色字号对照 §2。

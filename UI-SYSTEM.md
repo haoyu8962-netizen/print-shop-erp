@@ -354,7 +354,7 @@ PageHeader
 
 | 门禁 | 当前覆盖 | 能证明 | 不能证明 |
 |---|---|---|---|
-| `tests/visual/order-print.spec.ts` | 8 个打印 fixture 像素基线 | 相同环境下打印布局未发生非预期像素变化 | Web 全站与设计稿一致 |
+| `tests/visual/order-print.spec.ts` | 13 个打印样例，macOS 26 和 27 各一套像素基线 | 相同环境下打印布局未发生非预期像素变化 | Web 全站与设计稿一致 |
 | `tests/visual/admin-responsive.spec.ts` | 九视口、light/dark、geometry、touch、axe | 被覆盖管理页面不触发已定义的裁切/无障碍门禁 | 与 `.dc.html` 自动像素匹配 |
 | `components/business/admin/__tests__/AdminShellNavigation.browser.spec.tsx` | 管理员/销售共享导航九视口、明暗主题、开发环境标签、触控与键盘 | 隔离组件的导航布局与交互 | 真实登录与跨页授权 |
 | `tests/e2e/admin-shell-navigation.spec.ts` | 真实登录、导航、明暗主题、触控、axe；PR 两视口，main 九视口 | 正式页面的导航与角色入口 | 全部业务流程与图像验收 |

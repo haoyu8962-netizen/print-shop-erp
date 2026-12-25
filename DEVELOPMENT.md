@@ -173,6 +173,8 @@ ts-prune 内置 TypeScript 4.5，不支持应用的 `bundler` 模块解析；扫
 
 现有打印像素基线仅有 Darwin 版，独立的 [Print (Darwin) 工作流](./.github/workflows/print-darwin.yml) 使用固定 `macos-26`、Node 24、PG16 的专属临时数据目录和 55432 端口，真实生产构建后运行原打印规格，明确 `--update-snapshots=none`；macOS 按 10 倍计费，因此只在打印相关路径变动或手动 `workflow_dispatch` 时运行。Linux 排除打印与开发专用 fixture 时保留两项过滤，避免 CLI 覆盖配置后误执行生产不可达页面。每个作业每次都上传 `.review/`（审计与各套件 JSON，用于分析耗时），覆盖率、报告、截图和 trace 只在失败时上传；均启用 `include-hidden-files`，使 `.review` 和 `.vitest-attachments` 不被默认忽略。通用 Playwright 配置在 CI 中使用 `trace: on-first-retry`，各专用配置按其验证要求设置。
 
+在 macOS 上运行 `pnpm test:release tests/visual/order-print.spec.ts --project=chromium --update-snapshots=none`。打印测试用 `sw_vers -productVersion` 读取系统主版本。macOS 27 使用 `tests/visual/order-print.spec.ts-snapshots/macos-27/`，macOS 26 使用上级目录。两组各 13 张，缺图或比较失败均须核查。新增基线需事先确认，详见[打印复验记录](docs/audits/2026-12-25-pr-integration.md)。
+
 2026-09-11 PR #16 前两轮远端执行分别暴露了导入文案扫描、全仓按钮 AST 扫描的 5 秒超时。这两项集成扫描使用独立的 20 秒执行上限，扫描范围及全部语义断言保持。该轮 Darwin 曾有 13 项字体截图差异（历史结果；后续 PR #46 打印门禁已通过，见 [10-04 发布记录](docs/audits/2026-10-04-production-release-f084d34e.md)）：CI PDF 出现额外 Helvetica 回退，对齐系统语言偏好未消除差异，该尝试已撤回。截图基线与比较阈值未改，CI 专用基线须先取得业务确认，修正结果以最新 PR checks 为准。
 
 下述为此前本地整改时的仓库配置与保护查询记录：当时尚未推送或运行远端 CI。2026-09-11 只读查询显示 main 的 `protected=false`；保护与规则集接口返回 403，提示当前私有仓库套餐限制，因此 required checks 尚未强制执行。工作流语法通过不能替代远端通过与分支保护验收。真实通知、生产 worker、生产存量与部署 smoke 仍须按 REL-07 独立留证。认证配置的 `skipProxyUrlNormalize` 用于保留 Next 16.3 预取标头；修改时必须重跑登出晚响应竞态与公共/受保护路径回归。该轮本地实测与未通过项见 [整改执行记录](./docs/audits/2026-09-11-remediation-validation.md)。
