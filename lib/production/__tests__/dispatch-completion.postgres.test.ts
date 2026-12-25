@@ -375,7 +375,12 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     expect(result.stdout.trim()).toBe('');
   });
 
-  it.each(['READY', 'PACKING', 'CHANGE', 'OUTSOURCE', 'PRICE', 'MISSING_LOG', 'HISTORICAL_OUTSOURCE', 'MISSING_SCOPE', 'FROZEN_OUTSOURCE', 'NEW_STEP', 'SHIPPED'] as const)('存量重做只修复证据完整且无需生产的旧单（%s）', async scenario => {
+  it.each([
+    'READY', 'PACKING', 'CHANGE', 'OUTSOURCE', 'PRICE', 'MISSING_LOG', 'HISTORICAL_OUTSOURCE',
+    'MISSING_SCOPE', 'FROZEN_OUTSOURCE', 'NEW_STEP', 'SHIPPED', 'MISSING_ADDRESS', 'ADDRESS',
+    'RECIPIENT', 'PHONE', 'EXPRESS', 'QUANTITY', 'MISSING_LINES', 'TWO_ADDRESSES', 'BLANK_SECOND_ADDRESS',
+    'MISSING_PRIMARY', 'EXCESS_QUANTITY', 'WRONG_ITEM',
+  ] as const)('存量重做只修复证据完整且无需生产的旧单（%s）', async scenario => {
     const source = await fixture();
     const { order } = await fixture(200);
     const orderId = order.id;
@@ -392,7 +397,23 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     const item = { id: order.items[0].id };
     await db.orderItem.update({ where: item, data: { craft: 'PRINT', crafts: oldCraft ? [oldCraft.id] : [], hasLocalFoil: false, frontFoilColors: [], subtotal: '0' } });
     if (scenario !== 'PACKING') await db.orderPackagingGroup.updateMany({ where: { orderId }, data: { mode: 'UNPACKED', actualBagCount: 0, subtotal: '0' } });
-    await db.orderShipment.create({ data: { orderId, sequence: 1, ...address, lines: { create: { orderItemId: order.items[0].id, quantity: 200 } } } });
+    const twoAddresses = scenario === 'TWO_ADDRESSES' || scenario === 'BLANK_SECOND_ADDRESS';
+    const quantity = scenario === 'QUANTITY' ? 199 : scenario === 'EXCESS_QUANTITY' ? 201 : 200;
+    const orderItemId = scenario === 'WRONG_ITEM' ? source.order.items[0].id : item.id;
+    await db.orderShipment.create({ data: {
+      orderId, sequence: scenario === 'MISSING_PRIMARY' ? 2 : 1, ...address,
+      ...(scenario === 'MISSING_ADDRESS' && { receiverAddress: ' ' }),
+      ...(scenario === 'ADDRESS' && { receiverAddress: '另一处地址' }),
+      ...(scenario === 'RECIPIENT' && { receiverName: '另一位收件人' }),
+      ...(scenario === 'PHONE' && { receiverPhone: '13900139000' }),
+      ...(scenario === 'EXPRESS' && { expressCode: 'SF' }),
+      ...(scenario !== 'MISSING_LINES' && { lines: { create: { orderItemId, quantity: twoAddresses ? 120 : quantity } } }),
+    } });
+    if (twoAddresses) await db.orderShipment.create({ data: {
+      orderId, sequence: 2, ...address, receiverName: '第二位收件人',
+      receiverAddress: scenario === 'BLANK_SECOND_ADDRESS' ? ' ' : '第二处地址',
+      lines: { create: { orderItemId: item.id, quantity: 80 } },
+    } });
     if (scenario === 'MISSING_LOG') {
       await db.order.update({ where: { id: orderId }, data: { status: 'SCHEDULING', scheduledAt: new Date() } });
     } else {
@@ -417,10 +438,11 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     expect(before.status).toBe('SCHEDULING');
     const dry = await repairLegacyProductionEntry(orderId, admin);
     expect(await read()).toEqual(before);
-    const ready = scenario === 'READY';
-    expect(dry.eligible === true).toBe(ready);
+    const ready = scenario === 'READY' || scenario === 'TWO_ADDRESSES';
     const attempts = await Promise.all([repairLegacyProductionEntry(orderId, admin, true), repairLegacyProductionEntry(orderId, admin, true)]);
-    expect(attempts.filter(result => result.changed)).toHaveLength(ready ? 1 : 0);
+    expect({ eligible: dry.eligible === true, changes: attempts.filter(result => result.changed).length }).toEqual({
+      eligible: ready, changes: ready ? 1 : 0,
+    });
     if (ready) expect(await read()).toMatchObject({ status: 'COMPLETED', completedAt: expect.any(Date), revision: before.revision + 1 });
     else expect(await read()).toEqual(before);
     expect(await db.order.findUniqueOrThrow({ where: { id: original.id } })).toEqual(original);

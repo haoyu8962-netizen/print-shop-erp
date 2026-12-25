@@ -16,6 +16,22 @@ export const legacyProductionEntryCandidates: Prisma.OrderWhereInput = {
   OR: [{ status: { in: ['PENDING_FACTORY', 'SUBMITTED', 'CONFIRMED'] } }, legacyRework],
 };
 
+const recipientSelect = { receiverName: true, receiverPhone: true, receiverAddress: true, expressCode: true } as const;
+
+function hasCompleteAllocation(order: Awaited<ReturnType<typeof inspectOrderProductionReadinessInTx>>['order']) {
+  const remaining = new Map(order.items.map(item => [item.id, item.quantity]));
+  for (const shipment of order.shipments) {
+    if (!shipment.lines.length) return false;
+    for (const line of shipment.lines) {
+      const available = remaining.get(line.orderItemId);
+      if (available === undefined || line.quantity <= 0 || line.quantity > available) return false;
+      if (line.quantity === available) remaining.delete(line.orderItemId);
+      else remaining.set(line.orderItemId, available - line.quantity);
+    }
+  }
+  return remaining.size === 0;
+}
+
 // 只处理首次投产时已明确记录零工序、零进度步骤的免费重做单。当前工艺和历史记录必须一致。
 async function canCompleteLegacyRework(tx: Prisma.TransactionClient, orderId: string) {
   const candidate = await tx.order.findFirst({ where: {
@@ -35,8 +51,12 @@ async function canCompleteLegacyRework(tx: Prisma.TransactionClient, orderId: st
       { changedFields: { path: ['productionOperations', 'after'], equals: [] } },
       { changedFields: { path: ['productionProgressSteps', 'after'], equals: [] } },
     ] } },
-  }, select: { id: true } });
-  return !!candidate && (await readProductionRouting(tx, [orderId])).get(orderId)?.kind === 'READY';
+  }, select: { ...recipientSelect, shipments: { select: { sequence: true, ...recipientSelect } } } });
+  if (!candidate || candidate.shipments.some(shipment => !shipment.receiverAddress?.trim())) return false;
+  const primary = candidate.shipments.find(shipment => shipment.sequence === 1);
+  const fields = ['receiverName', 'receiverPhone', 'receiverAddress', 'expressCode'] as const;
+  if (!primary || fields.some(field => (primary[field]?.trim() ?? '') !== (candidate[field]?.trim() ?? ''))) return false;
+  return (await readProductionRouting(tx, [orderId])).get(orderId)?.kind === 'READY';
 }
 
 /** Deployment repair only: no page reads mutate orders and no admin release button is needed. */
@@ -47,7 +67,7 @@ export async function repairLegacyProductionEntry(orderId: string, actor: Produc
     const { order, ready, issues } = await inspectOrderProductionReadinessInTx(tx, orderId);
     if (order.status === 'SCHEDULING') {
       const unchanged = { orderId, before: order.status, after: order.status, changed: false, issues };
-      if (!order.receiverAddress?.trim() || !(await canCompleteLegacyRework(tx, orderId))) return unchanged;
+      if (!hasCompleteAllocation(order) || !(await canCompleteLegacyRework(tx, orderId))) return unchanged;
       if (!apply) return { ...unchanged, eligible: true, kind: 'READY' };
       const completed = await maybeCompleteProductionOrder(tx as unknown as ProductionCompletionTx, orderId, actor.id, new Date());
       if (!completed.completed) return unchanged;
