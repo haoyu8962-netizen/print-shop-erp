@@ -8,6 +8,46 @@ import { E2E_PASSWORD, login, withDb } from './_helpers';
 
 test.use({ hasTouch: true });
 
+test('只有旧进度报工时按非计件生产结算日薪，确认后只锁定一次', async ({ page }) => {
+  test.setTimeout(120_000);
+  const id = `minimum-progress-${randomUUID()}`;
+  const date = '2026-10-11';
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await withDb(async db => {
+    await db.query(`INSERT INTO "User" (id, username, password, "displayName", role, "workerType", "machineType", "employmentType", "updatedAt")
+      SELECT $1::text, $1::text::citext, password, '非计件日薪验收师傅', 'WORKER', 'MACHINE', 'WINDMILL', 'FULL_TIME', now() FROM "User" WHERE username='e2e-worker-hand'`, [id]);
+    await db.query(`INSERT INTO "Order" (id,"orderNo","submitterId","submitterRole","createdById","settlementType",status,"workOrderVersion","updatedAt")
+      SELECT $1,$1,id,'SALES',id,'EXTERNAL_SALES','RELEASED',1,now() FROM "User" WHERE username='e2e-sales'`, [id]);
+    await db.query(`INSERT INTO "OrderItem" (id,"orderId",sequence,name,"pricingRoute","productStructure",quantity,"foilTechnique",crafts,"updatedAt")
+      VALUES ($1,$1,1,'浮雕款','CUSTOM_SINGLE_FLAT_FOIL','STANDARD_ENVELOPE',1000,'FLAT',ARRAY[]::text[],now())`, [id]);
+    await db.query(`INSERT INTO "ProductionProgressStep" (id,"orderId","orderItemId","craftId","craftCode","craftName","plannedQty","updatedAt")
+      SELECT $1,$1,$1,id,code,name,1000,now() FROM "Craft" WHERE code='EMBOSS'`, [id]);
+    await db.query(`INSERT INTO "ProductionProgressReport" (id,"progressStepId","reporterId","completedQty","idempotencyKey","reportedAt")
+      VALUES ($1,$1,$1,1000,$2,$3)`, [id, randomUUID(), `${date}T09:00:00+08:00`]);
+  });
+  await login(page, { from: `/owner/salary/piecework?date=${date}` });
+  const candidate = page.locator('tr').filter({ hasText: id });
+  await expect(candidate).toContainText('浮雕');
+  const trigger = candidate.getByRole('button', { name: '锁定结算', exact: true });
+  const dialog = page.getByRole('alertdialog');
+  await trigger.tap();
+  await expect(dialog).toContainText('非计件生产日薪');
+  await expect(dialog).toContainText('100.00');
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await trigger.press('Enter');
+  await dialog.getByRole('button', { name: '锁定结算', exact: true }).click();
+  await expect(page.getByText('计件结算已锁定', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(trigger).toHaveCount(0);
+  const rows = await withDb(db => db.query(`SELECT "payableAmount", "reportAmount", snapshot->'dailyMinimum'->'production' AS production FROM "PieceworkSettlement" WHERE "reporterId"=$1`, [id]));
+  expect(rows.rows).toEqual([{ payableAmount: '100.00', reportAmount: '0.00', production: [
+    { progressReportId: id, orderId: id, completedQty: '1000', label: expect.stringContaining('浮雕'), recordSource: null },
+  ] }]);
+  expect(errors).toEqual([]);
+});
+
 test('出勤日薪预览、锁定保护、发放、本人明细及九视口', async ({ page, browser }) => {
   test.setTimeout(240_000);
   const date = todayShanghai();
@@ -75,7 +115,8 @@ test('出勤日薪预览、锁定保护、发放、本人明细及九视口', as
   await expect(page.getByRole('main').getByText('日薪补足', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '标记已发', exact: true }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: '标记已发', exact: true }).click();
-  await expect(page.getByText('已发放', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('main').getByText('发放时间', { exact: true })).toBeVisible();
+  await expect(page.getByRole('main').getByText('已发放', { exact: true }).first()).toBeVisible();
   const workerContext = await browser.newContext({ baseURL: test.info().project.use.baseURL });
   const workerPage = await workerContext.newPage();
   try {

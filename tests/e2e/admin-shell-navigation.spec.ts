@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { Client } from 'pg';
-import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { test as base, expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { Role } from '../../generated/prisma/enums';
 import { flattenAdminMenuItems, getAdminMenuItems, getAdminSidebarGroups } from '../../lib/navigation/admin-menu';
 import { assertActivatedE2eDatabase } from '../../scripts/lib/e2e-environment';
@@ -157,6 +157,12 @@ async function settle(page: Page) {
     return animations.length === 0 && !document.querySelector('[data-starting-style], [data-ending-style]')
       && JSON.stringify(before) === JSON.stringify(after);
   })).toBe(true);
+}
+
+async function closeMenuWithEscape(page: Page, trigger: Locator) {
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(page.getByRole('menu')).toHaveCount(0);
 }
 
 async function visit(page: Page, path: string, theme = 'light') {
@@ -379,22 +385,21 @@ for (const role of [Role.ADMIN, Role.SALES] as const) test.describe(`${role} 账
     ));
     expect(Math.abs(textPositions[0] - textPositions[1])).toBeLessThanOrEqual(1);
     expect((await new AxeBuilder({ page }).include('[data-slot="dropdown-menu-content"]').analyze()).violations).toEqual([]);
-    await page.keyboard.press('Escape');
-    await expect(account).toBeFocused();
+    await closeMenuWithEscape(page, account);
     const theme = page.getByRole('button', { name: '切换界面主题' });
     await theme.focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('menuitemradio', { name: '暗色', exact: true })).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(theme).toBeFocused();
+    const dark = page.getByRole('menuitemradio', { name: '暗色', exact: true });
+    await expect(dark).toBeVisible();
+    await closeMenuWithEscape(page, theme);
     await page.keyboard.press('Enter');
     await expect(page.getByRole('menuitemradio', { name: '浅色', exact: true })).toBeFocused();
     await page.keyboard.press('ArrowDown');
+    await expect(dark).toBeFocused();
     await page.keyboard.press('Space');
     await expect(page.locator('html')).toHaveClass(/dark/);
     expect(await page.evaluate(() => localStorage.getItem('erp-theme'))).toBe('dark');
-    await page.keyboard.press('Escape');
-    await expect(theme).toBeFocused();
+    await closeMenuWithEscape(page, theme);
     await account.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('menuitem', { name: '修改密码' })).toBeVisible();
@@ -403,8 +408,7 @@ for (const role of [Role.ADMIN, Role.SALES] as const) test.describe(`${role} 账
     await settle(page);
     await expect(page.getByRole('menu')).toHaveCSS('opacity', '1');
     expect((await new AxeBuilder({ page }).include('[data-slot="dropdown-menu-content"]').analyze()).violations).toEqual([]);
-    await page.keyboard.press('Escape');
-    await expect(account).toBeFocused();
+    await closeMenuWithEscape(page, account);
     await page.keyboard.press('Enter');
     await expect(page.getByRole('menuitem', { name: '修改密码' })).toBeFocused();
     await page.keyboard.press('ArrowDown');
@@ -458,8 +462,7 @@ for (const theme of ['light', 'dark']) test(`200% 字体：${theme} 长账号菜
   expect(icon.width).toBe(32);
   expect(icon.height).toBe(32);
   await testInfo.attach('200-percent-long-account-name', { body: await page.screenshot(), contentType: 'image/png' });
-  await page.keyboard.press('Escape');
-  await expect(account).toBeFocused();
+  await closeMenuWithEscape(page, account);
   await page.keyboard.press('Enter');
   await expect(menu.getByRole('menuitem', { name: '修改密码', exact: true })).toHaveAttribute('href', '/account/password');
   for (const label of ['修改密码', '退出登录']) {
@@ -479,8 +482,7 @@ for (const theme of ['light', 'dark']) test(`200% 字体：${theme} 长账号菜
     expect(action.y + action.height).toBeLessThanOrEqual(visibleMenu.y + visibleMenu.height);
   }
   await testInfo.attach('200-percent-long-account-menu', { body: await page.screenshot(), contentType: 'image/png' });
-  await page.keyboard.press('Escape');
-  await expect(account).toBeFocused();
+  await closeMenuWithEscape(page, account);
   await page.keyboard.press('Enter');
   await expect(menu.getByRole('menuitem', { name: '修改密码', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowDown');
@@ -629,8 +631,7 @@ test('鼠标切换主题后按 Escape 恢复焦点', async ({ page }) => {
   await theme.click();
   await page.getByRole('menuitemradio', { name: '暗色', exact: true }).click();
   await expect(page.locator('html')).toHaveClass(/dark/);
-  await page.keyboard.press('Escape');
-  await expect(theme).toBeFocused();
+  await closeMenuWithEscape(page, theme);
 });
 
 test('用户管理子页始终显示当前系统入口', async ({ page, viewport }) => {

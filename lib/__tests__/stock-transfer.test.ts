@@ -83,20 +83,24 @@ describe('createStockTransfer', () => {
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(summary);
 
-    await createStockTransfer(input, { id: 'owner1' }, new Date('2026-07-17T10:00:00+08:00'));
+    const now = new Date('2026-07-17T23:59:59.950+08:00');
+    await createStockTransfer(input, { id: 'owner1' }, now);
 
     expect(dbMock.$transaction).toHaveBeenCalledTimes(1);
     expect(numberMock).toHaveBeenCalledWith(
       'STOCK_TRANSFER',
-      new Date('2026-07-17T10:00:00+08:00'),
+      now,
     );
+    expect(txMock.stockTransfer.create.mock.calls[0][0].data.occurredAt).toEqual(now);
     expect(movementMock).toHaveBeenCalledTimes(2);
     expect(movementMock.mock.calls[0][1]).toMatchObject({
+      occurredAt: now,
       direction: TxDirection.OUT,
       stockTransferId: 'transfer1',
       locationId: 'loc-a',
     });
     expect(movementMock.mock.calls[1][1]).toMatchObject({
+      occurredAt: now,
       direction: TxDirection.IN,
       stockTransferId: 'transfer1',
       locationId: 'loc-b',

@@ -30,7 +30,8 @@ const { dbMock } = vi.hoisted(() => {
       findUnique: vi.fn(),
       create: vi.fn(),
     },
-    businessAuditLog: { create: vi.fn() },
+    businessAuditLog: { create: vi.fn(), findFirst: vi.fn() },
+    $queryRaw: vi.fn(),
     $executeRaw: vi.fn().mockResolvedValue(undefined),
     $transaction: vi.fn(async (fn: unknown) => {
       if (typeof fn === 'function')
@@ -104,6 +105,8 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ id: 'payment-1' });
   dbMock.businessAuditLog.create.mockReset().mockResolvedValue({ id: 'audit-1' });
+  dbMock.businessAuditLog.findFirst.mockReset().mockResolvedValue(null);
+  dbMock.$queryRaw.mockReset().mockResolvedValue([{ amount: '500.00' }]);
   dbMock.$executeRaw.mockReset().mockResolvedValue(undefined);
   dbMock.$transaction.mockReset().mockImplementation(async (fn: unknown) => {
     if (typeof fn === 'function')
@@ -336,7 +339,6 @@ describe('createOutsourceOrder', () => {
       remark: baseInput.remark,
       createdById: foremanActor.id,
       itemSnapshots: [],
-      amountChanges: [],
     });
 
     await expect(
@@ -345,6 +347,61 @@ describe('createOutsourceOrder', () => {
     expect(dbMock.order.findUnique).not.toHaveBeenCalled();
     expect(dbMock.outsourceOrder.create).not.toHaveBeenCalled();
     expect(dbMock.businessAuditLog.create).not.toHaveBeenCalled();
+  });
+
+  it.each([null, '0.00', '500.00'])('补价或更正后，只接受建单时的原金额 %s', async (originalAmount) => {
+    dbMock.outsourceOrder.findUnique.mockResolvedValue({
+      ...baseInput, id: 'outsource-existing', createdById: foremanActor.id,
+      amount: '680.50', itemSnapshots: [{ orderItemId: 'item-1', quantity: 5000 }],
+    });
+    dbMock.businessAuditLog.findFirst.mockResolvedValue({ after: { amount: originalAmount } });
+    await expect(createOutsourceOrder({
+      ...baseInput, amount: originalAmount === '500.00' ? '500' : originalAmount,
+    }, foremanActor)).resolves.toEqual({ id: 'outsource-existing' });
+    await expect(createOutsourceOrder({ ...baseInput, amount: '680.50' }, foremanActor))
+      .rejects.toThrow('外协创建请求标识已被其他内容使用');
+    expect(dbMock.businessAuditLog.findFirst).toHaveBeenCalledWith({
+      where: { entityType: 'OutsourceOrder', entityId: 'outsource-existing', action: 'CREATE' },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { after: true },
+    });
+    expect(dbMock.$queryRaw).not.toHaveBeenCalled();
+    expect(dbMock.orderItem.findMany).not.toHaveBeenCalled();
+    expect(dbMock.outsourceOrder.create).not.toHaveBeenCalled();
+    expect(dbMock.outsourceOrder.update).not.toHaveBeenCalled();
+    expect(dbMock.businessAuditLog.create).not.toHaveBeenCalled();
+  });
+
+  it.each([null, '0.00', '260.20'])('建单审计缺少金额时，只接受第一笔调整前的原金额 %s', async (originalAmount) => {
+    dbMock.outsourceOrder.findUnique.mockResolvedValue({
+      ...baseInput, id: 'outsource-existing', createdById: foremanActor.id,
+      amount: '500.00', itemSnapshots: [{ orderItemId: 'item-1', quantity: 5000 }],
+    });
+    dbMock.businessAuditLog.findFirst.mockResolvedValue({ after: { totalQty: baseInput.totalQty } });
+    dbMock.$queryRaw.mockResolvedValue([{ amount: originalAmount }]);
+    await expect(createOutsourceOrder(baseInput, foremanActor)).rejects.toThrow('外协创建请求标识已被其他内容使用');
+    await expect(createOutsourceOrder({ ...baseInput, amount: originalAmount }, foremanActor)).resolves.toEqual({ id: 'outsource-existing' });
+    expect(dbMock.$queryRaw).toHaveBeenCalledWith(expect.anything(), 'outsource-existing', 'outsource-existing');
+  });
+
+  it('旧单改价流水无法确认唯一原金额时拒绝重试', async () => {
+    dbMock.outsourceOrder.findUnique.mockResolvedValue({
+      ...baseInput, id: 'outsource-existing', createdById: foremanActor.id, itemSnapshots: [],
+    });
+    dbMock.$queryRaw.mockResolvedValue([{ amount: '500.00' }, { amount: '680.50' }]);
+    await expect(createOutsourceOrder(baseInput, foremanActor)).rejects.toThrow('外协建单金额记录异常');
+    expect(dbMock.outsourceOrder.create).not.toHaveBeenCalled();
+  });
+
+  it('建单金额记录损坏时拒绝重试，保留已经更正的应付金额', async () => {
+    dbMock.outsourceOrder.findUnique.mockResolvedValue({
+      ...baseInput, id: 'outsource-existing', createdById: foremanActor.id,
+      itemSnapshots: [{ orderItemId: 'item-1', quantity: 5000 }],
+    });
+    dbMock.businessAuditLog.findFirst.mockResolvedValue({ after: { amount: {} } });
+    await expect(createOutsourceOrder(baseInput, foremanActor)).rejects.toThrow('外协建单金额记录异常');
+    expect(dbMock.$queryRaw).not.toHaveBeenCalled();
+    expect(dbMock.outsourceOrder.update).not.toHaveBeenCalled();
   });
 
   it('replays from immutable snapshots after source item quantities changed', async () => {
@@ -365,7 +422,6 @@ describe('createOutsourceOrder', () => {
       remark: baseInput.remark,
       createdById: foremanActor.id,
       itemSnapshots: [{ orderItemId: 'item-1', quantity: 5000 }],
-      amountChanges: [],
     });
 
     await expect(
@@ -397,7 +453,6 @@ describe('createOutsourceOrder', () => {
         { orderItemId: 'item-2', quantity: 1250 },
         { orderItemId: 'item-1', quantity: 5000 },
       ],
-      amountChanges: [],
     });
 
     await expect(
@@ -430,7 +485,6 @@ describe('createOutsourceOrder', () => {
       remark: baseInput.remark,
       createdById: foremanActor.id,
       itemSnapshots: [],
-      amountChanges: [],
     });
 
     await expect(
@@ -455,7 +509,6 @@ describe('createOutsourceOrder', () => {
       remark: baseInput.remark,
       createdById: 'other-actor',
       itemSnapshots: [{ orderItemId: 'item-1', quantity: 5000 }],
-      amountChanges: [],
     });
 
     await expect(

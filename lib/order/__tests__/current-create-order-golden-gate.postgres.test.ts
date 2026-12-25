@@ -26,14 +26,15 @@ const databaseDescribe = process.env.DATABASE_URL ? describe : describe.skip;
  * 黄金用例锁定的是迁移 20260830170000_external_processing_print_null_sentinel
  * 发布的那一版加工费价目簿。迁移链之后还可能有 CLI / 规则中心发布的新版本
  * （如 2026-09-13 的「达到档位取价」十一档），它们会改变「当前生效」的快照，
- * 但不改写这一版。所以第一条用例按谱系标识定位该版本，并以它的生效时刻回读
- * 快照，让断言在任何已跑完迁移链的库上都成立。
+ * 但不改写这一版。复制的价目可沿用相同来源与规则版本，第一条用例还要按
+ * 迁移指定的编号定位原版，并以它的生效时刻回读快照。
  *
  * 第二条用例守的是「此刻生效的版本」：按当前版 notes.ruleVersion 选对应的
  * 黄金期望集；没有登记期望的谱系直接失败——发布新版本的人必须同时登记它对
  * 黄金用例的影响，而不是让门禁静默失效。
  */
 const PRINT_SENTINEL_LINEAGE = {
+  id: 'cpb_external_processing_print_sentinel_v1',
   ruleVersion: '2026-08-30-print-null-sentinel',
   sourceSha256:
     '8a5e1149a2e62920c7ebf9d14a6cedf4e6dac5e0769d556b5a52dbeb99dbd852',
@@ -253,14 +254,14 @@ databaseDescribe.sequential(
   'create-order price snapshot · 42-case golden gate',
   () => {
     it('print-sentinel lineage matches every authoritative §8 case', async () => {
-      const lineageBook = await db.customerPriceBook.findFirst({
+      const lineageBook = await db.customerPriceBook.findUnique({
         where: {
+          id: PRINT_SENTINEL_LINEAGE.id,
           settlementType: 'EXTERNAL_SALES',
           purpose: 'PROCESSING',
           sourceSha256: PRINT_SENTINEL_LINEAGE.sourceSha256,
           notes: { path: ['ruleVersion'], equals: PRINT_SENTINEL_LINEAGE.ruleVersion },
         },
-        orderBy: [{ effectiveFrom: 'desc' }, { version: 'desc' }],
         select: { id: true, version: true, effectiveFrom: true },
       });
       expect(

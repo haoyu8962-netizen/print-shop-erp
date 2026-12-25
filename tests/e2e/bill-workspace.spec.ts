@@ -125,6 +125,7 @@ test('月账单两端关联、跨月抵扣、历史依据与响应式浏览', as
       }
       await page.getByText('账单概览', { exact: true }).click();
       await page.getByText('查看账期数据表', { exact: true }).click();
+      await waitForBillPaint(page);
       const adminOverflow = await page.evaluate(() => ({
         width: innerWidth,
         scrollWidth: document.documentElement.scrollWidth,

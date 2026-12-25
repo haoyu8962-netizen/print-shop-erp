@@ -265,6 +265,8 @@ pnpm test:worker-ui
 - 字体、Chromium 版本和操作系统与基线环境一致；
 - 差异是否只在二维码/抗锯齿，还是实际布局变化。
 
+在 macOS 上用 `sw_vers -productVersion` 核对系统主版本。27 读取 `tests/visual/order-print.spec.ts-snapshots/macos-27/`，26 读取其上级目录。缺图时先核对版本与当前分支的文件清单。每套各 13 张，保留严格比较，命令见[开发指南](DEVELOPMENT.md)。
+
 未经设计确认不要运行 `pnpm test:visual:update`。更新基线必须作为可审查改动，说明每张变化的原因。
 
 ### “视觉测试通过”但页面仍不像设计稿

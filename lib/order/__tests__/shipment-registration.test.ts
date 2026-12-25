@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
 import { Decimal } from '@/generated/prisma/internal/prismaNamespace';
 import { Role } from '@/generated/prisma/enums';
+import { backgroundJobsMode } from '@/lib/background-jobs/mode';
+import { dispatchNotification } from '@/lib/notification/dispatch';
 const mocks = vi.hoisted(() => ({ tx: { $executeRaw: vi.fn(), order: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn() }, orderShipment: { update: vi.fn() }, orderShipmentLabel: { create: vi.fn() }, orderCustomerCharge: { findMany: vi.fn() }, orderLog: { findFirst: vi.fn(), create: vi.fn() } }, ship: vi.fn(), settle: vi.fn(), ready: vi.fn() }));
 vi.mock('@/lib/notification/dispatch', () => ({ dispatchNotification: vi.fn() }));
 vi.mock('@/lib/db', () => ({ db: { $transaction: (work: (tx: typeof mocks.tx) => unknown) => work(mocks.tx) } }));
 vi.mock('@/lib/order', () => ({ OrderInvariantError: class extends Error {}, shipOrder: mocks.ship, assertShipOrderReadinessInTx: mocks.ready }));
 vi.mock('@/lib/order/admin-workflow', () => ({ settleFactoryOrder: mocks.settle }));
-vi.mock('@/lib/background-jobs/mode', () => ({ backgroundJobsMode: () => 'durable' }));
+vi.mock('@/lib/background-jobs/mode', () => ({ backgroundJobsMode: vi.fn() }));
 import { registerShipment, normalizeShipmentImage } from '../shipment-registration';
 import { shipmentRegistrationSchema } from '../shipment-registration-schema';
 const actor = { id: 'admin', role: Role.ADMIN };
@@ -15,6 +17,7 @@ const input = { orderId: 'order', shipmentId: 's1', expectedVersion: 0, expected
 const row = { id: 's1', sequence: 1, registrationVersion: 0, status: 'PLANNED', carrierCode: null, carrierName: null, trackingNo: null, weightKg: null };
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(backgroundJobsMode).mockReturnValue('durable');
   mocks.tx.order.findUnique.mockResolvedValue({ id: 'order', orderNo: 'GD1', shipments: [row], status: 'PACKING', pricingStatus: 'AUTO_CONFIRMED', confirmedFee: new Decimal(25), revision: 1, editVersion: 1, workOrderVersion: 1, priceRevision: 1 });
   mocks.tx.order.findUniqueOrThrow.mockResolvedValue({ revision: 2, workOrderVersion: 1, confirmedFee: new Decimal(25) });
   mocks.tx.orderShipment.update.mockImplementation(({ data }) => ({ ...row, ...data }));
@@ -38,14 +41,56 @@ describe('shipment registration', () => {
     expect(mocks.tx.orderShipment.update.mock.calls[0][0].data.status).toBeUndefined();
   });
   it('keeps the order open when another address is pending', async () => {
+    vi.mocked(backgroundJobsMode).mockReturnValue('inline');
     const order = await mocks.tx.order.findUnique();
     mocks.tx.order.findUnique.mockResolvedValue({ ...order, shipments: [row, { ...row, id: 's2', sequence: 2 }] });
     await registerShipment(input, actor);
     expect(mocks.ready).toHaveBeenCalled(); expect(mocks.ship).not.toHaveBeenCalled(); expect(mocks.settle).not.toHaveBeenCalled();
+    expect(dispatchNotification).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['  ZTO-MAIN  ', 'ZTO-MAIN'],
+    ['   ', '未填'],
+    [null, '未填'],
+  ])('最后确认第二地址时，即时通知只使用主运单号 %s，重试只通知一次', async (trackingNo, expected) => {
+    vi.mocked(backgroundJobsMode).mockReturnValue('inline');
+    const order = await mocks.tx.order.findUnique();
+    const secondary = { ...row, id: 's2', sequence: 2 };
+    mocks.tx.order.findUnique.mockResolvedValue({
+      ...order, shipments: [{ ...row, status: 'SHIPPED', trackingNo }, secondary],
+    });
+    mocks.tx.orderShipment.update.mockImplementation(({ data }) => ({ ...secondary, ...data }));
+    const command = { ...input, shipmentId: secondary.id, trackingNo: 'ZTO-SECOND' };
+    await registerShipment(command, actor);
+    const changedFields = mocks.tx.orderLog.create.mock.calls[0][0].data.changedFields;
+    mocks.tx.orderLog.findFirst.mockResolvedValue({ changedFields });
+    expect((await registerShipment(command, actor)).replay).toBe(true);
+    expect(mocks.ship).toHaveBeenCalledTimes(1);
+    expect(mocks.settle).toHaveBeenCalledTimes(1);
+    expect(dispatchNotification).toHaveBeenCalledTimes(1);
+    expect(dispatchNotification).toHaveBeenCalledWith('ORDER_SHIPPED',
+      { orderId: order.id, orderNo: order.orderNo, trackingNo: expected },
+      { dedupeKey: 'notification:ORDER_SHIPPED:order' });
+  });
+  it('主地址最后确认时，整单发货与即时通知均使用刚保存的主运单号', async () => {
+    vi.mocked(backgroundJobsMode).mockReturnValue('inline');
+    const order = await mocks.tx.order.findUnique();
+    mocks.tx.order.findUnique.mockResolvedValue({
+      ...order, shipments: [
+        { ...row, trackingNo: 'ZTO-DRAFT' },
+        { ...row, id: 's2', sequence: 2, status: 'SHIPPED', trackingNo: 'ZTO-SECOND' },
+      ],
+    });
+    await registerShipment(input, actor);
+    expect(mocks.ship.mock.calls[0][2].trackingNo).toBe(input.trackingNo);
+    expect(dispatchNotification).toHaveBeenCalledExactlyOnceWith('ORDER_SHIPPED',
+      { orderId: order.id, orderNo: order.orderNo, trackingNo: input.trackingNo },
+      { dedupeKey: 'notification:ORDER_SHIPPED:order' });
   });
   it('ships and settles on the final address using the same transaction', async () => {
     const result = await registerShipment(input, actor);
     expect(result.completed).toBe(true);
+    expect(dispatchNotification).not.toHaveBeenCalled();
     expect(mocks.ship.mock.calls[0][4]).toBe(mocks.tx);
     expect(mocks.settle.mock.calls[0][2]).toBe(mocks.tx);
     expect(mocks.tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(mocks.tx.order.findUnique.mock.invocationCallOrder[0]);

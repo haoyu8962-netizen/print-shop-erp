@@ -75,6 +75,8 @@ test('仓库与库位可改名停用恢复，旧出入库页面拒绝已停用�
 
 for (const role of ['sales', 'workerHandPress'] as const) test(`${role} 不能进入仓库维护`, async ({ page }) => {
   await login(page, { username: E2E_USERS[role]!.username, password: E2E_PASSWORD, from: '/owner/warehouses' });
+  await expect(page).toHaveURL(role === 'sales' ? '/orders' : '/worker/tasks');
+  await expect(page.getByRole('heading', { name: role === 'sales' ? '我的工单' : '生产工序', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '创建仓库', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '保存名称', exact: true })).toHaveCount(0);
 });

@@ -30,6 +30,7 @@ describe('management notification payload sanitization', () => {
     ['order', 'PENDING_FACTORY', '新工单已提交，待处理资料或费用'],
     ['order', 'SUBMITTED', '新工单已提交，待处理资料或费用'],
     ['rework', 'PACKING', '重做工单已提交，待发货'],
+    ['rework', 'COMPLETED', '重做工单已提交，待发货'],
     ['rework', 'RELEASED', '重做工单已提交，已下发生产'],
     ['rework', 'SCHEDULING', '重做工单已提交，已下发生产'],
     ['rework', 'CONFIRMED', '重做工单已提交，待安排生产'],

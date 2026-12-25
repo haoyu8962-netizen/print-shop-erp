@@ -6,7 +6,7 @@ import { Role } from '@/generated/prisma/enums';
 import { db } from '@/lib/db';
 import { correctSettledOrder } from '@/lib/order/settled-correction';
 import { createAgentMonthlyBillCredit } from '../commands';
-import { agentBillCreditLockKey } from '../locks';
+import { agentBillCreditLockKey, agentPeriodLockKey } from '../locks';
 import { confirmCurrentBill } from './confirm-current-bill';
 import { removeDraftBills } from './remove-draft-bills';
 
@@ -83,8 +83,7 @@ postgres.sequential('settled correction vs. cross-month credit allocation · Pos
     const before = await db.agentMonthlyBillAdjustment.findMany({ where: { billId: { in: draftIds } }, select: { amount: true } });
     expect(before.reduce((sum, row) => sum.plus(row.amount.toString()), new Decimal(0)).toFixed(2)).toBe('-150.00');
 
-    // 另一个连接先持有抵扣来源锁，让两笔更正都走到分摊这一步再一起放行：若分摊在取锁
-    // 前读取，两边读到的都是更正前的分摊，后提交的一方会多分并被触发器拒绝。
+    // 5 月重排还需取得 6 月的账期锁，两笔更正中的一笔可能在等待另一笔。
     const holder = new Client({ connectionString: url });
     await holder.connect();
     try {
@@ -95,7 +94,11 @@ postgres.sequential('settled correction vs. cross-month credit allocation · Pos
         correctSettledOrder({ orderId: june.id, expectedRevision: june.revision, amount: '30.00', reason: '6 月少收', idempotencyKey: randomUUID() }, admin),
       ]);
       const waiting = async () => (await holder.query<{ count: string }>(
-        "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
+        `SELECT count(*) FROM pg_locks
+         WHERE locktype = 'advisory' AND NOT granted AND objsubid = 1
+           AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+           AND objid IN (hashtext($1)::oid, hashtext($2)::oid)`,
+        [agentBillCreditLockKey(creditId), agentPeriodLockKey(salesId, '2001-06')],
       )).rows[0]!.count;
       await vi.waitFor(async () => expect(Number(await waiting())).toBeGreaterThanOrEqual(2), { timeout: 15_000, interval: 100 });
       await holder.query('COMMIT');

@@ -215,8 +215,11 @@ beforeEach(() => {
   activateOperationsMock.mockReset().mockResolvedValue({
     orderId: 'rework-1',
     orderStatus: OrderStatus.SCHEDULING,
+    operationIds: ['op-1', 'op-2'],
     operationsCreated: 2,
+    progressStepIds: ['step-1'],
     progressStepsCreated: 1,
+    idempotentReplay: false,
   });
   getSettingMock.mockReset().mockResolvedValue({ enabled: true });
 });
@@ -548,6 +551,38 @@ describe('createReworkOrder', () => {
       ).toBe(expectedAddress);
     },
   );
+
+  it('重做工单与发货记录共用主票收件信息，运单号留空', async () => {
+    const primary = {
+      sequence: 1, receiverName: '  王女士  ', receiverPhone: ' 13900000000 ',
+      receiverAddress: '  广州市主票地址  ', expressCode: '  ZTO  ', trackingNo: 'OLD-1',
+    };
+    dbMock.order.findUnique.mockResolvedValueOnce({
+      ...sourceOrder,
+      shipments: [primary, { ...primary, sequence: 2, receiverName: '第二地址' }],
+    });
+    await createReworkOrder(validInput, ownerActor);
+    const expected = {
+      receiverName: '王女士', receiverPhone: '13900000000',
+      receiverAddress: '广州市主票地址', expressCode: 'ZTO',
+    };
+    for (const data of [dbMock.order.create.mock.calls[0][0].data, dbMock.orderShipment.create.mock.calls[0][0].data]) {
+      expect(data).toMatchObject(expected);
+      expect(data.trackingNo).toBeUndefined();
+    }
+  });
+
+  it('主票部分字段为空时，重做两处记录均沿用工单中相应字段', async () => {
+    dbMock.order.findUnique.mockResolvedValueOnce({
+      ...sourceOrder,
+      shipments: [{ sequence: 1, receiverName: ' ', receiverPhone: null, receiverAddress: '  ', expressCode: '' }],
+    });
+    await createReworkOrder(validInput, ownerActor);
+    const { receiverName, receiverPhone, receiverAddress, expressCode } = sourceOrder;
+    const expected = { receiverName, receiverPhone, receiverAddress, expressCode };
+    expect(dbMock.order.create.mock.calls[0][0].data).toMatchObject(expected);
+    expect(dbMock.orderShipment.create.mock.calls[0][0].data).toMatchObject(expected);
+  });
 
   it('原工单与主发货记录都没有可用地址时给出可执行修复提示', async () => {
     dbMock.order.findUnique.mockResolvedValueOnce({
@@ -884,6 +919,41 @@ describe('createReworkOrder', () => {
       data: [expect.objectContaining({ unitsPerBag: 50 })],
     });
     expect(activateOperationsMock).toHaveBeenCalledOnce();
+  });
+
+  it('同组不包装款式重做数量不同时，包装组、价格记录和双方日志均为零袋', async () => {
+    dbMock.order.findUnique.mockResolvedValueOnce({
+      ...sourceOrder,
+      items: [...sourceOrder.items, { ...sourceOrder.items[0], id: 'source-item-2' }],
+      packagingGroups: [{
+        ...sourceOrder.packagingGroups[0],
+        mode: OrderPackagingMode.UNPACKED,
+        actualBagCount: 0,
+        lines: [
+          { orderItemId: 'source-item-1', unitsPerBag: 1 },
+          { orderItemId: 'source-item-2', unitsPerBag: 10 },
+        ],
+      }],
+    });
+    dbMock.order.create.mockResolvedValueOnce({
+      id: 'rework-1', orderNo: 'GD-260731-001',
+      items: [{ id: 'rework-item-1', sequence: 1 }, { id: 'rework-item-2', sequence: 2 }],
+    });
+    await createReworkOrder({
+      ...validInput,
+      items: [...validInput.items, { ...validInput.items[0], sourceOrderItemId: 'source-item-2', quantity: 17 }],
+    }, ownerActor);
+    const group = { mode: OrderPackagingMode.UNPACKED, actualBagCount: 0 };
+    expect(dbMock.orderPackagingGroup.create.mock.calls[0][0].data).toMatchObject(group);
+    expect(dbMock.orderPricingRevision.create.mock.calls[0][0].data.snapshot.packagingGroups).toMatchObject([group]);
+    const child = dbMock.order.create.mock.calls[0][0].data.logs.create;
+    const original = dbMock.orderLog.create.mock.calls[0][0].data;
+    for (const log of [original, child]) {
+      expect(log.changedFields.packagingFactSources.after[0].members).toEqual([
+        { sourceOrderItemId: 'source-item-1', unitsPerBag: 1, bagCount: 0 },
+        { sourceOrderItemId: 'source-item-2', unitsPerBag: 10, bagCount: 0 },
+      ]);
+    }
   });
 
   it('结构化包装组存在时忽略客户端覆盖值，不改写 canonical 事实', async () => {

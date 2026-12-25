@@ -24,6 +24,17 @@ const ARTWORK_COUNTS = [1, 2, 3, 5, 8, 10] as const;
 const browserErrors = new WeakMap<Page, string[]>();
 const pdfSequence = new WeakMap<Page, number>();
 
+// 只按 macOS 产品版本选择基线。缺图或像素不同都由 Playwright 报错。
+const macOSMajor = process.platform === 'darwin'
+  ? execFileSync('/usr/bin/sw_vers', ['-productVersion'], { encoding: 'utf8' }).trim().split('.')[0]
+  : undefined;
+
+function expectPrintSnapshot(page: Page, name: string) {
+  return expect(page.locator('.work-order-document')).toHaveScreenshot(
+    macOSMajor === '27' ? ['macos-27', name] : name,
+  );
+}
+
 test.beforeAll(async () => {
   if (process.env.E2E_APPEND_ONLY_DATABASE_ISOLATED !== '1') {
     throw new Error('打印视觉回归须使用独立 E2E_DATABASE_URL，不能写入日常开发数据库');
@@ -584,9 +595,7 @@ test.describe('OrderPrintLayout 截图回归', () => {
 
       await expectSingleOrderQrPerSheet(page);
       await expectDeclaredPagination(page);
-      await expect(page.locator('.work-order-document')).toHaveScreenshot(
-        `order-print-${count}-designs.png`,
-      );
+      await expectPrintSnapshot(page, `order-print-${count}-designs.png`);
     });
   }
 
@@ -626,9 +635,7 @@ test.describe('OrderPrintLayout 截图回归', () => {
 
     await expectEverySheetFitsOneA4Page(page);
     expect(await renderPdfPageCount(page)).toBe(1);
-    await expect(page.locator('.work-order-document')).toHaveScreenshot(
-      'order-print-rich-context.png',
-    );
+    await expectPrintSnapshot(page, 'order-print-rich-context.png');
   });
 
   for (const itemCount of [2, 4]) {
@@ -647,7 +654,7 @@ test.describe('OrderPrintLayout 截图回归', () => {
       await expectSingleOrderQrPerSheet(page);
       await expectQrPayload(page, '.scan .qr svg', `http://localhost:3000/wo/${orderNo}?v=1`);
       await expectDeclaredPagination(page);
-      await expect(page.locator('.work-order-document')).toHaveScreenshot(`order-print-${itemCount}-complete-items.png`);
+      await expectPrintSnapshot(page, `order-print-${itemCount}-complete-items.png`);
     });
   }
 
@@ -671,7 +678,7 @@ test.describe('OrderPrintLayout 截图回归', () => {
         expect(retiredPrint.status()).toBe(404);
         expect(await retiredPrint.text()).not.toContain('<main class="work-order-document');
       }
-      await expect(page.locator('.work-order-document')).toHaveScreenshot(`order-print-main-flow-${taskCount}.png`);
+      await expectPrintSnapshot(page, `order-print-main-flow-${taskCount}.png`);
     });
   }
 
@@ -713,9 +720,7 @@ test.describe('OrderPrintLayout 截图回归', () => {
       'exact',
     );
     await expectDeclaredPagination(page);
-    await expect(page.locator('.work-order-document')).toHaveScreenshot(
-      'order-print-three-items.png',
-    );
+    await expectPrintSnapshot(page, 'order-print-three-items.png');
   });
 
   test('20 款工单的款式、图稿与工序按物理 A4 页拆分', async ({ page }) => {

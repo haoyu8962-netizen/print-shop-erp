@@ -4,12 +4,13 @@ import Decimal from 'decimal.js';
 // this version retrospectively; frozen settlements keep their own snapshot.
 export const DAILY_MINIMUM = { version: 1, effectiveFrom: '2026-10-06', amount: '100.00' } as const;
 
+type MinimumReport = { entryType: string; reversedBy: { id: string } | null; reportedCompletedQty: Decimal.Value };
+
 /** Reversed/mistaken registrations alone are not proof of a worked day. */
-export function hasMinimumProduction(reports: readonly { operation: { id: string }; reportedCompletedQty: Decimal.Value }[],
+export function hasMinimumProduction(reports: readonly MinimumReport[],
   wages: readonly { snapshot?: unknown; job: { workDate: Date | null; completedQty: Decimal.Value | null } }[], workDate: string): boolean {
-  const quantities = new Map<string, Decimal>();
-  for (const report of reports) quantities.set(report.operation.id, (quantities.get(report.operation.id) ?? new Decimal(0)).plus(report.reportedCompletedQty));
-  return [...quantities.values()].some(quantity => quantity.gt(0)) || wages.some(wage =>
+  // 冲正只撤销对应的原报工，同工序的其他有效报工仍可作为生产依据。
+  return reports.some(report => report.entryType === 'REPORT' && !report.reversedBy && new Decimal(report.reportedCompletedQty).gt(0)) || wages.some(wage =>
     !isCorrectedWage(wage.snapshot) && wage.job.workDate?.toISOString().slice(0, 10) === workDate && new Decimal(wage.job.completedQty ?? 0).gt(0));
 }
 
@@ -51,7 +52,6 @@ export function isPlannedCompletionSource(source: string | null | undefined): bo
   return source === 'ADMIN_BATCH' || source === 'SHIPMENT_AUTO';
 }
 
-type MinimumReport = { operation: { id: string }; reportedCompletedQty: Decimal.Value };
 type SourcedWage = { id: string; snapshot?: unknown; job: { workDate: Date | null; completedQty: Decimal.Value | null; recordSource: string | null } };
 type NonPieceworkJob = { jobId: string; recordSource: string | null };
 /** 旧进度报工没有任务编号，也没有代登记来源。 */

@@ -68,6 +68,7 @@ function report(
     reportedCompletedQty: new Decimal(amount.startsWith('-') ? -100 : 100),
     priceBook: { rules: [] },
     entryType: amount.startsWith('-') ? 'REVERSAL' : 'REPORT',
+    reversedBy: id === 'original' ? { id: 'reversal' } : null,
     reportedAt: new Date('2026-08-27T04:00:00.000Z'),
     operation: { id: `operation-${id}`, orderId, operationType },
   };
@@ -244,6 +245,24 @@ describe('piecework settlement read models', () => {
         operationCounts: { 打包入袋: 1, 打包装盒: 1 },
       }),
     ]);
+  });
+
+  it('跨日冲正只影响原报工，预览金额相同也要重新核对变化的生产依据', async () => {
+    dbMock.pieceworkSettlement.findMany.mockResolvedValue([]);
+    const row = { ...report('new', '120', 'PARTIAL'), reporterId: 'worker-1', reporter: { username: 'zhang', displayName: '张师傅' } };
+    const original = { ...row, id: 'other', amount: new Decimal(0) };
+    const preview = async () => (await getPieceworkSettlementDay({ workDate: '2026-10-06' })).candidates[0]!;
+    dbMock.productionReport.findMany.mockResolvedValue([row, original]);
+    const before = await preview();
+    dbMock.productionReport.findMany.mockResolvedValue([{ ...original, reversedBy: { id: 'next-day' } }, row]);
+    const after = await preview();
+    expect(after.payableAmount).toBe('120.00');
+    expect(after.payableAmount).toBe(before.payableAmount);
+    expect(after.previewBasis).not.toBe(before.previewBasis);
+    await expect(lockPieceworkSettlement({ reporterId: row.reporterId, workDate: '2026-10-06', actor: ACTOR,
+      now: new Date('2026-10-08T04:00:00Z'), preview: { basis: before.previewBasis, payableAmount: before.payableAmount } }))
+      .rejects.toMatchObject({ code: 'PREVIEW_CHANGED' });
+    expect(dbMock.pieceworkSettlement.create).not.toHaveBeenCalled();
   });
 
   it('预览标出全天请假的代登记日不补日薪', async () => {

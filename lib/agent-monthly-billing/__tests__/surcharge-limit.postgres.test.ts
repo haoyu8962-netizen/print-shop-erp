@@ -46,6 +46,7 @@ postgres.sequential('agent bill surcharge storage limit · real schema', () => {
       const itemId = (await db.agentMonthlyBillItem.findFirstOrThrow({ where: { billId }, select: { id: true } })).id;
       sources.push({ billId, itemId });
     }
+    await expect(surcharge(0, '6000000000.00')).resolves.toMatchObject({ requestedAmount: '6000000000.00' });
   });
 
   const surcharge = (index: number, amount: string) => createAgentMonthlyBillCredit({
@@ -54,7 +55,6 @@ postgres.sequential('agent bill surcharge storage limit · real schema', () => {
   }, admin);
 
   it('counts pending surcharges recorded against other source orders of the same agent', async () => {
-    await expect(surcharge(0, '6000000000.00')).resolves.toMatchObject({ requestedAmount: '6000000000.00' });
     await expect(surcharge(1, '6000000000.00')).rejects.toThrow('补收金额过大');
     expect(await db.agentMonthlyBillCredit.count({ where: { sourceItem: { bill: { agentUserId: salesId } } } })).toBe(1);
   });
@@ -71,7 +71,8 @@ postgres.sequential('agent bill surcharge storage limit · real schema', () => {
       const pending = Promise.allSettled([surcharge(0, '3000000000.00'), surcharge(1, '3000000000.00')]);
       await vi.waitFor(async () => {
         const waiting = await holder.query<{ count: string }>(
-          "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
+          `SELECT count(*) FROM pg_locks
+           WHERE locktype = 'advisory' AND NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`,
         );
         expect(Number(waiting.rows[0]!.count)).toBeGreaterThanOrEqual(2);
       }, { timeout: 15_000, interval: 100 });

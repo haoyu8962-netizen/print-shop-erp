@@ -45,7 +45,8 @@ test('按账期导出生成后响应丢失，浏览器重发同一表单取回�
     }
     await route.continue();
   });
-  await submit.click();
+  // 数据库先完成导出，浏览器随后才载入连接中断页。等新页面就绪再重发原表单。
+  await Promise.all([noJs.waitForEvent('load'), submit.click()]);
   await expect.poll(async () => (await exportsSinceStart()).map((row) => row.status)).toEqual(['READY']);
   const [first] = await exportsSinceStart();
   // 生成完成后筛选原值已擦除。

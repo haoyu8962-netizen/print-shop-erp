@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { Client } from 'pg';
 import AxeBuilder from '@axe-core/playwright';
-import { selectBillTheme, waitForBillPaint } from './_bill-ui';
-import { E2E_PASSWORD, E2E_USERS, getUserIdByUsername, login, seedSettledExternalSalesOrder } from './_helpers';
+import { confirmEmptyBillAfterSync, selectBillTheme, waitForBillPaint } from './_bill-ui';
+import { E2E_PASSWORD, E2E_USERS, getUserIdByUsername, login, seedDraftAgentMonthlyBill, seedSettledExternalSalesOrder } from './_helpers';
 
 test.use({ hasTouch: true });
 
@@ -470,17 +470,10 @@ test('驳回展示补正原因和图稿入口，暂停可申请取消，没有�
 
 test('管理员确认月账单后销售查看同一金额和冻结明细，其他销售不可访问', async ({ page }) => {
   const fixture = await seedSettledExternalSalesOrder({ customerRef: '销售账单隔离验收', settledFee: '123.45', settledAt: new Date('2026-08-15T00:00:00Z') });
-  const billId = `e2e-sales-bill-${randomUUID()}`;
-  await fixtureSql(async (db) => {
-    await db.query(`INSERT INTO "AgentMonthlyBill" (id,"agentUserId",period,"agentUsernameSnapshot","agentDisplayNameSnapshot","updatedAt") VALUES ($1,$2,$3,$4,$5,NOW())`, [billId, fixture.agentUserId, fixture.period, fixture.agentUsername, fixture.agentDisplayName]);
-  });
+  const billId = await seedDraftAgentMonthlyBill(fixture);
   // Confirmation invokes the administrator's real scoped synchronization and freezing command.
   await login(page, { from: `/owner/agent-bills/${billId}`, username: E2E_USERS.owner.username, password: E2E_PASSWORD });
-  // 准备的草稿还没有工单：首次确认先归集工单并要求核对，再按页面金额确认。
-  await page.getByRole('button', { name: '确认账单', exact: true }).click();
-  await expect(page.getByText('账单内容已更新，当前整单金额 ¥ 123.45，请核对后再次确认', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '确认账单', exact: true }).click();
-  await expect(page.getByRole('button', { name: '标记已收' })).toBeVisible();
+  await confirmEmptyBillAfterSync(page, { orders: 1, total: '¥ 123.45' });
   await page.context().clearCookies();
   await login(page, { from: '/sales/bills', username: fixture.agentUsername, password: E2E_PASSWORD });
   await page.getByRole('link', { name: `查看 ${fixture.period} 账单详情`, exact: true }).click();

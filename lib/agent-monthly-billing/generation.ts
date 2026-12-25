@@ -395,8 +395,9 @@ export async function synchronizeDraftBillInTx(
     },
     select: { id: true, billId: true, orderId: true },
   });
+  const candidateIdSet = new Set(candidateIds);
   const foreignMember = existing.find(
-    (item) => candidateIds.includes(item.orderId) && item.billId !== input.billId,
+    (item) => item.billId !== input.billId && candidateIdSet.has(item.orderId),
   );
   if (foreignMember) {
     throw new AgentMonthlyBillingError(
@@ -404,7 +405,6 @@ export async function synchronizeDraftBillInTx(
     );
   }
 
-  const candidateIdSet = new Set(candidateIds);
   const staleIds = existing
     .filter(
       (item) => item.billId === input.billId && !candidateIdSet.has(item.orderId),

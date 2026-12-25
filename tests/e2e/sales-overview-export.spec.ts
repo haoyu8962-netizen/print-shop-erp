@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { E2E_USERS, E2E_PASSWORD, login, withDb, seedDraftAgentMonthlyBill, seedSettledExternalSalesOrder, midPreviousShanghaiMonth } from './_helpers';
-import { selectBillTheme } from './_bill-ui';
+import { confirmEmptyBillAfterSync, selectBillTheme } from './_bill-ui';
 
 async function downloadCsv(page: Page, label: string) {
   const downloadPromise = page.waitForEvent('download');
@@ -34,16 +34,9 @@ test('销售总览联动列表、跨页账单导出和失败重试保持账号�
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await login(page, { from: `/owner/agent-bills/${billId}`, username: E2E_USERS.owner.username, password: E2E_PASSWORD });
-  // 准备的草稿还没有工单：首次确认先归集工单并要求核对，再按页面金额确认。
-  async function confirmSeededDraft(total: string) {
-    await page.getByRole('button', { name: '确认账单', exact: true }).click();
-    await expect(page.getByText(`账单内容已更新，当前整单金额 ¥ ${total}，请核对后再次确认`, { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: '确认账单', exact: true }).click();
-    await expect(page.getByRole('button', { name: '标记已收', exact: true })).toBeVisible();
-  }
-  await confirmSeededDraft('163.45');
+  await confirmEmptyBillAfterSync(page, { orders: 33, total: '¥ 163.45' });
   await page.goto(`/owner/agent-bills/${foreignBillId}`);
-  await confirmSeededDraft('999.99');
+  await confirmEmptyBillAfterSync(page, { orders: 1, total: '¥ 999.99' });
   await withDb(async (db) => {
     await db.query('UPDATE "Order" SET "customName"=$2 WHERE id=$1', [source.orderId, '后来改过的名称']);
   });

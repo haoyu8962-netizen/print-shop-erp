@@ -24,6 +24,7 @@ postgres.sequential('agent bill surcharge · real schema and triggers (owner 202
   let sourceBillId: string;
   let sourceItemId: string;
   let nextBillId: string;
+  let initialSurcharge: Awaited<ReturnType<typeof createAgentMonthlyBillCredit>>;
 
   beforeAll(async () => {
     await db.user.createMany({ data: [
@@ -46,6 +47,7 @@ postgres.sequential('agent bill surcharge · real schema and triggers (owner 202
     nextBillId = (await db.agentMonthlyBill.create({ data: {
       agentUserId: salesId, period: '2001-03', agentUsernameSnapshot: salesId, agentDisplayNameSnapshot: '补收测试销售',
     }, select: { id: true } })).id;
+    initialSurcharge = await request('SURCHARGE', '15.00');
   });
 
   afterAll(async () => {
@@ -60,7 +62,7 @@ postgres.sequential('agent bill surcharge · real schema and triggers (owner 202
     select: { memberSubtotal: true, adjustmentAmount: true, totalAmount: true, adjustments: { select: { amount: true }, orderBy: { createdAt: 'asc' } } } });
 
   it('allocates a surcharge on a confirmed source into the next DRAFT bill as a positive adjustment', async () => {
-    await expect(request('SURCHARGE', '15.00')).resolves.toMatchObject({ requestedAmount: '15.00', allocatedBillIds: [nextBillId] });
+    expect(initialSurcharge).toMatchObject({ requestedAmount: '15.00', allocatedBillIds: [nextBillId] });
     const bill = await nextBill();
     expect([bill.memberSubtotal, bill.adjustmentAmount, bill.totalAmount].map((value) => value.toFixed(2))).toEqual(['0.00', '15.00', '15.00']);
   });

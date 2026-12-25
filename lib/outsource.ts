@@ -1,5 +1,6 @@
 import { ProductionOperationMaterializationError } from './production/operation-materialization-service';
 import Decimal from 'decimal.js';
+import type { Prisma } from '../generated/prisma/client';
 import { OrderStatus, OutsourceStatus, Role } from '../generated/prisma/enums';
 import { db } from './db';
 import { paginatedResult, paginationWindow } from './admin/table';
@@ -71,6 +72,41 @@ function storableOutsourceAmount(
     throw new OutsourceError(`${label}必须是非负数，最多 10 位整数和 2 位小数`);
   }
   return amount.toFixed(2);
+}
+
+async function readOutsourceCreationAmount(
+  tx: Prisma.TransactionClient,
+  orderId: string,
+): Promise<string | null> {
+  // 建单审计与外协单在同一事务写入。原金额为空表示当时尚未报价。
+  const creation = await tx.businessAuditLog.findFirst({
+    where: { entityType: 'OutsourceOrder', entityId: orderId, action: 'CREATE' },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: { after: true },
+  });
+  const snapshot = creation?.after;
+  if (snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot) && 'amount' in snapshot) {
+    const amount = snapshot.amount;
+    if (amount !== null && typeof amount !== 'string' && typeof amount !== 'number') {
+      throw new OutsourceError('外协建单金额记录异常，请先对账');
+    }
+    return storableOutsourceAmount(amount, '外协建单金额');
+  }
+
+  // 旧单可能缺建单审计，并发改价的事务开始时间也不代表写入顺序。
+  // 同一快照中，当前金额和所有改前金额逐次抵消改后金额，只应剩下建单金额。
+  // ALL 保留重复次数（如 A → B → A），也能区分未报价与零元。
+  const originals = await tx.$queryRaw<Array<{ amount: Prisma.Decimal | null }>>`
+    WITH changes AS (
+      SELECT "previousAmount", "newAmount" FROM "OutsourceAmountChange" WHERE "outsourceOrderId" = ${orderId}
+    )
+    SELECT amount FROM "OutsourceOrder" WHERE id = ${orderId}
+    UNION ALL SELECT "previousAmount" FROM changes
+    EXCEPT ALL SELECT "newAmount" FROM changes
+    LIMIT 2
+  `;
+  if (originals.length !== 1) throw new OutsourceError('外协建单金额记录异常，请先对账');
+  return storableOutsourceAmount(originals[0].amount, '外协建单金额');
 }
 
 function sameOptionalDate(
@@ -168,11 +204,9 @@ type OutsourceTxClient = {
       specialRequirement: string | null;
       totalQty: number | null;
       expectedDate: Date | null;
-      amount: Decimal.Value | null;
       remark: string | null;
       createdById: string | null;
       itemSnapshots: Array<{ orderItemId: string; quantity: number }>;
-      amountChanges: Array<{ previousAmount: Decimal.Value | null }>;
     } | null>;
     create: (args: { data: unknown; select?: unknown }) => Promise<{ id: string }>;
   };
@@ -228,25 +262,14 @@ export async function createOutsourceOrder(
         specialRequirement: true,
         totalQty: true,
         expectedDate: true,
-        amount: true,
         remark: true,
         createdById: true,
         itemSnapshots: {
           select: { orderItemId: true, quantity: true },
         },
-        // 应付金额只能经 confirmOutsourceAmount 修改，且每次都留下变更记录；
-        // 最早一条的原金额就是创建时的金额（可能为空）。
-        amountChanges: {
-          select: { previousAmount: true },
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          take: 1,
-        },
       },
     });
     if (replay) {
-      const createdAmount = replay.amountChanges.length > 0
-        ? replay.amountChanges[0]!.previousAmount
-        : replay.amount;
       const exactNonQuantityPayload =
         replay.orderId === input.orderId &&
         replay.createdById === actor.id &&
@@ -256,10 +279,8 @@ export async function createOutsourceOrder(
         replay.craftDescription === craftDescription &&
         replay.specialRequirement === specialRequirement &&
         sameOptionalDate(replay.expectedDate, input.expectedDate) &&
-        (createdAmount === null
-          ? amount === null
-          : amount !== null && new Decimal(createdAmount).eq(amount)) &&
-        replay.remark === remark;
+        replay.remark === remark &&
+        (await readOutsourceCreationAmount(tx, replay.id)) === amount;
       if (!exactNonQuantityPayload) {
         throw new OutsourceError(
           '外协创建请求标识已被其他内容使用，请刷新后重试',

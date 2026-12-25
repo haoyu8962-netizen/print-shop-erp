@@ -264,7 +264,7 @@ function idempotencyLockKey(idempotencyKey: string): string {
   return `print-shop-erp:production-report-idempotency:${idempotencyKey}`;
 }
 
-async function lockCurrentPieceworkReportingDay(
+export async function lockCurrentPieceworkReportingDay(
   tx: Prisma.TransactionClient,
   reporterId: string,
 ): Promise<{ reportedAt: Date; workDate: string; workDateCol: Date }> {

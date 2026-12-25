@@ -1,14 +1,17 @@
 import 'dotenv/config';
 import { db } from '../lib/db';
-import { repairLegacyProductionEntry } from '../lib/production/legacy-entry';
+import { legacyProductionEntryCandidates, repairLegacyProductionEntry } from '../lib/production/legacy-entry';
 
 // Default is read-only. Apply only to the explicitly reviewed order IDs; each order
 // gets a fresh locked readiness check, keeps saved prices and produces an audit trail.
 async function main() {
   const args = process.argv.slice(2);
+  const keys = args.map(arg => arg.split('=', 1)[0]);
+  if (new Set(keys).size !== keys.length) throw new TypeError('每项参数只能指定一次，多个工单编号请用逗号分隔');
   const apply = args.includes('--apply');
   const actorId = args.find(arg => arg.startsWith('--actor='))?.slice(8);
-  const ids = args.find(arg => arg.startsWith('--ids='))?.slice(6).split(',').filter(Boolean);
+  const ids = args.find(arg => arg.startsWith('--ids='))?.slice(6).split(',').map(id => id.trim());
+  if (ids?.some(id => !id)) throw new TypeError('--ids 不能包含空的工单编号');
   if (args.some(arg => arg !== '--apply' && !arg.startsWith('--actor=') && !arg.startsWith('--ids='))) throw new TypeError('未知参数；用法：--actor=<管理员ID> [--ids=<工单ID,工单ID>] [--apply]');
   if (!actorId || (apply && !ids?.length)) throw new TypeError('用法：--actor=<管理员ID> [--ids=<工单ID,工单ID>] [--apply]；应用时必须指定已检查的工单');
   const actor = await db.user.findUniqueOrThrow({ where: { id: actorId }, select: { id: true, role: true, isActive: true } });
@@ -17,7 +20,7 @@ async function main() {
   let failures = 0;
   const seen = new Set<string>();
   do {
-    const orders = await db.order.findMany({ where: ids ? { id: { in: ids } } : { status: { in: ['PENDING_FACTORY', 'SUBMITTED', 'CONFIRMED'] } }, select: { id: true }, orderBy: { id: 'asc' }, take: 100, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}) });
+    const orders = await db.order.findMany({ where: ids ? { id: { in: ids } } : legacyProductionEntryCandidates, select: { id: true }, orderBy: { id: 'asc' }, take: 100, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}) });
     for (const order of orders) {
       seen.add(order.id);
       try { console.log(JSON.stringify(await repairLegacyProductionEntry(order.id, actor, apply))); }
