@@ -8,6 +8,7 @@ import { formatDateTimeShanghai } from '@/lib/format/dates';
 import { PageHeader, TableEmptyState, TableScrollArea, ReceiptNotice } from '@/components/ui-business';
 import { readReceipt } from '@/lib/admin/receipt';
 import { BillStatusBadge } from '@/components/business/bill/BillStatusBadge';
+import { BreadcrumbEntity } from '@/components/business/admin/breadcrumb-entity';
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -29,6 +30,7 @@ export default async function LegacyBillArchiveDetailPage({ params, searchParams
   return (
     <div className="space-y-6">
       <ReceiptNotice receipt={receipt} messages={{ issued: () => ({ title: '账单已出账', description: '账单已发出，进入应收跟进。' }) }} />
+      <BreadcrumbEntity label={`${bill.period} · #${bill.sequence}`} />
       <PageHeader
         title={`${bill.period} · #${bill.sequence} · ${bill.salesUser.displayName}`}
         subtitle={`发单 ${formatDateTimeShanghai(bill.issuedAt)} · 结清 ${formatDateTimeShanghai(bill.paidAt)}`}

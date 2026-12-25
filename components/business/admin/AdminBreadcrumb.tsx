@@ -51,7 +51,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   notifications: '推送配置',
   attention: '关注事项',
   analytics: '经营概览',
-  cdr: 'CDR 汇总',
+  cdr: 'CDR 汇总下载',
   'order-changes': '工单修改申请',
   pigsty: 'Pigsty 运维',
   salary: '薪资',
@@ -59,7 +59,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   piecework: '工序计件结算',
   hourly: '历史时薪档案',
   scheduling: '排产',
-  outsource: '外协',
+  outsource: '外协单',
   attendance: '工时录入',
   account: '账户',
   password: '修改密码',
@@ -169,7 +169,8 @@ export function resolveSegmentLabel(
     const dynamicDefault = DYNAMIC_CHILD_LABELS[parentPath];
     if (dynamicDefault) return entityLabel ?? dynamicDefault;
   }
-  return pageHeading ?? null;
+  // 非 cuid 形态的动态段（种子数据等）：优先用详情页交上来的名称，再回落 H1。
+  return entityLabel ?? pageHeading ?? null;
 }
 
 type BreadcrumbCrumb = {
@@ -324,7 +325,9 @@ export function AdminBreadcrumb({ role }: { role?: Role } = {}) {
                 )}
               </BreadcrumbItem>
               {!isLast && (
-                <BreadcrumbSeparator className={cn('shrink-0', shown && shown.replace('inline-flex', 'block'))} />
+                /* 直接复用条目的断点类：运行时拼出来的 xl:block 不会被 Tailwind 生成，
+                   中间级之间的箭头会整段消失。 */
+                <BreadcrumbSeparator className={cn('shrink-0', shown)} />
               )}
             </Fragment>
           );

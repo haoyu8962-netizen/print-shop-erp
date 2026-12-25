@@ -14,6 +14,7 @@ import { ProductionTaskStyles } from './ProductionTaskStyles';
 import { ProductionWageForm } from './ProductionWageForm';
 import { WageSupplementCloseForm } from './WageSupplementCloseForm';
 import { LateWageDueNote } from './LateWageDueNote';
+import { formatYmd } from '@/lib/format/dates';
 
 /** Admin-only: never pass internal wages into the sales detail model. */
 export async function ProductionJobPanel({ orderId }: { orderId: string }) {
@@ -56,11 +57,11 @@ export async function ProductionJobPanel({ orderId }: { orderId: string }) {
         {canOpenReview && job.laterQuantityRequest && <p className="text-sm">后续同款生产有数量申请待审批，<Link className="inline-flex min-h-11 items-center underline" href={`#production-job-${job.laterQuantityRequest.id}`}>先核定工单 v{job.laterQuantityRequest.version} 的申请</Link>后才能建立历史核对记录。</p>}
         {canOpenReview && !job.laterQuantityRequest && <ProductionFactReviewForm key={`open:${job.factReview?.revision}`} jobId={job.id} jobRevision={job.revision} reviewRevision={job.factReview?.revision ?? -1} mode="OPEN" />}
         {job.historical && needsReview && laterJobs.length > 0 && <ProductionFactReviewForm key={`included:${formKey}`} jobId={job.id} jobRevision={job.revision} reviewRevision={job.factReview!.revision} mode="INCLUDED_LATER"
-          quantity={job.requestedQty?.toString() ?? job.plannedQty.toString()} quantityLocked={!!job.requestedQty} workDate={job.workDate?.toISOString().slice(0, 10)} laterJobs={laterJobs.filter(next => next.workerId === job.workerId).map(next => ({ id: next.id, label: `v${next.workOrderVersion} · ${next.workerName} · ${next.completedQty} 个 · ${next.workDate?.toISOString().slice(0, 10)}` }))} />}
+          quantity={job.requestedQty?.toString() ?? job.plannedQty.toString()} quantityLocked={!!job.requestedQty} workDate={job.workDate?.toISOString().slice(0, 10)} laterJobs={laterJobs.filter(next => next.workerId === job.workerId).map(next => ({ id: next.id, label: `v${next.workOrderVersion} · ${next.workerName} · ${next.completedQty} 个 · ${formatYmd(next.workDate?.toISOString().slice(0, 10))}` }))} />}
         {job.factReview?.status === 'WAGES_DUE' && <div className="space-y-3"><p role="status" className="text-sm text-warning-foreground">实际生产已核定，原日工资已结算，本次工资待补发。</p>
           <LateWageDueNote evidence={job.factReview.evidence} />
           <ProductionFactReviewForm jobId={job.id} jobRevision={job.revision} reviewRevision={job.factReview.revision} mode="DISMISS_WAGE" /></div>}
-        {job.workDate && <p className="text-sm">实际生产日期：{job.workDate.toISOString().slice(0, 10)}</p>}
+        {job.workDate && <p className="text-sm">实际生产日期：{formatYmd(job.workDate.toISOString().slice(0, 10))}</p>}
         {job.wages.map(wage => <p key={wage.id} className="text-sm">{wage.worker.displayName}：{wage.amount === null ? '待补录提成' : formatMoney(wage.amount)}{wage.settlementId ? ' · 已结算' : ''}</p>)}
         {job.wageSupplements.map(row => <div key={row.id} className="space-y-2">
           <p role={row.status === 'DUE' ? 'status' : undefined} className="text-sm">{row.worker.displayName}：已结算 {formatMoney(row.previousAmount)}；{row.workerId === job.workerId ? '本人提成' : '协作提成'}{row.status === 'DUE' ? '待补发' : '补发已关闭'} {formatMoneyDelta(row.commissionAmount)}，抵扣保底后应补 {row.expectedAmount === null ? '待核定' : formatMoney(row.expectedAmount)}{row.status === 'DISMISSED' && row.resolutionReason ? ` · 关闭依据：${row.resolutionReason}` : ''}</p>

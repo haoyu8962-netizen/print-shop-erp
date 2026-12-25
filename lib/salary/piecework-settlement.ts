@@ -7,6 +7,7 @@ import {
 import { writeAuditLogInTx, type AuditActor, type ScheduledAuditActor } from '../audit-log';
 import { databaseClockNow, databaseNow } from '../background-jobs/clock';
 import { backgroundJobErrorCode } from '../background-jobs/policy';
+import { formatYmd } from '../format/dates';
 import { parseStrictYmd } from '../auth/schemas';
 import { todayShanghai } from '../dashboard/shanghai-clock';
 import { db } from '../db';
@@ -126,7 +127,7 @@ function assertClosedWorkDate(workDate: string, now: Date): void {
   if (workDate >= todayShanghai(now)) {
     throw new PieceworkSettlementError(
       'OPEN_WORK_DATE',
-      `不能锁定当前或未来日期的计件结算（${workDate}，上海日历）`,
+      `不能锁定当前或未来日期的计件结算（${formatYmd(workDate)}，上海时间）`,
     );
   }
 }

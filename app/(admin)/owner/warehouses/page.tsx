@@ -14,6 +14,7 @@ import {
   Warehouse,
 } from 'lucide-react';
 import { createStockTransferAction } from '@/actions/owner-inventory';
+import { ActiveStatusBadge } from '@/components/business/master-data/ActiveStatusBadge';
 import { PurchaseOrderStatusBadge } from '@/components/business/purchase/PurchaseStatusBadge';
 import { StockTransferForm } from '@/components/business/warehouse/StockTransferForm';
 import { WarehouseForms } from '@/components/business/warehouse/WarehouseForms';
@@ -33,6 +34,7 @@ import { requirePermission } from '@/lib/auth/permissions';
 import { formatDateShanghai, formatDateTimeShanghai } from '@/lib/format/dates';
 import { listRecentInventoryCounts } from '@/lib/inventory-count-posting';
 import { txReasonLabel } from '@/lib/material-labels';
+import { formatDecimalQuantity } from '@/lib/format/quantity';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { listRecentStockTransfers } from '@/lib/stock-transfer';
 import { getWarehouseDashboard } from '@/lib/warehouse';
@@ -158,12 +160,12 @@ async function WarehouseDashboardContent({
             <tbody>
               {dashboard.pendingReceipts.length === 0 ? <EmptyRow columns={7} text="暂无待收货明细" /> : dashboard.pendingReceipts.map((item) => (
                 <tr key={item.id} className="border-b last:border-0">
-                  <td className="px-3 py-2"><Link className="font-sans tabular-nums text-primary hover:underline" href={`/owner/purchases/${item.purchaseOrder.id}`}>{item.purchaseOrder.purchaseNo}</Link><div><PurchaseOrderStatusBadge status={item.purchaseOrder.status} /></div></td>
+                  <td className="px-3 py-2"><Link className="whitespace-nowrap font-sans tabular-nums text-primary hover:underline" href={`/owner/purchases/${item.purchaseOrder.id}`}>{item.purchaseOrder.purchaseNo}</Link><div><PurchaseOrderStatusBadge status={item.purchaseOrder.status} /></div></td>
                   <td className="px-3 py-2">{item.purchaseOrder.supplierName}</td>
                   <td className="px-3 py-2"><div>{externalPriceBusinessText(item.material.name)}</div><div className="font-sans tabular-nums text-xs text-muted-foreground">{item.material.code}</div></td>
-                  <td className="px-3 py-2 text-right font-sans tabular-nums">{item.orderedQuantity} {item.material.unit}</td>
-                  <td className="px-3 py-2 text-right font-sans tabular-nums">{item.receivedQuantity} {item.material.unit}</td>
-                  <td className="px-3 py-2 text-right font-sans tabular-nums font-semibold">{item.remainingQuantity} {item.material.unit}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right font-sans tabular-nums">{formatDecimalQuantity(item.orderedQuantity)} {item.material.unit}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right font-sans tabular-nums">{formatDecimalQuantity(item.receivedQuantity)} {item.material.unit}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right font-sans tabular-nums font-semibold">{formatDecimalQuantity(item.remainingQuantity)} {item.material.unit}</td>
                   <td className="px-3 py-2">{formatDateShanghai(item.purchaseOrder.expectedDate)}</td>
                 </tr>
               ))}
@@ -195,7 +197,7 @@ async function WarehouseDashboardContent({
                 <tr key={`${stock.materialId}:${stock.locationId}`} className="border-b last:border-0">
                   <td className="px-3 py-2"><div>{stock.warehouse.name} / {stock.location.name}</div><div className="font-sans tabular-nums text-xs text-muted-foreground">{stock.warehouse.code} / {stock.location.code}</div></td>
                   <td className="px-3 py-2"><div>{externalPriceBusinessText(stock.material.name)}</div><div className="font-sans tabular-nums text-xs text-muted-foreground">{stock.material.code}</div></td>
-                  <td className="px-3 py-2 text-right font-sans tabular-nums">{stock.currentStock} {stock.material.unit}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right font-sans tabular-nums">{formatDecimalQuantity(stock.currentStock)} {stock.material.unit}</td>
                 </tr>
               ))}
             </tbody>
@@ -215,7 +217,7 @@ async function WarehouseDashboardContent({
                   <td className="px-3 py-2"><div>{externalPriceBusinessText(transaction.material.name)}</div><div className="font-sans tabular-nums text-xs text-muted-foreground">{transaction.material.code}</div></td>
                   <td className="px-3 py-2"><Badge variant={transaction.direction === 'IN' ? 'outline' : 'secondary'}>{transaction.direction === 'IN' ? '入库' : '出库'} · {txReasonLabel(transaction.reasonType)}</Badge></td>
                   <td className="px-3 py-2">{transaction.warehouse?.name ?? '—'} / {transaction.location?.name ?? '—'}</td>
-                  <td className="px-3 py-2 text-right font-sans tabular-nums">{transaction.direction === 'IN' ? '+' : '-'}{transaction.quantity} {transaction.material.unit}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right font-sans tabular-nums">{transaction.direction === 'IN' ? '+' : '-'}{formatDecimalQuantity(transaction.quantity)} {transaction.material.unit}</td>
                   <td className="px-3 py-2">{transaction.operator.displayName}</td>
                 </tr>
               ))}
@@ -307,11 +309,7 @@ async function WarehouseSettingsContent({
                   {warehouse.isDefault ? (
                     <Badge variant="outline">默认</Badge>
                   ) : null}
-                  <Badge
-                    variant={warehouse.isActive ? 'outline' : 'secondary'}
-                  >
-                    {warehouse.isActive ? '启用' : '停用'}
-                  </Badge>
+                  <ActiveStatusBadge active={warehouse.isActive} />
                 </div>
               </div>
               <WarehouseMaintenance kind="warehouse" id={warehouse.id} name={warehouse.name} isActive={warehouse.isActive} isDefault={warehouse.isDefault} updatedAt={warehouse.updatedAt.toISOString()} />
@@ -331,11 +329,7 @@ async function WarehouseSettingsContent({
                       {location.isDefault ? (
                         <Badge variant="outline">默认</Badge>
                       ) : null}
-                      <Badge
-                        variant={location.isActive ? 'outline' : 'secondary'}
-                      >
-                        {location.isActive ? '启用' : '停用'}
-                      </Badge>
+                      <ActiveStatusBadge active={location.isActive} />
                     </div>
                     <WarehouseMaintenance kind="location" id={location.id} name={location.name} isActive={location.isActive} isDefault={location.isDefault} parentActive={warehouse.isActive} updatedAt={location.updatedAt.toISOString()} />
                   </div>
@@ -357,7 +351,7 @@ function DocumentList({ title, empty, rows }: { title: string; empty: string; ro
   return (
     <div className="rounded-xl border bg-card p-5 shadow-sm">
       <h2 className="mb-4 font-semibold">{title}</h2>
-      {rows.length === 0 ? <p className="text-sm text-muted-foreground">{empty}</p> : <div className="space-y-3">{rows.map((row) => <div key={row.id} className="flex flex-wrap items-start justify-between gap-3 rounded-lg border p-3"><div><div className="font-sans tabular-nums text-sm font-medium">{row.number}</div><div className="mt-1 text-xs text-muted-foreground">{row.description}</div><div className="mt-1 text-xs text-muted-foreground">{row.time}</div></div><Badge variant="outline">{row.quantity}</Badge></div>)}</div>}
+      {rows.length === 0 ? <p className="text-sm text-muted-foreground">{empty}</p> : <div className="space-y-3">{rows.map((row) => <div key={row.id} className="flex flex-wrap items-start justify-between gap-3 rounded-lg border p-3"><div><div className="font-sans tabular-nums text-sm font-medium">{row.number}</div><div className="mt-1 text-xs text-muted-foreground">{row.description}</div><div className="mt-1 text-xs text-muted-foreground">{row.time}</div></div><span className="whitespace-nowrap font-sans text-sm tabular-nums">{row.quantity}</span></div>)}</div>}
     </div>
   );
 }

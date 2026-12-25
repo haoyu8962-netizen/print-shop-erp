@@ -239,12 +239,12 @@ function FilterBar({
           ))}
         </NativeSelect>
       </div>
-      <Button type="submit" size="sm">
+      <Button type="submit" variant="outline">
         筛选
       </Button>
       <FilterClearLink formId="salary-hourly-filters"
         href="/owner/salary/hourly"
-        className={buttonVariants({ size: 'sm', variant: 'ghost' })}
+        className={buttonVariants({ variant: 'ghost' })}
       >
         清除筛选
       </FilterClearLink>

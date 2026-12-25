@@ -67,7 +67,7 @@ describe('getAdminMenuItems', () => {
       '新建工单',
       '工单修改申请',
       '采购单',
-      '外协',
+      '外协单',
       '车间用料',
       '工时录入',
       '账单',
@@ -263,7 +263,7 @@ describe('getAdminMenuItems', () => {
     expect(labels).not.toContain('产品分类');
     expect(labels).toContain('管理工作台');
     expect(labels).not.toContain('排产');
-    expect(labels).toContain('外协');
+    expect(labels).toContain('外协单');
     expect(labels).toContain('物料');
     expect(labels).toContain('车间用料');
     expect(labels).toContain('工时录入');
@@ -276,7 +276,7 @@ describe('getAdminMenuItems', () => {
       (i) => i.label === '工时录入',
     );
     expect(attendance?.requiredPermission).toBe('attendance:manage');
-    expect(labels).not.toContain('CDR 汇总');
+    expect(labels).not.toContain('CDR 汇总下载');
     const cdr = ADMIN_MODULES.find((module) => module.id === 'foreman.cdr');
     expect(cdr?.routeBase).toBe('/foreman/cdr');
     expect(cdr?.requiredPermission).toBe('design:bundle:create');
@@ -382,7 +382,7 @@ describe('getAdminMenuItems', () => {
     expect(labels).not.toContain('用料清单');
     expect(labels).not.toContain('客户/供应商');
     expect(labels).not.toContain('排产');
-    expect(labels).not.toContain('外协');
+    expect(labels).not.toContain('外协单');
     expect(labels).not.toContain('我的 Dashboard');
     expect(labels).toContain('新建工单');
     expect(labels).toContain('我的工单');

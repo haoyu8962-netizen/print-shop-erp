@@ -11,6 +11,7 @@ import {
   Role,
 } from '../../generated/prisma/enums';
 import { databaseClockNow } from '../background-jobs/clock';
+import { formatYmd } from '../format/dates';
 import { parseStrictYmd } from '../auth/schemas';
 import { todayShanghai } from '../dashboard/shanghai-clock';
 import { db } from '../db';
@@ -662,7 +663,7 @@ async function appendPricedProductionReport(
   if (!employmentCoversDate(workDateCol, account)) {
     throw new OperationReportingError(
       'ACCOUNT_NOT_AUTHORIZED',
-      `报工日 ${workDate} 不在当前账号的雇佣区间内`,
+      `报工日 ${formatYmd(workDate)} 不在当前账号的雇佣区间内`,
       { workDate },
     );
   }
@@ -675,7 +676,7 @@ async function appendPricedProductionReport(
   if (closedSettlement) {
     throw new OperationReportingError(
       'REPORTING_DAY_SETTLED',
-      `报工日 ${workDate} 的计件工资已经 ${closedSettlement.status}，本次报工未写入；请刷新后在当前工作日重试`,
+      `报工日 ${formatYmd(workDate)} 的计件工资已结算，本次报工未写入；请刷新后在当前工作日重试`,
       { workDate, settlementStatus: closedSettlement.status },
     );
   }

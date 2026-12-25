@@ -26,7 +26,7 @@ import {
   MACHINE_TYPE_LABELS,
   WORKER_TYPE_LABELS,
 } from '@/lib/auth/role-labels';
-import { formatDateShanghai, formatDateTimeShanghai } from '@/lib/format/dates';
+import { formatDateShanghai, formatDateTimeShanghai, formatYmd } from '@/lib/format/dates';
 import { Badge } from '@/components/ui/badge';
 import { PaymentStatusBadge } from '@/components/business/salary/SalaryStatusBadge';
 import { SalaryFloorBadge } from '@/components/business/salary/SalaryFloorBadge';
@@ -386,7 +386,7 @@ function HourlySalaryDetail({
             {dailyDetails.map((detail) => (
               <li key={detail.date} className="py-3">
                 <p className="font-sans tabular-nums font-medium">
-                  {detail.date}
+                  {formatYmd(detail.date)}
                 </p>
                 <p className="worker-wrap-anywhere mt-1 text-xs text-muted-foreground">
                   正常 {detail.normalHours} 小时 · 加班 {detail.otHours} 小时

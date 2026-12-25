@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { formatYmd } from '../../lib/format/dates';
 import { E2E_PASSWORD, login } from './_helpers';
 import { expectReadableAcrossThemes } from './_viewport-themes';
 import { archiveHourlyPayroll, salaryLedger, seedSalaryLedgerFixture, withLedgerDb } from './release-ledger-fixtures';
@@ -7,7 +8,7 @@ type Fixture = Awaited<ReturnType<typeof seedSalaryLedgerFixture>>;
 
 async function attendancePanel(page: Page, fixture: Fixture) {
   await page.goto(`/foreman/attendance?month=${fixture.month}&workerId=${fixture.worker.id}`);
-  const panel = page.locator('details').filter({ hasText: `${fixture.worker.name} · ${fixture.date}` });
+  const panel = page.locator('details').filter({ hasText: `${fixture.worker.name} · ${formatYmd(fixture.date)}` });
   await panel.locator('summary').click();
   await expect(panel.getByRole('button', { name: '保存', exact: true })).toBeVisible();
   return panel;
@@ -27,7 +28,7 @@ test('打包考勤录入走真实管理页面，历史时薪月结存档月份�
   await panel.getByLabel('正常工时', { exact: true }).fill('8');
   await panel.getByLabel('加班工时', { exact: true }).fill('2');
   await panel.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(panel.getByRole('status')).toContainText(`已保存 ${fixture.date} 的考勤`);
+  await expect(panel.getByRole('status')).toContainText(`已保存 ${formatYmd(fixture.date)} 的考勤`);
   let ledger = await salaryLedger(fixture.worker.id, fixture.month);
   expect(ledger.attendance).toHaveLength(1);
   expect(ledger.attendance[0]).toMatchObject({ normalHours: '8.00', otHours: '2.00',
@@ -35,7 +36,7 @@ test('打包考勤录入走真实管理页面，历史时薪月结存档月份�
   const attendanceId = ledger.attendance[0]!.id;
   panel = await attendancePanel(page, fixture);
   await panel.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(panel.getByRole('status')).toContainText(`已保存 ${fixture.date} 的考勤`);
+  await expect(panel.getByRole('status')).toContainText(`已保存 ${formatYmd(fixture.date)} 的考勤`);
   ledger = await salaryLedger(fixture.worker.id, fixture.month);
   expect(ledger.attendance).toHaveLength(1);
   expect(ledger.attendance[0]!.id).toBe(attendanceId);

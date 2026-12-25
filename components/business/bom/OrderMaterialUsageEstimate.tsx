@@ -45,23 +45,23 @@ export function OrderMaterialUsageEstimate({
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b text-left text-muted-foreground">
-                  <th className="py-2 pr-3">款式</th>
-                  <th className="py-2 pr-3">来源</th>
-                  <th className="py-2 pr-3">物料清单</th>
-                  <th className="py-2 pr-3">物料</th>
+                  <th className="px-3 py-2">款式</th>
+                  <th className="px-3 py-2">来源</th>
+                  <th className="px-3 py-2">物料清单</th>
+                  <th className="px-3 py-2">物料</th>
                 </tr>
               </thead>
               <tbody>
                 {estimate.items.map((item) => (
                   <tr key={item.orderItemId} className="border-b last:border-0">
-                    <td className="py-3 pr-3 align-top">
+                    <td className="px-3 py-3 align-top">
                       #{item.sequence} · {externalPriceBusinessText(item.itemName)}
                       <div className="font-sans tabular-nums text-xs text-muted-foreground">
                         数量 {item.quantity.toLocaleString('zh-CN')}
                       </div>
                     </td>
-                    <td className="py-3 pr-3 align-top">{sourceLabel(item.source)}</td>
-                    <td className="py-3 pr-3 align-top">
+                    <td className="px-3 py-3 align-top">{sourceLabel(item.source)}</td>
+                    <td className="px-3 py-3 align-top">
                       {item.bom ? (
                         <>
                           {externalPriceBusinessText(item.bom.name)}
@@ -75,7 +75,7 @@ export function OrderMaterialUsageEstimate({
                         </span>
                       )}
                     </td>
-                    <td className="py-3 pr-3 align-top">
+                    <td className="px-3 py-3 align-top">
                       {item.materials.length === 0 ? (
                         <span className="text-muted-foreground">{item.issue ? '未估算' : '暂无物料'}</span>
                       ) : (

@@ -34,6 +34,7 @@ import { buildOrderWhere, loadWorkerJobVersions } from './list-query';
 import { applyOutsourceScope, collectOutsourceCraftIds, outsourceCoverageApplies, findUndercoveredOutsourceItems } from '../outsource/coverage';
 import { promisedDaysLeft } from './promised-date';
 import { packagingCountSummaries, proposedPackText } from './change-request-display';
+import { formatYmd } from '../format/dates';
 import { shippedShipmentViolation } from './change-request-shipment-guard';
 import { canConfirmOrderPrinted } from './print-eligibility';
 import {
@@ -1065,7 +1066,7 @@ export function summarizeAdminOrderChange(
   const parsed = orderChangeRequestItemsSchema.safeParse(proposedChanges.items);
   if (!parsed.success) return null;
   const facts: string[] = [];
-  if ('promisedDate' in proposedChanges && (proposedChanges.promisedDate === null || typeof proposedChanges.promisedDate === 'string')) facts.push(`交期调整为 ${proposedChanges.promisedDate ?? '未设置'}`);
+  if ('promisedDate' in proposedChanges && (proposedChanges.promisedDate === null || typeof proposedChanges.promisedDate === 'string')) facts.push(`交期调整为 ${formatYmd(proposedChanges.promisedDate, '未设置')}`);
   for (const change of parsed.data) {
     if (change.operation === 'ADD') {
       facts.push(`新增款式 ${change.quantity.toLocaleString('zh-CN')} 个`);

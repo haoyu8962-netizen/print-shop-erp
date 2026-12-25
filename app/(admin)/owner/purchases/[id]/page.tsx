@@ -20,7 +20,9 @@ import { recordedLocationLabel } from '@/lib/warehouse-location-label';
 // 之前这里直接 receivedAt.toLocaleString('zh-CN')，走的是服务器本地
 // 时区——而部署里没有设 TZ，收货时间会随机器时区漂。
 import { formatDateShanghai, formatDateTimeShanghai } from '@/lib/format/dates';
+import { formatDecimalQuantity } from '@/lib/format/quantity';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
+import { BreadcrumbEntity } from '@/components/business/admin/breadcrumb-entity';
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -35,7 +37,7 @@ function decimal(value: unknown): string {
 function remaining(quantity: unknown, received: unknown): string {
   return new Decimal(String(quantity ?? 0))
     .minus(new Decimal(String(received ?? 0)))
-    .toFixed(2);
+    .toFixed();
 }
 
 function receiptLocationLabel(
@@ -73,6 +75,7 @@ export default async function OwnerPurchaseDetailPage({ params, searchParams }: 
     <div className="space-y-6">
       <VerifiedDraftReceipt actorId={actor.id} kind="purchase-new" entityId={id} receipt={receipt} />
       <ReceiptNotice receipt={receipt} noun="采购单" />
+      <BreadcrumbEntity label={order.purchaseNo} />
       <PageHeader
         title={`采购单：${order.purchaseNo}`}
         subtitle={`${order.supplierName} · ${order.supplierCode}`}
@@ -89,17 +92,17 @@ export default async function OwnerPurchaseDetailPage({ params, searchParams }: 
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b text-left text-muted-foreground">
-                <th className="py-2 pr-3">物料</th>
-                <th className="py-2 pr-3 text-right">采购数量</th>
-                <th className="py-2 pr-3 text-right">已收货</th>
-                <th className="py-2 pr-3 text-right">剩余</th>
-                <th className="py-2 pr-3 text-right">单位成本</th>
+                <th className="px-3 py-2">物料</th>
+                <th className="px-3 py-2 text-right">采购数量</th>
+                <th className="px-3 py-2 text-right">已收货</th>
+                <th className="px-3 py-2 text-right">剩余</th>
+                <th className="px-3 py-2 text-right">单位成本</th>
               </tr>
             </thead>
             <tbody>
               {order.items.map((item) => (
                 <tr key={item.id} className="border-b last:border-0">
-                  <td className="py-3 pr-3">
+                  <td className="px-3 py-3">
                     <div className="font-medium">
                       {externalPriceBusinessText(item.material.name)}
                     </div>
@@ -107,16 +110,16 @@ export default async function OwnerPurchaseDetailPage({ params, searchParams }: 
                       {item.material.code}
                     </div>
                   </td>
-                  <td className="py-3 pr-3 text-right font-sans tabular-nums text-xs">
-                    {decimal(item.quantity)} {item.material.unit}
+                  <td className="px-3 py-3 text-right font-sans tabular-nums text-xs">
+                    {formatDecimalQuantity(String(item.quantity))} {item.material.unit}
                   </td>
-                  <td className="py-3 pr-3 text-right font-sans tabular-nums text-xs">
-                    {decimal(item.receivedQuantity)} {item.material.unit}
+                  <td className="px-3 py-3 text-right font-sans tabular-nums text-xs">
+                    {formatDecimalQuantity(String(item.receivedQuantity))} {item.material.unit}
                   </td>
-                  <td className="py-3 pr-3 text-right font-sans tabular-nums text-xs">
-                    {remaining(item.quantity, item.receivedQuantity)} {item.material.unit}
+                  <td className="px-3 py-3 text-right font-sans tabular-nums text-xs">
+                    {formatDecimalQuantity(remaining(item.quantity, item.receivedQuantity))} {item.material.unit}
                   </td>
-                  <td className="py-3 pr-3 text-right font-sans tabular-nums text-xs">
+                  <td className="px-3 py-3 text-right font-sans tabular-nums text-xs">
                     {decimal(item.unitCost)}
                   </td>
                 </tr>

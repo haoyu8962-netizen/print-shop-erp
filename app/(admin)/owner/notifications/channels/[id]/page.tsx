@@ -7,6 +7,7 @@ import { SmartBotBindingPanel } from '@/components/business/notification/SmartBo
 import { LegacyNotificationChannels } from '@/components/business/notification/LegacyNotificationChannels';
 import { updateChannelAction } from '@/actions/owner-notifications';
 import { getChannel } from '@/lib/notification/admin';
+import { BreadcrumbEntity } from '@/components/business/admin/breadcrumb-entity';
 
 export const metadata = { title: '编辑通知目标 · 推送配置' };
 
@@ -47,24 +48,27 @@ export default async function EditChannelPage({
 
   return (
     <FormPage>
+      <BreadcrumbEntity label={channel.channelName} />
       <PageHeader
         title="编辑通知目标"
         subtitle="修改展示名称和启停状态。通知目标标识与传输方式不可修改。"
       />
-      <ChannelForm
-        mode="edit"
-        action={action}
-        initial={{
-          channelKey: channel.channelKey,
-          channelName: channel.channelName,
-          smartBotTargetMasked: targetMasked,
-          smartBotChatType: channel.smartBotChatType,
-          smartBotBoundAt: boundAt,
-          smartBotBotMatchesConfigured:
-            channel.smartBotBotMatchesConfigured,
-          isActive: channel.isActive,
-        }}
-      />
+      <section className="rounded-xl border bg-card p-6 shadow-sm">
+        <ChannelForm
+          mode="edit"
+          action={action}
+          initial={{
+            channelKey: channel.channelKey,
+            channelName: channel.channelName,
+            smartBotTargetMasked: targetMasked,
+            smartBotChatType: channel.smartBotChatType,
+            smartBotBoundAt: boundAt,
+            smartBotBotMatchesConfigured:
+              channel.smartBotBotMatchesConfigured,
+            isActive: channel.isActive,
+          }}
+        />
+      </section>
       <SmartBotBindingPanel
         channelId={channel.id}
         isBound={Boolean(channel.smartBotTargetId && channel.smartBotBoundAt)}

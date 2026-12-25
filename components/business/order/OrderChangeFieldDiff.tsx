@@ -3,6 +3,7 @@ import { groupPackagingChangeTexts, orderChangeDisplayFields, proposedPackText, 
 import { Badge } from '@/components/ui/badge';
 import { TableScrollArea } from '@/components/ui-business';
 import { resolveOrderItemFoilSides } from '@/lib/order/pricing-route';
+import { formatYmd } from '@/lib/format/dates';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 
 type SnapshotItem = {
@@ -282,8 +283,8 @@ export function OrderChangeFieldDiff({
   if (proposedChanges && typeof proposedChanges === 'object' && 'promisedDate' in proposedChanges &&
       (proposedChanges.promisedDate === null || typeof proposedChanges.promisedDate === 'string')) {
     const before = beforeSnapshot && typeof beforeSnapshot === 'object' && 'promisedDate' in beforeSnapshot && typeof beforeSnapshot.promisedDate === 'string'
-      ? beforeSnapshot.promisedDate : '未设置';
-    groups.unshift({ key: 'promised-date', title: '承诺交期', operation: '修改', rows: [{ key: 'promised-date', field: '承诺交期', before, after: proposedChanges.promisedDate ?? '未设置' }] });
+      ? formatYmd(beforeSnapshot.promisedDate, '未设置') : '未设置';
+    groups.unshift({ key: 'promised-date', title: '承诺交期', operation: '修改', rows: [{ key: 'promised-date', field: '承诺交期', before, after: formatYmd(proposedChanges.promisedDate, '未设置') }] });
   }
 
   const bagCounts = groupPackagingChangeTexts(readPackagingChanges(proposedChanges));

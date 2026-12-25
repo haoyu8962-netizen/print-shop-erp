@@ -1,6 +1,6 @@
 import { requirePermission } from '@/lib/auth/permissions';
 import { UnauthorizedError } from '@/lib/auth/errors';
-import { ActionNotice, PageHeader } from '@/components/ui-business';
+import { ActionNotice, EmptyState, PageHeader } from '@/components/ui-business';
 import { loadDispatchPageOrders } from '@/lib/production/dispatch-page';
 import { ProductionDispatchForm } from '@/components/business/production/ProductionDispatchForm';
 import Link from 'next/link';
@@ -11,7 +11,7 @@ export default async function ProductionDispatchPage({ searchParams }: { searchP
   const actor = await requirePermission('production:manage').catch((error: unknown) => { if (error instanceof UnauthorizedError) return null; throw error; });
   if (!actor || actor.role !== 'ADMIN') return <div className="space-y-4"><PageHeader title="安排生产师傅" /><ActionNotice tone="warning" title="仅管理员可安排生产，请联系管理员。" /></div>;
   const ids = [...new Set(((await searchParams).ids ?? '').split(',').filter(Boolean))];
-  if (!ids.length || ids.length > 20) return <div className="space-y-4"><PageHeader title="安排生产师傅" /><p>请在工单列表选择 1–20 张工单。</p></div>;
+  if (!ids.length || ids.length > 20) return <div className="space-y-4"><PageHeader title="安排生产师傅" /><EmptyState title={ids.length ? '一次最多安排 20 张工单' : '尚未选择工单'} description="请在工单列表选择 1–20 张工单。" action={<Link href="/orders" className={buttonVariants({ variant: 'outline', className: 'min-h-11' })}>返回工单列表</Link>} /></div>;
   const rows = await loadDispatchPageOrders(ids);
   const blocked = rows.filter(row => row.issues?.length);
   if (blocked.length) return <div className="min-w-0 space-y-5">

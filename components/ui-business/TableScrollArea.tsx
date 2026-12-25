@@ -1,6 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
+import { TABLE_HEAD_STYLE } from '@/components/ui/table';
 import { useHorizontalScrollCue } from '@/components/ui/use-horizontal-scroll-cue';
 
 export type TableScrollAreaProps = Omit<
@@ -30,6 +31,7 @@ export function TableScrollArea({
       tabIndex={0}
       className={cn(
         'admin-horizontal-scroll-cue w-full overflow-x-auto [&_thead_th]:whitespace-nowrap overscroll-x-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+        TABLE_HEAD_STYLE,
         className,
       )}
     >

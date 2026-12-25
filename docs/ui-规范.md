@@ -166,7 +166,7 @@ gates:
 | 批量 / 冲突 | `BatchActionResult`、`ConflictResolutionPanel` |
 | 长任务 / 终态 | `LongTaskReceipt`、`TerminalReadOnlyBanner` |
 | 环境提示 | `EnvNotice` |
-| 横向表格 | `TableScrollArea`（裸 `<table>` 必须包裹） |
+| 横向表格 | `TableScrollArea`（裸 `<table>` 必须包裹；表头字号、底色与分隔线由 `components/ui/table.tsx` 的 `TABLE_HEAD_STYLE` 统一提供，不逐页重写） |
 | 复制 | `useCopyToClipboard` |
 
 ## 4. 格式化
@@ -175,7 +175,7 @@ gates:
 
 ### 4.1 金额
 
-- 唯一 formatter：`lib/dashboard/format.ts` 的 `formatMoney`，输出 `¥ 1,234.56`（千分位、两位小数、`¥` 后一个空格）；模板内不带币符号用 `formatMoneyPlain`；需要固定四位对齐的单价列用 `lib/format/unit-price.ts` 的 `formatUnitPrice`；费率与阶梯价（每下 / 每板 / 时薪 / 数量档价）用同文件的 `formatRate`（2–4 位小数去尾零，至少两位）。
+- 唯一 formatter：`lib/dashboard/format.ts` 的 `formatMoney`，输出 `¥ 1,234.56`（千分位、两位小数、`¥` 后一个空格；负数写作 `-¥ 1,234.56`，舍入为零时不带负号）；模板内不带币符号用 `formatMoneyPlain`；需要固定四位对齐的单价列用 `lib/format/unit-price.ts` 的 `formatUnitPrice`；费率与阶梯价（每下 / 每板 / 时薪 / 数量档价）用同文件的 `formatRate`（2–4 位小数去尾零，至少两位）。
 - 不允许第二个 `formatMoney` / `money` / `formatCurrency` 定义，也不允许 `¥ ${x}` 直接拼接服务端字符串（门禁 §10）。差额用 `formatMoneyDelta`。
 - 金额列右对齐并 `tabular-nums`。
 - 无值用 `—`；未知金额不得显示为 `0`。
@@ -183,7 +183,7 @@ gates:
 ### 4.2 数量、日期、尺寸
 
 - 数量千分位：`n.toLocaleString('zh-CN')`（允许，无小数位选项）。
-- 日期：`formatDateShanghai` → `YYYY/MM/DD`；日期时间：`formatDateTimeShanghai` → `YYYY/MM/DD HH:mm`；HTML date input 与 URL 日历参数：`formatDateInputShanghai` → `YYYY-MM-DD`；datetime-local：`formatDateTimeLocalShanghai`。均在 `lib/format/dates.ts`。
+- 日期：`formatDateShanghai` → `YYYY/MM/DD`；已是上海日历日的 `YYYY-MM-DD` 字符串在界面上用 `formatYmd` → `YYYY/MM/DD`；日期时间：`formatDateTimeShanghai` → `YYYY/MM/DD HH:mm`；HTML date input 与 URL 日历参数：`formatDateInputShanghai` → `YYYY-MM-DD`；datetime-local：`formatDateTimeLocalShanghai`。均在 `lib/format/dates.ts`。
 - `app/` 与 `components/` 使用统一日期函数。`lib/` 层对 `@db.Date` 与 `promisedDate`（均存日历日 UTC 零点）允许使用 UTC 切片。Intl 日期实例由统一日期模块维护。
 - 毫米尺寸统一 `宽 × 高 mm`。
 - 未知内部枚举显示「未识别配置」，不回显原始 token。

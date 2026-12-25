@@ -51,7 +51,7 @@ describe('resolveSegmentLabel', () => {
   });
 
   it('模块表里的段优先于本地映射，漏网段不露出英文路由', () => {
-    expect(resolveSegmentLabel('cdr', null)).toBe('CDR 汇总');
+    expect(resolveSegmentLabel('cdr', null)).toBe('CDR 汇总下载');
     expect(resolveSegmentLabel('order-changes', null)).toBe('工单修改申请');
     expect(resolveSegmentLabel('e2e-admin-ui-missing', null)).toBeNull();
   });

@@ -83,7 +83,7 @@ describe('admin name-first order list', () => {
         expect(host.textContent).not.toContain('GD-260902-001');
         expect(host.textContent).not.toContain('INTERNAL-SECOND');
         expect(host.textContent).toContain('业务员甲');
-        for (const label of ['局部烫金', '专版烫金', '彩印', '2099-12-31']) expect(host.textContent).toContain(label);
+        for (const label of ['局部烫金', '专版烫金', '彩印', '2099/12/31']) expect(host.textContent).toContain(label);
         expect(host.textContent).not.toContain('26777');
         await page.getByRole('checkbox', { name: '选择本页 2 项工单', exact: true }).click();
         await expect.element(page.getByRole('region', { name: '工单批量操作' })).toBeVisible();

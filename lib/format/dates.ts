@@ -72,6 +72,18 @@ export function formatDateInputShanghai(
   return SHANGHAI_DATE_INPUT.format(d);
 }
 
+/**
+ * 把已经是上海日历日的 YYYY-MM-DD 字符串转成界面口径 YYYY/MM/DD（ui-规范 §4.2）。
+ * 只换分隔符、不经过 Date，因此不会跨时区漂一天；其它形状原样返回。
+ */
+export function formatYmd(
+  ymd: string | null | undefined,
+  fallback = '—',
+): string {
+  if (!ymd) return fallback;
+  return /^\d{4}-\d{2}-\d{2}$/.test(ymd) ? ymd.replaceAll('-', '/') : ymd;
+}
+
 /** YYYY-MM-DDTHH:mm（Asia/Shanghai），用于 HTML datetime-local input。 */
 export function formatDateTimeLocalShanghai(d: Date): string {
   const values = Object.fromEntries(

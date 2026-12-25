@@ -12,9 +12,8 @@ import {
 } from '@/lib/order/change-request-list';
 import { packagingCountSummaries, proposedPackText } from '@/lib/order/change-request-display';
 import { parsePositiveInt } from '@/lib/admin/table';
-import { formatDateTimeShanghai } from '@/lib/format/dates';
+import { formatDateTimeShanghai, formatYmd } from '@/lib/format/dates';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
-import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
 import {
   Table,
@@ -30,7 +29,7 @@ import {
   ChangeRequestStatusBadge,
   ChangeRequestTypeBadge,
 } from '@/components/business/order/ChangeRequestStatusBadge';
-import { EmptyState, PageHeader } from '@/components/ui-business';
+import { EmptyState, PageHeader, StatusBadge } from '@/components/ui-business';
 
 export const metadata = {
   title: '工单修改申请',
@@ -67,12 +66,9 @@ export default async function OrderChangesPage({ searchParams }: PageProps) {
         title="工单修改申请"
         subtitle="仅展示待审核的修改或取消申请；已处理记录保留在对应工单的审计轨迹中。"
         actions={
-          <Badge
-            variant="outline"
-            className="border-warning/40 bg-warning/10 text-warning-foreground"
-          >
+          <StatusBadge tone={result.total > 0 ? 'warning' : 'neutral'}>
             待审核 {result.total}
-          </Badge>
+          </StatusBadge>
         }
       />
 
@@ -259,7 +255,7 @@ function summarizePendingRequest(
 
   const proposed = request.proposedChanges as { items?: unknown[]; promisedDate?: string | null } | null;
   const dueDate = proposed?.promisedDate;
-  const dateSummary = dueDate === undefined ? '' : dueDate === null ? '清除承诺交期' : `交期改为 ${dueDate}`;
+  const dateSummary = dueDate === undefined ? '' : dueDate === null ? '清除承诺交期' : `交期改为 ${formatYmd(dueDate)}`;
   const items = proposed?.items;
   if (!Array.isArray(items) || items.length === 0) {
     const kind = request.modifyKind

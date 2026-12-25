@@ -12,24 +12,28 @@ import { mutatePieceworkRulesAction } from '@/actions/owner-piecework-rules';
 import type { PieceworkActionResult } from '@/actions/owner-piecework-rules.types';
 import type { PieceworkAdminBook } from '@/lib/salary/piecework-admin';
 import { PIECEWORK_RATE_FIELDS, FOIL_WAGE_FIELDS } from '@/lib/salary/piecework-admin-input';
-import { formatDateTimeLocalShanghai, formatDateTimeShanghai } from '@/lib/format/dates';
+import { formatDateTimeLocalShanghai, formatDateTimeShanghai, formatYmd } from '@/lib/format/dates';
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Input } from '@/components/ui/input';
-import { FormMessage } from '@/components/ui-business';
+import { FormMessage, StatusBadge } from '@/components/ui-business';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
-import { Badge } from '@/components/ui/badge';
+import { CUSTOMER_PRICE_BOOK_VERSION_STATUS_REGISTRY, type CustomerPriceBookVersionStatus } from '@/lib/ui/status-registry';
 
 function rateFor(book: PieceworkAdminBook | undefined, field: RateField) {
   const rule = book?.rules.find((r) => r.operationType === field.operationType && r.unit === field.unit);
   return rule?.['column' in field ? field.column : 'amount'] ?? '';
 }
-function stateLabel(book: PieceworkAdminBook, now: string) {
-  if (book.status === 'CANCELLED') return '已取消';
-  if (book.status === 'DRAFT') return '草稿';
-  if (book.effectiveFrom > now) return '待生效';
-  if (book.effectiveTo && book.effectiveTo <= now) return '历史版本';
-  return '当前生效';
+function versionStatus(book: PieceworkAdminBook, now: string): CustomerPriceBookVersionStatus {
+  if (book.status === 'CANCELLED') return 'CANCELLED';
+  if (book.status === 'DRAFT') return 'DRAFT';
+  if (book.effectiveFrom > now) return 'SCHEDULED';
+  if (book.effectiveTo && book.effectiveTo <= now) return 'HISTORICAL';
+  return 'CURRENT';
+}
+function VersionBadge({ status }: { status: CustomerPriceBookVersionStatus }) {
+  const definition = CUSTOMER_PRICE_BOOK_VERSION_STATUS_REGISTRY[status];
+  return <StatusBadge tone={definition.tone} dot={definition.dot}>{definition.label}</StatusBadge>;
 }
 type RateField = typeof PIECEWORK_RATE_FIELDS[number] | typeof FOIL_WAGE_FIELDS[number];
 const allFields: RateField[] = PIECEWORK_RATE_FIELDS.flatMap((field) => [field, ...FOIL_WAGE_FIELDS.filter((fee) => fee.operationType === field.operationType)] as RateField[]);
@@ -37,7 +41,7 @@ export function PieceworkPriceBookForm({ books, now, personal, cancellationEnabl
   const fields = allFields.filter((f) => !personal || f.operationType === personal.lane);
   const canEdit = !personal || personal.canEdit;
   const mutate = personal ? mutatePersonalPieceworkAction.bind(null, personal.workerId) : mutatePieceworkRulesAction;
-  const current = books.find((b) => stateLabel(b, now) === '当前生效');
+  const current = books.find((b) => versionStatus(b, now) === 'CURRENT');
   const unifiedAt = books.find((b) => b.status === 'DRAFT')?.effectiveFrom || now;
   const unifiedReference = personal?.unifiedBooks.find((b) => b.status === 'PUBLISHED' && b.effectiveFrom <= unifiedAt && (!b.effectiveTo || b.effectiveTo > unifiedAt));
   const draft = books.find((book) => book.status === 'DRAFT');
@@ -74,7 +78,7 @@ export function PieceworkPriceBookForm({ books, now, personal, cancellationEnabl
       {(!personal || personal.lane === 'PACKING') && <p>包装按实际完成袋数或盒数 × 对应工价计算，不按数量分档。</p>}
       <div className="space-y-1">
         <p className="font-medium text-foreground">师傅日薪保底：100 元</p>
-        <p>从 {DAILY_MINIMUM.effectiveFrom} 起，按上海工作日合计同一师傅当天全部提成：不超过 100 元只发 100 元，超过则只发提成，不另加日薪。</p>
+        <p>从 {formatYmd(DAILY_MINIMUM.effectiveFrom)} 起，按上海工作日合计同一师傅当天全部提成：不超过 100 元只发 100 元，超过则只发提成，不另加日薪。</p>
         <p>当天有生产登记或已确认的出勤即可计薪；有出勤但提成为 0 元、半天出勤也发 100 元。无出勤且无生产记录不计薪。统一与个人工价均适用，历史已锁定工资不重算。</p>
       </div>
     </div>
@@ -84,8 +88,8 @@ export function PieceworkPriceBookForm({ books, now, personal, cancellationEnabl
     {!draft && canEdit && <form aria-busy={pending} action={action}><Button type="submit" name="intent" value="create" disabled={pending}>{pending ? '正在创建…' : '新建调价草稿'}</Button></form>}
     {draft && canEdit && <DraftEditor unifiedReference={unifiedReference} personal={Boolean(personal)} fields={fields} key={`${draft.version}:${draft.updatedAt}`} draft={draft} previous={previous} action={action} pending={pending} fieldErrors={state?.fieldErrors} />}
     <div className="space-y-3">
-      {books.filter((b) => b.status !== 'DRAFT').map((book) => <Disclosure key={book.version} className="rounded-lg border p-3" open={cancelled?.id === book.id || ['当前生效', '待生效'].includes(stateLabel(book, now))}>
-        <DisclosureSummary ref={(node) => { if (node) summaries.current.set(book.id, node); else summaries.current.delete(book.id); }} className="flex-wrap gap-2">第 {book.version} 版 <Badge variant="outline">{stateLabel(book, now)}</Badge> · {formatDateTimeShanghai(new Date(book.effectiveFrom))}</DisclosureSummary>
+      {books.filter((b) => b.status !== 'DRAFT').map((book) => <Disclosure key={book.version} className="rounded-lg border p-3" open={cancelled?.id === book.id || ['CURRENT', 'SCHEDULED'].includes(versionStatus(book, now))}>
+        <DisclosureSummary ref={(node) => { if (node) summaries.current.set(book.id, node); else summaries.current.delete(book.id); }} className="flex-wrap gap-2">第 {book.version} 版 <VersionBadge status={versionStatus(book, now)} /> · {formatDateTimeShanghai(new Date(book.effectiveFrom))}</DisclosureSummary>
         {personal && <p className="mt-3 text-sm">{book.useUnifiedRates ? '使用统一工价' : '使用个人工价'}</p>}
         <dl className="mt-3 grid gap-3 sm:grid-cols-2">
           {(book.useUnifiedRates ? [] : allFields.filter((f) => (!personal || book.rules.some((r) => r.unit === f.unit)) && (!('column' in f) || rateFor(book, f) !== ''))).map((field) => <div key={field.key}><dt className="text-sm text-muted-foreground">{field.label}</dt><dd>{rateFor(book, field) || '未配置'} {rateFor(book, field) && field.unitLabel}</dd></div>)}

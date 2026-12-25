@@ -9,6 +9,7 @@ import {
 import { parseStrictYmd } from '../auth/schemas';
 import { databaseClockNow } from '../background-jobs/clock';
 import { todayShanghai } from '../dashboard/shanghai-clock';
+import { formatYmd } from '../format/dates';
 import { db } from '../db';
 import { orderCascadeLockKey } from '../order/locks';
 import { lockCurrentPieceworkReportingDay } from './operation-reporting';
@@ -322,7 +323,7 @@ async function reportProductionProgressInTx(
     const workDateCol = day?.workDateCol ?? parseStrictYmd(workDate);
     if (!workDateCol) throw new ProgressReportingError('INVALID_INPUT', '数据库报工日期非法');
     if (!employmentCoversDate(workDateCol, account)) {
-      throw new ProgressReportingError('ACCOUNT_NOT_AUTHORIZED', `报工日 ${workDate} 不在当前账号的雇佣区间内`);
+      throw new ProgressReportingError('ACCOUNT_NOT_AUTHORIZED', `报工日 ${formatYmd(workDate)} 不在当前账号的雇佣区间内`);
     }
     if (day && await tx.pieceworkSettlement.findUnique({
       where: { reporterId_workDate: { reporterId: account.id, workDate: workDateCol } },

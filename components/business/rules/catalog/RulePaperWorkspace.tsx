@@ -77,7 +77,7 @@ export function RulePaperWorkspace({
       <div className="border-b p-4 sm:p-5">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 id="paper-master-data-heading" className="text-base font-bold">
+            <h2 id="paper-master-data-heading" className="text-base font-semibold">
               纸张主数据
             </h2>
           </div>
@@ -147,7 +147,7 @@ export function RulePaperWorkspace({
                     <FileText className="size-5" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <h3 className="admin-wrap-anywhere text-sm font-bold">
+                    <h3 className="admin-wrap-anywhere text-sm font-semibold">
                       {name}
                     </h3>
                     <p className="admin-wrap-anywhere mt-1 font-mono text-xs text-muted-foreground">

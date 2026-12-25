@@ -302,7 +302,7 @@ describe('admin order workspace restrained semantic colors', () => {
       expectTextToken(rowText('ready', '费用已核定'), '--muted-foreground');
       expectTextToken(rowText('legacy', '待打印'), '--muted-foreground');
       expectTextToken(rowText('legacy', '急单'), '--warning-foreground');
-      expectTextToken(rowText('legacy', '2026-09-10'), '--warning-foreground');
+      expectTextToken(rowText('legacy', '2026/09/10'), '--warning-foreground');
       // 待工厂核价 = 主强调，不是风险也不是失败（§4.3）。
       expectTextToken(rowText('pricing', '待核价 · 缺少专版报价'), '--primary');
       expectTextToken(rowText('pricing', '待工厂核价'), '--primary');
@@ -311,7 +311,7 @@ describe('admin order workspace restrained semantic colors', () => {
       expectTextToken(rowText('rejected', '设计文件不符，已驳回'), '--destructive');
       const overdue = rowText('overdue', '逾期 7 天');
       expectTextToken(overdue, '--destructive');
-      expectTextToken(rowText('overdue', '2026-09-01'), '--destructive');
+      expectTextToken(rowText('overdue', '2026/09/01'), '--destructive');
       expectTextToken(rowText('legacy', '剩 2 天'), '--warning-foreground');
       for (const row of host.querySelectorAll<HTMLElement>('li[data-order-id]')) expectNeutralCard(row);
     });

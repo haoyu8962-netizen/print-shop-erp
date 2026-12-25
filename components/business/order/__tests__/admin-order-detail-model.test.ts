@@ -332,7 +332,7 @@ describe('list/detail delivery and craft consistency', () => {
     const model = buildAdminOrderDetailModel(input);
     expect(model.craft).toBe('专版烫金 · 彩印');
     expect(model.items[0]!.specs[0]!.value).toBe('彩印');
-    expect(model.due).toBe('2099-12-31');
+    expect(model.due).toBe('2099/12/31');
     expect(model.dueLeft).toBe('');
   });
   it('uses the same imminent and overdue delivery labels as the list', () => {

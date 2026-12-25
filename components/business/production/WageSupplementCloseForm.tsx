@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { ConfirmActionController, ConfirmActionDialog } from '@/components/ui-business';
 import { closeProductionWageSupplementAction } from '@/actions/production-dispatch';
 import { formatMoney, formatMoneyDelta } from '@/lib/dashboard/format';
+import { formatYmd } from '@/lib/format/dates';
 
 /**
  * 业主 2026-12-04 规则 4：线下补付后据证关闭提成待补发。
@@ -34,7 +35,7 @@ export function WageSupplementCloseForm({ supplementId, revision, workerName, wo
       onClick={openConfirmation}>{pending ? '正在保存…' : '据证关闭待补工资'}</Button>
     <ConfirmActionController level="L2" formId={formId} disabled={disabled} open={confirming} onOpenChange={setConfirming} focusReturnRef={triggerRef}>
       <ConfirmActionDialog action="关闭待补工资"
-        changes={[{ label: `${workerName} · ${workDate}`, old: '待补发', new: '已关闭' }]}
+        changes={[{ label: `${workerName} · ${formatYmd(workDate)}`, old: '待补发', new: '已关闭' }]}
         consequences={[
           `本条提成 ${formatMoneyDelta(commissionAmount)}，抵扣保底后应补 ${expectedAmount === null ? '待核定' : formatMoney(expectedAmount)}。`,
           '关闭后不可撤销，不能再改回待补发；请确认已线下补付或有证据无需补发。',

@@ -82,7 +82,7 @@ function Section({
   return (
     <section className="space-y-3">
       <div>
-        <h2 className="text-lg font-semibold">{title}</h2>
+        <h2 className="text-base font-semibold">{title}</h2>
         {description ? (
           <p className="mt-1 text-sm text-muted-foreground">{description}</p>
         ) : null}
@@ -467,10 +467,11 @@ function SearchReadinessTable({ rows }: { rows: SearchIndexReadiness[] }) {
           </thead>
           <tbody className="divide-y">
             {rows.map((row) => (
-              <tr key={row.surfaceKey}>
+              <tr key={row.surfaceKey} className="align-top">
                 <td className="px-3 py-2">
                   <div className="font-medium">{row.businessArea}</div>
-                  <div className="mt-1 font-mono text-xs text-muted-foreground">
+                  {/* 路由串没有可断点，不限宽会把第一列撑到上千像素、把其余列推出视口。 */}
+                  <div className="mt-1 w-64 break-all font-mono text-xs text-muted-foreground">
                     {row.routePath}
                   </div>
                   <div className="mt-1 text-xs text-muted-foreground">
@@ -526,7 +527,12 @@ function SqlBlock({
   emptyLabel: string;
 }) {
   return sql ? (
-    <code className="block max-w-[420px] whitespace-pre-wrap break-all rounded-md bg-muted px-2 py-1 text-xs">
+    <code
+      role="group"
+      aria-label="SQL 语句"
+      tabIndex={0}
+      className="block max-h-60 w-[420px] overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-muted px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
       {sql}
     </code>
   ) : (
@@ -679,7 +685,12 @@ function QueryObservabilityTable({
                     </div>
                   </td>
                   <td className="px-3 py-2">
-                    <code className="block max-w-[420px] whitespace-pre-wrap break-all rounded-md bg-muted px-2 py-1 text-xs">
+                    <code
+      role="group"
+      aria-label="SQL 语句"
+      tabIndex={0}
+      className="block max-h-60 w-[420px] overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-muted px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
                       {row.diagnosticSql}
                     </code>
                   </td>

@@ -23,7 +23,6 @@ import {
 } from '@/lib/order/sales-list-presentation';
 import { cn } from '@/lib/utils';
 import { OrderPurposeBadge } from './OrderPurposeBadge';
-import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
@@ -42,7 +41,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { EmptyState, StatusBadge, useCopyToClipboard } from '@/components/ui-business';
-import { promisedDateAlertDefinition, SALES_AGENT_MONTHLY_BILL_STATUS_REGISTRY } from '@/lib/ui/status-registry';
+import { PENDING_ORDER_CHANGE_REGISTRY, promisedDateAlertDefinition, SALES_AGENT_MONTHLY_BILL_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 import { SalesOrderFeeBreakdown } from './SalesOrderFeeBreakdown';
 import { SalesOrderStatusBadge } from './SalesOrderStatusBadge';
 import { SalesOrderProgress } from './SalesOrderProgress';
@@ -419,9 +418,12 @@ function SalesOrderCard({
             {order.customName ?? '未命名工单'}
           </Button>
           {order.pendingChangeRequest ? (
-            <Badge variant="outline" className="border-foreground/60">
-              {order.pendingChangeRequest.type === 'CANCEL' ? '取消申请中' : '修改申请中'}
-            </Badge>
+            <StatusBadge
+              tone={PENDING_ORDER_CHANGE_REGISTRY[order.pendingChangeRequest.type].tone}
+              dot={PENDING_ORDER_CHANGE_REGISTRY[order.pendingChangeRequest.type].dot}
+            >
+              {PENDING_ORDER_CHANGE_REGISTRY[order.pendingChangeRequest.type].label}
+            </StatusBadge>
           ) : null}
           <OrderPurposeBadge purpose={order.purpose} />{order.isUrgent ? <UrgentBadge /> : null}
         </div>

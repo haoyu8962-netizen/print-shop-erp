@@ -27,6 +27,7 @@ import { getCraftSummary, isRetiredCraft, listCraftsPage } from '@/lib/craft';
 import { craftMachineTypes } from '@/lib/craft-machine-types';
 import { usesCraftMachineTypes } from '@/lib/production/progress-materializer';
 import { FormPendingScope } from '@/components/business/form/FormPendingScope';
+import { BreadcrumbEntity } from '@/components/business/admin/breadcrumb-entity';
 
 export type CraftCatalogListProps = {
   searchParams: Promise<{
@@ -150,7 +151,8 @@ export async function EditCraftCatalogItem({
 
   return (
     <FormPendingScope>
-    <div className="space-y-6">
+    <FormPageContainer>
+      <BreadcrumbEntity label={craft.name} />
       <ReceiptNotice receipt={receipt} noun="工艺" />
       <RuleCenterPageHeader
         title={`编辑工艺：${craft.name}`}
@@ -192,7 +194,7 @@ export async function EditCraftCatalogItem({
           />
         </section>
       ) : null}
-    </div>
+    </FormPageContainer>
     </FormPendingScope>
   );
 }

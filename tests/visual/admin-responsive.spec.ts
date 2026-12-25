@@ -1007,7 +1007,7 @@ function ownerRoutes(data: WorkerUiFixture): readonly AdminRoute[] {
     {
       name: 'rule-center-employee-pay',
       path: RULE_CENTER_HREFS.employeePay,
-      readyHeading: '员工工资规则',
+      readyHeading: '员工薪酬规则',
       prepareGateState: async (page) => {
         await expect(page.getByRole('combobox', { name: '工资规则', exact: true })).toBeVisible();
         // DECISIONS 2026-09-24：客服工资体系删除后，员工工资规则只剩标准工时。

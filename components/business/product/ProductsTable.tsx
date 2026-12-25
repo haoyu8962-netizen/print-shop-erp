@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { ProductReferenceImpact } from './ProductReferenceImpact';
 import { RULE_CENTER_HREFS } from '@/lib/navigation/rule-center';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
+import { ActiveStatusBadge } from '@/components/business/master-data/ActiveStatusBadge';
 
 function businessText(value: string, fallback: string): string {
   return externalPriceBusinessText(value) || fallback;
@@ -69,11 +70,7 @@ export function ProductsTable({
             </TableCell>
             <TableCell>
               <div className="flex flex-wrap gap-1">
-                {p.isActive ? (
-                  <Badge variant="outline">启用</Badge>
-                ) : (
-                  <Badge variant="secondary">停用</Badge>
-                )}
+                <ActiveStatusBadge active={p.isActive} />
                 {isRetiredProductCategory(p.categoryNode) ? (
                   <Badge variant="secondary">历史 / 已退役</Badge>
                 ) : null}

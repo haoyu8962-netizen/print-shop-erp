@@ -24,6 +24,7 @@ import {
   TableScrollArea,
 } from '@/components/ui-business';
 import { ActiveStatusBadge } from '@/components/business/master-data/ActiveStatusBadge';
+import { formatYmd } from '@/lib/format/dates';
 
 export const metadata = { title: '车间用料' };
 
@@ -43,7 +44,7 @@ function qty(value: string, unit?: string): string {
 }
 
 function stockValueText(value: string | null): string {
-  if (value == null) return '-';
+  if (value == null) return '—';
   return formatMoney(value);
 }
 
@@ -98,14 +99,14 @@ export default async function ForemanMaterialsPage({ searchParams }: PageProps) 
           value={unitQuantityText(dashboard.totals.todayIn)}
           icon={TrendingUp}
           tone="neutral"
-          hint={`上海日期 ${dashboard.date}`}
+          hint={`上海日期 ${formatYmd(dashboard.date)}`}
         />
         <StatCard
           label="今日出库"
           value={unitQuantityText(dashboard.totals.todayOut)}
           icon={TrendingUp}
           tone="neutral"
-          hint={`上海日期 ${dashboard.date}`}
+          hint={`上海日期 ${formatYmd(dashboard.date)}`}
         />
       </section>
 
@@ -167,7 +168,7 @@ export default async function ForemanMaterialsPage({ searchParams }: PageProps) 
                   <div className="mt-1 text-xs text-muted-foreground">
                     {row.specification
                       ? externalPriceBusinessText(row.specification)
-                      : '-'}{' '}
+                      : '—'}{' '}
                     · {row.unit}
                   </div>
                 </td>
@@ -175,7 +176,7 @@ export default async function ForemanMaterialsPage({ searchParams }: PageProps) 
                   {qty(row.currentStock, row.unit)}
                 </td>
                 <td className="px-4 py-3 text-right font-sans tabular-nums">
-                  {row.safetyStock ? qty(row.safetyStock, row.unit) : '-'}
+                  {row.safetyStock ? qty(row.safetyStock, row.unit) : '—'}
                 </td>
                 <td className="px-4 py-3 text-right font-sans tabular-nums text-xs">
                   <div>入 {qty(row.todayIn, row.unit)}</div>

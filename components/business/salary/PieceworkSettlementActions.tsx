@@ -11,6 +11,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { ActionNotice, ConfirmActionController, ConfirmActionDialog } from '@/components/ui-business';
 import { formatMoney } from '@/lib/dashboard/format';
+import { formatYmd } from '@/lib/format/dates';
 
 function actionError(
   state: PieceworkSettlementBatchMutationResult | null,
@@ -65,7 +66,7 @@ export function LockPieceworkSettlementForm({
         }
         formId={formId}
         disabled={pending}>
-        <ConfirmActionDialog action={`结算 ${reporterName} ${workDate} 的工资`} changes={[{label: reportCount ? `${reportCount} 条报工及适用日薪` : '出勤日薪或非计件生产日薪', old: "未结算", new: formatMoney(amount)}]} consequences={[
+        <ConfirmActionDialog action={`结算 ${reporterName} ${formatYmd(workDate)} 的工资`} changes={[{label: reportCount ? `${reportCount} 条报工及适用日薪` : '出勤日薪或非计件生产日薪', old: "未结算", new: formatMoney(amount)}]} consequences={[
           '锁定后当日考勤和结算明细不可修改，补登记须核对补发差额。',
         ]} confirmText="锁定结算" />
       </ConfirmActionController>
@@ -106,7 +107,7 @@ export function LockPieceworkSettlementDayForm({
         }
         formId={formId}
         disabled={pending || candidateCount === 0}>
-        <ConfirmActionDialog action={`锁定 ${workDate} 的全部待结算报工？`} changes={[]} consequences={[
+        <ConfirmActionDialog action={`锁定 ${formatYmd(workDate)} 的全部待结算报工？`} changes={[]} consequences={[
           `结算 ${candidateCount} 人的当日报工，结算明细不可修改。`,
           '当日提成合计后，按适用日薪规则补足；仅有出勤或只完成非计件工艺的师傅也会结算。',
         ]} confirmText="确认批量锁定" />
@@ -162,7 +163,7 @@ export function MarkPieceworkSettlementPaidForm({
         }
         formId={formId}
         disabled={pending}>
-        <ConfirmActionDialog action={`标记 ${reporterName} ${workDate} 的工资已发`} changes={[{label: formatMoney(amount), old: "未发放", new: "已发放"}]} consequences={[
+        <ConfirmActionDialog action={`标记 ${reporterName} ${formatYmd(workDate)} 的工资已发`} changes={[{label: formatMoney(amount), old: "未发放", new: "已发放"}]} consequences={[
           '发放记录不能撤销。',
         ]} confirmText="标记已发" />
       </ConfirmActionController>

@@ -8,7 +8,7 @@ import { formatDateTimeLocalShanghai } from '@/lib/format/dates';
 import { listPieceworkAdminBooks } from '@/lib/salary/piecework-admin';
 import { PieceworkPriceBookForm } from '@/components/business/salary/PieceworkPriceBookForm';
 
-export const metadata = { title: '员工工资规则' };
+export const metadata = { title: '员工薪酬规则' };
 
 export default async function EmployeePayRulesPage() {
   await requirePermission('salary:rule:manage');
@@ -16,7 +16,7 @@ export default async function EmployeePayRulesPage() {
   return (
     <div className="space-y-6">
       <RuleCenterPageHeader
-        title="员工工资规则"
+        title="员工薪酬规则"
         effect="effective-dated"
         subtitle="员工工价与生效日期"
       />

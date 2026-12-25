@@ -197,7 +197,7 @@ test.describe('automation smoke', () => {
         label: '员工薪酬规则',
         path: RULE_CENTER_HREFS.employeePay,
         navPath: RULE_CENTER_HREFS.employeePay,
-        heading: '员工工资规则',
+        heading: '员工薪酬规则',
       },
     ] as const;
 

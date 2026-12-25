@@ -9,6 +9,7 @@ import {
 import type { AttendanceMutationResult } from '@/actions/foreman-attendance.types';
 import { WorkerType } from '@/generated/prisma/enums';
 import { NativeSelect } from '@/components/ui/native-select';
+import { formatYmd } from '@/lib/format/dates';
 
 type Props = {
   workerId: string;
@@ -126,7 +127,7 @@ function AttendanceRecordEditor({
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="text-sm font-semibold">
-            {workerName} · <span className="font-sans tabular-nums">{date}</span>
+            {workerName} · <span className="font-sans tabular-nums">{formatYmd(date)}</span>
           </div>
           <div className="text-xs text-muted-foreground">
             {workerTypeLabel(workerType)}
@@ -242,7 +243,7 @@ function AttendanceRecordEditor({
           （polite），和下面 error 的 role="alert" 是同一套机制的两半。 */}
       {state?.status === 'success' && !editedSinceSave ? (
         <p role="status" className="text-xs text-success-foreground">
-          已保存 {date} 的考勤
+          已保存 {formatYmd(date)} 的考勤
         </p>
       ) : null}
       {state?.status === 'error' ? (

@@ -6,6 +6,7 @@ import { PageHeader, StatCard } from '@/components/ui-business';
 import { requirePermission } from '@/lib/auth/permissions';
 import { RULE_CENTER_HREFS } from '@/lib/navigation/rule-center';
 import { formatMoney } from '@/lib/dashboard/format';
+import { formatYmd } from '@/lib/format/dates';
 
 export const metadata = { title: '薪资总览' };
 
@@ -21,7 +22,7 @@ export default async function SalaryIndexPage() {
         title="薪资总览"
         subtitle={
           <>
-            今日：<span className="font-sans tabular-nums">{s.today}</span> · 按上海日历统计。
+            今日：<span className="font-sans tabular-nums">{formatYmd(s.today)}</span> · 按上海日历统计。
           </>
         }
         actions={

@@ -8,9 +8,8 @@ import { Role } from '@/generated/prisma/enums';
 import { requirePermission } from '@/lib/auth/permissions';
 import { getSession } from '@/lib/auth/session';
 import { getWorkerOrderDetail } from '@/lib/worker-portal';
-import { orderStatusZh } from '@/lib/order/log-format';
+import { OrderStatusBadge } from '@/components/business/order/OrderStatusBadge';
 import { formatDateShanghai } from '@/lib/format/dates';
-import { Badge } from '@/components/ui/badge';
 import { DesignImageGallery } from '@/components/business/order/DesignImageGallery';
 import { signDesignReadUrl } from '@/lib/oss/read-url';
 import { HighlightedRemark } from '@/components/business/order/HighlightedRemark';
@@ -59,7 +58,7 @@ export default async function WorkerOrderDetailPage({ params, searchParams }: Pa
         back={{ href: '/worker/orders', label: '返回我的工单' }}
         eyebrow={<span className="font-sans tabular-nums">{order.orderNo} · 第 {order.workOrderVersion} 版</span>}
         title="工序工单"
-        status={<><Badge variant="outline">{orderStatusZh(order.status)}</Badge>{order.isUrgent ? <UrgentBadge /> : null}</>}
+        status={<><OrderStatusBadge status={order.status} />{order.isUrgent ? <UrgentBadge /> : null}</>}
         subtitle={<>
           {order.customName ? <span className="block text-sm font-semibold text-foreground">{order.customName}</span> : null}
           <span className="block">

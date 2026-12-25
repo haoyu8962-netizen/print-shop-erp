@@ -15,6 +15,7 @@ import {
   getPartySummary,
   PARTY_TYPE_LABELS,
 } from '@/lib/party';
+import { BreadcrumbEntity } from '@/components/business/admin/breadcrumb-entity';
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -62,6 +63,7 @@ export default async function EditOwnerPartyPage({ params, searchParams }: PageP
     <FormPage>
       <SupplementOwnership actorId={actor.id} context={supplement} />
       <ReceiptNotice receipt={receipt} noun="往来单位" />
+      <BreadcrumbEntity label={party.name} />
       <PageHeader
         title={`编辑客户/供应商：${party.name}`}
         subtitle={`${PARTY_TYPE_LABELS[party.type]} · 编码 ${party.code}`}

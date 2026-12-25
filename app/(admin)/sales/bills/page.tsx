@@ -42,14 +42,14 @@ export default async function SalesBillsPage({ searchParams }: { searchParams: P
         <div className="flex min-w-0 flex-wrap items-end justify-between gap-3">
           {/* next/form 软导航不重建非受控字段：按已应用查询重建，以支持清除筛选和后退。 */}
           <Form id="sales-bill-filters" key={JSON.stringify([filters.status ?? '', filters.period ?? ''])} action="/sales/bills" className="flex min-w-0 flex-wrap items-end gap-3">
-            <label className="grid gap-1">状态
+            <label className="grid gap-1 text-xs text-muted-foreground">状态
               <NativeSelect name="status" defaultValue={filters.status ?? ''}>
                 <option value="">全部</option>
                 {Object.entries(statusRegistry).map(([value, entry]) => <option key={value} value={value}>{entry.label}</option>)}
               </NativeSelect>
             </label>
-            <label className="grid gap-1">账期<Input name="period" type="month" defaultValue={filters.period ?? ''} className="w-auto" /></label>
-            <Button type="submit">筛选</Button>
+            <label className="grid gap-1 text-xs text-muted-foreground">账期<Input name="period" type="month" defaultValue={filters.period ?? ''} className="w-auto" /></label>
+            <Button type="submit" variant="outline">筛选</Button>
             <FilterClearLink formId="sales-bill-filters" href="/sales/bills" className={buttonVariants({ variant: 'ghost' })}>清除筛选</FilterClearLink>
           </Form>
           {rows.length > 0 ? <SalesBillExportButton href={buildTableHref('/api/sales/bills/export', {}, { period: filters.period, status: filters.status })} label="导出当前筛选 CSV" /> : null}

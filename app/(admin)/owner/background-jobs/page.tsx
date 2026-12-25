@@ -4,7 +4,7 @@ import { parsePositiveInt } from '@/lib/admin/table';
 import { BackgroundJobActionButton } from '@/components/business/admin/BackgroundJobActionButton';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
-import { PageHeader, StatusBadge as UiStatusBadge, TableScrollArea } from '@/components/ui-business';
+import { PageHeader, StatusBadge as UiStatusBadge, TableEmptyState, TableScrollArea } from '@/components/ui-business';
 import { requirePermission } from '@/lib/auth/permissions';
 import { listBackgroundJobs } from '@/lib/background-jobs/repository';
 import { getBackgroundJobHealth } from '@/lib/background-jobs/health';
@@ -92,16 +92,8 @@ export default async function BackgroundJobsPage({ searchParams }: {
             </tr>
           </thead>
           <tbody className="divide-y">
-            {/* 全仓唯一一个零数据时只渲染表头的列表——其余列表页都有空态。 */}
             {jobs.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={7}
-                  className="px-3 py-8 text-center text-sm text-muted-foreground"
-                >
-                  暂无后台任务。
-                </td>
-              </tr>
+              <TableEmptyState colSpan={7} title="暂无后台任务" />
             ) : null}
             {jobs.map((job) => (
               <tr key={job.id}>

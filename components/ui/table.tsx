@@ -5,6 +5,12 @@ import * as React from "react"
 import { cn } from "@/lib/utils"
 import { useHorizontalScrollCue } from "@/components/ui/use-horizontal-scroll-cue"
 
+// 全站数据表表头的唯一口径：浅底、12px、500、次要色。挂在滚动容器上，
+// Table 原子件与 TableScrollArea 里的原生 <thead> 因此得到同一套表头，
+// 不再依赖每张表各写一遍（漏写时会退回浏览器默认的 14px 粗体）。
+export const TABLE_HEAD_STYLE =
+  "[&_thead]:border-b [&_thead]:bg-muted/40 [&_thead_th]:text-xs [&_thead_th]:font-medium [&_thead_th]:text-muted-foreground"
+
 // 注意：外层这个可键盘聚焦的滚动容器（role=region + aria-label +
 // tabIndex）是本地相对 shadcn 原版加的，responsive-tables 门禁依赖它。
 // `shadcn add table --overwrite` 会静默抹掉——见 CLAUDE.md §15.6 旁的
@@ -27,7 +33,10 @@ function Table({
       role="region"
       aria-label={label}
       tabIndex={0}
-      className="admin-horizontal-scroll-cue relative w-full overflow-x-auto overscroll-x-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+      className={cn(
+        "admin-horizontal-scroll-cue relative w-full overflow-x-auto overscroll-x-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+        TABLE_HEAD_STYLE
+      )}
     >
       <table
         data-slot="table"
@@ -76,7 +85,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        "h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-foreground [&:has([role=checkbox])]:pr-0",
+        "h-10 px-2 text-left align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0",
         className
       )}
       {...props}

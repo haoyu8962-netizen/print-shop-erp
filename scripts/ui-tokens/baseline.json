@@ -193,15 +193,6 @@
     },
     {
       "rule": "money",
-      "file": "app/(admin)/owner/purchases/[id]/page.tsx",
-      "text": ".toFixed(2);",
-      "clause": "§4.1",
-      "migration": "P0-1",
-      "count": 1,
-      "reason": "采购剩余件数（数量），非金额"
-    },
-    {
-      "rule": "money",
       "file": "components/business/order/admin-order-detail-model.ts",
       "text": "return decimal(value)?.toFixed(2) ?? null;",
       "clause": "§4.1",

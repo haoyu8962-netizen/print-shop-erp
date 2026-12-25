@@ -38,7 +38,7 @@ it('同月切换员工后，面板初值来自新员工，保存用新员工的 
   await normal.fill('3');
 
   renderFor('worker-b', '员工乙', { normalHours: '6.5', remark: '乙的备注' });
-  await expect.element(page.getByText(`员工乙 · ${date}`)).toBeVisible();
+  await expect.element(page.getByText(`员工乙 · ${date.replaceAll("-", "/")}`)).toBeVisible();
   await expect.element(remark).toHaveValue('乙的备注');
   await expect.element(normal).toHaveValue(6.5);
 

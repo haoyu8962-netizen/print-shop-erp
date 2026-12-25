@@ -3,7 +3,8 @@ import type { WorkerSalaryActor } from '@/lib/worker-portal';
 import { listWorkerPendingReports } from '@/lib/salary/worker-pending-reports';
 import { formatMoney } from '@/lib/dashboard/format';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
-import { Badge } from '@/components/ui/badge';
+import { StatusBadge } from '@/components/ui-business';
+import { PENDING_WAGE_REPORT_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 import { AdminPagination } from '@/components/business/admin/AdminDataTable';
 import type { TableHrefParams } from '@/lib/admin/table';
 
@@ -20,7 +21,7 @@ export async function WorkerPendingReports({ actor, from, to, page, otherParams 
       <ul className="space-y-3">{result.rows.map((row) => <li key={row.id} className="min-w-0 space-y-2 rounded-xl border bg-card p-4 text-sm">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <p className="worker-wrap-anywhere min-w-0 font-medium">{row.operation.order.orderNo} · {operations[row.operation.operationType]}</p>
-          <Badge variant="outline">{row.operation.payrollReviewRequired ? '待核定' : ['PENDING', 'IN_PROGRESS'].includes(row.operation.status) ? '工序未完成' : '待结算'}</Badge>
+          <PendingWageBadge reviewRequired={row.operation.payrollReviewRequired} operationOpen={['PENDING', 'IN_PROGRESS'].includes(row.operation.status)} />
         </div>
         <p>{entries[row.entryType]} · {formatDateTimeShanghai(row.reportedAt)}</p>
         {row.entryType !== 'ADJUSTMENT' && <p>合格数量：{row.quantity}</p>}
@@ -30,4 +31,9 @@ export async function WorkerPendingReports({ actor, from, to, page, otherParams 
       <AdminPagination basePath="/worker/salary" {...result} pageParam="pendingPage" queryParams={{ ...otherParams, from, to }} />
     </>}
   </section>;
+}
+
+function PendingWageBadge({ reviewRequired, operationOpen }: { reviewRequired: boolean; operationOpen: boolean }) {
+  const definition = PENDING_WAGE_REPORT_STATUS_REGISTRY[reviewRequired ? 'REVIEW_REQUIRED' : operationOpen ? 'OPERATION_OPEN' : 'READY'];
+  return <StatusBadge tone={definition.tone}>{definition.label}</StatusBadge>;
 }
