@@ -7,6 +7,8 @@ import { createPersonalPieceworkDraft, savePersonalPieceworkDraft, publishPerson
 import { lockPieceworkSettlement } from '../piecework-settlement';
 import { listOrderWages, reviewOrderWages } from '../order-wage-review';
 import { formatDateInputShanghai } from '@/lib/format/dates';
+import { orderCascadeLockKey } from '@/lib/order/locks';
+import { pieceworkReportingDayGateLockKey } from '../piecework-lock';
 import { resolveReporterPieceworkRate } from '../piecework-rate-selection';
 import type { PieceworkCancellationInput } from '../piecework-cancellation-input';
 
@@ -81,6 +83,28 @@ async function waitUntilBlocked(c: Client) {
   }
   throw new Error('Expected transaction did not wait on publication barrier');
 }
+const publicationKey = 'print-shop-erp:piecework-price-book:publish';
+
+// 只检查被本次测试阻塞的连接。直连报工使用 PID，工资核定使用本工单独有的锁定位连接。
+async function expectWaitingBefore(
+  gate: Client, target: { pid: number } | { orderId: string }, waitingKey: string, laterKey: string,
+) {
+  const locks = await vi.waitUntil(async () => {
+    const result = await gate.query<{ already_held: boolean }>(`
+      SELECT bool_or(granted AND objid = hashtext($1)::oid) AS already_held
+      FROM pg_locks
+      WHERE locktype = 'advisory' AND objsubid = 1
+        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+      GROUP BY pid
+      HAVING bool_or(NOT granted AND objid = hashtext($2)::oid)
+        AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+        AND (pid = $3::int OR bool_or(granted AND objid = hashtext($4)::oid))
+    `, [laterKey, waitingKey, 'pid' in target ? target.pid : null, 'orderId' in target ? orderCascadeLockKey(target.orderId) : null]);
+    return result.rowCount ? result.rows : undefined;
+  }, { timeout: 3500, interval: 10 });
+  expect(locks).toEqual([{ already_held: false }]);
+}
+
 async function waitUntilEffective(c: Client, at: string) {
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
@@ -332,13 +356,11 @@ postgres.sequential('piecework cancellation · real isolated PostgreSQL', () => 
     const workerId = await worker(); const p = await publish(workerId); const s = await publish(workerId, future(10)); const x = await input(workerId, s.id); const op = await operation();
     const gate = await client(); const reporter = await client(); let pending: Promise<unknown> | undefined;
     try {
-      await gate.query('BEGIN'); await gate.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`print-shop-erp:order-cascade:${op.orderId}`]);
+      const reporterPid = (await reporter.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      const orderKey = orderCascadeLockKey(op.orderId);
+      await gate.query('BEGIN'); await gate.query('SELECT pg_advisory_xact_lock(hashtext($1))', [orderKey]);
       pending = reportSql(reporter, workerId, op.id, p, new Date(), p.id).then((value) => ({ status: 'fulfilled', value }), (reason: unknown) => ({ status: 'rejected', reason }));
-      await waitUntilBlocked(gate);
-      // The previous trigger acquired shared publication before waiting for this
-      // order; try-lock proves that ordering regression without relying on sleeps.
-      const lock = await gate.query("SELECT pg_try_advisory_xact_lock(hashtext('print-shop-erp:piecework-price-book:publish')) AS obtained");
-      expect(lock.rows[0].obtained).toBe(true);
+      await expectWaitingBefore(gate, { pid: reporterPid }, orderKey, publicationKey);
       await cancelSql(gate, x); await gate.query('COMMIT'); expect(await pending).toMatchObject({ status: 'fulfilled' });
       expect(await db.productionReport.count({ where: { operationId: op.id } })).toBe(1);
     } finally { await gate.query('ROLLBACK'); await pending; await gate.end(); await reporter.end(); }
@@ -369,12 +391,10 @@ postgres.sequential('piecework cancellation · real isolated PostgreSQL', () => 
       const anchorId = await reportSql(gate, workerId, op.id, p, at, p.id);
       const wage = (await listOrderWages(op.orderId, actor))[0]!;
       const s = await publish(workerId, future(10)); const x = await input(workerId, s.id);
-      await gate.query('BEGIN'); await gate.query("SELECT pg_advisory_xact_lock(hashtext('print-shop-erp:piecework-price-book:publish'))");
+      await gate.query('BEGIN'); await gate.query('SELECT pg_advisory_xact_lock(hashtext($1))', [publicationKey]);
       pending = reviewOrderWages({ operationId: op.id, revision: wage.revision, reason: '核定实际工资', targets: [{ anchorId, amount: '2.00' }] }, actor)
         .then((value) => ({ status: 'fulfilled', value }), (reason: unknown) => ({ status: 'rejected', reason }));
-      await waitUntilBlocked(gate);
-      const dayLock = await gate.query('SELECT pg_try_advisory_xact_lock(hashtext($1)) AS obtained', [`print-shop-erp:piecework-reporting-day:${formatDateInputShanghai(at)}`]);
-      expect(dayLock.rows[0].obtained).toBe(true);
+      await expectWaitingBefore(gate, { orderId: op.orderId }, publicationKey, pieceworkReportingDayGateLockKey(formatDateInputShanghai(at)));
       await cancelSql(gate, x); await gate.query('COMMIT');
       expect(await pending).toMatchObject({ status: 'fulfilled' });
       const reports = await db.productionReport.findMany({ where: { operationId: op.id } });
