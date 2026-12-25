@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { detachedActionHeaders } from './_action-replay';
 import { E2E_PASSWORD, E2E_USERS, login } from './_helpers';
 import { assertSupplyChainIsolation, readPurchaseState, seedPurchasePrerequisites } from './_supply-chain-fixtures';
 
@@ -52,7 +53,7 @@ test('采购创建 → 部分收货 → 幂等重试 → 拒绝非法取消 → 
       expect(received.locationStocks).toEqual([{ locationId: fixture.locationId, currentStock: '40.00' }]);
       expect(received.transactions).toHaveLength(1);
       expect(received.transactions[0]).toMatchObject({ direction: 'IN', quantity: '40.00', reasonType: 'PURCHASE_RECEIPT' });
-      const replay = await page.request.fetch(receiptRequest);
+      const replay = await page.request.fetch(receiptRequest, { headers: detachedActionHeaders(receiptRequest) });
       expect(replay.status()).toBe(200);
       await replay.dispose();
       expect(await readPurchaseState(purchaseOrderId, fixture.materialId)).toEqual(received);
@@ -101,7 +102,7 @@ test('采购创建 → 部分收货 → 幂等重试 → 拒绝非法取消 → 
       expect(cancelled.order?.status).toBe('CANCELLED');
       expect(cancelled.receipts).toHaveLength(1);
       expect(cancelled.transactions).toHaveLength(2);
-      const replay = await page.request.fetch(cancelRequest);
+      const replay = await page.request.fetch(cancelRequest, { headers: detachedActionHeaders(cancelRequest) });
       expect(replay.status()).toBe(200);
       await replay.dispose();
       expect(await readPurchaseState(purchaseOrderId, fixture.materialId)).toEqual(cancelled);
@@ -111,9 +112,54 @@ test('采购创建 → 部分收货 → 幂等重试 → 拒绝非法取消 → 
   }
 });
 
+test('收货后库存超限时保留原账，修正数量后可以收到上限', async ({ page }) => {
+  test.setTimeout(90_000);
+  const fixture = await seedPurchasePrerequisites();
+  await login(page, {
+    from: `/owner/materials/${fixture.materialId}`, username: E2E_USERS.owner!.username, password: E2E_PASSWORD,
+  });
+  const form = page.locator('#stock-transaction-form');
+  await form.getByLabel('方向', { exact: true }).selectOption('IN');
+  await form.getByLabel('库位', { exact: true }).selectOption(fixture.locationId);
+  await form.getByLabel('数量（件）', { exact: true }).fill('9999999998.99');
+  await form.getByLabel('原因', { exact: true }).selectOption('RETURN');
+  await form.getByRole('button', { name: '核对并提交出入库' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '确认提交出入库' }).click();
+  await expect(form).toContainText('库存已更新');
+
+  await page.goto('/owner/purchases/new');
+  await page.getByLabel('供应商', { exact: true }).selectOption(fixture.supplierId);
+  await page.getByRole('combobox', { name: '物料', exact: true }).selectOption(fixture.materialId);
+  await page.getByLabel('采购数量', { exact: true }).fill('2');
+  await page.getByRole('button', { name: '创建采购单', exact: true }).click();
+  await page.waitForURL(/\/owner\/purchases\/(?!new$)[a-z0-9_-]+$/i);
+  const orderId = new URL(page.url()).pathname.split('/').at(-1)!;
+  const before = await readPurchaseState(orderId, fixture.materialId);
+  expect(before.stock).toBe('9999999998.99');
+  const receive = async (quantity: string) => {
+    await page.getByLabel('收货库位', { exact: true }).selectOption(fixture.locationId);
+    await page.getByLabel('本次收货数量（件）', { exact: true }).fill(quantity);
+    await page.getByRole('button', { name: '核对并确认收货过账' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '收货过账', exact: true }).click();
+  };
+  await receive('1.01');
+  await expect(page.getByRole('alert').filter({ hasText: '超过可保存的上限 9999999999.99' })).toBeVisible();
+  expect(await readPurchaseState(orderId, fixture.materialId)).toEqual(before);
+  await receive('1');
+  await expect(page.getByText('✓ 采购收货已过账', { exact: true })).toBeVisible();
+  const after = await readPurchaseState(orderId, fixture.materialId);
+  expect(after.stock).toBe('9999999999.99');
+  expect(after.receipts).toHaveLength(1);
+  expect(after.items[0]?.receivedQuantity).toBe('1.00');
+  expect(after.transactions).toHaveLength(2);
+});
+
 test('销售角色不能进入采购写入页面', async ({ page }) => {
-  await login(page, { username: E2E_USERS.sales!.username, password: E2E_PASSWORD });
+  await login(page, { from: '/orders', username: E2E_USERS.sales!.username, password: E2E_PASSWORD });
+  const salesHeading = page.getByRole('heading', { name: '我的工单', exact: true });
+  await expect(salesHeading).toBeVisible();
   await page.goto('/owner/purchases/new');
   await expect(page).not.toHaveURL(/\/owner\/purchases/);
+  await expect(salesHeading).toBeVisible();
   await expect(page.getByRole('button', { name: '创建采购单', exact: true })).toHaveCount(0);
 });

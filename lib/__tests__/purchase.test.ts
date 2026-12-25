@@ -298,6 +298,7 @@ describe('createPurchaseReceipt', () => {
       quantity: '4.00',
       reasonType: 'PURCHASE_RECEIPT',
       purchaseReceiptItemId: 'pri1',
+      occurredAt: now,
     });
     expect(txMock.purchaseOrder.update.mock.calls[0][0].data.status).toBe(
       PurchaseOrderStatus.PARTIALLY_RECEIVED,
@@ -472,6 +473,7 @@ describe('cancelPurchaseReceipt', () => {
       quantity: '4.00',
       reasonType: 'PURCHASE_RECEIPT_CANCEL',
       purchaseReceiptItemId: 'pri1',
+      occurredAt: now,
     });
     expect(txMock.purchaseReceipt.update.mock.calls[0][0].data.status).toBe(
       PurchaseReceiptStatus.CANCELLED,
