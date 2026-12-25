@@ -1,3 +1,4 @@
+import { pieceworkReportingDayGateLockKey, pieceworkSettlementLockKey } from '../../salary/piecework-lock';
 import Decimal from 'decimal.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -8,11 +9,11 @@ import {
 
 const {
   dbMock,
-  databaseNowMock,
+  databaseClockNowMock,
   completionMock,
   completionDispatchMock,
 } = vi.hoisted(() => ({
-  databaseNowMock: vi.fn(),
+  databaseClockNowMock: vi.fn(),
   completionMock: vi.fn(),
   completionDispatchMock: vi.fn(),
   dbMock: {
@@ -41,8 +42,8 @@ const {
 
 vi.mock('@/lib/db', () => ({ db: dbMock }));
 vi.mock('@/lib/background-jobs/clock', () => ({
-  databaseNow: databaseNowMock,
-  databaseClockNow: databaseNowMock,
+  databaseNow: vi.fn(async () => new Date('2026-10-09T15:59:59.900Z')),
+  databaseClockNow: databaseClockNowMock,
 }));
 vi.mock('@/lib/production-completion', () => ({
   maybeCompleteProductionOrder: completionMock,
@@ -111,7 +112,7 @@ beforeEach(() => {
   }
   dbMock.$executeRaw.mockReset().mockResolvedValue(0);
   dbMock.$transaction.mockReset().mockImplementation(async (fn) => fn(dbMock));
-  databaseNowMock.mockReset().mockResolvedValue(NOW);
+  databaseClockNowMock.mockReset().mockResolvedValue(NOW);
   completionMock.mockReset().mockResolvedValue({
     completed: false,
     blockedBy: 'INTERNAL_TASKS',
@@ -145,7 +146,7 @@ beforeEach(() => {
 
 describe('reportProductionProgress', () => {
   it.each([{ employmentEndDate: new Date('2026-10-09') }, { employmentStartDate: new Date('2026-10-11') }])('在身份锁内核对非计件报工日的雇佣区间 %j', async employment => {
-    databaseNowMock.mockResolvedValue(new Date('2026-10-10T02:00:00Z'));
+    databaseClockNowMock.mockResolvedValue(new Date('2026-10-10T02:00:00Z'));
     dbMock.user.findUnique.mockResolvedValue({ id: ACTOR.id, role: Role.WORKER, isActive: true,
       workerType: 'MACHINE', machineType: 'GLUE', ...employment });
     await expect(reportProductionProgress(input(), ACTOR)).rejects.toThrow('雇佣区间');
@@ -154,9 +155,24 @@ describe('reportProductionProgress', () => {
     expect(dbMock.productionProgressReport.create).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { employmentEndDate: new Date('2026-10-09'), defectQty: 5, reworkQty: 0 },
+    { employmentStartDate: new Date('2026-10-11'), defectQty: 0, reworkQty: 5 },
+  ])('仅登记不良或返工也按上海报工日核对雇佣区间 %j', async ({ defectQty, reworkQty, ...employment }) => {
+    databaseClockNowMock.mockResolvedValue(new Date('2026-10-09T16:00:00.100Z'));
+    dbMock.user.findUnique.mockResolvedValue({ ...ACTOR, isActive: true, workerType: 'MACHINE', machineType: 'GLUE', ...employment });
+    await expect(reportProductionProgress(input({ completedQty: 0, defectQty, reworkQty }), ACTOR)).rejects.toMatchObject({
+      code: 'ACCOUNT_NOT_AUTHORIZED', message: expect.stringContaining('2026-10-10'),
+    });
+    expect(dbMock.productionProgressReport.create).not.toHaveBeenCalled();
+    expect(dbMock.productionProgressStep.update).not.toHaveBeenCalled();
+    expect(dbMock.order.update).not.toHaveBeenCalled();
+    expect(dbMock.orderLog.create).not.toHaveBeenCalled();
+  });
+
   it('等待日结期间跨上海午夜，按取得日期锁后的时间登记非计件产量', async () => {
     const after = new Date('2026-10-09T16:00:00.100Z');
-    databaseNowMock.mockResolvedValueOnce(new Date('2026-10-09T15:59:59.900Z')).mockResolvedValue(after);
+    databaseClockNowMock.mockResolvedValueOnce(new Date('2026-10-09T15:59:59.900Z')).mockResolvedValue(after);
     await reportProductionProgress(input(), ACTOR);
     expect(dbMock.productionProgressReport.create.mock.calls[0][0].data.reportedAt).toEqual(after);
     expect(dbMock.pieceworkSettlement.findUnique).toHaveBeenCalledWith(expect.objectContaining({
@@ -169,10 +185,19 @@ describe('reportProductionProgress', () => {
     expect(dbMock.productionProgressReport.create).not.toHaveBeenCalled();
   });
 
-  it('只有不良和返工时仍可登记进度，不计入日薪', async () => {
+  it('入职和离职同一天时仍可登记不良和返工，使用锁后时间且不计入日薪', async () => {
+    const reportedAt = new Date('2026-10-09T16:00:00.100Z');
+    databaseClockNowMock.mockResolvedValue(reportedAt);
+    dbMock.user.findUnique.mockResolvedValue({ ...ACTOR, isActive: true, workerType: 'MACHINE', machineType: 'GLUE',
+      employmentStartDate: new Date('2026-10-10'), employmentEndDate: new Date('2026-10-10') });
     await expect(reportProductionProgress(input({ completedQty: 0 }), ACTOR)).resolves.toMatchObject({ completedAggregate: '0' });
     expect(dbMock.pieceworkSettlement.findUnique).not.toHaveBeenCalled();
     expect(dbMock.productionProgressReport.create).toHaveBeenCalledTimes(1);
+    expect(dbMock.productionProgressReport.create.mock.calls[0][0].data.reportedAt).toEqual(reportedAt);
+    expect(databaseClockNowMock).toHaveBeenCalledTimes(1);
+    const locks = dbMock.$executeRaw.mock.calls.map(([, key]) => key);
+    expect(locks).not.toContain(pieceworkReportingDayGateLockKey('2026-10-10'));
+    expect(locks).not.toContain(pieceworkSettlementLockKey(ACTOR.id, '2026-10-10'));
   });
   it('无计件工资的工艺步骤也承接已完成量并阻止超报', async () => {
     arrangeStep(stepFixture({ carriedCompletedQty: new Decimal(60) }));
@@ -347,6 +372,8 @@ describe('reportProductionProgress', () => {
   });
 
   it('相同幂等键与请求只返回原报工，不重复写入', async () => {
+    dbMock.user.findUnique.mockResolvedValue({ ...ACTOR, isActive: true, workerType: 'MACHINE', machineType: 'GLUE',
+      employmentEndDate: new Date('2026-08-27') });
     dbMock.pieceworkSettlement.findUnique.mockResolvedValue({ id: 'paid' });
     dbMock.productionProgressReport.findUnique.mockResolvedValue({
       id: 'report-existing',
@@ -372,6 +399,7 @@ describe('reportProductionProgress', () => {
       idempotentReplay: true,
       completedAggregate: '50',
     });
+    expect(databaseClockNowMock).not.toHaveBeenCalled();
     expect(dbMock.pieceworkSettlement.findUnique).not.toHaveBeenCalled();
     expect(dbMock.productionProgressReport.create).not.toHaveBeenCalled();
   });

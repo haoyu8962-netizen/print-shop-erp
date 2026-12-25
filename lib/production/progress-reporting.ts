@@ -6,7 +6,9 @@ import {
   ProductionOperationStatus,
   Role,
 } from '../../generated/prisma/enums';
-import { databaseNow } from '../background-jobs/clock';
+import { parseStrictYmd } from '../auth/schemas';
+import { databaseClockNow } from '../background-jobs/clock';
+import { todayShanghai } from '../dashboard/shanghai-clock';
 import { db } from '../db';
 import { orderCascadeLockKey } from '../order/locks';
 import { lockCurrentPieceworkReportingDay } from './operation-reporting';
@@ -313,17 +315,21 @@ async function reportProductionProgressInTx(
       );
     }
 
+    // 仅登记不良或返工也要核对雇佣区间，但不影响日薪。用同一时点校验和写入。
     const day = parsed.completed.gt(0) ? await lockCurrentPieceworkReportingDay(tx, account.id) : null;
-    if (day && !employmentCoversDate(day.workDateCol, account)) {
-      throw new ProgressReportingError('ACCOUNT_NOT_AUTHORIZED', `报工日 ${day.workDate} 不在当前账号的雇佣区间内`);
+    const reportedAt = day?.reportedAt ?? await databaseClockNow(tx);
+    const workDate = day?.workDate ?? todayShanghai(reportedAt);
+    const workDateCol = day?.workDateCol ?? parseStrictYmd(workDate);
+    if (!workDateCol) throw new ProgressReportingError('INVALID_INPUT', '数据库报工日期非法');
+    if (!employmentCoversDate(workDateCol, account)) {
+      throw new ProgressReportingError('ACCOUNT_NOT_AUTHORIZED', `报工日 ${workDate} 不在当前账号的雇佣区间内`);
     }
     if (day && await tx.pieceworkSettlement.findUnique({
-      where: { reporterId_workDate: { reporterId: account.id, workDate: day.workDateCol } },
+      where: { reporterId_workDate: { reporterId: account.id, workDate: workDateCol } },
       select: { id: true },
     })) {
       throw new ProgressReportingError('PROGRESS_STEP_NOT_REPORTABLE', '当日工资已结算，请刷新后核对报工日期');
     }
-    const reportedAt = day?.reportedAt ?? await databaseNow(tx);
     const report = await tx.productionProgressReport.create({
       data: {
         progressStepId: step.id,

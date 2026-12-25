@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import { expect, test } from '@playwright/test';
 import { requireReleasePrerequisite } from './release-prerequisite';
 import { expectA11yGate, expectViewportGate, attachCandidateScreenshot } from '../visual/ui-gates';
@@ -269,8 +270,7 @@ test('报工刷新重提不重复入账，显式再报一批允许相同数量',
 
 // This independent path needs no protected wage book. Its append-only facts
 // stay in the explicitly disposable E2E database until that database is dropped.
-test('不计薪报工刷新去重与再报一批经过真实页面和数据库', async ({ page }) => {
-  test.setTimeout(120_000);
+async function createProgressStep() {
   const isolationFailure = productionOperationE2eIsolationFailure();
   expect(isolationFailure, 'requires a disposable E2E database').toBeNull();
   const id = `e2e-refresh-progress-${Date.now()}`;
@@ -283,6 +283,35 @@ test('不计薪报工刷新去重与再报一批经过真实页面和数据库',
     await db.query(`INSERT INTO "Craft" (id,name,code,"defaultWorkerType","defaultMachineType","inHouseMachineTypes","isActive","isOutsource","createdAt","updatedAt") VALUES ($1,$1,$1,'MACHINE','HAND_PRESS',ARRAY[]::"MachineType"[],true,false,NOW(),NOW())`, [`${id}-craft`]);
     await db.query(`INSERT INTO "ProductionProgressStep" (id,"orderId","workOrderVersion","orderItemId","craftId","craftCode","craftName",status,"plannedQty","createdAt","updatedAt") VALUES ($1,$2,1,$3,$4,'REFRESH_TEST','覆膜','PENDING',1000,NOW(),NOW())`, [stepId, id, `${id}-item`, `${id}-craft`]);
   });
+  return { id, stepId };
+}
+
+test('离职后只填不良数也不能登记进度或认领工单', async ({ page }) => {
+  const { id, stepId } = await createProgressStep();
+  const username = `e2e-quality-${Date.now()}`;
+  const password = await bcrypt.hash(E2E_PASSWORD, 10);
+  await withDb(db => db.query(`INSERT INTO "User" (id,username,password,role,"displayName","workerType","machineType",
+      "employmentType","employmentEndDate","isActive","updatedAt")
+    VALUES ($1::text,$1::text::citext,$2,'WORKER','进度验收师傅','MACHINE','HAND_PRESS','FULL_TIME',
+      (NOW() AT TIME ZONE 'Asia/Shanghai')::date - 1,true,NOW())`, [username, password]));
+  await login(page, { from: `/worker/tasks/${stepId}`, username, password: E2E_PASSWORD });
+  const section = page.locator('section').filter({ has: page.getByRole('heading', { name: '扫码报进度', exact: true }) });
+  await section.getByRole('spinbutton', { name: '本次合格完成数', exact: true }).fill('0');
+  await section.getByRole('spinbutton', { name: '不良数', exact: true }).fill('5');
+  await section.getByRole('button', { name: '提交扫码报工', exact: true }).click();
+  await section.getByRole('button', { name: '确认报工', exact: true }).click();
+  await expect(section.getByRole('alert')).toContainText('不在当前账号的雇佣区间内');
+  const state = await withDb(async db => (await db.query(`SELECT o.status AS "orderStatus", p.status AS "stepStatus",
+      (SELECT count(*)::int FROM "ProductionProgressReport" WHERE "progressStepId" = p.id) AS reports,
+      (SELECT count(*)::int FROM "ProductionScanClaim" WHERE "orderId" = o.id) AS claims
+    FROM "Order" o JOIN "ProductionProgressStep" p ON p."orderId" = o.id WHERE o.id = $1 AND p.id = $2`, [id, stepId])).rows[0]);
+  expect(state).toEqual({ orderStatus: 'RELEASED', stepStatus: 'PENDING', reports: 0, claims: 0 });
+  await expectNoNextErrorOverlay(page);
+});
+
+test('不计薪报工刷新去重与再报一批经过真实页面和数据库', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { stepId } = await createProgressStep();
   const count = () => withDb(async db => Number((await db.query('SELECT count(*) AS count FROM "ProductionProgressReport" WHERE "progressStepId"=$1', [stepId])).rows[0].count));
   // Same resource must be hidden from a different machine lane, including direct URLs.
   const otherContext = await page.context().browser()!.newContext();
