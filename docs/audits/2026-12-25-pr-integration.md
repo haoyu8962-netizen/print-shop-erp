@@ -1,5 +1,30 @@
 # 2026-12-25 工单履约、日薪和月账集成验证
 
+## PR #4 复核
+
+本次从 `e245c1f3` 开始复核，沿用下文的 macOS、Node.js、PostgreSQL 和模拟服务配置。数据库只含本次生成的数据，分组之间使用不同副本。
+
+- 旧重做单维护共检查 23 个场景。原版在其中 10 个场景会把资料冲突或分货不完整的工单判为可修复，并实际写入完工状态。修复后 23 个场景均通过，包括合法多地址分货。独立执行 [维护命令](../部署指南.md) 核对预检、应用和重复执行。主票地址冲突时工单保持原值，修正测试数据后只写入一次状态记录，修订号增加一次。数量核对复用已读取的明细，按款式编号记录余量，逐行校验，时间随款式数和分货明细数线性增长。
+- 报工与手工核定工资的顺序测试只核对目标连接。使用额外连接持有后续锁，原断言两项均失败，目标连接断言两项均通过。另在测试副本中模拟两种提前持锁，两个新断言均能发现顺序错误。生产锁顺序保持原样。
+- 按原提交的静态检查报告限定四条依赖关系。通过 `pnpm install --frozen-lockfile --prefer-offline` 及实际加载路径核对 Prisma 使用的 mysql2 3.25.0、@prisma/dev 使用的 Hono 4.13.26、Recharts 使用的 es-toolkit 1.53.1 和企业微信 SDK 使用的 Axios 1.22.0。校验直接依赖的导入和生产构建，未向企业微信发送消息。
+- Gemini 4 Neon 针对 `e245c1f3` 提出，仅登记不良或返工时也须核对雇佣日期。通过真实登录和提交复现，离职账号提交 5 件不良品后，原版写入 1 条报工和 1 条认领，进度步骤进入 `IN_PROGRESS`。新构建的同一用例显示雇佣期提示，报工和认领均为 0，工单保持 `RELEASED`，步骤保持 `PENDING`。入职前、离职后及等待期间跨上海午夜的 3 个单元测试断言也从失败变为通过。
+- 在独立数据库上验证入职日与离职日为同一天。日薪锁定后仅登记返工可以成功，不形成日薪依据，追加合格产量仍被拒绝。相同请求再次提交只返回原报工，已锁定结算保持原值。认领时间由数据库触发器单独生成，按工单、进度步骤、报工人及记录顺序核对。
+
+### 验证范围
+
+- 代码候选为 `93e26a435d899ca7cba4a363cd24ab48a41e27a9`。按下文相同命令执行全量 Vitest 和覆盖率检查，10434 项通过、46 项跳过、0 项失败。语句 89.46%、分支 84.98%、函数 94.88%、行 91.45%。迁移用例执行检查通过。首审期间缺少数据库配置的 `production-readiness.test.ts` 已在隔离库上通过 25 项。
+- 升级依赖后重验 201 条空库迁移、从第 167 条升级的工资历史、备份 23 项及专用数据库用例 5 项。装盒价格用例首次未准备触感盒订单，执行下文的触感盒建单流程后，在该库的独立副本上通过。另 41 项仍属于停用的旧账单实现。
+- `pnpm typecheck`、`pnpm lint`、`pnpm check:architecture`、`pnpm check:dead-code --check`、`pnpm check:docs`、`pnpm exec tsx scripts/e2e-release-build.ts`、`pnpm check:pdf`、`git diff --check` 通过。Lint 保留 3 条原有警告。构建保留工单和月账导出模块动态读取目录的 2 条提示。
+- 在 `93e26a43` 上复验 `pnpm test:browser --no-file-parallelism`，101 个文件共 1327 项通过。
+- 以 `e245c1f3` 加依赖及并发断言变更执行原分组中的工资、外协与采购 24 项，销售与样品 21 项，管理端九视口 45 项，装盒 1 项，打印 38 项，库存 8 项。兼容性检查 `E2E_PREBUILT=1 pnpm test:compat --update-snapshots=none --retries=0 --trace=off` 另有 12 项通过。包含旧单维护修复的构建执行投产及发货 29 项和月账 23 项。发货登记重复 2 项。原分组共 187 项不同的用例与浏览器项目组合。
+- 包含非计件报工修复的生产构建执行以下命令，15 项均通过，包含 1 项新增的离职报工用例。同一构建又通过 12 项跨浏览器检查和 38 项 macOS 27 打印检查。加上前述分组，按 Playwright 用例编号和浏览器项目去重后共 200 项通过，0 失败、0 跳过。该数字涵盖不同阶段的构建，不代表全量端到端测试或生产环境验收。
+
+```sh
+E2E_PREBUILT=1 pnpm test:release tests/e2e/production-operation.spec.ts tests/e2e/non-piecework-minimum.spec.ts tests/e2e/daily-minimum.spec.ts tests/e2e/daily-salary-cron.spec.ts tests/e2e/piecework-settlement-lock.spec.ts tests/e2e/piecework-settlement-batch-count.spec.ts tests/e2e/piecework-settlement-count.spec.ts --project=chromium --update-snapshots=none --retries=0 --trace=off
+```
+
+## 原提交 `e245c1f3` 的集成范围
+
 候选为 `codex/erp-fixes-20261225` 上包含本记录的提交。验证基于 `main` 的 `a2fbd902b9b1dc9758142bef6c74227454067020` 加本批改动。核对的来源提交为 `3c4d4e68`、`a0b6bdeb`、`06ce2a5c`、`f7396cc2`、`ab260d8c`、`83bcefac`。主分支已包含的业务修复沿用现行实现。原分支的评审只适用于原提交。
 
 ## 业务边界与回归
