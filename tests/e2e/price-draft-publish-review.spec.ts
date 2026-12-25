@@ -195,7 +195,7 @@ test.describe('价目草稿发布前的确认', () => {
         await history.getByLabel('新生效时间（上海时间）').fill('');
         await history.getByLabel('新生效时间（上海时间）').fill(time);
         await history.getByRole('button', { name: '调整生效时间', exact: true }).click();
-        await expect(confirm).toContainText(time.replace('T', ' '), { timeout: 1_000 });
+        await expect(confirm).toContainText(time.replaceAll('-', '/').replace('T', ' '), { timeout: 1_000 });
       }).toPass();
     };
     await openReschedule('2020-01-10T09:00');

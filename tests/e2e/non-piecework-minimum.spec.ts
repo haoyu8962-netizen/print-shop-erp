@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { todayShanghai } from '../../lib/dashboard/shanghai-clock';
+import { formatYmd } from '../../lib/format/dates';
 import { seedProductionDispatchFixture } from '../visual/production-dispatch-fixture';
 import { E2E_PASSWORD, login, withDb } from './_helpers';
 
@@ -35,7 +36,7 @@ test('只完成浮雕的师傅经登记、预览和锁定得到 100 元日薪，
   await job.getByLabel('实际生产日期').fill(date);
   await job.getByLabel('核定或补登记说明').fill('核对昨日浮雕产量');
   await job.getByRole('button', { name: '补登记完成', exact: true }).click();
-  await expect(job).toContainText(`实际生产日期：${date}`);
+  await expect(job).toContainText(`实际生产日期：${formatYmd(date)}`);
 
   await page.goto(`/owner/salary/piecework?date=${date}`);
   const candidate = page.locator('tr').filter({ hasText: workerId });

@@ -84,7 +84,7 @@ test('工时段精确到分钟时，快速填全勤可以直接保存；工时�
     await panel.getByRole('button', { name: /快速填/ }).click();
     await expect(normal).toHaveValue('7.83');
     await panel.getByRole('button', { name: '保存', exact: true }).click();
-    await expect(panel.getByRole('status')).toContainText(`已保存 ${fixture.date} 的考勤`);
+    await expect(panel.getByRole('status')).toContainText(`已保存 ${formatYmd(fixture.date)} 的考勤`);
     const saved = await salaryLedger(fixture.worker.id, fixture.month);
     expect(saved.attendance).toMatchObject([{ normalHours: '7.83', otHours: '0.00', workUnits: '1.0' }]);
 
@@ -110,7 +110,7 @@ test('把请假改成 0 天后，保存和再次打开都不再带原来的请�
   let panel = await attendancePanel(page, fixture);
   const save = async () => {
     await panel.getByRole('button', { name: '保存', exact: true }).click();
-    await expect(panel.getByRole('status')).toContainText(`已保存 ${fixture.date} 的考勤`);
+    await expect(panel.getByRole('status')).toContainText(`已保存 ${formatYmd(fixture.date)} 的考勤`);
   };
   await panel.getByLabel('实际上班', { exact: true }).selectOption('0');
   await panel.getByLabel('请假', { exact: true }).selectOption('1');

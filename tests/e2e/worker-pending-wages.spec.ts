@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { formatYmd } from '../../lib/format/dates';
 import { prepareAssignedProduction } from './_assigned-production';
 import { E2E_PASSWORD, login, withDb } from './_helpers';
 
@@ -34,7 +35,7 @@ test('更正为没有实际生产的登记不再列为待结算，实际生产�
   await login(page, { username: row.mixed, password: E2E_PASSWORD, from: '/worker/salary' });
   const items = page.locator('section').filter({ has: pending }).getByRole('listitem');
   await expect(items).toHaveCount(1);
-  await expect(items).toContainText(producedDay);
+  await expect(items).toContainText(formatYmd(producedDay));
   await expect(items).toContainText('0.00');
 
   await page.context().clearCookies();
