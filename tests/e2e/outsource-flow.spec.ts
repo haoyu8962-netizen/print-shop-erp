@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { detachedActionHeaders } from './_action-replay';
 import { E2E_PASSWORD, E2E_USERS, login } from './_helpers';
 import { assertSupplyChainIsolation, readCraftOutsourceFlag, readOutsourceScope, readOutsourceState, seedOutsourcePrerequisites, seedReadyOutsourceOrder, setOutsourceItemQuantities, withSupplyChainDb } from './_supply-chain-fixtures';
 
@@ -9,9 +10,11 @@ async function createStyleOutsource(page: Page, orderId: string, sequence: numbe
   await page.getByRole('checkbox', { name: new RegExp(`^#${sequence} · 外协回归款${sequence}`) }).check();
   await page.getByLabel('外协厂名 *', { exact: true }).fill(`回归外协厂${sequence}`);
   await page.getByLabel('工艺 / 内容', { exact: true }).fill('纯彩印外协');
+  const submitted = page.waitForRequest((request) =>
+    request.method() === 'POST' && new URL(request.url()).pathname === '/foreman/outsource/new');
   await page.getByRole('button', { name: '创建并标记已发出', exact: true }).click();
   await page.waitForURL(/\/foreman\/outsource\/[a-z0-9_-]+$/i);
-  return new URL(page.url()).pathname.split('/').at(-1)!;
+  return { id: new URL(page.url()).pathname.split('/').at(-1)!, request: await submitted };
 }
 
 async function receiveOutsource(page: Page) {
@@ -34,8 +37,9 @@ test('逐款外协回货守住完成闸口；人工应付、部分付款和重�
   test.setTimeout(120_000);
   const fixture = await seedOutsourcePrerequisites();
   await login(page, { username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
-  const firstId = await test.step('第一款外协只冻结该款数量，回货不能冒领第二款', async () => {
-    const firstId = await createStyleOutsource(page, fixture.orderId, 1);
+  const { id: firstId, request: creationRequest } = await test.step('第一款外协只冻结该款数量，回货不能冒领第二款', async () => {
+    const first = await createStyleOutsource(page, fixture.orderId, 1);
+    const firstId = first.id;
     const sent = await readOutsourceState(fixture.orderId);
     expect(sent.rows).toEqual([{ id: firstId, status: 'SENT', totalQty: 100, amount: null }]);
     expect(sent.snapshots).toEqual([{ outsourceOrderId: firstId, orderItemId: fixture.itemIds[0], quantity: 100 }]);
@@ -49,11 +53,11 @@ test('逐款外协回货守住完成闸口；人工应付、部分付款和重�
     expect(received.rows[0]?.status).toBe('RECEIVED');
     expect(received.snapshots).toEqual(sent.snapshots);
     expect(received.payments).toHaveLength(0);
-    return firstId;
+    return first;
   });
 
   await test.step('第二款回货后由正式完成服务写入当前版本完工事实', async () => {
-    const secondId = await createStyleOutsource(page, fixture.orderId, 2);
+    const { id: secondId } = await createStyleOutsource(page, fixture.orderId, 2);
     await receiveOutsource(page);
     await expect(page.getByText('外协单已标记回货', { exact: true })).toBeVisible();
     const completed = await readOutsourceState(fixture.orderId);
@@ -80,6 +84,18 @@ test('逐款外协回货守住完成闸口；人工应付、部分付款和重�
     expect(confirmed.changes).toEqual([{ outsourceOrderId: firstId, previousAmount: null, newAmount: '125.50', reason: '按外协厂回货对账单确认' }]);
   });
 
+  await test.step('补价后重试最初未填金额的建单请求，返回原单并保留应付金额', async () => {
+    const before = await readOutsourceState(fixture.orderId);
+    const replay = await page.request.fetch(creationRequest, { headers: detachedActionHeaders(creationRequest) });
+    try {
+      expect(replay.status()).toBe(200);
+      expect(await replay.text()).toContain(JSON.stringify({ status: 'success', id: firstId }));
+    } finally {
+      await replay.dispose();
+    }
+    expect(await readOutsourceState(fixture.orderId)).toEqual(before);
+  });
+
   const stalePage = await context.newPage();
   await stalePage.goto(page.url());
   await expect(stalePage.getByLabel('本次付款金额（元）', { exact: true })).toBeVisible();
@@ -90,7 +106,7 @@ test('逐款外协回货守住完成闸口；人工应付、部分付款和重�
       const paid = await readOutsourceState(fixture.orderId);
       expect(paid.payments).toHaveLength(1);
       expect(paid.payments[0]).toMatchObject({ outsourceOrderId: firstId, amount: '40.10' });
-      const replay = await page.request.fetch(paymentRequest);
+      const replay = await page.request.fetch(paymentRequest, { headers: detachedActionHeaders(paymentRequest) });
       expect(replay.status()).toBe(200);
       await replay.dispose();
       expect(await readOutsourceState(fixture.orderId)).toEqual(paid);
@@ -126,7 +142,7 @@ test('投产后在工艺字典取消外协标记，未回货的款式仍阻止�
   const fixture = await seedReadyOutsourceOrder();
   const [, second] = fixture.crafts;
   await login(page, { username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
-  const firstId = await createStyleOutsource(page, fixture.orderId, 1);
+  const { id: firstId } = await createStyleOutsource(page, fixture.orderId, 1);
   expect(await readOutsourceScope(fixture.orderId)).toEqual({ outsourceCraftIds: fixture.crafts.map((craft) => craft.id), outsourceScopeVersion: 1 });
 
   await page.goto(`/owner/rules/crafts/${second!.id}`);
@@ -195,7 +211,7 @@ test('两款数量互换后，旧外协表单被拒绝并列出差异，重新�
 async function payableOutsource(page: Page) {
   const fixture = await seedOutsourcePrerequisites();
   await login(page, { username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
-  const id = await createStyleOutsource(page, fixture.orderId, 1);
+  const { id } = await createStyleOutsource(page, fixture.orderId, 1);
   await receiveOutsource(page);
   await page.getByLabel('确认金额（元）', { exact: true }).fill('300');
   await page.getByLabel('确认 / 更正原因', { exact: true }).fill('按对账单确认');

@@ -8,5 +8,5 @@ export function orderShippedNotification(
   order: { id: string; orderNo: string },
   primaryTrackingNo: string | null,
 ): NotificationPayloadFor<'ORDER_SHIPPED'> {
-  return { orderId: order.id, orderNo: order.orderNo, trackingNo: primaryTrackingNo ?? '未填' };
+  return { orderId: order.id, orderNo: order.orderNo, trackingNo: primaryTrackingNo?.trim() || '未填' };
 }

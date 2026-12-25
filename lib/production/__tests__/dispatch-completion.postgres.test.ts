@@ -11,6 +11,7 @@ import { holdFactoryOrder, resumeFactoryOrder } from '@/lib/order/admin-workflow
 import { createOrderChangeRequest, withdrawOrderChangeRequest, previewOrderChangeRequestPricing, reviewOrderChangeRequest, previewOrderCancellationSettlement } from '@/lib/order/change-request';
 import { reviewProductionFact } from '../fact-review';
 import { dispatchNotification } from '@/lib/notification/dispatch';
+import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { utimes } from 'node:fs/promises';
@@ -310,6 +311,28 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     expect(await db.productionJob.count({ where: { orderId: f.order.id } })).toBe(0);
     expect(await db.outsourceOrder.count({ where: { orderId: f.order.id } })).toBe(1);
   });
+  it.each([null, '0.00', '26.50'])('无建单审计的旧外协单改价时间倒序且金额重复时，仍只接受原金额 %s', async amount => {
+    const { order } = await fixture();
+    const input = {
+      idempotencyKey: randomUUID(), orderId: order.id, orderItemIds: [order.items[0].id],
+      supplierName: '外协旧单测试', supplierContact: null, craftDescription: null, specialRequirement: null,
+      totalQty: order.items[0].quantity, expectedDate: null, remark: null, amount,
+    };
+    const legacy = await db.outsourceOrder.create({ data: { ...input, createdById: admin.id, amount: '48.99' } });
+    const change = { outsourceOrderId: legacy.id, changedById: admin.id, reason: '历史对账' };
+    await db.outsourceAmountChange.createMany({ data: [
+      { ...change, idempotencyKey: randomUUID(), previousAmount: amount, newAmount: '48.99', createdAt: new Date(3000) },
+      { ...change, idempotencyKey: randomUUID(), previousAmount: '48.99', newAmount: '81.23', createdAt: new Date(2000) },
+      { ...change, idempotencyKey: randomUUID(), previousAmount: '81.23', newAmount: '48.99', createdAt: new Date(1000) },
+    ] });
+    const request = { ...input, itemQuantities: [{ orderItemId: order.items[0].id, quantity: order.items[0].quantity }] };
+    await expect(createOutsourceOrder(request, admin)).resolves.toEqual({ id: legacy.id });
+    for (const wrong of ['48.99', '81.23', amount === null ? '0.00' : null]) {
+      await expect(createOutsourceOrder({ ...request, amount: wrong }, admin)).rejects.toThrow('请求标识已被其他内容使用');
+    }
+    expect((await db.outsourceOrder.findUniqueOrThrow({ where: { id: legacy.id } })).amount?.toFixed(2)).toBe('48.99');
+    expect(await db.outsourceAmountChange.count({ where: { outsourceOrderId: legacy.id } })).toBe(3);
+  });
   it('creates an external work order even when old operations conflict with automatic preparation', async () => {
     const f = await readyPending();
     await db.orderItem.updateMany({ where: { orderId: f.order.id }, data: { craft: 'PRINT', crafts: [], hasLocalFoil: false, frontFoilColors: [] } });
@@ -334,6 +357,77 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     expect(await db.productionOperation.count({ where: { orderId: f.order.id } })).toBe(0);
     expect((await db.order.findUniqueOrThrow({ where: { id: f.order.id } })).completedAt).not.toBeNull();
   });
+
+  it.each([
+    { args: ['--ids='], error: '--ids 不能包含空的工单编号' },
+    { args: ['--ids=missing,  ', '--apply'], error: '--ids 不能包含空的工单编号' },
+    { args: ['--ids=first', '--ids=second', '--apply'], error: '每项参数只能指定一次' },
+    { args: ['--actor=second', '--ids=first'], error: '每项参数只能指定一次' },
+    { args: ['--apply', '--apply', '--ids=first'], error: '每项参数只能指定一次' },
+    { args: ['--apply'], error: '应用时必须指定已检查的工单' },
+  ])('存量检查命令拒绝无效参数 $args', ({ args, error }) => {
+    const result = spawnSync(process.execPath, [
+      '--conditions=react-server', '--import', 'tsx', 'scripts/repair-legacy-production-entry.ts',
+      `--actor=${admin.id}`, ...args,
+    ], { encoding: 'utf8' });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(error);
+    expect(result.stdout.trim()).toBe('');
+  });
+
+  it.each(['READY', 'PACKING', 'CHANGE', 'OUTSOURCE', 'PRICE', 'MISSING_LOG', 'HISTORICAL_OUTSOURCE', 'MISSING_SCOPE', 'FROZEN_OUTSOURCE', 'NEW_STEP', 'SHIPPED'] as const)('存量重做只修复证据完整且无需生产的旧单（%s）', async scenario => {
+    const source = await fixture();
+    const { order } = await fixture(200);
+    const orderId = order.id;
+    const original = await db.order.update({ where: { id: source.order.id }, data: { status: 'SHIPPED', shippedAt: new Date() } });
+    const address = { receiverName: '测试收件人', receiverPhone: '13800138000', receiverAddress: '测试地址' };
+    await db.order.update({ where: { id: orderId }, data: {
+      ...address, kind: 'REWORK', sourceOrderId: original.id, simpleProduction: false, status: 'SUBMITTED',
+      settlementType: 'NO_CHARGE', billingMode: 'NO_CHARGE', confirmedFee: '0', totalAmount: '0',
+      pricingStatus: 'AUTO_CONFIRMED', pricingConfirmedById: null,
+    } });
+    const oldCraft = scenario === 'HISTORICAL_OUTSOURCE'
+      ? await db.craft.create({ data: { code: `OLD_${randomUUID()}`, name: `旧外协${randomUUID()}`, isOutsource: true } })
+      : null;
+    const item = { id: order.items[0].id };
+    await db.orderItem.update({ where: item, data: { craft: 'PRINT', crafts: oldCraft ? [oldCraft.id] : [], hasLocalFoil: false, frontFoilColors: [], subtotal: '0' } });
+    if (scenario !== 'PACKING') await db.orderPackagingGroup.updateMany({ where: { orderId }, data: { mode: 'UNPACKED', actualBagCount: 0, subtotal: '0' } });
+    await db.orderShipment.create({ data: { orderId, sequence: 1, ...address, lines: { create: { orderItemId: order.items[0].id, quantity: 200 } } } });
+    if (scenario === 'MISSING_LOG') {
+      await db.order.update({ where: { id: orderId }, data: { status: 'SCHEDULING', scheduledAt: new Date() } });
+    } else {
+      await db.$transaction(tx => activateProductionOperationsInTx(tx, orderId, admin));
+    }
+    if (oldCraft) {
+      await db.order.update({ where: { id: orderId }, data: { requiresOutsource: false } });
+      await db.orderItem.update({ where: item, data: { crafts: [] } });
+    }
+    if (scenario === 'MISSING_SCOPE') await db.order.update({ where: { id: orderId }, data: { outsourceScopeVersion: null } });
+    if (scenario === 'FROZEN_OUTSOURCE') await db.order.update({ where: { id: orderId }, data: { outsourceCraftIds: ['prior-craft'] } });
+    if (scenario === 'NEW_STEP') {
+      const extra = await db.craft.create({ data: { code: `EXTRA_${randomUUID()}`, name: `变更工艺${randomUUID()}`, isOutsource: false } });
+      await db.orderItem.update({ where: item, data: { crafts: [extra.id] } });
+    }
+    if (scenario === 'SHIPPED') await db.orderShipment.updateMany({ where: { orderId }, data: { status: 'SHIPPED', shippedAt: new Date() } });
+    if (scenario === 'PRICE') await db.order.update({ where: { id: orderId }, data: { confirmedFee: '1.00' } });
+    if (scenario === 'CHANGE') await db.orderChangeRequest.create({ data: { orderId, requesterId: admin.id, type: 'MODIFY', baseRevision: 1, baseWorkOrderVersion: 1, reason: '资料核对', beforeSnapshot: {}, proposedChanges: {} } });
+    if (scenario === 'OUTSOURCE') await db.outsourceOrder.create({ data: { orderId, supplierName: '旧单外协测试', idempotencyKey: randomUUID(), orderItemIds: [order.items[0].id] } });
+    const read = () => db.order.findUniqueOrThrow({ where: { id: orderId } });
+    const before = await read();
+    expect(before.status).toBe('SCHEDULING');
+    const dry = await repairLegacyProductionEntry(orderId, admin);
+    expect(await read()).toEqual(before);
+    const ready = scenario === 'READY';
+    expect(dry.eligible === true).toBe(ready);
+    const attempts = await Promise.all([repairLegacyProductionEntry(orderId, admin, true), repairLegacyProductionEntry(orderId, admin, true)]);
+    expect(attempts.filter(result => result.changed)).toHaveLength(ready ? 1 : 0);
+    if (ready) expect(await read()).toMatchObject({ status: 'COMPLETED', completedAt: expect.any(Date), revision: before.revision + 1 });
+    else expect(await read()).toEqual(before);
+    expect(await db.order.findUniqueOrThrow({ where: { id: original.id } })).toEqual(original);
+    expect(await db.orderLog.count({ where: { orderId, action: 'STATUS_CHANGE' } })).toBe(ready ? 1 : 0);
+    expect(vi.mocked(dispatchNotification).mock.calls.filter(([event, payload]) => event === 'ORDER_COMPLETED' && 'orderId' in payload && payload.orderId === orderId)).toHaveLength(ready ? 1 : 0);
+  });
+
   it('repairs legacy packing orders explicitly and idempotently, while dry-run and invalid prices never mutate', async () => {
     const f = await readyPending();
     await db.order.update({ where: { id: f.order.id }, data: { status: 'CONFIRMED' } });
@@ -1457,6 +1551,38 @@ pg.sequential('single owner dispatch/completion · real PostgreSQL', () => {
     }
     expect(await db.productionWage.findUniqueOrThrow({ where: { id: paid.id } })).toEqual(paid);
     expect(await db.productionFactReview.count({ where: { job: { orderId: f.order.id }, status: { in: ['OPEN', 'CONFLICT'] } } })).toBe(0);
+  });
+
+  it.each(['NONE', 'PACKING', 'PROGRESS', 'OUTSOURCE'] as const)('旧流程重做按实际待办决定是否直接完工（%s）', async pending => {
+    const { order } = await fixture();
+    const crafts = pending === 'PROGRESS' || pending === 'OUTSOURCE'
+      ? [await db.craft.create({ data: { code: `REDO_${randomUUID()}`, name: `重做测试${randomUUID()}`, isOutsource: pending === 'OUTSOURCE' } })]
+      : [];
+    const craftIds = crafts.map(craft => craft.id);
+    await db.order.update({ where: { id: order.id }, data: {
+      status: 'SHIPPED', shippedAt: new Date(), simpleProduction: false,
+      receiverName: '测试收件人', receiverPhone: '13800138000', receiverAddress: '广东省佛山市测试地址',
+    } });
+    await db.orderItem.update({ where: { id: order.items[0].id }, data: { craft: 'PRINT', crafts: craftIds, hasLocalFoil: false, frontFoilColors: [] } });
+    if (pending !== 'PACKING') {
+      await db.orderPackagingGroup.updateMany({ where: { orderId: order.id }, data: { mode: 'UNPACKED', actualBagCount: 0 } });
+    }
+    const request = { idempotencyKey: randomUUID(), sourceOrderId: order.id, cause: 'LOGISTICS_DAMAGE' as const, reason: '运输受潮',
+      items: [{ sourceOrderItemId: order.items[0].id, quantity: 200, craftIds }] };
+    const redo = await createReworkOrder(request, admin);
+    await expect(createReworkOrder(request, admin)).resolves.toEqual(redo);
+    const child = await db.order.findUniqueOrThrow({ where: { id: redo.id } });
+    const where = { orderId: redo.id };
+    expect(await db.productionOperation.count({ where })).toBe(pending === 'PACKING' ? 1 : 0);
+    expect(await db.productionProgressStep.count({ where })).toBe(pending === 'PROGRESS' ? 1 : 0);
+    expect(child.requiresOutsource).toBe(pending === 'OUTSOURCE');
+    const ready = pending === 'NONE';
+    expect(child.status).toBe(ready ? 'COMPLETED' : 'SCHEDULING');
+    expect(child.completedAt !== null).toBe(ready);
+    expect(await db.orderLog.count({ where: { ...where, action: 'STATUS_CHANGE' } })).toBe(ready ? 1 : 0);
+    const events = vi.mocked(dispatchNotification).mock.calls.filter(([, payload]) => 'orderId' in payload && payload.orderId === redo.id);
+    expect(events.filter(([event]) => event === 'ORDER_COMPLETED')).toHaveLength(ready ? 1 : 0);
+    if (ready) expect(events.find(([event]) => event === 'ORDER_SUBMITTED')?.[1]).toMatchObject({ summary: '重做工单已提交，待发货' });
   });
 
   it('completes a packing-only rework with no fake production wages and one completion event', async () => {

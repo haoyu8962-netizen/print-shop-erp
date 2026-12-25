@@ -72,10 +72,15 @@ async function seedExternalSalesPackingOrder(db: Client, id: string) {
     [id, salesId, owner.id, PROCESSING_AMOUNT, receivable]);
     await db.query(`INSERT INTO "OrderItem" (id,"orderId",sequence,name,"pricingRoute","productStructure","paperType","paperWeightGsm",quantity,crafts,"foilTechnique",subtotal,"updatedAt")
       VALUES ($1,$2,1,'发货登记测试款','STOCK_BLANK','STANDARD_ENVELOPE','珠光艳闪',160,1000,ARRAY[]::text[],'FLAT',$3,NOW())`, [`${id}-item`, id, PROCESSING_AMOUNT]);
+    await db.query(`INSERT INTO "OrderPackagingGroup" (id,"orderId",sequence,mode,"actualBagCount","updatedAt")
+      VALUES ($1,$2,1,'UNPACKED',0,NOW())`, [`${id}-group`, id]);
+    await db.query(`INSERT INTO "OrderPackagingGroupLine" (id,"orderId","packagingGroupId","orderItemId","unitsPerBag")
+      VALUES ($1,$2,$3,$4,1)`, [`${id}-member`, id, `${id}-group`, `${id}-item`]);
     for (const shipment of SHIPMENTS) {
       const shipmentId = `${id}-${shipment.sequence}`;
-      await db.query(`INSERT INTO "OrderShipment" (id,"orderId",sequence,"receiverName","receiverPhone","receiverAddress","destinationProvince","weightKg","updatedAt")
-        VALUES ($1,$2,$3,'测试收件人','13800138000','测试地址',$4,$5,NOW())`, [shipmentId, id, shipment.sequence, shipment.province, shipment.weightKg]);
+      await db.query(`INSERT INTO "OrderShipment" (id,"orderId",sequence,"receiverName","receiverPhone","receiverAddress","destinationProvince","weightKg","expressCode","updatedAt")
+        VALUES ($1,$2,$3,$4,'13900139000','主票测试地址',$5,$6,'ZTO',NOW())`,
+      [shipmentId, id, shipment.sequence, `收件人${shipment.sequence}`, shipment.province, shipment.weightKg]);
       await db.query('INSERT INTO "OrderShipmentLine" (id,"shipmentId","orderItemId",quantity) VALUES ($1,$2,$3,$4)', [`${shipmentId}-line`, shipmentId, `${id}-item`, shipment.quantity]);
     }
     for (const charge of logistics.charges) {
@@ -174,7 +179,8 @@ test('逐地址登记、面单历史与最后一票应收确认', async ({ page 
     expect((await shippedMessages())[0]).toContain('ZTO-TEST-1');
     expect((await db.query('SELECT "trackingNo" FROM "Order" WHERE id=$1', [id])).rows[0].trackingNo).toBe('ZTO-TEST-1');
     // 应收 = 加工费 + 价目簿按每个地址省份、计费重量与件数算出的快递费和包装材料费。
-    const order = (await db.query('SELECT "settledFee","settledAt" FROM "Order" WHERE id=$1', [id])).rows[0];
+    const order = (await db.query('SELECT "settledFee","settledAt","trackingNo" FROM "Order" WHERE id=$1', [id])).rows[0];
+    expect(order.trackingNo).toBe('ZTO-TEST-1');
     expect(order.settledFee).toBe(receivable); expect(order.settledAt).not.toBeNull();
     const finalized = await db.query(`SELECT count(*)::int AS n FROM "OrderCustomerCharge" WHERE "orderId"=$1 AND status IN ('FINAL','WAIVED') AND "finalizedAt" IS NOT NULL`, [id]);
     expect(finalized.rows[0].n).toBe(SHIPMENTS.length * 2);
@@ -187,6 +193,39 @@ test('逐地址登记、面单历史与最后一票应收确认', async ({ page 
     expect(labels.rowCount).toBe(1);
     const url = `/api/orders/${id}/shipments/${id}-1/labels/${labels.rows[0].id}`;
     expect((await page.request.get(url)).status()).toBe(200);
+    await test.step('已结算工单重做沿用主票收件信息，不包装时双方日志均为零袋', async () => {
+      await page.getByText('发起重做工单', { exact: true }).click();
+      await page.getByLabel('详细原因', { exact: true }).fill('运输受潮');
+      await page.getByRole('checkbox', { name: /选择重做款式 1/ }).check();
+      await page.getByRole('spinbutton', { name: /重做数量/ }).fill('120');
+      await page.getByRole('button', { name: '创建重做单（1 款）' }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: '创建重做单', exact: true }).click();
+      await expect.poll(async () => (await db.query('SELECT id FROM "Order" WHERE "sourceOrderId"=$1', [id])).rowCount).toBe(1);
+      const child = (await db.query(`SELECT id,"receiverName","receiverPhone","receiverAddress","expressCode","trackingNo","billingMode","confirmedFee",status,"completedAt"
+        FROM "Order" WHERE "sourceOrderId"=$1`, [id])).rows[0];
+      await expect(page).toHaveURL(`/orders/${child.id}`);
+      const contact = { receiverName: '收件人1', receiverPhone: '13900139000', receiverAddress: '主票测试地址', expressCode: 'ZTO', trackingNo: null };
+      expect(child).toMatchObject({ ...contact, billingMode: 'NO_CHARGE', confirmedFee: '0.00' });
+      const shipments = await db.query(`SELECT "receiverName","receiverPhone","receiverAddress","expressCode","trackingNo",status
+        FROM "OrderShipment" WHERE "orderId"=$1`, [child.id]);
+      expect(shipments.rows).toEqual([{ ...contact, status: 'PLANNED' }]);
+      const logs = await db.query(`SELECT "orderId","changedFields" FROM "OrderLog" WHERE "orderId" IN ($1,$2) AND action='CREATE_REWORK'`, [id, child.id]);
+      expect(logs.rows.map(row => row.orderId).sort()).toEqual([id, child.id].sort());
+      for (const log of logs.rows) {
+        expect(log.changedFields.packagingFactSources.after[0].members).toEqual([
+          { sourceOrderItemId: `${id}-item`, unitsPerBag: 1, bagCount: 0 },
+        ]);
+      }
+      expect(child.status).toBe('COMPLETED');
+      expect(child.completedAt).not.toBeNull();
+      await delivery.getByRole('textbox', { name: '运单号', exact: true }).fill('ZTO-REWORK');
+      await delivery.getByRole('combobox', { name: '物流公司', exact: true }).selectOption('ZTO');
+      await delivery.getByRole('button', { name: '确认该地址已发货', exact: true }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: '确认发货', exact: true }).click();
+      await expect.poll(async () => (await db.query('SELECT status,"settledFee","trackingNo" FROM "Order" WHERE id=$1', [child.id])).rows[0])
+        .toEqual({ status: 'SETTLED', settledFee: '0.00', trackingNo: 'ZTO-REWORK' });
+      expect((await db.query('SELECT "settledFee","settledAt","trackingNo" FROM "Order" WHERE id=$1', [id])).rows[0]).toEqual(order);
+    });
     await page.context().clearCookies();
     await login(page, { username: 'e2e-sales', password: 'e2e-test-password-1234' });
     expect((await page.request.get(url)).status()).toBe(404);

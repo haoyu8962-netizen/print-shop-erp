@@ -36,7 +36,12 @@ import { getSetting } from '../settings';
 import { canCreateReworkFromStatus } from './rework-eligibility';
 import { transitionOrder } from './status-machine';
 import { releaseFactoryOrderInTx } from './admin-workflow';
-import { dispatchProductionCompletionNotification, type ProductionCompletionNotification } from '@/lib/production-completion';
+import {
+  dispatchProductionCompletionNotification,
+  maybeCompleteProductionOrder,
+  type ProductionCompletionNotification,
+  type ProductionCompletionTx,
+} from '@/lib/production-completion';
 import type { NotificationPayloadFor } from '@/lib/notification/events';
 import {
   ORDER_EXTERNAL_SALES_SELECT,
@@ -215,9 +220,7 @@ async function readReworkSourceInTx(tx: Prisma.TransactionClient, input: CreateR
   const primarySourceShipment = source.shipments.find(
     (shipment) => shipment.sequence === 1,
   );
-  // 历史数据可能只有工单或主发货记录的一边有地址。
-  // 以实际履约的主发货地址优先，另一边作为可验证回退，
-  // 并把同一值同时写入新工单和新主发货记录。
+  // 重做工单和新主票共用收件信息。历史主票缺少的字段由原工单补足。
   const receiverAddress =
     primarySourceShipment?.receiverAddress?.trim() ||
     source.receiverAddress?.trim();
@@ -226,10 +229,17 @@ async function readReworkSourceInTx(tx: Prisma.TransactionClient, input: CreateR
       '原工单和主发货记录均缺少收货地址，请先补全原工单地址再创建重做单',
     );
   }
-  return { source, primarySourceShipment, receiverAddress };
+  const recipient = {
+    receiverName: primarySourceShipment?.receiverName?.trim() || source.receiverName?.trim() || null,
+    receiverPhone: primarySourceShipment?.receiverPhone?.trim() || source.receiverPhone?.trim() || null,
+    receiverAddress,
+    expressCode: primarySourceShipment?.expressCode?.trim() || source.expressCode?.trim() || null,
+  };
+  return { source, recipient };
 }
 
 type ReworkSource = Awaited<ReturnType<typeof readReworkSourceInTx>>['source'];
+type ReworkRecipient = Awaited<ReturnType<typeof readReworkSourceInTx>>['recipient'];
 
 async function prepareReworkProductionInTx(tx: Prisma.TransactionClient, input: CreateReworkOrderInput, source: ReworkSource) {
   const selectedIds = input.items.map((item) => item.sourceOrderItemId);
@@ -523,7 +533,9 @@ function prepareReworkPackaging(
       );
     }
     validateRelevantSourceGroup(sourceGroup);
-    const bagCount = Math.ceil(requested.quantity / membership.unitsPerBag);
+    const bagCount = sourceGroup.mode === OrderPackagingMode.UNPACKED
+      ? 0
+      : Math.ceil(requested.quantity / membership.unitsPerBag);
     const plan = packagingPlanBySourceGroupId.get(membership.sourceGroupId) ?? {
       sourceSequence: membership.sourceGroupSequence,
       sourceName: membership.sourceGroupName,
@@ -548,7 +560,7 @@ function prepareReworkPackaging(
       const bagCounts = [
         ...new Set(plan.members.map((member) => member.bagCount)),
       ];
-      if (sourcePackagingGroupById.get(sourcePackagingGroupId)!.mode !== OrderPackagingMode.UNPACKED && bagCounts.length !== 1) {
+      if (bagCounts.length !== 1) {
         throw new ReworkOrderError(
           `原包装组 #${plan.sourceSequence} 的重做数量无法沿用同一混装袋数，请调整重做数量或先拆分原单包装事实`,
         );
@@ -557,7 +569,7 @@ function prepareReworkPackaging(
         sequence: 0,
         name: plan.sourceName,
         mode: packagingModeWithStyleCount(sourcePackagingGroupById.get(sourcePackagingGroupId)!.mode, plan.members.length),
-        actualBagCount: sourcePackagingGroupById.get(sourcePackagingGroupId)!.mode === OrderPackagingMode.UNPACKED ? 0 : bagCounts[0]!,
+        actualBagCount: bagCounts[0]!,
         factSource: REWORK_PACKAGING_FACT_SOURCES.SOURCE_GROUP,
         sourcePackagingGroupId,
         firstRequestedIndex: plan.firstRequestedIndex,
@@ -614,7 +626,7 @@ async function createReworkRecordInTx(
   input: CreateReworkOrderInput,
   actor: { id: string; role: Role },
   source: ReworkSource,
-  receiverAddress: string,
+  recipient: ReworkRecipient,
   production: Awaited<ReturnType<typeof prepareReworkProductionInTx>>,
   packaging: ReturnType<typeof prepareReworkPackaging>,
   now: Date,
@@ -652,10 +664,7 @@ async function createReworkRecordInTx(
       isUrgent: source.isUrgent,
       isSfCollect: source.isSfCollect,
       customName: `重做 · ${source.customName ?? source.orderNo}`,
-      receiverName: source.receiverName,
-      receiverPhone: source.receiverPhone,
-      receiverAddress,
-      expressCode: source.expressCode,
+      ...recipient,
       packageRequirement: source.packageRequirement,
       remark: `原单 ${source.orderNo}；重做原因：${input.reason}`,
       promisedDate: null,
@@ -763,9 +772,7 @@ async function createReworkRecordInTx(
 async function persistReworkFulfillmentInTx(
   tx: Prisma.TransactionClient,
   input: CreateReworkOrderInput,
-  source: ReworkSource,
-  primarySourceShipment: ReworkSource['shipments'][number] | undefined,
-  receiverAddress: string,
+  recipient: ReworkRecipient,
   createdOrder: Awaited<ReturnType<typeof createReworkRecordInTx>>['createdOrder'],
   packagingPlans: ReworkPackagingPlan[],
 ) {
@@ -773,12 +780,7 @@ async function persistReworkFulfillmentInTx(
     data: {
       orderId: createdOrder.id,
       sequence: 1,
-      receiverName:
-        primarySourceShipment?.receiverName ?? source.receiverName,
-      receiverPhone:
-        primarySourceShipment?.receiverPhone ?? source.receiverPhone,
-      receiverAddress,
-      expressCode: primarySourceShipment?.expressCode ?? source.expressCode,
+      ...recipient,
       status: ShipmentStatus.PLANNED,
     },
     select: { id: true },
@@ -824,7 +826,7 @@ async function persistReworkFulfillmentInTx(
         pricingSnapshot: {
           version: 1,
           source: 'FREE_REWORK',
-          sourceOrderId: source.id,
+          sourceOrderId: input.sourceOrderId,
           actualBagCount: plan.actualBagCount,
           packagingFactSource: plan.factSource,
           sourcePackagingGroupId: plan.sourcePackagingGroupId,
@@ -903,7 +905,7 @@ export async function createReworkOrder(
       }
       return { created: existing, notificationState: null };
     }
-    const { source, primarySourceShipment, receiverAddress } = await readReworkSourceInTx(tx, input);
+    const { source, recipient } = await readReworkSourceInTx(tx, input);
 
     const production = await prepareReworkProductionInTx(tx, input, source);
     const { sourceItemById } = production;
@@ -911,10 +913,10 @@ export async function createReworkOrder(
     const packaging = prepareReworkPackaging(input, source, sourceItemById);
     const { packagingPlans, packagingFactSourceBySourceItemId, packagingFactEvidence } = packaging;
 
-    const { createdOrder, pricingTx } = await createReworkRecordInTx(tx, input, actor, source, receiverAddress, production, packaging, now, request);
+    const { createdOrder, pricingTx } = await createReworkRecordInTx(tx, input, actor, source, recipient, production, packaging, now, request);
 
     const { createdItemIdBySequence, persistedPackagingGroups } = await persistReworkFulfillmentInTx(
-      tx, input, source, primarySourceShipment, receiverAddress, createdOrder, packagingPlans,
+      tx, input, recipient, createdOrder, packagingPlans,
     );
     await pricingTx.orderPricingRevision.create({
       data: {
@@ -1002,12 +1004,16 @@ export async function createReworkOrder(
           expectedWorkOrderVersion: prepared.workOrderVersion, printIdempotencyKey: `rework-release:${createdOrder.id}` }, actor);
         completionNotification = released.completionNotification;
         releaseNotification = released.postCommitNotification;
-      } else await activateProductionOperationsInTx(
-        tx,
-        createdOrder.id,
-        actor,
-        now,
-      );
+      } else {
+        const activated = await activateProductionOperationsInTx(tx, createdOrder.id, actor, now);
+        // 没有内部步骤时不会有报工触发完工检查，仍由同一规则核对外协收货。
+        if (activated.operationIds.length === 0 && activated.progressStepIds.length === 0) {
+          const completed = await maybeCompleteProductionOrder(
+            tx as unknown as ProductionCompletionTx, createdOrder.id, actor.id, now,
+          );
+          completionNotification = completed.notification;
+        }
+      }
     } catch (error) {
       if (error instanceof ProductionOperationMaterializationError) {
         throw new ReworkOrderError(`重做单无法投产：${error.message}`);

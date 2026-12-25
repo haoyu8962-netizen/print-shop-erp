@@ -7,6 +7,10 @@ applies_to: repository source at last_verified
 
 # 系统架构
 
+## 2026-12-25 重做完工
+
+- `lib/order/rework.ts` 在创建事务内共用收件资料与包装事实。旧流程投产后没有内部步骤时，由 `lib/production-completion.ts` 核对完工条件。存量单只在管理员明确指定的维护操作中推进，见[部署指南](docs/部署指南.md)。
+
 ## 2026-10-04 现行入口与领域边界
 
 最近变更与历史文档阅读规则见 [当前开发入口](docs/当前开发入口.md)。本节只更新生产入口与经营分析边界，不重签全文旧验证日期。

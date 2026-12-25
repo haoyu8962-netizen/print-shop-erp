@@ -30,6 +30,7 @@ export function orderSubmittedSummary(
 ): string {
   const group = SUMMARIES[kind];
   switch (status) {
+    case OrderStatus.COMPLETED:
     case OrderStatus.PACKING:
       return group.packing;
     // 重做单生成工序后写入 SCHEDULING，含义与 RELEASED 相同。
