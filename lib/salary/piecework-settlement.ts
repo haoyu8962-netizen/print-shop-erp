@@ -187,6 +187,8 @@ export async function getPieceworkSettlementDay(input: {
         reporterId: true,
         amount: true,
         unit: true,
+        entryType: true,
+        reversedBy: { select: { id: true } },
         reportedCompletedQty: true,
         reporter: { select: { displayName: true, username: true } },
         operation: {
@@ -202,9 +204,18 @@ export async function getPieceworkSettlementDay(input: {
     listNonPieceworkProduction(db, input.workDate, input.reporterId),
   ]);
 
+  const reportsByWorker = Map.groupBy(reports, row => row.reporterId);
+  const wagesByWorker = Map.groupBy(productionWages, row => row.workerId);
+  const obligationsByWorker = Map.groupBy(obligations, row => row.workerId);
+  const attendanceByWorker = Map.groupBy(attendance, row => row.workerId);
+  const leaveByWorker = Map.groupBy(leave, row => row.workerId);
+  const productionByWorker = Map.groupBy(production, row => row.workerId);
+
   // Status-filtered settlement rows cannot tell which candidates are already locked for the day.
-  const candidateIds = [...reports.map(row => row.reporterId), ...[...productionWages, ...obligations, ...attendance, ...production].map(row => row.workerId)];
+  const candidateIds = [...new Set([...reportsByWorker.keys(), ...wagesByWorker.keys(), ...obligationsByWorker.keys(),
+    ...attendanceByWorker.keys(), ...productionByWorker.keys()])];
   const frozenWorkers = candidateIds.length ? await db.pieceworkSettlement.findMany({ where: { workDate: dateCol, reporterId: { in: candidateIds } }, select: { reporterId: true } }) : [];
+  const frozenIds = new Set(frozenWorkers.map(row => row.reporterId));
 
   const candidates = new Map<
     string,
@@ -256,7 +267,7 @@ export async function getPieceworkSettlementDay(input: {
   }
 
   for (const row of production) {
-    if (frozenWorkers.some(worker => worker.reporterId === row.workerId)) continue;
+    if (frozenIds.has(row.workerId)) continue;
     const current = candidates.get(row.workerId) ?? { reporterId: row.workerId, reporterName: row.worker.displayName, username: row.worker.username, reportAmount: new Decimal(0), reportCount: 0,
       orderIds: new Set<string>(), operationCounts: {} as Record<string, number>, pendingPricing: 0 };
     current.orderIds.add(row.orderId);
@@ -265,7 +276,7 @@ export async function getPieceworkSettlementDay(input: {
   }
 
   for (const row of attendance) {
-    if (frozenWorkers.some(worker => worker.reporterId === row.workerId) || candidates.has(row.workerId)) continue;
+    if (frozenIds.has(row.workerId) || candidates.has(row.workerId)) continue;
     candidates.set(row.workerId, { reporterId: row.workerId, reporterName: row.worker.displayName, username: row.worker.username,
       reportAmount: new Decimal(0), reportCount: 0, orderIds: new Set<string>(), operationCounts: {}, pendingPricing: 0 });
   }
@@ -277,12 +288,16 @@ export async function getPieceworkSettlementDay(input: {
       workDate: settlementDateKey(row.workDate),
     })),
     candidates: [...candidates.values()].flatMap((row) => {
-      const obligationsForWorker = obligations.filter(item => item.workerId === row.reporterId);
-      const own = <T extends { workerId: string }>(rows: readonly T[]) => rows.filter(item => item.workerId === row.reporterId);
-      const evidence = { attendance: own(attendance), leave: own(leave), wages: own(productionWages), production: own(production),
-        reports: reports.filter(item => item.reporterId === row.reporterId) };
+      const obligationsForWorker = obligationsByWorker.get(row.reporterId) ?? [];
+      const evidence = {
+        attendance: attendanceByWorker.get(row.reporterId) ?? [],
+        leave: leaveByWorker.get(row.reporterId) ?? [],
+        wages: wagesByWorker.get(row.reporterId) ?? [],
+        production: productionByWorker.get(row.reporterId) ?? [],
+        reports: reportsByWorker.get(row.reporterId) ?? [],
+      };
       const decision = dailyMinimumEligibility({ ...evidence, workDate: input.workDate, hasWorkAttendance: evidence.attendance.length > 0, fullDayLeave: evidence.leave.length > 0 });
-      const settled = frozenWorkers.some(item => item.reporterId === row.reporterId);
+      const settled = frozenIds.has(row.reporterId);
       const eligible = !settled && decision.eligible;
       if (input.workDate >= DAILY_MINIMUM.effectiveFrom && !eligible && row.reportAmount.isZero() && !row.pendingPricing && !obligationsForWorker.length) return [];
       const pay = row.reportAmount.isNegative() ? { reportAmount: row.reportAmount.toFixed(2), payableAmount: row.reportAmount.toFixed(2), adjustmentAmount: '0.00', applies: false }
@@ -601,6 +616,7 @@ export async function lockPieceworkSettlement(input: {
         id: true,
         amount: true,
         entryType: true,
+        reversedBy: { select: { id: true } },
         reportedCompletedQty: true,
         reportedAt: true,
         unit: true,
@@ -746,12 +762,23 @@ export async function lockPieceworkSettlementsForDate(input: {
         reporter: { select: { displayName: true } },
       },
     });
-    const manualReporters = await tx.productionWage.findMany({ where: { workDate: parseStrictYmd(input.workDate)!, settlementId: null }, distinct: ['workerId'], select: { workerId: true, worker: { select: { displayName: true } } } });
-    for (const wage of manualReporters) if (!reporters.some(row => row.reporterId === wage.workerId)) reporters.push({ reporterId: wage.workerId, reporter: wage.worker });
-    for (const item of await listProductionWageObligations(tx, { workDate: parseStrictYmd(input.workDate)! })) if (!reporters.some(row => row.reporterId === item.workerId)) reporters.push({ reporterId: item.workerId, reporter: { displayName: item.workerName } });
+    const workDate = parseStrictYmd(input.workDate)!;
+    const manualReporters = await tx.productionWage.findMany({ where: { workDate, settlementId: null }, distinct: ['workerId'], select: { workerId: true, worker: { select: { displayName: true } } } });
+    const seen = new Set(reporters.map(row => row.reporterId));
+    function addReporter(reporterId: string, reporter: { displayName: string }) {
+      if (seen.has(reporterId)) return;
+      seen.add(reporterId);
+      reporters.push({ reporterId, reporter });
+    }
+    for (const wage of manualReporters) addReporter(wage.workerId, wage.worker);
+    for (const item of await listProductionWageObligations(tx, { workDate })) addReporter(item.workerId, { displayName: item.workerName });
     const minimumRows = [...await dailyMinimumAttendance(tx, input.workDate), ...await listNonPieceworkProduction(tx, input.workDate)];
-    const frozen = minimumRows.length ? await tx.pieceworkSettlement.findMany({ where: { workDate: parseStrictYmd(input.workDate)!, reporterId: { in: minimumRows.map(row => row.workerId) } }, select: { reporterId: true } }) : [];
-    for (const row of minimumRows) if (!frozen.some(item => item.reporterId === row.workerId) && !reporters.some(item => item.reporterId === row.workerId)) reporters.push({ reporterId: row.workerId, reporter: row.worker });
+    const minimumIds = [...new Set(minimumRows.map(row => row.workerId))].filter(id => !seen.has(id));
+    if (minimumIds.length) {
+      const frozen = await tx.pieceworkSettlement.findMany({ where: { workDate, reporterId: { in: minimumIds } }, select: { reporterId: true } });
+      for (const row of frozen) seen.add(row.reporterId);
+      for (const row of minimumRows) addReporter(row.workerId, row.worker);
+    }
     return { now, reporters };
   });
   const settled: PieceworkSettlementReceipt[] = [];

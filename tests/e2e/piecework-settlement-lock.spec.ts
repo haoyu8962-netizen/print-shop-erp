@@ -189,7 +189,8 @@ test('薪资总览的今日卡片计入今天锁定的以前工作日工资，�
   await page.goto(`/owner/salary/piecework/${settlementId}`);
   await page.getByRole('button', { name: '标记已发', exact: true }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: '标记已发', exact: true }).click();
-  await expect(page.getByText('已发放', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('main').getByText('发放时间', { exact: true })).toBeVisible();
+  await expect(page.getByRole('main').getByText('已发放', { exact: true }).first()).toBeVisible();
   expect(await overview()).toEqual({ ...before, count: before.count + 1, locked: before.locked + 10_000 });
   expect(errors).toEqual([]);
 });

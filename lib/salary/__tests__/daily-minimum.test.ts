@@ -19,9 +19,16 @@ describe('师傅每日保底', () => {
   });
   it('新快照明确区分日薪补足', () => expect(settlementAdjustmentLabel({ dailyMinimum: { applies: true } })).toBe('日薪补足'));
   it('原报工被全额冲正、误登记被撤销后不以生产领日薪', () => {
-    const report = (id: string, qty: string) => ({ operation: { id }, reportedCompletedQty: qty });
-    expect(hasMinimumProduction([report('one', '100'), report('one', '-100')], [], '2026-10-06')).toBe(false);
-    expect(hasMinimumProduction([report('one', '100'), report('two', '-100')], [], '2026-10-06')).toBe(true);
+    const report = { operation: { id: 'one' }, entryType: 'REPORT', reportedCompletedQty: '100', reversedBy: null };
+    const reversal = { ...report, entryType: 'REVERSAL', reportedCompletedQty: '-100' };
+    const reversed = { ...report, reversedBy: { id: 'reversal' } };
+    expect(hasMinimumProduction([{ ...report, reportedCompletedQty: '0' }], [], '2026-10-06')).toBe(false);
+    expect(hasMinimumProduction([{ ...report, entryType: 'ADJUSTMENT' }], [], '2026-10-06')).toBe(false);
+    expect(hasMinimumProduction([reversal], [], '2026-10-06')).toBe(false);
+    expect(hasMinimumProduction([reversed, reversal], [], '2026-10-06')).toBe(false);
+    expect(hasMinimumProduction([reversed], [], '2026-10-06')).toBe(false);
+    expect(hasMinimumProduction([report, reversal], [], '2026-10-06')).toBe(true);
+    expect(hasMinimumProduction([report, { ...reversal, operation: { id: 'two' } }], [], '2026-10-06')).toBe(true);
     expect(hasMinimumProduction([], [{ job: { workDate: null, completedQty: null } }], '2026-10-06')).toBe(false);
     expect(hasMinimumProduction([], [{ job: { workDate: new Date('2026-10-06'), completedQty: '100' } }], '2026-10-06')).toBe(true);
     expect(hasMinimumProduction([], [{ snapshot: { correction: { notActuallyProduced: true } }, job: { workDate: new Date('2026-10-06'), completedQty: '100' } }], '2026-10-06')).toBe(false);
@@ -41,7 +48,7 @@ describe('全天请假的代登记日不计日薪保底', () => {
   const day = '2026-12-04';
   const wage = (id: string, recordSource: string | null, extra: { snapshot?: unknown; completedQty?: string } = {}) =>
     ({ id, snapshot: extra.snapshot, job: { workDate: new Date(day), completedQty: extra.completedQty ?? '1000', recordSource } });
-  const report = (qty: string) => ({ operation: { id: 'op' }, reportedCompletedQty: qty });
+  const report = (qty: string) => ({ entryType: 'REPORT', reversedBy: null, reportedCompletedQty: qty });
   const none = { exclusion: null, excludedWageIds: [], excludedJobIds: [] };
   const base = { workDate: day, hasWorkAttendance: false, fullDayLeave: false, reports: [], wages: [] };
   it('非计件生产单独成立发薪依据，生效日前仍不发', () => {

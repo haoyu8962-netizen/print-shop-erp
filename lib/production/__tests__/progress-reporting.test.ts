@@ -25,6 +25,7 @@ const {
       aggregate: vi.fn(),
       create: vi.fn(),
     },
+    pieceworkSettlement: { findUnique: vi.fn() },
     productionScanClaim: {
       findUnique: vi.fn(),
       create: vi.fn(),
@@ -127,6 +128,7 @@ beforeEach(() => {
     isActive: true,
   });
   dbMock.productionProgressReport.findUnique.mockResolvedValue(null);
+  dbMock.pieceworkSettlement.findUnique.mockReset().mockResolvedValue(null);
   dbMock.productionProgressReport.aggregate.mockResolvedValue({
     _sum: { completedQty: null },
   });
@@ -142,6 +144,36 @@ beforeEach(() => {
 });
 
 describe('reportProductionProgress', () => {
+  it.each([{ employmentEndDate: new Date('2026-10-09') }, { employmentStartDate: new Date('2026-10-11') }])('在身份锁内核对非计件报工日的雇佣区间 %j', async employment => {
+    databaseNowMock.mockResolvedValue(new Date('2026-10-10T02:00:00Z'));
+    dbMock.user.findUnique.mockResolvedValue({ id: ACTOR.id, role: Role.WORKER, isActive: true,
+      workerType: 'MACHINE', machineType: 'GLUE', ...employment });
+    await expect(reportProductionProgress(input(), ACTOR)).rejects.toThrow('雇佣区间');
+    const index = dbMock.$executeRaw.mock.calls.findIndex(call => call[1] === 'print-shop-erp:salary-identity:worker-1');
+    expect(dbMock.$executeRaw.mock.invocationCallOrder[index]).toBeLessThan(dbMock.user.findUnique.mock.invocationCallOrder[0]);
+    expect(dbMock.productionProgressReport.create).not.toHaveBeenCalled();
+  });
+
+  it('等待日结期间跨上海午夜，按取得日期锁后的时间登记非计件产量', async () => {
+    const after = new Date('2026-10-09T16:00:00.100Z');
+    databaseNowMock.mockResolvedValueOnce(new Date('2026-10-09T15:59:59.900Z')).mockResolvedValue(after);
+    await reportProductionProgress(input(), ACTOR);
+    expect(dbMock.productionProgressReport.create.mock.calls[0][0].data.reportedAt).toEqual(after);
+    expect(dbMock.pieceworkSettlement.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+      where: { reporterId_workDate: { reporterId: ACTOR.id, workDate: new Date('2026-10-10') } },
+    }));
+  });
+  it('不向已结算日追加影响日薪的合格产量', async () => {
+    dbMock.pieceworkSettlement.findUnique.mockResolvedValue({ id: 'paid' });
+    await expect(reportProductionProgress(input(), ACTOR)).rejects.toThrow('已结算');
+    expect(dbMock.productionProgressReport.create).not.toHaveBeenCalled();
+  });
+
+  it('只有不良和返工时仍可登记进度，不计入日薪', async () => {
+    await expect(reportProductionProgress(input({ completedQty: 0 }), ACTOR)).resolves.toMatchObject({ completedAggregate: '0' });
+    expect(dbMock.pieceworkSettlement.findUnique).not.toHaveBeenCalled();
+    expect(dbMock.productionProgressReport.create).toHaveBeenCalledTimes(1);
+  });
   it('无计件工资的工艺步骤也承接已完成量并阻止超报', async () => {
     arrangeStep(stepFixture({ carriedCompletedQty: new Decimal(60) }));
     await expect(reportProductionProgress(input({ completedQty: 41 }), ACTOR)).rejects.toThrow(/超过/);
@@ -207,7 +239,8 @@ describe('reportProductionProgress', () => {
     expect(createData).not.toHaveProperty('priceBookId');
     expect(dbMock.user.findUnique).toHaveBeenCalledWith({
       where: { id: ACTOR.id },
-      select: { id: true, role: true, isActive: true, workerType: true, machineType: true },
+      select: { id: true, role: true, isActive: true, workerType: true, machineType: true,
+        employmentStartDate: true, employmentEndDate: true },
     });
   });
 
@@ -314,6 +347,7 @@ describe('reportProductionProgress', () => {
   });
 
   it('相同幂等键与请求只返回原报工，不重复写入', async () => {
+    dbMock.pieceworkSettlement.findUnique.mockResolvedValue({ id: 'paid' });
     dbMock.productionProgressReport.findUnique.mockResolvedValue({
       id: 'report-existing',
       progressStepId: 'progress-1',
@@ -338,6 +372,7 @@ describe('reportProductionProgress', () => {
       idempotentReplay: true,
       completedAggregate: '50',
     });
+    expect(dbMock.pieceworkSettlement.findUnique).not.toHaveBeenCalled();
     expect(dbMock.productionProgressReport.create).not.toHaveBeenCalled();
   });
 

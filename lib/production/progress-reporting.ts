@@ -9,6 +9,9 @@ import {
 import { databaseNow } from '../background-jobs/clock';
 import { db } from '../db';
 import { orderCascadeLockKey } from '../order/locks';
+import { lockCurrentPieceworkReportingDay } from './operation-reporting';
+import { employmentCoversDate } from '../salary/employment';
+import { salaryIdentityLockKey } from '../salary/hourly-lock';
 import { transitionOrder } from '../order/status-machine';
 import {
   dispatchProductionCompletionNotification,
@@ -188,6 +191,7 @@ async function reportProductionProgressInTx(
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${idempotencyLockKey(
       parsed.idempotencyKey,
     )}))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${salaryIdentityLockKey(actor.id)}))`;
 
     const [step, account, existingReport] = await Promise.all([
       tx.productionProgressStep.findUnique({
@@ -196,7 +200,8 @@ async function reportProductionProgressInTx(
       }),
       tx.user.findUnique({
         where: { id: actor.id },
-        select: { id: true, role: true, isActive: true, workerType: true, machineType: true },
+        select: { id: true, role: true, isActive: true, workerType: true, machineType: true,
+          employmentStartDate: true, employmentEndDate: true },
       }),
       tx.productionProgressReport.findUnique({
         where: { idempotencyKey: parsed.idempotencyKey },
@@ -308,7 +313,17 @@ async function reportProductionProgressInTx(
       );
     }
 
-    const reportedAt = await databaseNow(tx);
+    const day = parsed.completed.gt(0) ? await lockCurrentPieceworkReportingDay(tx, account.id) : null;
+    if (day && !employmentCoversDate(day.workDateCol, account)) {
+      throw new ProgressReportingError('ACCOUNT_NOT_AUTHORIZED', `报工日 ${day.workDate} 不在当前账号的雇佣区间内`);
+    }
+    if (day && await tx.pieceworkSettlement.findUnique({
+      where: { reporterId_workDate: { reporterId: account.id, workDate: day.workDateCol } },
+      select: { id: true },
+    })) {
+      throw new ProgressReportingError('PROGRESS_STEP_NOT_REPORTABLE', '当日工资已结算，请刷新后核对报工日期');
+    }
+    const reportedAt = day?.reportedAt ?? await databaseNow(tx);
     const report = await tx.productionProgressReport.create({
       data: {
         progressStepId: step.id,

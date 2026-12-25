@@ -496,6 +496,10 @@ LATERAL 查询每个候选工单最新真实 READY 包，仅返回最多100条�
 
 - 外协建单重试先核对 `BusinessAuditLog` 中的 `OutsourceOrder / CREATE` 金额。审计缺失或没有金额字段时，在同一个查询中合并该单当前金额与每次改价前的金额，按出现次数扣除改价后的金额。仅剩一个值时才能核对原请求，`NULL` 表示当时未报价。事务开始时间和编号顺序均不作为改价顺序。
 
+### 日薪生产依据（2026-12-25）
+
+- `ProductionReport.reversalOfId` 唯一指向被冲正的原报工。保底资格只取未被冲正且合格数量为正的原报工。提成汇总仍保留原报工、冲正和调整的金额。结算前核对冲正关联，已冻结的结算和快照保持原值。
+
 ### 生产版本的外协范围（2026-12-17）
 
 `20261217002200_order_outsource_scope` 为 `Order` 增加 `outsourceCraftIds`（非空 `TEXT[]`，默认空）与 `outsourceScopeVersion`（可空整数）。生成生产版本时与 `requiresOutsource` 一起写入；`outsourceScopeVersion` 等于 `workOrderVersion` 时以这份范围为准，否则按工艺字典当前的外协标记判断。已投产的工单批准修改并升版时，新版本沿用上一版本的范围，不重新读取字典标记；上一版本没有范围时才按字典确定。

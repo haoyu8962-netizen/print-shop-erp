@@ -11,7 +11,7 @@ export type SettlementPreview = { basis: string; payableAmount: string };
  * 列表与锁定使用同一算法，依据有任何变化时摘要不同，与读取顺序无关。
  */
 export function settlementPreviewBasis(input: {
-  reports: readonly { id: string; amount: Decimal.Value }[];
+  reports: readonly { id: string; amount: Decimal.Value; reversedBy: { id: string } | null }[];
   wages: readonly { id: string; amount: Decimal.Value | null; snapshot: unknown; job: { workDate: Date | null; completedQty: Decimal.Value | null; recordSource: string | null } }[];
   attendance: readonly { id: string; workUnits: Decimal.Value }[];
   leave: readonly { id: string; leaveUnits: Decimal.Value }[];
@@ -20,7 +20,7 @@ export function settlementPreviewBasis(input: {
 }): string {
   const sorted = (rows: unknown[]) => rows.map((row) => JSON.stringify(row)).sort();
   return createHash('sha256').update(JSON.stringify([
-    sorted(input.reports.map((row) => [row.id, new Decimal(row.amount).toFixed(2)])),
+    sorted(input.reports.map((row) => [row.id, new Decimal(row.amount).toFixed(2), row.reversedBy?.id ?? null])),
     sorted(input.wages.map((row) => [row.id, row.amount === null ? null : new Decimal(row.amount).toFixed(2), isCorrectedWage(row.snapshot),
       row.job.workDate?.toISOString() ?? null, row.job.completedQty === null ? null : new Decimal(row.job.completedQty).toString(), row.job.recordSource])),
     sorted(input.attendance.map((row) => [row.id, new Decimal(row.workUnits).toString()])),
