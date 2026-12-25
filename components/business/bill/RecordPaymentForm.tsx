@@ -19,7 +19,7 @@ import {
 import { recordBillPaymentAction } from '@/actions/bill';
 import type { RecordBillPaymentResult } from '@/actions/bill.types';
 import { formatMoney } from '@/lib/dashboard/format';
-import { formatDateTimeLocalShanghai } from '@/lib/format/dates';
+import { formatDateTimeLocalShanghai, formatLocalDateTime } from '@/lib/format/dates';
 
 type Props = {
   billId: string;
@@ -48,7 +48,7 @@ export function paymentImpactItems(
 
   return [
     `本次收款：${formatMoney(amount)}`,
-    `收款时间：${preview.paidAt.replace('T', ' ')}`,
+    `收款时间：${formatLocalDateTime(preview.paidAt)}`,
     `收款方式：${preview.paymentMethod || '未填写'}`,
     `流水号：${preview.referenceNo || '未填写'}`,
     settlement,

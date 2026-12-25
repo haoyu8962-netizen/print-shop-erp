@@ -11,7 +11,7 @@ import {
 import { recordOutsourcePaymentAction } from '@/actions/outsource';
 import type { OutsourcePaymentMutationResult } from '@/actions/outsource.types';
 import { formatMoney } from '@/lib/dashboard/format';
-import { formatDateTimeLocalShanghai } from '@/lib/format/dates';
+import { formatDateTimeLocalShanghai, formatLocalDateTime } from '@/lib/format/dates';
 import { recordOutsourcePaymentSchema } from '@/lib/auth/schemas';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -53,7 +53,7 @@ export function outsourcePaymentImpactItems(
 
   return [
     `本次付款：${formatMoney(amount)}`,
-    `付款时间：${preview.paidAt.replace('T', ' ')}`,
+    `付款时间：${formatLocalDateTime(preview.paidAt)}`,
     `付款方式：${preview.method || '未填写'}`,
     `付款流水号：${preview.reference || '未填写'}`,
     settlement,

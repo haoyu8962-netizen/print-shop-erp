@@ -18,6 +18,7 @@ import {
   markOutsourceReceivedAction,
   cancelOutsourceAction,
 } from '@/actions/outsource';
+import { formatYmd } from '@/lib/format/dates';
 import type { OutsourceMutationResult } from '@/actions/outsource.types';
 import { OutsourceReceiveFeedback } from './OutsourceReceiveFeedback';
 
@@ -117,7 +118,7 @@ export function OutsourceActions({
               onConfirm={() => {
                 confirmedReceiveRef.current = true;
               }}>
-              <ConfirmActionDialog action="确认该外协单已回货" changes={[{ label: `${contextLabel} · 回货日期（计划 → 实际）`, old: expectedDateLabel, new: actualDate || '今天' }]} consequences={[
+              <ConfirmActionDialog action="确认该外协单已回货" changes={[{ label: `${contextLabel} · 回货日期（计划 → 实际）`, old: expectedDateLabel, new: formatYmd(actualDate, '今天') }]} consequences={[
                 '外协单将进入已回货终态，不能直接回退。',
                 '本操作不会自动确认外协应付金额，也不会记录付款。',
                 '若内部工序与外协均已完成，关联工单将自动完工并发送通知。',

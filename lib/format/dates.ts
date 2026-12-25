@@ -84,6 +84,12 @@ export function formatYmd(
   return /^\d{4}-\d{2}-\d{2}$/.test(ymd) ? ymd.replaceAll('-', '/') : ymd;
 }
 
+/** datetime-local 输入值（已是上海时间）转成界面口径 YYYY/MM/DD HH:mm；其它形状原样返回。 */
+export function formatLocalDateTime(value: string): string {
+  const [ymd, time] = value.split('T');
+  return time ? `${formatYmd(ymd)} ${time}` : formatYmd(value, '');
+}
+
 /** YYYY-MM-DDTHH:mm（Asia/Shanghai），用于 HTML datetime-local input。 */
 export function formatDateTimeLocalShanghai(d: Date): string {
   const values = Object.fromEntries(

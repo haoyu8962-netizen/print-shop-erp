@@ -162,7 +162,7 @@ describe('reportProductionProgress', () => {
     databaseClockNowMock.mockResolvedValue(new Date('2026-10-09T16:00:00.100Z'));
     dbMock.user.findUnique.mockResolvedValue({ ...ACTOR, isActive: true, workerType: 'MACHINE', machineType: 'GLUE', ...employment });
     await expect(reportProductionProgress(input({ completedQty: 0, defectQty, reworkQty }), ACTOR)).rejects.toMatchObject({
-      code: 'ACCOUNT_NOT_AUTHORIZED', message: expect.stringContaining('2026-10-10'),
+      code: 'ACCOUNT_NOT_AUTHORIZED', message: expect.stringContaining('2026/10/10'),
     });
     expect(dbMock.productionProgressReport.create).not.toHaveBeenCalled();
     expect(dbMock.productionProgressStep.update).not.toHaveBeenCalled();

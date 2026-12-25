@@ -76,8 +76,8 @@ describe('formatMoney', () => {
   });
 
   it('负数的千分位只出现在数字之间', () => {
-    expect(formatMoney('-999.99')).toBe('¥ -999.99');
-    expect(formatMoney('-100000')).toBe('¥ -100,000.00');
+    expect(formatMoney('-999.99')).toBe('-¥ 999.99');
+    expect(formatMoney('-100000')).toBe('-¥ 100,000.00');
   });
 });
 

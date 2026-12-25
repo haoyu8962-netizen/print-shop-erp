@@ -4,6 +4,8 @@ import {
   formatDateTimeLocalShanghai,
   formatDateShanghai,
   formatDateTimeShanghai,
+  formatLocalDateTime,
+  formatYmd,
 } from '../dates';
 
 // UTC 2026-07-08 20:30 = 上海 2026-07-09 04:30 —— 跨日样本，
@@ -55,5 +57,19 @@ describe('formatDateTimeLocalShanghai', () => {
     expect(
       formatDateTimeLocalShanghai(new Date('2026-07-08T16:00:00.000Z')),
     ).toBe('2026-07-09T00:00');
+  });
+});
+
+describe('formatYmd / formatLocalDateTime', () => {
+  it('横线日期转斜杠，空值用占位符，其它形状原样返回', () => {
+    expect(formatYmd('2026-07-09')).toBe('2026/07/09');
+    expect(formatYmd('', '今天')).toBe('今天');
+    expect(formatYmd(null)).toBe('—');
+    expect(formatYmd('2026-07')).toBe('2026-07');
+  });
+
+  it('datetime-local 值按界面口径展示，不做时区换算', () => {
+    expect(formatLocalDateTime('2026-07-09T04:30')).toBe('2026/07/09 04:30');
+    expect(formatLocalDateTime('')).toBe('');
   });
 });

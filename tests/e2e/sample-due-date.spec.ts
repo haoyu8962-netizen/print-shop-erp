@@ -42,7 +42,7 @@ test('寄样申请改交期后暂停，仍可批准并恢复发货，不产生�
 
     await admin.goto(`/orders/${id}`);
     await admin.getByRole('button', { name: '批准变更', exact: true }).click();
-    await expect(admin.getByRole('alertdialog')).toContainText('2027-02-02');
+    await expect(admin.getByRole('alertdialog')).toContainText('2027/02/02');
     await admin.getByRole('alertdialog').getByRole('button', { name: '批准', exact: true }).click();
     await expect.poll(() => facts(id)).toEqual({ ...before, status: 'ON_HOLD', due: '2027-02-02' });
 

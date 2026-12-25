@@ -53,7 +53,7 @@ describe('建单复核的费用明细', () => {
 
   it.each([
     [{ amount: '30.00', pending: false }, '整单费用与减免<', '¥ 30.00'],
-    [{ amount: '-20.00', pending: false }, '整单费用与减免<', '¥ -20.00'],
+    [{ amount: '-20.00', pending: false }, '整单费用与减免<', '-¥ 20.00'],
     [{ amount: '0.00', pending: true }, '整单费用与减免（另有待核金额）', '¥ 0.00'],
   ])('显示管理员添加的整单费用 %j', (otherCharges, label, amount) => {
     const html = renderToStaticMarkup(<OrderCreateFeeDetails {...fees} otherCharges={otherCharges} />);

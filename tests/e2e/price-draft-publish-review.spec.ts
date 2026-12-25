@@ -137,7 +137,7 @@ test.describe('价目草稿发布前的确认', () => {
         await history.getByLabel('新生效时间（上海时间）').fill('');
         await history.getByLabel('新生效时间（上海时间）').fill('2090-04-10T09:00');
         await history.getByRole('button', { name: '调整生效时间', exact: true }).click();
-        await expect(confirm).toContainText('2090-04-10 09:00', { timeout: 1_000 });
+        await expect(confirm).toContainText('2090/04/10 09:00', { timeout: 1_000 });
       }).toPass();
       await confirm.getByRole('textbox', { name: /改期原因/ }).fill('等待快递公司确认');
       await confirm.getByRole('button', { name: '确认改期', exact: true }).click();
