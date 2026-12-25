@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { confirmEmptyBillAfterSync } from './_bill-ui';
 import { ADMIN_PASSWORD, ADMIN_USERNAME, E2E_USERS, expectNoNextErrorOverlay, getUserIdByUsername, login, seedDashboardSnapshot, seedDraftAgentMonthlyBill, seedSettledExternalSalesOrder } from './_helpers';
 
 async function findLinkedRecord(page: Page, href: string) {
@@ -30,11 +31,7 @@ test('工作台重点记录、完整关注列表和经营概览可连续使用',
   const settled = await seedSettledExternalSalesOrder({ customerRef: '工作台月账单', settledFee: '5000.00', settledAt: previousMonthMid });
   const billId = await seedDraftAgentMonthlyBill(settled);
   await login(page, { from: `/owner/agent-bills/${billId}`, username: ADMIN_USERNAME, password: ADMIN_PASSWORD });
-  // 准备的草稿还没有工单：首次确认先归集工单并要求核对（F095），再按页面金额确认。
-  await page.getByRole('button', { name: '确认账单', exact: true }).click();
-  await expect(page.getByText(/^账单内容已更新，当前整单金额 ¥ 5,000\.00，请核对后再次确认$/)).toBeVisible();
-  await page.getByRole('button', { name: '确认账单', exact: true }).click();
-  await expect(page.getByRole('button', { name: '标记已收' })).toBeVisible();
+  await confirmEmptyBillAfterSync(page, { orders: 1, total: '¥ 5,000.00' });
   await page.goto('/owner');
   await expect(page.getByRole('heading', { name: '管理工作台', exact: true })).toBeVisible();
   const kpis = page.locator('[data-slot="dashboard-kpi"]');
