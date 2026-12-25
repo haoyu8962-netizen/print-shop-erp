@@ -1468,6 +1468,16 @@ export async function login(
   });
 }
 
+// 切换工单时，上一页的详情可能仍在 DOM 中。只操作主区域当前可见的维护区。
+export async function openOrderPricingTools(page: Page) {
+  const pricing = page.getByRole('main').locator('#detail-pricing-tools:visible');
+  await expect(pricing).toHaveCount(1);
+  if (await pricing.getAttribute('open') === null) {
+    await pricing.locator(':scope > summary:visible').click();
+  }
+  await expect(pricing).toHaveAttribute('open', '');
+}
+
 // Every settlement mode now renders the B single-page form. The active style
 // is represented by the selected design tab in the shared editor.
 export async function openFirstOrderItemEditor(page: Page): Promise<void> {
