@@ -77,7 +77,7 @@ test('减免超过其他收费时页面提示上限，工单金额不变；减�
     await page.reload();
     await page.getByRole('button', { name: '编辑全部收费', exact: true }).click();
     const editor = page.locator('#admin-fee-editor');
-    const amountOf = (name: string) => editor.locator('div.rounded-lg').filter({ has: page.getByRole('heading', { name: `地址 1 · ${name}`, exact: true }) }).getByLabel('收费金额（元）');
+    const amountOf = (name: string) => editor.locator('[data-slot="admin-fee-row"]').filter({ has: page.getByRole('heading', { name: `地址 1 · ${name}`, exact: true }) }).getByLabel('收费金额（元）');
     await amountOf('快递费').fill('0');
     await amountOf('包装耗材费').fill('6');
     await editor.getByLabel('定价依据').fill('核定物流费');
@@ -121,7 +121,7 @@ for (const delivery of ['到付', '寄付'] as const) {
         await page.reload();
         await page.getByRole('button', { name: '编辑全部收费', exact: true }).click();
         const editor = page.locator('#admin-fee-editor');
-        await editor.locator('div.rounded-lg').filter({ has: page.getByRole('heading', { name: '地址 1 · 快递费', exact: true }) })
+        await editor.locator('[data-slot="admin-fee-row"]').filter({ has: page.getByRole('heading', { name: '地址 1 · 快递费', exact: true }) })
           .getByLabel('收费金额（元）').fill('12');
         await editor.getByLabel('定价依据').fill('核定快递费');
         await expect(editor).toContainText('445.00');

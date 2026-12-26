@@ -86,7 +86,7 @@ async function confirmPendingFreight(page: Page, id: string, amounts: Record<num
   await editor.getByLabel('定价依据').fill(reason);
   const save = editor.getByRole('button', { name: '保存收费', exact: true });
   for (const [sequence, amount] of Object.entries(amounts)) {
-    const field = editor.locator('div.rounded-lg').filter({ has: page.getByRole('heading', { name: `地址 ${sequence} · 快递费`, exact: true }) })
+    const field = editor.locator('[data-slot="admin-fee-row"]').filter({ has: page.getByRole('heading', { name: `地址 ${sequence} · 快递费`, exact: true }) })
       .getByLabel('收费金额（元）');
     await expect(field).toHaveValue('');
     await expect(editor).toContainText('待填写');
@@ -512,7 +512,7 @@ test('寄样单的快递费和纸箱费等额反向调整后，确认发货不�
     await page.getByRole('button', { name: '编辑全部收费', exact: true }).click();
     const editor = page.locator('#admin-fee-editor');
     for (const [label, amount] of [['快递费', adjusted.shipping], ['包装耗材费', adjusted.carton]]) {
-      await editor.locator('div.rounded-lg').filter({ has: page.getByRole('heading', { name: `地址 1 · ${label}`, exact: true }) }).getByLabel('收费金额（元）').fill(amount!);
+      await editor.locator('[data-slot="admin-fee-row"]').filter({ has: page.getByRole('heading', { name: `地址 1 · ${label}`, exact: true }) }).getByLabel('收费金额（元）').fill(amount!);
     }
     await editor.getByLabel('定价依据').fill('客户协商运费分项');
     await editor.getByRole('button', { name: '保存收费', exact: true }).click();
