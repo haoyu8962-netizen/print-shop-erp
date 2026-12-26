@@ -25,13 +25,6 @@ vi.mock('@/actions/order', () => ({
   previewOrderChangeRequestPricingAction: vi.fn(),
   reviewOrderChangeRequestAction: vi.fn(),
 }));
-vi.mock('next/link', () => ({
-  __esModule: true,
-  default: ({ prefetch, ...props }: ComponentProps<'a'> & { prefetch?: boolean }) => {
-    void prefetch;
-    return <a {...props} />;
-  },
-}));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mocks.push, refresh: mocks.refresh }),
   usePathname: () => '/orders/order-1/edit',

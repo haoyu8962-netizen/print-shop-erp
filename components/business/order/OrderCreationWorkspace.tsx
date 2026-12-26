@@ -41,6 +41,7 @@ export function OrderCreationWorkspace(props: OrderFormProps) {
   const storageKey = `order-creation-batch:v1:${props.draftScope}:${props.workbenchTransferId ?? 'new'}`;
   const [entries, setEntries] = useState<Entry[]>([]);
   const [activeId, setActiveId] = useState('');
+  const [singleSubmittedId, setSingleSubmittedId] = useState<string | null>(null);
   const [locked, setLocked] = useState(false);
   const [sampleBusy, setSampleBusy] = useState(false);
   const [removed, setRemoved] = useState<{ entry: Entry; draft: string | null } | null>(null);
@@ -180,6 +181,8 @@ export function OrderCreationWorkspace(props: OrderFormProps) {
         setLocked(false);
         return;
       }
+      // 单张工单的成功页由当前表单显示。批量流程的 done 标记会卸载该表单。
+      if (result.intent === 'submit') setSingleSubmittedId(entryId);
       try { sessionStorage.removeItem(storageKey); } catch { setStorageError(true); }
       return;
     }
@@ -206,6 +209,7 @@ export function OrderCreationWorkspace(props: OrderFormProps) {
     setLocked(false);
   }
 
+  const isComplete = (entry: Entry) => entry.done || entry.id === singleSubmittedId;
   const liveEntries = entries.filter((entry) => !entry.done && !entry.recovered);
   const formVisible = Boolean(active && !(showResult && active.created));
   if (!active) return <p role="status" className="p-4 text-sm text-muted-foreground">正在恢复建单草稿…</p>;
@@ -221,13 +225,13 @@ export function OrderCreationWorkspace(props: OrderFormProps) {
         {removed ? <Button type="button" variant="outline" disabled={navigationLocked || entries.length >= MAX_BATCH_ORDERS}
           onClick={undoRemove}>撤销移除</Button> : null}
         {canStartNextBatch ? <Button type="button" variant="outline" onClick={startNextBatch}>开始新一批</Button> : null}
-        <span className="text-sm text-muted-foreground">已完成 {entries.filter((entry) => entry.done).length} / {entries.length} 张</span>
+        <span className="text-sm text-muted-foreground">已完成 {entries.filter(isComplete).length} / {entries.length} 张</span>
       </div>
       <nav aria-label="待建工单" className="flex flex-wrap gap-2">
         {entries.map((entry, index) => <Button key={entry.id} type="button" variant={entry.id === activeId ? 'selected' : 'outline'}
           disabled={(leave.pending || (!showResult && navigationLocked)) && entry.id !== activeId} aria-pressed={entry.id === activeId}
           onClick={() => { if (entry.id !== activeId && retainCurrent()) { setActiveId(entry.id); setLocked(false); whenIdle(() => saveEntries(entriesRef.current)); } }}>
-          工单 {index + 1}{entry.done ? ' · 已完成' : entry.created ? ' · 已保存' : ''}
+          工单 {index + 1}{isComplete(entry) ? ' · 已完成' : entry.created ? ' · 已保存' : ''}
         </Button>)}
       </nav>
       {entries.some((entry) => entry.id === keptOrdinary?.id && !entry.created) ? <p role="status" className="text-sm text-muted-foreground">样品工单 {keptOrdinary?.orderNo} 已保存。普通单里没上传的设计文件和填写的内容已保留，可以继续建单。</p> : null}

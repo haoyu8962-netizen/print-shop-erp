@@ -936,8 +936,9 @@ describe('cancelReworkOrderAction', () => {
   it('omits an absent facts token (non simple production)', async () => {
     permissionsMock.requirePermission.mockResolvedValue(adminActor);
     reworkCancelMock.cancelReworkOrder.mockResolvedValue({ id: 'o1', status: OrderStatus.CANCELLED, idempotentReplay: false });
-    const { expectedProductionFactsToken: _omit, ...rest } = valid;
-    await cancelReworkOrderAction('o1', null, fd(rest));
+    const form = fd(valid);
+    form.delete('expectedProductionFactsToken');
+    await cancelReworkOrderAction('o1', null, form);
     expect(reworkCancelMock.cancelReworkOrder.mock.calls[0][0]).not.toHaveProperty('expectedProductionFactsToken');
   });
   it.each([

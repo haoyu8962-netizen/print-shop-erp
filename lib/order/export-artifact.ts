@@ -68,7 +68,8 @@ export async function cleanupUntrackedOrderExportArtifacts(input: {
   const directory = orderExportArtifactDir();
   let entries: string[];
   try {
-    entries = await readdir(directory);
+    // 导出目录由运行中的服务管理，构建时无需追踪其中的文件。
+    entries = await readdir(/* turbopackIgnore: true */ directory);
   } catch (error) {
     if (!isFileSystemError(error, 'ENOENT')) throw error;
     entries = [];
