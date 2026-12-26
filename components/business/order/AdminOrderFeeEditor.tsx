@@ -47,7 +47,7 @@ export function AdminOrderFeeEditor({ orderId, canEditCommercial = false }: { or
       {error ? <ActionNotice tone="error" title={error} /> : null}
       {preview && canEditCommercial ? <a href="#commercial-fees" className="inline-flex min-h-11 items-center text-sm underline">编辑逐款制版、附加收费与优惠调整</a> : null}
       {preview ? <fieldset disabled={busy || auxiliary.blocked || result?.status === 'success'} className="min-w-0 space-y-4">
-        {rows.map((row) => <div key={row.key} className="min-w-0 space-y-3 rounded-lg border p-3">
+        {rows.map((row) => <div key={row.key} data-slot="admin-fee-row" className="min-w-0 space-y-3 border-b pb-4">
           <h3 className="break-words text-sm font-medium">{row.label}</h3>
           <div className="grid gap-3 sm:grid-cols-2">{row.fields.map((field) => <div key={field.key} className="min-w-0 space-y-2">
             <label className="block space-y-1 text-sm"><span>{field.label}（元）</span><Input className="min-h-11" inputMode="decimal" value={values[field.key] ?? field.value} onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))} /></label>

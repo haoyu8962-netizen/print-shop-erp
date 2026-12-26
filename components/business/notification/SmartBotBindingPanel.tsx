@@ -108,7 +108,7 @@ export function SmartBotBindingPanel({
         <div className="space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-3">
           <div className="space-y-1">
             <p className="text-sm font-medium">一次性绑定码</p>
-            <code className="block break-all rounded-md border bg-background px-3 py-2 text-sm select-all">
+            <code className="block break-all rounded-md bg-background px-3 py-2 text-sm select-all">
               {receipt.bindingCode}
             </code>
             <p className="text-xs text-muted-foreground">

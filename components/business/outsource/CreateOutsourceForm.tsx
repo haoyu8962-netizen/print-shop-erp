@@ -160,7 +160,7 @@ export function CreateOutsourceForm({
         {itemErrors.length > 0 ? (
           <p className="text-xs text-destructive">{itemErrors[0]}</p>
         ) : null}
-        <div className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+        <div className="text-sm">
           <span className="text-muted-foreground">已选款式合计：</span>{' '}
           <output aria-live="polite" className="font-medium tabular-nums">
             {chosenTotalQty.toLocaleString()} 个

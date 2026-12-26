@@ -114,9 +114,9 @@ export function SfCollectToggleForm({
               return (
                 <fieldset
                   key={shipment.id}
-                  className="grid min-w-0 grid-cols-1 gap-3 rounded-lg border bg-background p-3 sm:grid-cols-2"
+                  className="grid min-w-0 grid-cols-1 gap-3 border-t pt-3 sm:grid-cols-2"
                 >
-                  <legend className="px-1 text-sm font-medium">
+                  <legend className="pr-2 text-sm font-medium">
                     地址 {shipment.sequence}
                   </legend>
                   <input type="hidden" name="sfShipmentId" value={shipment.id} />

@@ -20,7 +20,7 @@ export default async function UnbilledOrdersPage({ searchParams }: { searchParam
   const currentPeriod = formatDateInputShanghai(new Date()).slice(0, 7);
   return <div className="min-w-0 space-y-6">
     <PageHeader title="未出账工单" />
-    <Form id="unbilled-filters" key={period ?? ''} action="/owner/agent-bills/unbilled" className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-3 text-sm shadow-sm">
+    <Form id="unbilled-filters" key={period ?? ''} action="/owner/agent-bills/unbilled" className="flex flex-wrap items-end gap-3 text-sm">
       <label className="grid gap-1 text-xs text-muted-foreground">结算月份<Input name="period" type="month" defaultValue={period} className="w-auto" /></label>
       <Button type="submit" variant="outline">筛选</Button><FilterClearLink formId="unbilled-filters" href="/owner/agent-bills/unbilled" className={buttonVariants({ variant: 'ghost' })}>清除筛选</FilterClearLink>
     </Form>

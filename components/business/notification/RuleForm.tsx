@@ -82,7 +82,7 @@ export function RuleForm({
       <input type="hidden" name="expectedUpdatedAt" value={openedUpdatedAt} />
       <div className="space-y-2">
         <Label>事件</Label>
-        <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm">
+        <div className="text-sm">
           {notificationEventLabel(eventType)}
         </div>
       </div>
@@ -139,7 +139,7 @@ export function RuleForm({
           {managementRole ? '收件角色（固定）' : '推送到群（多选）'}
         </legend>
         {managementRole ? (
-          <div className="rounded-md border bg-muted/20 px-3 py-3 text-sm">
+          <div className="text-sm">
             <p>
               接收人：
               <strong>
@@ -165,7 +165,7 @@ export function RuleForm({
             ))}
           </div>
         ) : visibleChannels.length === 0 ? (
-          <p className="rounded-md border border-dashed bg-muted/20 px-3 py-3 text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             还没有智能机器人目标。请先{' '}
             <Link
               href="/owner/notifications/channels/new"
@@ -176,7 +176,7 @@ export function RuleForm({
             。
           </p>
         ) : (
-          <div className="space-y-2 rounded-md border bg-card p-3">
+          <div>
             {visibleChannels.map((c) => {
               const isSelected = selected.has(c.id);
               // 不可用渠道的 checkbox 三态语义：
@@ -188,8 +188,9 @@ export function RuleForm({
                 ? notificationChannelSelectionIssueMessage(c.selectionIssue)
                 : null;
               const option = (
-                <label className="flex min-h-11 cursor-pointer items-start gap-1 rounded-lg border bg-background pr-3 text-sm has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:text-muted-foreground">
+                <label className="flex min-h-11 cursor-pointer items-start gap-1 pr-3 text-sm has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:text-muted-foreground">
                   <Checkbox
+                    className="-ml-3"
                     name="channelIds"
                     value={c.id}
                     defaultChecked={isSelected}
@@ -240,8 +241,9 @@ export function RuleForm({
         ) : null}
       </fieldset>
 
-      <label className="flex min-h-11 cursor-pointer items-start gap-1 rounded-lg border bg-background pr-3 text-sm has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:text-muted-foreground">
+      <label className="flex min-h-11 cursor-pointer items-start gap-1 pr-3 text-sm has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:text-muted-foreground">
         <Checkbox
+          className="-ml-3"
           id="isActive"
           name="isActive"
           defaultChecked={initial.isActive}

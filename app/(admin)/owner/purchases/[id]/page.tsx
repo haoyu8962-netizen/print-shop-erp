@@ -132,12 +132,12 @@ export default async function OwnerPurchaseDetailPage({ params, searchParams }: 
       {canReceive ? (
         <section className="rounded-xl border bg-card p-6 shadow-sm">
           <h2 className="mb-4 text-base font-semibold">采购收货过账</h2>
-          <div className="space-y-5">
+          <div className="divide-y">
             {order.items.map((item) => {
               const remain = remaining(item.quantity, item.receivedQuantity);
               if (new Decimal(remain).lte(0)) return null;
               return (
-                <div key={item.id} className="rounded-lg border p-4">
+                <div key={item.id} className="py-5 first:pt-0 last:pb-0">
                   <div className="mb-3 text-sm font-medium">
                     {externalPriceBusinessText(item.material.name)} · 剩余 {remain}{' '}
                     {item.material.unit}
@@ -167,9 +167,9 @@ export default async function OwnerPurchaseDetailPage({ params, searchParams }: 
             title="暂无收货记录"
           />
         ) : (
-          <div className="space-y-4">
+          <div className="divide-y">
             {order.receipts.map((receipt) => (
-              <div key={receipt.id} className="rounded-lg border p-4">
+              <div key={receipt.id} className="py-4 first:pt-0 last:pb-0">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <div className="font-sans tabular-nums text-sm">{receipt.receiptNo}</div>

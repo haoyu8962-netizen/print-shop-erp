@@ -312,9 +312,9 @@ function OrderDeliveryFieldsSection({
             <fieldset
               key={row.id}
               disabled={disabled}
-              className="min-w-0 space-y-3 rounded-lg border p-3 sm:p-4"
+              className="min-w-0 space-y-3 border-t pt-3"
             >
-              <legend className="px-1 text-sm font-medium">
+              <legend className="pr-2 text-sm font-medium">
                 第 {row.sequence} 票{row.sequence === 1 ? ' · 主收货地址' : ''}
                 {row.status === 'SHIPPED' ? ' · 已发货' : ''}
               </legend>

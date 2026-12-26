@@ -29,6 +29,7 @@ import {
   EmptyState,
   PageHeader,
   StatCard,
+  StatGroup,
   StatusBadge,
   TableScrollArea, FilterClearLink } from '@/components/ui-business';
 import { formatMoney, formatMoneyDelta } from '@/lib/dashboard/format';
@@ -70,7 +71,7 @@ export default async function AgentMonthlyBillsPage({ searchParams }: PageProps)
       />
 
       <p className="text-sm text-muted-foreground">全部账期 · 全部外部销售 · 不含历史账单</p>
-      <div className="grid gap-4 sm:grid-cols-3">
+      <StatGroup className="sm:grid-cols-3">
         <StatCard
           label="待收款"
           value={formatMoney(stats.receivableAmount)}
@@ -89,7 +90,7 @@ export default async function AgentMonthlyBillsPage({ searchParams }: PageProps)
           icon={TriangleAlert}
           tone={stats.unbilledOrderCount > 0 ? 'warning' : 'neutral'}
         />
-      </div>
+      </StatGroup>
 
       <div className="flex flex-wrap gap-3">
         <Link href="/owner/agent-bills?status=DRAFT" className={buttonVariants({ variant: 'outline' })}>待确认 {stats.draftBillCount} 张</Link>
@@ -105,7 +106,7 @@ export default async function AgentMonthlyBillsPage({ searchParams }: PageProps)
       </section>
 
       {/* next/form 软导航不重建非受控字段：key 取已应用查询，提交 / 清除 / 后退时按 URL 重建。 */}
-      <Form id="agent-bill-filters" key={JSON.stringify([period ?? '', status ?? '', agentUserId ?? ''])} action="/owner/agent-bills" className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-3 text-sm shadow-sm">
+      <Form id="agent-bill-filters" key={JSON.stringify([period ?? '', status ?? '', agentUserId ?? ''])} action="/owner/agent-bills" className="flex flex-wrap items-end gap-3 text-sm">
         <label className="space-y-1 text-xs text-muted-foreground">
           <span>账期</span>
           <Input
@@ -158,11 +159,11 @@ export default async function AgentMonthlyBillsPage({ searchParams }: PageProps)
 
       <section aria-label="筛选结果汇总" className="space-y-3">
         <p className="text-sm text-muted-foreground">当前筛选 · {result.total} 张账单</p>
-        <div className="grid gap-4 sm:grid-cols-3">
+        <StatGroup className="sm:grid-cols-3">
           <StatCard label="草稿金额" value={formatMoney(result.summary.DRAFT.amount)} hint="未计入待收款" />
           <StatCard label="待收款" value={formatMoney(result.summary.CONFIRMED.amount)} tone="warning" />
           <StatCard label="已结清金额" value={formatMoney(result.summary.PAID.amount)} tone="success" />
-        </div>
+        </StatGroup>
       </section>
 
       <AgentMonthlyBillExportControls

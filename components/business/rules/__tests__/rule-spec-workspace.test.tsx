@@ -101,7 +101,7 @@ describe('RuleSpecWorkspace', () => {
     expect(html).not.toContain('价格表!B6');
     expect(html).not.toContain('规格表!A4');
     expect(html).not.toContain('纸张表!B4');
-    expect(html).toContain('专版和彩印的规格与纸张资料');
+    expect(html).not.toContain('专版和彩印的规格与纸张资料');
     expect(html).not.toContain('可建单组合');
     expect(html).not.toContain('空白封适用规格在纸张页管理');
   });

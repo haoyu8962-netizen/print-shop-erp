@@ -80,11 +80,8 @@ export function RuleSpecWorkspace({
             <h2 id="spec-master-data-heading" className="text-base font-semibold">
               规格主数据
             </h2>
-            <p className="mt-1 max-w-3xl text-xs leading-5 text-muted-foreground">
-              专版和彩印的规格与纸张资料。
-            </p>
           </div>
-          <span className="shrink-0 rounded-full border bg-background px-3 py-1 text-xs font-medium tabular-nums text-muted-foreground">
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
             {pagination.total} 条产品
           </span>
         </div>
@@ -130,7 +127,7 @@ export function RuleSpecWorkspace({
           <div
             role="group"
             aria-label="产品建单可选状态筛选"
-            className="flex w-fit max-w-full flex-wrap gap-1 rounded-lg border bg-muted/20 p-1"
+            className="flex w-fit max-w-full flex-wrap gap-1"
           >
             {(
               [
@@ -190,7 +187,7 @@ export function RuleSpecWorkspace({
                 <div className="flex min-w-0 items-start gap-3">
                   <span
                     aria-hidden="true"
-                    className="flex size-11 shrink-0 items-center justify-center rounded-xl border bg-background text-muted-foreground"
+                    className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
                   >
                     <Ruler className="size-5" />
                   </span>

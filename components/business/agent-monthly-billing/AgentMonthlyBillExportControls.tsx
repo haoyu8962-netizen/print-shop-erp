@@ -195,14 +195,14 @@ export function AgentMonthlyBillExportControls({
               </Button>
             ) : null}
           </div>
-          <ul className="mt-2 grid gap-2" aria-label="月账单最近导出">
+          <ul className="mt-2 divide-y" aria-label="月账单最近导出">
             {recent.map((item) => {
               const definition =
                 AGENT_MONTHLY_BILL_EXPORT_STATUS_REGISTRY[item.status];
               return (
                 <li
                   key={item.id}
-                  className="flex min-w-0 flex-col gap-2 rounded-lg border px-3 py-2 text-sm sm:flex-row sm:items-center sm:justify-between"
+                  className="flex min-w-0 flex-col gap-2 py-2 text-sm sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0">
                     <p className="admin-wrap-anywhere font-medium">

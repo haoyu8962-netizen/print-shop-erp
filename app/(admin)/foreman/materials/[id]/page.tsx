@@ -144,11 +144,6 @@ export default async function EditForemanMaterialPage({ params, searchParams }: 
         <h2 className="mb-2 text-base font-semibold">
           {material.isActive ? '停用物料' : '启用物料'}
         </h2>
-        <p className="mb-3 text-sm text-muted-foreground">
-          {material.isActive
-            ? '停用后该物料不再作为新业务默认选择；历史库存流水保留。'
-            : '启用后该物料会重新进入可维护物料清单。'}
-        </p>
         <ToggleMaterialActiveButton
           materialId={material.id}
           currentlyActive={material.isActive}

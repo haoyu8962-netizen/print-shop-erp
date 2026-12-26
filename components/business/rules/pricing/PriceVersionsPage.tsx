@@ -275,9 +275,7 @@ function PurposeGapCard({
   return (
     <article className="min-w-0 rounded-xl border bg-background p-4">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="mt-1 font-semibold">{meta.label}</h3>
-        </div>
+        <h3 className="min-w-0 font-semibold">{meta.label}</h3>
         <StatusBadge tone={status.tone} dot>
           {status.label}
         </StatusBadge>
@@ -290,13 +288,13 @@ function PurposeGapCard({
             {current ? `第 ${current.version} 版` : '—'}
           </dd>
         </div>
-        <div className="min-w-0 border-l pl-3">
+        <div className="min-w-0">
           <dt className="text-xs text-muted-foreground">草稿</dt>
           <dd className="mt-1 font-sans font-semibold tabular-nums">
             {listedDraft ? `第 ${listedDraft.version} 版` : '—'}
           </dd>
         </div>
-        <div className="min-w-0 border-l pl-3">
+        <div className="min-w-0">
           <dt className="text-xs text-muted-foreground">计划</dt>
           <dd className="mt-1 font-sans font-semibold tabular-nums">
             {scheduled ? `第 ${scheduled.version} 版` : '—'}
@@ -307,14 +305,14 @@ function PurposeGapCard({
       {preview ? (
         <div className="mt-4 space-y-3">
           <dl className="grid grid-cols-2 gap-2 text-sm">
-            <div className="rounded-lg border p-3">
+            <div>
               <dt className="text-xs text-muted-foreground">本次变更</dt>
               <dd className="mt-1 font-sans font-semibold tabular-nums">
                 {preview.changedItemCount} 个收费项 ·{' '}
                 {preview.changedRuleCount} 条规则
               </dd>
             </div>
-            <div className="rounded-lg border p-3">
+            <div>
               <dt className="text-xs text-muted-foreground">涨价 / 下调</dt>
               <dd className="mt-1 font-sans font-semibold tabular-nums">
                 {preview.increasedRuleCount} / {preview.decreasedRuleCount} 条

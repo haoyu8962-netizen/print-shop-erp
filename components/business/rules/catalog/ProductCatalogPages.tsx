@@ -163,7 +163,7 @@ export async function ProductCatalogList({
               <div
                 role="group"
                 aria-label="产品资料状态筛选"
-                className="flex flex-wrap gap-1 rounded-lg border bg-muted/20 p-1"
+                className="flex flex-wrap gap-1"
               >
                 {(
                   [

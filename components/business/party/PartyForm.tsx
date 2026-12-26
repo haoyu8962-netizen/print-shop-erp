@@ -163,7 +163,7 @@ export function PartyForm(props: Props) {
 
           {props.mode === 'create' ? (
             <Disclosure
-              className="rounded-lg border border-dashed p-3 md:col-span-2"
+              className="md:col-span-2"
               open={Boolean(errs.code?.[0])}
             >
               <DisclosureSummary className="text-muted-foreground">

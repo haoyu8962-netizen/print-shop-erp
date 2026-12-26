@@ -28,7 +28,7 @@ export function WarehouseMaintenance(props: Props) {
   </>;
   return <div className="space-y-3" aria-label={`${props.name}维护`}>
     <div className="flex flex-wrap items-start gap-3">
-      <Disclosure className="min-w-0 flex-1 rounded-lg border p-3">
+      <Disclosure className="min-w-0 flex-1">
         <DisclosureSummary>改名</DisclosureSummary>
         <form action={action} onReset={(event) => event.preventDefault()} aria-busy={pending} className="mt-3 space-y-3">
           {identity}<input type="hidden" name="operation" value="rename" />

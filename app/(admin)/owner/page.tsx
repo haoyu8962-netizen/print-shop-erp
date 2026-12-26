@@ -14,7 +14,7 @@ import {
 } from '@/lib/dashboard/owner-watchlist';
 import { formatMoney } from '@/lib/dashboard/format';
 import { DASHBOARD_PREVIEW_LIMIT } from '@/lib/dashboard/attention';
-import { ErrorBoundary, PageHeader, StatCard } from '@/components/ui-business';
+import { ErrorBoundary, PageHeader, StatCard, StatGroup } from '@/components/ui-business';
 import { buttonVariants } from '@/components/ui/button';
 import {
   OrderAttentionLoading,
@@ -142,9 +142,9 @@ export default async function OwnerDashboardPage({ searchParams = Promise.resolv
           </Suspense>
         </ErrorBoundary>
       </div>
-      <section
+      <StatGroup
         aria-label="经营简况"
-        className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+        className="sm:grid-cols-2 lg:grid-cols-4"
       >
         <ErrorBoundary
           scope="section"
@@ -169,7 +169,7 @@ export default async function OwnerDashboardPage({ searchParams = Promise.resolv
             <MonthlyStatsSection resultPromise={monthlyPromise} />
           </Suspense>
         </ErrorBoundary>
-      </section>
+      </StatGroup>
     </div>
   );
 }

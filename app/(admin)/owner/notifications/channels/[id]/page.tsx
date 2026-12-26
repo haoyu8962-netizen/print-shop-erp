@@ -51,7 +51,7 @@ export default async function EditChannelPage({
       <BreadcrumbEntity label={channel.channelName} />
       <PageHeader
         title="编辑通知目标"
-        subtitle="修改展示名称和启停状态。通知目标标识与传输方式不可修改。"
+        subtitle="通知目标标识与传输方式不可修改。"
       />
       <section className="rounded-xl border bg-card p-6 shadow-sm">
         <ChannelForm

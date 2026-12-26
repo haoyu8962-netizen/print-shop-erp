@@ -201,7 +201,7 @@ function PricingReviewShipmentFields({ preview, shipmentDrafts, setShipmentDraft
                 <li
                   id={`pricing-review-shipment-${shipment.shipmentId}`}
                   key={shipment.shipmentId}
-                  className="scroll-mt-24 space-y-3 rounded-md border p-3 text-sm"
+                  className="scroll-mt-24 space-y-3 py-3 first:pt-0 last:pb-0 text-sm"
                 >
                   <p className="font-medium">
                     地址 {shipment.sequence} ·{" "}
@@ -580,12 +580,12 @@ function PricingReviewItemAndPackagingFields({ model }: { model: ReturnType<type
             : "已报价"}
         </Badge>
       </div>
-      <ol className="space-y-2">
+      <ol className="divide-y">
         {preview.items.filter((item) => showReadOnly || !item.complete).map((item) => (
           <li
             id={`pricing-review-item-${item.itemId}`}
             key={item.itemId}
-            className="scroll-mt-24 rounded-md border p-3 text-sm"
+            className="scroll-mt-24 py-3 first:pt-0 last:pb-0 text-sm"
           >
             <div className="flex flex-wrap items-start justify-between gap-2">
               <p className="font-medium">
@@ -714,7 +714,7 @@ function PricingReviewItemAndPackagingFields({ model }: { model: ReturnType<type
               : "已报价"}
           </Badge>
         </div>
-        <ol className="space-y-2">
+        <ol className="divide-y">
           {preview.packagingGroups.filter((group) => showReadOnly || !group.complete).map((group) => {
             const defaultDraft: PackagingGroupDraft = {
               unitPrice: group.currentUnitPrice,
@@ -726,7 +726,7 @@ function PricingReviewItemAndPackagingFields({ model }: { model: ReturnType<type
               <li
                 id={`pricing-review-packaging-${group.packagingGroupId}`}
                 key={group.packagingGroupId}
-                className="scroll-mt-24 space-y-3 rounded-md border p-3 text-sm"
+                className="scroll-mt-24 space-y-3 py-3 first:pt-0 last:pb-0 text-sm"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <p className="font-medium">
@@ -908,7 +908,7 @@ export function OrderPricingReviewForm(props: Parameters<typeof useOrderPricingR
           {variant === 'drawer' ? <Button type="button" variant="outline" aria-expanded={expandedReadOnly} onClick={() => setExpandedReadOnly(!expandedReadOnly)}>
             {expandedReadOnly ? '收起已确定费用' : '查看已确定费用'}
           </Button> : null}
-          <div className="rounded-md border bg-muted/30 p-3 text-sm">
+          <div className="rounded-lg bg-muted/40 p-3 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-semibold">待管理员补录</h3>
               <Badge
@@ -919,10 +919,7 @@ export function OrderPricingReviewForm(props: Parameters<typeof useOrderPricingR
             </div>
             {pendingReviewTargets.length > 0 ? (
               <>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  点击项目可直接定位到待填字段。
-                </p>
-                <ul className="mt-2 flex flex-wrap gap-2">
+                <ul className="mt-1 flex flex-wrap gap-x-4">
                   {pendingReviewTargets.map((target) => (
                     <li key={target.href}>
                       <a
@@ -932,7 +929,7 @@ export function OrderPricingReviewForm(props: Parameters<typeof useOrderPricingR
                           event.preventDefault();
                           document.getElementById(target.href.slice(1))?.scrollIntoView({ block: 'nearest' });
                         }}
-                        className="inline-flex rounded-md border bg-background px-2.5 py-1.5 text-xs font-medium underline-offset-4 hover:underline"
+                        className="inline-flex min-h-11 items-center text-xs font-medium underline underline-offset-4"
                       >
                         {target.label}
                       </a>
@@ -954,14 +951,14 @@ export function OrderPricingReviewForm(props: Parameters<typeof useOrderPricingR
                 : "sm:grid-cols-1"
             }`}
           >
-            <div className="rounded-md border p-3">
+            <div>
               <dt className="text-xs text-muted-foreground">加工费报价</dt>
               <dd className="mt-1 font-medium">
                 {priceBookLabel(preview.processingPriceBook)}
               </dd>
             </div>
             {preview.logisticsPriceBook || preview.shipments.length > 0 ? (
-              <div className="rounded-md border p-3">
+              <div>
                 <dt className="text-xs text-muted-foreground">物流报价</dt>
                 <dd className="mt-1 font-medium">
                   {priceBookLabel(preview.logisticsPriceBook)}
@@ -980,7 +977,7 @@ export function OrderPricingReviewForm(props: Parameters<typeof useOrderPricingR
                   {preview.orderCharges.length} 项待人工核价
                 </Badge>
               </div>
-              <ol className="space-y-2">
+              <ol className="divide-y">
                 {preview.orderCharges.map((charge) => {
                   const defaultDraft: OrderChargeDraft = {
                     amount:
@@ -993,7 +990,7 @@ export function OrderPricingReviewForm(props: Parameters<typeof useOrderPricingR
                     <li
                       id={`pricing-review-charge-${charge.chargeId}`}
                       key={charge.chargeId}
-                      className="scroll-mt-24 space-y-3 rounded-md border p-3 text-sm"
+                      className="scroll-mt-24 space-y-3 py-3 first:pt-0 last:pb-0 text-sm"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <p className="font-medium">{charge.description}</p>

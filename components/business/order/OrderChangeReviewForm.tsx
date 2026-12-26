@@ -302,12 +302,7 @@ export function OrderChangePricingPreviewPanel({
       data-slot="order-change-pricing-preview"
       className="space-y-3 rounded-lg border bg-muted/20 p-3"
     >
-      <div>
-        <h3 className="text-sm font-semibold">变更费用</h3>
-        <p className="mt-1 text-xs text-muted-foreground">
-          核对数量与金额
-        </p>
-      </div>
+      <h3 className="text-sm font-semibold">变更费用</h3>
 
       {preview.promisedDateChange ? (
         <p className="text-sm">承诺交期：{formatYmd(preview.promisedDateChange.before, '未设置')} → {formatYmd(preview.promisedDateChange.after, '未设置')}</p>
@@ -316,13 +311,13 @@ export function OrderChangePricingPreviewPanel({
         <p key={group.groupId} className="text-sm">{group.label}：{group.before} → {group.after}</p>
       ))}
       <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
-        <div className="rounded-md border bg-background p-2">
+        <div>
           <dt className="text-xs text-muted-foreground">当前工单总额</dt>
           <dd className="mt-1 font-sans font-semibold tabular-nums">
             {formatMoney(preview.oldTotal)}
           </dd>
         </div>
-        <div className="rounded-md border bg-background p-2">
+        <div>
           <dt className="text-xs text-muted-foreground">
             {preview.totalExcludesPendingPlateFee
               ? '新总额（暂不含版费）'
@@ -332,7 +327,7 @@ export function OrderChangePricingPreviewPanel({
             {preview.newTotal === null ? '待补全价格规则' : formatMoney(preview.newTotal)}
           </dd>
         </div>
-        <div className="rounded-md border bg-background p-2">
+        <div>
           <dt className="text-xs text-muted-foreground">整单差额</dt>
           <dd className="mt-1 font-sans font-semibold tabular-nums">
             {preview.totalExcludesPendingPlateFee
@@ -375,7 +370,7 @@ export function OrderChangePricingPreviewPanel({
 
       <h4 className="text-xs font-semibold">拟变更款式与计价差异</h4>
 
-      <ul className="space-y-2">
+      <ul className="divide-y">
         {preview.items.map((item) => {
           const currentItem =
             item.operation === 'UPDATE'
@@ -422,7 +417,7 @@ export function OrderChangePricingPreviewPanel({
           return (
             <li
               key={`${item.changeIndex}-${item.sourceItemId}`}
-              className="min-w-0 rounded-md border bg-background p-2 text-xs"
+              className="min-w-0 py-3 first:pt-0 last:pb-0 text-xs"
             >
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                 <p className="admin-wrap-anywhere min-w-0 font-medium">
@@ -598,7 +593,7 @@ export function OrderChangePendingChargeEditor({
         return (
           <div
             key={charge.businessKey}
-            className="space-y-2 rounded-md border bg-background p-3"
+            className="space-y-2 border-t border-warning/40 pt-3 first-of-type:border-t-0 first-of-type:pt-0"
           >
             <div>
               <p className="text-sm font-medium">

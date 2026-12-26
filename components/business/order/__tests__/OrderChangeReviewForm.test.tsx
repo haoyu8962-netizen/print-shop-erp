@@ -123,7 +123,6 @@ describe('OrderChangePricingPreviewPanel', () => {
     expect(html).toContain('¥ 960.00');
     expect(html).toContain('-¥ 40.00');
     expect(html).toContain('自动单价 ¥ 0.8000');
-    expect(html).toContain('核对数量与金额');
     expect(html).toContain('变更费用');
   });
 

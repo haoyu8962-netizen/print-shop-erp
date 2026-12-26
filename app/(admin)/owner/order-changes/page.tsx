@@ -64,7 +64,6 @@ export default async function OrderChangesPage({ searchParams }: PageProps) {
     <div className="min-w-0 space-y-6">
       <PageHeader
         title="工单修改申请"
-        subtitle="仅展示待审核的修改或取消申请；已处理记录保留在对应工单的审计轨迹中。"
         actions={
           <StatusBadge tone={result.total > 0 ? 'warning' : 'neutral'}>
             待审核 {result.total}
@@ -76,7 +75,6 @@ export default async function OrderChangesPage({ searchParams }: PageProps) {
         <EmptyState
           icon={FilePenLine}
           title="暂无待审核的工单申请"
-          description="销售提交修改、取消申请后会出现在这里。"
         />
       ) : (
         <>

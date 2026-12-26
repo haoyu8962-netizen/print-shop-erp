@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { SectionLoading } from '@/components/ui-business';
+import { SectionLoading, StatGroup } from '@/components/ui-business';
 import { Skeleton } from '@/components/ui/skeleton';
 import { requirePermission } from '@/lib/auth/permissions';
 import { getOrderAttentionCounts } from '@/lib/dashboard/order-attention';
@@ -16,29 +16,29 @@ export async function OrderAttentionSection() {
   const counts = await getOrderAttentionCounts(actor, categories.map(({ signal }) => signal));
 
   return (
-    <section aria-label="工单待办" className="grid min-w-0 grid-cols-2 gap-3 xl:grid-cols-4">
+    <StatGroup aria-label="工单待办" className="grid-cols-2 xl:grid-cols-4">
       {categories.map(({ signal, label }, index) => (
         <Link
           key={signal}
           href={`/orders?queue=all&signal=${signal}`}
-          className="flex min-h-16 min-w-0 flex-col items-start justify-between gap-1 rounded-xl border bg-card p-3 hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:flex-row sm:items-center sm:gap-3 sm:p-4"
+          className="flex min-h-16 min-w-0 flex-col items-start justify-between gap-1 p-3 ring-1 ring-border hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring sm:flex-row sm:items-center sm:gap-3 sm:p-4"
         >
           <span className="text-sm font-medium">{label}</span>
           <span className="shrink-0 font-sans text-lg font-semibold tabular-nums">{counts[index]} 单</span>
         </Link>
       ))}
-    </section>
+    </StatGroup>
   );
 }
 
 export function OrderAttentionLoading() {
   return (
     <SectionLoading label="工单待办">
-      <div className="grid min-w-0 grid-cols-2 gap-3 xl:grid-cols-4">
+      <StatGroup className="grid-cols-2 xl:grid-cols-4">
         {categories.map(({ signal }) => (
-          <Skeleton key={signal} className="h-20 rounded-xl border bg-card motion-reduce:animate-none sm:h-16" />
+          <Skeleton key={signal} className="h-20 rounded-none bg-card ring-1 ring-border motion-reduce:animate-none sm:h-16" />
         ))}
-      </div>
+      </StatGroup>
     </SectionLoading>
   );
 }

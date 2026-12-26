@@ -13,11 +13,7 @@ export default async function NewForemanMaterialPage() {
 
   return (
     <FormPage>
-      <PageHeader
-        title="新建物料"
-        subtitle="库存数量通过出入库维护。"
-
-      />
+      <PageHeader title="新建物料" />
 
       <section className="rounded-xl border bg-card p-6 shadow-sm">
         <MaterialForm

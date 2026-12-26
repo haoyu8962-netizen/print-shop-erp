@@ -120,13 +120,13 @@ export function RulePriceWorkspaceStatusBand({
       </div>
       {createDraftEditor ? (
         <Disclosure
-          className="mt-3 rounded-lg border bg-muted/20 p-3"
+          className="mt-3 border-t pt-2"
           open={createDraftOpen}
         >
           <DisclosureSummary className="font-medium">
             发起调价
           </DisclosureSummary>
-          <div className="border-t pt-3">{createDraftEditor}</div>
+          <div className="pt-3">{createDraftEditor}</div>
         </Disclosure>
       ) : null}
     </section>

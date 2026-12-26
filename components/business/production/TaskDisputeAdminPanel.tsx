@@ -50,9 +50,9 @@ export function TaskDisputeAdminPanel({
       {disputes.length === 0 ? (
         <p className="text-sm text-muted-foreground">暂无师傅异议</p>
       ) : (
-        <ol className="space-y-3">
+        <ol className="divide-y">
           {disputes.map((dispute) => (
-            <li key={dispute.id} className="min-w-0 rounded-lg border p-3 text-sm">
+            <li key={dispute.id} className="min-w-0 py-3 first:pt-0 last:pb-0 text-sm">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <TaskDisputeStatusBadge status={dispute.status} />
                 <span className="font-medium">
@@ -65,7 +65,7 @@ export function TaskDisputeAdminPanel({
               <p className="admin-wrap-anywhere mt-2 whitespace-pre-wrap">
                 {dispute.reason}
               </p>
-              <dl className="mt-2 grid gap-2 rounded-md bg-muted/30 p-2 text-xs sm:grid-cols-3">
+              <dl className="mt-2 grid gap-2 text-xs sm:grid-cols-3">
                 <div>
                   <dt className="text-muted-foreground">计划 / 合格</dt>
                   <dd className="font-sans tabular-nums">

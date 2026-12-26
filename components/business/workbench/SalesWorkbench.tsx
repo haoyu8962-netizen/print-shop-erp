@@ -282,7 +282,7 @@ export function SalesWorkbench({
                   <h3 className="font-semibold">应对思路</h3>
                   <p className="mt-1 text-muted-foreground">{item.approach}</p>
                 </div>
-                <div className="rounded-lg border bg-muted/40 p-4">
+                <div className="rounded-lg bg-muted/40 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="font-semibold">参考话术</h3>
                     <Button

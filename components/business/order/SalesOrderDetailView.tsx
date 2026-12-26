@@ -277,11 +277,11 @@ export function SalesOrderDetailView({
                 款式（{order.items.length}）
               </h2>
             </div>
-            <ol className="space-y-3">
+            <ol className="divide-y">
               {order.items.map((item) => (
                 <li
                   key={item.id}
-                  className="min-w-0 rounded-lg border p-3 sm:p-4"
+                  className="min-w-0 py-4 first:pt-0 last:pb-0"
                 >
                   <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -325,11 +325,11 @@ export function SalesOrderDetailView({
               包装明细（{order.packagingGroups.length}）
             </h2>
             {order.packagingGroups.length > 0 ? (
-              <ol className="space-y-3">
+              <ol className="divide-y">
                 {order.packagingGroups.map((group) => (
                   <li
                     key={group.id}
-                    className="admin-wrap-anywhere rounded-lg border p-3 text-sm"
+                    className="admin-wrap-anywhere py-3 first:pt-0 last:pb-0 text-sm"
                   >
                     <h3 className="font-medium">
                       包装组 #{group.sequence}
@@ -377,9 +377,9 @@ export function SalesOrderDetailView({
               发货与收货（{order.shipments.length}）
             </h2>
             {order.shipments.length > 0 ? (
-              <ol className="space-y-3">
+              <ol className="divide-y">
                 {order.shipments.map((shipment) => (
-                  <li key={shipment.id} className="min-w-0 rounded-lg border p-3 text-sm">
+                  <li key={shipment.id} className="min-w-0 py-3 first:pt-0 last:pb-0 text-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <strong>地址 {shipment.sequence}</strong>
                       <ShipmentStatusBadge status={shipment.status} />
@@ -424,12 +424,12 @@ export function SalesOrderDetailView({
           {order.changeRequests.length > 0 ? (
             <section id={pendingChangeRequest ? 'change-request' : undefined} className="scroll-mt-4 space-y-3 rounded-xl border bg-card p-4 shadow-sm sm:p-6">
               <h2 className="text-base font-semibold">最近申请</h2>
-              <ol className="space-y-3">
+              <ol className="divide-y">
                 {order.changeRequests.map((request) => {
                   const definition =
                     ORDER_CHANGE_REQUEST_STATUS_REGISTRY[request.status];
                   return (
-                    <li key={request.id} className="rounded-lg border p-3 text-sm">
+                    <li key={request.id} className="py-3 first:pt-0 last:pb-0 text-sm">
                       <div className="flex flex-wrap items-center gap-2">
                         <UiStatusBadge tone={definition.tone} dot={definition.dot}>
                           {definition.label}

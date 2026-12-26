@@ -142,7 +142,7 @@ async function addPackagingFee(page: Page) {
 async function changeAllFees(page: Page, amount: string, reason: string) {
   const editor = page.locator('#admin-fee-editor');
   await editor.getByRole('button', { name: '编辑全部收费', exact: true }).click();
-  const row = editor.locator('div.rounded-lg').filter({ has: page.getByRole('heading', { name: /^加固打包费/ }) });
+  const row = editor.locator('[data-slot="admin-fee-row"]').filter({ has: page.getByRole('heading', { name: /^加固打包费/ }) });
   await row.getByLabel('收费金额（元）').fill(amount, { timeout: 30_000 });
   await editor.getByLabel('定价依据').fill(reason);
   await editor.getByRole('button', { name: '保存收费', exact: true }).click();

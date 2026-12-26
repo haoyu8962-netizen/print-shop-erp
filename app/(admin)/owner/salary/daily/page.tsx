@@ -19,7 +19,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PaymentStatusBadge } from '@/components/business/salary/SalaryStatusBadge';
 import { SalaryFloorBadge } from '@/components/business/salary/SalaryFloorBadge';
-import { EmptyState, PageHeader, StatCard, TableScrollArea, FilterClearLink } from '@/components/ui-business';
+import { EmptyState, PageHeader, StatCard, StatGroup, TableScrollArea, FilterClearLink } from '@/components/ui-business';
 import { NativeSelect } from '@/components/ui/native-select';
 
 export const metadata = { title: '历史日薪档案' };
@@ -69,7 +69,6 @@ export default async function DailySalaryPage({ searchParams }: PageProps) {
     <div className="space-y-6">
       <PageHeader
         title="历史日薪档案"
-        subtitle="历史日薪记录"
         actions={
           <div className="flex flex-wrap gap-2">
             <Link
@@ -91,7 +90,7 @@ export default async function DailySalaryPage({ searchParams }: PageProps) {
         }
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <StatGroup className="sm:grid-cols-3">
         <StatCard
           label="历史记录"
           value={`${salaryPage.total} 条`}
@@ -110,7 +109,7 @@ export default async function DailySalaryPage({ searchParams }: PageProps) {
           icon={Calculator}
           tone="warning"
         />
-      </div>
+      </StatGroup>
 
       <FilterBar
         selectedDate={selectedDate}
@@ -123,7 +122,6 @@ export default async function DailySalaryPage({ searchParams }: PageProps) {
         <EmptyState
           icon={FileText}
           title={`${formatYmd(selectedDate)} 暂无历史日薪记录`}
-          description="该页不再生成或重算日薪。"
         />
       ) : (
         <TableScrollArea label="历史日薪记录" className="rounded-xl border bg-card shadow-sm">
@@ -222,7 +220,7 @@ function FilterBar({
 }) {
   return (
     // next/form 软导航不重建非受控字段：key 取已应用查询，提交 / 清除 / 后退时按 URL 重建。
-    <Form id="salary-daily-filters" key={JSON.stringify([selectedDate, paid ?? '', workerId ?? ''])} action="/owner/salary/daily" className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-3 text-sm shadow-sm">
+    <Form id="salary-daily-filters" key={JSON.stringify([selectedDate, paid ?? '', workerId ?? ''])} action="/owner/salary/daily" className="flex flex-wrap items-end gap-3 text-sm">
       <label className="min-w-0 max-w-full space-y-1">
         <span className="block text-xs text-muted-foreground">日期</span>
         <Input

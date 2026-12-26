@@ -137,7 +137,7 @@ export function OrderSavedConfiguration({
               款式与设计 · {order.items.length} 款
             </h2>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="divide-y">
             {order.items.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 未记录款式，无法核对生产和计价信息。
@@ -145,8 +145,8 @@ export function OrderSavedConfiguration({
             ) : null}
             {order.items.map((item) => {
               return (
-                <Disclosure key={item.id} className="min-w-0 rounded-lg border">
-                  <DisclosureSummary className="min-h-11 flex-wrap px-3 py-3">
+                <Disclosure key={item.id} className="min-w-0">
+                  <DisclosureSummary className="min-h-11 flex-wrap py-3">
                     <span className="min-w-0 break-words">
                       #{item.sequence} · {readable(item.name)}
                     </span>

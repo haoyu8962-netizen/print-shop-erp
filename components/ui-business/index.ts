@@ -2,6 +2,7 @@
 // 引入，不要单独 deep-import 文件路径，方便未来重构。
 
 export { StatCard } from './StatCard';
+export { StatGroup } from './StatGroup';
 export type { StatCardProps, StatDelta } from './StatCard';
 
 export { StatusBadge } from './StatusBadge';

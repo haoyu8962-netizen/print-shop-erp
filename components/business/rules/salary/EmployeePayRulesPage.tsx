@@ -18,7 +18,6 @@ export default async function EmployeePayRulesPage() {
       <RuleCenterPageHeader
         title="员工薪酬规则"
         effect="effective-dated"
-        subtitle="员工工价与生效日期"
       />
       <PieceworkPriceBookForm cancellationEnabled={pieceworkScheduleCancellationEnabled()} books={books} now={new Date().toISOString()} />
       <section className="rounded-xl border bg-card p-5 shadow-sm">

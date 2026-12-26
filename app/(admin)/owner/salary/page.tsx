@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { Archive, Calculator } from 'lucide-react';
 import { getSalaryIndexSummary } from '@/lib/salary/summary';
 import { buttonVariants } from '@/components/ui/button';
-import { PageHeader, StatCard } from '@/components/ui-business';
+import { PageHeader, StatCard, StatGroup } from '@/components/ui-business';
 import { requirePermission } from '@/lib/auth/permissions';
 import { RULE_CENTER_HREFS } from '@/lib/navigation/rule-center';
 import { formatMoney } from '@/lib/dashboard/format';
@@ -22,7 +22,7 @@ export default async function SalaryIndexPage() {
         title="薪资总览"
         subtitle={
           <>
-            今日：<span className="font-sans tabular-nums">{formatYmd(s.today)}</span> · 按上海日历统计。
+            今日：<span className="font-sans tabular-nums">{formatYmd(s.today)}</span>
           </>
         }
         actions={
@@ -39,7 +39,7 @@ export default async function SalaryIndexPage() {
 
       <section className="space-y-3">
         <h2 className="text-base font-semibold">工序计件结算</h2>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <StatGroup className="md:grid-cols-2 xl:grid-cols-3">
           <StatCard
             label="今日已锁定"
             value={`${s.pieceworkToday.count} 条`}
@@ -61,7 +61,7 @@ export default async function SalaryIndexPage() {
             tone="warning"
             hint={`${s.pieceworkUnpaidAllTime.count} 条`}
           />
-        </div>
+        </StatGroup>
         <div>
           <Link
             href="/owner/salary/piecework"
@@ -74,10 +74,7 @@ export default async function SalaryIndexPage() {
 
       <section className="space-y-3">
         <h2 className="text-base font-semibold">历史日薪档案</h2>
-        <p className="text-sm text-muted-foreground">
-          历史日薪记录
-        </p>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <StatGroup className="sm:grid-cols-2">
           <StatCard
             label="今日历史记录"
             value={`${s.dailyToday.count} 条`}
@@ -92,7 +89,7 @@ export default async function SalaryIndexPage() {
             tone="warning"
             hint={`${s.dailyUnpaidAllTime.count} 条`}
           />
-        </div>
+        </StatGroup>
         <div>
           <Link
             href="/owner/salary/daily"
