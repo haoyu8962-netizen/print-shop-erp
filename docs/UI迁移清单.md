@@ -163,6 +163,7 @@ inventory: UI现状盘点.md
 
 ### P2-6 一线表单字段错误接 FormMessage / FormErrorSummary（§5.4、§5.10）
 
+- [x] 2026-12-26 [登录页](audits/2026-12-26-login-ui.md)的用户名和密码使用 `FormMessage` 关联提示，提交后定位首个有误的字段。
 - 文件（原盘点 12 文件 / 50 处，其中客服工资 1 文件 / 5 处已退役）：`components/business/order/order-form-b/ExternalSalesOrderFormB.tsx`（15，含多款定位）、`components/business/notification/ChannelForm.tsx`（9）、`components/business/auth/LoginForm.tsx`（8，零 JS 硬约束，只改错误渲染不改 form 形状）、`components/business/notification/RuleForm.tsx`（3）、`components/business/auth/ChangePasswordForm.tsx`（3，同 LoginForm 约束）、`components/business/production/TaskDisputeAdminPanel.tsx`（2）及其余 5 文件。
 - 验收：每个错误经 `aria-describedby` 连到控件；`FormErrorSummary` 提交失败后获焦；`tests/e2e/no-js.spec.ts` 仍绿；`components/business/order/__tests__/EditOrderForm.aria.test.tsx` 式 SSR 断言补到 `ExternalSalesOrderFormB`。
 - 代价：原估 12 文件；已排除随客服工资退役的 `CsPayrollPaymentForm`（`3bb2e21a`）。
@@ -184,6 +185,7 @@ inventory: UI现状盘点.md
 
 ### P2-3 PendingButton 覆盖（§5.7）
 
+- [x] 2026-12-26 [登录页](audits/2026-12-26-login-ui.md)使用 `PendingButton`，保留原生表单提交和登录成功后的跳转。
 - 文件（33）：`AttendanceRecordDialog`、`AdminOrderDecisionPanel`、`OrderChangeWithdrawButton`、`OrderPricingReviewForm`、`FulfillmentPricingReviewForm`、`ReworkOrderForm`、`OrderChangeRequestForm`、`SubmitOrderButton`、`SfCollectToggleForm`、`AdminOrderDetailDecision`、`EditOrderForm`、`OrderCommercialDetailsManager`、`CraftForm`、`BomForm`、`IssueBillButton`、`GenerateBillsForm`、`OrderCostEntryForm`、`AgentMonthlyBillExportControls`、`AgentMonthlyBillForms`、`LoginForm`、`ChangePasswordForm`、`DeleteChannelButton`、`UnknownNotificationActions`、`SalaryRuleSettingsForm`、`PieceworkSettlementActions`、原 `StartCsPeriodForm`（客服工资已退役，`3bb2e21a`，不再迁移）、`BackgroundJobActionButton`、`ProductCategoryForm`、`ExternalSalesPriceBookDraftForms`、`OutsourceAmountForm`、`TaskDisputePanel`、`OperationReportForm`、`PurchaseOrderForm`、`SettingsForm`（均在 `components/business/`）。`LoginForm` / `ChangePasswordForm` 保持零 JS 形状。
 - 验收：`grep -rn "disabled={pending}" components/business` 只剩非按钮控件；提交中 `aria-busy` 与导航拦截行为由 `PendingButton` 测试覆盖。
 - 代价：33 文件，按域分批。

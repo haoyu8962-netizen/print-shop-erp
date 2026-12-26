@@ -25,18 +25,39 @@ test.describe('登录闸口', () => {
 
   test('错误密码保留用户名，修改密码后可直接重试登录', async ({ page }) => {
     await page.goto('/login');
-    await page.locator('#username').fill(ADMIN_USERNAME);
-    await page.locator('#password').fill('wrong-password');
-    await page.getByRole('button', { name: /登录|登 录/ }).click();
-    // 断言「实际有错误返回」 —— LoginForm 在 generalError 时渲染
-    // <p role="alert">. 之前只断 URL 还在 /login，但 URL 在 submit
-    // 之前就是 /login，按钮坏掉 / 校验拦截 / action 抛错都会假绿
-    // (Codex round 73 / P2)。
-    await expect(page.getByRole('alert')).toBeVisible({ timeout: 5_000 });
+    const form = page.locator('main form');
+    const username = form.getByLabel('用户名', { exact: true });
+    const password = form.getByLabel('密码', { exact: true });
+    const submit = form.getByRole('button');
+    const error = form.getByRole('alert');
+    await username.fill(ADMIN_USERNAME);
+    await password.fill('wrong-password');
+    await expect(submit).toHaveAccessibleName('登录');
+    await submit.click();
+    await expect(error).toBeVisible();
+    await expect(error).toHaveText('用户名或密码错误');
     await expect(page).toHaveURL(/\/login/);
-    await expect(page.locator('#username')).toHaveValue(ADMIN_USERNAME);
-    await page.locator('#password').fill(ADMIN_PASSWORD);
-    await page.locator('#password').press('Enter');
+    await expect(username).toHaveValue(ADMIN_USERNAME);
+    await expect(password).toHaveValue('');
+    await expect(password).toBeFocused();
+
+    const retry = Promise.withResolvers<void>();
+    await page.route('**/login', async (route) => {
+      await retry.promise;
+      await route.continue();
+    }, { times: 1 });
+    try {
+      await password.fill(ADMIN_PASSWORD);
+      await password.press('Enter');
+      await expect(form).toHaveAttribute('aria-busy', 'true');
+      await expect(submit).toHaveAccessibleName('正在登录…');
+      await expect(submit).toBeDisabled();
+      await expect(username).toBeDisabled();
+      await expect(password).toBeDisabled();
+      await expect(error).toHaveCount(0);
+    } finally {
+      retry.resolve();
+    }
     await expect(page).toHaveURL(/\/(owner|orders|foreman|sales)/);
     await expectNoNextErrorOverlay(page);
   });
@@ -132,7 +153,9 @@ test('水合前输入的用户名在失败提交后仍保留，修正密码可�
     releaseScripts();
     await page.waitForLoadState('networkidle');
     await page.getByRole('button', { name: '登录', exact: true }).click();
-    await expect(page.getByRole('alert')).toBeVisible();
+    const error = page.getByRole('main').getByRole('alert');
+    await expect(error).toBeVisible();
+    await expect(error).toHaveText('用户名或密码错误');
     await expect(page.locator('#username')).toHaveValue(ADMIN_USERNAME);
     await page.locator('#password').fill(ADMIN_PASSWORD);
     await page.locator('#password').press('Enter');

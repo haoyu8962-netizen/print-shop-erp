@@ -631,9 +631,9 @@ P0-1 已完成，`scripts/ui-tokens/baseline.json` 的 `money` 待迁移条目�
 |---|---|---|
 | 本地 `*Badge` / 第二套 tone | 29 个 + `lib/order/sales-list-presentation.ts:31` | **P2-1** |
 | 表单原子件 | eslint 门禁要求业务范围使用共享组件 | §3.2 |
-| 裸 `disabled={pending}` 按钮 | 55 处 / 35 文件 | **P2-3** |
+| 裸 `disabled={pending}` 按钮 | 原盘点 55 处 / 35 文件，登录页已使用 `PendingButton` | **P2-3** |
 | 手写分页 | `components/business/price/RulePriceWorkbench.tsx:905`（翻页链接须走 `PriceWorkspaceLink` 导航拦截，共享分页不支持） | 豁免 |
-| 一线表单字段错误未接 `FormMessage` | 原盘点 12 文件 / 50 处，其中客服工资 1 文件 / 5 处已退役（`3bb2e21a`） | **P2-6** |
+| 一线表单字段错误未接 `FormMessage` | 原盘点 12 文件 / 50 处，其中客服工资 1 文件 / 5 处已退役（`3bb2e21a`），[登录页](audits/2026-12-26-login-ui.md)的两个字段已接入 | **P2-6** |
 | 空态引导整句（带句号） | 约 10 处（`background-jobs/page.tsx:90`、`BomForm.tsx:159,160,270`、`components/business/setting/SettingsForm.tsx:297` 等） | 允许（§5.5） |
 | 手写卡面 284 处 / 112 文件、手写通知块 27 文件、裸 `role=status/alert` | — | **收编**，不迁移（§3.2、§5.4） |
 

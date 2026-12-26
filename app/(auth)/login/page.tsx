@@ -23,10 +23,8 @@ export default async function LoginPage({ searchParams }: PageProps) {
   }
 
   return (
-    <div className="w-full max-w-sm rounded-xl border bg-card p-8 shadow-sm">
-      <div className="mb-6">
-        <h1 className="text-xl font-semibold">{COMPANY_NAME}</h1>
-      </div>
+    <div className="w-full min-w-0 max-w-sm space-y-8 text-balance">
+      <h1 className="text-2xl font-semibold">{COMPANY_NAME}</h1>
       <LoginForm from={safeFrom} />
     </div>
   );

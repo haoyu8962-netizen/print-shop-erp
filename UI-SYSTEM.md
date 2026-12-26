@@ -355,7 +355,7 @@ PageHeader
 | 门禁 | 当前覆盖 | 能证明 | 不能证明 |
 |---|---|---|---|
 | `tests/visual/order-print.spec.ts` | 13 个打印样例，macOS 26 和 27 各一套像素基线 | 相同环境下打印布局未发生非预期像素变化 | Web 全站与设计稿一致 |
-| `tests/visual/admin-responsive.spec.ts` | 九视口、light/dark、geometry、touch、axe | 被覆盖管理页面不触发已定义的裁切/无障碍门禁 | 与 `.dc.html` 自动像素匹配 |
+| `tests/visual/admin-responsive.spec.ts` | 登录页与管理页面，九视口、light/dark、geometry、touch、axe | 登录默认状态与字段报错时的按钮位置、已覆盖页面的裁切与无障碍检查 | 与 `.dc.html` 自动像素匹配 |
 | `components/business/admin/__tests__/AdminShellNavigation.browser.spec.tsx` | 管理员/销售共享导航九视口、明暗主题、开发环境标签、触控与键盘 | 隔离组件的导航布局与交互 | 真实登录与跨页授权 |
 | `tests/e2e/admin-shell-navigation.spec.ts` | 真实登录、导航、明暗主题、触控、axe；PR 两视口，main 九视口 | 正式页面的导航与角色入口 | 全部业务流程与图像验收 |
 | `tests/visual/worker-responsive.spec.ts` | 九视口、light/dark、师傅端路由与历史/缺失状态、geometry、touch、axe | 被覆盖师傅端路由满足当前门禁 | 所有师傅端业务状态已逐像素审查 |
@@ -541,6 +541,12 @@ Next.js 16.3 的共享和价格区域错误边界使用稳定 `catchError` / `Er
 侧栏、登录页、全局错误页及根布局共用此名称。子页面 metadata 仅填写页面名称，
 根布局统一追加公司名称，避免重复后缀。系统设置中的可编辑工厂名称属于业务配置，
 与界面品牌定义分开；本次不回写数据库或历史打印文件。
+
+### 登录页
+
+管理员、销售和师傅共用 `/login`。页面以公司名称为标题，用户名、密码和登录按钮在同一列左对齐，表单直接置于页面背景上。输入框保留可辨认的边界和键盘焦点。
+
+字段下方预留一行提示空间，长提示可换行。用户名或密码错误时保留用户名并清空密码。启用 JavaScript 时，提交按钮显示“正在登录…”，校验失败后聚焦首个有误的字段，凭据错误后聚焦密码框。关闭 JavaScript 后仍可提交。见[登录页复验](docs/audits/2026-12-26-login-ui.md)。
 
 ### 账号分组常显（2026-09-13）
 
