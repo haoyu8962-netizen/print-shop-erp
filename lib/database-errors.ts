@@ -37,3 +37,10 @@ export function isTransactionConflictError(error: unknown): boolean {
   return errorProperty(error, 'code') === 'P2034' ||
     TRANSACTION_CONFLICT_CODES.has(postgresErrorCode(error) ?? '');
 }
+
+/** PostgreSQL 取消查询时，Prisma 的驱动适配器在原始错误中保留 SQLSTATE。 */
+export function isDatabaseQueryCancelled(error: unknown): boolean {
+  if (typeof error !== 'object' || !error || !('code' in error) || error.code !== 'P2010') return false;
+  const { meta } = error as { meta?: { code?: string; driverAdapterError?: { cause?: { originalCode?: string } } } };
+  return meta?.code === '57014' || meta?.driverAdapterError?.cause?.originalCode === '57014';
+}

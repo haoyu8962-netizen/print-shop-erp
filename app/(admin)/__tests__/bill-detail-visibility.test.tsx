@@ -82,7 +82,7 @@ describe('bill detail visibility boundary', () => {
         order: { customName: '中秋礼盒', totalAmount: '9999.00', costs: '内部成本' } }],
     });
     const html = renderToStaticMarkup(await SalesBillDetailPage({ params: Promise.resolve({ id: 'bill-1' }) }));
-    expect(getSalesMonthlyBillMock).toHaveBeenCalledWith({ id: 'sales-1', role: Role.SALES }, 'bill-1');
+    expect(getSalesMonthlyBillMock).toHaveBeenCalledWith({ id: 'sales-1', role: Role.SALES }, 'bill-1', expect.objectContaining({ kind: 'page' }));
     expect(html).toContain('500.00');
     expect(html).toContain('20260801-0001');
     // 客户名称/简称停用（业主 2026-09-27）：明细改列工单名称，冻结的客户快照不再展示。

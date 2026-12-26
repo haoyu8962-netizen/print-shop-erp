@@ -413,7 +413,7 @@ model Order {
   simpleProduction          Boolean                     @default(false)
   productionJobs            ProductionJob[]
   id                        String                      @id @default(cuid())
-  orderNo                   String                      @unique // GD-YYMMDD-XXX; historical formats remain valid
+  orderNo                   String                      @unique // GD-YYMMDD-0001 至 9999，历史三位编号保留
   submitterId               String
   submitterRole             Role // 创建时身份快照（权限/审计）；不用于推导资金方向
   createdById               String // 代下单场景

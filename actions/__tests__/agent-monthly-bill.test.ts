@@ -158,6 +158,13 @@ describe('agent monthly bill actions', () => {
     expect(revalidatePathMock).not.toHaveBeenCalled();
   });
 
+  it.each(cases)('操作超时时提示核对后重试 $name', async ({ submit, values, command }) => {
+    command.mockRejectedValueOnce({ code: 'P2028' });
+    await expect(submit(null, form(values))).resolves.toMatchObject({
+      status: 'error', message: expect.stringContaining('核对后重试'),
+    });
+  });
+
   it('does not silently discard non-string unknown business fields', async () => {
     const input = new FormData();
     input.set('idempotencyKey', 'receipt-1');
@@ -254,14 +261,14 @@ describe('agent monthly bill actions', () => {
     createCreditMock.mockResolvedValueOnce({ creditId: 'c-3', requestedAmount: '12.00', allocatedBillIds: ['draft-6'], creditAllocated: true, allocation: allocation('12.00', '0.00') });
     form.set('idempotencyKey', 'surcharge-4');
     await expect(createAgentMonthlyBillCreditAction('bound-bill', null, form))
-      .resolves.toMatchObject({ status: 'success', message: '补收已记录，已计入后续账单' });
+      .resolves.toMatchObject({ status: 'success', message: '补收已记录。草稿暂计 ¥ 12.00。' });
     // 抵扣只计入一部分时，说明已计入与剩余金额；已确认账单上的计入同样算作已计入。
     form.set('direction', 'CREDIT');
     form.set('amount', '30.00');
     createCreditMock.mockResolvedValueOnce({ creditId: 'c-4', requestedAmount: '-30.00', allocatedBillIds: [], creditAllocated: true, allocation: { kind: '抵扣', requested: '30.00', confirmed: '15.00', pending: '5.00', remaining: '10.00' } });
     form.set('idempotencyKey', 'credit-5');
     await expect(createAgentMonthlyBillCreditAction('bound-bill', null, form))
-      .resolves.toMatchObject({ status: 'success', message: '抵扣已记录，已计入后续账单 ¥ 20.00，剩余 ¥ 10.00 待计入之后的账单' });
+      .resolves.toMatchObject({ status: 'success', message: '抵扣已记录。已抵扣 ¥ 15.00，草稿暂计 ¥ 5.00，待抵扣 ¥ 10.00。余额将计入后续账单，无需再次录入。' });
     form.set('direction', 'REFUND');
     form.set('idempotencyKey', 'surcharge-2');
     await expect(createAgentMonthlyBillCreditAction('bound-bill', null, form))
@@ -303,7 +310,7 @@ it('保存成功但计入失败时说明已保存并刷新页面，继续计入�
   resume.set('creditId', 'credit-9');
   resumeCreditMock.mockRejectedValueOnce(unfinished);
   await expect(resumeAgentMonthlyBillCreditAction('bill-1', null, resume)).resolves.toEqual(expected);
-  await expect(resumeAgentMonthlyBillCreditAction('bill-1', null, resume)).resolves.toEqual({ status: 'success', message: '补收已记录，已计入后续账单' });
+  await expect(resumeAgentMonthlyBillCreditAction('bill-1', null, resume)).resolves.toEqual({ status: 'success', message: '补收已记录。草稿暂计 ¥ 10.00。' });
   expect(resumeCreditMock).toHaveBeenLastCalledWith({ creditId: 'credit-9', expectedBillId: 'bill-1' }, { id: 'admin-1', role: Role.ADMIN });
   expect(createCreditMock).toHaveBeenCalledTimes(1);
   log.mockRestore();
@@ -324,6 +331,29 @@ it('确认账单须带上已核对内容的标识；内容变化时返回提示�
   });
   expect(confirmMock).toHaveBeenCalledWith('bill-1', { id: 'admin-1', role: Role.ADMIN }, 'confirm-2', 'b'.repeat(64));
   expect(revalidatePathMock).toHaveBeenCalledWith('/owner/agent-bills/bill-1');
+});
+
+it('部分抵扣显示草稿金额与剩余金额', async () => {
+  const form = new FormData();
+  for (const [key, value] of Object.entries({ sourceItemId: 'item-1', direction: 'CREDIT', amount: '100.00', reason: '多收', idempotencyKey: 'partial-1' })) form.set(key, value);
+  createCreditMock.mockResolvedValueOnce({ allocatedBillIds: ['draft-6'], creditAllocated: true,
+    allocation: { kind: '抵扣', requested: '100.00', confirmed: '0.00', pending: '15.00', remaining: '85.00' } });
+  await expect(createAgentMonthlyBillCreditAction('bound-bill', null, form)).resolves.toMatchObject({
+    status: 'success', message: '抵扣已记录。草稿暂计 ¥ 15.00，待抵扣 ¥ 85.00。余额将计入后续账单，无需再次录入。',
+  });
+});
+
+it('不向生成服务传递无效年份', async () => {
+  const form = new FormData(); form.set('period', '0026-02');
+  await expect(generateAgentMonthlyBillsAction(null, form)).resolves.toMatchObject({ status: 'invalid' });
+  expect(generateMock).not.toHaveBeenCalled();
+});
+
+it('月账生成超过数据库参数上限时显示账期，未知错误继续抛出', async () => {
+  const form = new FormData(); form.set('period', '2026-08');
+  generateMock.mockRejectedValueOnce({ code: 'P2029' }).mockRejectedValueOnce(new Error('unexpected'));
+  await expect(generateAgentMonthlyBillsAction(null, form)).resolves.toMatchObject({ status: 'error', message: expect.stringMatching(/2026-08.*未更新/) });
+  await expect(generateAgentMonthlyBillsAction(null, form)).rejects.toThrow('unexpected');
 });
 
 it('shows partial billing failures instead of a success receipt', async () => {

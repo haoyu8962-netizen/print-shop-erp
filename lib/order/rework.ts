@@ -15,10 +15,7 @@ import {
 import { db } from '../db';
 import type { Prisma } from '../../generated/prisma/client';
 import type { CreateReworkOrderInput } from '../auth/schemas';
-import {
-  nextOrderNumber,
-  type OrderSeqTxClient,
-} from './order-number';
+import { nextOrderNumber } from './order-number';
 import { orderCascadeLockKey } from './locks';
 import { createOrderRequestFingerprint, matchesCreateOrderRequest } from './create-request-fingerprint';
 import { dispatchNotification } from '../notification/dispatch';
@@ -634,10 +631,7 @@ async function createReworkRecordInTx(
 ) {
   const { sourceItemById, productionFactsBySourceItemId } = production;
   const { unitsPerBagBySourceItemId, packagingFactSourceBySourceItemId, packagingFactEvidence } = packaging;
-  const orderNo = await nextOrderNumber(
-    tx as unknown as OrderSeqTxClient,
-    now,
-  );
+  const orderNo = await nextOrderNumber(tx, now);
   const pricingTx = tx as unknown as ReworkPricingRevisionTxClient;
   const createdOrder = await pricingTx.order.create({
     data: {

@@ -37,6 +37,9 @@ describe('shipment registration', () => {
   });
   it('saves a draft without shipping or settling', async () => {
     await registerShipment({ ...input, confirm: false }, actor);
+    expect(mocks.tx.$executeRaw).toHaveBeenCalledOnce();
+    expect(mocks.tx.$executeRaw.mock.calls[0][1]).toContain('order');
+    expect(mocks.tx.$executeRaw.mock.calls[0][1]).not.toContain('settlement-cutoff');
     expect(mocks.ship).not.toHaveBeenCalled(); expect(mocks.settle).not.toHaveBeenCalled();
     expect(mocks.tx.orderShipment.update.mock.calls[0][0].data.status).toBeUndefined();
   });
@@ -45,6 +48,7 @@ describe('shipment registration', () => {
     const order = await mocks.tx.order.findUnique();
     mocks.tx.order.findUnique.mockResolvedValue({ ...order, shipments: [row, { ...row, id: 's2', sequence: 2 }] });
     await registerShipment(input, actor);
+    expect(mocks.tx.$executeRaw.mock.calls[0][1]).toContain('settlement-cutoff');
     expect(mocks.ready).toHaveBeenCalled(); expect(mocks.ship).not.toHaveBeenCalled(); expect(mocks.settle).not.toHaveBeenCalled();
     expect(dispatchNotification).not.toHaveBeenCalled();
   });

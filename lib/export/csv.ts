@@ -10,8 +10,13 @@ export function csvDecimal(value: Decimal.Value): CsvDecimal {
   return { kind: 'csv-decimal', value: amount.toFixed(2) };
 }
 
-export function csvDocument(rows: ReadonlyArray<ReadonlyArray<CsvCell>>): string {
-  return '\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
+export function csvRecord(row: ReadonlyArray<CsvCell>): string {
+  return row.map(csvCell).join(',') + '\r\n';
+}
+
+export function csvDocument(rows: Iterable<ReadonlyArray<CsvCell>>): string {
+  const lines = Array.from(rows, csvRecord);
+  return '\uFEFF' + (lines.length ? lines.join('') : '\r\n');
 }
 
 function csvCell(value: CsvCell): string {

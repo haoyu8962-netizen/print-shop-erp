@@ -2,7 +2,6 @@ import { startPdfCapabilityMonitor, PDF_JOB_TYPES, isPdfInfrastructureFailure } 
 import { pdfFailure } from '../lib/pdf/status-response';
 import { logPdfFailure } from '../lib/pdf/diagnostics';
 import { hostname } from 'node:os';
-import * as Sentry from '@sentry/nextjs';
 import { BackgroundJobQueue } from '../generated/prisma/client';
 import { backgroundJobErrorCode } from '../lib/background-jobs/policy';
 import {
@@ -22,12 +21,20 @@ import { db } from '../lib/db';
 import { databasePoolConfig, assertWorkerPoolCapacity } from '../lib/database-session';
 import { SENTRY_SCRUB_HOOKS } from '../lib/observability/sentry-scrub';
 
+async function loadWorkerSentry() {
+  if (!process.env.SENTRY_DSN) return null;
+  const sdk = await import('@sentry/nextjs');
+  // Node 的 CommonJS 入口通过 default 提供 captureException 和 flush。
+  return 'default' in sdk ? sdk.default as typeof sdk : sdk;
+}
+
 export async function runBackgroundWorkerProcess(): Promise<void> {
+  const Sentry = await loadWorkerSentry();
   try {
-    await main();
+    await main(Sentry);
   } catch (error) {
     console.error(`[worker] fatal: ${backgroundJobErrorCode(error)}`);
-    if (process.env.SENTRY_DSN) {
+    if (Sentry) {
       Sentry.captureException(new Error(backgroundJobErrorCode(error)));
       await Sentry.flush(2_000);
     }
@@ -36,7 +43,7 @@ export async function runBackgroundWorkerProcess(): Promise<void> {
   }
 }
 
-async function main(): Promise<void> {
+async function main(Sentry: typeof import('@sentry/nextjs') | null): Promise<void> {
   const queue = parseQueue(
     process.env.BACKGROUND_JOB_QUEUE ??
       process.argv.find((arg) => arg.startsWith('--queue='))?.slice(8),
@@ -73,7 +80,7 @@ async function main(): Promise<void> {
     releaseShutdownWait = resolve;
   });
 
-  if (process.env.SENTRY_DSN) {
+  if (Sentry) {
     Sentry.init({
       dsn: process.env.SENTRY_DSN,
       release: process.env.APP_VERSION || 'dev',
@@ -185,7 +192,7 @@ async function main(): Promise<void> {
         console.error(
           `[worker] ${queue} ${job?.type ?? 'poll'} failed: ${code}`,
         );
-        if (process.env.SENTRY_DSN) {
+        if (Sentry) {
           Sentry.captureException(new Error(code), {
             tags: {
               component: 'background-worker',
@@ -233,7 +240,7 @@ async function main(): Promise<void> {
       await closeWorkerPdfBrowser();
     }
     await db.$disconnect();
-    if (process.env.SENTRY_DSN) await Sentry.flush(2_000);
+    if (Sentry) await Sentry.flush(2_000);
     console.info(`[worker] stopped ${workerId}`);
   }
 }

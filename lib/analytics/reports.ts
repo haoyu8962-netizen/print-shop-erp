@@ -1,8 +1,6 @@
 import Decimal from 'decimal.js';
-import { ANALYTICS_CRAFT_LABELS, canonicalAnalyticsCraft } from './crafts';
 import { productCategoryLabel } from '@/lib/auth/role-labels';
 import type { ProductCategory } from '@/generated/prisma/enums';
-import { paperDisplayLabel } from '@/lib/rules/paper-label';
 import { ORDER_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 import { readBillSettlementDetail } from '@/lib/agent-monthly-billing/settlement-detail';
 import { orderExternalSalesName } from '@/lib/order/external-sales-name';
@@ -97,32 +95,5 @@ export function orderReport(orders: AnalyticsOrder[], filters: AnalyticsFilters,
     ],
     ...paginateTable({ title: '工单明细', columns: ['工单', '销售', '客户', '提交日期', '加工费', '状态'], rows: orders.map(o => [textCell(o.customName || o.orderNo, `/orders/${o.id}`), textCell(orderExternalSalesName(o)), textCell(o.customerRef), textCell(o.submittedAt ? todayShanghai(o.submittedAt) : null), moneyCell(unpricedProcessing.has(o.id) ? null : new Decimal(o.processingAmount.toString()).toFixed(2)), textCell(ORDER_STATUS_REGISTRY[o.status].label)]) }, filters.page, all),
     notes: [],
-  };
-}
-
-export function structureReport(orders: AnalyticsOrder[], filters: AnalyticsFilters, craftNames: Map<string, string>, all = false): AnalyticsReport {
-  const craftLabel = (value: string) => craftNames.get(value) ?? (ANALYTICS_CRAFT_LABELS[value] ?? '历史工艺');
-  const craftKeys = (item: AnalyticsOrder['items'][number]) => [...new Set([...(item.craft ? [item.craft] : []), ...item.crafts].map(key => canonicalAnalyticsCraft(key, craftNames)))];
-  const selectedCraft = canonicalAnalyticsCraft(filters.craft, craftNames);
-  // 筛选、分组、链接和明细都用现行展示名，点开某一行得到的正是该行统计的款式。
-  const paperLabel = (item: AnalyticsOrder['items'][number]) => paperDisplayLabel(item.paperType ?? '');
-  const selectedPaper = paperDisplayLabel(filters.paper);
-  const items = orders.flatMap(order => order.items.filter(item => (!selectedPaper || paperLabel(item) === selectedPaper) &&(!selectedCraft || craftKeys(item).includes(selectedCraft))).map(item => ({ order, item })));
-  const rollup = (dimension: 'craft' | 'paper' | 'specification'): AnalyticsTable => {
-    const groups = new Map<string, { ids: Set<string>; qty: Decimal }>();
-    for (const { order, item } of items) {
-      const keys = dimension === 'craft' ? (craftKeys(item).length ? craftKeys(item) : ['']) : [dimension === 'paper' ? paperLabel(item) : item.specification ?? ''];
-      for (const key of keys) {
-        const group = groups.get(key) ?? { ids: new Set(), qty: new Decimal(0) };
-        group.ids.add(order.id); group.qty = group.qty.plus(item.quantity); groups.set(key, group);
-      }
-    }
-    return { title: { craft: '工艺分布', paper: '纸张分布', specification: '规格分布' }[dimension], columns: [dimension === 'craft' ? '工艺' : dimension === 'paper' ? '纸张' : '规格', '工单数', '数量'], rows: [...groups].sort((a, b) => b[1].qty.comparedTo(a[1].qty)).map(([key, group]) => [textCell(key ? dimension === 'craft' ? craftLabel(key) : key : '未填写', key && dimension !== 'specification' ? analyticsUrl(filters, { [dimension]: key, page: 1 }) : undefined), quantityCell(String(group.ids.size)), quantityCell(group.qty.toString())]), note: '同一工单可能包含多种工艺、纸张或规格，各组工单数和数量不可相加。' };
-  };
-  return {
-    metrics: [{ label: '涉及工单', value: String(new Set(items.map(i => i.order.id)).size), format: 'quantity' }, { label: '款式明细', value: String(items.length), format: 'quantity' }, { label: '订购数量', value: items.reduce((sum, { item }) => sum.plus(item.quantity), new Decimal(0)).toString(), format: 'quantity' }],
-    tables: [rollup('craft'), rollup('paper'), rollup('specification')],
-    ...paginateTable({ title: '款式明细', columns: ['工单', '工艺', '纸张', '规格', '订购数量'], rows: items.map(({ order, item }) => [textCell(order.customName || order.orderNo, `/orders/${order.id}`), textCell(craftKeys(item).map(craftLabel).join('、') || null), textCell(paperLabel(item) || null), textCell(item.specification), quantityCell(String(item.quantity))]) }, filters.page, all),
-    notes: ['数量为订单订购数量；同款多道工艺不重复算作工厂产量。'],
   };
 }

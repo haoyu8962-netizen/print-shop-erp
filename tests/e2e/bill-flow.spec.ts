@@ -1,5 +1,9 @@
 import { Client } from 'pg';
 import { test, expect, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { expectViewportGate } from '../visual/ui-gates';
+import { readWorkbookSheets } from '../durable/_xlsx';
+import { selectBillTheme, waitForBillPaint } from './_bill-ui';
 import {
   login,
   uniqueSuffix,
@@ -82,10 +86,7 @@ for (const mode of ['hydrated', 'native'] as const) {
         await page.waitForURL(/\/owner\/agent-bills(?:\?.*)?$/);
         await expect(page.getByRole('heading', { name: '外部销售月账单', exact: true })).toBeVisible();
         if (mode === 'hydrated') {
-          // Opening the real client dropdown proves hydration before submitting.
-          await page.locator('button[aria-label^="用户菜单"]').click();
-          await expect(page.getByRole('menu')).toBeVisible();
-          await page.keyboard.press('Escape');
+          await checkMenuReady(page);
         } else {
           await expect(page.locator('input[name^="$ACTION_"]').first()).toBeAttached();
         }
@@ -189,6 +190,203 @@ for (const mode of ['hydrated', 'native'] as const) {
   });
 }
 
+async function checkMenuReady(page: Page) {
+  // Base UI 在客户端同步菜单状态后才为按钮设置 aria-expanded。
+  const trigger = page.locator('button[aria-label^="用户菜单"]');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await trigger.click();
+  await expect(page.getByRole('menu')).toBeVisible();
+  await page.keyboard.press('Escape');
+}
+
+async function checkCreditBeforeHydration(page: Page) {
+  const slow = await page.context().newPage();
+  const scripts = /\/_next\/static\/.*\.js(?:\?|$)/;
+  let blocked = 0;
+  let resume!: () => void;
+  const ready = new Promise<void>(resolve => { resume = resolve; });
+  await slow.route(scripts, async route => {
+    blocked++;
+    await ready;
+    await route.continue();
+  });
+  try {
+    await slow.goto(page.url(), { waitUntil: 'commit' });
+    const surcharge = slow.getByRole('radio', { name: /^补收/ });
+    const amount = slow.locator('input[name="amount"]');
+    const reason = slow.getByLabel('原因', { exact: true });
+    await surcharge.check();
+    await amount.fill('10.001');
+    await reason.fill('脚本加载前填写');
+    expect(blocked).toBeGreaterThan(0);
+    resume();
+    await slow.waitForLoadState('load');
+    await checkMenuReady(slow);
+    await expect(surcharge).toBeChecked();
+    await expect(amount).toHaveValue('10.001');
+    await expect(reason).toHaveValue('脚本加载前填写');
+    await slow.getByRole('button', { name: '录入补收' }).click();
+    await expect(slow.getByRole('alert').filter({ hasText: /金额无效/ })).toBeVisible();
+    await expect(amount).toHaveValue('10.001');
+    await expect(reason).toHaveValue('脚本加载前填写');
+  } finally {
+    resume();
+    await slow.close();
+  }
+}
+
+test('跨月部分抵扣分别显示草稿暂计和待抵扣金额，刷新草稿保留同一笔调整', async ({ page }) => {
+  test.setTimeout(180_000);
+  requireIsolatedDatabase();
+  const pageErrors: string[] = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  const later = midPreviousShanghaiMonth();
+  const earlier = new Date(later);
+  earlier.setUTCMonth(earlier.getUTCMonth() - 1);
+  const fixture = await seedSettledExternalSalesOrder({
+    customerRef: `e2e-partial-${uniqueSuffix()}`, settledFee: '100.00', settledAt: earlier,
+  });
+  const period = later.toISOString().slice(0, 7);
+  await withDb(async db => {
+    await db.query(`INSERT INTO "Order" (
+      id, "orderNo", "submitterId", "submitterRole", "createdById", "settlementType", "billingMode", status,
+      "processingAmount", "totalAmount", "confirmedFee", "settledFee", "settledAt", "settlementContractVersion",
+      "pricingStatus", "pricingConfirmedAt", "pricingConfirmedById", "submittedAt", "shippedAt", "updatedAt"
+    ) SELECT id || '-later', "orderNo" || '-later', "submitterId", "submitterRole", "createdById",
+      "settlementType", "billingMode", status, 15, 15, 15, 15, $2::timestamptz, 2,
+      "pricingStatus", $2::timestamptz, "pricingConfirmedById", $2::timestamptz, $2::timestamptz, NOW()
+      FROM "Order" WHERE id = $1`, [fixture.orderId, later.toISOString()]);
+  });
+
+  await login(page, { from: '/owner/agent-bills', username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+  await generateDraft(page, fixture.period);
+  await generateDraft(page, period);
+  const original = await readBill(fixture.agentUserId, fixture.period);
+  await page.goto(`/owner/agent-bills/${original.bill.id}`);
+  await page.getByRole('button', { name: '确认账单', exact: true }).click();
+  await page.getByRole('link', { name: '录入抵扣或补收', exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const credit = page.getByRole('radio', { name: /^抵扣/ });
+  await expect(credit).toBeChecked();
+  await checkCreditBeforeHydration(page);
+  await credit.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('radio', { name: /^补收/ })).toBeChecked();
+  await page.keyboard.press('ArrowLeft');
+  await expect(credit).toBeChecked();
+  await page.getByLabel(/^抵扣金额/).fill('100.00');
+  const reason = page.getByLabel('原因', { exact: true });
+  await page.keyboard.press('Tab');
+  await expect(reason).toBeFocused();
+  await reason.fill('复核后抵扣');
+  const submit = page.getByRole('button', { name: '录入抵扣', exact: true });
+  await submit.hover();
+  await page.keyboard.press('Tab');
+  await expect(submit).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(reason).toBeFocused();
+  await page.keyboard.press('Tab');
+  const pause = Promise.withResolvers<void>();
+  await page.route('**/credits/**/new*', async route => {
+    if (route.request().method() === 'POST') await pause.promise;
+    await route.continue();
+  });
+  try {
+    await page.keyboard.press('Space');
+    await expect(page.getByRole('button', { name: '正在记录…' })).toBeDisabled();
+  } finally {
+    pause.resolve();
+  }
+  const message = page.getByRole('status').filter({ hasText: '抵扣已记录。草稿暂计 ¥ 15.00，待抵扣 ¥ 85.00。余额将计入后续账单，无需再次录入。' });
+  await expect(message).toBeVisible();
+  expect(await message.textContent()).toContain('¥\u00a085.00');
+  await expect(page.locator('dl > div').filter({ hasText: '本工单可新增的抵扣金额' }).locator('dd')).toHaveText('¥ 0.00');
+  await expect(page.getByText('该工单已无可抵扣金额，只能录补收。')).toBeVisible();
+  await expect(credit).toBeDisabled();
+  await expect(page.getByRole('radio', { name: /^补收/ })).toBeChecked();
+  const info = test.info();
+  for (const theme of ['light', 'dark'] as const) {
+    await selectBillTheme(page, theme);
+    for (const [width, height] of [[320, 568], [375, 667], [390, 844], [393, 852], [430, 932], [768, 1024], [1024, 768], [1280, 800], [1920, 1080]]) {
+      const viewport = { width, height };
+      await page.setViewportSize(viewport);
+      await message.scrollIntoViewIfNeeded();
+      await waitForBillPaint(page);
+      await expect(message).toBeInViewport();
+      expect(await message.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+      expect(await message.evaluate(node => {
+        const text = node.firstChild;
+        if (!(text instanceof Text)) return false;
+        return ['¥\u00a015.00', '¥\u00a085.00'].every(amount => {
+          const start = text.data.indexOf(amount);
+          if (start < 0) return false;
+          const range = document.createRange();
+          range.setStart(text, start);
+          range.setEnd(text, start + amount.length);
+          return new Set(Array.from(range.getClientRects(), rect => Math.round(rect.top))).size === 1;
+        });
+      })).toBe(true);
+      await expectViewportGate(page, {
+        ...info, project: { ...info.project, use: { ...info.project.use, viewport } },
+      });
+      if (width === 320 || width === 1280) {
+        expect((await new AxeBuilder({ page }).include('#admin-main').analyze()).violations).toEqual([]);
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await waitForBillPaint(page);
+        await page.screenshot({ path: info.outputPath(`partial-credit-${width}-${theme}.png`), fullPage: true, animations: 'disabled' });
+      }
+    }
+  }
+  await page.evaluate(() => { document.documentElement.style.zoom = '2'; });
+  await expect(message).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
+  await page.evaluate(() => { document.documentElement.style.zoom = ''; });
+  expect(pageErrors).toEqual([]);
+  await page.goto('/owner/agent-bills');
+  await generateDraft(page, period);
+  const refreshed = await readBill(fixture.agentUserId, period);
+  expect(refreshed.bill).toMatchObject({ status: 'DRAFT', totalAmount: '0.00' });
+  expect((await readBill(fixture.agentUserId, fixture.period)).credits).toMatchObject([{ requestedAmount: '-100.00' }]);
+  await withDb(async db => {
+    const result = await db.query('SELECT amount::text FROM "AgentMonthlyBillAdjustment" WHERE "billId"=$1', [refreshed.bill.id]);
+    expect(result.rows).toEqual([{ amount: '-15.00' }]);
+  });
+});
+
+test('确认时才发现工单明细变化，先更新草稿，复核后才能确认', async ({ page }) => {
+  requireIsolatedDatabase();
+  const fixture = await seedSettledExternalSalesOrder({
+    customerRef: `bill-review-${uniqueSuffix()}`, settledFee: '100.00', settledAt: midPreviousShanghaiMonth(),
+  });
+  await login(page, { from: '/owner/agent-bills', username: E2E_USERS.owner.username, password: E2E_PASSWORD });
+  await generateDraft(page, fixture.period);
+  const read = () => readBill(fixture.agentUserId, fixture.period);
+  const { bill } = await read();
+  await page.goto(`/owner/agent-bills/${bill.id}`);
+  const confirm = page.getByRole('button', { name: '确认账单', exact: true });
+  await expect(confirm).toBeVisible();
+  const previous = await page.context().newPage();
+  await previous.goto(page.url());
+  const previousConfirm = previous.getByRole('button', { name: '确认账单', exact: true });
+  await expect(previousConfirm).toBeVisible();
+  await withDb(db => db.query('UPDATE "Order" SET "customName"=$1 WHERE id=$2', ['复核后的名称', fixture.orderId]));
+  await confirm.click();
+  await expect(page.getByRole('alert').filter({ hasText: /账单内容已更新/ })).toBeVisible();
+  expect(await read()).toMatchObject({
+    bill: { status: 'DRAFT', confirmedAt: null, totalAmount: '100.00' },
+    items: [{ settlementDetailSnapshot: { orderName: '复核后的名称' } }], receipts: [],
+  });
+  await confirm.click();
+  await expect(page.getByRole('button', { name: '标记已收' })).toBeVisible();
+  const frozen = await read();
+  expect(frozen.bill.status).toBe('CONFIRMED');
+  await previousConfirm.click();
+  await expect(previous.getByRole('alert').filter({ hasText: /账单已确认，内容与当前页面不同/ })).toBeVisible();
+  await expect(previousConfirm).toHaveCount(0);
+  expect(await read()).toEqual(frozen);
+  await previous.close();
+});
+
 test('账单脚本仍在加载时原生提交能结束并显示生成结果', async ({ browser, page, baseURL }) => {
   requireIsolatedDatabase();
   const fixture = await seedSettledExternalSalesOrder({
@@ -254,6 +452,102 @@ test('一位销售当月合计超出账单上限时，页面指出该销售，�
   }
   await generateDraft(page, over.period);
   expect(await billsOf(over.agentUserId)).toEqual(['2.00']);
+});
+
+async function checkDraftExport(page: Page, billId: string, orderId: string, period: string, agentUserId: string) {
+  // 只在这张未确认的测试草稿中模拟缺少结算明细的历史记录。
+  await withDb(async db => {
+    const updated = await db.query(`UPDATE "AgentMonthlyBillItem" SET "settlementDetailSnapshot" = NULL
+      WHERE "billId"=$1 AND "orderId"=$2`, [billId, orderId + '-1']);
+    expect(updated.rowCount).toBe(1);
+  });
+  await page.goto(`/owner/agent-bills?period=${period}&agentUserId=${agentUserId}`);
+  const submit = page.getByRole('button', { name: '导出当前结果（1 张）', exact: true });
+  const key = await page.locator('form').filter({ has: submit }).locator('input[name="requestKey"]').inputValue();
+  await submit.click();
+  await expect(page.getByText('导出已生成。', { exact: true })).toBeVisible({ timeout: 30_000 });
+  const result = await withDb(async db => (await db.query(`
+    SELECT e.id, e.status, e."rowCounts", e."matchedBillCount", e."byteSize", s.payload->'bill' AS bill,
+      s.payload->'items'->1 AS legacy, s.payload->'items'->2000 AS last
+    FROM "AgentMonthlyBillExport" e JOIN "AgentMonthlyBillExportSnapshot" s ON s."exportId"=e.id
+    WHERE e."requestKey"=$1 AND s."billId"=$2`, [key, billId])).rows[0]);
+  expect(result).toMatchObject({
+    status: 'READY', matchedBillCount: 1, rowCounts: { 工单明细: 2001, 月账单: 1 },
+    bill: { status: 'DRAFT', totalAmount: '2001.00', orderCount: 2001 },
+    legacy: { orderNameAtSettlement: false, orderNameSnapshot: '包装批次1', settledFeeSnapshot: '1.00' },
+    last: { orderNameAtSettlement: true, orderNameSnapshot: '包装批次2000', settledAtSnapshot: '2017-09-12T01:33:20.000Z' },
+  });
+  const file = await page.request.get(`/api/owner/agent-bills/exports/${result.id}`);
+  expect(file.status()).toBe(200);
+  expect(file.headers()['content-disposition']).toContain('.xlsx');
+  // Next.js 16.4 的流式响应会移除 Content-Length，按生成时记录的字节数和工作簿内容核对。
+  const bytes = await file.body();
+  expect(bytes.byteLength).toBe(Number(result.byteSize));
+  const sheets = readWorkbookSheets(bytes);
+  expect(sheets['月账单']).toHaveLength(1);
+  expect(sheets['工单明细']).toHaveLength(2001);
+  expect(sheets['工单明细'][1]).toMatchObject({ 工单名称: '包装批次1', 名称依据: '导出时名称' });
+  expect(sheets['工单明细'][2000]).toMatchObject({ 工单名称: '包装批次2000', 名称依据: '出账时名称' });
+  await generateDraft(page, period);
+}
+
+test('账单跨批次导出与整张草稿确认，销售按结算时名称搜索和导出', async ({ page, browser, baseURL }) => {
+  test.setTimeout(120_000);
+  requireIsolatedDatabase();
+  const fixture = await seedSettledExternalSalesOrder({
+    customerRef: `bill-batch-${uniqueSuffix()}`, settledFee: '1.00', settledAt: new Date('2017-09-12T01:00:00Z'),
+  });
+  await withDb(async db => {
+    await db.query(`
+      INSERT INTO "Order" (
+        id, "orderNo", "customName", "submitterId", "submitterRole", "createdById",
+        "settlementType", "billingMode", status, "processingAmount", "totalAmount", "confirmedFee",
+        "settledFee", "settledAt", "settlementContractVersion", "pricingStatus", "pricingConfirmedAt",
+        "pricingConfirmedById", "submittedAt", "shippedAt", "updatedAt"
+      )
+      SELECT id || '-' || n, "orderNo" || '-' || n, '包装批次' || n, "submitterId", "submitterRole", "createdById",
+        "settlementType", "billingMode", status, "processingAmount", "totalAmount", "confirmedFee",
+        "settledFee", "settledAt" + n * interval '1 second', "settlementContractVersion",
+        "pricingStatus", "pricingConfirmedAt", "pricingConfirmedById", "submittedAt", "shippedAt", "updatedAt"
+      FROM "Order" CROSS JOIN generate_series(1,2000) AS n WHERE id=$1`, [fixture.orderId]);
+  });
+  await login(page, { username: E2E_USERS.owner.username, password: E2E_PASSWORD, from: '/owner/agent-bills' });
+  await generateDraft(page, fixture.period);
+  const { bill } = await readBill(fixture.agentUserId, fixture.period);
+  await checkDraftExport(page, bill.id, fixture.orderId, fixture.period, fixture.agentUserId);
+  await page.goto(`/owner/agent-bills/${bill.id}?page=999`);
+  await expect(page.getByText('2001 单', { exact: true })).toBeVisible();
+  await expect(page.locator('table tbody tr')).toHaveCount(21);
+  await expect(page.getByText('包装批次2000', { exact: true })).toBeVisible();
+  await page.getByLabel('查找账单内工单').fill('包装批次2000');
+  await page.locator('#agent-bill-item-search').getByRole('button', { name: '搜索' }).click();
+  await expect(page.getByText('匹配 1 / 2001 单', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '确认账单', exact: true }).click();
+  await expect(page.getByRole('button', { name: '标记已收', exact: true })).toBeVisible();
+  const confirmed = await readBill(fixture.agentUserId, fixture.period);
+  expect(confirmed.bill).toMatchObject({ status: 'CONFIRMED', totalAmount: '2001.00' });
+  expect(confirmed.items).toHaveLength(2001);
+  await withDb(async db => {
+    await db.query('UPDATE "Order" SET "customName"=$1 WHERE id=$2', ['另一个名称', fixture.orderId + '-2000']);
+  });
+  const sales = await browser.newContext({ baseURL });
+  try {
+    const view = await sales.newPage();
+    const from = `/sales/bills/${bill.id}?page=67`;
+    await login(view, { username: fixture.agentUsername, password: E2E_PASSWORD, from });
+    await expect(view.getByText('包装批次2000', { exact: true })).toBeVisible();
+    await view.getByLabel('查找账单内工单').fill('包装批次2000');
+    await view.locator('#bill-item-search').getByRole('button', { name: '搜索' }).click();
+    await expect(view.getByText('匹配 1 / 2001 单', { exact: true })).toBeVisible();
+    const csv = await sales.request.get(`/api/sales/bills/${bill.id}/export`, { params: { q: '包装批次2000' } });
+    expect(csv.ok()).toBe(true);
+    const content = await csv.text();
+    expect(content.split('"工单",')).toHaveLength(2);
+    expect(content).toContain('包装批次2000');
+    expect(content).not.toContain('另一个名称');
+  } finally {
+    await sales.close();
+  }
 });
 
 test('取消结算保留独立费用依据，待报价附加费不阻塞生成和冻结', async ({ page }) => {

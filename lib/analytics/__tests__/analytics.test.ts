@@ -3,7 +3,7 @@ import Decimal from 'decimal.js';
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/db', () => ({ db: {} }));
 import { parseAnalyticsFilters, analyticsRange, analyticsPeriod, analyticsUrl } from '../filters';
-import { orderReport, structureReport, categoryGroups, paginateTable } from '../reports';
+import { orderReport, categoryGroups, paginateTable } from '../reports';
 import { analyticsCsv } from '../export';
 import { orderWhere, assertAnalyticsActor, checkRecordLimit, type AnalyticsOrder } from '../queries';
 const date = new Date('2026-10-02T17:00:00Z');
@@ -72,75 +72,28 @@ describe('analytics money and reporting', () => {
     expect(report.metrics[1].hint).toBe('含入袋加工费');
   });
   it('de-duplicates orders within categories and keeps cross-category counts explicit', () => {
-    const items = [{ id: '1', craft: 'FULL', crafts: ['FULL', 'legacy-print', 'legacy-full'], paperType: '纸', specification: 'A', quantity: 10, subtotal: new Decimal(1), product: { category: 'CUSTOM_FLAT_FOIL' } }, { id: '2', craft: 'FULL', crafts: [], paperType: '纸', specification: 'B', quantity: 20, subtotal: new Decimal(1), product: { category: 'CUSTOM_FLAT_FOIL' } }] as AnalyticsOrder['items'];
+    const items: AnalyticsOrder['items'] = [{ product: { category: 'CUSTOM_FLAT_FOIL' } }, { product: { category: 'CUSTOM_FLAT_FOIL' } }];
     expect(categoryGroups([order({ items })])[0].count).toBe(1);
-    const report = structureReport([order({ items })], { ...filters, view: 'structure' }, new Map([['legacy-print', '特殊印刷'], ['legacy-full', '专版烫金']]));
-    expect(report.details.rows[0][1].value).toBe('专版烫金、特殊印刷');
-    expect(report.tables[0].rows.map(row => row.map(cell => cell.value))).toEqual([['专版烫金', '1', '30'], ['特殊印刷', '1', '10']]);
-    expect(report.metrics[2].value).toBe('30'); expect(report.tables[0].rows[0][1].value).toBe('1');
   });
-  it.each(['FULL', 'legacy-full'])('keeps equivalent craft drill-down %s consistent with de-duplicated groups', craft => {
-    const items = [{ id: 'a', craft: 'FULL', crafts: ['legacy-full'], quantity: 10 }, { id: 'b', craft: null, crafts: ['legacy-full'], quantity: 5 }] as AnalyticsOrder['items'];
-    const report = structureReport([order({ items })], { ...filters, view: 'structure', craft }, new Map([['legacy-full', '专版烫金']]));
-    expect(report.metrics[2].value).toBe('15');
-    expect(report.tables[0].rows).toHaveLength(1);
-    expect(report.tables[0].rows[0].map(cell => cell.value)).toEqual(['专版烫金', '1', '15']);
-    expect(report.tables[0].rows[0][0].href).toContain('craft=FULL');
-    expect(report.details.rows.map(row => row[1].value)).toEqual(['专版烫金', '专版烫金']);
+  it('完整导出十五万行款式，保留引号、公式防护和换行', () => {
+    const row = [{ value: '=测试,"名称"' }, { value: '1', format: 'quantity' as const }];
+    const report = orderReport([], filters, new Set());
+    report.details = { title: '款式明细', columns: ['工单', '数量'], rows: Array(150_000).fill(row) };
+    const csv = analyticsCsv(report, { ...filters, view: 'structure' });
+    expect(csv.startsWith('\uFEFF')).toBe(true);
+    const expected = '"\'=测试,""名称""","1"\r\n';
+    expect(csv.endsWith(expected)).toBe(true);
+    expect(csv.split(expected).length).toBe(150_001);
   });
   it('clamps pagination and full export contains every matching detail', () => {
     const table = { title: 'x', columns: ['x'], rows: Array.from({ length: 26 }, (_, i) => [{ value: String(i) }]) };
     expect(paginateTable(table, 99)).toMatchObject({ page: 2, pages: 2, total: 26, details: { rows: [[{ value: '25' }]] } });
     expect(paginateTable(table, 2, true).details.rows).toHaveLength(26);
   });
-  it('款式明细很多时仍可生成完整 CSV', () => {
-    const items = Array.from({ length: 20 }, (_, i) => ({ id: String(i), craft: 'FULL', crafts: [], paperType: '纸', specification: 'A', quantity: 1 })) as unknown as AnalyticsOrder['items'];
-    const orders = Array.from({ length: 7500 }, (_, i) => order({ id: `o${i}`, orderNo: `N${i}`, items }));
-    const structureFilters = { ...filters, view: 'structure' as const };
-    const report = structureReport(orders, structureFilters, new Map(), true);
-    expect(report.details.rows).toHaveLength(150000);
-    const csv = analyticsCsv(report, structureFilters);
-    expect(csv.split('\r\n').length).toBeGreaterThan(150000);
-  });
   it('纸张筛选同时认现行名称和库里的旧名称', () => {
-    const items = [{ id: '1', craft: null, crafts: [], paperType: '160g冰白纸', specification: 'A', quantity: 5 }, { id: '2', craft: null, crafts: [], paperType: '铜版纸', specification: 'A', quantity: 7 }] as unknown as AnalyticsOrder['items'];
-    for (const paper of ['160g冰白珠光纸', '160g冰白纸']) {
-      const report = structureReport([order({ items })], { ...filters, view: 'structure', paper }, new Map());
-      expect(report.metrics[1].value).toBe('1');
-      expect(report.details.rows.map(row => row[2].value)).toEqual(['160g冰白珠光纸']);
-    }
     const where = orderWhere({ ...filters, paper: '160g冰白珠光纸' }) as { items: { some: { paperType: { in: string[] } } } };
     expect(where.items.some.paperType.in).toEqual(expect.arrayContaining(['160g冰白珠光纸', '160g冰白纸']));
     const stored = orderWhere({ ...filters, paper: '160g冰白纸' }) as { items: { some: { paperType: { in: string[] } } } };
     expect(stored.items.some.paperType.in).toEqual(expect.arrayContaining(['160g冰白珠光纸', '160g冰白纸']));
-  });
-  it('纸张分布按现行名称合并，每行的单数和数量等于点开后的结果', () => {
-    const papers: Array<[string | null, number]> = [
-      ['160g杂色珠光', 100], ['160g杂色珠光纸', 50], ['160g珠光闪红', 30], ['160g珠光暗红', 20],
-      ['160g冰白纸', 10], ['230g金葱/红卡', 8], ['230g金葱纸/红卡纸', 4], ['红卡盒', 3], ['红卡纸盒', 2], [null, 1],
-    ];
-    const orders = papers.map(([paperType, quantity], i) => order({ id: `p${i}`, items: [{ id: `i${i}`, craft: null, crafts: [], paperType, specification: 'A', quantity }] as unknown as AnalyticsOrder['items'] }));
-    const all = { ...filters, view: 'structure' as const };
-    const rows = structureReport(orders, all, new Map(), true).tables[1].rows;
-    expect(rows.map(row => row.map(cell => cell.value))).toEqual([
-      ['160g杂色珠光纸', '2', '150'], ['160g暗红珠光纸', '2', '50'], ['230g金葱纸/红卡纸', '2', '12'],
-      ['160g冰白珠光纸', '1', '10'], ['红卡盒', '1', '3'], ['红卡纸盒', '1', '2'], ['未填写', '1', '1'],
-    ]);
-    for (const [paper, count, quantity] of rows) {
-      if (!paper.href) continue;
-      const opened = parseAnalyticsFilters(Object.fromEntries(new URL(paper.href, 'https://test').searchParams), date);
-      const accepted = (orderWhere(opened) as { items: { some: { paperType: { in: string[] } } } }).items.some.paperType.in;
-      const report = structureReport(orders.filter(row => row.items.some(item => accepted.includes(item.paperType ?? ''))), opened, new Map(), true);
-      expect([report.metrics[0].value, report.metrics[2].value]).toEqual([count.value, quantity.value]);
-      expect(report.tables[1].rows.map(row => row.map(cell => cell.value))).toEqual([[paper.value, count.value, quantity.value]]);
-      expect(new Set(report.details.rows.map(row => row[2].value))).toEqual(new Set([paper.value]));
-    }
-  });
-  it('按旧名称筛选时，导出的筛选条件、纸张分布和款式明细都写现行名称', () => {
-    const items = [{ id: '1', craft: null, crafts: [], paperType: '160g冰白纸', specification: 'A', quantity: 5 }] as unknown as AnalyticsOrder['items'];
-    const opened = parseAnalyticsFilters({ view: 'structure', paper: '160g冰白纸' }, date);
-    const csv = analyticsCsv(structureReport([order({ items })], opened, new Map(), true), opened);
-    expect(csv).not.toContain('冰白纸');
-    expect(csv.split('160g冰白珠光纸')).toHaveLength(4);
   });
 });

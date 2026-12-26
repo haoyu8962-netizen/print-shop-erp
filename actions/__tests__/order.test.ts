@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { OrderNumberError } from '@/lib/order/order-number';
 import {
   OrderPackagingMode,
   OrderQuotedFeeCompleteness,
@@ -535,6 +536,13 @@ describe('createOrderAction', () => {
     expect(orderMock.createOrder).not.toHaveBeenCalled();
   });
 
+  it('编号用完后保留建单恢复提示', async () => {
+    permissionsMock.requirePermission.mockResolvedValue(adminCreateActor);
+    const message = '今日工单号已用完（9999 个），请次日再开单。';
+    orderMock.createOrder.mockRejectedValueOnce(new OrderNumberError(message));
+    await expect(createOrderAction(null, baseOrderInput())).resolves.toEqual({ status: 'error', message });
+  });
+
   it('maps OrderInvariantError → error status', async () => {
     permissionsMock.requirePermission.mockResolvedValue(adminCreateActor);
     orderMock.createOrder.mockRejectedValueOnce(
@@ -691,6 +699,13 @@ describe('createReworkOrderAction', () => {
       }),
       salesActor,
     );
+  });
+
+  it('重做与普通工单使用相同的编号恢复提示', async () => {
+    permissionsMock.requirePermission.mockResolvedValue(adminCreateActor);
+    const message = '今日工单号已用完（9999 个），请次日再开单。';
+    reworkMock.createReworkOrder.mockRejectedValueOnce(new OrderNumberError(message));
+    await expect(createReworkOrderAction(null, input)).resolves.toEqual({ status: 'error', message });
   });
 
   it('maps domain errors and revalidates the source and order list views', async () => {

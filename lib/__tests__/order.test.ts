@@ -24,6 +24,7 @@ import { CREATE_ORDER_GOLDEN_SNAPSHOT } from '../price/__tests__/fixtures/create
 
 const { dbMock } = vi.hoisted(() => {
   const mock: {
+    dailyDocumentSequence: { findUnique: ReturnType<typeof vi.fn>; upsert: ReturnType<typeof vi.fn> };
     order: {
       count: ReturnType<typeof vi.fn>;
       findMany: ReturnType<typeof vi.fn>;
@@ -83,6 +84,7 @@ const { dbMock } = vi.hoisted(() => {
     $queryRaw: ReturnType<typeof vi.fn>;
     $transaction: ReturnType<typeof vi.fn>;
   } = {
+    dailyDocumentSequence: { findUnique: vi.fn(), upsert: vi.fn() },
     order: {
       count: vi.fn(),
       findMany: vi.fn(),
@@ -635,6 +637,8 @@ beforeEach(() => {
 
   // Default: no existing orders for today (fresh serial), every craft
   // exists + is active, no productId references.
+  dbMock.dailyDocumentSequence.findUnique.mockResolvedValue(null);
+  dbMock.order.findMany.mockResolvedValue([]);
   dbMock.order.findFirst.mockResolvedValue(null);
   dbMock.craft.findMany.mockImplementation(
     async ({ where }: { where: { id?: { in: string[] }; code?: string } }) => {
@@ -1140,7 +1144,7 @@ describe('createOrder', () => {
     expect(dbMock.orderPricingRevision.create).not.toHaveBeenCalled();
   });
 
-  it('assigns GD-YYMMDD-001 when the day has no existing orders', async () => {
+  it('新的一天从四位序号 0001 开始', async () => {
     const result = await createOrder(
       {
         customerRef: null,
@@ -1158,7 +1162,7 @@ describe('createOrder', () => {
       salesActor,
       new Date('2026-04-23T09:00:00+08:00'),
     );
-    expect(result.orderNo).toBe('GD-260423-001');
+    expect(result.orderNo).toBe('GD-260423-0001');
   });
 
   it('stores status=DRAFT and writes an initial CREATE log entry', async () => {

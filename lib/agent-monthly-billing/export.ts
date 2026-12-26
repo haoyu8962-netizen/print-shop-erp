@@ -31,12 +31,15 @@ import {
 } from './export-artifact';
 import { isAgentBillPeriod } from './period';
 import { agentBillWhere } from './list-filter';
+import { billMemberBatches } from './member-query';
 import { readBillSettlementDetail } from './settlement-detail';
 import { agentMonthlyBillStatusLabel } from './status-label';
 
 const EXPORT_SCHEMA_VERSION = 1;
 const EXPORT_TTL_MS = 24 * 60 * 60 * 1_000;
 const EXPORT_BATCH_SIZE = 500;
+const SNAPSHOT_ITEM_TARGET = 2_000;
+const SNAPSHOT_READ_BATCH_SIZE = 4;
 const EXPORT_CLEANUP_BATCH_SIZE = 100;
 const EXPORT_CLEANUP_MAX_ROWS = 500;
 const REQUEST_KEY_PATTERN =
@@ -68,7 +71,7 @@ type ExportExecutionContext = {
 type RowCounts = Record<string, number>;
 type ExportReadClient = Pick<
   Prisma.TransactionClient,
-  'agentMonthlyBillExportSnapshot'
+  'agentMonthlyBillExportSnapshot' | '$queryRaw' | '$executeRaw'
 >;
 
 type ExportSnapshotPayload = {
@@ -196,18 +199,7 @@ const EXPORT_SNAPSHOT_SELECT = {
   confirmedAt: true,
   paidAt: true,
   createdAt: true,
-  items: {
-    select: {
-      orderNoSnapshot: true,
-      orderStatusSnapshot: true,
-      workOrderVersionSnapshot: true,
-      settledFeeSnapshot: true,
-      settlementDetailSnapshot: true,
-      settledAtSnapshot: true,
-      order: { select: { customName: true } },
-    },
-    orderBy: [{ settledAtSnapshot: 'asc' }, { id: 'asc' }],
-  },
+  _count: { select: { items: true } },
   adjustments: {
     select: {
       amount: true,
@@ -242,7 +234,29 @@ type ExportSnapshotSource = Prisma.AgentMonthlyBillGetPayload<{
   select: typeof EXPORT_SNAPSHOT_SELECT;
 }>;
 
-function exportSnapshotPayload(source: ExportSnapshotSource): ExportSnapshotPayload {
+const snapshotItemFields = {
+  id: true, billId: true, orderNoSnapshot: true, orderStatusSnapshot: true,
+  workOrderVersionSnapshot: true, settledFeeSnapshot: true, settlementDetailSnapshot: true,
+  settledAtSnapshot: true, order: { select: { customName: true } },
+} satisfies Prisma.AgentMonthlyBillItemSelect;
+
+function snapshotItem(item: Prisma.AgentMonthlyBillItemGetPayload<{ select: typeof snapshotItemFields }>) {
+  const detail = readBillSettlementDetail(item.settlementDetailSnapshot, item.settledFeeSnapshot);
+  return {
+    orderNoSnapshot: item.orderNoSnapshot,
+    orderNameSnapshot: detail ? detail.orderName : item.order.customName,
+    orderNameAtSettlement: Boolean(detail),
+    orderStatusSnapshot: item.orderStatusSnapshot,
+    workOrderVersionSnapshot: item.workOrderVersionSnapshot,
+    settledFeeSnapshot: item.settledFeeSnapshot.toFixed(2),
+    settledAtSnapshot: item.settledAtSnapshot.toISOString(),
+  };
+}
+
+function exportSnapshotPayload(
+  source: ExportSnapshotSource, items: ExportSnapshotPayload['items'], count = items.length,
+): ExportSnapshotPayload {
+  if (count !== source._count.items) throw new AgentMonthlyBillExportSnapshotError();
   return {
     bill: {
       period: source.period,
@@ -255,20 +269,9 @@ function exportSnapshotPayload(source: ExportSnapshotSource): ExportSnapshotPayl
       confirmedAt: source.confirmedAt?.toISOString() ?? null,
       paidAt: source.paidAt?.toISOString() ?? null,
       createdAt: source.createdAt.toISOString(),
-      orderCount: source.items.length,
+      orderCount: count,
     },
-    items: source.items.map((item) => {
-      const detail = readBillSettlementDetail(item.settlementDetailSnapshot, item.settledFeeSnapshot);
-      return {
-        orderNoSnapshot: item.orderNoSnapshot,
-        orderNameSnapshot: detail ? detail.orderName : item.order.customName,
-        orderNameAtSettlement: Boolean(detail),
-        orderStatusSnapshot: item.orderStatusSnapshot,
-        workOrderVersionSnapshot: item.workOrderVersionSnapshot,
-        settledFeeSnapshot: item.settledFeeSnapshot.toFixed(2),
-        settledAtSnapshot: item.settledAtSnapshot.toISOString(),
-      };
-    }),
+    items,
     adjustments: source.adjustments.map((adjustment) => ({
       targetPeriod: source.period,
       targetAgentDisplayNameSnapshot: source.agentDisplayNameSnapshot,
@@ -293,6 +296,97 @@ function exportSnapshotPayload(source: ExportSnapshotSource): ExportSnapshotPayl
         ]
       : [],
   };
+}
+
+// 单张大账单仍只写一条不可变快照。逐批核对名称依据，只保留需要取当前名称的明细 ID。
+// 同一可重复读事务内按原顺序组装 JSON，避免在 Web 进程中同时保留明细对象和多份序列化结果。
+async function writeLargeSnapshot(
+  tx: Prisma.TransactionClient, exportId: string, source: ExportSnapshotSource, sequence: number,
+) {
+  const fallbackIds: string[] = [];
+  let count = 0;
+  const pages = billMemberBatches({ billId: source.id }, args => tx.agentMonthlyBillItem.findMany({
+    ...args, select: { id: true, settlementDetailSnapshot: true, settledFeeSnapshot: true },
+  }));
+  for await (const page of pages) {
+    for (const item of page) {
+      if (!readBillSettlementDetail(item.settlementDetailSnapshot, item.settledFeeSnapshot)) fallbackIds.push(item.id);
+    }
+    count += page.length;
+  }
+  const header = exportSnapshotPayload(source, [], count);
+  const inserted = await tx.$executeRaw`
+    INSERT INTO "AgentMonthlyBillExportSnapshot" (id, "exportId", "billId", sequence, payload)
+    SELECT ${randomUUID()}, ${exportId}, ${source.id}, ${sequence},
+           jsonb_set(${JSON.stringify(header)}::jsonb, '{items}', json_agg(json_build_object(
+             'orderNoSnapshot', m."orderNoSnapshot",
+             'orderNameSnapshot', CASE WHEN f.id IS NULL THEN m."settlementDetailSnapshot"->>'orderName' ELSE o."customName" END,
+             'orderNameAtSettlement', f.id IS NULL,
+             'orderStatusSnapshot', m."orderStatusSnapshot",
+             'workOrderVersionSnapshot', m."workOrderVersionSnapshot",
+             'settledFeeSnapshot', m."settledFeeSnapshot"::text,
+             'settledAtSnapshot', to_char(m."settledAtSnapshot" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+           ) ORDER BY m."settledAtSnapshot", m.id)::jsonb)
+    FROM "AgentMonthlyBillItem" m
+    LEFT JOIN jsonb_array_elements_text(${JSON.stringify(fallbackIds)}::jsonb) f(id) ON f.id = m.id
+    LEFT JOIN "Order" o ON f.id IS NOT NULL AND o.id = m."orderId"
+    WHERE m."billId" = ${source.id}
+    HAVING count(*) = ${count}
+  `;
+  if (inserted !== 1) throw new AgentMonthlyBillExportSnapshotError();
+}
+
+// 汇总行和明细均来自请求时的同一快照。每张账单保留一个完整的导出记录。
+async function writeExportSnapshots(
+  tx: Prisma.TransactionClient, exportId: string, where: Prisma.AgentMonthlyBillWhereInput,
+) {
+  let sequence = 0;
+  let after: string | undefined;
+  for (;;) {
+    const bills: ExportSnapshotSource[] = await tx.agentMonthlyBill.findMany({
+      where, select: EXPORT_SNAPSHOT_SELECT, orderBy: [{ id: 'asc' }], take: EXPORT_BATCH_SIZE,
+      ...(after ? { cursor: { id: after }, skip: 1 } : {}),
+    });
+    let start = 0;
+    while (start < bills.length) {
+      let end = start + 1;
+      let size = bills[start]._count.items;
+      if (size > SNAPSHOT_ITEM_TARGET) {
+        await writeLargeSnapshot(tx, exportId, bills[start], sequence);
+        sequence++;
+        start = end;
+        continue;
+      }
+      while (end < bills.length && size + bills[end]._count.items <= SNAPSHOT_ITEM_TARGET) {
+        size += bills[end++]._count.items;
+      }
+      const batch = bills.slice(start, end);
+      const items = new Map<string, ExportSnapshotPayload['items']>(batch.map(bill => [bill.id, []]));
+      if (size) {
+        const scope = { billId: { in: Array.from(items.keys()) } };
+        const pages = billMemberBatches(scope, args => tx.agentMonthlyBillItem.findMany({
+          ...args, select: snapshotItemFields,
+        }));
+        for await (const page of pages) {
+          for (const item of page) {
+            const list = items.get(item.billId);
+            if (!list) throw new AgentMonthlyBillExportSnapshotError();
+            list.push(snapshotItem(item));
+          }
+        }
+      }
+      await tx.agentMonthlyBillExportSnapshot.createMany({
+        data: batch.map((source, index) => ({
+          id: randomUUID(), exportId, billId: source.id, sequence: sequence + index,
+          payload: exportSnapshotPayload(source, items.get(source.id) ?? []) as unknown as Prisma.InputJsonValue,
+        })),
+      });
+      sequence += batch.length;
+      start = end;
+    }
+    if (bills.length < EXPORT_BATCH_SIZE) return;
+    after = bills.at(-1)?.id;
+  }
 }
 
 export async function requestAgentMonthlyBillExport(input: {
@@ -328,11 +422,6 @@ export async function requestAgentMonthlyBillExport(input: {
         createdAt: { lte: snapshotAt },
         ...agentBillWhere(filter),
       };
-      const sourceRows = await tx.agentMonthlyBill.findMany({
-        where: snapshotWhere,
-        select: EXPORT_SNAPSHOT_SELECT,
-        orderBy: [{ id: 'asc' }],
-      });
       const row = await tx.agentMonthlyBillExport.create({
         data: {
           requestKey: input.requestKey,
@@ -346,22 +435,7 @@ export async function requestAgentMonthlyBillExport(input: {
         },
       });
 
-      if (sourceRows.length > 0) {
-        for (let offset = 0; offset < sourceRows.length; offset += EXPORT_BATCH_SIZE) {
-          const batch = sourceRows.slice(offset, offset + EXPORT_BATCH_SIZE);
-          await tx.agentMonthlyBillExportSnapshot.createMany({
-            data: batch.map((source, index) => ({
-              id: randomUUID(),
-              exportId: row.id,
-              billId: source.id,
-              sequence: offset + index,
-              payload: exportSnapshotPayload(
-                source,
-              ) as unknown as Prisma.InputJsonValue,
-            })),
-          });
-        }
-      }
+      await writeExportSnapshots(tx, row.id, snapshotWhere);
 
       let backgroundJobId: string | null = null;
       if (input.durable) {
@@ -758,6 +832,57 @@ function trackedSheet(
   return { name, rows: rows(), columnWidths };
 }
 
+type StoredSnapshot = { id: string; payload: Prisma.JsonValue; itemCount: number };
+
+// 只有明细表需要逐条展开大账单。其他工作表使用同一份快照中的表头、调整及收款记录。
+async function readSnapshots(client: ExportReadClient, ids: string[]) {
+  const rows = await client.$queryRaw<StoredSnapshot[]>`
+    SELECT id, "itemCount",
+           CASE WHEN "itemCount" > ${SNAPSHOT_ITEM_TARGET}
+                THEN jsonb_set(payload, '{items}', '[]'::jsonb) ELSE payload END AS payload
+    FROM (
+      SELECT id, sequence, payload, CASE WHEN jsonb_typeof(payload->'items') = 'array'
+        THEN jsonb_array_length(payload->'items') ELSE -1 END AS "itemCount"
+      FROM "AgentMonthlyBillExportSnapshot" WHERE id IN (${Prisma.join(ids)})
+    ) s ORDER BY sequence`;
+  if (rows.length !== ids.length) throw new AgentMonthlyBillExportSnapshotError();
+  return rows.map(({ id, payload, itemCount }, index) => {
+    const snapshot = parseExportSnapshot(payload);
+    const expected = itemCount > SNAPSHOT_ITEM_TARGET ? 0 : itemCount;
+    if (id !== ids[index] || itemCount !== snapshot.bill.orderCount || snapshot.items.length !== expected) {
+      throw new AgentMonthlyBillExportSnapshotError();
+    }
+    return { id, snapshot };
+  });
+}
+
+async function* snapshotItems(
+  client: ExportReadClient, id: string, snapshot: ExportSnapshotPayload, context: ExportExecutionContext,
+) {
+  if (snapshot.bill.orderCount <= SNAPSHOT_ITEM_TARGET) {
+    yield* snapshot.items;
+    return;
+  }
+  // 游标仅访问请求时保留的不可变明细。失败时外层事务回滚并关闭游标。
+  await client.$executeRaw`
+    DECLARE bill_export_items NO SCROLL CURSOR FOR
+      SELECT item FROM jsonb_array_elements((
+        SELECT payload->'items' FROM "AgentMonthlyBillExportSnapshot" WHERE id = ${id}
+      )) WITH ORDINALITY AS entries(item, position) ORDER BY position`;
+  let count = 0;
+  for (;;) {
+    await executionCheckpoint(context);
+    const rows = await client.$queryRaw<{ item: Prisma.JsonValue }[]>`FETCH FORWARD 1000 FROM bill_export_items`;
+    if (!rows.length) break;
+    const parsed = EXPORT_SNAPSHOT_PAYLOAD_SCHEMA.shape.items.safeParse(rows.map(row => row.item));
+    if (!parsed.success) throw new AgentMonthlyBillExportSnapshotError();
+    count += rows.length;
+    yield* parsed.data;
+  }
+  await client.$executeRaw`CLOSE bill_export_items`;
+  if (count !== snapshot.bill.orderCount) throw new AgentMonthlyBillExportSnapshotError();
+}
+
 async function* billRows(
   membershipPath: string,
   context: ExportExecutionContext,
@@ -768,13 +893,8 @@ async function* billRows(
     '应收总额', '确认时间', '结清时间', '创建时间',
   ];
   for await (const snapshotIds of membershipBatches(membershipPath, context)) {
-    const rows = await client.agentMonthlyBillExportSnapshot.findMany({
-      where: { id: { in: snapshotIds } },
-      select: { payload: true },
-      orderBy: { sequence: 'asc' },
-    });
-    for (const row of rows) {
-      const bill = parseExportSnapshot(row.payload).bill;
+    for (const { snapshot } of await readSnapshots(client, snapshotIds)) {
+      const bill = snapshot.bill;
       yield [
         bill.period,
         bill.agentDisplayNameSnapshot,
@@ -801,14 +921,8 @@ async function* itemRows(
     '账期', '外部销售', '工单号', '工单名称', '工单状态', '纸单版本', '工单金额', '结算时间', '名称依据', '销售账号',
   ];
   for await (const snapshotIds of membershipBatches(membershipPath, context)) {
-    const rows = await client.agentMonthlyBillExportSnapshot.findMany({
-      where: { id: { in: snapshotIds } },
-      select: { payload: true },
-      orderBy: { sequence: 'asc' },
-    });
-    for (const row of rows) {
-      const snapshot = parseExportSnapshot(row.payload);
-      for (const item of snapshot.items) {
+    for (const { id, snapshot } of await readSnapshots(client, snapshotIds)) {
+      for await (const item of snapshotItems(client, id, snapshot, context)) {
         yield [
           snapshot.bill.period,
           snapshot.bill.agentDisplayNameSnapshot,
@@ -836,13 +950,7 @@ async function* adjustmentRows(
     '目标账期', '目标外部销售', '来源账期', '来源工单', '调整金额（负数抵扣，正数补收）', '原因', '记录人', '创建时间', '销售账号',
   ];
   for await (const snapshotIds of membershipBatches(membershipPath, context)) {
-    const rows = await client.agentMonthlyBillExportSnapshot.findMany({
-      where: { id: { in: snapshotIds } },
-      select: { payload: true },
-      orderBy: { sequence: 'asc' },
-    });
-    for (const row of rows) {
-      const snapshot = parseExportSnapshot(row.payload);
+    for (const { snapshot } of await readSnapshots(client, snapshotIds)) {
       for (const adjustment of snapshot.adjustments) {
         yield [
           adjustment.targetPeriod,
@@ -867,13 +975,7 @@ async function* receiptRows(
 ): AsyncGenerator<XlsxRow> {
   yield ['账期', '外部销售', '收款金额', '收款时间', '收款方式', '流水号', '记录人', '销售账号'];
   for await (const snapshotIds of membershipBatches(membershipPath, context)) {
-    const rows = await client.agentMonthlyBillExportSnapshot.findMany({
-      where: { id: { in: snapshotIds } },
-      select: { payload: true },
-      orderBy: { sequence: 'asc' },
-    });
-    for (const row of rows) {
-      const snapshot = parseExportSnapshot(row.payload);
+    for (const { snapshot } of await readSnapshots(client, snapshotIds)) {
       for (const receipt of snapshot.receipts) {
         yield [
           receipt.period,
@@ -935,7 +1037,7 @@ async function* membershipBatches(
       throw new AgentMonthlyBillExportManifestError();
     }
     batch.push(id);
-    if (batch.length === EXPORT_BATCH_SIZE) {
+    if (batch.length === SNAPSHOT_READ_BATCH_SIZE) {
       await executionCheckpoint(context);
       yield batch;
       batch = [];

@@ -9,6 +9,7 @@ import {
   type BillGenerationResult,
 } from '../bill';
 import { getOverdueOutsourcing } from '../dashboard/owner-watchlist';
+import { attentionHref } from '../dashboard/attention';
 import { shanghaiDayBoundary } from '../dashboard/shanghai-clock';
 import { formatDateShanghai } from '../format/dates';
 import { dispatchNotification } from '../notification/dispatch';
@@ -198,13 +199,14 @@ export async function runOrderOverdueTask(
   // 今日上海日界）。以前这里取的是看板那份「逾期 + 3 天内到期」的无界
   // 结果再在 JS 里 filter，等于把 due-soon 的行白搬一趟，还把看板的
   // 无界查询绑在了推送上。
-  const { rows, truncated } = await scanOverdueOrders(shanghaiDayBoundary(runDate).start);
+  const { rows, truncated, remainingCount } = await scanOverdueOrders(shanghaiDayBoundary(runDate).start);
   if (truncated) {
     // 只打计数：工单号 / 客户名不能进进程日志（和 logPartialBatchProgress
     // 同一条纪律）。
     console.error('[cron:order-overdue] overdue backlog exceeds notify cap:', {
       cap: ORDER_OVERDUE_NOTIFY_CAP,
-      dispatched: rows.length,
+      selected: rows.length,
+      remainingCount,
     });
   }
   for (const [index, row] of rows.entries()) {
@@ -231,7 +233,10 @@ export async function runOrderOverdueTask(
   // truncated 是对既有响应形状的**新增**字段（§15.4：响应形状是对外部
   // 调度器的契约——只加不减、不改名）。加它是为了让「今天有单没推到」
   // 在调度器日志里看得见，而不是只能靠翻 stderr。
-  return { status: 'ok' as const, overdueCount: rows.length, truncated };
+  return {
+    status: 'ok' as const, overdueCount: rows.length, truncated, remainingCount,
+    ...(truncated ? { attentionUrl: attentionHref('due') } : {}),
+  };
 }
 
 export async function runOrderExportCleanupTask(

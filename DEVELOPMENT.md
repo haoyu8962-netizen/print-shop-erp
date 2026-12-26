@@ -9,6 +9,12 @@ verification_scope: package scripts, CI job scope and shared viewport configurat
 
 # 本地开发指南
 
+## 单厂容量与账单回归
+
+使用已应用项目迁移的独立 E2E 数据库运行 [PostgreSQL 专项测试](docs/audits/2026-12-26-capacity.md)。这些测试核对草稿批次、整账确认版本、历史工艺、CSV 转义和提醒覆盖。测试在事务中创建样本，完成后回滚。连接信息或数据库名称未明确指向测试库时跳过。浏览器回归使用项目的 E2E 隔离入口，并保留追加的账单历史。
+
+`pnpm audit:capacity` 从 `DATABASE_URL` 指定的单个数据库读取汇总，使用只读事务。输出含最近 30 个上海自然日的工单计数器、含本月在内的 6 个月账候选数量、逾期提醒覆盖和 HEAVY 队列负载。脚本在缺少连接或查询失败时以非零状态退出。各厂分别运行，按工厂标识区分结果。
+
 > 业务与源码导航先看 [当前开发入口](docs/当前开发入口.md)。以下日期化实测段落保留原证据；本次仅复核命令、CI 配置与共享视口，不将旧测试结果视作当前通过。
 
 计件工价发布入口 `pnpm piecework:publish` 支持版本递增及按盒费率；默认只读，旧 `piecework:publish-v1` 兼容保留。正式配置填写和发布参数见 [工价发布步骤](./docs/管理员建单定价与装盒修复-20260913.md#员工按盒工价发布)。专项数据库回归需显式设置 `ERP_PRICING_REPAIR_DB_TEST=1`，仅连接准备过包装 E2E fixture 的独立测试库。

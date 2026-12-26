@@ -36,9 +36,10 @@ export default async function AgentMonthlyBillDetailPage({ params, searchParams 
   const { id } = await params;
   const search = await searchParams ?? {};
   const returnHref = billListReturnHref(search.returnTo);
-  const bill = await getAgentMonthlyBillDetail(id);
+  const bill = await getAgentMonthlyBillDetail(id, { kind: 'page', q: search.q, page: search.page });
   if (!bill) notFound();
-  const members = billItemPage(bill.items, search);
+  const members = bill.memberPage ?? billItemPage(bill.items, search);
+  const itemCount = bill.memberPage?.itemCount ?? bill.items.length;
   const basePath = `/owner/agent-bills/${bill.id}`;
 
   return (
@@ -49,7 +50,7 @@ export default async function AgentMonthlyBillDetailPage({ params, searchParams 
       <BreadcrumbParent href={returnHref} />
       <PageHeader
         title={`${bill.period} · ${bill.agentDisplayNameSnapshot}`}
-        subtitle={`账单账号 ${bill.agentUsernameSnapshot} · 工单 ${bill.items.length} 单`}
+        subtitle={`账单账号 ${bill.agentUsernameSnapshot} · 工单 ${itemCount} 单`}
         status={
           <StatusBadge
             tone={AGENT_MONTHLY_BILL_STATUS_REGISTRY[bill.status].tone}
@@ -73,16 +74,11 @@ export default async function AgentMonthlyBillDetailPage({ params, searchParams 
         </p>
       </section>
 
-      {bill.status === AgentMonthlyBillStatus.DRAFT ? (
-        <section className="space-y-3 rounded-xl border bg-card p-5 shadow-sm">
-          <h2 className="font-semibold">对账确认</h2>
-          <ConfirmAgentMonthlyBillForm
-            submitAction={confirmAgentMonthlyBillAction.bind(null, bill.id)}
-            initialIdempotencyKey={randomUUID()}
-            reviewToken={agentBillReviewToken(bill)}
-          />
-        </section>
-      ) : null}
+      <ConfirmAgentMonthlyBillForm
+        submitAction={confirmAgentMonthlyBillAction.bind(null, bill.id)}
+        initialIdempotencyKey={randomUUID()}
+        reviewToken={bill.status === AgentMonthlyBillStatus.DRAFT ? bill.reviewToken ?? agentBillReviewToken(bill) : null}
+      />
 
       {bill.status === AgentMonthlyBillStatus.CONFIRMED ? (
         <section className="space-y-3 rounded-xl border bg-card p-5 shadow-sm">
@@ -110,7 +106,7 @@ export default async function AgentMonthlyBillDetailPage({ params, searchParams 
       <section aria-labelledby="agent-bill-items-title" className="space-y-4">
         <div>
           <h2 id="agent-bill-items-title" className="font-semibold">账单明细</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{members.q ? `匹配 ${members.total} / ${bill.items.length} 单` : `${bill.items.length} 单`}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{members.q ? `匹配 ${members.total} / ${itemCount} 单` : `${itemCount} 单`}</p>
         </div>
         <Form action={basePath} id="agent-bill-item-search" key={members.q} className="flex flex-wrap items-end gap-3">
           <input type="hidden" name="returnTo" value={returnHref} />

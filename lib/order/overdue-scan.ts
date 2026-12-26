@@ -1,7 +1,8 @@
 import { ORDER_EXTERNAL_SALES_SELECT, orderExternalSalesName } from './external-sales-name';
-import type { Prisma } from '../../generated/prisma/client';
+import { Prisma } from '../../generated/prisma/client';
 import { OrderStatus } from '../../generated/prisma/enums';
 import { db } from '../db';
+import { todayShanghai } from '../dashboard/shanghai-clock';
 import {
   overdueCutoff,
   PROMISE_ALERT_STATUSES,
@@ -40,31 +41,90 @@ export type OverdueOrderRow = {
 
 export type OverdueOrderScan = {
   rows: OverdueOrderRow[];
-  // true = 逾期单数超过 cap，rows 只是最该催的前 cap 条
   truncated: boolean;
+  remainingCount: number;
 };
+
+function overdueSource(cutoff: Date) {
+  // 去掉同日记录，重试时沿用当天的优先顺序。各渠道按工单合并，只看本次交期之后的成功提醒。
+  return Prisma.sql`
+    WITH sent AS (
+      SELECT "relatedOrderId" AS id, max("sentAt") AS latest
+      FROM "NotificationLog"
+      WHERE "eventType" = 'ORDER_OVERDUE' AND status = 'SUCCESS' AND "sentAt" < ${cutoff}
+        AND "relatedOrderId" IS NOT NULL
+      GROUP BY "relatedOrderId"
+    ), due AS (
+      SELECT o.id, o."promisedDate", o."isUrgent", o."orderNo", sent.latest
+      FROM "Order" o LEFT JOIN sent ON sent.id = o.id AND sent.latest >= o."promisedDate"
+      WHERE o."promisedDate" < ${cutoff}
+        AND o.status = ANY(ARRAY[${Prisma.join([...PROMISE_ALERT_STATUSES])}]::"OrderStatus"[])
+    )`;
+}
+
+export async function overdueReminderCounts(tx: Prisma.TransactionClient, now: Date) {
+  const cutoff = overdueCutoff(now);
+  const threeDaysAgo = new Date(cutoff.getTime() - 3 * 86_400_000);
+  const [counts] = await tx.$queryRaw<Array<{ due: number; neverSent: number; missedThreeDays: number }>>`
+    ${overdueSource(cutoff)}
+    SELECT count(*)::int AS due,
+           count(*) FILTER (WHERE latest IS NULL)::int AS "neverSent",
+           count(*) FILTER (WHERE "promisedDate" < ${threeDaysAgo}
+             AND (latest IS NULL OR latest < ${threeDaysAgo}))::int AS "missedThreeDays"
+    FROM due`;
+  if (!counts) throw new Error('逾期提醒统计缺少合计');
+  return counts;
+}
+
+async function overduePriorities(tx: Prisma.TransactionClient, cutoff: Date, cap: number, day: number) {
+  // 扣除前面各组占用的名额，再按本组每天能选到的数量轮换。相同优先级的工单依次进入名单。
+  return tx.$queryRaw<Array<{ id: string; total: bigint }>>`
+    ${overdueSource(cutoff)}, ranked AS (
+      SELECT id, latest, count(*) OVER () AS total,
+             ${cap} + 1 - rank() OVER (ORDER BY latest ASC NULLS FIRST) AS available,
+             count(*) OVER (PARTITION BY latest) AS cohort,
+             row_number() OVER (
+               PARTITION BY latest ORDER BY "promisedDate", "isUrgent" DESC, "orderNo"
+             ) - 1 AS position
+      FROM due
+    )
+    SELECT id, total FROM ranked WHERE available > 0
+    ORDER BY latest ASC NULLS FIRST,
+      CASE WHEN cohort > available THEN mod(position + cohort - mod(${day}::bigint * available, cohort), cohort)
+           ELSE position END
+    LIMIT ${cap}`;
+}
 
 export async function scanOverdueOrders(
   now: Date = new Date(),
   cap: number = ORDER_OVERDUE_NOTIFY_CAP,
 ): Promise<OverdueOrderScan> {
+  return db.$transaction(tx => scanOverdueOrdersInTx(tx, now, cap), { isolationLevel: 'RepeatableRead' });
+}
+
+export async function scanOverdueOrdersInTx(
+  tx: Prisma.TransactionClient,
+  now: Date,
+  cap: number,
+): Promise<OverdueOrderScan> {
+  if (!Number.isSafeInteger(cap) || cap <= 0 || cap > ORDER_OVERDUE_NOTIFY_CAP) {
+    throw new RangeError('逾期提醒数量超出允许范围');
+  }
+  const cutoff = overdueCutoff(now);
   const where: Prisma.OrderWhereInput = {
     status: { in: [...PROMISE_ALERT_STATUSES] },
     // daysLeft < 0 的 SQL 形态；今天到期（daysLeft = 0）不推送。
-    promisedDate: { lt: overdueCutoff(now) },
+    promisedDate: { lt: cutoff },
     NOT: { promisedDate: null },
   };
 
-  // take: cap + 1 是截断探针（和 getPendingShipments 同款）：多取的那条
-  // 只用来判断「还有没有」，不进 rows、不推送。
-  const raw = await db.order.findMany({
+  const query = {
     where,
     orderBy: [
       { promisedDate: 'asc' },
       { isUrgent: 'desc' },
       { orderNo: 'asc' },
     ],
-    take: cap + 1,
     select: {
       id: true,
       orderNo: true,
@@ -73,9 +133,31 @@ export async function scanOverdueOrders(
       status: true,
       promisedDate: true,
     },
-  });
+  } satisfies Prisma.OrderFindManyArgs;
 
-  const rows = raw.slice(0, cap).map((r) => ({
+  async function selectOrders() {
+    const first = await tx.order.findMany({ ...query, take: cap + 1 });
+    if (first.length <= cap) return { selected: first, remainingCount: 0 };
+
+    const day = Date.parse(todayShanghai(now)) / 86_400_000;
+    const priorities = await overduePriorities(tx, cutoff, cap, day);
+    const total = Number(priorities[0]?.total);
+    if (priorities.length !== cap || !Number.isSafeInteger(total) || total <= cap) {
+      throw new Error('逾期工单数量核对失败');
+    }
+    const ids = priorities.map(entry => entry.id);
+    const orders = await tx.order.findMany({ where: { ...where, id: { in: ids } }, select: query.select });
+    const byId = new Map(orders.map(order => [order.id, order]));
+    const selected = ids.map(id => {
+      const order = byId.get(id);
+      if (!order) throw new Error('逾期工单名单核对失败');
+      return order;
+    });
+    return { selected, remainingCount: total - cap };
+  }
+
+  const { selected, remainingCount } = await selectOrders();
+  const rows = selected.map((r) => ({
     id: r.id,
     orderNo: r.orderNo,
     externalSalesName: orderExternalSalesName(r),
@@ -88,5 +170,5 @@ export async function scanOverdueOrders(
     daysOverdue: -promisedDaysLeft(r.promisedDate as Date, now),
   }));
 
-  return { rows, truncated: raw.length > cap };
+  return { rows, truncated: remainingCount > 0, remainingCount };
 }

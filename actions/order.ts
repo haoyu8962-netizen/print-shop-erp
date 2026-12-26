@@ -1,6 +1,7 @@
 'use server';
 
 import { DATABASE_BUSY_MESSAGE, isDatabaseBusyError } from '@/lib/database-errors';
+import { OrderNumberError } from '@/lib/order/order-number';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { appendReceipt } from '@/lib/admin/receipt';
@@ -138,7 +139,7 @@ export async function createOrderAction(
     created = await createOrder(input, actor);
   } catch (err) {
     if (isDatabaseBusyError(err)) return { status: 'error', message: DATABASE_BUSY_MESSAGE };
-    if (err instanceof OrderInvariantError) {
+    if (err instanceof OrderInvariantError || err instanceof OrderNumberError) {
       return { status: 'error', message: err.message };
     }
     console.error('[order:create] unexpected failure', {
@@ -180,7 +181,8 @@ export async function createReworkOrderAction(
     revalidatePath(`/orders/${created.id}`);
     return { status: 'success', orderId: created.id };
   } catch (error) {
-    if (error instanceof ReworkOrderError) {
+    if (isDatabaseBusyError(error)) return { status: 'error', message: DATABASE_BUSY_MESSAGE };
+    if (error instanceof ReworkOrderError || error instanceof OrderNumberError) {
       return { status: 'error', message: error.message };
     }
     throw error;
