@@ -1,11 +1,13 @@
 import { Readable, Writable } from 'node:stream';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { artifactMock, auditMock, clockMock, dbMock, enqueueMock, xlsxMock } = vi.hoisted(
   () => ({
     artifactMock: {
       agentMonthlyBillExportArtifactPath: vi.fn(
-        (name: string) => `/tmp/${name}`,
+        (name: string) => join(tmpdir(), name),
       ),
       cleanupUntrackedAgentMonthlyBillExportArtifacts: vi.fn(),
       deleteAgentMonthlyBillExportArtifact: vi.fn(),
@@ -36,6 +38,8 @@ const { artifactMock, auditMock, clockMock, dbMock, enqueueMock, xlsxMock } = vi
       backgroundJob: { updateMany: vi.fn() },
       backgroundJobAttempt: { updateMany: vi.fn() },
       $transaction: vi.fn(),
+      $queryRaw: vi.fn(),
+      $executeRaw: vi.fn(),
     },
   }),
 );
@@ -155,7 +159,7 @@ function snapshotSource(
     confirmedAt: status === AgentMonthlyBillStatus.DRAFT ? null : NOW,
     paidAt: null,
     createdAt: new Date('2026-08-31T00:00:00.000Z'),
-    items: [],
+    _count: { items: 0 },
     adjustments: [],
     receipt: null,
   };
@@ -174,13 +178,16 @@ function snapshotItem(overrides: Record<string, unknown> = {}) {
 
 async function processStoredPayload(
   payload: Record<string, unknown>,
+  pages: unknown[][] = [],
 ): Promise<Map<string, unknown[][]>> {
   dbMock.agentMonthlyBillExport.findUnique.mockResolvedValueOnce(
     exportRow({ createdBy: { ...actor, isActive: true } }),
   );
-  dbMock.agentMonthlyBillExportSnapshot.findMany
-    .mockResolvedValueOnce([{ id: 'snapshot-1' }])
-    .mockResolvedValue([{ payload }]);
+  dbMock.agentMonthlyBillExportSnapshot.findMany.mockResolvedValueOnce([{ id: 'snapshot-1' }]);
+  dbMock.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) => {
+    if (sql[0].includes('FETCH FORWARD')) return (pages.shift() ?? []).map(item => ({ item }));
+    return [{ id: 'snapshot-1', payload, itemCount: (payload.bill as { orderCount: number }).orderCount }];
+  });
   dbMock.agentMonthlyBillExport.findUniqueOrThrow.mockResolvedValue(
     exportRow({
       status: AgentMonthlyBillExportStatus.READY,
@@ -211,9 +218,12 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   vi.clearAllMocks();
+  dbMock.$queryRaw.mockReset();
+  dbMock.$executeRaw.mockReset();
   clockMock.mockResolvedValue(NOW);
   dbMock.$transaction.mockImplementation(async (callback) => callback(dbMock));
   dbMock.agentMonthlyBill.findMany.mockResolvedValue([]);
+  dbMock.agentMonthlyBillItem.findMany.mockResolvedValue([]);
   dbMock.agentMonthlyBillExportSnapshot.createMany.mockResolvedValue({ count: 0 });
   dbMock.agentMonthlyBillExport.updateMany.mockResolvedValue({ count: 1 });
   artifactMock.cleanupUntrackedAgentMonthlyBillExportArtifacts.mockResolvedValue(0);
@@ -282,6 +292,65 @@ describe('requestAgentMonthlyBillExport', () => {
       }),
     ).rejects.toBeInstanceOf(InvalidAgentMonthlyBillExportRequestError);
     expect(dbMock.agentMonthlyBillExport.create).not.toHaveBeenCalled();
+  });
+
+  it('整张账单跨批次读取明细，按账单归集并保留原顺序', async () => {
+    dbMock.agentMonthlyBillExport.findUnique.mockResolvedValueOnce(null);
+    dbMock.agentMonthlyBillExport.create.mockResolvedValue(exportRow());
+    dbMock.agentMonthlyBill.findMany.mockResolvedValueOnce([
+      { ...snapshotSource(), _count: { items: 1_000 } },
+      { ...snapshotSource(), id: 'bill-2', _count: { items: 1 } },
+    ]);
+    function member(id: number, billId: string) {
+      return {
+        id: String(id), billId, orderNoSnapshot: `单号${id}`, settledAtSnapshot: NOW,
+        orderStatusSnapshot: 'SETTLED', workOrderVersionSnapshot: 1,
+        settledFeeSnapshot: new Prisma.Decimal(1), order: { customName: '当前名称' },
+        settlementDetailSnapshot: { schemaVersion: 1, processingAmount: '1.00', orderName: '账单名称', charges: [] },
+      };
+    }
+    dbMock.agentMonthlyBillItem.findMany
+      .mockResolvedValueOnce(Array.from({ length: 1_000 }, (_, index) => member(index, index === 4 ? 'bill-2' : 'bill-1')))
+      .mockResolvedValueOnce([member(1_000, 'bill-1')]);
+    await requestAgentMonthlyBillExport({ actor, requestKey: REQUEST_KEY, filter: {}, durable: false });
+    expect(dbMock.agentMonthlyBillItem.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { billId: { in: ['bill-1', 'bill-2'] } }, orderBy: [{ settledAtSnapshot: 'asc' }, { id: 'asc' }],
+      cursor: { id: '999' }, skip: 1, take: 1_000,
+    }));
+    const [first, second] = dbMock.agentMonthlyBillExportSnapshot.createMany.mock.calls[0][0].data;
+    expect(first).toMatchObject({ sequence: 0, billId: 'bill-1', payload: { bill: { orderCount: 1_000 } } });
+    expect(first.payload.items.at(-1)).toMatchObject({ orderNoSnapshot: '单号1000', orderNameSnapshot: '账单名称' });
+    expect(second).toMatchObject({ sequence: 1, billId: 'bill-2', payload: { items: [{ orderNoSnapshot: '单号4' }] } });
+  });
+
+  it('快照缺少工单时停止写入和入队', async () => {
+    dbMock.agentMonthlyBillExport.findUnique.mockResolvedValueOnce(null);
+    dbMock.agentMonthlyBillExport.create.mockResolvedValue(exportRow());
+    dbMock.agentMonthlyBill.findMany.mockResolvedValueOnce([{ ...snapshotSource(), _count: { items: 1 } }]);
+    await expect(requestAgentMonthlyBillExport({ actor, requestKey: REQUEST_KEY, filter: {}, durable: true }))
+      .rejects.toBeInstanceOf(AgentMonthlyBillExportSnapshotError);
+    expect(dbMock.agentMonthlyBillExportSnapshot.createMany).not.toHaveBeenCalled();
+    expect(enqueueMock).not.toHaveBeenCalled();
+  });
+
+  it('大账单分批判断历史名称是否可用，数据库核对整单条数失败时中止入队', async () => {
+    dbMock.agentMonthlyBillExport.findUnique.mockResolvedValueOnce(null);
+    dbMock.agentMonthlyBillExport.create.mockResolvedValueOnce(exportRow());
+    dbMock.agentMonthlyBill.findMany.mockResolvedValueOnce([{ ...snapshotSource(), _count: { items: 2001 } }]);
+    const rows = Array.from({ length: 2001 }, (_, i) => ({
+      id: `item-${i}`, settledFeeSnapshot: new Prisma.Decimal(1),
+      settlementDetailSnapshot: i === 0 ? null : {
+        schemaVersion: 1, processingAmount: i === 2000 ? '0.99' : '1.00', orderName: '结算名称', charges: [],
+      },
+    }));
+    dbMock.agentMonthlyBillItem.findMany.mockResolvedValueOnce(rows.slice(0, 1000))
+      .mockResolvedValueOnce(rows.slice(1000, 2000)).mockResolvedValueOnce(rows.slice(2000));
+    dbMock.$executeRaw.mockResolvedValueOnce(0);
+    await expect(requestAgentMonthlyBillExport({ actor, requestKey: REQUEST_KEY, filter: {}, durable: true }))
+      .rejects.toBeInstanceOf(AgentMonthlyBillExportSnapshotError);
+    expect(dbMock.$executeRaw.mock.calls[0]).toContain(JSON.stringify(['item-0', 'item-2000']));
+    expect(dbMock.agentMonthlyBillExportSnapshot.createMany).not.toHaveBeenCalled();
+    expect(enqueueMock).not.toHaveBeenCalled();
   });
 
   it('does not reveal another administrator export on idempotent replay', async () => {
@@ -357,9 +426,8 @@ describe('processQueuedAgentMonthlyBillExport', () => {
         exportRow({ createdBy: { ...actor, isActive: true } }),
       )
       .mockResolvedValue(null);
-    dbMock.agentMonthlyBillExportSnapshot.findMany
-      .mockResolvedValueOnce([{ id: 'snapshot-1' }])
-      .mockResolvedValue([{ payload: snapshotPayload() }]);
+    dbMock.agentMonthlyBillExportSnapshot.findMany.mockResolvedValueOnce([{ id: 'snapshot-1' }]);
+    dbMock.$queryRaw.mockResolvedValue([{ id: 'snapshot-1', itemCount: 0, payload: snapshotPayload() }]);
     dbMock.agentMonthlyBillExport.findUniqueOrThrow.mockResolvedValue(
       exportRow({
         status: AgentMonthlyBillExportStatus.READY,
@@ -474,9 +542,8 @@ describe('processQueuedAgentMonthlyBillExport', () => {
         createdBy: { ...actor, isActive: true },
       }),
     );
-    dbMock.agentMonthlyBillExportSnapshot.findMany
-      .mockResolvedValueOnce([{ id: 'snapshot-1' }])
-      .mockResolvedValue([{ payload: persisted }]);
+    dbMock.agentMonthlyBillExportSnapshot.findMany.mockResolvedValueOnce([{ id: 'snapshot-1' }]);
+    dbMock.$queryRaw.mockResolvedValue([{ id: 'snapshot-1', itemCount: 0, payload: persisted }]);
     dbMock.agentMonthlyBillExport.findUniqueOrThrow.mockResolvedValue(
       exportRow({
         status: AgentMonthlyBillExportStatus.READY,
@@ -512,21 +579,13 @@ describe('processQueuedAgentMonthlyBillExport', () => {
 describe('结算成员表：客户名称/简称停用后的工单名称列', () => {
   it('freezes the request-time order name and no longer copies the customer snapshot', async () => {
     dbMock.agentMonthlyBillExport.findUnique.mockResolvedValueOnce(null);
-    dbMock.agentMonthlyBill.findMany.mockResolvedValueOnce([
-      {
-        ...snapshotSource(),
-        items: [
-          {
-            orderNoSnapshot: 'GD-260815-001',
-            orderStatusSnapshot: 'SETTLED',
-            workOrderVersionSnapshot: 2,
-            settledFeeSnapshot: new Prisma.Decimal('100'),
-            settledAtSnapshot: NOW,
-            order: { customName: '中秋礼盒' },
-          },
-        ],
-      },
-    ]);
+    dbMock.agentMonthlyBill.findMany.mockResolvedValueOnce([{ ...snapshotSource(), _count: { items: 1 } }]);
+    dbMock.agentMonthlyBillItem.findMany.mockResolvedValueOnce([{
+      id: 'item-1', billId: 'bill-1', orderNoSnapshot: 'GD-260815-001',
+      orderStatusSnapshot: 'SETTLED', workOrderVersionSnapshot: 2,
+      settledFeeSnapshot: new Prisma.Decimal('100'), settledAtSnapshot: NOW,
+      order: { customName: '中秋礼盒' },
+    }]);
     dbMock.agentMonthlyBillExport.create.mockResolvedValue(
       exportRow({ backgroundJobId: null }),
     );
@@ -539,8 +598,7 @@ describe('结算成员表：客户名称/简称停用后的工单名称列', () 
       durable: false,
     });
 
-    const itemSelect = dbMock.agentMonthlyBill.findMany.mock.calls[0]?.[0].select
-      .items.select;
+    const itemSelect = dbMock.agentMonthlyBillItem.findMany.mock.calls[0]?.[0].select;
     expect(itemSelect.order).toEqual({ select: { customName: true } });
     expect(itemSelect).not.toHaveProperty('customerRefSnapshot');
     const persisted = dbMock.agentMonthlyBillExportSnapshot.createMany.mock
@@ -581,6 +639,7 @@ describe('结算成员表：客户名称/简称停用后的工单名称列', () 
 
   it('leaves the order name cell blank rather than repeating the order number', async () => {
     const sheets = await processStoredPayload(snapshotPayload({
+      bill: { ...snapshotPayload().bill as Record<string, unknown>, orderCount: 2 },
       items: [
         snapshotItem({ orderNameSnapshot: '  ' }),
         snapshotItem({ orderNoSnapshot: 'GD-260815-002', orderNameSnapshot: null }),
@@ -591,9 +650,40 @@ describe('结算成员表：客户名称/简称停用后的工单名称列', () 
 
   it('keeps rejecting unknown snapshot keys', async () => {
     await expect(processStoredPayload(snapshotPayload({
+      bill: { ...snapshotPayload().bill as Record<string, unknown>, orderCount: 1 },
       items: [snapshotItem({ customerName: '客户甲' })],
     }))).rejects.toBeInstanceOf(AgentMonthlyBillExportSnapshotError);
     expect(artifactMock.deleteAgentMonthlyBillExportArtifact).toHaveBeenCalled();
+  });
+
+  it('按清单顺序读取不可变大账单，逐批校验末行和旧名称', async () => {
+    const payload = snapshotPayload({ bill: { ...snapshotPayload().bill as object, orderCount: 2001 } });
+    const body = Array.from({ length: 1000 }, () => snapshotItem());
+    const sheets = await processStoredPayload(payload, [
+      body, body, [snapshotItem({ orderNoSnapshot: 'GD-260815-2001', orderNameSnapshot: '原名称', orderNameAtSettlement: true })],
+    ]);
+    const items = sheets.get('工单明细')!;
+    expect(items).toHaveLength(2002);
+    expect(items.at(-1)?.slice(2, 4)).toEqual(['GD-260815-2001', '原名称']);
+    expect(items.at(-1)?.[8]).toBe('出账时名称');
+    expect(dbMock.$executeRaw.mock.calls[0][1]).toBe('snapshot-1');
+    expect(dbMock.$executeRaw.mock.calls.at(-1)?.[0][0]).toContain('CLOSE bill_export_items');
+    expect(dbMock.agentMonthlyBillItem.findMany).not.toHaveBeenCalled();
+  });
+
+  it.each(['损坏', '缺失'])('大账单末批明细%s时不发布文件', async kind => {
+    const payload = snapshotPayload({ bill: { ...snapshotPayload().bill as object, orderCount: 2001 } });
+    const body = Array.from({ length: 1000 }, () => snapshotItem());
+    const last = kind === '损坏' ? [snapshotItem({ settledFeeSnapshot: '1.234' })] : [];
+    await expect(processStoredPayload(payload, [body, body, last])).rejects.toBeInstanceOf(AgentMonthlyBillExportSnapshotError);
+    expect(artifactMock.deleteAgentMonthlyBillExportArtifact).toHaveBeenCalledOnce();
+    expect(dbMock.agentMonthlyBillExport.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('账单快照中的工单数和明细不符时拒绝发布', async () => {
+    await expect(processStoredPayload(snapshotPayload({ items: [snapshotItem()] })))
+      .rejects.toBeInstanceOf(AgentMonthlyBillExportSnapshotError);
+    expect(dbMock.agentMonthlyBillExport.updateMany).not.toHaveBeenCalled();
   });
 });
 
@@ -677,7 +767,7 @@ describe('prepareAgentMonthlyBillExportDownload', () => {
 
 it.each(['dabiaoge-a', 'dabiaoge-b'])('exports the frozen account %s on every detail sheet even for identical names', async (username) => {
   const sheets = await processStoredPayload(snapshotPayload({
-    bill: { ...snapshotPayload().bill as Record<string, unknown>, agentDisplayNameSnapshot: '大表哥', agentUsernameSnapshot: username },
+    bill: { ...snapshotPayload().bill as Record<string, unknown>, orderCount: 1, agentDisplayNameSnapshot: '大表哥', agentUsernameSnapshot: username },
     items: [snapshotItem()],
     adjustments: [{ targetPeriod: '2026-08', targetAgentDisplayNameSnapshot: '大表哥', sourcePeriod: '2026-07', sourceOrderNoSnapshot: 'OLD-001', amount: '-5.00', reason: '质量调整', createdByDisplayName: '管理员', createdAt: NOW.toISOString() }],
     receipts: [{ period: '2026-08', agentDisplayNameSnapshot: '大表哥', amount: '95.00', receivedAt: NOW.toISOString(), paymentMethod: '转账', referenceNo: null, recordedByDisplayName: '管理员' }],

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { dbMock } = vi.hoisted(() => ({
-  dbMock: { order: { findMany: vi.fn() } },
+  dbMock: { order: { findMany: vi.fn() }, $transaction: vi.fn(), $queryRaw: vi.fn() },
 }));
 
 vi.mock('@/lib/db', () => ({ db: dbMock }));
@@ -27,6 +27,8 @@ const row = (id: string, ymd: string) => ({
 });
 
 beforeEach(() => {
+  dbMock.$transaction.mockImplementation(async (run) => run(dbMock));
+  dbMock.$queryRaw.mockReset();
   dbMock.order.findMany.mockReset();
   dbMock.order.findMany.mockResolvedValue([]);
 });
@@ -70,15 +72,20 @@ describe('scanOverdueOrders', () => {
     expect(dbMock.order.findMany.mock.calls[0][0].take).toBe(6);
   });
 
-  it('cap + 1 行 → truncated=true，探针那条不进 rows（不会被推送）', async () => {
-    const cap = 3;
-    dbMock.order.findMany.mockResolvedValue(
-      Array.from({ length: cap + 1 }, (_, i) => row(`o${i}`, '2026-07-05')),
-    );
-    const r = await scanOverdueOrders(NOW, cap);
-    expect(r.rows).toHaveLength(cap);
-    expect(r.truncated).toBe(true);
-    expect(r.rows.map((x) => x.id)).toEqual(['o0', 'o1', 'o2']);
+  it('按数据库选出的提醒次序返回结果，并报告尚未入选的数量', async () => {
+    const data = Array.from({ length: 4 }, (_, i) => row(`o${i}`, '2026-07-05'));
+    dbMock.$queryRaw.mockResolvedValue(['o3', 'o0', 'o1'].map(id => ({ id, total: BigInt(4) })));
+    dbMock.order.findMany.mockResolvedValueOnce(data).mockResolvedValueOnce([data[0], data[1], data[3]]);
+    const scan = await scanOverdueOrders(NOW, 3);
+    expect(scan.rows.map(order => order.id)).toEqual(['o3', 'o0', 'o1']);
+    expect(scan.truncated).toBe(true);
+    expect(scan.remainingCount).toBe(1);
+    expect(dbMock.order.findMany.mock.calls[1][0].where.id).toEqual({ in: ['o3', 'o0', 'o1'] });
+  });
+
+  it.each([0, -1, 201, 2.5])('拒绝无效的提醒数量 %i', async cap => {
+    await expect(scanOverdueOrders(NOW, cap)).rejects.toThrow(RangeError);
+    expect(dbMock.order.findMany).not.toHaveBeenCalled();
   });
 
   it('恰好 cap 行 → truncated=false', async () => {
@@ -89,6 +96,8 @@ describe('scanOverdueOrders', () => {
     const r = await scanOverdueOrders(NOW, cap);
     expect(r.rows).toHaveLength(cap);
     expect(r.truncated).toBe(false);
+    expect(r.remainingCount).toBe(0);
+    expect(dbMock.$queryRaw).not.toHaveBeenCalled();
   });
 
   it('daysOverdue 是正整数，与 promisedDaysLeft 取反一致', async () => {

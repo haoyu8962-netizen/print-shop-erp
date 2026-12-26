@@ -1,4 +1,3 @@
-import type { ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,14 +10,6 @@ import { batchOrder } from './admin-order-batch-fixture';
 import '@/app/globals.css';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock('next/link', () => ({
-  useLinkStatus: () => ({ pending: false }),
-  __esModule: true,
-  default: ({ prefetch, ...props }: ComponentProps<'a'> & { prefetch?: boolean }) => {
-    void prefetch;
-    return <a {...props} />;
-  },
-}));
 vi.mock('@/actions/order-workspace', () => ({ setOrderStarredAction: vi.fn() }));
 vi.mock('@/actions/order-export', () => ({ requestOrderExportAction: vi.fn() }));
 // BatchPrintControls 引入的 server action；不 mock 会把 next-auth 拖进浏览器，

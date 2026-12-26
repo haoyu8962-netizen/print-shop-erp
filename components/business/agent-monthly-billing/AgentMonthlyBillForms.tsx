@@ -17,7 +17,7 @@ type BillFormAction = (
 function Feedback({ state }: { state: AgentMonthlyBillActionResult | null }) {
   if (!state) return null;
   if (state.status === 'success') {
-    return <p role="status" className="text-xs text-success-foreground">{state.message}</p>;
+    return <p role="status" className="text-xs text-success-foreground">{state.message.replaceAll('¥ ', '¥\u00a0')}</p>;
   }
   if (state.status === 'error') {
     return <p role="alert" className="text-xs text-destructive">{state.message}</p>;
@@ -69,25 +69,30 @@ export function ConfirmAgentMonthlyBillForm({
   submitAction: BillFormAction;
   initialIdempotencyKey: string;
   /** 本页所示账单内容的标识；提交时内容已变化则不确认。 */
-  reviewToken: string;
+  reviewToken: string | null;
 }) {
   // 接收 Server Component 已绑定的 action，保持 useActionState 原生回传时参数 Promise 稳定。
   const [state, action, pending] = useActionState<
     AgentMonthlyBillActionResult | null,
     FormData
   >(submitAction, null);
+  // 另一窗口已确认时移除提交入口，保留本次提交的核对提示。
+  if (!reviewToken) return state?.status === 'error' ? <Feedback state={state} /> : null;
   return (
-    <form action={action} aria-busy={pending} className="space-y-2">
-      <input type="hidden" name="idempotencyKey" value={initialIdempotencyKey} />
-      <input type="hidden" name="reviewToken" value={reviewToken} />
-      <Button type="submit" disabled={pending}>
-        {pending ? '正在确认…' : '确认账单'}
-      </Button>
-      <p className="text-xs text-muted-foreground">
-        确认后账单不可修改。
-      </p>
-      <Feedback state={state} />
-    </form>
+    <section className="space-y-3 rounded-xl border bg-card p-5 shadow-sm">
+      <h2 className="font-semibold">对账确认</h2>
+      <form action={action} aria-busy={pending} className="space-y-2">
+        <input type="hidden" name="idempotencyKey" value={initialIdempotencyKey} />
+        <input type="hidden" name="reviewToken" value={reviewToken} />
+        <Button type="submit" disabled={pending}>
+          {pending ? '正在确认…' : '确认账单'}
+        </Button>
+        <p className="text-xs text-muted-foreground">
+          确认后账单不可修改。
+        </p>
+        <Feedback state={state} />
+      </form>
+    </section>
   );
 }
 
@@ -201,7 +206,7 @@ export function CreateAgentMonthlyBillCreditForm({
   sourceItemId,
   sourceAmount,
   initialIdempotencyKey,
-  initialDirection = 'CREDIT',
+  canCredit,
 }: {
   submitAction: BillFormAction;
   resumeAction: BillFormAction;
@@ -210,7 +215,7 @@ export function CreateAgentMonthlyBillCreditForm({
   sourceItemId: string;
   sourceAmount: string;
   initialIdempotencyKey: string;
-  initialDirection?: 'CREDIT' | 'SURCHARGE';
+  canCredit: boolean;
 }) {
   const [state, action, pending] = useActionState<
     AgentMonthlyBillActionResult | null,
@@ -220,8 +225,9 @@ export function CreateAgentMonthlyBillCreditForm({
     AgentMonthlyBillActionResult | null,
     FormData
   >(resumeAction, null);
+  const initialDirection = canCredit ? 'CREDIT' : 'SURCHARGE';
   // 类型、金额和原因以页面控件为准，脚本就绪前填写的内容不会被覆盖。
-  // 记录保存后更换 key 重建控件，恢复本页默认类型并清空；未保存时保留全部输入。
+  // 保存后恢复默认类型。提交失败时从本次提交结果恢复输入，避免表单重置后金额和原因丢失。
   const [entry, setEntry] = useState<{ key: number } & AgentMonthlyBillCreditEntry>(() => ({
     key: 0,
     ...(submittedEntry(state) ?? { direction: initialDirection, amount: '', reason: '' }),
@@ -232,8 +238,11 @@ export function CreateAgentMonthlyBillCreditForm({
   if (state !== handledState) {
     setHandledState(state);
     setFeedback(state);
+    const attempted = submittedEntry(state);
     if (state?.status === 'success' || (state?.status === 'error' && state.adjustmentSaved)) {
       setEntry({ key: entry.key + 1, direction: initialDirection, amount: '', reason: '' });
+    } else if (attempted) {
+      setEntry({ key: entry.key + 1, ...attempted });
     }
   }
   if (resumeState !== handledResumeState) {
@@ -258,20 +267,22 @@ export function CreateAgentMonthlyBillCreditForm({
     >
       <input type="hidden" name="idempotencyKey" value={initialIdempotencyKey} />
       <input type="hidden" name="sourceItemId" value={sourceItemId} />
-      <fieldset key={`direction-${entry.key}`} className="sm:col-span-3">
+      <fieldset key={`direction-${entry.key}-${canCredit}`} className="sm:col-span-3">
         <legend className="text-xs text-muted-foreground">类型</legend>
         <div className="flex flex-wrap gap-x-4">
           {([
             ['CREDIT', '抵扣（多收了，冲减应收）'],
             ['SURCHARGE', '补收（少收了，追加应收）'],
           ] as const).map(([value, label]) => (
-            <label key={value} className="relative flex min-h-11 items-center gap-2 text-sm">
+            <label key={value} className="relative flex min-h-11 items-center gap-2 text-sm has-[:disabled]:text-muted-foreground">
               <input
                 type="radio"
                 name="direction"
                 value={value}
-                defaultChecked={entry.direction === value}
-                className="peer absolute inset-0 size-full cursor-pointer opacity-0"
+                disabled={value === 'CREDIT' && !canCredit}
+                defaultChecked={entry.direction === value && (value !== 'CREDIT' || canCredit)}
+                required
+                className="peer absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
               />
               <span
                 aria-hidden="true"

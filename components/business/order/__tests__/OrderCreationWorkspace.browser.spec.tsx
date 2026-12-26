@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps } from 'react';
+import { useEffect, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
@@ -15,7 +15,6 @@ vi.mock('@/actions/order', () => ({ createOrderAction: vi.fn(), submitOrderActio
 vi.mock('@/actions/create-order-quote', () => ({ quoteExternalCreateOrderAction: vi.fn(), quoteSampleOrderAction: vi.fn() }));
 vi.mock('@/actions/workbench', () => ({ quoteWorkbenchItemAction: vi.fn() }));
 vi.mock('@/actions/design-upload', () => ({ deleteOrderItemDesignAction: vi.fn(), recordDesignUploadAction: vi.fn(), signDesignUploadAction: vi.fn() }));
-vi.mock('next/link', () => ({ __esModule: true, default: (props: ComponentProps<'a'>) => <a {...props} /> }));
 const fixtureMounts = new Map<string, number>();
 vi.mock('@/components/business/order/OrderForm', () => ({
   OrderForm: function Fixture(props: OrderFormProps) {
@@ -66,6 +65,18 @@ it('preserves pending edits across switching, removal and undo', async () => {
   await expect.element(page.getByLabelText('模拟工单名称')).toHaveValue('第二单');
   await page.getByRole('button', { name: '撤销移除' }).click();
   await expect.element(page.getByLabelText('模拟工单名称')).toHaveValue('第一单');
+});
+
+it('单张工单提交成功后同步完成进度，并保留表单内的成功页', async () => {
+  await page.getByRole('button', { name: '模拟已创建但上传失败' }).click();
+  await expect.element(page.getByText('已完成 0 / 1 张')).toBeVisible();
+  await expect.element(page.getByRole('button', { name: '工单 1 · 已保存' })).toBeVisible();
+
+  await page.getByRole('button', { name: '模拟创建完成' }).click();
+  await expect.element(page.getByText('已完成 1 / 1 张')).toBeVisible();
+  await expect.element(page.getByRole('button', { name: '工单 1 · 已完成' })).toBeVisible();
+  expect(document.querySelectorAll('[data-order-form-host]')).toHaveLength(1);
+  expect(sessionStorage.getItem('order-creation-batch:v1:workspace-test:new')).toBeNull();
 });
 
 it('locks switching after creation failure and recovers a link to the existing order on reload', async () => {

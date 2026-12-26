@@ -691,8 +691,6 @@
     "[\"ts-prune\",\"lib/order/order-change-approval-token.ts\",\"ORDER_CHANGE_APPROVAL_TOKEN_PREFIX\"]",
     "[\"ts-prune\",\"lib/order/order-change-approval-token.ts\",\"OrderChangeApprovalTokenEvidence\"]",
     "[\"ts-prune\",\"lib/order/order-item-selection.ts\",\"OrderItemNormalizationOptions\"]",
-    "[\"ts-prune\",\"lib/order/overdue-scan.ts\",\"OverdueOrderRow\"]",
-    "[\"ts-prune\",\"lib/order/overdue-scan.ts\",\"OverdueOrderScan\"]",
     "[\"ts-prune\",\"lib/order/pricing-revision.ts\",\"AppendOrderPricingRevisionInput\"]",
     "[\"ts-prune\",\"lib/order/pricing-route.ts\",\"RequiredPricingCraftGroup\"]",
     "[\"ts-prune\",\"lib/order/pricing-route.ts\",\"findCanonicalStockLocalFoilCraft\"]",

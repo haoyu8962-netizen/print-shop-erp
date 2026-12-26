@@ -17,6 +17,15 @@ describe('read-only analytics sources', () => {
     await expect(analyticsRead({ id: 'a', role: 'ADMIN' }, read)).resolves.toBe('ok');
     expect(execute.mock.calls.map(call => call[0][0])).toEqual(['SET TRANSACTION READ ONLY', "SET LOCAL statement_timeout = '8s'"]);
     expect(transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: 'RepeatableRead', timeout: 15000, maxWait: 5000 });
+    transaction.mockImplementationOnce(async run => run({ $executeRaw: execute }));
+    vi.stubEnv('DATABASE_URL', 'postgresql://localhost/analytics_test');
+    try {
+      await analyticsRead({ id: 'a', role: 'ADMIN' }, read, 'structureCsv');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(transaction).toHaveBeenLastCalledWith(expect.any(Function), { isolationLevel: 'RepeatableRead', timeout: 30000, maxWait: 5000 });
+    expect(execute.mock.calls.at(-1)?.[0][0]).toBe("SET LOCAL statement_timeout = '8s'");
   });
   it('guards craft options and reads them through the shared read-only transaction', async () => {
     await expect(getAnalyticsCrafts({ id: 's', role: 'SALES' })).rejects.toThrow();
@@ -46,10 +55,17 @@ describe('read-only analytics sources', () => {
   it.each(['FULL', 'legacy-full'])('expands equivalent primary/catalog filter %s in the same source snapshot', async craft => {
     const count = vi.fn().mockResolvedValue(0), findMany = vi.fn().mockResolvedValue([]);
     const tx = { craft: { findMany: vi.fn().mockResolvedValue([{ id: 'legacy-full', name: '专版烫金' }, { id: 'other', name: '压纹' }]) }, order: { count, findMany } } as unknown as AnalyticsTx;
-    await readOrders(tx, { ...filters, view: 'structure', craft, paper: '纸' });
+    await readOrders(tx, { ...filters, view: 'orders', craft, paper: '纸' });
     const expected = { paperType: { in: ['纸'] }, OR: [{ craft: 'FULL' }, { crafts: { hasSome: ['FULL', 'legacy-full'] } }] };
     expect(count.mock.calls[0][0].where.items.some).toEqual(expected);
     expect(findMany.mock.calls[0][0].where.items.some).toEqual(expected);
+    expect(findMany.mock.calls[0][0].select.items).toBe(false);
+  });
+  it('总览导出只读取产品分类', async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const tx = { order: { count: vi.fn().mockResolvedValue(0), findMany } } as unknown as AnalyticsTx;
+    await readOrders(tx, filters);
+    expect(findMany.mock.calls[0][0].select.items).toEqual({ select: { product: { select: { category: true } } } });
   });
   it('fills daily zeroes for both distinct event types', async () => {
     const tx = { $queryRaw: vi.fn().mockResolvedValue([{ day: '2026-10-02', count: BigInt(2), submitted: BigInt(3) }]) } as unknown as AnalyticsTx;

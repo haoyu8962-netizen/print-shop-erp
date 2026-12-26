@@ -79,7 +79,7 @@ it('keeps complete factory receipt facts in a disclosure closed by default with 
   for (const text of ['120.30', '2026/09/01 09:02', '银行转账', 'TX-20260901']) expect(disclosure).toContain(text);
   expect(html).not.toContain('暂无工厂收款记录');
   expect(permission).toHaveBeenCalledWith('bill:view:self');
-  expect(detail).toHaveBeenCalledWith(actor, bill.id);
+  expect(detail).toHaveBeenCalledWith(actor, bill.id, expect.objectContaining({ kind: 'page' }));
 });
 it('renders an explicit empty receipt state even when the bill is paid', async () => {
   const html = await renderDetail();

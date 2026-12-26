@@ -33,7 +33,7 @@ module.exports = {
       script: 'node_modules/next/dist/bin/next',
       args: 'start -H 127.0.0.1 -p 3000',
       max_memory_restart: '512M',
-      node_args: '--max-old-space-size=384',
+      node_args: '--max-old-space-size=384 --max-semi-space-size=2 --optimize-for-size',
       kill_timeout: 30_000,
       error_file: `${logs}/web-error.log`,
       out_file: `${logs}/web-out.log`,
@@ -46,7 +46,7 @@ module.exports = {
       interpreter: 'node',
       max_memory_restart: '384M',
       node_args:
-        '--conditions=react-server --import tsx --max-old-space-size=256',
+        '--conditions=react-server --import tsx --max-old-space-size=256 --max-semi-space-size=2 --optimize-for-size',
       kill_timeout: 60_000,
       error_file: `${logs}/worker-light-error.log`,
       out_file: `${logs}/worker-light-out.log`,

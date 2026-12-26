@@ -1,6 +1,6 @@
 import { AgentMonthlyBillingError } from './errors';
+import { isStrictYearMonth } from '../cron/schedule';
 
-const YEAR_MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 function currentShanghaiYearMonth(now: Date): string {
@@ -10,7 +10,7 @@ function currentShanghaiYearMonth(now: Date): string {
 }
 
 export function isAgentBillPeriod(value: string): boolean {
-  return YEAR_MONTH_PATTERN.test(value);
+  return isStrictYearMonth(value);
 }
 
 export function assertAgentBillPeriod(value: string): void {

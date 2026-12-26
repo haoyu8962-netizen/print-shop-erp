@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NextAuthRequest } from 'next-auth';
 import { UnauthorizedError } from '@/lib/auth/errors';
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), report: vi.fn() }));
+import { AnalyticsInputError } from '@/lib/analytics/filters';
+import { AnalyticsCapacityError } from '@/lib/analytics/structure-queue';
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), report: vi.fn(), structure: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/auth/permissions', () => ({ requireSessionPermission: mocks.auth }));
 vi.mock('@/lib/analytics/service', () => ({ readAnalyticsReport: mocks.report }));
+vi.mock('@/lib/analytics/structure', () => ({ readStructureCsv: mocks.structure }));
 vi.mock('@/lib/analytics/queries', () => ({ analyticsRead: (_actor: unknown, read: (tx: object) => unknown) => read({}), readAnalyticsFinance: vi.fn(), readAnalyticsTrend: vi.fn() }));
 import { handleAnalyticsExport } from '../handler';
 const request = (query = '') => ({ url: `https://test/api/owner/analytics/export?view=orders${query}`, auth: null }) as NextAuthRequest;
@@ -26,5 +29,33 @@ describe('analytics export authorization', () => {
   });
   it('does not turn unexpected query errors into empty CSV', async () => {
     mocks.report.mockRejectedValueOnce(new Error('query failed')); await expect(handleAnalyticsExport(request())).rejects.toThrow('query failed');
+  });
+
+  it('工艺与纸张使用分批下载，保留筛选、文件内容和下载响应头', async () => {
+    const req = { ...request(), signal: new AbortController().signal, url: 'https://test/api/owner/analytics/export?view=structure&craft=FULL&page=5' } as NextAuthRequest;
+    const csv = '\uFEFF"款式明细"\r\n';
+    mocks.structure.mockResolvedValueOnce(new Blob([csv]));
+    const response = await handleAnalyticsExport(req);
+    expect(mocks.report).not.toHaveBeenCalled();
+    expect(mocks.structure).toHaveBeenCalledWith({}, expect.objectContaining({ craft: 'FULL', page: 5 }), req.signal);
+    expect(response.headers.get('content-disposition')).toContain('analytics-structure');
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(Buffer.from(await response.arrayBuffer()).toString('utf8')).toBe(csv);
+    mocks.structure.mockRejectedValueOnce(new AnalyticsInputError('请缩短日期范围'));
+    const rejected = await handleAnalyticsExport(req);
+    expect(rejected.status).toBe(400);
+    expect(await rejected.json()).toEqual({ error: '请缩短日期范围' });
+    expect(rejected.headers.get('content-disposition')).toBeNull();
+  });
+
+  it.each([
+    new AnalyticsCapacityError(), { code: 'P2024' }, { code: 'P2028' },
+    { code: 'P2010', meta: { driverAdapterError: { cause: { originalCode: '57014' } } } },
+  ])('查询繁忙或已取消时提供重试提示 %j', async error => {
+    mocks.report.mockRejectedValueOnce(error);
+    const response = await handleAnalyticsExport(request());
+    expect(response.status).toBe(503);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(await response.json()).toEqual({ error: expect.stringContaining('稍后重试') });
   });
 });

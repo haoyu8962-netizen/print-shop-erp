@@ -235,12 +235,12 @@ test.describe('创建工单 — golden path', () => {
     await expect(itemFact('规格')).toHaveText('大号封90×165');
     await expect(itemFact('纸张')).toHaveText('160g艳红珠光纸');
     await page.getByText('工单信息', { exact: true }).click();
-    await expect(page.getByText(/^GD-\d{6}-\d{3}$/).first()).toBeVisible();
+    await expect(page.getByText(/^GD-\d{6}-\d{3,4}$/).first()).toBeVisible();
 
     // 标签页标题里是工单号，不是 id 前 8 位。这是唯一能验证
     // generateMetadata 在真实 Next 运行时里真的查到了 orderNo 的地方 ——
     // 单测跑不到 metadata 那条路径。
-    await expect(page).toHaveTitle(/^GD-\d{6}-\d{3} · 工单 · 长昆纸品有限公司$/);
+    await expect(page).toHaveTitle(/^GD-\d{6}-\d{3,4} · 工单 · 长昆纸品有限公司$/);
 
     const orderId = new URL(page.url()).pathname.split('/')[2];
     // Give only this freshly created fixture existing optional facts. Editing

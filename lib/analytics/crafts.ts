@@ -4,3 +4,8 @@ export function canonicalAnalyticsCraft(value: string, names: ReadonlyMap<string
   const name = names.get(value);
   return Object.entries(ANALYTICS_CRAFT_LABELS).find(([, label]) => label === name)?.[0] ?? value;
 }
+
+export function equivalentCraftIds(value: string, names: ReadonlyMap<string, string>) {
+  const craft = canonicalAnalyticsCraft(value, names);
+  return [...new Set([craft, ...Array.from(names.keys()).filter(key => canonicalAnalyticsCraft(key, names) === craft)])];
+}

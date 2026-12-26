@@ -1,5 +1,8 @@
 import Decimal from 'decimal.js';
 import { createBillSettlementDetail } from './settlement-detail';
+import {
+  MEMBER_BATCH_SIZE, prepareDraftBatch, readBillOrderIds, replaceDraftMembers, type DraftBatch, type DraftMember,
+} from './draft-members';
 import { Prisma } from '../../generated/prisma/client';
 import {
   AgentMonthlyBillStatus,
@@ -83,7 +86,7 @@ function assertAdmin(actor: AgentMonthlyBillActor): void {
   }
 }
 
-function candidateWhere(
+export function monthlyBillCandidateWhere(
   agentUserId: string | undefined,
   period: string,
 ): Prisma.OrderWhereInput {
@@ -95,44 +98,83 @@ function candidateWhere(
   };
 }
 
+function memberSnapshot(order: EligibleOrder): DraftMember {
+  if (order.settledFee === null || order.settledAt === null) {
+    throw new AgentMonthlyBillingError('待入账工单缺少结算金额或时间，请在未出账工单中核对');
+  }
+  // 取消单按最终议定金额入账，原报价中尚未确定的费用不参与合计。
+  const fee = decimal(order.settledFee);
+  if (order.status !== OrderStatus.CANCELLED) {
+    const total = decimal(order.totalAmount);
+    const charges = order.customerCharges.filter(charge => charge.status !== 'WAIVED')
+      .reduce((sum, charge) => sum.plus(decimal(charge.amount)), new Decimal(0));
+    if (!decimal(order.processingAmount).plus(charges).eq(total)) {
+      throw new AgentMonthlyBillingError('工单总额与加工费及对客收费明细不一致');
+    }
+    if (!fee.eq(total)) throw new AgentMonthlyBillingError('结算金额与工单总额不一致');
+  }
+  const detail = createBillSettlementDetail(order);
+  if (!detail) throw new AgentMonthlyBillingError('请核对结算明细后重新生成');
+  return {
+    orderId: order.id,
+    orderNoSnapshot: order.orderNo,
+    workOrderVersionSnapshot: order.workOrderVersion,
+    orderStatusSnapshot: order.status,
+    customerRefSnapshot: order.customerRef,
+    settledFeeSnapshot: fee.toFixed(2),
+    settlementDetailSnapshot: detail,
+    settledAtSnapshot: order.settledAt,
+  };
+}
+
 async function readEligibleOrders(
   tx: Tx,
-  agentUserId: string | undefined,
+  agentUserId: string,
   period: string,
   onInvalid?: (error: AgentMonthlyBillGenerationResult['errors'][number]) => void,
-): Promise<EligibleOrder[]> {
-  const orders = await tx.order.findMany({
-    where: candidateWhere(agentUserId, period),
-    select: ELIGIBLE_ORDER_SELECT,
-    orderBy: [{ settledAt: 'asc' }, { id: 'asc' }],
-  });
-  return orders.filter((order) => {
-    try {
-      // Cancellation freezes its own agreed amount; unpriced original charges
-      // are no longer the basis of that settlement.
-      if (order.status === OrderStatus.CANCELLED) { decimal(order.settledFee); return true; }
-      const total = decimal(order.totalAmount);
-      const charges = order.customerCharges.filter(charge => charge.status !== 'WAIVED').reduce((sum, charge) => sum.plus(decimal(charge.amount)), new Decimal(0));
-      if (!decimal(order.processingAmount).plus(charges).eq(total)) {
-        throw new AgentMonthlyBillingError('工单总额与加工费及对客收费明细不一致');
+  displayName = agentUserId,
+): Promise<DraftBatch[]> {
+  const batches: DraftBatch[] = [];
+  const where = monthlyBillCandidateWhere(agentUserId, period);
+  let subtotal = new Decimal(0);
+  let after: string | undefined;
+  // 持有结算截止锁期间按工单主键前进。每批收费查询只使用本批的工单 ID。
+  for (;;) {
+    const orders: EligibleOrder[] = await tx.order.findMany({
+      where: after ? { ...where, id: { gt: after } } : where,
+      select: ELIGIBLE_ORDER_SELECT,
+      orderBy: { id: 'asc' },
+      take: MEMBER_BATCH_SIZE,
+    });
+    const members: DraftMember[] = [];
+    for (const order of orders) {
+      try {
+        const member = memberSnapshot(order);
+        subtotal = subtotal.plus(member.settledFeeSnapshot);
+        members.push(member);
+      } catch (error) {
+        if (!(error instanceof AgentMonthlyBillingError)) throw error;
+        const message = `工单 ${order.orderNo}：${error.message}`;
+        if (!onInvalid) throw new AgentMonthlyBillingError(message);
+        onInvalid({ agentUserId, message });
       }
-      if (!decimal(order.settledFee).eq(total)) {
-        throw new AgentMonthlyBillingError('结算金额与工单总额不一致');
-      }
-      return true;
-    } catch (error) {
-      if (!(error instanceof AgentMonthlyBillingError)) throw error;
-      const message = `工单 ${order.orderNo}：${error.message}`;
-      if (!onInvalid) throw new AgentMonthlyBillingError(message);
-      onInvalid({ agentUserId: order.submitterId, message });
-      return false;
     }
-  });
+    if (members.length) batches.push(await prepareDraftBatch(members));
+    if (orders.length < MEMBER_BATCH_SIZE) break;
+    after = orders[orders.length - 1]!.id;
+  }
+  const limitReason = subtotalLimitReason(subtotal);
+  if (limitReason) {
+    const message = `销售 ${displayName}：${limitReason}`;
+    if (!onInvalid) throw new AgentMonthlyBillingError(message);
+    onInvalid({ agentUserId, message });
+  }
+  return batches;
 }
 
 /** 跨月调整分摊时已按上限控制，超限只可能来自工单合计。返回原因，未超限返回 null。 */
 function subtotalLimitReason(memberSubtotal: Decimal): string | null {
-  if (memberSubtotal.lte(BILL_AMOUNT_MAX)) return null;
+  if (memberSubtotal.abs().lte(BILL_AMOUNT_MAX)) return null;
   return `工单合计 ${formatMoney(memberSubtotal)} 超出账单金额上限 ${formatMoney(BILL_AMOUNT_MAX)}，请核对工单结算金额`;
 }
 
@@ -161,6 +203,9 @@ async function recalculateDraftTotals(
   if (limitReason) throw new AgentMonthlyBillingError(limitReason);
   const adjustmentAmount = decimal(adjustments._sum.amount ?? '0');
   const totalAmount = memberSubtotal.plus(adjustmentAmount);
+  if ([memberSubtotal, adjustmentAmount, totalAmount].some(value => value.abs().gt(BILL_AMOUNT_MAX))) {
+    throw new AgentMonthlyBillingError('账单金额超出上限，请核对当月工单与跨月调整。');
+  }
   await tx.agentMonthlyBill.update({
     where: { id: billId },
     data: {
@@ -385,72 +430,24 @@ export async function synchronizeDraftBillInTx(
   }
 
   const candidates = await readEligibleOrders(tx, input.agentUserId, input.period);
-  const candidateIds = candidates.map((row) => row.id);
-  const existing = await tx.agentMonthlyBillItem.findMany({
-    where: {
-      OR: [
-        { billId: input.billId },
-        ...(candidateIds.length > 0 ? [{ orderId: { in: candidateIds } }] : []),
-      ],
-    },
-    select: { id: true, billId: true, orderId: true },
-  });
-  const candidateIdSet = new Set(candidateIds);
-  const foreignMember = existing.find(
-    (item) => item.billId !== input.billId && candidateIdSet.has(item.orderId),
-  );
-  if (foreignMember) {
-    throw new AgentMonthlyBillingError(
-      `工单 ${candidates.find((order) => order.id === foreignMember.orderId)?.orderNo ?? '资料缺失'} 已列入其他账单，请核对该工单的账单归属`,
-    );
-  }
+  return writeDraft(tx, input, candidates);
+}
 
-  const staleIds = existing
-    .filter(
-      (item) => item.billId === input.billId && !candidateIdSet.has(item.orderId),
-    )
-    .map((item) => item.id);
-  if (staleIds.length > 0) {
-    await tx.agentMonthlyBillItem.deleteMany({ where: { id: { in: staleIds } } });
-  }
-
-  for (const order of candidates) {
-    if (order.settledFee === null || order.settledAt === null) {
-      throw new AgentMonthlyBillingError('待入账工单缺少结算金额或时间，请在未出账工单中核对');
-    }
-    await tx.agentMonthlyBillItem.upsert({
-      where: { orderId: order.id },
-      create: {
-        billId: input.billId,
-        orderId: order.id,
-        orderNoSnapshot: order.orderNo,
-        workOrderVersionSnapshot: order.workOrderVersion,
-        orderStatusSnapshot: order.status,
-        customerRefSnapshot: order.customerRef,
-        settledFeeSnapshot: money(order.settledFee),
-        settlementDetailSnapshot: createBillSettlementDetail(order) ?? Prisma.DbNull,
-        settledAtSnapshot: order.settledAt,
-      },
-      update: {
-        orderNoSnapshot: order.orderNo,
-        workOrderVersionSnapshot: order.workOrderVersion,
-        orderStatusSnapshot: order.status,
-        customerRefSnapshot: order.customerRef,
-        settledFeeSnapshot: money(order.settledFee),
-        settlementDetailSnapshot: createBillSettlementDetail(order) ?? Prisma.DbNull,
-        settledAtSnapshot: order.settledAt,
-      },
-      select: { id: true },
-    });
-  }
+async function writeDraft(
+  tx: Tx,
+  input: { billId: string; agentUserId: string; period: string },
+  candidates: DraftBatch[],
+) {
+  await replaceDraftMembers(tx, input.billId, candidates);
 
   // 生成与确认均持有独占截止锁，按账期重新分配后再冻结本月金额。
   const totals = await reflowAfterMemberChangeInTx(tx, input, 'all');
-  return { orderCount: candidates.length, ...totals };
+  return { orderCount: candidates.reduce((count, batch) => count + batch.orders.length, 0), ...totals };
 }
 
 async function frozenBillResult(
   tx: Tx,
+  candidates: DraftBatch[],
   bill: {
     id: string;
     agentUserId: string;
@@ -461,24 +458,21 @@ async function frozenBillResult(
     totalAmount: unknown;
   },
 ): Promise<AgentMonthlyBillGenerationRow> {
-  const candidates = await readEligibleOrders(tx, bill.agentUserId, bill.period);
-  const attached = await tx.agentMonthlyBillItem.findMany({
-    where: { billId: bill.id },
-    select: { orderId: true },
-  });
-  const attachedIds = new Set(attached.map((item) => item.orderId));
-  const unbilled = candidates.find((order) => !attachedIds.has(order.id));
-  if (unbilled) {
-    throw new AgentMonthlyBillFrozenError(
-      `本月账单已确认，工单 ${unbilled.orderNo} 尚未入账，请联系管理员核对该工单`,
-    );
+  const attachedIds = new Set(await readBillOrderIds(tx, bill.id));
+  for (const { orders } of candidates) {
+    const unbilled = orders.find(order => !attachedIds.has(order.orderId));
+    if (unbilled) {
+      throw new AgentMonthlyBillFrozenError(
+        `本月账单已确认，工单 ${unbilled.orderNoSnapshot} 尚未入账，请联系管理员核对该工单`,
+      );
+    }
   }
   return {
     billId: bill.id,
     agentUserId: bill.agentUserId,
     period: bill.period,
     status: bill.status,
-    orderCount: attached.length,
+    orderCount: attachedIds.size,
     memberSubtotal: money(bill.memberSubtotal),
     adjustmentAmount: money(bill.adjustmentAmount),
     totalAmount: money(bill.totalAmount),
@@ -502,8 +496,8 @@ export async function generateAgentMonthlyBillsForPeriod(
   return db.$transaction(async (tx) => {
     await lockSettlementCutoffExclusive(tx);
     const errors: AgentMonthlyBillGenerationResult['errors'] = [];
-    const [candidates, existingBills] = await Promise.all([
-      readEligibleOrders(tx, undefined, period, (error) => errors.push(error)),
+    const [sales, existingBills] = await Promise.all([
+      tx.order.groupBy({ by: ['submitterId'], where: monthlyBillCandidateWhere(undefined, period) }),
       tx.agentMonthlyBill.findMany({
         where: { period },
         select: { id: true, agentUserId: true },
@@ -511,9 +505,8 @@ export async function generateAgentMonthlyBillsForPeriod(
     ]);
     const agentIds = Array.from(
       new Set([
-        ...candidates.map((order) => order.submitterId),
+        ...sales.map((order) => order.submitterId),
         ...existingBills.map((bill) => bill.agentUserId),
-        ...errors.map((error) => error.agentUserId),
       ]),
     ).sort();
 
@@ -528,23 +521,13 @@ export async function generateAgentMonthlyBillsForPeriod(
     const generated: AgentMonthlyBillGenerationRow[] = [];
     const unchanged: AgentMonthlyBillGenerationRow[] = [];
 
-    // 全部销售共用一个事务，写入前先排除合计超限的销售，原有草稿保持不变。
-    const subtotals = new Map<string, Decimal>();
-    for (const order of candidates) {
-      subtotals.set(order.submitterId, decimal(order.settledFee).plus(subtotals.get(order.submitterId) ?? 0));
-    }
-    for (const [agentUserId, subtotal] of subtotals) {
-      const limitReason = subtotalLimitReason(subtotal);
-      if (!limitReason) continue;
-      errors.push({ agentUserId, message: `销售 ${userById.get(agentUserId)?.displayName ?? agentUserId}：${limitReason}` });
-    }
-
-    const rejectedAgents = new Set(errors.map((error) => error.agentUserId));
     for (const agentUserId of agentIds) {
-      // Refuse the entire agent/month; filtering one corrupt order must never
-      // silently remove an existing draft member or publish a partial bill.
-      if (rejectedAgents.has(agentUserId)) continue;
       await assertExecutionFence(options.fence);
+      // 每位销售只读一次明细。核对所有批次后再写账，异常时完整保留该销售的原草稿。
+      const priorErrors = errors.length;
+      const user = userById.get(agentUserId);
+      const candidates = await readEligibleOrders(tx, agentUserId, period, error => errors.push(error), user?.displayName ?? agentUserId);
+      if (errors.length !== priorErrors) continue;
       let bill = await tx.agentMonthlyBill.findUnique({
         where: { agentUserId_period: { agentUserId, period } },
         select: {
@@ -559,7 +542,6 @@ export async function generateAgentMonthlyBillsForPeriod(
       });
       let created = false;
       if (!bill) {
-        const user = userById.get(agentUserId);
         if (!user) {
           throw new AgentMonthlyBillingError(`代理商账号 ${agentUserId} 不存在`);
         }
@@ -588,14 +570,14 @@ export async function generateAgentMonthlyBillsForPeriod(
       await lockAgentBill(tx, bill.id);
 
       if (bill.status !== AgentMonthlyBillStatus.DRAFT) {
-        unchanged.push(await frozenBillResult(tx, bill));
+        unchanged.push(await frozenBillResult(tx, candidates, bill));
         continue;
       }
-      const synchronized = await synchronizeDraftBillInTx(tx, {
+      const synchronized = await writeDraft(tx, {
         billId: bill.id,
         agentUserId,
         period,
-      });
+      }, candidates);
       generated.push({
         billId: bill.id,
         agentUserId,

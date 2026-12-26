@@ -25,7 +25,9 @@ const {
   getSettingMock,
 } = vi.hoisted(() => {
   const mock = {
+    dailyDocumentSequence: { findUnique: vi.fn(), upsert: vi.fn() },
     order: {
+      findMany: vi.fn(),
       findUnique: vi.fn(),
       findUniqueOrThrow: vi.fn(),
       findFirst: vi.fn(),
@@ -195,6 +197,8 @@ beforeEach(() => {
     async (fn: (tx: typeof dbMock) => unknown) => fn(dbMock),
   );
   dbMock.order.findFirst.mockResolvedValue(null);
+  dbMock.dailyDocumentSequence.findUnique.mockResolvedValue(null);
+  dbMock.order.findMany.mockResolvedValue([]);
   dbMock.craft.findMany.mockResolvedValue([
     { id: 'craft-foil', code: 'FLAT_FOIL_PARTIAL' },
   ]);

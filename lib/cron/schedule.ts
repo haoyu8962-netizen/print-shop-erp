@@ -28,6 +28,7 @@ export function isStrictYmd(value: string): boolean {
 }
 
 export function isStrictYearMonth(value: string): boolean {
-  const match = /^(\d{4})-(\d{2})$/.exec(value);
+  // 业务账期使用完整四位年份，防止 Date.UTC 将 00 至 99 映射到 1900 年代。
+  const match = /^([1-9]\d{3})-(\d{2})$/.exec(value);
   return Boolean(match && Number(match[2]) >= 1 && Number(match[2]) <= 12);
 }

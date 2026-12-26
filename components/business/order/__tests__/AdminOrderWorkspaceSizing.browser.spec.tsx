@@ -2,7 +2,6 @@ import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { commands, page } from 'vitest/browser';
-import type { ComponentProps } from 'react';
 import type { AdminOrderWorkspaceRow } from '@/lib/order/admin-workspace';
 import '@/app/globals.css';
 import { Button } from '@/components/ui/button';
@@ -42,14 +41,6 @@ vi.mock('@/generated/prisma/client', async () => ({
   Prisma: { Decimal: (await import('decimal.js')).default },
 }));
 vi.mock('@/lib/db', () => ({ db: {} }));
-vi.mock('next/link', () => ({
-  useLinkStatus: () => ({ pending: false }),
-  __esModule: true,
-  default: ({ prefetch, ...props }: ComponentProps<'a'> & { prefetch?: boolean }) => {
-    void prefetch;
-    return <a {...props} />;
-  },
-}));
 import { AdminOrderWorkspace } from '../AdminOrderWorkspace';
 import { parseAdminOrderWorkspaceQuery } from '@/lib/order/admin-workspace-query';
 import { batchOrder } from './admin-order-batch-fixture';

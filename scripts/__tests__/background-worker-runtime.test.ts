@@ -45,13 +45,13 @@ vi.mock('@/lib/notification/smart-bot', () => ({
   startWecomSmartBotConnector: startSmartBotMock,
   stopWecomSmartBotConnector: stopSmartBotMock,
 }));
-vi.mock('@sentry/nextjs', () => ({
+const Sentry = vi.hoisted(() => ({
   init: vi.fn(),
   captureException: vi.fn(),
   flush: vi.fn(async () => true),
 }));
+vi.mock('@sentry/nextjs', () => ({ init: Sentry.init, default: Sentry }));
 
-import * as Sentry from '@sentry/nextjs';
 import { runBackgroundWorkerProcess } from '../background-worker-runtime';
 import {
   scrubSentryBreadcrumb,
@@ -196,6 +196,35 @@ it('refuses lane concurrency that would exhaust independent heartbeat connection
 });
 
 describe('worker Sentry scrubbing', () => {
+  it('未配置监控时不使用 SDK，任务异常仍写入本地日志', async () => {
+    vi.mocked(Sentry.init).mockClear();
+    vi.mocked(Sentry.captureException).mockClear();
+    vi.mocked(Sentry.flush).mockClear();
+    runBackgroundWorkerMock.mockRejectedValueOnce(new Error('sample'));
+    await runBackgroundWorkerProcess();
+    expect(process.exitCode).toBe(1);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('[worker] fatal:'));
+    expect(Sentry.init).not.toHaveBeenCalled();
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+    expect(Sentry.flush).not.toHaveBeenCalled();
+    expect(dbDisconnectMock).toHaveBeenCalled();
+  });
+
+  it('加载 Node 入口后可以上报任务错误并在退出时发送', async () => {
+    vi.stubEnv('SENTRY_DSN', 'https://public@sentry.example/1');
+    vi.mocked(Sentry.captureException).mockClear();
+    vi.mocked(Sentry.flush).mockClear();
+    runBackgroundWorkerMock.mockImplementationOnce(async (options) => {
+      (options as { onError: (error: Error) => void }).onError(new Error('sample'));
+    });
+    await runBackgroundWorkerProcess();
+    expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({
+      tags: { component: 'background-worker', queue: 'LIGHT', jobType: 'poll' },
+    }));
+    expect(Sentry.flush).toHaveBeenCalledWith(2_000);
+    expect(process.exitCode).not.toBe(1);
+  });
+
   it('installs the shared event, transaction and breadcrumb scrubbers', async () => {
     vi.stubEnv('SENTRY_DSN', 'https://public@sentry.example/1');
     vi.mocked(Sentry.init).mockClear();

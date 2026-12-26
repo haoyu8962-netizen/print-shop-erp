@@ -10,7 +10,8 @@ import {
 const { tx, dbMock, events } = vi.hoisted(() => {
   const events: string[] = [];
   const tx = {
-    order: { findMany: vi.fn() },
+    order: { findMany: vi.fn(), groupBy: vi.fn() },
+    $executeRaw: vi.fn(),
     agentMonthlyBill: {
       findMany: vi.fn(),
       findUnique: vi.fn(),
@@ -20,8 +21,8 @@ const { tx, dbMock, events } = vi.hoisted(() => {
     user: { findMany: vi.fn() },
     agentMonthlyBillItem: {
       findMany: vi.fn(),
+      findFirst: vi.fn(),
       deleteMany: vi.fn(),
-      upsert: vi.fn(),
       aggregate: vi.fn(),
     },
     agentMonthlyBillCredit: { findFirst: vi.fn(), findMany: vi.fn() },
@@ -71,6 +72,10 @@ const ORDER = {
 beforeEach(() => {
   events.length = 0;
   vi.clearAllMocks();
+  tx.order.groupBy.mockImplementation(async () => {
+    events.push('agents');
+    return [{ submitterId: ORDER.submitterId }];
+  });
   tx.order.findMany.mockResolvedValue([ORDER]);
   tx.agentMonthlyBill.findMany.mockResolvedValue([]);
   tx.user.findMany.mockResolvedValue([
@@ -91,7 +96,7 @@ beforeEach(() => {
   });
   tx.agentMonthlyBillItem.findMany.mockResolvedValue([]);
   tx.agentMonthlyBillItem.deleteMany.mockResolvedValue({ count: 0 });
-  tx.agentMonthlyBillItem.upsert.mockResolvedValue({ id: 'item-1' });
+  tx.agentMonthlyBillItem.findFirst.mockResolvedValue(null);
   tx.agentMonthlyBillCredit.findMany.mockResolvedValue([]);
   tx.agentMonthlyBillAdjustment.deleteMany.mockResolvedValue({ count: 0 });
   tx.agentMonthlyBillItem.aggregate.mockResolvedValue({
@@ -142,25 +147,22 @@ describe('generateAgentMonthlyBillsForPeriod', () => {
     });
 
     expect(events[0]).toBe('cutoff');
-    expect(events.indexOf('period')).toBeGreaterThan(events.indexOf('scan'));
+    expect(events.indexOf('period')).toBeGreaterThan(events.indexOf('agents'));
+    expect(events.indexOf('scan')).toBeGreaterThan(events.indexOf('period'));
+    expect(tx.order.findMany).toHaveBeenCalledOnce();
     expect(events.indexOf('bill')).toBeGreaterThan(events.indexOf('period'));
-    expect(tx.agentMonthlyBillItem.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        create: expect.objectContaining({
-          settledFeeSnapshot: '25.00',
-          settledAtSnapshot: ORDER.settledAt,
-        }),
-      }),
-    );
+    expect(tx.$executeRaw).toHaveBeenCalledOnce();
+    expect(tx.$executeRaw.mock.calls[0].slice(2)).toEqual(['bill-1', 'bill-1']);
     // 客户名称/简称已不展示，但确认触发器仍要求快照与 Order.customerRef 一致
     // （IS DISTINCT FROM 比对），生成必须照旧逐字写入，不能省略或改写。
-    const member = tx.agentMonthlyBillItem.upsert.mock.calls[0]?.[0];
-    for (const row of [member.create, member.update]) expect(row.settlementDetailSnapshot).toEqual({
+    const member = JSON.parse(tx.$executeRaw.mock.calls[0][1])[0];
+    expect(member.settledFeeSnapshot).toBe('25.00');
+    expect(member.settledAtSnapshot).toBe(ORDER.settledAt.toISOString());
+    expect(member.settlementDetailSnapshot).toEqual({
       schemaVersion: 1, orderName: '节日礼盒', processingAmount: '20.00',
       charges: [{ description: '运费', amount: '5.00' }],
     });
-    expect(member.create.customerRefSnapshot).toBe(ORDER.customerRef);
-    expect(member.update.customerRefSnapshot).toBe(ORDER.customerRef);
+    expect(member.customerRefSnapshot).toBe(ORDER.customerRef);
   });
 
   it('fails closed when a frozen month has a newly visible candidate', async () => {
@@ -185,7 +187,7 @@ describe('generateAgentMonthlyBillsForPeriod', () => {
         { now: new Date('2026-06-02T00:00:00.000Z') },
       ),
     ).rejects.toThrow(/GD-260501-001.*尚未入账/);
-    expect(tx.agentMonthlyBillItem.upsert).not.toHaveBeenCalled();
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
     expect(tx.agentMonthlyBill.update).not.toHaveBeenCalled();
   });
 
@@ -211,7 +213,8 @@ describe('generateAgentMonthlyBillsForPeriod', () => {
     expect(result.unchanged).toEqual([
       expect.objectContaining({ billId: 'bill-1', status: AgentMonthlyBillStatus.CONFIRMED, orderCount: 1, created: false }),
     ]);
-    expect(tx.agentMonthlyBillItem.upsert).not.toHaveBeenCalled();
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
+    expect(tx.agentMonthlyBillItem.deleteMany).not.toHaveBeenCalled();
     expect(tx.agentMonthlyBill.update).not.toHaveBeenCalled();
   });
 });
@@ -226,17 +229,18 @@ it.each([
   const result = await generateAgentMonthlyBillsForPeriod('2026-05', { id: 'admin-1', role: Role.ADMIN }, { now: new Date('2026-06-02T00:00:00Z') });
   expect(result).toMatchObject({ generated: [], errors: [{ agentUserId: 'agent-1', message: expect.stringContaining(ORDER.orderNo) }] });
   expect(tx.agentMonthlyBill.create).not.toHaveBeenCalled();
-  expect(tx.agentMonthlyBillItem.upsert).not.toHaveBeenCalled();
+  expect(tx.$executeRaw).not.toHaveBeenCalled();
   expect(tx.agentMonthlyBillItem.deleteMany).not.toHaveBeenCalled();
 });
 
 it('keeps a corrupt agent untouched while generating another consistent agent', async () => {
+  tx.order.groupBy.mockResolvedValue([{ submitterId: 'agent-1' }, { submitterId: 'agent-2' }]);
   const rows = [ORDER, { ...ORDER, id: 'bad', orderNo: 'GD-BAD', submitterId: 'agent-2', settledFee: '99.00' }];
   tx.order.findMany.mockImplementation(async ({ where }) => rows.filter(order => !where.submitterId || order.submitterId === where.submitterId));
   const result = await generateAgentMonthlyBillsForPeriod('2026-05', { id: 'admin', role: Role.ADMIN }, { now: new Date('2026-06-02T00:00:00Z') });
   expect(result.generated.map(row => row.agentUserId)).toEqual(['agent-1']);
   expect(result.errors).toEqual([{ agentUserId: 'agent-2', message: expect.stringContaining('GD-BAD') }]);
-  expect(tx.agentMonthlyBillItem.upsert).toHaveBeenCalledTimes(1);
+  expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
 });
 
 it('rejects direct draft synchronization before removing existing members', async () => {
@@ -245,7 +249,7 @@ it('rejects direct draft synchronization before removing existing members', asyn
   // The same eligibility guard protects manual confirmation, not just cron.
   await expect(synchronizeDraftBillInTx(tx as never, { billId: 'bill-1', agentUserId: 'agent-1', period: '2026-05' })).rejects.toThrow(ORDER.orderNo);
   expect(tx.agentMonthlyBillItem.deleteMany).not.toHaveBeenCalled();
-  expect(tx.agentMonthlyBillItem.upsert).not.toHaveBeenCalled();
+  expect(tx.$executeRaw).not.toHaveBeenCalled();
 });
 
 it('bills a cancellation from its final fee without requiring an original quote', async () => {
@@ -255,21 +259,69 @@ it('bills a cancellation from its final fee without requiring an original quote'
   const result = await generateAgentMonthlyBillsForPeriod('2026-05', { id: 'admin', role: Role.ADMIN }, { now: new Date('2026-06-02T00:00:00Z') });
   expect(result.errors).toEqual([]);
   expect(result.generated).toEqual([expect.objectContaining({ totalAmount: '12.34' })]);
-  const member = tx.agentMonthlyBillItem.upsert.mock.calls[0][0];
-  for (const row of [member.create, member.update]) expect(row.settlementDetailSnapshot).toEqual({ schemaVersion: 2, kind: 'CANCELLATION', orderName: ORDER.customName, settlementAmount: '12.34' });
+  const member = JSON.parse(tx.$executeRaw.mock.calls[0][1])[0];
+  expect(member.settlementDetailSnapshot).toEqual({ schemaVersion: 2, kind: 'CANCELLATION', orderName: ORDER.customName, settlementAmount: '12.34' });
 });
 it('excludes waived charges from normal bill evidence and eligibility totals', async () => {
   tx.order.findMany.mockResolvedValue([{ ...ORDER, customerCharges: [...ORDER.customerCharges, { description: '免收', amount: '100', status: 'WAIVED' }] }]);
   const result = await generateAgentMonthlyBillsForPeriod('2026-05', { id: 'admin', role: Role.ADMIN }, { now: new Date('2026-06-02T00:00:00Z') });
   expect(result.errors).toEqual([]);
-  expect(tx.agentMonthlyBillItem.upsert.mock.calls[0][0].create.settlementDetailSnapshot.charges).toEqual([{ description: '运费', amount: '5.00' }]);
+  expect(JSON.parse(tx.$executeRaw.mock.calls[0][1])[0].settlementDetailSnapshot.charges).toEqual([{ description: '运费', amount: '5.00' }]);
 });
 it('rejects an unpriced normal charge before any bill write', async () => {
   tx.order.findMany.mockResolvedValue([{ ...ORDER, customerCharges: [{ description: '待报价', amount: null, status: 'PENDING_AMOUNT' }] }]);
   const result = await generateAgentMonthlyBillsForPeriod('2026-05', { id: 'admin', role: Role.ADMIN }, { now: new Date('2026-06-02T00:00:00Z') });
   expect(result.errors).toHaveLength(1);
   expect(tx.agentMonthlyBill.create).not.toHaveBeenCalled();
-  expect(tx.agentMonthlyBillItem.upsert).not.toHaveBeenCalled();
+  expect(tx.$executeRaw).not.toHaveBeenCalled();
+});
+
+it('按较小批次写入已核对的快照，保留尾批及名称中的特殊字符', async () => {
+  const rows = Array.from({ length: 251 }, (_, n) => ({
+    ...ORDER, id: String(n).padStart(4, '0'), customName: `礼盒 "${n}"\n蓝色`,
+  }));
+  tx.order.findMany.mockResolvedValueOnce(rows);
+  tx.agentMonthlyBillItem.aggregate.mockResolvedValueOnce({ _sum: { settledFeeSnapshot: '6275.00' } });
+  const result = await generateAgentMonthlyBillsForPeriod('2026-05', { id: 'admin', role: Role.ADMIN }, { now: new Date('2026-06-02T00:00:00Z') });
+  expect(result.generated[0]).toMatchObject({ orderCount: 251, totalAmount: '6275.00' });
+  const writes = tx.$executeRaw.mock.calls.map(call => JSON.parse(call[1]));
+  expect(writes.map(batch => batch.length)).toEqual([125, 125, 1]);
+  expect(writes.flat().map(row => [row.orderId, row.settlementDetailSnapshot.orderName]))
+    .toEqual(rows.map(row => [row.id, row.customName]));
+});
+
+it('按主键读取下一批，第二批金额异常时不改变此前的草稿', async () => {
+  tx.order.findMany.mockResolvedValueOnce(Array.from({ length: 1_000 }, (_, n) => ({ ...ORDER, id: String(n).padStart(4, '0') })))
+    .mockResolvedValueOnce([{ ...ORDER, id: '1000', settledFee: '26.00' }]);
+  const result = await generateAgentMonthlyBillsForPeriod('2026-05', { id: 'admin', role: Role.ADMIN }, { now: new Date('2026-06-02T00:00:00Z') });
+  expect(tx.order.findMany.mock.calls[1][0]).toMatchObject({ where: { id: { gt: '0999' } }, take: 1000 });
+  expect(result.errors).toHaveLength(1);
+  expect(tx.$executeRaw).not.toHaveBeenCalled();
+  expect(tx.agentMonthlyBill.create).not.toHaveBeenCalled();
+  expect(tx.agentMonthlyBillItem.deleteMany).not.toHaveBeenCalled();
+});
+
+it('月合计超过金额字段范围时只拒绝这一位销售，并保留原有明细', async () => {
+  tx.order.groupBy.mockResolvedValue([{ submitterId: 'agent-1' }, { submitterId: 'agent-2' }]);
+  tx.order.findMany.mockImplementation(async ({ where }) => where.submitterId === 'agent-1' ? [ORDER]
+    : ['a', 'b'].map(id => ({ ...ORDER, id, submitterId: 'agent-2', customerCharges: [],
+      processingAmount: '5000000000.00', totalAmount: '5000000000.00', settledFee: '5000000000.00' })));
+  const result = await generateAgentMonthlyBillsForPeriod('2026-05', { id: 'admin', role: Role.ADMIN }, { now: new Date('2026-06-02T00:00:00Z') });
+  expect(result.generated.map(row => row.agentUserId)).toEqual(['agent-1']);
+  expect(result.errors).toEqual([{
+    agentUserId: 'agent-2',
+    message: '销售 agent-2：工单合计 ¥ 10,000,000,000.00 超出账单金额上限 ¥ 9,999,999,999.99，请核对工单结算金额',
+  }]);
+  expect(tx.agentMonthlyBill.create).toHaveBeenCalledOnce();
+  expect(tx.$executeRaw).toHaveBeenCalledOnce();
+});
+
+it('另一张账单已占用的工单不允许迁入当前草稿', async () => {
+  tx.agentMonthlyBillItem.findFirst.mockResolvedValueOnce({ orderId: ORDER.id });
+  await expect(generateAgentMonthlyBillsForPeriod('2026-05', { id: 'admin', role: Role.ADMIN }, { now: new Date('2026-06-02T00:00:00Z') }))
+    .rejects.toThrow('已列入其他账单');
+  expect(tx.$executeRaw).not.toHaveBeenCalled();
+  expect(tx.agentMonthlyBillItem.deleteMany).not.toHaveBeenCalled();
 });
 
 // 业主 2026-10-01：补收（正数）先全额计入草稿账单并提高可抵扣额度，抵扣（负数）再在额度内分摊。

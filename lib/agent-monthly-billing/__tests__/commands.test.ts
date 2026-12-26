@@ -21,7 +21,7 @@ const { tx, dbMock, events, synchronizeMock, clockMock } = vi.hoisted(() => {
     tx,
     synchronizeMock: vi.fn(),
     clockMock: vi.fn(),
-    dbMock: { $transaction: vi.fn(async (callback) => callback(tx)) },
+    dbMock: { $transaction: vi.fn(async (callback) => callback(tx)), agentMonthlyBillCredit: { findUnique: vi.fn() } },
   };
 });
 
@@ -48,7 +48,9 @@ import {
   confirmAgentMonthlyBill,
   createAgentMonthlyBillCredit,
   markAgentMonthlyBillPaid,
+  resumeAgentMonthlyBillCreditAllocation,
 } from '../commands';
+import { reflowDraftCreditsInTx } from '../generation';
 import { AgentMonthlyBillReceiptConflictError } from '../errors';
 import { agentBillReviewToken } from '../review-token';
 
@@ -186,8 +188,8 @@ describe('agent monthly bill commands', () => {
       ),
     ).resolves.toMatchObject({ amount: '123.45', status: 'PAID' });
 
-    expect(events.slice(0, 4)).toEqual([
-      'cutoff-shared',
+    expect(events).not.toContain('cutoff-shared');
+    expect(events.slice(0, 3)).toEqual([
       'period',
       'bill',
       'request',
@@ -374,6 +376,57 @@ describe('agent monthly bill commands', () => {
       allocation: { kind: '补收', requested: '5.00', ...amounts },
     });
     expect(tx.agentMonthlyBillCredit.findUniqueOrThrow).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'credit-new' } }));
+  });
+
+  it('部分分摊保留已确认、草稿和待抵扣金额', async () => {
+    frozenSource([]);
+    tx.agentMonthlyBillCredit.findUniqueOrThrow.mockResolvedValueOnce({
+      requestedAmount: '-100.00',
+      allocations: [
+        { amount: '-10.01', bill: { status: 'CONFIRMED' } },
+        { amount: '-4.99', bill: { status: 'DRAFT' } },
+      ],
+    });
+    await expect(request('CREDIT', '100.00')).resolves.toMatchObject({
+      creditAllocated: true,
+      allocation: { confirmed: '10.01', pending: '4.99', remaining: '85.00' },
+    });
+  });
+
+  it('重试已保存的调整时只重新分摊，拒绝不存在或其他账单的记录', async () => {
+    frozenSource([]);
+    vi.mocked(reflowDraftCreditsInTx).mockRejectedValueOnce(new Error('allocation timeout'));
+    await expect(request('SURCHARGE', '10.00')).rejects.toMatchObject({
+      name: 'AgentMonthlyBillAllocationUnfinishedError', creditId: 'credit-new',
+    });
+    const retry = () => resumeAgentMonthlyBillCreditAllocation(
+      { expectedBillId: 'source-bill', creditId: 'credit-new' },
+      { id: 'admin-1', role: Role.ADMIN },
+    );
+    const saved = { id: 'credit-new', requestedAmount: '10.00', sourceItem: {
+      billId: 'source-bill', bill: { agentUserId: 'agent-1', period: '2026-05' },
+    } };
+    dbMock.agentMonthlyBillCredit.findUnique.mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ ...saved, sourceItem: { ...saved.sourceItem, billId: 'another' } })
+      .mockResolvedValueOnce(saved);
+    await expect(retry()).rejects.toThrow('不属于当前账单');
+    await expect(retry()).rejects.toThrow('不属于当前账单');
+    tx.agentMonthlyBillCredit.findUniqueOrThrow.mockResolvedValueOnce({ requestedAmount: '10.00', allocations: [] });
+    await expect(retry()).resolves.toMatchObject({ creditId: 'credit-new', requestedAmount: '10.00' });
+    expect(tx.agentMonthlyBillCredit.create).toHaveBeenCalledTimes(1);
+    expect(reflowDraftCreditsInTx).toHaveBeenCalledTimes(2);
+  });
+
+  it('looks up existing allocations even after the last draft was confirmed', async () => {
+    tx.agentMonthlyBillItem.findUnique.mockResolvedValueOnce({ id: 'item-1', billId: 'source-bill', bill: { agentUserId: 'agent-1', period: '2026-05' } });
+    tx.agentMonthlyBillCredit.findUnique.mockResolvedValueOnce({ id: 'credit-1', sourceItemId: 'item-1', requestedAmount: '15.00', reason: '核对后调整' });
+    tx.agentMonthlyBill.findMany.mockResolvedValueOnce([]);
+    tx.agentMonthlyBillCredit.findUniqueOrThrow.mockResolvedValueOnce({
+      requestedAmount: '15.00', allocations: [{ amount: '15.00', bill: { status: 'CONFIRMED' } }],
+    });
+    await expect(request('SURCHARGE', '15.00')).resolves.toMatchObject({
+      allocatedBillIds: [], creditAllocated: true, allocation: { confirmed: '15.00', pending: '0.00', remaining: '0.00' },
+    });
   });
 
   it('refuses a replayed key whose direction changed', async () => {

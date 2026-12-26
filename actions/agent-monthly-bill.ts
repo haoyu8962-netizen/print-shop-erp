@@ -14,16 +14,18 @@ import {
   AgentMonthlyBillAllocationUnfinishedError,
   AgentMonthlyBillingError,
   AgentMonthlyBillReviewRequiredError,
+  InvalidAgentMonthlyBillTransitionError,
 } from '@/lib/agent-monthly-billing/errors';
-import Decimal from 'decimal.js';
 import { billAdjustmentKind, type CreditAllocationSummary } from '@/lib/agent-monthly-billing/presentation';
 import { formatMoney } from '@/lib/dashboard/format';
 import { generateAgentMonthlyBillsForPeriod } from '@/lib/agent-monthly-billing/generation';
+import { isAgentBillPeriod } from '@/lib/agent-monthly-billing/period';
+import { isDatabaseBusyError, isDatabaseQueryCancelled } from '@/lib/database-errors';
 import type { AgentMonthlyBillActionResult, AgentMonthlyBillCreditEntry } from './agent-monthly-bill.types';
 
 const idempotencyKey = z.string().trim().min(1).max(128);
 const generateSchema = z.object({
-  period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, '请输入有效账期'),
+  period: z.string().refine(isAgentBillPeriod, '请输入有效账期'),
 }).strict();
 const confirmSchema = z.object({
   idempotencyKey,
@@ -79,6 +81,9 @@ function mappedError(error: unknown): Extract<AgentMonthlyBillActionResult, { st
   if (error instanceof AgentMonthlyBillingError) {
     return { status: 'error', message: error.message };
   }
+  if (isDatabaseBusyError(error) || isDatabaseQueryCancelled(error)) {
+    return { status: 'error', message: '系统繁忙，请刷新账单，核对后重试。' };
+  }
   return null;
 }
 
@@ -133,10 +138,14 @@ export async function generateAgentMonthlyBillsAction(
     const counts = `${result.period} 账单：新建 ${created} 张，更新草稿 ${result.generated.length - created} 张` +
       (result.unchanged.length > 0 ? `，已确认的 ${result.unchanged.length} 张未改动` : '');
     if (result.errors.length > 0) {
-      return { status: 'error', message: `${counts}；${result.errors.length} 处金额异常，所属销售当月账单未更新：${result.errors.map(error => error.message).join('；')}` };
+      const details = result.errors.slice(0, 5).map(error => error.message).join('；');
+      return { status: 'error', message: `${counts}；${result.errors.length} 处金额异常，所属销售当月账单未更新：${details}${result.errors.length > 5 ? '。请核对其余未出账工单。' : ''}` };
     }
     return { status: 'success', message: counts };
   } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2029') {
+      return { status: 'error', message: `${parsed.data.period} 的数据量超过处理上限，本次未更新账单，请联系管理员。` };
+    }
     const mapped = mappedError(error);
     if (mapped) return mapped;
     throw error;
@@ -168,8 +177,10 @@ export async function confirmAgentMonthlyBillAction(
           : '账单已确认',
     };
   } catch (error) {
-    // 草稿已更新，随提示一起换成新内容供核对。
-    if (error instanceof AgentMonthlyBillReviewRequiredError) refreshBillPages(billId);
+    // 草稿或确认状态有变化时，随提示一起换成新内容供核对。
+    if (error instanceof AgentMonthlyBillReviewRequiredError || error instanceof InvalidAgentMonthlyBillTransitionError) {
+      refreshBillPages(billId);
+    }
     const mapped = mappedError(error);
     if (mapped) return mapped;
     throw error;
@@ -212,11 +223,15 @@ export async function markAgentMonthlyBillPaidAction(
 
 /** 按本笔全部计入记录（含已确认账单）说明已计入与剩余待计入的金额。 */
 function allocationMessage(kind: '抵扣' | '补收', allocation: CreditAllocationSummary): string {
-  const remaining = new Decimal(allocation.remaining);
-  const allocated = new Decimal(allocation.requested).minus(remaining);
-  if (allocated.lte(0)) return `${kind}已记录，待计入后续账单`;
-  if (remaining.lte(0)) return `${kind}已记录，已计入后续账单`;
-  return `${kind}已记录，已计入后续账单 ${formatMoney(allocated)}，剩余 ${formatMoney(remaining)} 待计入之后的账单`;
+  const { confirmed, pending, remaining } = allocation;
+  if (confirmed === '0.00' && pending === '0.00') return `${kind}已记录，待计入后续账单`;
+  const amounts = [
+    confirmed !== '0.00' && `已${kind} ${formatMoney(confirmed)}`,
+    pending !== '0.00' && `草稿暂计 ${formatMoney(pending)}`,
+    remaining !== '0.00' && `待${kind} ${formatMoney(remaining)}`,
+  ].filter(Boolean);
+  const notice = remaining === '0.00' ? '' : '余额将计入后续账单，无需再次录入。';
+  return `${kind}已记录。${amounts.join('，')}。${notice}`;
 }
 
 function allocatedCreditReceipt(

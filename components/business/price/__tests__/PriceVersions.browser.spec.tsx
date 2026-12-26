@@ -1,4 +1,3 @@
-import type { ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -7,9 +6,6 @@ import '@/app/globals.css';
 import { versionDraft, versionList, versionPreview } from './price-versions-fixture';
 const { publish, refresh } = vi.hoisted(() => ({ publish: vi.fn(), refresh: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh, replace: vi.fn() }) }));
-vi.mock('next/link', () => ({ __esModule: true, default: ({ prefetch, ...props }: ComponentProps<'a'> & { prefetch?: boolean }) => {
-  void prefetch; return <a {...props} />;
-}, useLinkStatus: () => ({ pending: false }) }));
 vi.mock('@/actions/customer-price-books', () => ({
   publishCustomerPriceBookDraftAction: publish, createCustomerPriceBookDraftAction: vi.fn(),
   discardCustomerPriceBookDraftAction: vi.fn(), cancelScheduledCustomerPriceBookAction: vi.fn(),

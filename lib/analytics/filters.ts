@@ -13,6 +13,9 @@ export type AnalyticsFilters = {
 export type AnalyticsParams = Record<string, string | string[] | undefined>;
 export const ANALYTICS_PAGE_SIZE = 25;
 export const ANALYTICS_RECORD_LIMIT = 30000;
+export const STRUCTURE_ORDER_LIMIT = 100_000;
+export const STRUCTURE_ITEM_LIMIT = 500_000;
+export const ANALYTICS_GROUP_PREVIEW = 20;
 export class AnalyticsInputError extends Error {}
 
 const DAY = 86_400_000;

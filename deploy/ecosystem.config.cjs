@@ -8,6 +8,7 @@ const cwd = '/var/www/print-shop-erp'; // 按实际部署路径修改
 const logs = '/var/log/print-shop-erp';
 const lowMemoryHost =
   process.env.ERP_LOW_MEMORY === '1' || os.totalmem() < 3 * 1024 ** 3;
+const compactHeap = '--max-semi-space-size=2 --optimize-for-size';
 const memory = lowMemoryHost
   ? {
       web: { restart: '512M', heap: 384 },
@@ -65,7 +66,7 @@ module.exports = {
       // its /login limit_req block entirely.
       args: 'start -H 127.0.0.1 -p 3000',
       max_memory_restart: memory.web.restart,
-      node_args: `--max-old-space-size=${memory.web.heap}`,
+      node_args: `--max-old-space-size=${memory.web.heap}${lowMemoryHost ? ' ' + compactHeap : ''}`,
       kill_timeout: 30_000,
       error_file: `${logs}/web-error.log`,
       out_file: `${logs}/web-out.log`,
@@ -82,7 +83,8 @@ module.exports = {
       // Worker modules are server-only too, but unlike Next they run directly
       // under Node. Select the marker package's empty server export instead of
       // its client-boundary error export.
-      node_args: `--conditions=react-server --import tsx --max-old-space-size=${memory.light.heap}`,
+      // 限制月结时短期对象的内存占用，保留通知与心跳所需的空间。
+      node_args: `--conditions=react-server --import tsx --max-old-space-size=${memory.light.heap} ${compactHeap}`,
       kill_timeout: 60_000,
       error_file: `${logs}/worker-light-error.log`,
       out_file: `${logs}/worker-light-out.log`,
