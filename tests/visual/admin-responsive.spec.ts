@@ -1,4 +1,5 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { COMPANY_NAME } from '../../lib/app-brand';
 import { seedOrderShippingRecoveryFixture } from './order-shipping-recovery-fixture';
 import {
   E2E_PASSWORD,
@@ -30,6 +31,34 @@ test.beforeAll(async ({}, testInfo) => {
 
 test.afterAll(async () => {
   await cleanupWorkerUiFixture(fixture);
+});
+
+test('登录页在明暗主题下显示字段提示并保持提交按钮位置', async ({ page }, testInfo) => {
+  const login = { name: 'login', path: '/login', readyHeading: COMPANY_NAME };
+  const routes: AdminRoute[] = [
+    login,
+    {
+      ...login,
+      name: 'login-validation',
+      prepareGateState: async (target) => {
+        const username = target.getByLabel('用户名', { exact: true });
+        const password = target.getByLabel('密码', { exact: true });
+        const submit = target.getByRole('button', { name: '登录', exact: true });
+        await expect(submit).toBeInViewport({ ratio: 1 });
+        const position = await submit.boundingBox();
+        await username.fill('用'.repeat(65));
+        await password.fill('a'.repeat(257));
+        await password.press('Enter');
+        await expect(username).toHaveAccessibleDescription('用户名最多 64 个字符');
+        await expect(password).toHaveAccessibleDescription('密码最多 256 个字符');
+        await expect(username).toBeFocused();
+        await expect(password).toHaveValue('');
+        expect(await submit.boundingBox()).toEqual(position);
+      },
+    },
+  ];
+  await checkRoutes(page, testInfo, routes, 'light');
+  await checkRoutes(page, testInfo, routes, 'dark');
 });
 
 test.describe('administrator workspace', () => {
