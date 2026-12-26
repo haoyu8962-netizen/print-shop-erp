@@ -6,7 +6,8 @@ import { Role, OrderCraft } from '@/generated/prisma/enums';
 import { db } from '@/lib/db';
 import { UnauthorizedError } from '@/lib/auth/errors';
 import { paperFilterValues } from '@/lib/rules/paper-label';
-import { canonicalAnalyticsCraft } from './crafts';
+import { equivalentCraftIds } from './crafts';
+import { structureQueue } from './structure-queue';
 import { analyticsSalesAccountCondition, analyticsSalesCondition, analyticsSalesWhere } from './sales-scope';
 import { todayShanghai } from '@/lib/dashboard/shanghai-clock';
 import { ANALYTICS_RECORD_LIMIT, AnalyticsInputError, analyticsRange, type AnalyticsFilters } from './filters';
@@ -16,13 +17,18 @@ export function assertAnalyticsActor(actor: AnalyticsActor) {
   if (actor.role !== Role.ADMIN) throw new UnauthorizedError('无权查看经营数据');
 }
 export type AnalyticsTx = Prisma.TransactionClient;
-export async function analyticsRead<T>(actor: AnalyticsActor, read: (tx: AnalyticsTx) => Promise<T>): Promise<T> {
+export async function analyticsRead<T>(
+  actor: AnalyticsActor, read: (tx: AnalyticsTx) => Promise<T>,
+  purpose: 'report' | 'structure' | 'structureCsv' = 'report', signal?: AbortSignal,
+): Promise<T> {
   assertAnalyticsActor(actor);
-  return db.$transaction(async tx => {
+  const run = (timeout: number) => db.$transaction(async tx => {
     await tx.$executeRaw`SET TRANSACTION READ ONLY`;
     await tx.$executeRaw`SET LOCAL statement_timeout = '8s'`;
     return read(tx);
-  }, { isolationLevel: 'RepeatableRead', timeout: 15000, maxWait: 5000 });
+  }, { isolationLevel: 'RepeatableRead', timeout, maxWait: 5_000 });
+  if (purpose === 'report') return run(15_000);
+  return structureQueue()(purpose === 'structureCsv', run, signal);
 }
 
 export function orderWhere(filters: AnalyticsFilters, includeCancelled = false, craftIds?: string[]): Prisma.OrderWhereInput {
@@ -49,7 +55,7 @@ const orderSelect = {
   processingAmount: true, packagingAmount: true, settledFee: true, settledAt: true,
   submitter: { select: { id: true, displayName: true, role: true } },
   sourceOrder: { select: { orderNo: true, submitter: { select: { id: true, displayName: true, role: true } } } },
-  items: { select: { id: true, craft: true, crafts: true, paperType: true, specification: true, quantity: true, subtotal: true, product: { select: { category: true } } } },
+  items: { select: { product: { select: { category: true } } } },
   customerCharges: { select: { amount: true, status: true, category: { select: { name: true } } } },
   agentMonthlyBillItem: { select: { settledFeeSnapshot: true, settlementDetailSnapshot: true, credits: { select: { requestedAmount: true, allocations: { select: { amount: true, bill: { select: { status: true } } } } } }, bill: { select: { id: true, status: true } } } },
 } satisfies Prisma.OrderSelect;
@@ -63,15 +69,17 @@ export async function readOrders(tx: AnalyticsTx, filters: AnalyticsFilters, inc
   if (filters.craft) {
     const crafts = await tx.craft.findMany({ select: { id: true, name: true } });
     const names = new Map(crafts.map(craft => [craft.id, craft.name]));
-    const craft = canonicalAnalyticsCraft(filters.craft, names);
-    craftIds = [...new Set([craft, ...crafts.filter(row => canonicalAnalyticsCraft(row.id, names) === craft).map(row => row.id)])];
-    filters = { ...filters, craft };
+    craftIds = equivalentCraftIds(filters.craft, names);
+    filters = { ...filters, craft: craftIds[0] };
   }
   const where = orderWhere(filters, includeCancelled, craftIds);
   const count = await tx.order.count({ where });
   checkRecordLimit(count);
-  // Count and rows share the same repeatable-read snapshot; no truncated totals.
-  return tx.order.findMany({ where, select: orderSelect, orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }], take: ANALYTICS_RECORD_LIMIT });
+  // 工艺、纸张仍由工单查询筛选。只有总览导出的产品线分布需要读取款式。
+  const query = { where, orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }], take: ANALYTICS_RECORD_LIMIT } satisfies Prisma.OrderFindManyArgs;
+  if (filters.view === 'overview') return tx.order.findMany({ ...query, select: orderSelect });
+  const rows = await tx.order.findMany({ ...query, select: { ...orderSelect, items: false } });
+  return rows.map(order => ({ ...order, items: [] }));
 }
 
 export const getAnalyticsCrafts = cache((actor: AnalyticsActor) => analyticsRead(actor, tx => tx.craft.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } })));

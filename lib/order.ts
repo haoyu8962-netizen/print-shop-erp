@@ -880,11 +880,11 @@ export async function createOrder(
       throw error;
     }
 
-    // (1) allocate a fresh GD-YYMMDD-XXX (advisory lock inside).
-    const orderNo = await nextOrderNumber(txClient, now);
-
     const { itemsWithSubtotals, packagingGroupsWithPrices, shipmentInputs, packagingAmount, processingAmount, totalAmount, pricingStatus } =
       await prepareCreateOrderFactsInTx(txClient, input, additionalShipments, packagingGroupInputs);
+
+    // 完成价格、包装和发货资料核对后再占用当日编号。
+    const orderNo = await nextOrderNumber(txClient, now);
 
     // (5) one nested write: Order + items + first OrderLog.
     const created = await txClient.order.create({

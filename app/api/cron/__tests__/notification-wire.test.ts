@@ -225,6 +225,7 @@ describe('POST /api/cron/order-overdue → ORDER_OVERDUE', () => {
         overdueRow(),
         overdueRow({ id: 'o2', orderNo: '20260701-0002', daysOverdue: 1 }),
       ],
+      remainingCount: 0,
       truncated: false,
     });
     const res = await orderOverduePost(
@@ -234,6 +235,7 @@ describe('POST /api/cron/order-overdue → ORDER_OVERDUE', () => {
     expect(await res.json()).toEqual({
       status: 'ok',
       overdueCount: 2,
+      remainingCount: 0,
       truncated: false,
     });
     expect(dispatchMock).toHaveBeenCalledTimes(2);
@@ -252,6 +254,7 @@ describe('POST /api/cron/order-overdue → ORDER_OVERDUE', () => {
     scanOverdueOrdersMock.mockResolvedValue({
       rows: [overdueRow()],
       truncated: true,
+      remainingCount: 30,
     });
     const res = await orderOverduePost(
       authedReq('http://x/api/cron/order-overdue'),
@@ -260,6 +263,8 @@ describe('POST /api/cron/order-overdue → ORDER_OVERDUE', () => {
       status: 'ok',
       overdueCount: 1,
       truncated: true,
+      remainingCount: 30,
+      attentionUrl: '/owner/attention?kind=due',
     });
     expect(dispatchMock).toHaveBeenCalledTimes(1);
     expect(errorSpy).toHaveBeenCalledTimes(1);
@@ -273,6 +278,7 @@ describe('POST /api/cron/order-overdue → ORDER_OVERDUE', () => {
   it('customerRef null → 映射为「未填」（模板必填占位符不留 raw）', async () => {
     scanOverdueOrdersMock.mockResolvedValue({
       rows: [overdueRow({ customerRef: null })],
+      remainingCount: 0,
       truncated: false,
     });
     await orderOverduePost(authedReq('http://x/api/cron/order-overdue'));
@@ -302,7 +308,7 @@ describe('POST /api/cron/order-overdue → ORDER_OVERDUE', () => {
 });
 it('scans both delayed reminders at the Shanghai day encoded in their job', async () => {
   getOverdueOutsourcingMock.mockResolvedValue([]);
-  scanOverdueOrdersMock.mockResolvedValue({ rows: [], truncated: false });
+  scanOverdueOrdersMock.mockResolvedValue({ rows: [], truncated: false, remainingCount: 0 });
   await runOrderOverdueTask('2003-04-01');
   await runOutsourceOverdueTask('2003-04-01');
   const start = new Date('2003-03-31T16:00:00Z');

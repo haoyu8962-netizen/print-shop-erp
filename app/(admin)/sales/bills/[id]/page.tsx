@@ -33,10 +33,11 @@ export async function generateMetadata({ params }: Props) {
 }
 export default async function SalesBillDetailPage({ params, searchParams }: Props) {
   const actor = await requirePermission('bill:view:self');
-  const bill = await getSalesMonthlyBill(actor, (await params).id);
-  if (!bill) notFound();
   const search = await searchParams ?? {};
-  const members = billItemPage(bill.items, search);
+  const bill = await getSalesMonthlyBill(actor, (await params).id, { kind: 'page', q: search.q, page: search.page });
+  if (!bill) notFound();
+  const members = bill.memberPage ?? billItemPage(bill.items, search);
+  const itemCount = bill.memberPage?.itemCount ?? bill.items.length;
   const returnTo = billListReturnHref(search.returnTo, true);
   const basePath = `/sales/bills/${bill.id}`;
   return <div className="space-y-6">
@@ -71,7 +72,7 @@ export default async function SalesBillDetailPage({ params, searchParams }: Prop
       </div>
     </Disclosure>
     <section aria-labelledby="sales-bill-items-title" className="space-y-4">
-    <div><h2 id="sales-bill-items-title" className="font-semibold">账单明细</h2><p className="mt-1 text-sm text-muted-foreground">{members.q ? `匹配 ${members.total} / ${bill.items.length} 单` : `${bill.items.length} 单`}</p></div>
+    <div><h2 id="sales-bill-items-title" className="font-semibold">账单明细</h2><p className="mt-1 text-sm text-muted-foreground">{members.q ? `匹配 ${members.total} / ${itemCount} 单` : `${itemCount} 单`}</p></div>
     <div className="flex min-w-0 flex-wrap items-end justify-between gap-3">
     <Form action={basePath} id="bill-item-search" key={members.q} className="flex min-w-0 flex-wrap items-end gap-3">
       <input type="hidden" name="returnTo" value={returnTo} />

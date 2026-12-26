@@ -42,8 +42,8 @@ export async function registerShipment(raw: ShipmentRegistrationInput, actor: { 
   const photo = rawPhoto ? await normalizeShipmentImage(rawPhoto) : undefined;
   const fingerprint = createHash('sha256').update(JSON.stringify(input)).update(photo ?? new Uint8Array()).digest('hex');
   const result = await db.$transaction(async (tx) => {
-    // Same lock order as monthly billing and the settlement writer.
-    await lockSettlementCutoffShared(tx);
+    // 单独保存物流资料仍持有工单锁并核对版本。确认发货才可能产生结算。
+    if (input.confirm) await lockSettlementCutoffShared(tx);
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orderCascadeLockKey(input.orderId)}))`;
     let order = await tx.order.findUnique({ where: { id: input.orderId }, include: { shipments: { orderBy: { sequence: 'asc' } } } });
     const shipment = order?.shipments.find((row) => row.id === input.shipmentId);

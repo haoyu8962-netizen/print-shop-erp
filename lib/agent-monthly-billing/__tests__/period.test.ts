@@ -11,8 +11,9 @@ describe('agent monthly bill Shanghai period', () => {
     expect(isAgentBillPeriod(period)).toBe(true);
   });
 
-  it.each(['2026-00', '2026-13', '26-01', '2026-1'])('rejects %s', (period) => {
+  it.each(['0000-01', '0026-02', '0099-12', '2026-00', '2026-13', '26-01', '2026-1'])('rejects %s', (period) => {
     expect(isAgentBillPeriod(period)).toBe(false);
+    expect(() => agentBillPeriodRange(period)).toThrow('账期');
   });
 
   it('uses the exact Shanghai [start,end) instant range', () => {

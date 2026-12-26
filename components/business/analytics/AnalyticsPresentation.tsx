@@ -6,7 +6,7 @@ import { EmptyState, StatCard } from '@/components/ui-business';
 import { formatUnitPrice } from '@/lib/format/unit-price';
 import { formatYmd } from '@/lib/format/dates';
 import { formatMoney } from '@/lib/dashboard/format';
-import { analyticsUrl, type AnalyticsFilters } from '@/lib/analytics/filters';
+import { ANALYTICS_GROUP_PREVIEW, analyticsUrl, type AnalyticsFilters } from '@/lib/analytics/filters';
 import type { AnalyticsCell, AnalyticsGroup, AnalyticsMetric, AnalyticsReport, AnalyticsTable } from '@/lib/analytics/types';
 
 // CSV 导出沿用 lib/analytics 的 YYYY-MM-DD；界面日期列按 ui-规范 §4.2 显示 YYYY/MM/DD。
@@ -27,6 +27,7 @@ function isNumericColumn(rows: AnalyticsTable['rows'], index: number) {
 function AnalyticsDataTable({ table, limit }: { table: AnalyticsTable; limit?: number }) {
   const rows = limit ? table.rows.slice(0, limit) : table.rows;
   const numeric = table.columns.map((_, index) => isNumericColumn(table.rows, index));
+  const totalRows = table.totalRows ?? table.rows.length;
   return <section className="min-w-0 space-y-3" aria-label={table.title}>
     <h2 className="text-base font-semibold">{table.title}</h2>
     {table.note ? <p className="text-sm text-muted-foreground">{table.note}</p> : null}
@@ -34,14 +35,14 @@ function AnalyticsDataTable({ table, limit }: { table: AnalyticsTable; limit?: n
       <TableHeader><TableRow>{table.columns.map((column, index) => <TableHead key={column} scope="col" className={numeric[index] ? 'text-right' : undefined}>{column}</TableHead>)}</TableRow></TableHeader>
       <TableBody>{rows.map((row, index) => <TableRow key={index}>{row.map((cell, cellIndex) => <TableCell key={cellIndex} className={numeric[cellIndex] ? 'whitespace-nowrap text-right font-sans tabular-nums' : cell.format ? 'whitespace-nowrap font-sans tabular-nums' : 'min-w-28 max-w-80 whitespace-normal wrap-anywhere'}>{cell.href ? <Link href={cell.href} prefetch={false} className="inline-flex min-h-11 items-center text-primary underline underline-offset-4">{cellText(cell, table.columns[cellIndex])}</Link> : cellText(cell, table.columns[cellIndex])}</TableCell>)}</TableRow>)}</TableBody>
     </Table></div> : <EmptyState kind="no-result" noun="记录" />}
-    {limit && table.rows.length > limit ? <p className="text-sm text-muted-foreground">显示前 {limit} 项，共 {table.rows.length} 项；导出包含全部结果。</p> : null}
+    {limit && totalRows > limit ? <p className="text-sm text-muted-foreground">显示前 {limit} 项，共 {totalRows} 项；导出包含全部结果。</p> : null}
   </section>;
 }
 export function AnalyticsReportContent({ report, filters }: { report: AnalyticsReport; filters: AnalyticsFilters }) {
   return <div className="min-w-0 space-y-6" data-slot="analytics-report">
     <AnalyticsMetrics metrics={report.metrics} />
     {report.notes.map(note => <p key={note} className="text-sm text-muted-foreground">{note}</p>)}
-    <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-2">{report.tables.map(table => <AnalyticsDataTable key={table.title} table={table} limit={20} />)}</div>
+    <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-2">{report.tables.map(table => <AnalyticsDataTable key={table.title} table={table} limit={ANALYTICS_GROUP_PREVIEW} />)}</div>
     <AnalyticsDataTable table={report.details} />
     <nav aria-label="分析明细分页" className="flex flex-wrap items-center justify-between gap-3 text-sm">
       <span>共 {report.total} 条 · 第 {report.page} / {report.pages} 页</span>

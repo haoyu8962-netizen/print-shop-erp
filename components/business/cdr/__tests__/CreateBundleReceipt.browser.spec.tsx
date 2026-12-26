@@ -17,8 +17,20 @@ const failed: CdrHistoryRow = { ...pending, status: 'FAILED', failureMessage: 'è
 
 let root: Root;
 let host: HTMLDivElement;
-beforeEach(() => { host = document.createElement('div'); document.body.append(host); root = createRoot(host); });
-afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  try {
+    await act(async () => root.unmount());
+  } finally {
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
 
 async function show(result: typeof queued | typeof success, snapshot: RecentBundleSnapshot) {
   const recentBundles = Promise.resolve(snapshot);

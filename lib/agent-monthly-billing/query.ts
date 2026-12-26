@@ -11,6 +11,8 @@ import { db } from '../db';
 import { UNBILLED_ORDER_WHERE } from './eligibility';
 import { AgentMonthlyBillingError } from './errors';
 import { assertAgentBillPeriod } from './period';
+import { readAgentBillReviewToken } from './review-token';
+import { completeBillMembers, firstMembers, type MemberRequest } from './member-query';
 
 export type AgentMonthlyBillListFilter = {
   period?: string;
@@ -64,65 +66,55 @@ export async function listAgentMonthlyBills(
   }, { isolationLevel: 'RepeatableRead' });
 }
 
-export async function getAgentMonthlyBillDetail(id: string) {
-  if (!id.trim()) throw new AgentMonthlyBillingError('账单标识不合法');
-  return db.agentMonthlyBill.findUnique({
-    where: { id },
+const ownerItemInclude = {
+  order: { select: { customName: true } },
+  credits: {
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     include: {
-      agentUser: {
-        select: { id: true, username: true, displayName: true, role: true },
-      },
-      confirmedBy: {
-        select: { id: true, displayName: true },
-      },
-      paidBy: {
-        select: { id: true, displayName: true },
-      },
-      receipt: {
-        include: {
-          recordedBy: { select: { id: true, displayName: true } },
-        },
-      },
-      items: {
-        orderBy: [{ settledAtSnapshot: 'asc' }, { id: 'asc' }],
-        include: {
-          // 明细“工单名称”列：只取名称这一展示标签，金额与状态仍读成员冻结快照。
-          order: { select: { customName: true } },
-          credits: {
-            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-            include: {
-              createdBy: { select: { id: true, displayName: true } },
-              allocations: {
-                orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-                include: {
-                  bill: {
-                    select: { id: true, period: true, status: true },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-      adjustments: {
+      createdBy: { select: { id: true, displayName: true } },
+      allocations: {
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        include: {
-          credit: {
-            include: {
-              sourceItem: {
-                select: {
-                  id: true,
-                  orderId: true,
-                  orderNoSnapshot: true,
-                  bill: { select: { id: true, period: true } },
-                },
-              },
-            },
-          },
-        },
+        include: { bill: { select: { id: true, period: true, status: true } } },
       },
     },
-  });
+  },
+} satisfies Prisma.AgentMonthlyBillItemInclude;
+
+export async function getAgentMonthlyBillDetail(id: string, request?: MemberRequest) {
+  if (!id.trim()) throw new AgentMonthlyBillingError('账单标识不合法');
+  return db.$transaction(async tx => {
+    const source = await tx.agentMonthlyBill.findUnique({
+      where: { id },
+      include: {
+        agentUser: { select: { id: true, username: true, displayName: true, role: true } },
+        confirmedBy: { select: { id: true, displayName: true } },
+        paidBy: { select: { id: true, displayName: true } },
+        receipt: { include: { recordedBy: { select: { id: true, displayName: true } } } },
+        _count: { select: { items: true } },
+        items: { ...firstMembers(request), include: ownerItemInclude },
+        adjustments: {
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          include: {
+            credit: {
+              include: {
+                sourceItem: {
+                  select: { id: true, orderId: true, orderNoSnapshot: true, bill: { select: { id: true, period: true } } },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!source) return null;
+    const { _count, items, ...bill } = source;
+    const result = await completeBillMembers(tx, { billId: id }, items, _count.items, request,
+      batch => tx.agentMonthlyBillItem.findMany({ ...batch, include: ownerItemInclude }));
+    // 翻页或筛选时，确认依据仍覆盖同一快照内的整张草稿。
+    const reviewToken = result.memberPage && bill.status === AgentMonthlyBillStatus.DRAFT
+      ? await readAgentBillReviewToken(tx, id) : undefined;
+    return { ...bill, ...result, ...(reviewToken ? { reviewToken } : {}) };
+  }, { isolationLevel: 'RepeatableRead' });
 }
 
 export async function getAgentMonthlyBillingStats() {

@@ -188,7 +188,7 @@ test('补收已保存而计入次月超时，在原页继续计入只记一次�
   await expectUnfinishedSurcharge(page);
   await expect(page.getByText('补收已保存，无需重新录入；计入后续账单未完成，请重试计入', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '计入后续账单', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('补收已记录，已计入后续账单');
+  await expect(page.getByRole('status')).toHaveText('补收已记录。草稿暂计 ¥ 10.00。');
   const once = { credits: ['10.00'], allocations: ['10.00'], targetTotal: '30.00' };
   expect(await readLedger(bills)).toEqual(once);
 
@@ -199,7 +199,7 @@ test('补收已保存而计入次月超时，在原页继续计入只记一次�
   await fillSurcharge(page);
   await page.getByRole('button', { name: '录入补收', exact: true }).click();
   await expect.poll(() => readLedger(bills)).toEqual({ credits: ['10.00', '10.00'], allocations: ['10.00', '10.00'], targetTotal: '40.00' });
-  await expect(page.getByRole('status')).toHaveText('补收已记录，已计入后续账单');
+  await expect(page.getByRole('status')).toHaveText('补收已记录。草稿暂计 ¥ 10.00。');
   await expect(page.getByRole('listitem').filter({ hasText: '少收快递费' })).toHaveCount(2);
   expect(pageErrors).toEqual([]);
 });
@@ -226,7 +226,7 @@ test('补收已保存而计入次月超时，重新打开表单或使用旧页�
   await expectUnfinishedSurcharge(page);
   await expectResponsive(page);
   await page.getByRole('button', { name: '计入后续账单', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('补收已记录，已计入后续账单');
+  await expect(page.getByRole('status')).toHaveText('补收已记录。草稿暂计 ¥ 10.00。');
   const once = { credits: ['10.00'], allocations: ['10.00'], targetTotal: '30.00' };
   expect(await readLedger(bills)).toEqual(once);
 
@@ -269,7 +269,7 @@ test('补收金额校验失败后重填，仍按补收计入次月账单', async
   await expect(page.getByLabel('原因', { exact: true })).toHaveValue('核对后调整');
   await amountInput(page, '补收').fill('10');
   await page.getByRole('button', { name: '录入补收', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('补收已记录，已计入后续账单');
+  await expect(page.getByRole('status')).toHaveText('补收已记录。草稿暂计 ¥ 10.00。');
   expect(await readLedger(bills)).toEqual({ credits: ['10.00'], allocations: ['10.00'], targetTotal: '30.00' });
 
   // 登记成功后表单回到默认类型并清空，可继续录入下一笔。
@@ -307,7 +307,7 @@ test('脚本就绪前选补收并填写金额，之后继续填写、校验失�
 
   await amountInput(page, '补收').fill('10');
   await page.getByRole('button', { name: '录入补收', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('补收已记录，已计入后续账单');
+  await expect(page.getByRole('status')).toHaveText('补收已记录。草稿暂计 ¥ 10.00。');
   expect(await readLedger(bills)).toEqual({ credits: ['10.00'], allocations: ['10.00'], targetTotal: '30.00' });
   await expectDirection(page, '抵扣');
   await expect(amountInput(page, '抵扣')).toHaveValue('');
@@ -333,7 +333,7 @@ test('脚本未就绪时提交补收，校验失败保留类型、金额和原�
   await expectDirection(page, '补收');
   await expect(page.getByLabel('原因', { exact: true })).toHaveValue('核对后调整');
   await page.getByRole('button', { name: '录入补收', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('补收已记录，已计入后续账单');
+  await expect(page.getByRole('status')).toHaveText('补收已记录。草稿暂计 ¥ 10.00。');
   expect(await readLedger(bills)).toEqual({ credits: ['10.00'], allocations: ['10.00'], targetTotal: '30.00' });
   await expectDirection(page, '抵扣');
   await expect(amountInput(page, '抵扣')).toHaveValue('');
@@ -347,7 +347,7 @@ test('抵扣金额校验失败后重填，按抵扣计入；抵扣用尽后默�
   await expectDirection(page, '抵扣');
   await amountInput(page, '抵扣').fill('10');
   await page.getByRole('button', { name: '录入抵扣', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('抵扣已记录，已计入后续账单');
+  await expect(page.getByRole('status')).toHaveText('抵扣已记录。草稿暂计 ¥ 10.00。');
   expect(await readLedger(bills)).toEqual({ credits: ['-10.00'], allocations: ['-10.00'], targetTotal: '10.00' });
 
   // 剩余 90 元全部抵扣后只能补收，表单的默认类型随之改变。
@@ -365,7 +365,7 @@ test('抵扣金额校验失败后重填，按抵扣计入；抵扣用尽后默�
   await expectDirection(page, '补收');
   await amountInput(page, '补收').fill('10');
   await page.getByRole('button', { name: '录入补收', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('补收已记录，已计入后续账单');
+  await expect(page.getByRole('status')).toHaveText('补收已记录。草稿暂计 ¥ 10.00。');
   const ledger = await readLedger(bills);
   expect(ledger.credits).toEqual(['-10.00', '-90.00', '10.00']);
 });
@@ -430,7 +430,7 @@ test('另一窗口录入抵扣使本期为零后，按旧金额确认不会自�
   await amountInput(other, '抵扣').fill('20');
   await other.getByLabel('原因', { exact: true }).fill('质量调整');
   await other.getByRole('button', { name: '录入抵扣', exact: true }).click();
-  await expect(other.getByRole('status')).toHaveText('抵扣已记录，已计入后续账单');
+  await expect(other.getByRole('status')).toHaveText('抵扣已记录。草稿暂计 ¥ 20.00。');
 
   await page.getByRole('button', { name: '确认账单', exact: true }).click();
   await expectReviewRequired(page, '0.00');
@@ -470,7 +470,7 @@ test('抵扣超过次月账单金额时，提示已计入的金额与剩余待�
   await amountInput(page, '抵扣').fill('30');
   await page.getByLabel('原因', { exact: true }).fill('质量调整');
   await page.getByRole('button', { name: '录入抵扣', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('抵扣已记录，已计入后续账单 ¥ 20.00，剩余 ¥ 10.00 待计入之后的账单');
+  await expect(page.getByRole('status')).toHaveText('抵扣已记录。草稿暂计 ¥ 20.00，待抵扣 ¥ 10.00。余额将计入后续账单，无需再次录入。');
   expect(await readLedger(bills)).toEqual({ credits: ['-30.00'], allocations: ['-20.00'], targetTotal: '0.00' });
 });
 

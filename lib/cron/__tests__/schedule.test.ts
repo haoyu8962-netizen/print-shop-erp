@@ -25,5 +25,7 @@ describe('cron schedule helpers', () => {
     expect(isStrictYmd('2026-02-30')).toBe(false);
     expect(isStrictYearMonth('2026-12')).toBe(true);
     expect(isStrictYearMonth('2026-13')).toBe(false);
+    expect(isStrictYearMonth('0026-02')).toBe(false);
+    expect(isStrictYearMonth('1986-02')).toBe(true);
   });
 });

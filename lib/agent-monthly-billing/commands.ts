@@ -247,7 +247,8 @@ export async function markAgentMonthlyBillPaid(
   const referenceNo = normalizeOptionalText(input.referenceNo, 100, '流水号');
 
   return db.$transaction(async (tx) => {
-    await lockSettlementCutoffShared(tx);
+    // 收款只改变已确认账单的收款状态，不改变候选工单、结算金额或草稿分摊。
+    // 保留账期、账单和请求锁，同一账单的确认与收款仍顺序执行。
     const identity = await billIdentity(tx, input.billId);
     await lockAgentPeriod(tx, identity.agentUserId, identity.period);
     await lockAgentBill(tx, input.billId);

@@ -216,7 +216,7 @@ export async function handleOrderPdfGet(_req: NextAuthRequest, ctx: Params): Pro
 
 // RFC 5987 / 6266: ship an ASCII fallback for legacy clients and the
 // UTF-8 spelling via filename*= for anything modern. orderNo is ASCII
-// today (GD-YYMMDD-XXX) but the customer name can contain Chinese, and the
+// today (GD-YYMMDD-0001 through 9999) but the customer name can contain Chinese, and the
 // extra header is cheap.
 function buildAttachmentHeader(filename: string): string {
   const ascii = filename.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');

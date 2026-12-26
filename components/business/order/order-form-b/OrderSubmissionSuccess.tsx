@@ -6,8 +6,10 @@ import { cn } from '@/lib/utils';
 export type OrderSubmissionSuccessAction = {
   label: string;
   disabled?: boolean;
-  onClick: () => void;
-};
+} & (
+  | { type?: 'button'; onClick: () => void }
+  | { type: 'submit'; onClick?: never }
+);
 
 export type OrderSubmissionSuccessProps = {
   orderNumber: string;
@@ -68,8 +70,8 @@ export function OrderSubmissionSuccess({
         )}
       >
         <Button
-          type="button"
-          className="min-h-11"
+          type={primaryAction.type ?? 'button'}
+          className="min-h-11 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           disabled={primaryAction.disabled}
           onClick={primaryAction.onClick}
         >
@@ -77,7 +79,7 @@ export function OrderSubmissionSuccess({
         </Button>
         {secondaryAction ? (
           <Button
-            type="button"
+            type={secondaryAction.type ?? 'button'}
             variant="outline"
             className="min-h-11"
             disabled={secondaryAction.disabled}

@@ -18,6 +18,7 @@ let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
 beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.useFakeTimers();
   refresh.mockReset();
   host = document.createElement('div');
@@ -26,9 +27,13 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
-  vi.useRealTimers();
+  try {
+    act(() => root.unmount());
+  } finally {
+    host.remove();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });
 
 function render(pendingSignature: string) {

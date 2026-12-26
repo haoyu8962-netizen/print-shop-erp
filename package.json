@@ -35,6 +35,7 @@
     "check:dead-code": "node scripts/dead-code-scan.mjs",
     "check:docs": "node scripts/check-doc-drift.mjs --check",
     "audit:review-data": "tsx scripts/audit-review-data-integrity.ts",
+    "audit:capacity": "tsx scripts/audit-capacity.ts",
     "agent:next": "node scripts/agent-next-task.mjs",
     "db:migrate": "prisma migrate dev",
     "db:seed": "prisma db seed",

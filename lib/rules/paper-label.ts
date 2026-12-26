@@ -2,7 +2,7 @@
 // 只影响显示：库里的纸张名称、计价键和历史价格都保持原样，所以每个
 // 展示纸张的地方都要经过 paperDisplayLabel，不能直接改存储值。
 
-const PAPER_TERMS: ReadonlyArray<readonly [RegExp, string]> = [
+export const PAPER_TERMS: ReadonlyArray<readonly [RegExp, string]> = [
   [/珠光(?:闪红|暗红)/gu, '暗红珠光纸'],
   [/珠光艳闪/gu, '艳红珠光纸'],
   [/金葱(?!纸)/gu, '金葱纸'],

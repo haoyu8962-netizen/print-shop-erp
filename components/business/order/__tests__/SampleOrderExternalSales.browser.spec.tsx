@@ -1,4 +1,3 @@
-import type { ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { useForm } from 'react-hook-form';
@@ -19,13 +18,6 @@ vi.mock('@/actions/design-upload', () => ({ signDesignUploadAction: vi.fn(), rec
   listOrderItemDesignsAction: vi.fn(async () => ({ ok: true, designs: [] })), refreshDesignFilesAction: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push, replace: mocks.push, refresh: vi.fn() }) }));
 vi.mock('next/image', () => ({ default: ({ alt }: { alt: string }) => <span>{alt}</span> }));
-vi.mock('next/link', () => ({
-  __esModule: true,
-  default: ({ prefetch: _prefetch, ...props }: ComponentProps<'a'> & { prefetch?: boolean }) => {
-    void _prefetch;
-    return <a {...props} />;
-  },
-}));
 import { SalesWorkbench } from '@/components/business/workbench/SalesWorkbench';
 import { OrderSampleEntry } from '../OrderSampleEntry';
 

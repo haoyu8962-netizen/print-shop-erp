@@ -2,6 +2,8 @@ import type Decimal from 'decimal.js';
 import { firstSearchParam, paginateItems, parsePositiveInt } from '@/lib/admin/table';
 import { readBillSettlementDetail } from './settlement-detail';
 
+export const BILL_ITEM_PAGE_SIZE = 30;
+
 type Item = { orderNoSnapshot: string; settlementDetailSnapshot?: unknown; settledFeeSnapshot: Decimal.Value; order: { customName: string | null } };
 export function billItemName(item: Omit<Item, 'orderNoSnapshot'>) {
   const detail = readBillSettlementDetail(item.settlementDetailSnapshot, item.settledFeeSnapshot);
@@ -10,7 +12,7 @@ export function billItemName(item: Omit<Item, 'orderNoSnapshot'>) {
 
 export function billItemPage<T extends Item>(items: T[], params: { q?: string | string[]; page?: string | string[] }) {
   const q = firstSearchParam(params.q).trim().slice(0, 100);
-  return { ...paginateItems(filterBillItems(items, q), parsePositiveInt(params.page, { defaultValue: 1 }), 30), q };
+  return { ...paginateItems(filterBillItems(items, q), parsePositiveInt(params.page, { defaultValue: 1 }), BILL_ITEM_PAGE_SIZE), q };
 }
 
 export function filterBillItems<T extends Item>(items: T[], q: string): T[] {

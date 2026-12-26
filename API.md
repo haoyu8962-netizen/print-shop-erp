@@ -39,7 +39,8 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 - `sales` 为销售用户 ID；`customer/paper/supplier` 为全称；`craft` 为工艺枚举或字典 ID；`q` 为工单或物料关键词。采购库存不应用销售/客户/工艺/纸张条件；总览仅应用日期与销售。`inventoryKind=purchases|receipts|stock` 选择采购库存明细，默认 purchases。
 - 免费重做的 `sales` 筛选、明细名称及销售汇总取原单销售，创建重做的管理员不参与归属。`customer` 只读消费历史客户列，不恢复已停用的工单客户录入。
 - 成本中的生产申请、OPEN/CONFLICT 核对及 WAGES_DUE 待补工资使原单和关联重做处于待核范围；已有成本照常展示，该单不计入可核对差额。日薪保底补足不擅自分配到工单成本。
-- `page` 只影响页面；CSV 导出全部匹配明细和汇总。每类源记录最多 30,000 条（成本含关联重做）；超限、日期/视图/页码非法或重复参数返回 400，提示缩小范围，不输出截断合计。未登录、账号停用或角色无权限返回 401。数据库异常不伪装成空报表。
+- `page` 只影响页面。CSV 导出全部匹配明细和汇总。`structure` 允许最多 100,000 张工单、500,000 条款式，每个维度导出最多 30,000 组，文件最多 64 MiB。页面每个维度显示前 20 组和总组数，款式每页 25 条。其他视图导出仍按每类源记录 30,000 条限制，成本含关联重做。
+- 超出范围、日期或页码非法、视图无效或参数重复返回 400。登录失效或无权限返回 401。分析排队超限、数据库繁忙或查询被取消返回 503。错误响应为 `private, no-store` JSON，只有完整报表可下载。
 - 返回 UTF-8 BOM CSV，附件下载、`private, no-store`、`nosniff`；Decimal 金额两位、原单价四位，文本转义并防公式注入，未知金额标为“待核对”。库存参考金额先按每种物料取到分再合计，与车间用料页面相同。当前库存和当前待收款不代表所选历史日余额。
 - 分析使用只读、RepeatableRead 事务和查询超时；不创建/修改订单、账单、工资、采购或库存记录。日期和金额口径详见[经营概览方案](docs/audits/2026-10-03-analytics-refactor-plan.md)。
 
@@ -183,7 +184,7 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 | 路径 | 可选 JSON 输入 | 默认业务范围 |
 |---|---|---|
 | `/api/cron/daily-salary` | `{ "date": "YYYY-MM-DD" }` | 上海日历昨天；格式错误为 `400`，当天为 `400 open date`，未来日期为 `400 future date` |
-| `/api/cron/generate-bills` | `{ "period": "YYYY-MM" }` | 上海日历上月；显式空值或格式错误为 `400`，当月和未来月份为 `400 period is not closed`，不创建任务 |
+| `/api/cron/generate-bills` | `{ "period": "YYYY-MM" }` | 上海日历上月，年份 1000 至 9999，月份 01 至 12。显式空值或格式错误为 `400`，当月和未来月份为 `400 period is not closed`，不创建任务 |
 | `/api/cron/outsource-overdue` | 无 | 入队时确定上海业务日，按该日期扫描及去重 |
 | `/api/cron/order-overdue` | 无 | 入队时确定上海业务日，按该日期扫描及去重 |
 | `/api/cron/order-export-cleanup` | 无 | 当前上海业务日清理范围 |
@@ -191,6 +192,8 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 | `/api/cron/production-alerts` | 无 | 报工超前与下发未认领扫描 |
 
 `hourly-payroll`、`cs-settle`、`cs-period-ending` 三个端点已于 2026-09-24 删除（SPEC §L），请求返回 404。
+
+`order-overdue` 每次最多选择 200 张。执行结果中 `overdueCount` 为本次选择数量，`remainingCount` 为尚未入选数量。`truncated=true` 时另有 `attentionUrl=/owner/attention?kind=due`。优先选择尚无本轮逾期成功记录的工单，其次按上次成功时间从早到晚选择。同一成功时间下积压超过上限时按上海业务日轮换。数量用于核对名单，送达情况查通知记录。`durable` 模式的 HTTP 回执只表示已入队。
 
 调用方不得依赖响应中的金额、人员清单或逐行错误；cron 响应保持 counts/status 级别，细节在受权限保护的后台页面和日志中查看。
 
@@ -204,6 +207,8 @@ HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Contro
 并增加同值 `failed` 与去重字符串数组 `errorCodes`，供后台任务错误摘要展示。
 非空错误数组使用 `BillGenerationIncomplete` 类别码；不把人员、客户信息或逐行错误正文放入错误码。
 v2 月账单入账前使用 Decimal 核对加工费＋对客收费明细＝工单总额＝结算金额。异常工单包含工单号写入内部 `errors`，所属销售当月账单整张保持原样，其他销售正常继续；cron 将这些失败计入 `failed/errorCount`，手动生成返回明确的部分失败结果。
+
+手动生成和定时任务均限已结束的上海自然月。单个销售的工单合计超出数据库范围时保留该销售原草稿。其他销售可正常生成。整笔补收超出本期可容纳金额时保留待分配金额。未预期的事务错误会使本次写入整体回滚。
 
 无错误时 `errorCodes` 为 `[]`；`daily-salary` 成功结果另带 `failed: 0`。
 
@@ -363,6 +368,10 @@ pnpm test --run
 
 `route.ts` 仅导出 HTTP 方法与 Next.js 路由配置。可测试的处理函数放在相邻 `handler.ts`，仍由 `route.ts` 中的 `auth(handler)` 包装；权限、资源范围和 HTTP 地址保持不变。
 
+### 工单号
+
+`createOrder` 和免费重做共用 `GD-YYMMDD-序号`。上海自然日首次编号从 `0001` 开始，每库每天最多 9,999 个。切换当日已有三位号时延续到 `999` 后接 `1000`。接口与文件名保留旧号，客户端应将工单号作为完整字符串传递。编号用尽或当天已有异常编号时建单返回业务错误。
+
 ### 逐地址发货登记
 
 `registerShipmentAction(FormData)` 仅允许具有 `order:ship` 权限的管理员，领域层再次检查管理员身份及地址所属工单。参数：`orderId`、`shipmentId`、`expectedVersion`（地址登记版本）、工单的 `expectedRevision/expectedEditVersion/expectedWorkOrderVersion/expectedPriceRevision`、UUID `idempotencyKey`、`trackingNo`、`carrierCode`（空/ZTO/SF/OTHER）、`carrierName`、`confirm`（true/false），可选 `photo` 文件。返回 `{ok,message}`，不返回内部错误。仅保存资料（`confirm=false`）且没有附照片、运单号与物流公司均与已保存内容一致时，返回 `unchanged: true`，不增加地址登记版本和工单版本，也不写日志；未登记过的地址因此仍可分货。
@@ -493,11 +502,11 @@ Proxy 仅将包含非空 `user.id`、合法且未过期 `expires` 的 session �
 
 月账单生成、确认、收款与抵扣 action 在 strict schema 前仅过滤字段名以 `$ACTION_` 开头的 React 表单协议元数据；未知业务字段仍拒绝。该兼容处理不改变账单冻结、Decimal 金额、幂等键或历史快照。
 
-`confirmAgentMonthlyBillAction(billId, previous, form)`（ADMIN，`bill:manage`）必须提交 `reviewToken`，即账单详情页显示的金额、工单明细与跨月调整的标识（`lib/agent-monthly-billing/review-token.ts`）。确认时在账单锁内按最新结算更新草稿并重新计算标识；不一致时保存更新后的草稿、不确认、不生成零元收款记录，返回 `error` 并刷新页面供重新核对。已确认账单以相同标识重复提交返回原结果，标识不同则提示刷新。
+`confirmAgentMonthlyBillAction(billId, previous, form)`（ADMIN，`bill:manage`）必须提交 `idempotencyKey` 和 `reviewToken`。后者覆盖整张账单的金额、工单明细与跨月调整，搜索和翻页不改变核对范围（`lib/agent-monthly-billing/review-token.ts`）。确认时在账单锁内按最新结算更新草稿并重新计算标识；不一致时保存更新后的草稿、不确认、不生成零元收款记录，返回 `error` 并刷新页面供重新核对。已确认账单以相同标识重复提交返回原结果，标识不同则提示刷新。
 
 `markAgentMonthlyBillPaidAction(billId, previous, form)`（ADMIN，`bill:mark-paid`）只按账单锁定金额登记一张收款记录。账单已收款时，提交的收款方式和流水号与已登记的相同视为重复提交，返回原结果；不同则不写入、不刷新页面，返回 `error`，提示中列出已登记的金额、时间、方式和流水号，并说明本次资料未保存。
 
-`createAgentMonthlyBillCreditAction(billId, previous, form)`（ADMIN，`bill:manage`）先保存抵扣或补收，再计入后续草稿账单。成功提示按本笔全部计入记录（含已确认账单上的计入，与来源明细同一口径 `creditAllocationSummary`）说明：全部计入、尚未计入，或已计入金额与剩余待计入金额。未保存的 `invalid` / `error` 结果带 `entry`（提交的类型、金额和原因），供重新载入的页面保留输入。保存成功而计入失败时返回 `{ status: 'error', adjustmentSaved: true }`，页面改为提供 `resumeAgentMonthlyBillCreditAction(billId, previous, form)`（同权限，仅接受 `creditId`，校验记录属于该账单），只重新计入原记录。来源工单存在已保存、可计入却未计入的记录时，新的录入被拒绝；完成计入后可继续登记，金额与原因相同的独立记录不受限制。
+`createAgentMonthlyBillCreditAction(billId, previous, form)`（ADMIN，`bill:manage`）先保存抵扣或补收，再计入后续草稿账单。成功提示按本笔全部计入记录（含已确认账单上的计入，与来源明细同一口径 `creditAllocationSummary`）分别列出已确认、草稿暂计和剩余待计入金额中的非零项。暂时没有后续草稿时提示待计入。未保存的 `invalid` / `error` 结果带 `entry`（提交的类型、金额和原因），供重新载入的页面保留输入。保存成功而计入失败时返回 `{ status: 'error', adjustmentSaved: true }`，页面改为提供 `resumeAgentMonthlyBillCreditAction(billId, previous, form)`（同权限，仅接受 `creditId`，校验记录属于该账单），只重新计入原记录。来源工单存在已保存、可计入却未计入的记录时，新的录入被拒绝；完成计入后可继续登记，金额与原因相同的独立记录不受限制。
 
 部署 jobs gate 仅在明确的 development/test inline 模式与完整健康摘要一致时接受 optional/null 机器人状态；production 仍拒绝 null、必需 worker 缺失或版本不符。production smoke 对无效 cron token 只接受 401，缺配置的 503 失败。
 

@@ -158,6 +158,16 @@ describe('requestAgentMonthlyBillExportAction', () => {
     expect(revalidatePathMock).toHaveBeenCalledWith('/owner/agent-bills');
   });
 
+  it.each([{ code: 'P2024' }, { code: 'P2028' }, { code: 'P2010', meta: { code: '57014' } }])(
+    '导出请求超时后提示先核对导出记录 %j', async error => {
+      exportMock.requestAgentMonthlyBillExport.mockRejectedValueOnce(error);
+      await expect(requestAgentMonthlyBillExportAction(null, form())).resolves.toEqual({
+        status: 'error', message: '系统繁忙，请先刷新导出记录，核对后再试。',
+      });
+      expect(revalidatePathMock).toHaveBeenCalledWith('/owner/agent-bills');
+    },
+  );
+
   it('rethrows unknown request failures (e.g. database errors)', async () => {
     const failure = new Error('connection reset');
     exportMock.requestAgentMonthlyBillExport.mockRejectedValueOnce(failure);

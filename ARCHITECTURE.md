@@ -7,6 +7,15 @@ applies_to: repository source at last_verified
 
 # 系统架构
 
+## 单厂建单、月结与工艺分析
+
+- 每厂独立编号。`lib/order/order-number.ts` 在工单事务内取得上海日期锁，普通工单与免费重做共用当日数字序号。请求重放返回已创建的工单。
+- `lib/agent-monthly-billing/generation.ts` 在同一结算截止点找出销售，按销售分批读取工单和收费，先核验完整金额再更新草稿。`draft-members.ts` 同步变化的明细。确认发货继续与月结互斥。单独保存物流只锁定工单，确认收款只需保护同一销售账期、账单与请求。
+- `member-query.ts` 限制账单页面读取量并核对归属。`review-token.ts` 分批核对整张账单，沿用现有确认标识。管理员导出分批保存请求时的快照，后台读取快照生成工作簿。销售导出按本人账单和筛选条件取数。
+- 工艺与纸张页面和 CSV 共用 `lib/analytics/structure-source.ts` 中的筛选与分组规则。每次请求使用独立的只读事务。数据库计算分组和总量，页面只取当前页，CSV 通过游标读取。服务端分批压缩、核对总行数并提交事务后再传输普通 CSV。`structure-queue.ts` 在开启事务前限制并发与等待时间。
+
+负载样本、容量查询与运行条件见[单厂容量验证](docs/audits/2026-12-26-capacity.md)。
+
 ## 2026-12-25 重做完工
 
 - `lib/order/rework.ts` 在创建事务内共用收件资料与包装事实。旧流程投产后没有内部步骤时，由 `lib/production-completion.ts` 核对完工条件。存量单只在管理员明确指定的维护操作中推进，见[部署指南](docs/部署指南.md)。

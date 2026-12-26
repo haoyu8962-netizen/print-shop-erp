@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { AgentMonthlyBillStatus } from '@/generated/prisma/enums';
 import { requirePermission } from '@/lib/auth/permissions';
 import { backgroundJobsMode } from '@/lib/background-jobs/mode';
+import { isDatabaseBusyError, isDatabaseQueryCancelled } from '@/lib/database-errors';
 import {
   AgentMonthlyBillExportActorInvalidError,
   AgentMonthlyBillExportExpiredError,
@@ -84,6 +85,9 @@ export async function requestAgentMonthlyBillExportAction(
 
 /** Expected, user-recoverable failures of request/inline processing. */
 function knownFailureMessage(error: unknown): string | null {
+  if (isDatabaseBusyError(error) || isDatabaseQueryCancelled(error)) {
+    return '系统繁忙，请先刷新导出记录，核对后再试。';
+  }
   if (error instanceof AgentMonthlyBillExportExpiredError) {
     return '这次导出请求已过期，请重新导出。';
   }

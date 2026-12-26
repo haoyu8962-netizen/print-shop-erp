@@ -60,7 +60,7 @@ export async function exportSalesBillItems(actor: Actor, id: string, params: URL
   if (!/^[A-Za-z0-9_-]{1,128}$/u.test(id)) throw new SalesBillExportNotFoundError();
   const parsed = searchSchema.safeParse(params.get('q') ?? '');
   if (!parsed.success) throw new SalesBillExportInputError('搜索内容过长，请缩短后重新导出。');
-  const bill = await getSalesMonthlyBill(actor, id);
+  const bill = await getSalesMonthlyBill(actor, id, { kind: 'export', q: parsed.data, assertLimit: assertRowLimit });
   if (!bill) throw new SalesBillExportNotFoundError();
   const items = filterBillItems(bill.items, parsed.data);
   assertRowLimit(items.length);

@@ -2,13 +2,17 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { Role } from '@/generated/prisma/enums';
 const { findMany, findFirst } = vi.hoisted(() => ({ findMany: vi.fn(), findFirst: vi.fn() }));
 vi.mock('server-only', () => ({}));
-vi.mock('@/lib/db', () => ({ db: { agentMonthlyBill: { findMany, findFirst } } }));
+vi.mock('@/lib/db', () => {
+  const db = { agentMonthlyBill: { findMany, findFirst } };
+  return { db: { ...db, $transaction: (callback: (tx: typeof db) => unknown) => callback(db) } };
+});
 import { exportSalesBillItems, exportSalesBillList } from '../sales-export';
 const actor = { id: 'sales-a', role: Role.SALES };
 const item = (i: number) => ({ id: `item-${i}`, orderNoSnapshot: `ORDER-${i}`, workOrderVersionSnapshot: 1, orderStatusSnapshot: 'SETTLED', settledAtSnapshot: new Date('2026-08-01T00:00:00Z'), settledFeeSnapshot: '0.10', order: { customName: '现在改名' }, settlementDetailSnapshot: { schemaVersion: 1, orderName: `历史名称${i}`, processingAmount: '0.10', charges: [] } });
 beforeEach(() => { findMany.mockReset().mockResolvedValue([]); findFirst.mockReset().mockResolvedValue(bill({ status: 'DRAFT', items: Array.from({ length: 65 }, (_, i) => item(i)) })); });
 function bill(overrides: Record<string, unknown> = {}) {
-  return { period: '2026-08', status: 'CONFIRMED', memberSubtotal: '6.50', adjustmentAmount: '0.00', totalAmount: '6.50', adjustments: [], items: [], ...overrides };
+  const count = Array.isArray(overrides.items) ? overrides.items.length : 0;
+  return { period: '2026-08', status: 'CONFIRMED', memberSubtotal: '6.50', adjustmentAmount: '0.00', totalAmount: '6.50', adjustments: [], items: [], _count: { items: count }, ...overrides };
 }
 const rows = (csv: string) => csv.split('\r\n').filter(Boolean);
 

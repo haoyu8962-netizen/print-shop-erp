@@ -1,4 +1,6 @@
 import 'server-only';
+import type { Prisma } from '@/generated/prisma/client';
+import { completeBillMembers, firstMembers, type MemberRequest } from './member-query';
 import { Role } from '@/generated/prisma/enums';
 import { db } from '@/lib/db';
 import Decimal from 'decimal.js';
@@ -45,27 +47,42 @@ export async function listSalesMonthlyBills(actor: Actor, filter: AgentBillSearc
   }, { isolationLevel: 'RepeatableRead' });
 }
 
-export async function getSalesMonthlyBill(actor: Actor, id: string) {
-  return db.agentMonthlyBill.findFirst({
-    where: { ...scope(actor), id },
-    select: { ...select,
-      receipt: { select: { amount: true, receivedAt: true, paymentMethod: true, referenceNo: true } },
-      items: { orderBy: [{ settledAtSnapshot: 'asc' }, { id: 'asc' }], select: {
-        id: true, orderId: true, orderNoSnapshot: true, workOrderVersionSnapshot: true, orderStatusSnapshot: true,
-        settledFeeSnapshot: true, settledAtSnapshot: true, settlementDetailSnapshot: true,
-        // 只取工单名称作明细标签；当前价格等工单事实仍不出现在销售账单投影里。
-        order: { select: { customName: true } },
-        credits: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: {
-          id: true, requestedAmount: true, createdAt: true,
-          allocations: { where: { bill: scope(actor) }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: {
-            // 目标账单状态：草稿上的分摊只算“暂计抵扣”，不能与已确认抵扣合并展示。
-            id: true, amount: true, bill: { select: { id: true, period: true, status: true } },
-          } },
-        } },
-      } },
-      adjustments: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: {
-        id: true, amount: true, credit: { select: { sourceItem: { select: { orderNoSnapshot: true, bill: { select: { id: true, period: true } } } } } },
-      } },
+export async function getSalesMonthlyBill(actor: Actor, id: string, request?: MemberRequest) {
+  const owner = scope(actor);
+  const itemFields = {
+    id: true, orderId: true, orderNoSnapshot: true, workOrderVersionSnapshot: true, orderStatusSnapshot: true,
+    settledFeeSnapshot: true, settledAtSnapshot: true, settlementDetailSnapshot: true,
+    order: { select: { customName: true } },
+    credits: {
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true, requestedAmount: true, createdAt: true,
+        allocations: {
+          where: { bill: owner }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: { id: true, amount: true, bill: { select: { id: true, period: true, status: true } } },
+        },
+      },
     },
-  });
+  } satisfies Prisma.AgentMonthlyBillItemSelect;
+  return db.$transaction(async tx => {
+    const bill = await tx.agentMonthlyBill.findFirst({
+      where: { ...owner, id },
+      select: {
+        ...select,
+        receipt: { select: { amount: true, receivedAt: true, paymentMethod: true, referenceNo: true } },
+        items: { ...firstMembers(request), select: itemFields },
+        adjustments: {
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: {
+            id: true, amount: true,
+            credit: { select: { sourceItem: { select: { orderNoSnapshot: true, bill: { select: { id: true, period: true } } } } } },
+          },
+        },
+      },
+    });
+    if (!bill) return null;
+    const result = await completeBillMembers(tx, { billId: id, bill: owner }, bill.items, bill._count.items, request,
+      batch => tx.agentMonthlyBillItem.findMany({ ...batch, select: itemFields }));
+    return { ...bill, ...result };
+  }, { isolationLevel: 'RepeatableRead' });
 }

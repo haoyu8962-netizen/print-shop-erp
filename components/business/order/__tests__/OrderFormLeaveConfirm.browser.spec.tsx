@@ -138,7 +138,16 @@ it('④ the single-order success view offers exactly one way back to the list (t
   const returns = [...document.querySelectorAll('a, button')].filter((element) => element.textContent?.includes('返回工单列表'));
   expect(returns).toHaveLength(1);
   expect(returns[0].closest('[data-slot="page-header"]')).not.toBeNull();
-  await expect.element(page.getByRole('button', { name: '再建一单' })).toBeVisible();
+  const again = page.getByRole('button', { name: '再建一单' });
+  await expect.element(again).toBeVisible();
+  const form = (again.element() as HTMLButtonElement).form!;
+  const submit = vi.fn((event: SubmitEvent) => event.preventDefault());
+  form.addEventListener('submit', submit);
+  await again.click();
+  expect(submit).toHaveBeenCalledOnce();
+  expect(form.method).toBe('get');
+  expect(form.getAttribute('action')).toBe('/orders/new');
+  expect([...new FormData(form)]).toEqual([]);
   await back().click();
   expect(mocks.navigations).toEqual(['/orders']);
 });

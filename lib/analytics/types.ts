@@ -1,5 +1,5 @@
 export type AnalyticsCell = { value: string | null; format?: 'money' | 'quantity' | 'price'; href?: string };
-export type AnalyticsTable = { title: string; columns: string[]; rows: AnalyticsCell[][]; note?: string };
+export type AnalyticsTable = { title: string; columns: string[]; rows: AnalyticsCell[][]; note?: string; totalRows?: number };
 export type AnalyticsMetric = AnalyticsCell & { label: string; hint?: string };
 export type AnalyticsGroup = { name: string; value: string; count: number; href?: string };
 export type AnalyticsReport = {

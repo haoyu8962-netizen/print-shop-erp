@@ -29,6 +29,43 @@ describe('PM2 production binding', () => {
     expect(light?.node_args).toMatch(/(?:^|\s)--import\s+tsx(?:\s|$)/);
     expect(heavy?.node_args).toMatch(/(?:^|\s)--import\s+tsx(?:\s|$)/);
   });
+
+  it.each(['../ecosystem.config.cjs', '../ecosystem.loadtest.config.cjs'])('月结进程保留重启阈值并限制新生代内存 %s', filename => {
+    const { apps } = require(filename) as {
+      apps: Array<{ name: string; node_args: string; max_memory_restart: string }>;
+    };
+    const web = apps.find(app => !app.name.includes('-worker-'));
+    const light = apps.find(app => app.name.endsWith('-worker-light'));
+    const heavy = apps.find(app => app.name.endsWith('-worker-heavy'));
+    const compact = expect.arrayContaining(['--max-semi-space-size=2', '--optimize-for-size']);
+    expect(light?.max_memory_restart).toBe('384M');
+    expect(light?.node_args.split(' ')).toEqual(compact);
+    expect(heavy?.node_args).not.toContain('--optimize-for-size');
+    if (web?.max_memory_restart === '512M') {
+      expect(web.node_args.split(' ')).toEqual(compact);
+    } else {
+      expect(web?.max_memory_restart).toBe('768M');
+      expect(web?.node_args).not.toContain('--optimize-for-size');
+    }
+  });
+
+  it('低内存部署限制网页进程的内存占用', () => {
+    const filename = require.resolve('../ecosystem.config.cjs');
+    const previous = process.env.ERP_LOW_MEMORY;
+    process.env.ERP_LOW_MEMORY = '1';
+    delete require.cache[filename];
+    try {
+      const { apps } = require(filename) as typeof config;
+      const web = apps.find(app => app.name === 'print-shop-erp');
+      expect(web?.node_args?.split(' ')).toEqual(expect.arrayContaining([
+        '--max-old-space-size=384', '--max-semi-space-size=2', '--optimize-for-size',
+      ]));
+    } finally {
+      if (previous === undefined) delete process.env.ERP_LOW_MEMORY;
+      else process.env.ERP_LOW_MEMORY = previous;
+      delete require.cache[filename];
+    }
+  });
 });
 
 // L-15 follow-up：PM2 用 ecosystem 文件 startOrReload 时，应用环境取自文件里
