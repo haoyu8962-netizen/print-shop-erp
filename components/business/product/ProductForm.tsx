@@ -111,7 +111,6 @@ export function ProductForm(props: Props) {
       ) : <>
       {isCreate ? (
         <Disclosure
-          className="rounded-lg border border-dashed p-3"
           open={Boolean(errs.code?.[0])}
         >
           <DisclosureSummary className="text-muted-foreground">

@@ -25,9 +25,7 @@ export function OrderMaterialUsageEstimate({
   const unestimated = estimate.items.filter((item) => !item.bom);
   return (
     <section className="rounded-xl border bg-card p-6 shadow-sm space-y-4">
-      <div>
-        <Heading className="text-base font-semibold">物料用量估算</Heading>
-      </div>
+      <Heading className="text-base font-semibold">物料用量估算</Heading>
 
       {canManageBom && estimate.items.some((item) => !item.bom) ? (
         <Link href="/owner/boms" className="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4">
@@ -98,8 +96,8 @@ export function OrderMaterialUsageEstimate({
           </TableScrollArea>
 
           {estimate.totals.length > 0 ? (
-            <div className="rounded-lg border p-4">
-              <h3 className="mb-3 text-sm font-medium">
+            <div>
+              <h3 className="mb-2 text-sm font-medium">
                 {unestimated.length > 0 ? '已估算款式汇总' : '汇总'}
               </h3>
               {unestimated.length > 0 ? (
@@ -112,11 +110,11 @@ export function OrderMaterialUsageEstimate({
                     .join('；')}。按上表原因处理后，汇总才包含全部款式。`}
                 />
               ) : null}
-              <div className="grid gap-2 md:grid-cols-2">
+              <div className="grid gap-x-8 md:grid-cols-2">
                 {estimate.totals.map((material) => (
                   <div
                     key={material.materialId}
-                    className="flex items-center justify-between rounded-md border px-3 py-2 text-sm"
+                    className="flex items-center justify-between gap-3 border-b py-2 text-sm"
                   >
                     <span>
                       {material.code} · {externalPriceBusinessText(material.name)}

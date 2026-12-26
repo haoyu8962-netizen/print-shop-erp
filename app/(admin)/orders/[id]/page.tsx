@@ -23,7 +23,6 @@ import { OrderActivity } from '@/components/business/order/OrderActivity';
 import { PrintPageLink } from '@/components/business/order/PrintPageLink';
 import { readOrderActivity } from '@/lib/order/activity';
 import { ShipmentRegistrationForm } from '@/components/business/order/ShipmentRegistrationForm';
-import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { getAdminOrderDetailPresentation } from '@/lib/order/admin-detail-query';
 import { buildAdminOrderDetailModel } from '@/components/business/order/admin-order-detail-model';
 import { AdminOrderDetailView } from '@/components/business/order/AdminOrderDetailView';
@@ -625,11 +624,11 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
     customerCharges: (<Fragment key="customerCharges">{canViewCommercialAmounts && order.customerCharges.length > 0 ? (
         <section className="space-y-3 rounded-xl border bg-card p-4 shadow-sm sm:p-6">
           <h3 className="text-base font-semibold">对客收费明细</h3>
-          <ol className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
+          <ol className="min-w-0 divide-y">
             {order.customerCharges.map((charge) => (
               <li
                 key={charge.id}
-                className="admin-wrap-anywhere min-w-0 rounded-lg border p-3 text-sm"
+                className="admin-wrap-anywhere min-w-0 py-3 first:pt-0 last:pb-0 text-sm"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
@@ -894,15 +893,13 @@ function renderAdminDetailDelivery(context: AdminDetailContext) {
           ) : null}
         </div>
         {order.shipments.length === 0 ? <p className="text-sm text-muted-foreground">未填写发货地址{canEdit ? <> · <Link href={`/orders/${order.id}/edit`} className="inline-flex min-h-11 items-center underline">补充配送信息</Link></> : null}</p> : null}
-        <ol className="grid min-w-0 grid-cols-1 gap-4">
+        <ol className="min-w-0 divide-y">
           {order.shipments.map((shipment) => (
-            <li key={shipment.id} className="admin-wrap-anywhere min-w-0">
-              <Card className="min-w-0 gap-3 text-sm shadow-none">
-                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+            <li key={shipment.id} className="admin-wrap-anywhere min-w-0 space-y-3 py-4 text-sm first:pt-0 last:pb-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="font-semibold">地址 {shipment.sequence}</h4>
                   <ShipmentStatusBadge status={shipment.status} />
-                </CardHeader>
-                <CardContent className="min-w-0 space-y-3">
+                </div>
                   <div className="space-y-1">
                     {shipment.receiverName || shipment.receiverPhone ? (
                       <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -921,7 +918,7 @@ function renderAdminDetailDelivery(context: AdminDetailContext) {
                     </dl>
                   ) : null}
                   {shipment.lines.length ? (
-                    <ul aria-label={`地址 ${shipment.sequence} 的款式数量`} className="space-y-2 border-t pt-3">
+                    <ul aria-label={`地址 ${shipment.sequence} 的款式数量`} className="space-y-2">
                       {shipment.lines.map((line) => (
                         <li key={line.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                           <span className="min-w-0 text-muted-foreground">#{line.orderItem.sequence} {line.orderItem.name}</span>
@@ -950,8 +947,6 @@ function renderAdminDetailDelivery(context: AdminDetailContext) {
                     />
                   ) : null}
                   </OrderOperationResult>
-                </CardContent>
-              </Card>
             </li>
           ))}
         </ol>
@@ -1278,9 +1273,9 @@ function renderAdminDetailHistory(context: AdminDetailContext) {
               <StatusBadge tone="warning">有待审核申请</StatusBadge>
             ) : null}
           </div>
-          <ol className="space-y-3">
+          <ol className="divide-y">
             {order.changeRequests.map((request) => (
-              <li key={request.id} className="min-w-0 rounded-lg border p-3">
+              <li key={request.id} className="min-w-0 py-3 first:pt-0 last:pb-0">
                 <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
                   <ChangeRequestStatusBadge status={request.status} />
                   <span className="font-medium">
@@ -1558,11 +1553,11 @@ function renderAdminDetailRework(context: AdminDetailContext) {
             </div>
           ) : null}
           {order.reworkOrders.length > 0 ? (
-            <ul className="space-y-2">
+            <ul className="divide-y">
               {order.reworkOrders.map((rework) => (
                 <li
                   key={rework.id}
-                  className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm"
+                  className="flex min-w-0 flex-wrap items-center gap-2 py-3 first:pt-0 last:pb-0 text-sm"
                 >
                   <Badge variant="outline">重做单</Badge>
                   <Link
@@ -1792,11 +1787,11 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
         </p>
       ) : null}
       {order.packagingGroups.length === 0 ? (
-        <p className="rounded-lg border border-dashed px-3 py-4 text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           暂无包装组
         </p>
       ) : (
-        <ol className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
+        <ol className="min-w-0 divide-y">
           {order.packagingGroups.map((group) => {
             const unitsPerBag = group.lines.reduce(
               (sum, line) => sum + line.unitsPerBag,
@@ -1808,7 +1803,7 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
             return (
               <li
                 key={group.id}
-                className="admin-wrap-anywhere min-w-0 rounded-lg border p-3 text-sm"
+                className="admin-wrap-anywhere min-w-0 py-3 first:pt-0 last:pb-0 text-sm"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
@@ -1835,7 +1830,7 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
                   // 不包装没有包装费；历史记录保存过费用时仍列出。
                   !(unpacked && Number(group.subtotal) === 0) ? (
                   <>
-                    <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 rounded-md border bg-muted/20 p-3 text-xs">
+                    <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
                       <div>
                         <dt className="text-muted-foreground">{priceLabel}单价</dt>
                         <dd className="font-sans font-medium tabular-nums">

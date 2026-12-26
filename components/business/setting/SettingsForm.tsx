@@ -291,12 +291,12 @@ function ManagementNotificationRoutingField({
                 </NativeSelect>
               </div>
               {visibleChannels.length === 0 ? (
-                <p className="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   暂无企业微信群，请先到“推送配置”新建并验证群。
                 </p>
               ) : (
                 <div
-                  className="space-y-1 rounded-md border bg-background p-2"
+                  className="space-y-1"
                   role="group"
                   aria-label={`${role.label}接收群`}
                 >

@@ -119,7 +119,7 @@ export function CreateBundleForm({
           className="py-6"
         />
       ) : (
-        <TableScrollArea label="CDR 打包工单选择" className="rounded-md border">
+        <TableScrollArea label="CDR 打包工单选择">
           <table className="w-full text-sm">
             <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
               <tr>

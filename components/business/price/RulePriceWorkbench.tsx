@@ -634,7 +634,7 @@ function SelectedInlineDetail({
       {hasDraft ? (
         <dl
           aria-label={`${externalPriceBusinessText(item.name)}价格对比`}
-          className="grid min-w-0 gap-3 rounded-lg border bg-background p-3 text-sm sm:grid-cols-3"
+          className="grid min-w-0 gap-3 border-t pt-4 text-sm sm:grid-cols-3"
         >
           <div className="min-w-0">
             <dt className="text-xs text-muted-foreground">当前</dt>
@@ -680,7 +680,7 @@ function SelectedInlineDetail({
           {editor}
         </div>
       ) : hasDraft ? (
-        <p className="rounded-lg border bg-background p-3 text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           该项目不在当前调价草稿内，只能查看生效价。
         </p>
       ) : null}

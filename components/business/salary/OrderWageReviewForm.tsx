@@ -29,7 +29,7 @@ export function OrderWageReviewForm({ wage }: { wage: Wage }) {
       </div>)}
       <div className="space-y-1"><label className="text-sm" htmlFor={`wage-reason-${wage.id}`}>核定原因</label><Input id={`wage-reason-${wage.id}`} name="reason" minLength={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
     </fieldset>
-    {review ? <div className="space-y-3 rounded-lg border p-3 text-sm"><h4 className="font-medium">核定工单提成</h4>{wage.groups.map((group, i) => {
+    {review ? <div className="space-y-3 border-t pt-3 text-sm"><h4 className="font-medium">核定工单提成</h4>{wage.groups.map((group, i) => {
       const delta = group.voided ? new Decimal(group.voidedAdjustmentDelta) : new Decimal(amounts[i]!).minus(group.amount);
       return <p key={group.anchorId}>{group.name} · {formatYmd(group.date)}：{formatMoney(group.amount)} → {formatMoney(new Decimal(group.amount).plus(delta))}（差额 {formatMoneyDelta(delta)}）{group.voided && !delta.isZero() ? ' · 抵消已作废报工的人工调整' : ''}</p>;
     })}<p>核定金额计入对应师傅的工资，已有报工记录保留。</p><div className="flex flex-wrap gap-2"><Button type="submit" disabled={pending}>保存核定</Button><Button type="button" variant="outline" disabled={pending} onClick={() => setReview(false)}>返回修改</Button></div></div> : <Button type="button" variant="outline" disabled={pending || !valid} onClick={() => setReview(true)}>核对提成</Button>}

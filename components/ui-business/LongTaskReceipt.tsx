@@ -108,11 +108,11 @@ export function LongTaskReceipt({
       {history.length > 0 ? (
         <div>
           <h3 className="text-xs font-medium text-muted-foreground">最近生成</h3>
-          <ul className="mt-2 divide-y rounded-lg border">
+          <ul className="mt-1 divide-y">
             {history.map((item) => (
               <li
                 key={item.id}
-                className="flex min-w-0 flex-wrap items-baseline justify-between gap-2 px-3 py-2 text-sm"
+                className="flex min-w-0 flex-wrap items-baseline justify-between gap-2 py-2 text-sm"
               >
                 <span>
                   {item.createdAtLabel} · {item.actorName}

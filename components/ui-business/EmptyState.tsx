@@ -10,7 +10,6 @@ import {
   EMPTY_NO_ACCESS_HOME_HREF,
   EMPTY_NO_ACCESS_TITLE,
   EMPTY_NO_RESULT_DESCRIPTION,
-  emptyNoDataDescription,
   emptyNoDataTitle,
   emptyNoResultTitle,
 } from './empty-state-copy';
@@ -54,7 +53,7 @@ const KIND_ICONS: Record<EmptyStateKind, LucideIcon> = {
 function copyForKind(
   kind: EmptyStateKind,
   noun: string,
-): { title: string; description: string } {
+): { title: string; description?: string } {
   if (kind === 'no-access') {
     return {
       title: EMPTY_NO_ACCESS_TITLE,
@@ -69,7 +68,6 @@ function copyForKind(
   }
   return {
     title: emptyNoDataTitle(noun),
-    description: emptyNoDataDescription(noun),
   };
 }
 
@@ -140,7 +138,7 @@ function EmptyFrame({
       aria-live={kind === 'no-result' ? 'polite' : undefined}
       aria-atomic={kind === 'no-result' ? 'true' : undefined}
       className={cn(
-        'flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-muted/20 px-6 py-10 text-center',
+        'flex flex-col items-center justify-center gap-2 px-6 py-10 text-center',
         className,
       )}
     >

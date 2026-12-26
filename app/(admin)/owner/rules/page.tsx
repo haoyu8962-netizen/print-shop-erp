@@ -88,12 +88,12 @@ export default async function RuleCenterPage() {
                 </div>
               </div>
 
-              <div className="mt-4 divide-y rounded-lg border">
+              <div className="-mx-1 mt-3 divide-y">
                 {items.map((item) => (
                   <Link
                     key={item.id}
                     href={item.href}
-                    className="group flex min-h-11 min-w-0 items-center gap-3 px-3 py-2.5 text-sm transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                    className="group flex min-h-11 min-w-0 items-center gap-3 px-3 py-2.5 text-sm transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                   >
                     <span className="min-w-0 flex-1">
                       <span className="block font-medium">{item.label}</span>

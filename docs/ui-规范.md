@@ -135,6 +135,8 @@ gates:
 | 动作 | `Button`（原生 `<button>` 只允许在 `app/global-error.tsx`） |
 | 表单 | `Input`、`Textarea`、`Label`、`Checkbox`、`NativeSelect`（同一套规格见 `components/ui/field-styles.ts`；业务代码禁止原生 `<select>` / `<textarea>` / 可见 `<input>`，eslint 拦截） |
 | 容器 | `Card` 家族；手写卡面允许的唯一字面串是 `rounded-xl border bg-card p-4 shadow-sm`，新代码用 `Card` |
+| 卡内分组 | 一个区块只有一层外框。卡内的记录列表用 `divide-y`，事实列表与折叠区不加框，字段组用 `border-t` 分隔；带语义色的提示块、图片框、日历格除外 |
+| 统计数字组 | `StatGroup` 包 `StatCard`（ui-business），一组共用一张卡面 |
 | 提示 | `Alert` 家族 |
 | 普通模态 | `Dialog` |
 | 高风险确认 | `AlertDialog`（只经 `ConfirmActionDialog` 使用） |
@@ -263,6 +265,7 @@ gates:
 
 - 整页 / 区块用 `EmptyState`，表格用 `TableEmptyState`（`variant="table"` 输出合法 `<tr>`）。
 - 措辞：「暂无X」，X 为业务名词，无句号，无「还没有」；有筛选条件时「没有匹配的X」并给「清除筛选」动作。`EmptyState` 的 no-data / no-result 默认标题即此口径（P2-8，2026-09-09）；空态下方的引导整句允许带句号。
+- 空态不带边框和底色；no-data 默认只有标题，不预告「创建后会出现在这里」。
 - 计算暂不可用时，按 §7 提供原因与恢复动作。
 
 ### 5.6 错误态

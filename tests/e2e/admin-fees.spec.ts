@@ -63,8 +63,8 @@ test('管理员新建后编辑完整收费，重载保留且外部销售无入�
   await expect(editor.getByLabel('加工单价（元）', { exact: true })).toBeVisible();
   await editor.getByLabel('加工单价（元）', { exact: true }).fill('0.2');
   await editor.getByLabel('一次性费用（元）').fill('15');
-  const freight = editor.locator('div.rounded-lg').filter({ has: page.getByRole('heading', { name: '地址 1 · 快递费', exact: true }) });
-  const packing = editor.locator('div.rounded-lg').filter({ has: page.getByRole('heading', { name: '地址 1 · 包装耗材费', exact: true }) });
+  const freight = editor.locator('[data-slot="admin-fee-row"]').filter({ has: page.getByRole('heading', { name: '地址 1 · 快递费', exact: true }) });
+  const packing = editor.locator('[data-slot="admin-fee-row"]').filter({ has: page.getByRole('heading', { name: '地址 1 · 包装耗材费', exact: true }) });
   await freight.getByLabel('收费金额（元）').fill('6');
   await packing.getByLabel('收费金额（元）').fill('2');
   await editor.getByLabel('定价依据').fill('管理员确认全项收费');

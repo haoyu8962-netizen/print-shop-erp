@@ -10,10 +10,6 @@ export function emptyNoDataTitle(noun: string): string {
   return /^[A-Za-z0-9]/.test(noun) ? `暂无 ${noun}` : `暂无${noun}`;
 }
 
-export function emptyNoDataDescription(noun: string): string {
-  return `${noun}创建后会出现在这里。`;
-}
-
 export function emptyNoResultTitle(noun: string): string {
   return `没有匹配的${noun}`;
 }

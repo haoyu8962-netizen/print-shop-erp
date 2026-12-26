@@ -804,11 +804,11 @@ export function PublishCustomerPriceBookDraftForm({
         ) : null}
       </section>
 
-      <Disclosure className="rounded-lg border bg-card p-3">
+      <Disclosure className="border-t pt-3">
         <DisclosureSummary className="justify-between gap-3">
           <span>预约生效或补充发布说明（可选）</span>
         </DisclosureSummary>
-        <div className="mt-3 space-y-3 border-t pt-3">
+        <div className="mt-3 space-y-3">
           <div className="space-y-2">
             <Label htmlFor={effectiveFromId}>预约生效时间（上海时间）</Label>
             <Input
@@ -825,7 +825,7 @@ export function PublishCustomerPriceBookDraftForm({
               )}
             />
             <p className="text-xs text-muted-foreground">
-              留空即立即发布；只有已确定未来切换时刻时才需要预约。
+              留空即立即发布。
             </p>
             <FieldErrorMessages
               id={effectiveFromErrorId}
@@ -1656,7 +1656,7 @@ function DraftRuleProcessingFields({ model }: { model: ReturnType<typeof useDraf
           />
           <div className="min-w-0 space-y-2">
             <p className="text-sm font-medium">计价对象</p>
-            <p className="rounded-lg border bg-muted/30 px-3 py-2 text-sm">
+            <p className="text-sm">
               {conditionTarget === 'PACKAGING_GROUP' ? '包装组' : '款式'}
             </p>
             <input type="hidden" name="match.target" value={conditionTarget} />
@@ -1831,8 +1831,8 @@ function DraftRuleProcessingFields({ model }: { model: ReturnType<typeof useDraf
             />
           </div>
 
-          <fieldset className="min-w-0 rounded-lg border p-3">
-            <legend className="px-1 text-sm font-medium">颜色与烫金道数</legend>
+          <fieldset className="min-w-0 border-t pt-3">
+            <legend className="pr-2 text-sm font-medium">颜色与烫金道数</legend>
             <p className="mt-1 text-xs text-muted-foreground">
               精确值与范围不能同时填写。
             </p>
@@ -1849,8 +1849,8 @@ function DraftRuleProcessingFields({ model }: { model: ReturnType<typeof useDraf
             </div>
           </fieldset>
 
-          <fieldset className="min-w-0 rounded-lg border p-3">
-            <legend className="px-1 text-sm font-medium">实际尺寸、克重与订单范围</legend>
+          <fieldset className="min-w-0 border-t pt-3">
+            <legend className="pr-2 text-sm font-medium">实际尺寸、克重与订单范围</legend>
             <div className="mt-2 grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <MatcherNumberField id={`${prefix}-minWidthMm`} name="match.minWidthMm" label="最小宽度（mm）" defaultValue={rule.match.minWidthMm} errors={errors['match.minWidthMm']} min={0.01} step={0.01} />
               <MatcherNumberField id={`${prefix}-maxWidthMm`} name="match.maxWidthMm" label="最大宽度（mm）" defaultValue={rule.match.maxWidthMm} errors={errors['match.maxWidthMm']} min={0.01} step={0.01} />
@@ -1863,15 +1863,15 @@ function DraftRuleProcessingFields({ model }: { model: ReturnType<typeof useDraf
             </div>
           </fieldset>
 
-              <fieldset className="grid min-w-0 gap-2 rounded-lg border p-3 sm:grid-cols-2">
-            <legend className="px-1 text-sm font-medium">计算倍数</legend>
+              <fieldset className="grid min-w-0 gap-2 border-t pt-3 sm:grid-cols-2">
+            <legend className="pr-2 text-sm font-medium">计算倍数</legend>
             {[
               ['match.perFoilColor', '按实际烫金颜色数乘算', rule.match.perFoilColor],
               ['match.perFoilPass', '按实际烫金道数乘算', rule.match.perFoilPass],
               ['match.perPrintColor', '按实际彩印颜色数乘算', rule.match.perPrintColor],
             ].map(([name, label, checked]) => (
-              <label key={String(name)} className="flex min-h-11 cursor-pointer items-center gap-1 rounded-lg border bg-background pr-3 text-sm has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:text-muted-foreground">
-                <Checkbox
+              <label key={String(name)} className="flex min-h-11 cursor-pointer items-center gap-1 pr-3 text-sm has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:text-muted-foreground">
+                <Checkbox className="-ml-3"
                   name={String(name)}
                   value="true"
                   defaultChecked={Boolean(checked)}
@@ -1926,8 +1926,8 @@ export function CustomerPriceBookDraftRuleForm(props: Parameters<typeof useDraft
       <DraftRuleProcessingFields model={model} />
 
       {isShipping ? (
-        <fieldset className="min-w-0 rounded-lg border p-3">
-          <legend className="px-1 text-sm font-medium">物流首重/续重</legend>
+        <fieldset className="min-w-0 border-t pt-3">
+          <legend className="pr-2 text-sm font-medium">物流首重/续重</legend>
           <div className="mt-2 grid min-w-0 gap-4 sm:grid-cols-3">
             <Field
               label="首重单位（kg）"
@@ -1981,11 +1981,11 @@ export function CustomerPriceBookDraftRuleForm(props: Parameters<typeof useDraft
       )}
 
       <fieldset
-        className={`grid min-w-0 gap-3 rounded-lg border p-3 ${
+        className={`grid min-w-0 gap-3 border-t pt-3 ${
           isProcessing ? 'sm:grid-cols-2' : ''
         }`}
       >
-        <legend className="px-1 text-sm font-medium">规则状态</legend>
+        <legend className="pr-2 text-sm font-medium">规则状态</legend>
         <input type="hidden" name="isActive" value="false" />
         <label className="flex min-h-11 min-w-0 cursor-pointer items-center gap-1 text-sm has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:text-muted-foreground">
           <Checkbox className="-ml-3"

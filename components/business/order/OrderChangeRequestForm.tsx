@@ -398,7 +398,7 @@ function ExistingOrderItemChanges({
             option.specification === (item.specification ?? ''),
         );
         return (
-          <div key={item.id} className="min-w-0 rounded-lg border p-3">
+          <div key={item.id} className="min-w-0 border-b pb-3">
             <label className="flex min-h-11 min-w-0 cursor-pointer items-start gap-1 has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:text-muted-foreground">
               <Checkbox
                 className="-ml-3"

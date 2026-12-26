@@ -313,7 +313,7 @@ function FilterBar({ from, to }: { from: string; to: string }) {
     <Form
       key={JSON.stringify([from, to])}
       id="cdr-filter"
-      className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-3 text-sm shadow-sm"
+      className="flex flex-wrap items-end gap-3 text-sm"
       action="/foreman/cdr"
     >
       <div className="flex flex-col">

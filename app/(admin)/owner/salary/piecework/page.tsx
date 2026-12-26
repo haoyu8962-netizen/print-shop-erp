@@ -11,7 +11,7 @@ import { formatMoney } from '@/lib/dashboard/format';
 import { getPieceworkSettlementDay } from '@/lib/salary/piecework-settlement';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { EmptyState, PageHeader, StatCard, TableScrollArea, ReceiptNotice, FilterClearLink } from '@/components/ui-business';
+import { EmptyState, PageHeader, StatCard, StatGroup, TableScrollArea, ReceiptNotice, FilterClearLink } from '@/components/ui-business';
 import { PieceworkSettlementStatusBadge } from '@/components/business/salary/SalaryStatusBadge';
 import { readReceipt } from '@/lib/admin/receipt';
 import {
@@ -107,7 +107,7 @@ export default async function PieceworkSettlementPage({
         }
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <StatGroup className="sm:grid-cols-3">
         <StatCard
           label="已锁定记录"
           value={`${data.settlements.length} 条`}
@@ -128,7 +128,7 @@ export default async function PieceworkSettlementPage({
           tone={data.candidates.length > 0 ? 'warning' : 'neutral'}
           hint={alreadyLockedCount > 0 ? `另有 ${alreadyLockedCount} 人已锁定，仍有待办` : undefined}
         />
-      </div>
+      </StatGroup>
 
       <FilterBar workDate={workDate} status={status} />
 
@@ -303,7 +303,7 @@ function FilterBar({
 }) {
   return (
     // next/form 软导航不重建非受控字段：key 取已应用查询，提交 / 清除 / 后退时按 URL 重建。
-    <Form id="salary-piecework-filters" key={JSON.stringify([workDate, status ?? ''])} action="/owner/salary/piecework" className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-3 text-sm shadow-sm">
+    <Form id="salary-piecework-filters" key={JSON.stringify([workDate, status ?? ''])} action="/owner/salary/piecework" className="flex flex-wrap items-end gap-3 text-sm">
       <label className="space-y-1">
         <span className="block text-xs text-muted-foreground">结算日期</span>
         <Input

@@ -87,8 +87,8 @@ export function PieceworkPriceBookForm({ books, now, personal, cancellationEnabl
     {!draft && canEdit && template && template.effectiveFrom > now && <p className="text-sm">新草稿将沿用待生效的第 {template.version} 版工价；其计划时间为 {formatDateTimeShanghai(new Date(template.effectiveFrom))}。</p>}
     {!draft && canEdit && <form aria-busy={pending} action={action}><Button type="submit" name="intent" value="create" disabled={pending}>{pending ? '正在创建…' : '新建调价草稿'}</Button></form>}
     {draft && canEdit && <DraftEditor unifiedReference={unifiedReference} personal={Boolean(personal)} fields={fields} key={`${draft.version}:${draft.updatedAt}`} draft={draft} previous={previous} action={action} pending={pending} fieldErrors={state?.fieldErrors} />}
-    <div className="space-y-3">
-      {books.filter((b) => b.status !== 'DRAFT').map((book) => <Disclosure key={book.version} className="rounded-lg border p-3" open={cancelled?.id === book.id || ['CURRENT', 'SCHEDULED'].includes(versionStatus(book, now))}>
+    <div className="divide-y border-t">
+      {books.filter((b) => b.status !== 'DRAFT').map((book) => <Disclosure key={book.version} className="py-3" open={cancelled?.id === book.id || ['CURRENT', 'SCHEDULED'].includes(versionStatus(book, now))}>
         <DisclosureSummary ref={(node) => { if (node) summaries.current.set(book.id, node); else summaries.current.delete(book.id); }} className="flex-wrap gap-2">第 {book.version} 版 <VersionBadge status={versionStatus(book, now)} /> · {formatDateTimeShanghai(new Date(book.effectiveFrom))}</DisclosureSummary>
         {personal && <p className="mt-3 text-sm">{book.useUnifiedRates ? '使用统一工价' : '使用个人工价'}</p>}
         <dl className="mt-3 grid gap-3 sm:grid-cols-2">

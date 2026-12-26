@@ -12,7 +12,7 @@ import { formatMoney } from '@/lib/dashboard/format';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { Input } from '@/components/ui/input';
-import { PageHeader, EmptyState, StatCard, FilterClearLink } from '@/components/ui-business';
+import { PageHeader, EmptyState, StatCard, StatGroup, FilterClearLink } from '@/components/ui-business';
 import { NativeSelect } from '@/components/ui/native-select';
 import { AdminPagination } from '@/components/business/admin/AdminDataTable';
 import { parseAgentBillFilters, type AgentBillSearchParams } from '@/lib/agent-monthly-billing/list-filter';
@@ -34,11 +34,11 @@ export default async function SalesBillsPage({ searchParams }: { searchParams: P
           <h2 id="sales-bill-results-title" className="font-semibold">月账单列表</h2>
           <p className="mt-1 text-sm text-muted-foreground">当前筛选 · {result.total} 张账单</p>
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <StatGroup className="grid-cols-2 sm:grid-cols-3">
           <StatCard label={statusRegistry.DRAFT.label} value={formatMoney(summary.DRAFT.amount)} tone="neutral" hint="金额未定稿" className="col-span-2 sm:col-span-1" />
           <StatCard label={statusRegistry.CONFIRMED.label} value={formatMoney(summary.CONFIRMED.amount)} tone="warning" />
           <StatCard label={statusRegistry.PAID.label} value={formatMoney(summary.PAID.amount)} tone="success" />
-        </div>
+        </StatGroup>
         <div className="flex min-w-0 flex-wrap items-end justify-between gap-3">
           {/* next/form 软导航不重建非受控字段：按已应用查询重建，以支持清除筛选和后退。 */}
           <Form id="sales-bill-filters" key={JSON.stringify([filters.status ?? '', filters.period ?? ''])} action="/sales/bills" className="flex min-w-0 flex-wrap items-end gap-3">

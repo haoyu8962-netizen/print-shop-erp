@@ -7,7 +7,7 @@ import {
   Timer,
   TriangleAlert,
 } from 'lucide-react';
-import { PageHeader, StatCard, StatusBadge, TableScrollArea } from '@/components/ui-business';
+import { PageHeader, StatCard, StatGroup, StatusBadge, TableScrollArea } from '@/components/ui-business';
 import { OpsReadinessBadge } from '@/components/business/ops/OpsReadinessBadge';
 import { SensitiveColumnMaskingBadge } from '@/components/business/ops/SensitiveColumnMaskingBadge';
 import { requirePermission } from '@/lib/auth/permissions';
@@ -99,7 +99,7 @@ function PigstyReadinessSummary({ ops, searchIndexes, security, partitions }: {
   partitions: ReadState<Awaited<ReturnType<typeof getPartitionMaintenanceReadiness>>>;
 }) {
   return (
-    <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+    <StatGroup className="sm:grid-cols-2 xl:grid-cols-5">
       <StatCard
         label="主机定时任务"
         value={`${HOST_CRON_TASKS.length} 项`}
@@ -195,7 +195,7 @@ function PigstyReadinessSummary({ ops, searchIndexes, security, partitions }: {
           hint="app_ops.partition_readiness 不可读"
         />
       )}
-    </section>
+    </StatGroup>
   );
 }
 
@@ -242,10 +242,7 @@ export default async function PigstyOpsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Pigsty 运维"
-        subtitle="扩展启用状态、定时任务、脱敏审计与分区预检"
-      />
+      <PageHeader title="Pigsty 运维" />
 
       {migrationErrors.length > 0 ? (
         <div className="space-y-3">
@@ -428,7 +425,7 @@ function StepsPanel({
   steps: readonly string[];
 }) {
   return (
-    <div className="rounded-lg border bg-card p-3">
+    <div>
       <div className="text-sm font-medium">{title}</div>
       {steps.length > 0 ? (
         <ol className="mt-2 space-y-2 text-xs text-muted-foreground">
@@ -550,7 +547,7 @@ function ExtensionLine({
   blockers: string[];
 }) {
   return (
-    <div className="flex items-start justify-between gap-3 rounded-lg border bg-card p-3">
+    <div className="flex items-start justify-between gap-3 border-b pb-3">
       <div className="min-w-0">
         <div className="text-sm font-medium">{name}</div>
         <div className="mt-1 break-words text-xs text-muted-foreground">

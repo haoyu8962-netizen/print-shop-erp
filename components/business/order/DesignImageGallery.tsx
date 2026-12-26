@@ -26,13 +26,13 @@ export function DesignImageGallery({
   const Heading = headingLevel === 2 ? 'h2' : 'h3';
 
   return (
-    <section className="mt-3 rounded-lg border bg-muted/20 p-3">
+    <section className="mt-3">
       <Heading className="text-sm font-semibold">
         {heading}（{images.length}）
       </Heading>
       <ul className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
         {images.map((image) => (
-          <li key={image.id} className="min-w-0 rounded-md border bg-card p-2">
+          <li key={image.id} className="min-w-0">
             <a
               href={image.fileUrl}
               target="_blank"

@@ -48,7 +48,7 @@ export function TableEmptyState(props: TableEmptyStateProps) {
         aria-atomic="true"
         aria-label={props.title}
         className={cn(
-          'rounded-lg border border-dashed border-border bg-muted/20 px-4 py-5',
+          'px-4 py-5',
           props.className,
         )}
       >

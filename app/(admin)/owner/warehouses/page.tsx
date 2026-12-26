@@ -27,6 +27,7 @@ import {
   PageHeader,
   SlowLoadingHint,
   StatCard,
+  StatGroup,
   TableEmptyState,
   TableScrollArea,
 } from '@/components/ui-business';
@@ -131,7 +132,7 @@ async function WarehouseDashboardContent({
 
   return (
     <>
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
+      <StatGroup className="sm:grid-cols-2 xl:grid-cols-6">
         <StatCard label="启用仓库" value={`${dashboard.metrics.warehouseCount}`} icon={Warehouse} tone="neutral" />
         <StatCard label="启用库位" value={`${dashboard.metrics.activeLocationCount}`} icon={MapPin} tone="neutral" />
         <StatCard label="有库存库位" value={`${dashboard.metrics.stockPositionCount}`} icon={PackageCheck} tone="neutral" />
@@ -143,13 +144,11 @@ async function WarehouseDashboardContent({
           icon={integrityOk ? ShieldCheck : AlertTriangle}
           tone={integrityOk ? 'success' : 'warning'}
         />
-      </section>
+      </StatGroup>
 
       <section className="rounded-xl border bg-card p-5 shadow-sm">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="font-semibold">采购待收货</h2>
-          </div>
+          <h2 className="font-semibold">采购待收货</h2>
           <Link href="/owner/purchases" className={buttonVariants({ variant: 'outline' })}>查看采购单</Link>
         </div>
         <TableScrollArea label="采购待收货明细">
@@ -295,9 +294,9 @@ async function WarehouseSettingsContent({
             isActive: warehouse.isActive,
           }))}
         />
-        <div className="space-y-4">
+        <div className="divide-y">
           {dashboard.warehouses.map((warehouse) => (
-            <div key={warehouse.id} className="rounded-lg border p-4">
+            <div key={warehouse.id} className="py-5 first:pt-0 last:pb-0">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="font-medium">{warehouse.name}</div>
@@ -317,7 +316,7 @@ async function WarehouseSettingsContent({
                 {warehouse.locations.map((location) => (
                   <div
                     key={location.id}
-                    className="space-y-3 rounded-md border p-3 text-sm"
+                    className="space-y-3 rounded-lg bg-muted/40 p-3 text-sm"
                   >
                     <div>
                       <div>{location.name}</div>
@@ -351,7 +350,7 @@ function DocumentList({ title, empty, rows }: { title: string; empty: string; ro
   return (
     <div className="rounded-xl border bg-card p-5 shadow-sm">
       <h2 className="mb-4 font-semibold">{title}</h2>
-      {rows.length === 0 ? <p className="text-sm text-muted-foreground">{empty}</p> : <div className="space-y-3">{rows.map((row) => <div key={row.id} className="flex flex-wrap items-start justify-between gap-3 rounded-lg border p-3"><div><div className="font-sans tabular-nums text-sm font-medium">{row.number}</div><div className="mt-1 text-xs text-muted-foreground">{row.description}</div><div className="mt-1 text-xs text-muted-foreground">{row.time}</div></div><span className="whitespace-nowrap font-sans text-sm tabular-nums">{row.quantity}</span></div>)}</div>}
+      {rows.length === 0 ? <p className="text-sm text-muted-foreground">{empty}</p> : <div className="divide-y">{rows.map((row) => <div key={row.id} className="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"><div><div className="font-sans tabular-nums text-sm font-medium">{row.number}</div><div className="mt-1 text-xs text-muted-foreground">{row.description}</div><div className="mt-1 text-xs text-muted-foreground">{row.time}</div></div><span className="whitespace-nowrap font-sans text-sm tabular-nums">{row.quantity}</span></div>)}</div>}
     </div>
   );
 }

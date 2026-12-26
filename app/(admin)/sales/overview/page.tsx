@@ -9,7 +9,7 @@ import { SALES_AGENT_MONTHLY_BILL_STATUS_REGISTRY as statusRegistry } from '@/li
 import { salesOrderAmountPresentation } from '@/lib/order/sales-list-presentation';
 import { SalesOrderStatusBadge } from '@/components/business/order/SalesOrderStatusBadge';
 import { SalesBillOverview } from '@/components/business/agent-monthly-billing/SalesBillOverview';
-import { PageHeader, StatCard, EmptyState } from '@/components/ui-business';
+import { PageHeader, StatCard, StatGroup, EmptyState } from '@/components/ui-business';
 import { buttonVariants } from '@/components/ui/button';
 
 export const metadata = { title: '我的总览' };
@@ -38,11 +38,11 @@ export default async function SalesOverviewPage() {
           <h2 id="sales-orders-heading" className="text-lg font-semibold">工单进度</h2>
           <Link href="/orders" className={buttonVariants({ variant: 'ghost' })}>全部工单 {orders.all} 张<ArrowRight aria-hidden className="size-4" /></Link>
         </div>
-        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <StatGroup className="grid-cols-2 xl:grid-cols-4">
           {orderCards.map((card) => <Link key={card.href} href={card.href} className="min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-ring">
             <StatCard label={card.label} value={`${card.value} 张`} hint={card.hint} tone={card.tone} className="h-full w-full hover:bg-muted" />
           </Link>)}
-        </div>
+        </StatGroup>
       </section>
       <section aria-labelledby="sales-payment-heading" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -50,7 +50,7 @@ export default async function SalesOverviewPage() {
           <Link href="/sales/bills" className={buttonVariants({ variant: 'ghost' })}>查看全部账单<ArrowRight aria-hidden className="size-4" /></Link>
         </div>
         <p className="text-sm text-muted-foreground">全部账期</p>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <StatGroup className="sm:grid-cols-3">
           <Link href="/sales/bills?status=CONFIRMED" className="min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-ring">
             <StatCard label={statusRegistry.CONFIRMED.label} value={formatMoney(bills.summary.CONFIRMED.amount)} hint={`${bills.summary.CONFIRMED.count} 张账单`} icon={Wallet} tone="warning" className="h-full w-full hover:bg-muted" />
           </Link>
@@ -60,7 +60,7 @@ export default async function SalesOverviewPage() {
           <Link href="/sales/bills?status=PAID" className="min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-ring">
             <StatCard label={statusRegistry.PAID.label} value={formatMoney(bills.summary.PAID.amount)} hint={`${bills.summary.PAID.count} 张账单`} tone="success" className="h-full w-full hover:bg-muted" />
           </Link>
-        </div>
+        </StatGroup>
         <SalesBillOverview months={bills.trend} />
       </section>
       <section aria-labelledby="sales-follow-up-heading" className="space-y-3">

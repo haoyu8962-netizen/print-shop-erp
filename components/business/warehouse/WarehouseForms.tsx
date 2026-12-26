@@ -65,7 +65,7 @@ function WarehouseCreateForm() {
       action={formAction}
       onReset={(event) => event.preventDefault()}
       aria-busy={pending}
-      className="space-y-4 rounded-xl border bg-card p-6 shadow-sm"
+      className="min-w-0 space-y-4"
     >
       <h2 className="text-base font-semibold">新建仓库</h2>
       <FormErrorSummary errors={summaryErrors} />
@@ -78,7 +78,7 @@ function WarehouseCreateForm() {
         error={errs.name?.[0]}
         disabled={pending}
       />
-      <Disclosure className="rounded-lg border border-dashed p-3" open={Boolean(errs.code?.[0])}>
+      <Disclosure open={Boolean(errs.code?.[0])}>
         <DisclosureSummary className="text-muted-foreground">
           自定义仓库编码
         </DisclosureSummary>
@@ -138,7 +138,7 @@ function LocationCreateForm({ warehouses }: { warehouses: WarehouseFormOption[] 
       action={formAction}
       onReset={(event) => event.preventDefault()}
       aria-busy={pending}
-      className="space-y-4 rounded-xl border bg-card p-6 shadow-sm"
+      className="min-w-0 space-y-4"
     >
       <h2 className="text-base font-semibold">新建库位</h2>
       <FormErrorSummary errors={summaryErrors} />
@@ -184,7 +184,7 @@ function LocationCreateForm({ warehouses }: { warehouses: WarehouseFormOption[] 
         error={errs.name?.[0]}
         disabled={pending}
       />
-      <Disclosure className="rounded-lg border border-dashed p-3" open={Boolean(errs.code?.[0])}>
+      <Disclosure open={Boolean(errs.code?.[0])}>
         <DisclosureSummary className="text-muted-foreground">
           自定义库位编码
         </DisclosureSummary>

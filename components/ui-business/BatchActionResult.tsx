@@ -108,7 +108,7 @@ export function BatchActionResult({
       {items.length > 0 ? (
         <ul
           data-slot="batch-action-result-items"
-          className="mt-3 space-y-2"
+          className="mt-3 divide-y divide-current/15"
         >
           {items.map((item) => {
             const succeeded = item.outcome === 'success';
@@ -121,7 +121,7 @@ export function BatchActionResult({
               <li
                 key={item.id}
                 data-outcome={item.outcome}
-                className="flex min-w-0 items-start gap-2 rounded-lg border border-current/15 bg-background/60 px-3 py-2 text-sm"
+                className="flex min-w-0 items-start gap-2 py-2 text-sm"
               >
                 <ItemIcon
                   aria-hidden

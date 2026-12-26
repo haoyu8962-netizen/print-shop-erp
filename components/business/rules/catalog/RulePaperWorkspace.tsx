@@ -81,7 +81,7 @@ export function RulePaperWorkspace({
               纸张主数据
             </h2>
           </div>
-          <span className="shrink-0 rounded-full border bg-background px-3 py-1 text-xs font-medium tabular-nums text-muted-foreground">
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
             {pagination.total} 种纸张
           </span>
         </div>
@@ -142,7 +142,7 @@ export function RulePaperWorkspace({
                 <div className="flex min-w-0 items-start gap-3">
                   <span
                     aria-hidden="true"
-                    className="flex size-11 shrink-0 items-center justify-center rounded-xl border bg-background text-muted-foreground"
+                    className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
                   >
                     <FileText className="size-5" />
                   </span>

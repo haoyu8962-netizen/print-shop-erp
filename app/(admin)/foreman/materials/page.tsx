@@ -20,11 +20,11 @@ import {
   FilterClearLink,
   PageHeader,
   StatCard,
+  StatGroup,
   StatusBadge,
   TableScrollArea,
 } from '@/components/ui-business';
 import { ActiveStatusBadge } from '@/components/business/master-data/ActiveStatusBadge';
-import { formatYmd } from '@/lib/format/dates';
 
 export const metadata = { title: '车间用料' };
 
@@ -65,7 +65,6 @@ export default async function ForemanMaterialsPage({ searchParams }: PageProps) 
     <div className="space-y-6">
       <PageHeader
         title="车间用料"
-        subtitle="查看库存、出入库和库存金额。"
         actions={
           <Link href="/foreman/materials/new" className={buttonVariants()}>
             新建物料
@@ -73,7 +72,7 @@ export default async function ForemanMaterialsPage({ searchParams }: PageProps) 
         }
       />
 
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <StatGroup className="sm:grid-cols-2 xl:grid-cols-5">
         <StatCard
           label="物料总数"
           value={`${dashboard.totals.materialCount} 种`}
@@ -92,23 +91,21 @@ export default async function ForemanMaterialsPage({ searchParams }: PageProps) 
           value={stockValueText(dashboard.totals.stockValue)}
           icon={PackageCheck}
           tone="neutral"
-          hint={`${stockValueBasis(dashboard.totals)}；采购入库不会自动更新参考成本`}
+          hint={stockValueBasis(dashboard.totals)}
         />
         <StatCard
           label="今日入库"
           value={unitQuantityText(dashboard.totals.todayIn)}
           icon={TrendingUp}
           tone="neutral"
-          hint={`上海日期 ${formatYmd(dashboard.date)}`}
         />
         <StatCard
           label="今日出库"
           value={unitQuantityText(dashboard.totals.todayOut)}
           icon={TrendingUp}
           tone="neutral"
-          hint={`上海日期 ${formatYmd(dashboard.date)}`}
         />
-      </section>
+      </StatGroup>
 
       {/* next/form 软导航不重建非受控字段：key 取已应用查询，提交 / 清除 / 后退时按 URL 重建。 */}
       {/* 宽度：与下方物料表格卡片同宽（全宽、同为 rounded-xl 卡片），左右边缘对齐。 */}
