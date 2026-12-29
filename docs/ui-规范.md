@@ -220,7 +220,7 @@ gates:
 |---|---|---|
 | A 主数据 CRUD | 字典、账号、采购、BOM、变更审批 | `AdminListToolbar` + `Table` + `AdminSortLink` + `AdminTableCard` + `AdminPagination` |
 | B 报表 / 账单 / 薪资裸表 | 列固定、含合计行 | 裸 `<table>` 必须包 `TableScrollArea`；分页用 `AdminPagination`（同页多表用 `pageParam`；例外见 A-8） |
-| C 卡片列表 | 师傅端、工单工作台、销售列表 | `<ul>` 行卡；桌面可扩展为 Table + 卡片双形态 |
+| C 卡片列表 | 师傅端、工单工作台、销售列表 | 管理端用 `<ul>` 行卡，桌面可扩展为 Table + 卡片双形态；师傅端用一张卡面加分隔线 |
 
 - 查询参数解析用 `lib/admin/table.ts`（订单列表用 `lib/order/list-query.ts`）。
 - 筛选：GET `<form>`，`action` 可省或指向本路由，两种写法等价。
