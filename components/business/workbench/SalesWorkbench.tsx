@@ -61,12 +61,12 @@ export function SalesWorkbench({
     ...new Set(SALES_SCENARIOS.map((item) => item.category)),
   ];
   return (
-    <div className="mx-auto max-w-7xl space-y-4" data-testid="sales-workbench">
+    <div className="mx-auto max-w-7xl space-y-4" data-slot="sales-workbench" data-testid="sales-workbench">
       <div className="flex flex-col gap-2 rounded-xl border bg-card p-2 sm:flex-row sm:items-center">
         <PageHeader title={title} className="sr-only" />
         <nav
           aria-label="工作台分区"
-          className="grid min-w-0 flex-1 grid-cols-3 gap-2"
+          className="@container grid min-w-0 flex-1 grid-cols-3 gap-2"
         >
           {[
             { value: 'quote', label: '报价计算', icon: Calculator },
@@ -77,14 +77,14 @@ export function SalesWorkbench({
               key={value}
               type="button"
               variant={section === value ? 'selected' : 'ghost'}
-              className="min-h-11 whitespace-normal px-2"
+              className="h-auto min-h-11 whitespace-normal px-0.5 @min-[26rem]:px-2"
               aria-pressed={section === value}
               onClick={() => {
                 setSection(value);
                 reset();
               }}
             >
-              <Icon aria-hidden className="hidden size-4 sm:block" />
+              <Icon aria-hidden className="hidden size-4 @min-[26rem]:block" />
               {label}
             </Button>
           ))}
