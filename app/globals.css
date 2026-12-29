@@ -260,6 +260,17 @@
     scroll-padding-top: var(--admin-scroll-padding-top);
   }
 
+  /* 工作台分区与工单类型高度不同，滚动条出现前后保持居中区域等宽。 */
+  html:has(.admin-viewport [data-slot="sales-workbench"]) {
+    scrollbar-gutter: stable;
+  }
+
+  /* 文字放大时为报价表单保留宽度，侧栏与其占位同步缩放。 */
+  .admin-viewport:has([data-slot="sales-workbench"])
+    :is([data-slot="sidebar-gap"], [data-slot="sidebar-container"]) {
+    max-width: max(100vw / 3, 100vw - 16rem);
+  }
+
   /* 页内粘性工具条与锚点统一避让 AdminHeader。 */
   .admin-sticky-below-header {
     top: var(--admin-header-offset);
