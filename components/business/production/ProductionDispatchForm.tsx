@@ -128,7 +128,7 @@ export function ProductionDispatchForm({ orders, actorId }: { orders: OrderRow[]
       <input type="hidden" name="payload" value={JSON.stringify({ requestKey, orders: orders.map(order => ({ id: order.id, revision: order.revision, version: order.version, assignments: assignments[order.id] })) })} />
       {orders.map(order => (
         <fieldset key={order.id} disabled={pending || reviewing} className="min-w-0 space-y-3 rounded-xl border bg-card p-4">
-          <legend className="admin-wrap-anywhere max-w-full px-1 font-semibold">{order.name} · v{order.version}</legend>
+          <legend className="admin-wrap-anywhere max-w-full px-1 font-semibold">{order.name}（v{order.version}）</legend>
           {order.tasks.map((task, index) => (
             <div key={task.key} className="grid min-w-0 items-center gap-2 sm:grid-cols-2">
               <div className="min-w-0 space-y-1">

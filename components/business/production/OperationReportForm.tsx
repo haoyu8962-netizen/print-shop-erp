@@ -13,6 +13,7 @@ import type {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { MetaList } from '@/components/ui-business';
 import { formatMoney } from '@/lib/dashboard/format';
 import type { OperationQuantityUnit } from '@/lib/production/operation-label';
 
@@ -29,7 +30,8 @@ export function OperationReportForm({
   remainingQty,
   workOrderProgressRemainingQty,
 }: {
-  context?: string[];
+  /** 核对层展示的报工对象，每组一行。 */
+  context?: string[][];
   quantityUnit?: OperationQuantityUnit;
   operationId: string;
   payrollRevision: number;
@@ -132,7 +134,8 @@ function ReportFields({
   explanation,
   successMessage,
 }: {
-  context?: string[];
+  /** 核对层展示的报工对象，每组一行。 */
+  context?: string[][];
   quantityUnit?: OperationQuantityUnit;
   rateKey?: string;
   payrollRevision?: number;
@@ -214,17 +217,17 @@ function ReportFields({
           {pending ? '正在提交…' : '提交扫码报工'}
         </Button>
       </fieldset>
-      {review && <section aria-label="核对本次报工" className="space-y-3 rounded-lg border bg-muted/20 p-4 text-sm">
+      {review && <section aria-label="核对本次报工" className="space-y-3 text-sm">
         <h3 className="font-semibold">核对本次报工</h3>
-        {context.map((line, index) => <p key={index} className="break-words">{line}</p>)}
+        {context.map((facts, index) => <p key={index} className="break-words"><MetaList>{facts}</MetaList></p>)}
         <p>合格完成数：{review.completed} {quantityUnit}</p>
         {review.progress !== null && <p>工单件数进度：{review.progress} 个</p>}
-        <p>不良数：{review.defect} · 返工数：{review.rework}</p>
+        <p><MetaList>{`不良数：${review.defect}`}{`返工数：${review.rework}`}</MetaList></p>
         <p>{rateKey ? '提交后按本次数量记录生产进度和本人提成，需核定的提成由管理员确认。' : '提交后记录本次生产进度，不计入工资。'}</p>
         <div className="flex flex-wrap gap-2"><Button type="submit" disabled={pending}>确认报工</Button><Button type="button" variant="outline" disabled={pending} onClick={() => setReview(null)}>返回修改</Button></div>
       </section>}
       {nextBatchHref && !pending && !review ? (
-        <Link href={nextBatchHref} prefetch={false} className="inline-flex min-h-11 items-center underline">再报一批</Link>
+        <Link href={nextBatchHref} prefetch={false} className="inline-flex min-h-11 items-center text-sm underline">再报一批</Link>
       ) : null}
     </form>
   );

@@ -7,6 +7,7 @@ import type { WorkerTaskDisputeView } from '@/lib/production/task-dispute';
 import { ProductionTaskDisputeStatus } from '@/generated/prisma/enums';
 import { Button } from '@/components/ui/button';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
+import { MetaList } from '@/components/ui-business';
 import { TaskDisputeStatusBadge } from './TaskDisputeStatusBadge';
 import { Textarea } from '@/components/ui/textarea';
 
@@ -31,15 +32,10 @@ export function TaskDisputePanel({
 
   return (
     <section className="space-y-4 rounded-xl border bg-card p-4 text-sm shadow-sm">
-      <div>
-        <h2 className="font-semibold">任务 / 计件异议</h2>
-        <p className="mt-1 text-xs text-muted-foreground">
-          可反馈数量、质量、返工或计件金额问题。提交异议不会自动修改报工数量或工资。
-        </p>
-      </div>
+      <h2 className="font-semibold">任务 / 计件异议</h2>
 
       {hasPending ? (
-        <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-xs">
+        <p className="text-warning-foreground">
           该任务已有一条待处理异议，管理员处理后可再次发起。
         </p>
       ) : (
@@ -75,20 +71,19 @@ export function TaskDisputePanel({
               {state.message}
             </p>
           ) : null}
+          <p className="text-muted-foreground">提交后不会自动修改报工数量或工资。</p>
           <Button type="submit" disabled={pending} className="min-h-11">
             {pending ? '正在提交…' : '提交异议'}
           </Button>
         </form>
       )}
 
-      <div>
-        <h3 className="font-medium">历史异议（{disputes.length}）</h3>
-        {disputes.length === 0 ? (
-          <p className="mt-2 text-xs text-muted-foreground">暂无异议记录</p>
-        ) : (
-          <ol className="mt-2 space-y-3">
+      {disputes.length > 0 ? (
+        <div className="border-t pt-4">
+          <h3 className="font-medium">历史异议（{disputes.length}）</h3>
+          <ol className="divide-y">
             {disputes.map((dispute) => (
-              <li key={dispute.id} className="rounded-lg border p-3">
+              <li key={dispute.id} className="py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <TaskDisputeStatusBadge status={dispute.status} />
                   <time className="text-xs text-muted-foreground">
@@ -99,22 +94,21 @@ export function TaskDisputePanel({
                   {dispute.reason}
                 </p>
                 {dispute.resolution ? (
-                  <div className="mt-2 rounded-md bg-muted/40 p-2 text-xs">
+                  <div className="mt-3">
                     <p className="font-medium">管理员回复</p>
                     <p className="worker-wrap-anywhere mt-1 whitespace-pre-wrap">
                       {dispute.resolution}
                     </p>
-                    <p className="mt-1 text-muted-foreground">
-                      {dispute.resolvedBy?.displayName ?? '管理员'} ·{' '}
-                      {formatDateTimeShanghai(dispute.resolvedAt)}
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      <MetaList>{dispute.resolvedBy?.displayName ?? '管理员'}{formatDateTimeShanghai(dispute.resolvedAt)}</MetaList>
                     </p>
                   </div>
                 ) : null}
               </li>
             ))}
           </ol>
-        )}
-      </div>
+        </div>
+      ) : null}
     </section>
   );
 }

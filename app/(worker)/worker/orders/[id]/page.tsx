@@ -1,4 +1,5 @@
-import { PageHeader } from '@/components/ui-business';
+import { MetaList, PageHeader } from '@/components/ui-business';
+import { WorkerFactList } from '@/components/business/production/WorkerFactList';
 import { WorkerProductionJobs } from '@/components/business/production/WorkerProductionJobs';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
@@ -51,28 +52,32 @@ export default async function WorkerOrderDetailPage({ params, searchParams }: Pa
   if (!order) notFound();
 
   return (
-    <div className="min-w-0 space-y-5">
+    <div className="min-w-0 space-y-6">
       <PageHeader
         size="worker"
         className="worker-wrap-anywhere"
         back={{ href: '/worker/orders', label: '返回我的工单' }}
-        eyebrow={<span className="font-sans tabular-nums">{order.orderNo} · 第 {order.workOrderVersion} 版</span>}
+        eyebrow={<MetaList className="font-sans tabular-nums">{order.orderNo}{`第 ${order.workOrderVersion} 版`}</MetaList>}
         title="工序工单"
         status={<><OrderStatusBadge status={order.status} />{order.isUrgent ? <UrgentBadge /> : null}</>}
         subtitle={<>
           {order.customName ? <span className="block text-sm font-semibold text-foreground">{order.customName}</span> : null}
           <span className="block">
-            外部销售：{order.externalSalesName ?? '未填'}
-            {order.promisedDate ? ` · 交期 ${formatDateShanghai(order.promisedDate)}` : ''}
+            <MetaList>
+              {`外部销售：${order.externalSalesName ?? '未填'}`}
+              {order.promisedDate ? `交期 ${formatDateShanghai(order.promisedDate)}` : null}
+            </MetaList>
           </span>
         </>}
       />
 
       {order.packageRequirement || order.remark ? (
-        <section className="worker-wrap-anywhere min-w-0 rounded-xl border bg-card p-4 text-sm shadow-sm">
-          <h2 className="mb-2 font-semibold">生产备注</h2>
-          <p>包装补充说明：{order.packageRequirement ?? '—'}</p>
-          <p className="mt-1">工单备注：{order.remark ?? '—'}</p>
+        <section className="min-w-0 space-y-2">
+          <h2 className="font-semibold">生产备注</h2>
+          <WorkerFactList rows={[
+            order.packageRequirement ? { label: '包装补充说明', value: order.packageRequirement } : null,
+            order.remark ? { label: '工单备注', value: order.remark } : null,
+          ]} />
         </section>
       ) : null}
 
@@ -102,17 +107,18 @@ export default async function WorkerOrderDetailPage({ params, searchParams }: Pa
             id: operation.id,
             title: groups.length > 0
               ? groups.map((group) =>
-                `包装组 #${group.sequence}${group.name ? ` · ${group.name}` : ''}`,
+                `包装组 #${group.sequence}${group.name ? ` ${group.name}` : ''}`,
               ).join('、')
               : operationLabel(operation.operationType, operation.unit),
             sources: operation.sources.flatMap((source) => {
               if (source.packagingGroup) {
-                return source.packagingGroup.lines.map((line) =>
-                  `#${line.orderItem.sequence} · ${line.orderItem.name} · 每${unit} ${line.unitsPerBag} 个`,
-                );
+                return source.packagingGroup.lines.map((line) => ({
+                  name: `#${line.orderItem.sequence} ${line.orderItem.name}`,
+                  perPackage: `每${unit} ${line.unitsPerBag} 个`,
+                }));
               }
               return source.orderItem
-                ? [`#${source.orderItem.sequence} · ${source.orderItem.name}`]
+                ? [{ name: `#${source.orderItem.sequence} ${source.orderItem.name}` }]
                 : [];
             }),
             status: operation.status,
@@ -131,7 +137,7 @@ export default async function WorkerOrderDetailPage({ params, searchParams }: Pa
           return {
             id: step.id,
             title: step.craftName,
-            sources: [`#${step.orderItem.sequence} · ${step.orderItem.name}`],
+            sources: [{ name: `#${step.orderItem.sequence} ${step.orderItem.name}` }],
             status: step.status,
             planned: step.plannedQty.toString(),
             completed: completed.toString(),
@@ -144,30 +150,25 @@ export default async function WorkerOrderDetailPage({ params, searchParams }: Pa
         })}
       />}
 
-      <div className="space-y-3">
+      <div className="divide-y border-t">
         {order.items.map((item) => (
           <section
             key={item.id}
-            className="min-w-0 rounded-xl border bg-card p-4 shadow-sm"
+            className="min-w-0 space-y-3 py-5"
           >
-            <h2 className="worker-wrap-anywhere font-medium">
-              #{item.sequence} · {item.name}
+            <h2 className="worker-wrap-anywhere font-semibold">
+              #{item.sequence} {item.name}
             </h2>
-            <p className="worker-wrap-anywhere mt-1 text-xs text-muted-foreground">
-              {item.specification
-                ? externalPriceBusinessText(item.specification)
-                : '未填规格'}
-              {' · '}
-              {item.paperType
-                ? externalPriceBusinessText(item.paperType)
-                : '未填纸张'}
-              {' · '}数量 {item.quantity.toLocaleString()} · 烫金色{' '}
-              {formatFoilColors(item.foilColors, '未填')} ·{' '}
-              {item.isDoubleSided ? '双面' : '单面'} ·{' '}
-              {item.isDoubleColor ? '双色' : '单色'}
-            </p>
+            <WorkerFactList rows={[
+              { label: '规格', value: item.specification ? externalPriceBusinessText(item.specification) : '未填' },
+              { label: '纸张', value: item.paperType ? externalPriceBusinessText(item.paperType) : '未填' },
+              { label: '数量', value: `${item.quantity.toLocaleString()} 个` },
+              { label: '烫金色', value: formatFoilColors(item.foilColors, '未填') },
+              { label: '面数', value: item.isDoubleSided ? '双面' : '单面' },
+              { label: '色数', value: item.isDoubleColor ? '双色' : '单色' },
+            ]} />
             {item.remark ? (
-              <HighlightedRemark className="mt-3">{item.remark}</HighlightedRemark>
+              <HighlightedRemark>{item.remark}</HighlightedRemark>
             ) : null}
             <DesignImageGallery
               images={item.designs.map((design) => ({

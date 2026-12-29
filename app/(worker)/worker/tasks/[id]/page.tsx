@@ -34,7 +34,8 @@ import {
 import { DesignImageGallery } from '@/components/business/order/DesignImageGallery';
 import { HighlightedRemark } from '@/components/business/order/HighlightedRemark';
 import { UrgentBadge } from '@/components/business/order/UrgentBadge';
-import { PageHeader, StatusBadge } from '@/components/ui-business';
+import { MetaList, PageHeader, StatusBadge } from '@/components/ui-business';
+import { WorkerFactList } from '@/components/business/production/WorkerFactList';
 import { signDesignReadUrl } from '@/lib/oss/read-url';
 import { formatDateShanghai } from '@/lib/format/dates';
 import { formatMoney } from '@/lib/dashboard/format';
@@ -84,6 +85,8 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
     const { currentRate, rateError } = await readWorkerRate(user.id, operation);
     const label = operationLabel(operation.operationType, operation.unit);
     const quantityUnit = operationQuantityUnit(operation.unit);
+    const packagingGroups = operation.sources.flatMap((source) => source.packagingGroup ? [`包装组 #${source.packagingGroup.sequence}`] : []);
+    const setupUnit = operation.operationType === PieceworkOperationType.FULL ? '色' : '次';
     const remainingQty = Decimal.max(
       new Decimal(operation.plannedCompletedQty).minus(operation.completedQty),
       0,
@@ -95,23 +98,21 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
       0,
     ).toString();
     return (
-      <div className="min-w-0 space-y-5">
+      <div className="min-w-0 space-y-6">
         <PageHeader
           size="worker"
           className="worker-wrap-anywhere"
           back={{ href: `/worker/orders/${operation.orderId}`, label: '返回工序工单' }}
           eyebrow={<span className="font-sans tabular-nums">{operation.orderNo}</span>}
           status={<>{operation.isUrgent ? <UrgentBadge /> : null}<OperationStatusBadge status={operation.status} /></>}
-          title={`${label}${operation.operationType === PieceworkOperationType.PACKING
-            ? operation.sources.flatMap((source) => source.packagingGroup
-              ? [` · 包装组 #${source.packagingGroup.sequence}`]
-              : []).join('')
-            : ''}`}
+          title={packagingGroups.length > 0 ? `${label}（${packagingGroups.join('、')}）` : label}
           subtitle={<>
             {operation.customName ? <span className="block text-sm font-semibold text-foreground">{operation.customName}</span> : null}
             <span className="block">
-              计划 {operation.plannedCompletedQty} {quantityUnit}
-              {operation.promisedDate ? ` · 交期 ${formatDateShanghai(operation.promisedDate)}` : ''}
+              <MetaList>
+                {`计划 ${operation.plannedCompletedQty} ${quantityUnit}`}
+                {operation.promisedDate ? `交期 ${formatDateShanghai(operation.promisedDate)}` : null}
+              </MetaList>
             </span>
           </>}
         />
@@ -121,20 +122,26 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
 
         {reportable ? (
           <section className="rounded-xl border bg-card p-4 shadow-sm">
-            <h2 className="mb-1 text-sm font-semibold">扫码报工</h2>
-            <p className="mb-3 text-sm text-muted-foreground">
-              报工人：{user.displayName} · 累计合格 {operation.completedQty} / {operation.plannedCompletedQty}
-
-            </p>
-            {operation.operationType === PieceworkOperationType.PACKING ? (
-              <p className="mb-3 text-sm">剩余 {remainingQty} {quantityUnit}</p>
-            ) : null}
-            {operation.operationType === PieceworkOperationType.PARTIAL && <p className="mb-3 text-sm">计薪过版次数：{operation.payrollPassCount} 次</p>}
-            {currentRate ? <><p className="mb-3 text-sm">本人适用工价：{formatUnitPrice(currentRate.rule.amount.toString())}/{operation.unit === 'PER_PASS' ? '下' : quantityUnit} ·{currentRate.source === 'PERSONAL' ? '个人工价' : '统一工价'} · 第 {currentRate.book.version} 版</p>
-            {currentRate.rule.smallOrderAmount != null && currentRate.rule.setupAmount != null && <p className="mb-3 text-sm">小单（≤1000 个，含装版）：{formatUnitPrice(currentRate.rule.smallOrderAmount.toString())}/{operation.operationType === 'FULL' ? '色' : '次'}；大单装版费：{formatUnitPrice(currentRate.rule.setupAmount.toString())}/{operation.operationType === 'FULL' ? '色' : '次'}</p>}
+            <h2 className="mb-3 font-semibold">扫码报工</h2>
+            <WorkerFactList className="mb-4" rows={[
+              { label: '报工人', value: user.displayName },
+              operation.operationType === PieceworkOperationType.PARTIAL ? { label: '计薪过版次数', value: `${operation.payrollPassCount} 次` } : null,
+              currentRate && { label: '本人适用工价', value: `${formatUnitPrice(currentRate.rule.amount.toString())}/${operation.unit === 'PER_PASS' ? '下' : quantityUnit}（${currentRate.source === 'PERSONAL' ? '个人工价' : '统一工价'}，第 ${currentRate.book.version} 版）` },
+              ...(currentRate?.rule.smallOrderAmount != null && currentRate.rule.setupAmount != null ? [
+                { label: '1–1000 个（含装版）', value: `${formatUnitPrice(currentRate.rule.smallOrderAmount.toString())}/${setupUnit}` },
+                { label: '1001 个及以上装版费', value: `${formatUnitPrice(currentRate.rule.setupAmount.toString())}/${setupUnit}` },
+              ] : []),
+            ]} />
+            {currentRate ? (
             <OperationReportForm
               quantityUnit={quantityUnit}
-              context={[`${operation.orderNo} · ${label}`, ...operation.sources.flatMap((source) => source.item ? [`${source.item.name} · ${source.item.specification ?? ''} · ${formatFoilColors([...new Set([...source.item.frontFoilColors, ...source.item.backFoilColors])])}`] : []), ...(operation.operationType === 'PARTIAL' ? [`计薪过版 ${operation.payrollPassCount} 次`] : [])]}
+              context={[
+                [operation.orderNo, label],
+                ...operation.sources.flatMap((source) => source.item
+                  ? [[source.item.name, source.item.specification ?? '', formatFoilColors([...new Set([...source.item.frontFoilColors, ...source.item.backFoilColors])])].filter(Boolean)]
+                  : []),
+                ...(operation.operationType === 'PARTIAL' ? [[`计薪过版 ${operation.payrollPassCount} 次`]] : []),
+              ]}
               operationId={operation.id}
               payrollRevision={operation.payrollRevision}
               rateKey={currentRate.key}
@@ -142,16 +149,16 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
               idempotencyKey={`batch:${reportBatch}`}
               remainingQty={remainingQty}
               workOrderProgressRemainingQty={workOrderProgressRemainingQty}
-            /></> : <p role="alert" className="text-sm text-destructive">{rateError}</p>}
+            />
+            ) : <p role="alert" className="text-sm text-destructive">{rateError}</p>}
           </section>
         ) : null}
 
-        <Link href={`/worker/reports?operationId=${operation.id}`} className="inline-flex min-h-11 items-center underline">查看我的报工记录与问题反馈</Link>
-        <section className="rounded-xl border bg-card p-4 text-sm shadow-sm">
+        <Link href={`/worker/reports?operationId=${operation.id}`} className="inline-flex min-h-11 items-center text-sm underline">查看我的报工记录与问题反馈</Link>
+        <section>
           <h2 className="font-semibold">工序进度</h2>
           <dl className="mt-3 grid grid-cols-2 gap-3">
             <Metric label="合格完成" value={operation.completedQty} />
-            <Metric label="计划数量" value={operation.plannedCompletedQty} />
             <Metric label="不良记录" value={operation.defectQty} />
             <Metric label="返工记录" value={operation.reworkQty} />
             <Metric
@@ -165,25 +172,7 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
           </dl>
         </section>
 
-        {operation.packageRequirement || operation.orderRemark ? (
-          <section className="rounded-xl border bg-card p-4 text-sm shadow-sm">
-            <h2 className="font-semibold">包装与工单备注</h2>
-            <dl className="mt-3 space-y-2">
-              <div>
-                <dt className="text-sm text-muted-foreground">包装补充说明</dt>
-                <dd className="break-words">
-                  {operation.packageRequirement ?? '—'}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-sm text-muted-foreground">工单备注</dt>
-                <dd className="break-words">{operation.orderRemark ?? '—'}</dd>
-              </div>
-            </dl>
-          </section>
-        ) : null}
-
-
+        <PackagingAndOrderNotes packageRequirement={operation.packageRequirement} orderRemark={operation.orderRemark} />
       </div>
     );
   }
@@ -198,19 +187,21 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
       0,
     ).toString();
     return (
-      <div className="min-w-0 space-y-5">
+      <div className="min-w-0 space-y-6">
         <PageHeader
           size="worker"
           className="worker-wrap-anywhere"
           back={{ href: `/worker/orders/${progress.orderId}`, label: '返回工序工单' }}
           eyebrow={<span className="font-sans tabular-nums">{progress.orderNo}</span>}
-          status={<>{progress.isUrgent ? <UrgentBadge /> : null}<OperationStatusBadge status={progress.status} /><StatusBadge tone="neutral">进度·不计薪</StatusBadge></>}
+          status={<>{progress.isUrgent ? <UrgentBadge /> : null}<OperationStatusBadge status={progress.status} /><StatusBadge tone="neutral">不计薪</StatusBadge></>}
           title={progress.craftName}
           subtitle={<>
-            <span className="block text-foreground">#{progress.orderItemSequence} · {progress.orderItemName}</span>
+            <span className="block text-foreground">#{progress.orderItemSequence} {progress.orderItemName}</span>
             <span className="block">
-              计划 {progress.plannedQty} 个
-              {progress.promisedDate ? ` · 交期 ${formatDateShanghai(progress.promisedDate)}` : ''}
+              <MetaList>
+                {`计划 ${progress.plannedQty} 个`}
+                {progress.promisedDate ? `交期 ${formatDateShanghai(progress.promisedDate)}` : null}
+              </MetaList>
             </span>
           </>}
         />
@@ -218,10 +209,7 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
         <ClosedNotice text={closedNotice} />
         {reportable ? (
           <section className="rounded-xl border bg-card p-4 shadow-sm">
-            <h2 className="mb-1 text-sm font-semibold">扫码报进度</h2>
-            <p className="mb-3 text-sm text-muted-foreground">
-              累计合格 {progress.completedQty} / {progress.plannedQty}
-            </p>
+            <h2 className="mb-3 font-semibold">扫码报进度</h2>
             <ProgressReportForm
               progressStepId={progress.id}
               key={reportBatch}
@@ -231,55 +219,28 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
           </section>
         ) : null}
 
-        <section className="rounded-xl border bg-card p-4 text-sm shadow-sm">
+        <section>
           <h2 className="font-semibold">工序进度</h2>
           <dl className="mt-3 grid grid-cols-2 gap-3">
             <Metric label="合格完成" value={progress.completedQty} />
-            <Metric label="计划数量" value={progress.plannedQty} />
             <Metric label="不良记录" value={progress.defectQty} />
             <Metric label="返工记录" value={progress.reworkQty} />
           </dl>
-          <p className="mt-3 text-sm text-muted-foreground">
-            不计薪
-          </p>
         </section>
 
-        {progress.packageRequirement || progress.orderRemark ? (
-          <section className="rounded-xl border bg-card p-4 text-sm shadow-sm">
-            <h2 className="font-semibold">包装与工单备注</h2>
-            <dl className="mt-3 space-y-2">
-              <div>
-                <dt className="text-sm text-muted-foreground">包装补充说明</dt>
-                <dd className="break-words">
-                  {progress.packageRequirement ?? '—'}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-sm text-muted-foreground">工单备注</dt>
-                <dd className="break-words">{progress.orderRemark ?? '—'}</dd>
-              </div>
-            </dl>
-          </section>
-        ) : null}
+        <PackagingAndOrderNotes packageRequirement={progress.packageRequirement} orderRemark={progress.orderRemark} />
 
-        <article className="min-w-0 rounded-xl border bg-card p-4 shadow-sm">
+        <article className="min-w-0 space-y-3">
           <h2 className="worker-wrap-anywhere min-w-0 font-semibold">
-            #{progress.item.sequence} · {progress.item.name}
+            #{progress.item.sequence} {progress.item.name}
           </h2>
-          <p className="worker-wrap-anywhere mt-1 min-w-0 text-sm text-muted-foreground">
-            {progress.item.specification
-              ? externalPriceBusinessText(progress.item.specification)
-              : '未填规格'}
-            {' · '}
-            {progress.item.paperType
-              ? externalPriceBusinessText(progress.item.paperType)
-              : '未填纸张'}
-            {' · '}款式数量 {progress.item.quantity}
-          </p>
+          <WorkerFactList rows={[
+            { label: '规格', value: progress.item.specification ? externalPriceBusinessText(progress.item.specification) : '未填' },
+            { label: '纸张', value: progress.item.paperType ? externalPriceBusinessText(progress.item.paperType) : '未填' },
+            { label: '款式数量', value: `${progress.item.quantity} 个` },
+          ]} />
           {progress.item.remark ? (
-            <HighlightedRemark className="mt-3">
-              {progress.item.remark}
-            </HighlightedRemark>
+            <HighlightedRemark>{progress.item.remark}</HighlightedRemark>
           ) : null}
           <DesignImageGallery
             images={progress.item.designs.map((design) => ({
@@ -325,8 +286,21 @@ function isUnfinished(status: ProductionOperationStatus): boolean {
   return status === ProductionOperationStatus.PENDING || status === ProductionOperationStatus.IN_PROGRESS;
 }
 
+function PackagingAndOrderNotes({ packageRequirement, orderRemark }: { packageRequirement: string | null; orderRemark: string | null }) {
+  if (!packageRequirement && !orderRemark) return null;
+  return (
+    <section className="space-y-2">
+      <h2 className="font-semibold">包装与工单备注</h2>
+      <WorkerFactList rows={[
+        packageRequirement ? { label: '包装补充说明', value: packageRequirement } : null,
+        orderRemark ? { label: '工单备注', value: orderRemark } : null,
+      ]} />
+    </section>
+  );
+}
+
 function ClosedNotice({ text }: { text: string | null }) {
-  return text ? <p className="rounded-xl border bg-muted/30 p-4 text-sm">{text}</p> : null;
+  return text ? <p className="text-sm font-medium">{text}</p> : null;
 }
 
 function OperationStatusBadge({
@@ -350,17 +324,17 @@ function LegacyTaskDetail({
   disputes: Awaited<ReturnType<typeof listWorkerTaskDisputes>>;
 }) {
   return (
-    <div className="min-w-0 space-y-5">
+    <div className="min-w-0 space-y-6">
       <PageHeader
         size="worker"
         className="worker-wrap-anywhere"
         back={{ href: '/worker/salary?view=history-daily', label: '返回历史日薪档案' }}
         eyebrow={<span className="font-sans tabular-nums">{task.orderItem.order.orderNo}</span>}
         status={<>{task.orderItem.order.isUrgent ? <UrgentBadge /> : null}<StatusBadge tone="neutral">历史任务</StatusBadge></>}
-        title={`#${task.orderItem.sequence} · ${task.orderItem.name}`}
+        title={`#${task.orderItem.sequence} ${task.orderItem.name}`}
         subtitle={task.craft.name}
       />
-      <section className="rounded-xl border bg-card p-4 text-sm shadow-sm">
+      <section>
         <h2 className="font-semibold">历史完工记录</h2>
         <dl className="mt-3 grid grid-cols-2 gap-3">
           <Metric label="计划数量" value={task.plannedQty} />

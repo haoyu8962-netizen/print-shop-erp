@@ -7,7 +7,7 @@ import { requirePermission } from '@/lib/auth/permissions';
 import { listWorkerOrders } from '@/lib/worker-portal';
 import { OrderStatusBadge } from '@/components/business/order/OrderStatusBadge';
 import { UrgentBadge } from '@/components/business/order/UrgentBadge';
-import { EmptyState, FilterClearLink, PageHeader } from '@/components/ui-business';
+import { EmptyState, FilterClearLink, MetaList, PageHeader } from '@/components/ui-business';
 import { formatDateShanghai } from '@/lib/format/dates';
 import { formatMoney } from '@/lib/dashboard/format';
 import { parsePositiveInt, firstSearchParam } from '@/lib/admin/table';
@@ -40,19 +40,19 @@ export default async function WorkerOrdersPage({ searchParams }: PageProps) {
       <PageHeader size="worker" title="我的工单" className="worker-wrap-anywhere" />
 
       {/* next/form 软导航不重建非受控字段：key 取已应用查询，提交 / 清除 / 后退时按 URL 重建。 */}
-      <Form id="worker-order-filters" key={JSON.stringify([sp.q ?? ''])} action="/worker/orders" className="flex flex-wrap gap-2 rounded-xl border bg-card p-3"><label className="min-w-0 flex-1"><span className="sr-only">工单号或名称</span><Input name="q" defaultValue={sp.q} maxLength={100} placeholder="工单号或名称" className="w-full" /></label><Button type="submit">搜索</Button>{sp.q && <FilterClearLink formId="worker-order-filters" href="/worker/orders" className="inline-flex min-h-11 items-center underline">清除筛选</FilterClearLink>}</Form>
+      <Form id="worker-order-filters" key={JSON.stringify([sp.q ?? ''])} action="/worker/orders" className="flex flex-wrap gap-2"><label className="min-w-0 flex-1"><span className="sr-only">工单号或名称</span><Input name="q" defaultValue={sp.q} maxLength={100} placeholder="工单号或名称" className="w-full bg-card" /></label><Button type="submit" variant="outline">搜索</Button>{sp.q && <FilterClearLink formId="worker-order-filters" href="/worker/orders" className="inline-flex min-h-11 items-center underline">清除筛选</FilterClearLink>}</Form>
       {orders.length === 0 ? (
         <EmptyState
           icon={ClipboardList}
           title={sp.q ? '没有匹配的工单' : '暂无工单'}
         />
       ) : (
-        <ul className="space-y-3">
+        <ul className="divide-y overflow-hidden rounded-xl border bg-card">
           {orders.map((order) => (
             <li key={order.id}>
               <Link
                 href={`/worker/orders/${order.id}`}
-                className="block min-h-11 min-w-0 rounded-xl border bg-card p-4 shadow-sm transition hover:bg-muted/40"
+                className="block min-h-11 min-w-0 p-4 transition hover:bg-muted/40 focus-visible:-outline-offset-2"
               >
                 <div className="flex min-w-0 flex-wrap items-start gap-3 sm:flex-nowrap">
                   <div className="min-w-0 flex-1">
@@ -63,20 +63,17 @@ export default async function WorkerOrdersPage({ searchParams }: PageProps) {
                       <OrderStatusBadge status={order.status} />
                       {order.isUrgent ? <UrgentBadge /> : null}
                     </div>
-                    <p className="worker-wrap-anywhere mt-2 text-sm">
-                      外部销售：{order.externalSalesName ?? '未填'}
-                    </p>
                     {order.customName ? (
-                      <p className="worker-wrap-anywhere mt-1 text-sm font-semibold">
+                      <p className="worker-wrap-anywhere mt-2 font-semibold">
                         {order.customName}
                       </p>
                     ) : null}
-                    <p className="worker-wrap-anywhere mt-1 text-xs text-muted-foreground">
-                      可见生产步骤 {order.completedOperationCount}/
-                      {order.operationCount} 已完成
-                      {order.promisedDate
-                        ? ` · 交期 ${formatDateShanghai(order.promisedDate)}`
-                        : ''}
+                    <p className="worker-wrap-anywhere mt-1 text-sm text-muted-foreground">
+                      <MetaList>
+                        {`外部销售：${order.externalSalesName ?? '未填'}`}
+                        {order.promisedDate ? `交期 ${formatDateShanghai(order.promisedDate)}` : null}
+                        {`可见生产步骤 ${order.completedOperationCount}/${order.operationCount} 已完成`}
+                      </MetaList>
                     </p>
                   </div>
                   <div className="ml-auto shrink-0 text-right">
@@ -106,10 +103,10 @@ export default async function WorkerOrdersPage({ searchParams }: PageProps) {
       {orderPage.pageCount > 1 ? (
         <nav
           aria-label="工单分页"
-          className="flex min-w-0 flex-wrap items-center gap-3 border-t pt-3"
+          className="flex min-w-0 flex-wrap items-center gap-3"
         >
           <p className="worker-wrap-anywhere text-xs text-muted-foreground">
-            共 {orderPage.total} 个工单 · 第 {orderPage.page} /{' '}
+            共 {orderPage.total} 个工单，第 {orderPage.page} /{' '}
             {orderPage.pageCount} 页
           </p>
           <div className="ml-auto flex flex-wrap gap-2 text-sm">

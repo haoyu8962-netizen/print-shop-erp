@@ -34,7 +34,7 @@ it('requires an explicit confirmation before the irreversible close', async () =
   await expect.element(dialog).toBeVisible();
   await expect.element(dialog.getByText(/关闭后不可撤销/)).toBeVisible();
   await expect.element(dialog.getByText(/本条提成 \+¥ ?20\.00，抵扣保底后应补 ¥ ?7\.50/)).toBeVisible();
-  await expect.element(dialog.getByText(/协作师傅 · 2026\/12\/04/)).toBeVisible();
+  await expect.element(dialog.getByText(/协作师傅（2026\/12\/04）/)).toBeVisible();
   await expect.element(dialog.getByText(/已线下补付现金，有签收单/)).toBeVisible();
   await dialog.getByRole('button', { name: '取消' }).click();
   await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument();

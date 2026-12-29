@@ -30,8 +30,8 @@ afterEach(() => {
 
 const packagingTasks: WorkerOrderTaskCard[] = [1, 2, 3, 4].map((sequence) => ({
   id: `pack-${sequence}`,
-  title: `包装组 #${sequence} · 中秋礼盒独立包装`,
-  sources: [`#${sequence} · 花好月圆 · 每袋 10 个`, '#5 · 阖家团圆款 · 每袋 5 个'],
+  title: `包装组 #${sequence} 中秋礼盒独立包装`,
+  sources: [{ name: `#${sequence} 花好月圆`, perPackage: '每袋 10 个' }, { name: '#5 阖家团圆款', perPackage: '每袋 5 个' }],
   status: sequence === 4 ? ProductionOperationStatus.COMPLETED : ProductionOperationStatus.IN_PROGRESS,
   planned: '200', completed: sequence === 4 ? '200' : '120', remaining: sequence === 4 ? '0' : '80', unit: '袋', myAmount: '¥ 1.50',
 }));
@@ -47,9 +47,9 @@ describe('工单统一扫码任务选择', () => {
         await page.viewport(width!, height!);
         document.documentElement.classList.toggle('dark', dark);
         mount();
-        await expect.element(page.getByText('王阿姨 · 打包入袋')).toBeVisible();
-        await expect.element(page.getByText('包装组 #1 · 中秋礼盒独立包装')).toBeVisible();
-        await expect.element(page.getByText('包装组 #4 · 中秋礼盒独立包装')).not.toBeVisible();
+        await expect.element(page.getByText('报工人：王阿姨 打包入袋')).toBeVisible();
+        await expect.element(page.getByText('包装组 #1 中秋礼盒独立包装')).toBeVisible();
+        await expect.element(page.getByText('包装组 #4 中秋礼盒独立包装')).not.toBeVisible();
         expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width!);
         for (const element of host.querySelectorAll<HTMLElement>('a, summary')) {
           if (!element.checkVisibility()) continue;
@@ -66,17 +66,18 @@ describe('工单统一扫码任务选择', () => {
   it('完成工序折叠保留查看入口，所有任务完成时不显示报工入口', async () => {
     mount([packagingTasks[3]!]);
     await expect.element(page.getByText('本组工序已完成，暂无待报工任务。')).toBeVisible();
-    await page.getByText('已完成工序 · 1').click();
+    await page.getByText('已完成工序（1）').click();
     const link = page.getByRole('link', { name: /包装组 #4/ });
     await expect.element(link).toBeVisible();
     await expect.element(link).toHaveAttribute('href', '/worker/tasks/pack-4');
-    await expect.element(page.getByText('进入报工 →')).not.toBeInTheDocument();
+    await expect.element(page.getByText('进入报工')).not.toBeInTheDocument();
   });
 
   it('共享进度与计件分组，清楚标注不计薪', async () => {
-    mount([], [{ id: 'glue-1', title: '粘封', sources: ['#1 · 花好月圆'], status: ProductionOperationStatus.PENDING, planned: '2000', completed: '1500', remaining: '500', unit: '个' }]);
+    mount([], [{ id: 'glue-1', title: '粘封', sources: [{ name: '#1 花好月圆' }], status: ProductionOperationStatus.PENDING, planned: '2000', completed: '1500', remaining: '500', unit: '个' }]);
     await expect.element(page.getByText('当前工单没有本岗位计件工序。')).toBeVisible();
-    await expect.element(page.getByRole('link', { name: /粘封/ }).getByText('不计薪', { exact: true })).toBeVisible();
+    await expect.element(page.getByRole('region', { name: '共享生产进度（不计薪）' }).getByRole('link', { name: /粘封/ })).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: '共享生产进度（不计薪）' })).toBeVisible();
     await expect.element(page.getByRole('link', { name: /粘封/ })).toHaveAttribute('href', '/worker/tasks/glue-1');
   });
 });
@@ -84,8 +85,8 @@ describe('工单统一扫码任务选择', () => {
 // 审计 L-8：他车道进度点进去会 404，只能作为只读行展示，不渲染链接。
 it('他岗位进度只读展示，不提供报工链接', async () => {
   mount([], [
-    { id: 'emboss-1', title: '压凹', sources: ['#1 · 花好月圆'], status: ProductionOperationStatus.PENDING, planned: '2000', completed: '0', remaining: '2000', unit: '个' },
-    { id: 'glue-1', title: '粘盒', sources: ['#1 · 花好月圆'], status: ProductionOperationStatus.PENDING, planned: '2000', completed: '0', remaining: '2000', unit: '个', readOnly: true },
+    { id: 'emboss-1', title: '压凹', sources: [{ name: '#1 花好月圆' }], status: ProductionOperationStatus.PENDING, planned: '2000', completed: '0', remaining: '2000', unit: '个' },
+    { id: 'glue-1', title: '粘盒', sources: [{ name: '#1 花好月圆' }], status: ProductionOperationStatus.PENDING, planned: '2000', completed: '0', remaining: '2000', unit: '个', readOnly: true },
   ]);
   await expect.element(page.getByRole('link', { name: /压凹/ })).toHaveAttribute('href', '/worker/tasks/emboss-1');
   await expect.element(page.getByText('粘盒')).toBeVisible();

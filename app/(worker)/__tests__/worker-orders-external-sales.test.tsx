@@ -116,7 +116,8 @@ describe('worker order detail header', () => {
       id: 'worker-1',
       role: Role.WORKER,
     });
-    expect(html).toContain('外部销售：桂林 · 交期 2026/10/01');
+    expect(html).toContain('外部销售：桂林');
+    expect(html).toContain('交期 2026/10/01');
     expect(html).not.toContain('客户名称');
     expect(html).not.toContain('接单人');
   });

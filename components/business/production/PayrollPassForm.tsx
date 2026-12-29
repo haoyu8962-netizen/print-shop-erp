@@ -23,8 +23,8 @@ export function PayrollPassForm({ operationId, revision, passCount, sequences }:
   const [count, setCount] = useState(String(passCount));
   const [reason, setReason] = useState('');
   const [review, setReview] = useState(false);
-  return <form action={action} aria-busy={pending} className="space-y-3 rounded-lg border p-3" aria-label={`款式 ${sequences.join('、')} 计薪次数`}>
-    <p className="text-sm font-medium">局部烫金 · 款式 {sequences.join('、')}</p>
+  return <form action={action} aria-busy={pending} className="space-y-3" aria-label={`款式 ${sequences.join('、')} 计薪次数`}>
+    <p className="text-sm font-medium">局部烫金（款式 {sequences.join('、')}）</p>
     <input type="hidden" name="operationId" value={operationId} />
     <input type="hidden" name="expectedRevision" value={revision} />
     <fieldset disabled={pending} className="space-y-3">

@@ -1,4 +1,5 @@
-import { PageHeader } from '@/components/ui-business';
+import { MetaList, PageHeader } from '@/components/ui-business';
+import { WorkerPayslip } from '@/components/business/production/WorkerPayslip';
 import { settlementAdjustmentLabel, settlementMinimumNote } from '@/lib/salary/daily-minimum';
 import { SettledProductionWages } from '@/components/business/salary/ProductionWageRecords';
 import { formatRate } from '@/lib/format/unit-price';
@@ -27,7 +28,6 @@ import {
   WORKER_TYPE_LABELS,
 } from '@/lib/auth/role-labels';
 import { formatDateShanghai, formatDateTimeShanghai, formatYmd } from '@/lib/format/dates';
-import { Badge } from '@/components/ui/badge';
 import { PaymentStatusBadge } from '@/components/business/salary/SalaryStatusBadge';
 import { SalaryFloorBadge } from '@/components/business/salary/SalaryFloorBadge';
 import Decimal from 'decimal.js';
@@ -156,33 +156,34 @@ export default async function WorkerSalaryDetailPage({ params }: PageProps) {
             piecework={salary.totalPieceworkAmount as Decimal.Value}
             base={salary.baseSalary as Decimal.Value}
           />
-          <Badge variant="outline">上班 {attendance.workUnits} 天</Badge>
-          <Badge variant="outline">请假 {attendance.leaveUnits} 天</Badge>
         </>}
-        subtitle={MACHINE_TYPE_LABELS[salary.machineType]}
+        subtitle={<MetaList>{MACHINE_TYPE_LABELS[salary.machineType]}{`上班 ${attendance.workUnits} 天`}{`请假 ${attendance.leaveUnits} 天`}</MetaList>}
       />
 
-      <section className="grid min-w-0 grid-cols-1 gap-3 text-sm min-[360px]:grid-cols-2">
-        <Money label="计件合计" value={salary.totalPieceworkAmount} />
-        <Money label="每日保底" value={salary.baseSalary} />
-        <Money label="人工调整" value={salary.adjustmentAmount} />
-        <Money label="实发工资" value={salary.actualSalary} strong />
-      </section>
+      <WorkerPayslip
+        rows={[
+          { label: '计件合计', value: formatMoney(salary.totalPieceworkAmount) },
+          { label: '每日保底', value: formatMoney(salary.baseSalary) },
+          { label: '人工调整', value: formatMoney(salary.adjustmentAmount) },
+        ]}
+        totalLabel="实发工资"
+        total={salary.actualSalary}
+      />
       {pieceworkVsBase < 0 ? (
-        <p className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+        <p className="text-sm text-warning-foreground">
           当日计件工资未达到每日底薪，因此本日工资按底薪计算，再叠加人工调整。
         </p>
       ) : null}
 
       {salary.adjustments.length > 0 ? (
-        <section className="rounded-xl border bg-card p-4 shadow-sm">
-          <h2 className="text-sm font-semibold">工资调整</h2>
+        <section className="rounded-xl border bg-card p-4">
+          <h2 className="font-semibold">工资调整</h2>
           <ul className="mt-2 divide-y text-sm">
             {salary.adjustments.map((entry) => (
               <li key={entry.id} className="py-2">
                 <div className="flex min-w-0 flex-wrap gap-3 sm:flex-nowrap">
                   <span className="worker-wrap-anywhere min-w-0 flex-1">
-                    {ADJUSTMENT_LABELS[entry.type]} · {entry.reason}
+                    {ADJUSTMENT_LABELS[entry.type]}：{entry.reason}
                   </span>
                   <span className="ml-auto shrink-0 font-sans tabular-nums">
                     {Number(entry.amount) > 0 ? '+' : ''}
@@ -198,8 +199,8 @@ export default async function WorkerSalaryDetailPage({ params }: PageProps) {
         </section>
       ) : null}
 
-      <section className="rounded-xl border bg-card p-4 shadow-sm">
-        <h2 className="text-sm font-semibold">计件任务（{salary.items.length}）</h2>
+      <section className="rounded-xl border bg-card p-4">
+        <h2 className="font-semibold">计件任务（{salary.items.length}）</h2>
         <ul className="mt-2 divide-y">
           {salary.items.map((item) => (
             <li key={item.id} className="py-3 text-sm">
@@ -208,7 +209,7 @@ export default async function WorkerSalaryDetailPage({ params }: PageProps) {
                   {item.orderDetailVisible ? (
                     <Link
                       href={`/worker/orders/${item.orderId}`}
-                      className="worker-wrap-anywhere inline-flex min-h-11 min-w-11 items-center font-sans tabular-nums text-foreground underline decoration-primary"
+                      className="worker-wrap-anywhere inline-flex min-h-11 min-w-11 items-center font-sans tabular-nums underline"
                     >
                       {item.orderNo}
                     </Link>
@@ -216,16 +217,14 @@ export default async function WorkerSalaryDetailPage({ params }: PageProps) {
                     <p className="worker-wrap-anywhere font-sans tabular-nums font-medium">{item.orderNo}</p>
                   )}
                   <p className="worker-wrap-anywhere mt-1">
-                    {item.orderItemName} · {item.craftName}
+                    <MetaList>{item.orderItemName}{item.craftName}</MetaList>
                   </p>
                   <p className="worker-wrap-anywhere mt-1 text-xs text-muted-foreground">
-                    合格 {item.completedQty} · 不良 {item.defectQty} · 返工{' '}
-                    {item.reworkQty} · 板 {item.boardCount} · 下{' '}
-                    {item.pressCount}
+                    <MetaList>{`合格 ${item.completedQty}`}{`不良 ${item.defectQty}`}{`返工 ${item.reworkQty}`}{`板 ${item.boardCount}`}{`下 ${item.pressCount}`}</MetaList>
                   </p>
                   <Link
                     href={`/worker/tasks/${item.productionTaskId}`}
-                    className="mt-2 inline-flex min-h-11 items-center text-xs font-medium text-primary underline"
+                    className="inline-flex min-h-11 items-center text-sm underline"
                   >
                     查看任务 / 提出计件异议
                   </Link>
@@ -269,23 +268,22 @@ function OperationSettlementDetail({
         back={{ href: '/worker/salary', label: '返回我的工资' }}
         title={`${formatDateShanghai(settlement.workDate)} 工序计件明细`}
         status={<PaymentStatusBadge isPaid={settlement.status === PieceworkSettlementStatus.PAID} />}
-        subtitle={<>
-          <span className="block">按报工和调整记录查看本人工资。</span>
-          {settlement.paidAt ? <span className="block">发放时间：{formatDateTimeShanghai(settlement.paidAt)}</span> : null}
-        </>}
+        subtitle={settlement.paidAt ? `发放时间：${formatDateTimeShanghai(settlement.paidAt)}` : undefined}
       />
 
-      <section className="grid min-w-0 grid-cols-1 gap-3 text-sm min-[360px]:grid-cols-2">
-        <Money label="报工金额" value={settlement.reportAmount} />
-        <Money label={settlementAdjustmentLabel(settlement.snapshot)} value={settlement.adjustmentAmount} />
-        <Money label="应发工资" value={settlement.payableAmount} strong />
-        <Metric label="报工明细" value={`${settlement.items.length + settlement.productionWages.length} 条`} />
-      </section>
+      <WorkerPayslip
+        rows={[
+          { label: '报工金额', value: formatMoney(settlement.reportAmount) },
+          { label: settlementAdjustmentLabel(settlement.snapshot), value: formatMoney(settlement.adjustmentAmount) },
+        ]}
+        totalLabel="应发工资"
+        total={settlement.payableAmount}
+      />
       {settlementMinimumNote(settlement.snapshot) ? <p className="worker-wrap-anywhere text-sm text-muted-foreground">{settlementMinimumNote(settlement.snapshot)}</p> : null}
 
       <SettledProductionWages wages={settlement.productionWages} />
-      <section className="rounded-xl border bg-card p-4 shadow-sm">
-        <h2 className="text-sm font-semibold">工序报工（{settlement.items.length}）</h2>
+      {settlement.items.length > 0 ? <section className="rounded-xl border bg-card p-4">
+        <h2 className="font-semibold">工序报工（{settlement.items.length}）</h2>
         <ul className="mt-2 divide-y">
           {settlement.items.map(({ report }) => (
             <li key={report.id} className="py-3 text-sm">
@@ -293,19 +291,18 @@ function OperationSettlementDetail({
                 <div className="min-w-0 flex-1">
                   <Link
                     href={`/worker/orders/${report.operation.order.id}`}
-                    className="worker-wrap-anywhere inline-flex min-h-11 min-w-11 items-center font-sans tabular-nums text-foreground underline decoration-primary"
+                    className="worker-wrap-anywhere inline-flex min-h-11 min-w-11 items-center font-sans tabular-nums underline"
                   >
                     {report.operation.order.orderNo}
                   </Link>
                   <p className="worker-wrap-anywhere mt-1">
-                    {operationLabel(report.operation.operationType, report.unit)}
-                    {report.entryType === ProductionReportEntryType.ADJUSTMENT ? ' · 人工调整' : report.entryType === ProductionReportEntryType.REVERSAL
-                      ? ' · 冲正'
-                      : ''}
+                    <MetaList>
+                      {operationLabel(report.operation.operationType, report.unit)}
+                      {report.entryType === ProductionReportEntryType.ADJUSTMENT ? '人工调整' : report.entryType === ProductionReportEntryType.REVERSAL ? '冲正' : null}
+                    </MetaList>
                   </p>
                   <p className="worker-wrap-anywhere mt-1 text-xs text-muted-foreground">
-                    合格 {String(report.reportedCompletedQty)} · 不良{' '}
-                    {String(report.defectQty)} · 返工 {String(report.reworkQty)}
+                    <MetaList>{`合格 ${report.reportedCompletedQty}`}{`不良 ${report.defectQty}`}{`返工 ${report.reworkQty}`}</MetaList>
                   </p>
                   {reportWageLines({ ...report, operationType: report.operation.operationType, chargeableQty: String(report.chargeableQty), rate: String(report.rate), amount: String(report.amount) }).map((line, index) => <p key={index} className="mt-1 text-sm">{line}</p>)}
                   <Link href={`/worker/reports/${report.id}`} className="inline-flex min-h-11 items-center text-sm underline">报工明细与问题反馈</Link>
@@ -322,7 +319,7 @@ function OperationSettlementDetail({
             </li>
           ))}
         </ul>
-      </section>
+      </section> : null}
     </div>
   );
 }
@@ -353,30 +350,21 @@ function HourlySalaryDetail({
         </>}
       />
 
-      <section className="grid min-w-0 grid-cols-1 gap-3 text-sm min-[360px]:grid-cols-2">
-        <Metric label="正常工时" value={`${String(payroll.totalWorkHours)} 小时`} />
-        <Metric
-          label="加班工时"
-          value={`${String(payroll.totalOtHours)} 小时`}
-        />
-        <Metric
-          label="正常时薪"
-          value={`${formatRate(payroll.hourlyRate)} / 小时`}
-        />
-        <Metric
-          label="加班倍率"
-          value={`${String(payroll.otMultiplier)} 倍`}
-        />
-      </section>
+      <WorkerPayslip
+        rows={[
+          { label: '正常工时', value: `${payroll.totalWorkHours} 小时` },
+          { label: '正常时薪', value: `${formatRate(payroll.hourlyRate)} / 小时` },
+          { label: '正常工时工资', value: formatMoney(payroll.baseSalary) },
+          { label: '加班工时', value: `${payroll.totalOtHours} 小时` },
+          { label: '加班倍率', value: `${payroll.otMultiplier} 倍` },
+          { label: '加班工资', value: formatMoney(payroll.otSalary) },
+        ]}
+        totalLabel="实发工资"
+        total={payroll.totalSalary}
+      />
 
-      <section className="grid min-w-0 grid-cols-1 gap-3 text-sm min-[360px]:grid-cols-2">
-        <Money label="正常工时工资" value={payroll.baseSalary} />
-        <Money label="加班工资" value={payroll.otSalary} />
-        <Money label="实发工资" value={payroll.totalSalary} strong />
-      </section>
-
-      <section className="rounded-xl border bg-card p-4 shadow-sm">
-        <h2 className="text-sm font-semibold">每日工时（{dailyDetails.length}）</h2>
+      <section className="rounded-xl border bg-card p-4">
+        <h2 className="font-semibold">每日工时（{dailyDetails.length}）</h2>
         {dailyDetails.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">
             该月没有每日工时明细。
@@ -384,13 +372,9 @@ function HourlySalaryDetail({
         ) : (
           <ul className="mt-2 divide-y text-sm">
             {dailyDetails.map((detail) => (
-              <li key={detail.date} className="py-3">
-                <p className="font-sans tabular-nums font-medium">
-                  {formatYmd(detail.date)}
-                </p>
-                <p className="worker-wrap-anywhere mt-1 text-xs text-muted-foreground">
-                  正常 {detail.normalHours} 小时 · 加班 {detail.otHours} 小时
-                </p>
+              <li key={detail.date} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 tabular-nums">
+                <span className="font-medium">{formatYmd(detail.date)}</span>
+                <MetaList className="text-muted-foreground">{`正常 ${detail.normalHours} 小时`}{`加班 ${detail.otHours} 小时`}</MetaList>
               </li>
             ))}
           </ul>
@@ -420,40 +404,4 @@ function parseHourlyDailyDetails(value: unknown): HourlyDailyDetail[] {
       },
     ];
   });
-}
-
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="min-w-0 rounded-xl border bg-card p-4 shadow-sm">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="worker-wrap-anywhere mt-1 font-sans tabular-nums font-medium">
-        {value}
-      </p>
-    </div>
-  );
-}
-
-function Money({
-  label,
-  value,
-  strong = false,
-}: {
-  label: string;
-  // Prisma 的金额列在这一层是 Decimal；之前写 unknown 是因为直接
-  // String() 渲染，换成 formatMoney 后需要真实类型才能保证格式化正确。
-  value: Decimal.Value;
-  strong?: boolean;
-}) {
-  return (
-    <div className="min-w-0 rounded-xl border bg-card p-4 shadow-sm">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p
-        className={`worker-wrap-anywhere mt-1 font-sans tabular-nums ${
-          strong ? 'text-lg font-semibold text-foreground' : 'font-medium'
-        }`}
-      >
-        {formatMoney(value)}
-      </p>
-    </div>
-  );
 }
