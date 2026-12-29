@@ -182,8 +182,8 @@ export function FulfillmentPricingReviewForm({ orderId, currentValue, isPricingP
             {target ? null : shipments.map((shipment) => {
               const prefix = `fulfillment-${shipment.id}`;
               return (
-                <fieldset key={shipment.id} className="grid min-w-0 gap-3 rounded-lg border p-3 sm:grid-cols-2">
-                  <legend className="px-1 text-sm font-medium">地址 {shipment.sequence}</legend>
+                <fieldset key={shipment.id} className="grid min-w-0 gap-3 sm:grid-cols-2">
+                  <legend className="mb-2 text-sm font-medium">地址 {shipment.sequence}</legend>
                   <input type="hidden" name="sfShipmentId" value={shipment.id} />
                   <div className="min-w-0 space-y-1">
                     <label htmlFor={`${prefix}-province`} className="text-xs font-medium">计费省份</label>
@@ -212,7 +212,7 @@ export function FulfillmentPricingReviewForm({ orderId, currentValue, isPricingP
             </Button>
           </fieldset>
           {quote ? (
-            <div className="min-w-0 space-y-3 rounded-lg border bg-muted/30 p-3" aria-live="polite">
+            <div className="min-w-0 space-y-3 border-t pt-4" aria-live="polite">
               <dl className="grid gap-3 text-sm sm:grid-cols-3">
                 <div><dt className="text-muted-foreground">更正前合计</dt><dd className="font-medium">{formatMoney(quote.oldTotal)}</dd></div>
                 <div><dt className="text-muted-foreground">更正后合计</dt><dd className="font-medium">{quote.newTotal === null ? '待补齐费用' : formatMoney(quote.newTotal)}</dd></div>
@@ -248,7 +248,7 @@ export function FulfillmentPricingReviewForm({ orderId, currentValue, isPricingP
     );
   }
   return (
-    <section data-variant={variant} id="fulfillment-pricing" className="min-w-0 scroll-mt-24 border-t pt-4">
+    <section data-variant={variant} id="fulfillment-pricing" className="min-w-0 scroll-mt-24">
       {blockedNotice}
       {heading}
       {body}

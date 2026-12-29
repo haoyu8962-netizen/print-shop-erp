@@ -48,6 +48,7 @@ import {
   ActionNotice,
   ConfirmActionController,
   ConfirmActionDialog,
+  MetaList,
   PageHeader,
 } from '@/components/ui-business';
 import { OrderStatusBadge } from './OrderStatusBadge';
@@ -384,8 +385,8 @@ export function AdminOrderEditor(props: Props) {
         }
       />
       <OrderEditorAuxiliaryContext.Provider value={auxiliary.context}>
-        {props.itemRemarks}
         {props.deliveries}
+        {props.itemRemarks}
         <section aria-label="费用核对" className="space-y-3">
           {dirty ? (
             <p className="text-xs text-muted-foreground">
@@ -922,7 +923,7 @@ function EditorActionsSection({
     <div
       role="group"
       aria-label="编辑工单操作"
-      className="-mx-1 flex flex-col items-stretch justify-between gap-3 border-b bg-background px-1 py-3 sm:flex-row sm:flex-wrap sm:items-center"
+      className="-mx-1 flex flex-col items-stretch justify-between gap-3 px-1 py-3 sm:flex-row sm:flex-wrap sm:items-center"
     >
       <PageHeader
         className="min-w-0 flex-1"
@@ -955,7 +956,7 @@ function EditorActionsSection({
             <Disclosure>
               <DisclosureSummary>工单信息</DisclosureSummary>
               <p className="break-all pb-3 text-xs">
-                {props.orderNo} · 第 {props.workOrderVersion} 版
+                <MetaList><span>{props.orderNo}</span><span>第 {props.workOrderVersion} 版</span></MetaList>
               </p>
             </Disclosure>
           </>
@@ -1015,8 +1016,8 @@ function DraftItemsSection({
 }: RenderDraftItemsOptions) {
   return (
     <Card id="edit-items">
-      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b pb-3">
-        <h2 className="text-sm font-semibold">款式 · {drafts.length} 款</h2>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold">款式（{drafts.length} 款）</h2>
         <span className="text-xs text-muted-foreground">
           总量{' '}
           {drafts
@@ -1133,12 +1134,12 @@ function DraftItemSection({
       }} />
       <div className={styles.fields}>
         <EditorField label="工艺">
-          <div className="flex min-h-11 items-center rounded-md border bg-muted/30 px-3 text-sm">
+          <div className="flex min-h-11 items-center text-sm">
             {ORDER_PRICING_ROUTE_LABELS[source.pricingRoute]}
           </div>
         </EditorField>
         <EditorField label="纸张">
-          <div className="flex min-h-11 items-center rounded-md border bg-muted/30 px-3 text-sm">
+          <div className="flex min-h-11 items-center text-sm">
             {source.paperType ? paperDisplayLabel(externalPriceBusinessText(source.paperType)) : '未记录'}{' '}
             {source.paperWeightGsm &&
             !new RegExp(`${source.paperWeightGsm}\\s*g`, 'i').test(source.paperType ?? '')
@@ -1282,7 +1283,7 @@ function DraftItemSection({
           CDR {source.designs.filter((design) => design.fileType === 'CDR').length}
         </Button>
       </div>
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 border-t border-dashed pt-1 text-xs">
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 text-xs">
         {source.details ? (
           <Button
             type="button"
@@ -1332,7 +1333,7 @@ function DraftItemHeaderSection({
 }: RenderDraftItemHeaderOptions) {
   return (
     <div className={styles.itemHeader}>
-      <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground text-xs text-background">
+      <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
         {index + 1}
       </span>
       <Input
@@ -1344,7 +1345,7 @@ function DraftItemHeaderSection({
         className="min-w-0 flex-1 border-transparent bg-transparent px-1 font-semibold shadow-none hover:border-input focus-visible:border-input"
       />
       {changed ? (
-        <span className="shrink-0 rounded-md border px-2 py-1 text-xs">
+        <span className="shrink-0 text-xs text-primary">
           已改
         </span>
       ) : null}
@@ -1378,7 +1379,7 @@ function EditorField({
 }) {
   return (
     <div className="min-w-0 space-y-1.5">
-      <Label htmlFor={htmlFor} className="text-xs text-muted-foreground">
+      <Label htmlFor={htmlFor}>
         {label}
       </Label>
       {children}

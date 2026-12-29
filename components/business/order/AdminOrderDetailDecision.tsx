@@ -1,7 +1,6 @@
 'use client';
 
 import type { AdminOrderWorkspaceRow } from '@/lib/order/admin-workspace';
-import { ORDER_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 import { formatMoney } from '@/lib/dashboard/format';
 import { AdminOrderDecisionPanel } from './AdminOrderDecisionPanel';
 
@@ -18,12 +17,12 @@ export function AdminOrderDetailDecision({ order, requiresPaperRecall }: {
     (order.status === 'SHIPPED' && order.feeStages.confirmed === null);
 
   return <div className="space-y-3">
-    {!order.pendingChangeRequest && order.priceComparison ? <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs">
-      <p className="font-semibold">{order.priceComparison.hasVersionDiff ? '价表已更新 · 确认时重新锁价' : '本次确认金额'}</p>
+    {!order.pendingChangeRequest && order.priceComparison ? <div className="text-xs">
+      <p className={order.priceComparison.hasVersionDiff ? 'font-semibold text-warning-foreground' : 'font-semibold'}>{order.priceComparison.hasVersionDiff ? '价表已更新，确认时重新锁价' : '本次确认金额'}</p>
       <dl className="mt-2 space-y-1"><div className="flex flex-wrap justify-between gap-2"><dt>提交报价</dt><dd>{order.priceComparison.quoted.amount === null ? '待核定' : formatMoney(order.priceComparison.quoted.amount)}</dd></div>
         <div className="flex flex-wrap justify-between gap-2 font-semibold"><dt>当前确认价</dt><dd>{formatMoney(order.priceComparison.current.amount)}</dd></div></dl>
     </div> : null}
-    {hasAction ? null : <p className="text-sm">{ORDER_STATUS_REGISTRY[order.status].label} · 暂无待办</p>}
+    {hasAction ? null : <p className="text-sm">暂无待办</p>}
     {/* 操作结果由面板保留，没有待办时也要挂载，否则最后一项操作完成后结果随面板消失。 */}
     <AdminOrderDecisionPanel order={order} compact hideHeading />
     {printPending && requiresPaperRecall ? <p className="text-sm text-muted-foreground">改单后需打印新版 v{order.workOrderVersion}，打印后请收回旧版纸单。</p> : null}

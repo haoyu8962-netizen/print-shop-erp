@@ -131,7 +131,7 @@ describe('AdminOrderWorkspaceList', () => {
     expect(html).toContain('端午定制');
     expect(html).toContain('业务员甲');
     expect(html).not.toContain('局部烫金');
-    expect(html).toContain('2 款 · 2,000');
+    expect(html.replace(/<[^>]*>/g, '')).toContain('2 款 2,000 个');
     expect(html).toContain('烫金');
     expect(html).toContain('烫 1,200');
     expect(html).toContain('aria-valuetext="已完成 1,200，工单总量 2,000"');

@@ -17,11 +17,11 @@ export function AdminOrderProgress({
   return (
     <div className={cn('min-w-0 space-y-1.5', compact && 'space-y-0.5')}>
       {compact ? (
-        <p className="text-xs leading-normal font-bold tabular-nums text-muted-foreground">
+        <p className="flex flex-wrap gap-x-3 text-xs leading-normal font-bold tabular-nums text-muted-foreground">
           <span className={cn(progress.foilingOverLimit && 'text-destructive')}>
             烫 {formatQuantity(progress.foilingProgress)}
           </span>
-          {' · '}
+          {' '}
           <span
             className={cn(
               progress.packingOverLimit && 'text-destructive',

@@ -229,13 +229,13 @@ export function ReworkOrderForm({ actorId, sourceOrderId, items }: Props) {
           选择重做款式、数量和工艺
         </legend>
         <p className="text-xs text-muted-foreground">
-          加工工艺可不选；未选加工工艺 = 仅重新打包/入袋。
+          加工工艺可不选，不选时仅重新打包/入袋。
         </p>
-        <ol className="space-y-3">
+        <ol className="divide-y">
           {items.map((item) => {
             const selected = selectedItems.has(item.id);
             return (
-              <li key={item.id} className="min-w-0 rounded-lg border p-3">
+              <li key={item.id} className="min-w-0 py-2">
                 <label className="flex min-h-11 min-w-0 cursor-pointer items-center gap-1 has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:text-muted-foreground">
                   <Checkbox
                     className="-ml-3"
@@ -245,11 +245,11 @@ export function ReworkOrderForm({ actorId, sourceOrderId, items }: Props) {
                     onCheckedChange={() => toggleItem(item.id)}
                   />
                   <span className="admin-wrap-anywhere min-w-0 font-medium">
-                    #{item.sequence} · {item.name}
+                    #{item.sequence} {item.name}
                   </span>
                 </label>
                 {selected ? (
-                  <div className="mt-3 space-y-3 border-t pt-3">
+                  <div className="space-y-3 pb-2">
                     <label className="block max-w-56 space-y-1 text-sm">
                       <span>重做数量（原数量 {item.quantity}）</span>
                       <Input
@@ -285,9 +285,6 @@ export function ReworkOrderForm({ actorId, sourceOrderId, items }: Props) {
                             }))
                           }
                         />
-                        <span className="block text-xs text-muted-foreground">
-                          仅补填本款每袋数量。
-                        </span>
                       </label>
                     ) : null}
                     <fieldset>

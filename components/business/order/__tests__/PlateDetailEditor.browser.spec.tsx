@@ -14,6 +14,7 @@ vi.mock('@/actions/order', () => ({
 vi.mock('@/components/ui-business', async () => ({
   ...await import('@/components/ui-business/ConfirmActionDialog'),
   ...await import('@/components/ui-business/ActionNotice'),
+  ...await import('@/components/ui-business/MetaList'),
 }));
 import { OrderCommercialDetailsManager } from '../OrderCommercialDetailsManager';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
@@ -84,7 +85,7 @@ describe('simplified plate detail fields', () => {
     expect(labels).not.toContain('规格');
     expect(labels).not.toContain('版组 ID');
     fill(field, '单价（元）', '15.00');
-    expect(field.textContent).toContain('数量 3 · 金额 45.00 元');
+    expect(field.textContent).toContain('数量 3，金额 45.00 元');
     submit(field, '保存制版修改');
     await vi.waitFor(() => expect(save).toHaveBeenCalled());
     expect(save.mock.calls[0][1]).toMatchObject({ plateDetailId: 'plate-1', quantity: '3',

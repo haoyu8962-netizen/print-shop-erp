@@ -66,20 +66,17 @@ function CdrFileList({ orderItemId, designs, canEdit, disabled, onDelete }: {
     <section aria-labelledby={`cdr-files-${orderItemId}`}>
       <p
         id={`cdr-files-${orderItemId}`}
-        className="mb-2 text-xs font-medium text-foreground"
+        className="mb-2 text-sm font-medium"
       >
         CDR 源文件（{designs.length}）
       </p>
-      <ul className="flex flex-wrap gap-3">
+      <ul className="divide-y">
         {designs.map((design) => (
           <li
             key={design.id}
-            className="flex min-w-0 items-center gap-2 rounded-md border px-2 py-1.5 text-xs"
+            className="flex min-w-0 items-center gap-3 py-2 text-xs"
           >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-muted font-mono text-xs">
-              CDR
-            </span>
-            <span className="admin-wrap-anywhere min-w-0" title={design.fileName}>
+            <span className="admin-wrap-anywhere min-w-0 flex-1" title={design.fileName}>
               {design.fileName}
             </span>
             <span className="shrink-0 text-muted-foreground">
@@ -217,7 +214,7 @@ export function DesignUploadPanel({
   return (
     <div aria-busy={busy || deleting} className="mt-3 space-y-2 border-t pt-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-medium text-muted-foreground">
+        <span className="text-sm font-medium">
           设计文件（{designs.length}）
         </span>
         {canEdit ? (
@@ -252,7 +249,7 @@ export function DesignUploadPanel({
           role="button"
           aria-disabled={operationPending}
           aria-label="粘贴或拖入设计图"
-          className="rounded-md border border-dashed border-primary/40 bg-primary/5 px-3 py-4 text-center outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="rounded-md border border-dashed px-3 py-4 text-center outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           onPaste={(event) => {
             if (operationPending) return;
             const files = Array.from(event.clipboardData.files).filter((file) =>
@@ -280,7 +277,7 @@ export function DesignUploadPanel({
             }
           }}
         >
-          <p className="text-xs font-medium text-foreground">
+          <p className="text-sm">
             可直接粘贴截图或拖入设计文件
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
@@ -294,7 +291,7 @@ export function DesignUploadPanel({
             <section aria-labelledby={`design-preview-${orderItemId}`}>
               <p
                 id={`design-preview-${orderItemId}`}
-                className="mb-2 text-xs font-medium text-foreground"
+                className="mb-2 text-sm font-medium"
               >
                 效果图预览（{imageDesigns.length}）
               </p>
@@ -302,14 +299,14 @@ export function DesignUploadPanel({
                 {imageDesigns.map((design) => (
                   <li
                     key={design.id}
-                    className="min-w-0 overflow-hidden rounded-lg border bg-card"
+                    className="min-w-0"
                   >
                     <a
                       href={design.fileUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       aria-label={`查看原图：${design.fileName}`}
-                      className="group block bg-muted/30 p-2 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                      className="group block rounded-lg border bg-muted/30 p-2 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                     >
                       <span className="flex h-72 items-center justify-center overflow-hidden rounded-md sm:h-96">
                         {/* 预签/公网 URL 域名不固定，next/image 需要穷举
@@ -323,8 +320,9 @@ export function DesignUploadPanel({
                           className="h-full w-full object-contain transition-transform group-hover:scale-[1.01]"
                         />
                       </span>
+                      <span aria-hidden="true" className="mt-2 block text-center text-xs text-primary">查看原图</span>
                     </a>
-                    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 border-t px-3 py-2 text-xs">
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 py-2 text-xs">
                       <span
                         className="admin-wrap-anywhere min-w-0 flex-1 font-medium"
                         title={design.fileName}
@@ -333,9 +331,6 @@ export function DesignUploadPanel({
                       </span>
                       <span className="shrink-0 text-muted-foreground">
                         {formatSize(design.fileSize)}
-                      </span>
-                      <span className="shrink-0 text-primary">
-                        点击图片查看原图
                       </span>
                       {canEdit ? (
                         <Button
@@ -366,7 +361,7 @@ export function DesignUploadPanel({
         </div>
       ) : (
         <p className="text-xs text-muted-foreground">
-          暂无设计图{canEdit ? '，可上传 JPG/PNG/WEBP 图片或 CDR 源文件' : ''}
+          暂无设计图
         </p>
       )}
       {message ? (

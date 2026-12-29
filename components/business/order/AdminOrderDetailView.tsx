@@ -9,7 +9,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, Copy, FileDown, ImageOff, Penci
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
-import { ActionNotice, PageHeader, StatusBadge, TableEmptyState, useCopyToClipboard } from '@/components/ui-business';
+import { ActionNotice, MetaList, PageHeader, StatusBadge, TableEmptyState, useCopyToClipboard } from '@/components/ui-business';
 import { ORDER_CHANGE_REQUEST_STATUS_REGISTRY, ORDER_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 import { OrderAmount } from './OrderAmount';
 import { cn } from '@/lib/utils';
@@ -175,7 +175,7 @@ export function AdminOrderDetailView({ simpleProduction, productionOwners, model
           title={model.name?.trim() || '未命名工单'}
           status={<><StatusBadge tone={ORDER_STATUS_REGISTRY[model.status].tone}>{ORDER_STATUS_REGISTRY[model.status].label}</StatusBadge>
             {model.isUrgent ? <StatusBadge tone="warning">急单</StatusBadge> : null}</>} />
-        <p id="order-detail-overview" tabIndex={-1} className={cn(styles.meta, highlighted === 'order-detail-overview' && styles.highlight)}><span>业务员：{model.sales ?? '未填'}</span><span>交期：{model.due ?? '未设置'}{model.dueLeft ? ` · ${model.dueLeft}` : ''}</span><span>{model.items.length} 款 · {model.qty.toLocaleString('zh-CN')} 个</span></p>
+        <p id="order-detail-overview" tabIndex={-1} className={cn(styles.meta, highlighted === 'order-detail-overview' && styles.highlight)}><span>业务员：{model.sales ?? '未填'}</span><span>交期：{model.due ?? '未设置'}{model.dueLeft ? `（${model.dueLeft}）` : ''}</span><span>{model.items.length} 款</span><span>{model.qty.toLocaleString('zh-CN')} 个</span></p>
         {!!productionOwners?.length && <p className="basis-full text-sm">生产师傅：{productionOwners.join("、")}</p>}
         {!PRE_PRODUCTION_STATUSES.has(model.status) ? <a href="#detail-production-records" className="inline-flex min-h-11 items-center text-sm underline">生产安排与提成</a> : null}
         <Disclosure className="basis-full">
@@ -183,7 +183,7 @@ export function AdminOrderDetailView({ simpleProduction, productionOwners, model
           <div className="flex flex-wrap items-center gap-3 pb-3">
             <Button type="button" variant="ghost" aria-label="复制工单号" className={styles.number}
               onClick={() => copy(model.no, '工单号')}>{model.no}<Copy aria-hidden="true" className="size-3.5 shrink-0" /></Button>
-            <span className={styles.version}>第 {model.version} 版</span>
+            <span className="text-sm text-muted-foreground">第 {model.version} 版</span>
           </div>
         </Disclosure>
       </div>
@@ -197,13 +197,13 @@ export function AdminOrderDetailView({ simpleProduction, productionOwners, model
       <nav className={styles.navigation} aria-label="工单区块导航">{navigation.map((entry) => <a key={entry.id} href={`#${entry.id}`}>{entry.title}</a>)}</nav>
       <div className={styles.columns}>
         <aside className={styles.aside} aria-label="工单概览与操作">
-          <section id="order-detail-actions" tabIndex={-1} data-emphasis="inverse" className={cn(styles.card, styles.decision)} aria-label="当前待办"><h2 className={styles.eyebrow}>当前待办</h2>
-            {decision ?? <p>{ORDER_STATUS_REGISTRY[model.status].label} · 暂无待办</p>}
+          <section id="order-detail-actions" tabIndex={-1} data-emphasis="inverse" className={cn(styles.card, styles.decision)} aria-label="当前待办"><h2 className={styles.sectionLabel}>当前待办</h2>
+            {decision ?? <p>暂无待办</p>}
             {/* 终态工单可能一个维护操作都没有：动作行为空时整块隐藏，不留孤立标题。 */}
             {otherActions ? <div id="detail-other-actions" tabIndex={-1} className={cn(styles.otherActions, 'has-[>div:empty]:hidden')}><h3>维护与其他操作</h3>{otherActions.content}</div> : null}
           </section>
-          {hasProgress && !simpleProduction ? <section className={styles.asideSection} aria-label="生产进度"><h2 className={styles.eyebrow}>生产进度</h2><Progress label="烫金" done={model.progress.foilingProgress} total={model.progress.orderTotal} /><Progress label="打包" done={model.progress.packingProgress} total={model.progress.orderTotal} /></section> : null}
-          <section className={styles.asideSection}><h2 className={styles.eyebrow}>版本与打印</h2>{printActions ? <div className="mb-3 flex flex-wrap gap-2">{printActions}</div> : null}
+          {hasProgress && !simpleProduction ? <section className={styles.asideSection} aria-label="生产进度"><h2 className={styles.sectionLabel}>生产进度</h2><Progress label="烫金" done={model.progress.foilingProgress} total={model.progress.orderTotal} /><Progress label="打包" done={model.progress.packingProgress} total={model.progress.orderTotal} /></section> : null}
+          <section className={styles.asideSection}><h2 className={styles.sectionLabel}>版本与打印</h2>{printActions ? <div className="mb-3 flex flex-wrap gap-2">{printActions}</div> : null}
             {prints.length ? <ol className={styles.prints}>{prints.map((print) => <li key={print.id}><span>工单 v{print.version}<small>{print.at}</small></span><StatusBadge tone={print.version !== model.version || print.state === 'SUPERSEDED' ? 'danger' : print.state === 'PRINTED' ? 'success' : 'warning'}>
               {print.version !== model.version || print.state === 'SUPERSEDED' ? '已作废' : print.state === 'PRINTED' ? '已打印' : '待打印'}</StatusBadge></li>)}</ol> : PRINT_HINT_STATUSES.has(model.status) ? <p className={styles.emptyHint}>尚未创建打印任务</p> : null}
             {versionChanged ? <p className={styles.emptyHint}>旧版纸质工单已失效，请使用 v{model.version}。</p> : null}
@@ -216,7 +216,7 @@ export function AdminOrderDetailView({ simpleProduction, productionOwners, model
         <div className={styles.main}>
           <OrderRemark remark={model.remark} />
           {model.vdiff ? <section className={styles.diff} aria-label="最新变更差异">
-            <div className={styles.sectionHeading}><h2>变更已生效 · v{model.vdiff.from} → v{model.vdiff.to}</h2><span>批准于 {model.vdiff.at}</span></div>
+            <div className={styles.sectionHeading}><h2>变更已生效（v{model.vdiff.from} → v{model.vdiff.to}）</h2><span>批准于 {model.vdiff.at}</span></div>
             <div className={styles.diffItems}>{model.vdiff.items.map((entry) => <Button key={entry.id} type="button" variant="ghost"
               onClick={() => locate(entry.targetItemId ? `order-detail-item-${entry.targetItemId}` : entry.targetSection === 'items' ? 'order-detail-items-title' : entry.targetSection === 'overview' ? 'order-detail-overview' : 'order-detail-fees')}>
               <span>{entry.label}<span><del>{entry.before}</del> → <strong>{entry.after}</strong></span></span>
@@ -224,7 +224,7 @@ export function AdminOrderDetailView({ simpleProduction, productionOwners, model
           </section> : null}
 
           <section id={itemDetails ? 'detail-design-files' : undefined} aria-labelledby="order-detail-items-title">
-            <div className={styles.sectionHeading}><h2 id="order-detail-items-title">款式明细</h2><span>{model.items.length} 款 · {model.qty.toLocaleString('zh-CN')} 个</span>{model.items.some((item) => item.images.length > 0) ? <span className={styles.hint}>点设计图查看大图</span> : null}</div>
+            <div className={styles.sectionHeading}><h2 id="order-detail-items-title">款式明细</h2></div>
             <div className={styles.itemList}>
               {model.items.length === 0 ? <TableEmptyState variant="compact" title="未记录款式" description="请在编辑页核对款式资料。" /> : model.items.map((item) => {
                 const id = `order-detail-item-${item.id}`;
@@ -267,16 +267,16 @@ export function AdminOrderDetailView({ simpleProduction, productionOwners, model
           {renderSections(['detail-pricing-tools', 'detail-costs'])}
           {packaging ? <Disclosure id="detail-packaging" className={styles.extra}><DisclosureSummary className={styles.disclosureSummary}>分货与包装明细<ChevronDown aria-hidden="true" className={styles.disclosureChevron} /><span className={styles.expandLabel}>展开</span><span className={styles.collapseLabel}>收起</span></DisclosureSummary><div>{packaging}</div></Disclosure> : null}
           {renderSections(['detail-delivery-records'])}
-          {!supplementary.some((section) => section.id === 'detail-delivery-records') ? <section id="order-delivery-summary" tabIndex={-1} className={styles.card}><h2 className={styles.eyebrow}>收货</h2>{model.shipments.length ? <ol className={styles.shipments}>{model.shipments.map((shipment) => <li key={shipment.id}>
-            <p>{model.shipments.length > 1 ? `第 ${shipment.sequence} 票 · ` : ''}{shipment.name} {shipment.phone}</p><strong>{shipment.address || '未填写收货地址'}</strong>
-            {shipment.trackingNo ? <p>{shipment.carrier} · {shipment.trackingNo}</p> : null}<small>{shipment.items.join(' · ')}</small>
-          </li>)}</ol> : <p className={styles.emptyHint}>未填写收货地址{canEdit ? <> · <Link href={`/orders/${model.id}/edit`}>去编辑页补充</Link></> : null}</p>}</section> : null}
+          {!supplementary.some((section) => section.id === 'detail-delivery-records') ? <section id="order-delivery-summary" tabIndex={-1} className={styles.card}><h2 className={styles.sectionLabel}>收货</h2>{model.shipments.length ? <ol className={styles.shipments}>{model.shipments.map((shipment) => <li key={shipment.id}>
+            <p>{model.shipments.length > 1 ? `第 ${shipment.sequence} 票：` : ''}{shipment.name} {shipment.phone}</p><strong>{shipment.address || '未填写收货地址'}</strong>
+            {shipment.trackingNo ? <p>{shipment.carrier} {shipment.trackingNo}</p> : null}<small>{shipment.items.join('、')}</small>
+          </li>)}</ol> : <p className={styles.emptyHint}>未填写收货地址{canEdit ? <>，<Link href={`/orders/${model.id}/edit`}>去编辑页补充</Link></> : null}</p>}</section> : null}
           {/* 原先这里单独有一个 h2「生产记录」，紧跟着同级标题「生产、用料与计件记录」（审查 D-12）。
               锚点改由包住生产各区块的分组承担，页内导航「生产记录」仍定位到这里。 */}
           <section id="order-production-records" tabIndex={-1} aria-label="生产记录" className={styles.historyGroup}>
           {renderSections(['detail-production-records', 'detail-business-records'])}
           {(!simpleProduction || model.works.length > 0) && <section className={styles.ledger} aria-label="报工流水">
-            <div className={styles.sectionHeading}><h2>报工流水</h2>{model.works.length > 0 ? <span>当前版本 · 最近 {model.works.length} 条</span> : null}</div>
+            <div className={styles.sectionHeading}><h2>报工流水</h2>{model.works.length > 0 ? <span>当前版本最近 {model.works.length} 条</span> : null}</div>
             {model.works.length === 0 ? <p className={styles.emptyHint}>暂无报工记录</p> : <ol>{model.works.map((work) => <li key={work.id} className={styles.workRow}>
               <time>{work.at}</time><span>{work.label}{work.cumulative !== null ? <small>累计 {work.cumulative} {work.unit}</small> : null}</span><b>{work.actor}</b><strong>{work.quantity === null ? '—' : `${work.quantity} ${work.unit}`}</strong>
             </li>)}</ol>}
@@ -290,7 +290,7 @@ export function AdminOrderDetailView({ simpleProduction, productionOwners, model
             <div className={styles.sectionHeading}><h2>变更历史</h2><span>{model.changes.length} 次申请</span></div>
             {model.changes.length === 0 ? <p className={styles.emptyHint}>暂无变更</p> : <ol className={styles.history}>{model.changes.map((change) => <li key={change.id}>
               <div className={styles.sectionHeading}><strong>{change.reason}</strong><StatusBadge tone={ORDER_CHANGE_REQUEST_STATUS_REGISTRY[change.status].tone}>{ORDER_CHANGE_REQUEST_STATUS_REGISTRY[change.status].label}</StatusBadge></div>
-              <p>{change.requester} · {change.at}{change.reviewedAt ? ` · ${change.reviewer ?? '管理员'}审核于 ${change.reviewedAt}` : ''}</p>
+              <p><MetaList>{change.requester}{change.at}{change.reviewedAt ? `${change.reviewer ?? '管理员'}审核于 ${change.reviewedAt}` : null}</MetaList></p>
               <div className={styles.changeRows}>{change.diffs.map((entry) => <div key={entry.id}><span>{entry.label}</span><del>{entry.before}</del><span>→</span><strong>{entry.after}</strong></div>)}</div>
             </li>)}</ol>}
           </section>
@@ -326,9 +326,9 @@ export function AdminOrderDetailView({ simpleProduction, productionOwners, model
           <Button type="button" variant="outline" aria-label="上一张" disabled={images.length < 2} onClick={() => cycle(-1)}><ChevronLeft aria-hidden="true" /></Button>
           <Button type="button" variant="outline" aria-label="下一张" disabled={images.length < 2} onClick={() => cycle(1)}><ChevronRight aria-hidden="true" /></Button>
           <span>{(preview ?? 0) + 1} / {images.length}</span>
-        </div><div className={styles.previewInfo}><h3>图 {selectedImage.item.fig} · {selectedImage.item.name}</h3><dl className={styles.specs}>{selectedImage.item.specs.map((spec) => <div key={spec.label}><dt>{spec.label}</dt><dd>{spec.value}</dd></div>)}</dl>
+        </div><div className={styles.previewInfo}><h3>图 {selectedImage.item.fig}：{selectedImage.item.name}</h3><dl className={styles.specs}>{selectedImage.item.specs.map((spec) => <div key={spec.label}><dt>{spec.label}</dt><dd>{spec.value}</dd></div>)}</dl>
           <StatusBadge tone={selectedImage.item.hasCdr ? 'success' : 'warning'}>{selectedImage.item.hasCdr ? 'CDR 已上传' : '未上传 CDR'}</StatusBadge>
-          <Button type="button" variant="outline" aria-label="关闭预览" onClick={closePreview}>关闭预览 · Esc</Button>
+          <Button type="button" variant="outline" aria-label="关闭预览" onClick={closePreview}>关闭预览</Button>
         </div></> : null}
       </DialogContent>
     </Dialog>

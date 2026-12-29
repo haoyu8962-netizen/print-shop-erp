@@ -20,7 +20,7 @@ import { setOrderStarredAction } from '@/actions/order-workspace';
 import { adminOrderDueHint } from '@/lib/order/admin-list-presentation';
 import type { AdminOrderWorkspaceRow } from '@/lib/order/admin-workspace';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { ActionNotice, TableEmptyState } from '@/components/ui-business';
+import { ActionNotice, MetaList, TableEmptyState } from '@/components/ui-business';
 import { cn } from '@/lib/utils';
 import {
   OrderListPageSelection,
@@ -240,12 +240,12 @@ function AdminOrderRow({
       <div className="col-span-2 col-start-3 min-w-0 @min-[960px]:col-span-1 @min-[960px]:col-start-auto">
         <AdminWorkspaceStatusBadge status={order.status} />
         {!!order.productionOwners?.length && <p className="mt-1 text-xs">生产师傅：{order.productionOwners.join('、')}</p>}
-        {!!order.productionReviews?.length && <div className="mt-1 flex flex-wrap gap-2">{order.productionReviews.map(job => <Link key={job.id} href={`/orders/${order.id}#production-job-${job.id}`} className="inline-flex min-h-11 items-center text-xs underline">核对 v{job.version} · {job.workerName} · {job.label}</Link>)}</div>}
+        {!!order.productionReviews?.length && <div className="mt-1 flex flex-wrap gap-2">{order.productionReviews.map(job => <Link key={job.id} href={`/orders/${order.id}#production-job-${job.id}`} className="inline-flex min-h-11 items-center text-xs underline">核对 v{job.version}（{job.workerName}，{job.label}）</Link>)}</div>}
         {order.pendingProductionWages && <Link href={`/orders/${order.id}#detail-production-records`} className="inline-flex min-h-11 items-center text-xs underline">待补录提成</Link>}
-        {!!order.wagesDue?.length && <div className="mt-1 flex flex-wrap gap-2">{order.wagesDue.map(due => <Link key={`${due.jobId}:${due.workerId}`} href={`/orders/${order.id}#production-job-${due.jobId}`} className="inline-flex min-h-11 items-center text-xs underline">待补发 v{due.version} · {due.workerName} · {due.label}</Link>)}</div>}
+        {!!order.wagesDue?.length && <div className="mt-1 flex flex-wrap gap-2">{order.wagesDue.map(due => <Link key={`${due.jobId}:${due.workerId}`} href={`/orders/${order.id}#production-job-${due.jobId}`} className="inline-flex min-h-11 items-center text-xs underline">待补发 v{due.version}（{due.workerName}，{due.label}）</Link>)}</div>}
         {order.pendingChangeRequest ? (
           <p className="mt-1 text-xs font-semibold">
-            <span className="mr-1 rounded-md border border-foreground px-1 text-xs">{order.pendingChangeRequest.type === 'CANCEL' ? '取消申请' : '变更申请'}</span>
+            {order.pendingChangeRequest.type === 'CANCEL' ? '取消申请：' : '变更申请：'}
             {order.pendingChangeRequest.summary ?? order.pendingChangeRequest.reason}
           </p>
         ) : order.statusSummary ? (
@@ -264,7 +264,7 @@ function AdminOrderRow({
         !order.simpleProduction && showOrderProgress(order) ? 'col-span-2 col-start-3' : 'col-start-4 text-right',
       )}>
         <p className="font-semibold tabular-nums">
-          {order.itemCount} 款 · {order.totalQuantity.toLocaleString('zh-CN')}
+          <MetaList>{`${order.itemCount} 款`}{`${order.totalQuantity.toLocaleString('zh-CN')} 个`}</MetaList>
         </p>
         {!order.simpleProduction && showOrderProgress(order) && <div data-slot="admin-order-row-progress" className="mt-1">
           <AdminOrderProgress progress={order.progress} compact />

@@ -55,20 +55,12 @@ export function SalesOrderListFilters({
     <section
       aria-labelledby="sales-order-list-filter-heading"
       data-slot="sales-order-list-filters"
-      className="min-w-0 space-y-3 rounded-xl border bg-card p-3 shadow-sm sm:p-4"
+      className="min-w-0 space-y-3"
     >
-      <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
-        <div>
-          {/* 页面 H1 已是「我的工单」，卡片标题只留给读屏（业主 2026-10-01）。 */}
-          <h2 id="sales-order-list-filter-heading" className="sr-only">
-            工单筛选
-          </h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {filtered ? `当前筛选：${summary.all} 单 · ${summary.todo} 单需关注` : `${summary.todo} 单需关注 · 本月已发 ${summary.shippedThisMonth} 单`}
-          </p>
-        </div>
-        {createdMonth ? <p className="text-xs text-muted-foreground">下单月份 {createdMonth}</p> : null}
-      </div>
+      {/* 页面 H1 已是「我的工单」，标题只留给读屏（业主 2026-10-01）。 */}
+      <h2 id="sales-order-list-filter-heading" className="sr-only">
+        工单筛选
+      </h2>
 
       <div className="flex min-w-0 flex-col gap-3">
         <nav
@@ -91,22 +83,17 @@ export function SalesOrderListFilters({
                 className={cn(
                   buttonVariants({ variant: active ? 'selected' : 'outline' }),
                   'relative shrink-0 gap-1.5',
-                  tab.id === 'todo' &&
-                    !active &&
-                    summary.todo > 0 &&
-                    'border-warning/40 text-warning-foreground',
                 )}
               >
                 {tab.label}
                 <span
                   className={cn(
-                    'rounded-full bg-muted px-1.5 text-xs tabular-nums text-muted-foreground',
-                    // 选中态按钮自身已是 primary 淡底；计数胶囊再叠一层会让暗色对比跌破 4.5:1。
-                    active && 'bg-transparent text-primary ring-1 ring-inset ring-primary/40',
-                    tab.id === 'todo' &&
+                    'text-xs tabular-nums',
+                    !active && 'text-muted-foreground',
+                    !active &&
+                      tab.id === 'todo' &&
                       summary.todo > 0 &&
-                      !active &&
-                      'bg-warning/10 text-warning-foreground',
+                      'text-warning-foreground',
                   )}
                 >
                   {summary[tab.count]}
@@ -116,6 +103,10 @@ export function SalesOrderListFilters({
             );
           })}
         </nav>
+
+        {filtered ? null : (
+          <p className="text-xs text-muted-foreground">本月已发 {summary.shippedThisMonth} 单</p>
+        )}
 
         {/* Applied filters reset input values; switching views preserves pending edits. */}
         <Form

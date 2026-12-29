@@ -26,11 +26,10 @@ export function shippingFeesByAddress(
     const { province, billableWeightKg } = shipping.basis;
     return {
       key: shipmentKey,
-      label: [
-        `地址 ${index + 1}`,
+      label: `地址 ${index + 1}（${[
         province || '省份待确认',
         ...(billableWeightKg == null ? [] : [`${billableWeightKg}kg`]),
-      ].join(' · '),
+      ].join('，')}）`,
       status: shipping.complete
         ? ('complete' as const)
         : province

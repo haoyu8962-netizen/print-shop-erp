@@ -1,6 +1,7 @@
 'use client';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import { RequiredMark } from '@/components/business/form/RequiredMark';
 type PillOption<T extends string | number> = {
@@ -22,13 +23,10 @@ export function FieldLabel({
   required?: boolean;
 }) {
   return (
-    <label
-      htmlFor={htmlFor}
-      className="mb-2 block text-xs font-bold tracking-widest text-muted-foreground"
-    >
+    <Label htmlFor={htmlFor} className="mb-2 block">
       {children}
       {required ? <RequiredMark /> : null}
-    </label>
+    </Label>
   );
 }
 
@@ -100,11 +98,11 @@ export function PillPicker<T extends string | number>({
       aria-invalid={Boolean(error)}
       aria-describedby={error ? messageId : undefined}
     >
-      <legend className="mb-2 text-xs font-bold tracking-widest text-muted-foreground">
+      <legend className="mb-2 text-sm font-medium">
         {label}
         {required ? <RequiredMark /> : null}
         {note ? (
-          <span className="ml-2 text-xs tracking-normal text-destructive">
+          <span className="ml-2 text-xs text-destructive">
             {note}
           </span>
         ) : null}
@@ -153,17 +151,17 @@ export function Group({
   children: ReactNode;
   first?: boolean;
   appearance?: 'divided' | 'plain';
-  description?: string;
+  description?: ReactNode;
 }) {
   return (
     <section
       aria-label={title}
       className={appearance === 'plain' ? 'min-w-0' : cn('border-t pt-4', first ? 'border-0 pt-0' : 'mt-4')}
     >
-      <h2 className={appearance === 'plain' ? 'mb-4 text-base font-semibold text-foreground' : 'mb-3.5 text-xs font-semibold tracking-widest text-muted-foreground'}>
+      <h2 className={appearance === 'plain' ? 'mb-4 text-base font-semibold text-foreground' : 'mb-3.5 text-sm font-semibold'}>
         {title}
       </h2>
-      {description ? <p className="-mt-2 mb-4 text-sm text-muted-foreground">{description}</p> : null}
+      {description ? <div className="-mt-2 mb-4 text-sm text-muted-foreground">{description}</div> : null}
       {children}
     </section>
   );

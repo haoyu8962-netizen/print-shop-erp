@@ -2,14 +2,7 @@
 
 import { paperDisplayLabel } from '@/lib/rules/paper-label';
 import { useState } from 'react';
-import {
-  BookOpen,
-  Calculator,
-  Copy,
-  MessageCircle,
-  Plus,
-  Search,
-} from 'lucide-react';
+import { Copy, Plus, Search } from 'lucide-react';
 import type { ExternalCreateOrderOptions } from '@/lib/order/create-order-options';
 import { parseCatalogPaperWeight } from '@/lib/order/catalog-pricing-facts';
 import {
@@ -17,12 +10,12 @@ import {
   PAPER_GUIDE,
 } from '@/lib/workbench/knowledge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { Input } from '@/components/ui/input';
 import {
   ActionNotice,
   EmptyState,
+  MetaList,
   PageHeader,
   useCopyToClipboard,
 } from '@/components/ui-business';
@@ -62,34 +55,28 @@ export function SalesWorkbench({
   ];
   return (
     <div className="mx-auto max-w-7xl space-y-4" data-testid="sales-workbench">
-      <div className="flex flex-col gap-2 rounded-xl border bg-card p-2 sm:flex-row sm:items-center">
-        <PageHeader title={title} className="sr-only" />
-        <nav
-          aria-label="工作台分区"
-          className="grid min-w-0 flex-1 grid-cols-3 gap-2"
-        >
-          {[
-            { value: 'quote', label: '报价计算', icon: Calculator },
-            { value: 'materials', label: '纸张与规格', icon: BookOpen },
-            { value: 'sales', label: '话术应对', icon: MessageCircle },
-          ].map(({ value, label, icon: Icon }) => (
-            <Button
-              key={value}
-              type="button"
-              variant={section === value ? 'selected' : 'ghost'}
-              className="min-h-11 whitespace-normal px-2"
-              aria-pressed={section === value}
-              onClick={() => {
-                setSection(value);
-                reset();
-              }}
-            >
-              <Icon aria-hidden className="hidden size-4 sm:block" />
-              {label}
-            </Button>
-          ))}
-        </nav>
-      </div>
+      <PageHeader title={title} className="sr-only" />
+      <nav aria-label="工作台分区" className="grid grid-cols-3 gap-2 sm:flex">
+        {[
+          { value: 'quote', label: '报价计算' },
+          { value: 'materials', label: '纸张与规格' },
+          { value: 'sales', label: '话术应对' },
+        ].map(({ value, label }) => (
+          <Button
+            key={value}
+            type="button"
+            variant={section === value ? 'selected' : 'ghost'}
+            className="min-h-11 whitespace-normal px-2 sm:px-4"
+            aria-pressed={section === value}
+            onClick={() => {
+              setSection(value);
+              reset();
+            }}
+          >
+            {label}
+          </Button>
+        ))}
+      </nav>
       <section
         hidden={section !== 'quote'}
         aria-label="报价计算"
@@ -137,22 +124,27 @@ export function SalesWorkbench({
               description="请联系管理员配置产品规格"
             />
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <ul className="grid gap-x-6 border-t sm:grid-cols-2 lg:grid-cols-3">
               {options.specifications.map((spec) => (
-                <Card key={spec.specCode} className="p-4">
-                  <h3 className="font-semibold">{spec.label}</h3>
+                <li key={spec.specCode} className="border-b py-3">
+                  <h3 className="font-medium">{spec.label}</h3>
                   <p className="text-sm text-muted-foreground">
                     {spec.widthMm !== null && spec.heightMm !== null
                       ? `${spec.widthMm} × ${spec.heightMm} mm`
                       : '尺寸待确认'}
                   </p>
-                </Card>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </div>
         <div className="space-y-3">
-          <h2 className="text-lg font-semibold">当前纸张目录</h2>
+          <div>
+            <h2 className="text-lg font-semibold">当前纸张目录</h2>
+            {!catalogUnavailable && options.papers.length > 0 ? (
+              <p className="mt-1 text-sm text-muted-foreground">交期请确认</p>
+            ) : null}
+          </div>
           {catalogUnavailable ? (
             <ActionNotice
               tone="error"
@@ -161,38 +153,38 @@ export function SalesWorkbench({
           ) : !options.papers.length ? (
             <EmptyState title="暂无纸张" />
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <ul className="grid gap-x-6 border-t sm:grid-cols-2 lg:grid-cols-3">
               {options.papers.map((paper) => (
-                <Card key={paper.id} className="p-4">
-                  <h3 className="font-semibold">{paperDisplayLabel(paper.name)}</h3>
-                  <p className="text-sm text-muted-foreground">
+                <li key={paper.id} className="border-b py-3">
+                  <h3 className="font-medium">{paperDisplayLabel(paper.name)}</h3>
+                  <MetaList className="text-sm text-muted-foreground">
                     {paper.specification || '规格待确认'}
                     {paper.weight !== null &&
                     parseCatalogPaperWeight(paper.specification) !== paper.weight
-                      ? ` · ${paper.weight}g`
-                      : ''}
-                  </p>
-                  <p className="text-sm">
-                    {paper.outOfStock ? '缺货，请确认补货时间' : '交期请确认'}
-                  </p>
-                </Card>
+                      ? `${paper.weight}g`
+                      : null}
+                  </MetaList>
+                  {paper.outOfStock ? (
+                    <p className="text-sm text-warning-foreground">缺货，请确认补货时间</p>
+                  ) : null}
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </div>
         <div className="space-y-3">
           <h2 className="text-lg font-semibold">纸张推荐思路</h2>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="grid gap-x-6 border-t sm:grid-cols-2 lg:grid-cols-3">
             {PAPER_GUIDE.map(([name, feature, advice]) => (
-              <Card key={name} className="p-4">
-                <h3 className="font-semibold">{name}</h3>
-                <p className="text-sm text-primary">{feature}</p>
+              <li key={name} className="border-b py-3">
+                <h3 className="font-medium">{name}</h3>
+                <p className="text-sm">{feature}</p>
                 <p className="text-sm leading-relaxed text-muted-foreground">
                   {advice}
                 </p>
-              </Card>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       </section>
       <section
@@ -200,12 +192,7 @@ export function SalesWorkbench({
         aria-label="话术应对"
         className="space-y-4"
       >
-        <div>
-          <h2 className="text-lg font-semibold">客户这么说，你这么接</h2>
-          <p className="mt-2 text-sm text-muted-foreground">
-            先看客户顾虑，再选沟通方式。
-          </p>
-        </div>
+        <h2 className="sr-only">话术应对</h2>
         <div className="relative">
           <Search
             aria-hidden
@@ -260,20 +247,17 @@ export function SalesWorkbench({
             }
           />
         )}
-        <div className="space-y-3">
+        <div className={scenarios.length ? 'divide-y border-y' : undefined}>
           {scenarios.map((item) => (
-            <Disclosure
-              key={item.title}
-              className="rounded-xl border bg-card p-2 sm:p-3"
-            >
-              <DisclosureSummary className="gap-3 px-2">
+            <Disclosure key={item.title} className="py-1">
+              <DisclosureSummary className="gap-3">
                 <span className="min-w-0 flex-1">{item.title}</span>
                 <Plus
                   aria-hidden
                   className="size-4 shrink-0 group-open:rotate-45"
                 />
               </DisclosureSummary>
-              <div className="space-y-4 p-2 pt-4 text-sm leading-relaxed">
+              <div className="space-y-4 pb-4 pt-2 text-sm leading-relaxed">
                 <div>
                   <h3 className="font-semibold">客户顾虑</h3>
                   <p className="mt-1 text-muted-foreground">{item.concern}</p>
@@ -282,7 +266,7 @@ export function SalesWorkbench({
                   <h3 className="font-semibold">应对思路</h3>
                   <p className="mt-1 text-muted-foreground">{item.approach}</p>
                 </div>
-                <div className="rounded-lg bg-muted/40 p-4">
+                <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="font-semibold">参考话术</h3>
                     <Button
@@ -296,7 +280,7 @@ export function SalesWorkbench({
                       复制话术
                     </Button>
                   </div>
-                  <p className="mt-3 select-text">{item.reply}</p>
+                  <p className="mt-1 select-text">{item.reply}</p>
                 </div>
                 <div>
                   <h3 className="font-semibold">避免这样说</h3>

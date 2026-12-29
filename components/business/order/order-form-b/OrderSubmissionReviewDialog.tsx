@@ -10,6 +10,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { MetaList } from '@/components/ui-business';
 import { cn } from '@/lib/utils';
 import type { PreparedDesignFile } from '../design-upload-client';
 import { LocalDesignImagePreview } from '../LocalDesignImagePreview';
@@ -70,7 +71,6 @@ export type OrderSubmissionReviewContentProps = {
   totalLabel: string;
   totalRequiresManualQuote?: boolean;
   totalNote?: string;
-  headingHint?: string;
   /** 固定显示在操作按钮上方的处理结果，不随内容滚动。 */
   notice?: ReactNode;
   backLabel?: string;
@@ -91,7 +91,7 @@ export type OrderSubmissionReviewDialogProps =
 
 function ReviewWarning({ children }: { children: ReactNode }) {
   return (
-    <p className="mt-2 flex items-start gap-1.5 text-xs font-semibold leading-relaxed text-destructive">
+    <p className="mt-2 flex items-start gap-1.5 text-xs font-medium leading-relaxed text-destructive">
       <span
         aria-hidden="true"
         className="mt-0.5 flex size-3.5 shrink-0 items-center justify-center rounded-full bg-destructive text-xs text-background"
@@ -115,7 +115,6 @@ export function OrderSubmissionReviewContent({
   totalLabel,
   totalRequiresManualQuote = false,
   totalNote,
-  headingHint = '重点核对数量与规格。',
   notice,
   backLabel = '返回修改',
   confirmLabel = '确认无误，提交',
@@ -139,16 +138,10 @@ export function OrderSubmissionReviewContent({
       )}
     >
       <header className="shrink-0 border-b px-5 pb-4 pt-5 sm:px-6">
-        <p className="text-xs font-semibold tracking-widest text-muted-foreground">
+        <h2 id={headingId} className="text-lg font-semibold">
           提交前复核
-        </p>
-        <h2
-          id={headingId}
-          className="mt-1.5 text-xl font-bold tracking-tight sm:text-2xl"
-        >
-          {orderName}
         </h2>
-        <p className="mt-1.5 text-sm text-muted-foreground">{headingHint}</p>
+        <p className="admin-wrap-anywhere mt-1 text-sm">{orderName}</p>
       </header>
 
       <div role="region" aria-label="工单复核内容" tabIndex={0} className="min-h-0 flex-1 overflow-y-auto px-5 py-5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-6">
@@ -163,7 +156,7 @@ export function OrderSubmissionReviewContent({
             >
               <h3
                 id={`${headingId}-${item.id}`}
-                className="mb-3 border-b pb-2 text-xs font-semibold tracking-widest text-muted-foreground"
+                className="mb-3 text-sm font-semibold"
               >
                 {multiItem
                   ? `第 ${item.number} 款 / 共 ${items.length} 款`
@@ -171,25 +164,23 @@ export function OrderSubmissionReviewContent({
               </h3>
 
               <div className="mb-4 grid grid-cols-1 gap-4 min-[480px]:grid-cols-2">
-                <div
-                  className="rounded-xl border-2 border-foreground p-3.5"
-                >
-                  <p className="text-xs font-bold tracking-widest text-muted-foreground">
+                <div className="rounded-xl bg-muted/50 p-3.5">
+                  <p className="text-sm text-muted-foreground">
                     数量
                   </p>
-                  <p className="mt-1 text-3xl font-bold leading-none tracking-tight">
+                  <p className="mt-1 text-3xl font-semibold leading-none tracking-tight">
                     {item.quantityLabel}
-                    <span className="ml-1 text-sm font-semibold tracking-normal">
+                    <span className="ml-1 text-sm font-medium tracking-normal">
                       {item.quantityUnit ?? '个'}
                     </span>
                   </p>
                   {item.quantityInWords ? (
-                    <p className="mt-1.5 text-sm font-semibold tracking-wide">
+                    <p className="mt-1.5 text-sm font-medium">
                       {item.quantityInWords}
                     </p>
                   ) : null}
                   {item.quantityDetail ? (
-                    <p className="mt-1 text-xs font-medium text-muted-foreground">
+                    <p className="mt-1 text-xs text-muted-foreground">
                       {item.quantityDetail}
                     </p>
                   ) : null}
@@ -200,23 +191,22 @@ export function OrderSubmissionReviewContent({
                     item.specificationWarning ? 'specification' : undefined
                   }
                   className={cn(
-                    'rounded-xl border-2 border-foreground p-3.5',
-                    item.specificationWarning &&
-                      'border-destructive bg-destructive/5',
+                    'rounded-xl p-3.5',
+                    item.specificationWarning ? 'bg-destructive/5' : 'bg-muted/50',
                   )}
                 >
-                  <p className="text-xs font-bold tracking-widest text-muted-foreground">
+                  <p className="text-sm text-muted-foreground">
                     规格
                   </p>
-                  <p className="mt-1 text-3xl font-bold leading-none tracking-tight">
+                  <p className="mt-1 text-3xl font-semibold leading-none tracking-tight">
                     {item.specification}
                   </p>
                   {item.dimensions ? (
-                    <p className="mt-1.5 text-sm font-semibold tracking-wide">
+                    <p className="mt-1.5 text-sm font-medium">
                       {item.dimensions}
                     </p>
                   ) : null}
-                  <p className="mt-1 text-xs font-medium leading-relaxed text-muted-foreground">
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                     {item.materialSummary}
                   </p>
                   {item.specificationWarning ? (
@@ -225,19 +215,15 @@ export function OrderSubmissionReviewContent({
                 </div>
               </div>
 
-              <div className="border-t pt-3 text-sm leading-relaxed text-muted-foreground">
+              <div className="text-sm leading-relaxed">
                 {item.processSummary}
               </div>
               {item.facts && item.facts.length > 0 ? (
-                <ul className="mt-3 flex flex-wrap gap-2" aria-label="工艺确认项">
+                <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm" aria-label="工艺确认项">
                   {item.facts.map((fact) => (
                     <li
                       key={fact.label}
-                      className={cn(
-                        'rounded-md border border-dashed px-2.5 py-1 text-xs font-semibold text-muted-foreground',
-                        fact.critical &&
-                          'border-solid border-destructive text-destructive',
-                      )}
+                      className={fact.critical ? 'font-medium text-destructive' : 'text-muted-foreground'}
                     >
                       {fact.label}
                     </li>
@@ -245,16 +231,11 @@ export function OrderSubmissionReviewContent({
                 </ul>
               ) : null}
 
-              <div className="mt-3 flex items-start gap-3 border-y py-3">
-                <span className="mt-2 flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">
-                  {item.number}
-                </span>
+              <div className="mt-3 flex items-center gap-3">
                 <div
                   className={cn(
-                    'flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md text-xs font-bold',
-                    item.artwork.missing
-                      ? 'bg-muted text-destructive'
-                      : 'bg-primary text-primary-foreground',
+                    'flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted text-xs font-medium',
+                    item.artwork.missing && 'text-destructive',
                   )}
                 >
                   {item.artwork.previewImage ? (
@@ -262,17 +243,10 @@ export function OrderSubmissionReviewContent({
                       image={item.artwork.previewImage}
                       alt={`第 ${item.number} 款设计图预览：${item.artwork.name}`}
                     />
-                  ) : item.artwork.missing ? (
-                    '缺图'
-                  ) : (
-                    <span
-                      aria-hidden="true"
-                      className="h-3 w-4 rounded-sm bg-background/70"
-                    />
-                  )}
+                  ) : item.artwork.missing ? '缺图' : null}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="break-words text-sm font-semibold leading-snug">
+                  <p className="break-words text-sm font-medium leading-snug">
                     {item.artwork.name}
                   </p>
                   {item.artwork.meta ? (
@@ -286,17 +260,18 @@ export function OrderSubmissionReviewContent({
                     </p>
                   ) : null}
                 </div>
-                <p
+                {/* 有费用明细时金额只在明细里出现一次。 */}
+                {feeDetails ? null : <p
                   className={cn(
-                    'shrink-0 pt-2 text-sm font-bold tabular-nums',
-                    manualQuote && 'text-xs text-primary',
+                    'shrink-0 text-sm font-semibold tabular-nums',
+                    manualQuote && 'text-primary',
                   )}
                 >
                   {item.amountLabel}
-                </p>
+                </p>}
               </div>
               {manualQuote ? (
-                <div className="mt-3 border-l-4 border-primary bg-primary/5 px-3 py-2 text-xs font-semibold leading-relaxed text-primary">
+                <div className="mt-3 rounded-md bg-primary/5 px-3 py-2 text-sm font-medium leading-relaxed text-primary">
                   人工核价：{item.manualQuoteReasons?.join('；')}
                 </div>
               ) : null}
@@ -311,27 +286,27 @@ export function OrderSubmissionReviewContent({
         <section aria-labelledby={`${headingId}-shipping`} className="mt-6">
           <h3
             id={`${headingId}-shipping`}
-            className="mb-3 border-b pb-2 text-xs font-semibold tracking-widest text-muted-foreground"
+            className="mb-3 text-sm font-semibold"
           >
             收货与快递
           </h3>
           {[receiver, ...additionalReceivers].map((entry, index) => (
             <address key={index} className="mb-3 break-words not-italic">
-              {additionalReceivers.length > 0 ? <p className="text-sm font-semibold">地址 {index + 1}{entry.quantityLabel ? ` · ${entry.quantityLabel}` : ''}</p> : null}
-              <p className="text-xs font-medium text-muted-foreground">
-                {entry.name} · {entry.phone}
+              {additionalReceivers.length > 0 ? <p className="text-sm font-semibold">地址 {index + 1}{entry.quantityLabel ? `，${entry.quantityLabel}` : ''}</p> : null}
+              <p className="text-sm text-muted-foreground">
+                <MetaList><span>{entry.name}</span><span>{entry.phone}</span></MetaList>
               </p>
-              <p className="mt-1 text-sm font-semibold leading-relaxed">
+              <p className="mt-0.5 text-sm font-medium leading-relaxed">
                 {entry.address}
               </p>
             </address>
           ))}
-          {cartonCharge || shippingCharge ? <dl className="mt-3 divide-y border-y text-sm">
+          {cartonCharge || shippingCharge ? <dl className="mt-3 divide-y text-sm">
             {cartonCharge ? (
               <div className="flex items-start justify-between gap-4 py-2.5">
                 <dt className="text-muted-foreground">
                   {cartonCharge.label}
-                  {cartonCharge.detail ? ` · ${cartonCharge.detail}` : ''}
+                  {cartonCharge.detail ? `（${cartonCharge.detail}）` : ''}
                 </dt>
                 <dd className="shrink-0 font-semibold tabular-nums">
                   {cartonCharge.amountLabel}
@@ -341,7 +316,7 @@ export function OrderSubmissionReviewContent({
             {shippingCharge ? <div className="flex items-start justify-between gap-4 py-2.5">
               <dt className="text-muted-foreground">
                 {shippingCharge.label}
-                {shippingCharge.detail ? ` · ${shippingCharge.detail}` : ''}
+                {shippingCharge.detail ? `（${shippingCharge.detail}）` : ''}
                 {shippingCharge.note ? (
                   <span className="mt-1 block text-xs">
                     {shippingCharge.note}
@@ -355,8 +330,8 @@ export function OrderSubmissionReviewContent({
           </dl> : null}
         </section>
 
-        <div className="mt-4 flex items-baseline justify-between gap-4 border-t-2 border-foreground pt-4">
-          <span className="text-xs font-semibold text-muted-foreground">合计</span>
+        <div className="mt-4 flex items-baseline justify-between gap-4 border-t pt-4">
+          <span className="text-sm text-muted-foreground">合计</span>
           <strong
             className={cn(
               'text-right text-2xl font-bold tracking-tight tabular-nums',

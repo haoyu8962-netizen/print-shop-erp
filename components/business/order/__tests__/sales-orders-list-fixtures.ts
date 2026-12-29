@@ -28,7 +28,7 @@ export function row(): SalesOrderListRow {
     },
     itemCount: 2,
     totalQuantity: 2000,
-    craftSummary: '局部烫金 · 触感纸',
+    craftSummary: '局部烫金、触感纸',
     thumbnail: null,
     items: [
       {

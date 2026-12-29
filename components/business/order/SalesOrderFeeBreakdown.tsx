@@ -14,12 +14,8 @@ export function SalesOrderFeeBreakdown({
   const hasPendingAmount = fees.feeLines.some((line) => line.amount === null);
   return (
     <div className="space-y-3">
-      {fees.feeLines.length > 0 ? (
-        <FeeLines lines={fees.feeLines} />
-      ) : (
-        <p className="text-sm text-muted-foreground">暂无费用分项</p>
-      )}
-      <div className="flex items-baseline justify-between gap-3 border-t-2 border-foreground pt-3">
+      {fees.feeLines.length > 0 ? <FeeLines lines={fees.feeLines} /> : null}
+      <div className={cn('flex items-baseline justify-between gap-3', fees.feeLines.length > 0 && 'border-t pt-3')}>
         <span className="text-sm font-medium">
           {!total.pending && hasPendingAmount ? '已知合计（不含待定）' : '合计'}
         </span>
@@ -29,7 +25,7 @@ export function SalesOrderFeeBreakdown({
         </strong>
       </div>
       {fees.originalFee ? (
-        <section aria-label="取消前报价" className="rounded-lg bg-muted/50 px-3 py-2 text-sm">
+        <section aria-label="取消前报价" className="border-t pt-3 text-sm">
           <div className="flex items-baseline justify-between gap-3 py-1">
             <h3 className="font-medium">取消前报价</h3>
             <span className="shrink-0 font-sans tabular-nums">{formatMoney(fees.originalFee.amount)}</span>

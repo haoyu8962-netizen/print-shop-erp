@@ -71,7 +71,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
-import { ActionNotice, StatusBadge, TableEmptyState, TableScrollArea, ReceiptNotice } from '@/components/ui-business';
+import { ActionNotice, MetaList, StatusBadge, TableEmptyState, TableScrollArea, ReceiptNotice } from '@/components/ui-business';
 import { readReceipt } from '@/lib/admin/receipt';
 import { BreadcrumbEntity } from '@/components/business/admin/breadcrumb-entity';
 import { OrderStatusBadge } from '@/components/business/order/OrderStatusBadge';
@@ -92,8 +92,6 @@ import {
   formatDateTimeShanghai,
 } from '@/lib/format/dates';
 import { getOrderPieceworkSummary } from '@/lib/salary/daily';
-import { HighlightedRemark } from '@/components/business/order/HighlightedRemark';
-import { formatFoilColors } from '@/lib/order/foil-colors';
 import { listExternalCreateOrderFoilOptions } from '@/lib/material';
 import { hasLogisticsChargeRows } from '@/lib/order/settlement';
 import {
@@ -108,7 +106,6 @@ import { SettledOrderCorrectionForm } from '@/components/business/order/SettledO
 import { readSettledOrderCorrectionAvailability } from '@/lib/order/settled-correction';
 import { OrderChangeFieldDiff } from '@/components/business/order/OrderChangeFieldDiff';
 import { OrderCostEntryForm } from '@/components/business/bill/OrderCostEntryForm';
-import { formatReceiverInfo } from '@/lib/order/receiver-info';
 import { formatMoney, formatMoneyPlain } from '@/lib/dashboard/format';
 import { formatUnitPrice } from '@/lib/format/unit-price';
 import { ORDER_SETTLEMENT_LABELS } from '@/lib/order/settlement';
@@ -481,20 +478,15 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
       {/* 结果层只按工单挂载：补录表单随版本重建，资料补齐后移除，保存结果仍要看得到。 */}
       <OrderOperationResult key={`repair-result-${order.id}`}>{repairFacts ? <LegacyProductionFactsRepairForm canRepair={canRepairProductionFacts} key={`repair-${order.revision}`} facts={repairFacts} /> : null}</OrderOperationResult></Fragment>),
     pricing: (<Fragment key="pricing">{isChargeableOrder && pricingStatus ? (
-        <section
-          id="pricing-review"
-          className={
-            isPricingPending
-              ? 'space-y-3 rounded-xl border border-primary/40 bg-primary/5 p-4 shadow-sm sm:p-6'
-              : 'space-y-3 rounded-xl border bg-card p-4 shadow-sm sm:p-6'
-          }
-        >
+        <section id="pricing-review" className="space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3 className="text-base font-semibold">工单价格状态</h3>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {pricingStatusMessage}
-              </p>
+              {pricingStatusMessage ? (
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {pricingStatusMessage}
+                </p>
+              ) : null}
             </div>
             {/* 待工厂核价 = 主强调（§4.3），不是失败。 */}
             <Badge variant={isPricingPending ? 'default' : 'secondary'}>
@@ -530,7 +522,7 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
             key={`material-${order.id}`}
             {...historicalBlankPrices} /> : null}
           {feeChangesPausedByRequest ? (
-            <p role="status" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+            <p role="status" className="text-sm text-warning-foreground">
               工单有待审核修改申请，处理申请后才能修改费用。
             </p>
           ) : null}
@@ -622,7 +614,7 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
         />
       ) : commercialDetailsAfterSubmit ? <CommercialFeesAfterSubmitNotice /> : null}</Fragment>),
     customerCharges: (<Fragment key="customerCharges">{canViewCommercialAmounts && order.customerCharges.length > 0 ? (
-        <section className="space-y-3 rounded-xl border bg-card p-4 shadow-sm sm:p-6">
+        <section className="space-y-3">
           <h3 className="text-base font-semibold">对客收费明细</h3>
           <ol className="min-w-0 divide-y">
             {order.customerCharges.map((charge) => (
@@ -634,7 +626,7 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
                   <div>
                     <p className="font-medium">
                       {charge.shipment
-                        ? `地址 ${charge.shipment.sequence} · `
+                        ? `地址 ${charge.shipment.sequence}：`
                         : ''}
                       {charge.category.name}
                     </p>
@@ -689,21 +681,21 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
                   </div>
                 </dl>
                 {charge.overrideReason ? (
-                  <p className="mt-2 rounded-md bg-warning/10 p-2 text-xs text-warning-foreground">
+                  <p className="mt-2 text-xs">
                     原因：{charge.overrideReason}
                   </p>
                 ) : null}
                 {charge.approvalReference ? (
-                  <p className="mt-2 rounded-md bg-muted/50 p-2 text-xs">
+                  <p className="mt-2 text-xs">
                     审批信息：{charge.approvalReference}
                   </p>
                 ) : null}
                 {charge.finalizedBy ? (
                   <p className="mt-2 text-xs text-muted-foreground">
-                    确认人：{charge.finalizedBy.displayName}
-                    {charge.finalizedAt
-                      ? ` · ${formatDateTimeShanghai(charge.finalizedAt)}`
-                      : ''}
+                    <MetaList>
+                      {`确认人：${charge.finalizedBy.displayName}`}
+                      {charge.finalizedAt ? formatDateTimeShanghai(charge.finalizedAt) : null}
+                    </MetaList>
                   </p>
                 ) : null}
               </li>
@@ -806,7 +798,7 @@ function renderAdminDetailActions(context: AdminDetailContext) {
             {canShip ? (
               <Link
                 href="#shipment-registration"
-                className={buttonVariants({ size: 'sm' })}
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
               >
                 发货
               </Link>
@@ -855,7 +847,7 @@ function renderAdminDetailActions(context: AdminDetailContext) {
       assignedWorkerNames, canViewCommercialAmounts,
     }} /></Fragment>),
     payrollPass: (<Fragment key="payrollPass">
-      {['CONFIRMED', 'RELEASED', 'FOILING', 'PACKING', 'SCHEDULING', 'IN_PRODUCTION'].includes(order.status) && productionOperations.some((op) => op.operationType === 'PARTIAL' && ['PENDING', 'IN_PROGRESS'].includes(op.status)) && <section className="space-y-3 rounded-xl border bg-card p-4 sm:p-6">
+      {['CONFIRMED', 'RELEASED', 'FOILING', 'PACKING', 'SCHEDULING', 'IN_PRODUCTION'].includes(order.status) && productionOperations.some((op) => op.operationType === 'PARTIAL' && ['PENDING', 'IN_PROGRESS'].includes(op.status)) && <section className="space-y-3">
         <h3 className="text-base font-semibold">师傅计薪次数</h3>
         <div className="grid gap-3 sm:grid-cols-2">{productionOperations.filter((op) => op.operationType === 'PARTIAL' && ['PENDING', 'IN_PROGRESS'].includes(op.status)).map((op) => <div key={op.id} className="min-w-0 space-y-2"><OrderOperationResult key={`payroll-result-${op.id}`}><PayrollPassForm key={`${op.id}:${op.payrollRevision}`} operationId={op.id} revision={op.payrollRevision} passCount={op.payrollPassCount ?? productionOperationPassCount(op.operationType, op.sources)} sequences={op.sources.flatMap((s) => s.orderItem ? [s.orderItem.sequence] : [])} /></OrderOperationResult></div>)}</div>
       </section>}
@@ -883,16 +875,11 @@ function renderAdminDetailDelivery(context: AdminDetailContext) {
     shipmentAutoCompletion,
   } = context;
   return {
-    shipments: (<Fragment key="shipments">{order.simpleProduction && <ProductionDeliverySummary orderId={order.id} version={order.workOrderVersion} />}<section id="shipment-registration" className="space-y-3 rounded-xl border bg-card p-4 shadow-sm sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-base font-semibold">
-            发货地址（{order.shipments.length}）
-          </h3>
-          {order.shipments.length > 1 ? (
-            <Badge variant="outline">多地址发货</Badge>
-          ) : null}
-        </div>
-        {order.shipments.length === 0 ? <p className="text-sm text-muted-foreground">未填写发货地址{canEdit ? <> · <Link href={`/orders/${order.id}/edit`} className="inline-flex min-h-11 items-center underline">补充配送信息</Link></> : null}</p> : null}
+    shipments: (<Fragment key="shipments">{order.simpleProduction && <ProductionDeliverySummary orderId={order.id} version={order.workOrderVersion} />}<section id="shipment-registration" className="space-y-3">
+        <h3 className="text-base font-semibold">
+          发货地址（{order.shipments.length}）
+        </h3>
+        {order.shipments.length === 0 ? <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">未填写发货地址{canEdit ? <Link href={`/orders/${order.id}/edit`} className="inline-flex min-h-11 items-center underline">补充配送信息</Link> : null}</p> : null}
         <ol className="min-w-0 divide-y">
           {order.shipments.map((shipment) => (
             <li key={shipment.id} className="admin-wrap-anywhere min-w-0 space-y-3 py-4 text-sm first:pt-0 last:pb-0">
@@ -955,7 +942,7 @@ function renderAdminDetailDelivery(context: AdminDetailContext) {
     completionBlock: (<Fragment key="completionBlock">{(order.status === OrderStatus.SCHEDULING ||
         order.status === OrderStatus.IN_PRODUCTION) &&
       order.uncoveredOutsourceItems.length > 0 ? (
-        <section className="space-y-2 rounded-xl border border-warning/40 bg-warning/10 p-6">
+        <section className="space-y-2">
           <h3 className="text-base font-semibold">暂不能完工</h3>
           <p className="text-sm text-muted-foreground">
             以下款式含外协工艺，但外协履约数量不足，或还没有未取消的
@@ -984,7 +971,7 @@ function renderAdminDetailDelivery(context: AdminDetailContext) {
       !canShip ? (
         <section
           id="ship-order"
-          className="scroll-mt-28 space-y-2 rounded-xl border border-warning/40 bg-warning/10 p-6"
+          className="scroll-mt-28 space-y-2"
         >
           <h3 className="text-base font-semibold">暂不能发货</h3>
           <p className="text-sm text-muted-foreground">
@@ -1004,7 +991,7 @@ function renderAdminDetailDelivery(context: AdminDetailContext) {
     settlementBlock: (<Fragment key="settlementBlock">{canShipOrSettle &&
       order.status === OrderStatus.SHIPPED &&
       isPricingPending ? (
-        <section className="space-y-2 rounded-xl border border-warning/40 bg-warning/10 p-6">
+        <section className="space-y-2">
           <h3 className="text-base font-semibold">暂不能结算</h3>
           <p className="text-sm text-muted-foreground">
             工单费用待确认，请先核定费用再结算。
@@ -1026,51 +1013,20 @@ function renderAdminDetailItems(context: AdminDetailContext) {
   } = context;
   return {
     itemDetails: order.items.map((item) => ({ itemId: item.id, content: (
-              <Disclosure key={item.id} id={`detail-design-item-${item.id}`} className="group/design-item min-w-0">
-                <DisclosureSummary className="flex-wrap items-start justify-between gap-2 px-4 py-3">
+              <Disclosure key={item.id} id={`detail-design-item-${item.id}`} className="min-w-0">
+                <DisclosureSummary className="gap-2 py-3">
                   <span className="min-w-0 font-medium"><span className="sr-only">第 {item.sequence} 款 · {item.name}：</span>设计文件与工艺资料</span>
-                  <span className="text-xs text-muted-foreground">
-                    <span className="group-open/design-item:hidden">展开</span>
-                    <span className="hidden group-open/design-item:inline">收起</span>
-                  </span>
+                  <DisclosureIndicator />
                 </DisclosureSummary>
-              <div className="space-y-3 px-4 pb-4">
-              <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                <dl className="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-1 text-xs sm:shrink-0 sm:justify-end sm:text-right">
-                  <div className="min-w-0">
-                    <dt className="text-muted-foreground">数量</dt>
-                    <dd className="admin-wrap-anywhere font-sans tabular-nums text-foreground">
-                      {formatQuantity(item.quantity)}
-                    </dd>
-                  </div>
-                  {canViewCommercialAmounts &&
-                  'unitPrice' in item &&
-                  'fixedFee' in item &&
-                  'subtotal' in item ? (
-                    <>
-                      <div className="min-w-0">
-                        <dt className="text-muted-foreground">单价</dt>
-                        <dd className="admin-wrap-anywhere font-sans tabular-nums text-foreground">
-                          {formatUnitPrice(String(item.unitPrice))}
-                        </dd>
-                      </div>
-                      <div className="min-w-0">
-                        <dt className="text-muted-foreground">一次性费用</dt>
-                        <dd className="admin-wrap-anywhere font-sans tabular-nums text-foreground">
-                          {formatMoney(String(item.fixedFee))}
-                        </dd>
-                      </div>
-                      <div className="min-w-0">
-                        <dt className="text-muted-foreground">小计</dt>
-                        <dd className="admin-wrap-anywhere font-sans tabular-nums text-foreground">
-                          {formatMoney(String(item.subtotal))}
-                        </dd>
-                      </div>
-                    </>
-                  ) : null}
-                </dl>
-              </div>
-              <dl className="mt-3 grid min-w-0 grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+              <div className="space-y-3">
+              {/* 数量、工艺、颜色、加工费和款式备注已在上方卡片中，这里只列其余资料。 */}
+              <dl className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+                {canViewCommercialAmounts && 'unitPrice' in item && 'fixedFee' in item ? (
+                  <>
+                    <Row label="单价" value={formatUnitPrice(String(item.unitPrice))} tabular />
+                    <Row label="一次性费用" value={formatMoney(String(item.fixedFee))} tabular />
+                  </>
+                ) : null}
                 <Row
                   label="计价路线"
                   value={ORDER_PRICING_ROUTE_LABELS[item.pricingRoute]}
@@ -1096,13 +1052,12 @@ function renderAdminDetailItems(context: AdminDetailContext) {
                   label="烫金方式"
                   value={FOIL_TECHNIQUE_LABELS[item.foilTechnique]}
                 />
-                <Row
-                  label="烫金颜色"
-                  value={formatFoilColorFacts(
-                    item.foilColors,
-                    item.foilTechnique,
-                  )}
-                />
+                {/* 上方卡片把空颜色显示为「无」；有烫金方式却没登记颜色时单独说明。 */}
+                {item.foilColors.length === 0 &&
+                item.foilTechnique !== OrderFoilTechnique.NONE &&
+                item.foilTechnique !== OrderFoilTechnique.UNSPECIFIED ? (
+                  <Row label="烫金颜色" value="未填写" />
+                ) : null}
                 <Row
                   label="双色烫金"
                   value={item.isDoubleColor ? '是' : '否'}
@@ -1117,11 +1072,6 @@ function renderAdminDetailItems(context: AdminDetailContext) {
                     item.printColors,
                     item.printColorsKnown,
                   )}
-                  full
-                />
-                <Row
-                  label="工艺"
-                  value={item.craftNames.length ? item.craftNames.join('、') : '—'}
                   full
                 />
                 {canViewCommercialAmounts &&
@@ -1191,7 +1141,7 @@ function renderAdminDetailItems(context: AdminDetailContext) {
               {canViewCommercialAmounts &&
               'plateDetails' in item &&
               item.plateDetails.length > 0 ? (
-                <div className="mt-4 space-y-2 rounded-md border bg-muted/20 p-3">
+                <div className="space-y-2 border-t pt-3">
                   <h4 className="text-xs font-semibold">制版明细</h4>
                   <ul className="divide-y text-xs">
                     {item.plateDetails.map((detail) => (
@@ -1200,7 +1150,7 @@ function renderAdminDetailItems(context: AdminDetailContext) {
                         className="grid gap-1 py-2 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_100px_120px]"
                       >
                         <span className="admin-wrap-anywhere">
-                          #{detail.sequence} · {detail.name}
+                          #{detail.sequence} {detail.name}
                           {!detail.isActive ? '（已移除）' : ''}
                         </span>
                         <span className="font-sans tabular-nums">
@@ -1221,13 +1171,6 @@ function renderAdminDetailItems(context: AdminDetailContext) {
                   title="收费项目明细"
                   className="mt-4"
                 />
-              ) : null}
-              {item.remark ? (
-                <HighlightedRemark
-                  className="admin-wrap-anywhere mt-3"
-                >
-                  {item.remark}
-                </HighlightedRemark>
               ) : null}
               <DesignUploadPanel
                 orderId={order.id}
@@ -1257,21 +1200,15 @@ function renderAdminDetailHistory(context: AdminDetailContext) {
     reportDisputes,
     canViewCommercialAmounts,
     taskDisputes,
-    pendingChangeRequest,
   } = context;
   return {
     changeHistory: (<Fragment key="changeHistory">{order.changeRequests.length > 0 ? (
-        <section className="space-y-4 rounded-xl border bg-card p-4 shadow-sm sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-base font-semibold">工单修改申请</h3>
-              <p className="mt-1 text-xs text-muted-foreground">
-                当前工单版本：第 {order.revision} 版
-              </p>
-            </div>
-            {pendingChangeRequest ? (
-              <StatusBadge tone="warning">有待审核申请</StatusBadge>
-            ) : null}
+        <section className="space-y-4">
+          <div>
+            <h3 className="text-base font-semibold">工单修改申请</h3>
+            <p className="mt-1 text-xs text-muted-foreground">
+              当前业务版本：第 {order.revision} 版
+            </p>
           </div>
           <ol className="divide-y">
             {order.changeRequests.map((request) => (
@@ -1284,22 +1221,20 @@ function renderAdminDetailHistory(context: AdminDetailContext) {
                       : '—'}
                   </span>
                   <span className="text-muted-foreground">
-                    基于业务第 {request.baseRevision} 版 · 基于生产版本{' '}
-                    {request.baseWorkOrderVersion == null
-                      ? '历史未记录'
-                      : `v${request.baseWorkOrderVersion}`}{' '}
-                    · 批准后生产版本{' '}
-                    {request.workOrderVersionAfter == null
-                      ? '未生成'
-                      : `v${request.workOrderVersionAfter}`}{' '}
-                    ·{' '}
                     {formatDateTimeShanghai(request.createdAt)}
                   </span>
                 </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  <MetaList>
+                    {`基于业务第 ${request.baseRevision} 版`}
+                    {`基于生产版本 ${request.baseWorkOrderVersion == null ? '历史未记录' : `v${request.baseWorkOrderVersion}`}`}
+                    {`批准后生产版本 ${request.workOrderVersionAfter == null ? '未生成' : `v${request.workOrderVersionAfter}`}`}
+                  </MetaList>
+                </p>
                 <p className="admin-wrap-anywhere mt-2 text-sm">
                   原因：{request.reason}
                 </p>
-                {request.type === 'CANCEL' ? <p className="mt-2 text-sm">取消工单{request.producedQty != null ? ` · 已产 ${request.producedQty} 个` : ''}{request.settleFee != null ? ` · 结算 ${formatMoney(request.settleFee)}` : ''}</p> : <OrderChangeFieldDiff
+                {request.type === 'CANCEL' ? <p className="mt-2 text-sm">取消工单{request.producedQty != null ? `，已产 ${request.producedQty} 个` : ''}{request.settleFee != null ? `，结算 ${formatMoney(request.settleFee)}` : ''}</p> : <OrderChangeFieldDiff
                   beforeSnapshot={request.beforeSnapshot}
                   proposedChanges={request.proposedChanges}
                 />}
@@ -1313,7 +1248,7 @@ function renderAdminDetailHistory(context: AdminDetailContext) {
                     <Link
                       href="#order-detail-actions"
                       prefetch={false}
-                      className={buttonVariants({ size: 'sm' })}
+                      className={buttonVariants({ variant: 'outline', size: 'sm' })}
                     >
                       前往工单处理区审核
                     </Link>
@@ -1347,7 +1282,7 @@ function renderAdminDetailHistory(context: AdminDetailContext) {
           }))}
         />
       )}</Fragment>),
-    logs: (<Fragment key="logs"><section className="space-y-3 rounded-xl border bg-card p-4 shadow-sm sm:p-6">
+    logs: (<Fragment key="logs"><section className="space-y-3">
         <h3 className="text-base font-semibold">修改日志</h3>
         {order.logs.length === 0 ? (
           <TableEmptyState
@@ -1370,12 +1305,12 @@ function renderAdminDetailHistory(context: AdminDetailContext) {
                     </span>
                     <span className="font-medium">{actionLabel(log.action)}</span>
                     <span className="text-muted-foreground">
-                      · {log.operator.displayName}（{roleLabel(log.operator.role)}）
+                      {log.operator.displayName}（{roleLabel(log.operator.role)}）
                     </span>
                     {canViewCommercialAmounts &&
                     'remark' in log &&
                     log.remark ? (
-                      <span className="text-muted-foreground">· {String(log.remark)}</span>
+                      <span className="text-muted-foreground">{String(log.remark)}</span>
                     ) : null}
                   </div>
                   {changes.length > 0 && (
@@ -1414,7 +1349,7 @@ function renderAdminDetailCosts(context: AdminDetailContext) {
   return {
     material: (<Fragment key="material"><OrderMaterialUsageEstimate headingLevel={3} estimate={materialEstimate} canManageBom={canManageBom} /></Fragment>),
     piecework: (<Fragment key="piecework"><OrderWagePanel headingLevel={3} orderId={order.id} actor={user} />{pieceworkSummary && (!order.simpleProduction || pieceworkSummary.items.length > 0) ? (
-        <section className="space-y-3 rounded-xl border bg-card p-4 shadow-sm sm:p-6">
+        <section className="space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0">
               <h3 className="text-base font-semibold">已生成计件工资</h3>
@@ -1440,7 +1375,7 @@ function renderAdminDetailCosts(context: AdminDetailContext) {
                 >
                   <span>{item.dailySalary.worker.displayName}</span>
                   <span className="admin-wrap-anywhere min-w-0">
-                    {item.orderItemName} · {item.craftName}
+                    <MetaList>{item.orderItemName}{item.craftName}</MetaList>
                   </span>
                   <span className="font-sans tabular-nums sm:text-right">{formatMoney(item.pieceworkAmount)}</span>
                   <Link
@@ -1456,7 +1391,7 @@ function renderAdminDetailCosts(context: AdminDetailContext) {
         </section>
       ) : null}</Fragment>),
     costs: (<Fragment key="costs">{(
-        <section className="space-y-4 rounded-xl border bg-card p-4 shadow-sm sm:p-6">
+        <section className="space-y-4">
           <div>
             <h3 className="text-base font-semibold">成本补录与调整</h3>
             <p className="mt-1 text-xs text-muted-foreground">
@@ -1538,7 +1473,7 @@ function renderAdminDetailRework(context: AdminDetailContext) {
   } = context;
   return {
     rework: (<Fragment key="rework">{order.sourceOrder || order.reworkOrders.length > 0 ? (
-        <section className="space-y-3 rounded-xl border bg-card p-4 shadow-sm sm:p-6">
+        <section className="space-y-3">
           <h3 className="text-base font-semibold">重做关联</h3>
           {order.sourceOrder ? (
             <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
@@ -1559,7 +1494,7 @@ function renderAdminDetailRework(context: AdminDetailContext) {
                   key={rework.id}
                   className="flex min-w-0 flex-wrap items-center gap-2 py-3 first:pt-0 last:pb-0 text-sm"
                 >
-                  <Badge variant="outline">重做单</Badge>
+                  <span className="text-muted-foreground">重做单</span>
                   <Link
                     href={`/orders/${rework.id}`}
                     className="admin-wrap-anywhere font-sans tabular-nums text-primary underline"
@@ -1578,9 +1513,9 @@ function renderAdminDetailRework(context: AdminDetailContext) {
       ) : null}</Fragment>),
     reworkForm: (<Fragment key="reworkForm">{canCreateRework ? (
         // 重做是少数情况才用的入口：默认收起（业主 2026-10-01 缩短详情页），仍挂载，展开不丢输入。
-        <Disclosure className="rounded-xl border bg-card px-4 shadow-sm sm:px-6">
+        <Disclosure>
           <DisclosureSummary className="gap-2"><h3 className="text-base font-semibold">发起重做工单</h3><DisclosureIndicator /></DisclosureSummary>
-          <div className="pb-4 sm:pb-6">
+          <div className="pt-2">
           <ReworkOrderForm
             actorId={context.user.id}
             sourceOrderId={order.id}
@@ -1717,7 +1652,7 @@ function OrderBasicSummarySection({
 }: RenderOrderBasicSummaryOptions) {
   return (
     // 分区标题已是「生产与业务资料」，不再在卡内重复「生产概况与业务资料」（审查 D-12）。
-    <section aria-label="生产概况与业务资料" className="space-y-3 rounded-xl border bg-card p-4 shadow-sm sm:p-6">
+    <section aria-label="生产概况与业务资料" className="space-y-3">
       <dl className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
         <Row
           label="提交人"
@@ -1763,10 +1698,15 @@ function OrderBasicSummarySection({
             value={ORDER_SETTLEMENT_LABELS[order.settlementType as OrderSettlementType]}
           />
         ) : null}
-        <Row label="快递代码" value={order.expressCode} />
+        {order.expressCode ? <Row label="快递代码" value={order.expressCode} /> : null}
         <Row label="配送方式" value={order.isSfCollect ? '顺丰到付（自行预约）' : '普通配送'} />
-        {order.shipments.length === 0 ? <Row label="历史收货信息" value={formatReceiverInfo(order)} full /> : null}
-
+        {order.shipments.length === 0 ? <Row label="历史收货信息" value={order.receiverName?.trim() || order.receiverPhone?.trim() || order.receiverAddress?.trim() ? (
+          <MetaList>
+            {order.receiverName?.trim() || null}
+            {order.receiverPhone?.trim() || null}
+            {order.receiverAddress?.trim() || null}
+          </MetaList>
+        ) : null} full /> : null}
       </dl>
     </section>
   );
@@ -1777,7 +1717,7 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
   canViewCommercialAmounts: boolean;
 }) {
   return (
-    <section className="space-y-3 rounded-xl border bg-card p-4 shadow-sm sm:p-6">
+    <section className="space-y-3">
       <h3 className="text-base font-semibold">
         包装组（{order.packagingGroups.length}）
       </h3>
@@ -1809,20 +1749,20 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
                   <div>
                     <h4 className="font-medium">
                       包装组 #{group.sequence}
-                      {group.name ? ` · ${group.name}` : ''}
+                      {group.name ? ` ${group.name}` : ''}
                     </h4>
                     {unpacked ? null : (
                       <p className="mt-1 font-sans tabular-nums text-muted-foreground">
-                        实际 {formatQuantity(group.actualBagCount)} {unit}
-                        {unitsPerBag > 0
-                          ? ` · 每${unit}共 ${formatQuantity(unitsPerBag)} 个`
-                          : ''}
+                        <MetaList>
+                          {`实际 ${formatQuantity(group.actualBagCount)} ${unit}`}
+                          {unitsPerBag > 0 ? `每${unit}共 ${formatQuantity(unitsPerBag)} 个` : null}
+                        </MetaList>
                       </p>
                     )}
                   </div>
-                  <Badge variant="outline">
+                  <span className="text-muted-foreground">
                     {PACKAGING_MODE_LABELS[group.mode]}
-                  </Badge>
+                  </span>
                 </div>
                 {canViewCommercialAmounts &&
                   'unitPrice' in group &&
@@ -1881,7 +1821,7 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
                     未记录包装款式组成
                   </p>
                 ) : (
-                  <ul className="mt-3 space-y-2">
+                  <ul className="mt-2">
                     {group.lines.map((line) => {
                       const quantity = order.items.find((item) => item.id === line.orderItem.id)?.quantity ?? 0;
                       // 历史工单的一款可能分在多个包装组，各组数量没有记录，只能显示本款总数。
@@ -1892,18 +1832,20 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
                         .map((row) => `地址 ${shipment.sequence}：${formatQuantity(row.quantity)} 个`));
                       return <li
                         key={line.id}
-                        className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 rounded-md bg-muted/40 px-3 py-2"
+                        className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 py-1.5"
                       >
                         <span className="min-w-0">
                           #{line.orderItem.sequence} {line.orderItem.name}
                         </span>
                         <span className="font-sans text-xs tabular-nums text-muted-foreground">
-                          {unpacked ? '' : `每${unit} ${formatQuantity(line.unitsPerBag)} 个 · `}
-                          {shared ? '本款' : '全组'} {formatQuantity(quantity)} 个
+                          <MetaList>
+                            {unpacked ? null : `每${unit} ${formatQuantity(line.unitsPerBag)} 个`}
+                            {`${shared ? '本款' : '全组'} ${formatQuantity(quantity)} 个`}
+                          </MetaList>
                         </span>
                         {allocations.length > 1 ? (
                           <span className="w-full font-sans text-xs tabular-nums text-muted-foreground">
-                            {allocations.join(' · ')}
+                            <MetaList>{allocations}</MetaList>
                           </span>
                         ) : null}
                       </li>;
@@ -1970,8 +1912,8 @@ const FOIL_TECHNIQUE_LABELS: Record<OrderFoilTechnique, string> = {
 
 function orderPricingStatusMessage({ isPricingPending, needsFullFeeReview, fulfillmentReview, paused }: {
   isPricingPending: boolean; needsFullFeeReview: boolean; fulfillmentReview: boolean; paused: boolean;
-}): string {
-  if (!isPricingPending) return '价格已确认。';
+}): string | null {
+  if (!isPricingPending) return null;
   if (needsFullFeeReview) return paused
     ? '新增地址或修改内容后费用待核对，核对前不能发货或结算。'
     : '新增地址或修改内容后费用待核对，请在“编辑全部收费”中核对并保存；核对前不能发货或结算。';
@@ -1996,18 +1938,6 @@ function productionOperationStatusLabel(
   if (status === ProductionOperationStatus.IN_PROGRESS) return '进行中';
   if (status === ProductionOperationStatus.COMPLETED) return '已完工';
   return '已取消';
-}
-
-function formatFoilColorFacts(
-  colors: readonly string[],
-  technique: OrderFoilTechnique,
-): string {
-  if (colors.length > 0) {
-    return `${formatFoilColors(colors)}（${colors.length} 色）`;
-  }
-  if (technique === OrderFoilTechnique.UNSPECIFIED) return '历史数据未明确';
-  if (technique === OrderFoilTechnique.NONE) return '无';
-  return '未填写';
 }
 
 function formatPrintColorFacts(

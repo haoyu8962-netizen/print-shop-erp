@@ -77,7 +77,7 @@ export function AdminOrderBatchResultProvider({ children }: { children: ReactNod
           <DialogHeader>
             <DialogTitle>批量处理结果</DialogTitle>
             <DialogDescription>
-              {receipt ? `${BATCH_COMMAND_CONFIG[receipt.command].label} · 已选 ${receipt.orders.length} 张工单` : '工单批量操作'}
+              {receipt ? `${BATCH_COMMAND_CONFIG[receipt.command].label}，已选 ${receipt.orders.length} 张工单` : '工单批量操作'}
             </DialogDescription>
           </DialogHeader>
           {receipt?.pending ? (

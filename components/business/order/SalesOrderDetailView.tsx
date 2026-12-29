@@ -22,10 +22,8 @@ import {
   type OrderChangeRequestOptions,
 } from '@/lib/order/change-request-options';
 import { ORDER_CHANGE_REQUEST_STATUS_REGISTRY } from '@/lib/ui/status-registry';
-import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
-import { PageHeader, StatusBadge as UiStatusBadge } from '@/components/ui-business';
+import { MetaList, PageHeader, StatusBadge as UiStatusBadge } from '@/components/ui-business';
 import { BreadcrumbEntity } from '@/components/business/admin/breadcrumb-entity';
 import { DesignUploadPanel } from './DesignUploadPanel';
 import { HighlightedRemark } from './HighlightedRemark';
@@ -119,81 +117,75 @@ function SalesOrderDetailHeader({ order, canEdit, editForm, canToggleUrgent, can
   canToggleSfCollect: boolean;
   pendingChangeRequest: SalesOrderDetail['changeRequests'][number] | undefined;
 }) {
+  const totalQuantity = order.items.reduce((sum, item) => sum + item.quantity, 0);
   return (
-    <section className="space-y-4 rounded-xl border bg-card p-4 shadow-sm sm:p-6">
-      <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0">
-          <PageHeader
-            // 不给 back：详情页返回由顶栏面包屑「我的工单」承担，改单页由表单区「返回工单」
-            // 承担（受离开拦截保护）——页头不再重复（§8.3、UI-SYSTEM「工单页面导航与标题去重」）。
-            title={order.customName?.trim() || '未命名工单'}
-            status={
-              <>
-                <SalesOrderStatusBadge status={order.status} />
-                <OrderPurposeBadge purpose={order.purpose} />
-                {order.isUrgent ? <UrgentBadge /> : null}
-                {order.isSfCollect ? <Badge variant="outline">顺丰到付</Badge> : null}
-              </>
-            }
-          />
-          <p className="admin-wrap-anywhere mt-2 text-sm text-muted-foreground">{order.orderNo}</p>
-          <p className="admin-wrap-anywhere mt-1 text-sm text-muted-foreground">
-            第 {order.revision} 版 ·{' '}
-            {order.items.length} 款{' '}
-            {order.items
-              .reduce((sum, item) => sum + item.quantity, 0)
-              .toLocaleString('zh-CN')}{' '}
-            个
-          </p>
-        </div>
+    <section className="space-y-3">
+      <PageHeader
+        // 不给 back：详情页返回由顶栏面包屑「我的工单」承担，改单页由表单区「返回工单」
+        // 承担（受离开拦截保护）——页头不再重复（§8.3、UI-SYSTEM「工单页面导航与标题去重」）。
+        title={order.customName?.trim() || '未命名工单'}
+        status={
+          <>
+            <SalesOrderStatusBadge status={order.status} />
+            <OrderPurposeBadge purpose={order.purpose} />
+            {order.isUrgent ? <UrgentBadge /> : null}
+          </>
+        }
+        subtitle={
+          <MetaList>
+            {order.orderNo}
+            {`第 ${order.revision} 版`}
+            {order.items.length > 1 ? `共 ${totalQuantity.toLocaleString('zh-CN')} 个` : null}
+          </MetaList>
+        }
+      />
 
-        <div className="flex min-w-0 flex-wrap items-start gap-2 lg:justify-end">
-          <SalesOrderRefreshButton />
-          {canEdit && !editForm ? (
-            <Link
-              href={`/orders/${order.id}/edit`}
-              className={buttonVariants({ variant: 'outline', size: 'sm' })}
-            >
-              编辑工单
-            </Link>
-          ) : null}
-          {canToggleUrgent ? (
-            <UrgentToggleForm
-              orderId={order.id}
-              currentValue={order.isUrgent}
-            />
-          ) : null}
-          {canToggleSfCollect ? (
-            <SfCollectToggleForm
-              key={`sf-${order.id}-${order.revision}-${order.priceRevision}`}
-              orderId={order.id}
-              currentValue={order.isSfCollect}
-              status={order.status}
-              isExternalSales={
-                order.settlementType === OrderSettlementType.EXTERNAL_SALES
-              }
-              mutationGuard={{
-                expectedOrderRevision: order.revision,
-                expectedEditVersion: order.editVersion,
-                expectedWorkOrderVersion: order.workOrderVersion,
-                expectedPriceRevision: order.priceRevision,
-              }}
-              shipments={order.shipments.map((shipment) => ({
-                id: shipment.id,
-                sequence: shipment.sequence,
-                destinationProvince: shipment.destinationProvince,
-                // SALES cannot perform the post-shipment correction flow,
-                // so no carrier actual-weight fact crosses this boundary.
-                weightKg: null,
-                shippingFee: null,
-                customerChargeOverrideReason: null,
-              }))}
-            />
-          ) : null}
-          {!pendingChangeRequest && (order.status === OrderStatus.DRAFT || order.status === OrderStatus.REJECTED) ? (
-            <SubmitOrderButton orderId={order.id} purpose={order.purpose} />
-          ) : null}
-        </div>
+      <div className="flex min-w-0 flex-wrap items-start gap-2">
+        <SalesOrderRefreshButton />
+        {canEdit && !editForm ? (
+          <Link
+            href={`/orders/${order.id}/edit`}
+            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+          >
+            编辑工单
+          </Link>
+        ) : null}
+        {canToggleUrgent ? (
+          <UrgentToggleForm
+            orderId={order.id}
+            currentValue={order.isUrgent}
+          />
+        ) : null}
+        {canToggleSfCollect ? (
+          <SfCollectToggleForm
+            key={`sf-${order.id}-${order.revision}-${order.priceRevision}`}
+            orderId={order.id}
+            currentValue={order.isSfCollect}
+            status={order.status}
+            isExternalSales={
+              order.settlementType === OrderSettlementType.EXTERNAL_SALES
+            }
+            mutationGuard={{
+              expectedOrderRevision: order.revision,
+              expectedEditVersion: order.editVersion,
+              expectedWorkOrderVersion: order.workOrderVersion,
+              expectedPriceRevision: order.priceRevision,
+            }}
+            shipments={order.shipments.map((shipment) => ({
+              id: shipment.id,
+              sequence: shipment.sequence,
+              destinationProvince: shipment.destinationProvince,
+              // SALES cannot perform the post-shipment correction flow,
+              // so no carrier actual-weight fact crosses this boundary.
+              weightKg: null,
+              shippingFee: null,
+              customerChargeOverrideReason: null,
+            }))}
+          />
+        ) : null}
+        {!pendingChangeRequest && (order.status === OrderStatus.DRAFT || order.status === OrderStatus.REJECTED) ? (
+          <SubmitOrderButton orderId={order.id} purpose={order.purpose} />
+        ) : null}
       </div>
     </section>
   );
@@ -272,11 +264,9 @@ export function SalesOrderDetailView({
           </section>
 
           <section className="space-y-3 rounded-xl border bg-card p-4 shadow-sm sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-semibold">
-                款式（{order.items.length}）
-              </h2>
-            </div>
+            <h2 className="text-base font-semibold">
+              款式（{order.items.length}）
+            </h2>
             <ol className="divide-y">
               {order.items.map((item) => (
                 <li
@@ -284,14 +274,12 @@ export function SalesOrderDetailView({
                   className="min-w-0 py-4 first:pt-0 last:pb-0"
                 >
                   <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h3 className="admin-wrap-anywhere font-medium">
-                        <span className="text-muted-foreground">
-                          #{item.sequence}
-                        </span>{' '}
-                        · {externalPriceBusinessText(item.name)}
-                      </h3>
-                    </div>
+                    <h3 className="admin-wrap-anywhere min-w-0 font-medium">
+                      <span className="text-muted-foreground">
+                        #{item.sequence}
+                      </span>{' '}
+                      {externalPriceBusinessText(item.name)}
+                    </h3>
                     <strong className="shrink-0 font-sans tabular-nums">
                       {item.quantity.toLocaleString('zh-CN')} 个
                     </strong>
@@ -322,7 +310,7 @@ export function SalesOrderDetailView({
             className="space-y-3 rounded-xl border bg-card p-4 shadow-sm sm:p-6"
           >
             <h2 className="text-base font-semibold">
-              包装明细（{order.packagingGroups.length}）
+              包装明细{order.packagingGroups.length > 0 ? `（${order.packagingGroups.length}）` : ''}
             </h2>
             {order.packagingGroups.length > 0 ? (
               <ol className="divide-y">
@@ -333,18 +321,20 @@ export function SalesOrderDetailView({
                   >
                     <h3 className="font-medium">
                       包装组 #{group.sequence}
-                      {group.name ? ` · ${group.name}` : ''} ·{' '}
-                      {packagingModeLabel(group.mode)}
+                      {group.name ? ` ${group.name}` : ''}
                     </h3>
                     {editForm && canEdit ? <SalesTextEditForm key={`group-${group.id}-${order.editVersion}`} orderId={order.id} targetId={group.id} field="packagingName" version={order.editVersion} value={group.name ?? ''} label="包装组名称" /> : null}
                     <p className="mt-1">
-                      {group.mode === 'UNPACKED' ? '不收取包装费' : `共 ${group.actualBagCount.toLocaleString('zh-CN')} ${packagingUnit(group.mode)}`}
+                      <MetaList>
+                        {packagingModeLabel(group.mode)}
+                        {group.mode === 'UNPACKED' ? '不收取包装费' : `共 ${group.actualBagCount.toLocaleString('zh-CN')} ${packagingUnit(group.mode)}`}
+                      </MetaList>
                     </p>
                     {group.lines.length > 0 ? <p className="mt-1 text-muted-foreground">
                       {group.lines
                         .map(
                           (line) =>
-                            `#${line.itemSequence} ${line.itemName}${group.mode === 'UNPACKED' ? '' : ` · 每${packagingUnit(group.mode)} ${line.unitsPerBag} 个`}`,
+                            `#${line.itemSequence} ${line.itemName}${group.mode === 'UNPACKED' ? '' : `，每${packagingUnit(group.mode)} ${line.unitsPerBag} 个`}`,
                         )
                         .join('；')}
                     </p> : null}
@@ -361,7 +351,7 @@ export function SalesOrderDetailView({
 
           {changeOptions.canRequestModify ? (
             <SalesOrderChangeRequestSection
-        foilColorNames={foilColorNames}
+              foilColorNames={foilColorNames}
               catalogProducts={catalogProducts}
               options={changeOptions}
               order={order}
@@ -385,9 +375,7 @@ export function SalesOrderDetailView({
                       <ShipmentStatusBadge status={shipment.status} />
                     </div>
                     <p className="admin-wrap-anywhere mt-2 text-muted-foreground">
-                      {[shipment.receiverName, shipment.receiverPhone]
-                        .filter(Boolean)
-                        .join(' · ') || '收货人未填写'}
+                      <ReceiverContact name={shipment.receiverName} phone={shipment.receiverPhone} />
                     </p>
                     <p className="admin-wrap-anywhere text-muted-foreground">
                       {shipment.receiverAddress ?? '收货地址未填写'}
@@ -401,21 +389,18 @@ export function SalesOrderDetailView({
                     {shipment.expressCode && shipment.expressCode !== order.expressCode ? <p className="admin-wrap-anywhere mt-2">快递代码：{shipment.expressCode}</p> : null}
                     {shipment.shippedAt ? <p className="mt-2">发货时间：{formatDateTimeShanghai(new Date(shipment.shippedAt))}</p> : null}
                     {shipment.lines.length > 0 ? (
-                      <p className="admin-wrap-anywhere mt-2 text-xs text-muted-foreground">
-                        {shipment.lines
-                          .map(
-                            (line) =>
-                              `#${line.itemSequence} ${line.itemName} × ${line.quantity}`,
-                          )
-                          .join('；')}
-                      </p>
+                      <div className="admin-wrap-anywhere mt-2 space-y-1 text-xs text-muted-foreground">
+                        {shipment.lines.map((line, index) => (
+                          <p key={index}>{`#${line.itemSequence} ${line.itemName} × ${line.quantity}`}</p>
+                        ))}
+                      </div>
                     ) : null}
                   </li>
                 ))}
               </ol>
             ) : (
               <div className="admin-wrap-anywhere space-y-1 text-sm">
-                <p>{[order.receiver.name, order.receiver.phone].filter(Boolean).join(' · ') || '收货人未填写'}</p>
+                <p><ReceiverContact name={order.receiver.name} phone={order.receiver.phone} /></p>
                 <p>{order.receiver.address || '收货地址未填写'}</p>
               </div>
             )}
@@ -434,11 +419,11 @@ export function SalesOrderDetailView({
                         <UiStatusBadge tone={definition.tone} dot={definition.dot}>
                           {definition.label}
                         </UiStatusBadge>
-                        <span className="text-xs text-muted-foreground">
-                          {request.type === 'CANCEL' ? '取消' : '修改'} ·{' '}
-                          基于第 {request.baseRevision} 版 ·{' '}
+                        <MetaList className="text-xs text-muted-foreground">
+                          {request.type === 'CANCEL' ? '取消' : '修改'}
+                          {`基于第 ${request.baseRevision} 版`}
                           {formatDateTimeShanghai(new Date(request.createdAt))}
-                        </span>
+                        </MetaList>
                       </div>
                       <p className="admin-wrap-anywhere mt-2 whitespace-pre-wrap">
                         原因：{request.reason}
@@ -472,20 +457,20 @@ function SalesOrderFeesSection({ order }: { order: SalesOrderDetail }) {
     estimated: order.feeLines.some((line) => line.estimated),
   });
   return (
-    <section
-      className={cn(
-        'space-y-3 rounded-xl border bg-card p-4 shadow-sm sm:p-6',
-        total.pending && 'border-primary/40 bg-primary/5',
-      )}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold">费用</h2>
-        {total.pending ? (
-          <UiStatusBadge tone="primary">{total.label}</UiStatusBadge>
-        ) : null}
-      </div>
+    <section className="space-y-3 rounded-xl border bg-card p-4 shadow-sm sm:p-6">
+      <h2 className="text-base font-semibold">费用</h2>
       <SalesOrderFeeBreakdown fees={order} total={total} />
     </section>
+  );
+}
+
+function ReceiverContact({ name, phone }: { name: string | null; phone: string | null }) {
+  if (!name && !phone) return '收货人未填写';
+  return (
+    <MetaList>
+      {name}
+      {phone}
+    </MetaList>
   );
 }
 
@@ -493,15 +478,13 @@ function SalesDetailRow({
   label,
   value,
   trailing,
-  full,
 }: {
   label: string;
   value: string | null | undefined;
   trailing?: React.ReactNode;
-  full?: boolean;
 }) {
   return (
-    <div className={cn('min-w-0', full && 'sm:col-span-2')}>
+    <div className="min-w-0">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="admin-wrap-anywhere mt-0.5 flex min-w-0 flex-wrap items-center gap-2">
         {value?.trim() || '—'}

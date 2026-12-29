@@ -256,15 +256,17 @@ describe('OrderFormB', () => {
     );
     for (const heading of [
       '工单',
-      '工艺 · 第 1 款',
+      '第 1 款工艺',
       '材料',
-      '数量',
       '设计图与设计文件',
       '包装',
       '收货',
     ]) {
       expect(html).toContain(`aria-label="${heading}"`);
     }
+    // 数量只剩一个带标签的字段，不再套一层同名小节标题。
+    expect(html).toMatch(/<label[^>]*for="[^"]*quantity"[^>]*>数量/);
+    expect(html).not.toContain('aria-label="数量"');
     expect(html).toContain('局部烫金');
     expect(html).toContain('专版烫金');
     expect(html).toContain('彩印');
@@ -320,7 +322,7 @@ describe('OrderFormB', () => {
       receiverAddress: '广东省佛山市测试路 1 号',
     });
 
-    expect(html).toContain('粘贴或上传设计图');
+    expect(html).toContain('上传设计图');
     expect(html).toContain('上传 CDR 文件');
     expect(html).toContain('可多选或拖放多个文件');
     expect(html).not.toContain('data-slot="design-file-marker"');
@@ -337,7 +339,7 @@ describe('OrderFormB', () => {
   it('收货预览显示计费省份，地址没有写明省份时说明怎么补', () => {
     expect(render(undefined, {
       receiverAddress: '张广东 13800138000 新疆乌鲁木齐市测试路1号',
-    })).toMatch(/省份<\/span><p[^>]*>新疆<\/p>/);
+    })).toMatch(/省份<\/dt><dd[^>]*>新疆<\/dd>/);
     expect(render(undefined, { receiverAddress: '张三 13800138000 北京路88号' }))
       .toContain('未识别，请在地址中写明省市（如广东省佛山市），否则快递费待核价');
   });

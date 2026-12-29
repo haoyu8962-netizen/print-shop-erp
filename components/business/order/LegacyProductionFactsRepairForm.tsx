@@ -30,13 +30,13 @@ export function LegacyProductionFactsRepairForm({ facts, canRepair }: Props) {
   const errors = state?.status === 'invalid' ? state.fieldErrors : {};
   const fieldError = (path: string) => errors[path]?.length ? <p id={`${facts.orderId}-${path}-error`} className="text-sm text-destructive">{errors[path].join('；')}</p> : null;
   // 提交被拒绝时保留已选工艺、每包数量和包装方式；保存成功后工单版本变化，表单随新版本重新挂载。
-  return <form action={action} onReset={(event) => event.preventDefault()} className="space-y-4 rounded-xl border p-4">
+  return <form action={action} onReset={(event) => event.preventDefault()} className="space-y-4">
     <h2 className="text-base font-semibold">补录生产资料</h2>
     <input type="hidden" name="orderId" value={facts.orderId} />
     <input type="hidden" name="expectedOrderRevision" value={facts.expectedOrderRevision} />
     <fieldset disabled={pending} className="space-y-4">
       {facts.items.map((item, index) => <div key={item.id} className="space-y-2">
-        <p className="text-sm font-medium">款式 #{item.sequence} · {item.name}</p>
+        <p className="text-sm font-medium">款式 #{item.sequence} {item.name}</p>
         <input type="hidden" name={`items.${index}.itemId`} value={item.id} />
         {item.craft === null ? <label className="block space-y-1 text-sm">工艺
           <NativeSelect className="w-full" name={`items.${index}.craft`} required defaultValue="" aria-invalid={!!errors[`items.${index}.craft`]} aria-describedby={errors[`items.${index}.craft`]?.length ? `${facts.orderId}-items.${index}.craft-error` : undefined}>

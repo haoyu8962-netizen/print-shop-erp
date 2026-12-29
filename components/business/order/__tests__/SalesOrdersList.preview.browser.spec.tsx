@@ -53,7 +53,7 @@ it('previews every tracking number and the real shipment date for the order', as
   flushSync(() => root.render(<SalesOrdersList orders={[order]} query={query()} nowIso="2026-08-30T00:00:00.000Z" />));
   await page.getByRole('button', { name: '端午定制', exact: true }).click();
   const drawer = page.getByRole('dialog');
-  await expect.element(drawer.getByRole('heading', { name: '发货 · 2 个运单' })).toBeVisible();
+  await expect.element(drawer.getByRole('heading', { name: '发货（2 个运单）' })).toBeVisible();
   await expect.element(drawer.getByRole('button', { name: '复制运单号 111111' })).toBeVisible();
   await expect.element(drawer.getByRole('button', { name: '复制运单号 222222' })).toBeVisible();
   await expect.element(drawer.getByText('2026/08/29', { exact: true })).toBeVisible();
@@ -72,7 +72,7 @@ it('keeps all tracking and copy actions behind a visible desktop logistics entry
   await expect.element(page.getByRole('button', { name: '查看物流', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '查看物流', exact: true }).click();
   const firstSection = document.querySelector('[data-slot=sheet-content] [role=region] section');
-  expect(firstSection?.querySelector('h3')?.textContent).toBe('发货 · 2 个运单');
+  expect(firstSection?.querySelector('h3')?.textContent).toBe('发货（2 个运单）');
   await expect.element(page.getByRole('dialog').getByRole('button', { name: '复制运单号 DESKTOP-TRACKING' })).toBeVisible();
   await expect.element(page.getByRole('dialog').getByRole('button', { name: '复制运单号 SECOND-TRACKING' })).toBeVisible();
 });

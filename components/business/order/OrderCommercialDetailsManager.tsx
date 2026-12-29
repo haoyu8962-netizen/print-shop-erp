@@ -2,7 +2,6 @@
 
 import { useActionState, useContext, useTransition } from 'react';
 import { formatMoneyPlain } from '@/lib/dashboard/format';
-import { cn } from '@/lib/utils';
 import {
   deleteOrderManualChargeAction,
   deleteOrderPlateDetailAction,
@@ -16,7 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
-import { ConfirmActionController, ConfirmActionDialog } from '@/components/ui-business';
+import { ConfirmActionController, ConfirmActionDialog, MetaList } from '@/components/ui-business';
 import { OrderEditorAuxiliaryContext, useOrderEditorAuxiliary } from './use-order-editor-auxiliary';
 import { CommercialFeeUpdatedNotice, useCommercialFeeDraft } from './use-commercial-fee-draft';
 import { CommercialFeeRecoveryNotice,useCommercialFeeRecovery, type CommercialFeeRecovery } from './use-commercial-fee-recovery';
@@ -374,7 +373,7 @@ function PlateDetailEditor({
       <div className="min-w-0 py-5 text-xs text-muted-foreground first:pt-0 last:pb-0">
         <div className="flex flex-wrap justify-between gap-2">
           <span>
-            #{detail.sequence} · {detail.name} · 原金额 {detail.amount} 元
+            <MetaList>{`#${detail.sequence} ${detail.name}`}{`原金额 ${detail.amount} 元`}</MetaList>
           </span>
           <Badge variant="outline">已移除（保留历史）</Badge>
         </div>
@@ -398,7 +397,7 @@ function PlateDetailEditor({
         </p>
         {Number.isFinite(calculatedAmount) ? (
           <span className="font-sans text-xs tabular-nums">
-            {Number(quantity) > 1 ? `数量 ${quantity} · ` : null}
+            {Number(quantity) > 1 ? `数量 ${quantity}，` : null}
             金额 {formatMoneyPlain(calculatedAmount)} 元
           </span>
         ) : null}
@@ -543,10 +542,7 @@ export function OrderCommercialDetailsManager({
   const plateItems = items.filter((item) => item.independentPlateEligible || item.plateDetails.length > 0);
   const hasActiveEditor = scope?.mainBlocked || Object.values(scope?.entries ?? {}).some((entry) => entry.dirty || entry.pending);
   return (
-    <section id="commercial-fees" aria-label="制版明细与其他费用" className={cn(
-      '@container/fees min-w-0 space-y-6 [overflow-wrap:anywhere]',
-      !embedded && 'rounded-xl border bg-card p-4 sm:p-6',
-    )}>
+    <section id="commercial-fees" aria-label="制版明细与其他费用" className="@container/fees min-w-0 space-y-6 [overflow-wrap:anywhere]">
       {!embedded ? <Heading className="text-base font-semibold">制版明细与其他费用</Heading> : null}
       {recovery.hasUnknownResult ? <CommercialFeeRecoveryNotice orderId={orderId} /> : null}
       {!recovery.hasUnknownResult && hasActiveEditor ? <p className="text-xs text-muted-foreground">请先保存或还原当前输入，再编辑其他工单资料或费用。</p> : null}
@@ -583,7 +579,7 @@ export function OrderCommercialDetailsManager({
             {plateItems.map((item) => (
               <li key={item.id} className="min-w-0 space-y-4 py-6 first:pt-0 last:pb-0">
                 <ItemHeading className="break-words text-sm font-medium [overflow-wrap:anywhere]">
-                  #{item.sequence} · {item.name}
+                  #{item.sequence} {item.name}
                 </ItemHeading>
                 <div className="min-w-0 divide-y">
                   {item.plateDetails.map((detail) => (

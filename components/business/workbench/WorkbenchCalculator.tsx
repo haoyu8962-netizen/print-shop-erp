@@ -360,7 +360,7 @@ function WorkbenchCalculatorEditor({
                 </dl>
                 <Disclosure className="border-t pt-3">
                   <DisclosureSummary className="min-h-11 cursor-pointer text-sm">
-                    费用明细 · 第 {quote.processingVersion} 版
+                    费用明细（第 {quote.processingVersion} 版）
                   </DisclosureSummary>
                   <dl className="space-y-2 text-sm">
                     {quote.lines.map((line, index) => (

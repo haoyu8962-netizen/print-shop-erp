@@ -110,7 +110,7 @@ it('① files still waiting on order 1 guard both the header back and 查看工�
   await expect.element(orderName()).toBeEnabled();
   selectCdr('第一单.cdr');
   await expect.element(page.getByTitle('第一单.cdr')).toBeVisible();
-  await page.getByRole('button', { name: '工单 2 · 已完成', exact: true }).click();
+  await page.getByRole('button', { name: '工单 2（已完成）', exact: true }).click();
   await expect.element(page.getByRole('heading', { name: '工单已创建' })).toBeVisible();
 
   await back().click();
@@ -193,7 +193,7 @@ it('⑤ navigates straight away when nothing would be lost (form and result view
   seedBatchWithCompletedSecond();
   mount();
   await expect.element(orderName()).toBeEnabled();
-  await page.getByRole('button', { name: '工单 2 · 已完成', exact: true }).click();
+  await page.getByRole('button', { name: '工单 2（已完成）', exact: true }).click();
   await page.getByRole('link', { name: '查看工单', exact: true }).click();
   await back().click();
   expect(mocks.navigations).toEqual(['/orders/order-b', '/orders']);

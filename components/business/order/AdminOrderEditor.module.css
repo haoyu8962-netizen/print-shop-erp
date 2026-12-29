@@ -1,8 +1,10 @@
 .item {
   min-width: 0;
-  padding: 12px 15px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
+}
+
+.item + .item {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
 }
 
 .itemHeader {

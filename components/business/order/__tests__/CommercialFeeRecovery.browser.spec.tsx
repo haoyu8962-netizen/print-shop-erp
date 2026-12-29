@@ -16,6 +16,7 @@ vi.mock('@/actions/order', () => ({
 vi.mock('@/components/ui-business', async () => ({
   ...await import('@/components/ui-business/ConfirmActionDialog'),
   ...await import('@/components/ui-business/ActionNotice'),
+  ...await import('@/components/ui-business/MetaList'),
 }));
 import { OrderCommercialDetailsManager } from '../OrderCommercialDetailsManager';
 import { OrderEditorAuxiliaryContext, useOrderEditorAuxiliaryController } from '../use-order-editor-auxiliary';

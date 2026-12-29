@@ -218,22 +218,22 @@ export function OrderCreationWorkspace(props: OrderFormProps) {
     {/* 表单（含其页头）隐藏时——完成 / 恢复已保存工单——由工作台给出页面 H1（§8.3）。 */}
     {!formVisible ? <PageHeader title="新建工单" back={leave.back('/orders', '返回工单列表')} /> : null}
     {leave.dialog}
-    <section aria-label="批量新建工单" className="space-y-3 rounded-xl border bg-card p-4">
-      <div className="flex flex-wrap items-center gap-3">
+    <section aria-label="批量新建工单" className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" disabled={leave.pending || (!showResult && navigationLocked) || entries.length >= MAX_BATCH_ORDERS} onClick={addOrder}>＋ 添加工单</Button>
         {entries.length > 1 && !active.created ? <Button type="button" variant="outline" disabled={navigationLocked} onClick={removeCurrent}>移除当前工单</Button> : null}
         {removed ? <Button type="button" variant="outline" disabled={navigationLocked || entries.length >= MAX_BATCH_ORDERS}
           onClick={undoRemove}>撤销移除</Button> : null}
         {canStartNextBatch ? <Button type="button" variant="outline" onClick={startNextBatch}>开始新一批</Button> : null}
-        <span className="text-sm text-muted-foreground">已完成 {entries.filter(isComplete).length} / {entries.length} 张</span>
-      </div>
-      <nav aria-label="待建工单" className="flex flex-wrap gap-2">
+        <nav aria-label="待建工单" className="flex flex-wrap gap-2">
         {entries.map((entry, index) => <Button key={entry.id} type="button" variant={entry.id === activeId ? 'selected' : 'outline'}
           disabled={(leave.pending || (!showResult && navigationLocked)) && entry.id !== activeId} aria-pressed={entry.id === activeId}
           onClick={() => { if (entry.id !== activeId && retainCurrent()) { setActiveId(entry.id); setLocked(false); whenIdle(() => saveEntries(entriesRef.current)); } }}>
-          工单 {index + 1}{isComplete(entry) ? ' · 已完成' : entry.created ? ' · 已保存' : ''}
+          工单 {index + 1}{isComplete(entry) ? '（已完成）' : entry.created ? '（已保存）' : ''}
         </Button>)}
-      </nav>
+        </nav>
+        {entries.length > 1 ? <span className="text-sm text-muted-foreground">已完成 {entries.filter(isComplete).length} / {entries.length} 张</span> : null}
+      </div>
       {entries.some((entry) => entry.id === keptOrdinary?.id && !entry.created) ? <p role="status" className="text-sm text-muted-foreground">样品工单 {keptOrdinary?.orderNo} 已保存。普通单里没上传的设计文件和填写的内容已保留，可以继续建单。</p> : null}
       {storageError ? <p role="alert" className="text-sm text-destructive">本次批量列表未能保存，请完成当前操作后再关闭页面。</p> : null}
       {entries.length >= MAX_BATCH_ORDERS ? <p role="status" className="text-sm text-muted-foreground">本批已达 {MAX_BATCH_ORDERS} 张，全部保存后可开始新一批。</p> : null}

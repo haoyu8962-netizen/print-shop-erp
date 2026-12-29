@@ -69,12 +69,10 @@ it('preserves pending edits across switching, removal and undo', async () => {
 
 it('单张工单提交成功后同步完成进度，并保留表单内的成功页', async () => {
   await page.getByRole('button', { name: '模拟已创建但上传失败' }).click();
-  await expect.element(page.getByText('已完成 0 / 1 张')).toBeVisible();
-  await expect.element(page.getByRole('button', { name: '工单 1 · 已保存' })).toBeVisible();
+  await expect.element(page.getByRole('button', { name: '工单 1（已保存）' })).toBeVisible();
 
   await page.getByRole('button', { name: '模拟创建完成' }).click();
-  await expect.element(page.getByText('已完成 1 / 1 张')).toBeVisible();
-  await expect.element(page.getByRole('button', { name: '工单 1 · 已完成' })).toBeVisible();
+  await expect.element(page.getByRole('button', { name: '工单 1（已完成）' })).toBeVisible();
   expect(document.querySelectorAll('[data-order-form-host]')).toHaveLength(1);
   expect(sessionStorage.getItem('order-creation-batch:v1:workspace-test:new')).toBeNull();
 });
@@ -85,7 +83,7 @@ it('locks switching after creation failure and recovers a link to the existing o
   await page.getByRole('button', { name: '模拟已创建但上传失败' }).click();
   await expect.element(page.getByRole('button', { name: '工单 1', exact: true })).toBeDisabled();
   flushSync(() => root.unmount()); root = createRoot(host); mount();
-  await page.getByRole('button', { name: '工单 2 · 已保存', exact: true }).click();
+  await page.getByRole('button', { name: '工单 2（已保存）', exact: true }).click();
   await expect.element(page.getByRole('heading', { name: '工单已保存，请继续完善' })).toBeVisible();
   await expect.element(page.getByRole('link', { name: '查看工单', exact: true })).toHaveAttribute('href', expect.stringContaining('/orders/order-'));
   await expect.element(page.getByRole('button', { name: '模拟创建完成' })).not.toBeInTheDocument();
@@ -97,10 +95,10 @@ it('retains earlier success when a later order fails, and resumes the remaining 
   await page.getByLabelText('模拟工单名称').fill('第二单');
   await page.getByRole('button', { name: '工单 1', exact: true }).click();
   await page.getByRole('button', { name: '模拟创建完成' }).click();
-  await expect.element(page.getByRole('button', { name: '工单 1 · 已完成' })).toBeVisible();
+  await expect.element(page.getByRole('button', { name: '工单 1（已完成）' })).toBeVisible();
   await expect.element(page.getByLabelText('模拟工单名称')).toHaveValue('第二单');
   await page.getByRole('button', { name: '模拟已创建但上传失败' }).click();
-  await expect.element(page.getByRole('button', { name: '工单 1 · 已完成' })).toBeDisabled();
+  await expect.element(page.getByRole('button', { name: '工单 1（已完成）' })).toBeDisabled();
   await page.getByRole('button', { name: '模拟创建完成' }).click();
   await expect.element(page.getByText('已完成 2 / 2 张')).toBeVisible();
 });
@@ -168,11 +166,11 @@ it('找到上次已建的工单时给出原工单，并可用本机草稿另建�
   const [created, unfinished] = [crypto.randomUUID(), crypto.randomUUID()];
   vi.mocked(findCreatedOrdersAction).mockResolvedValue([{ submissionId: created, orderId: 'order-9', orderNo: 'GD-9' }]);
   reopenWithDrafts([{ id: created, name: '已建', started: true }, { id: unfinished, name: '未建', minute: 1 }]);
-  await expect.element(page.getByRole('button', { name: '工单 1 · 已保存', exact: true })).toBeVisible();
+  await expect.element(page.getByRole('button', { name: '工单 1（已保存）', exact: true })).toBeVisible();
   expect(findCreatedOrdersAction).toHaveBeenCalledWith([created]);
   // 未建的草稿仍用原编号继续填写。
   await expect.element(page.getByText(unfinished, { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '工单 1 · 已保存', exact: true }).click();
+  await page.getByRole('button', { name: '工单 1（已保存）', exact: true }).click();
   await expect.element(page.getByRole('link', { name: '查看工单', exact: true })).toHaveAttribute('href', '/orders/order-9');
 
   await page.getByRole('button', { name: '用本机草稿另建工单', exact: true }).click();

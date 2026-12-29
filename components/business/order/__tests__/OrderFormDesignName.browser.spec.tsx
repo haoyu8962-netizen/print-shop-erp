@@ -380,7 +380,7 @@ it('an added design starts unnamed, stops the order-name following and must be n
   await page.getByRole('button', { name: '创建并提交', exact: true }).click();
   const issue = page.getByRole('button', { name: '设计款 2：请填写设计款名称', exact: true });
   await expect.element(issue).toBeVisible();
-  await expect.element(page.getByRole('tab', { name: /设计款 2 · 待完善/ })).toBeVisible();
+  await expect.element(page.getByRole('tab', { name: /设计款 2（待完善）/ })).toBeVisible();
   await page.getByRole('tab', { name: /设计款 1/ }).click();
   await issue.click();
   await expect.element(page.getByRole('tab', { name: /设计款 2/ })).toHaveAttribute('aria-selected', 'true');
@@ -448,8 +448,8 @@ it('renaming an earlier design into a clash is reported on the field being typed
   await expect.element(designName()).toHaveAttribute('aria-invalid', 'true');
   await expect.element(page.getByText('与其他设计款重名：b', { exact: true })).toBeVisible();
   // A design-level issue marks the design tab, never a specification tab.
-  await expect.element(page.getByRole('tab', { name: /· 待完善/ }).first()).toBeVisible();
-  await expect.element(page.getByRole('tab', { name: / 个 · 待完善/ })).not.toBeInTheDocument();
+  await expect.element(page.getByRole('tab', { name: /（待完善）/ }).first()).toBeVisible();
+  await expect.element(page.getByRole('tab', { name: / 个（待完善）/ })).not.toBeInTheDocument();
 });
 
 it('an empty name left by blur is not flagged before a save or submit', async () => {

@@ -84,7 +84,7 @@ describe('admin detail print reminder', () => {
     expect(host.textContent).not.toContain('收回旧版纸单');
     const original = printableOrder();
     mount({ ...original, canAssignProduction: false, printPending: false, pendingPrintJobId: null, capabilities: { ...original.capabilities, markPrinted: false } });
-    await expect.element(page.getByText('生产中 · 暂无待办', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('暂无待办', { exact: true })).toBeVisible();
     expect(host.textContent).not.toContain('收回旧版纸单');
   });
 

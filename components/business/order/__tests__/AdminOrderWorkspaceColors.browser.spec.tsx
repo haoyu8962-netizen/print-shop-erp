@@ -334,7 +334,7 @@ describe('admin order workspace restrained semantic colors', () => {
         renderWorkspace(undefined, false, null);
         await parkPointer();
         const card = requiredElement('[aria-label="工单决定看板"] a[href="/owner/agent-bills?status=CONFIRMED"]');
-        expect(card.textContent).toBe('暂时无法读取待收款 · 刷新后重试');
+        expect(card.textContent).toBe('暂时无法读取待收款，刷新后重试');
         expectNeutralCard(card);
         const status = card.firstElementChild as HTMLElement;
         expectTextToken(status, '--muted-foreground');

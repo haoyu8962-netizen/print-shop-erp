@@ -1,6 +1,5 @@
 import { foilColorLabel } from '@/lib/order/foil-colors';
 import { groupPackagingChangeTexts, orderChangeDisplayFields, proposedPackText, readPackagingChanges } from '@/lib/order/change-request-display';
-import { Badge } from '@/components/ui/badge';
 import { TableScrollArea } from '@/components/ui-business';
 import { resolveOrderItemFoilSides } from '@/lib/order/pricing-route';
 import { formatYmd } from '@/lib/format/dates';
@@ -29,7 +28,6 @@ type DiffRow = {
 type DiffGroup = {
   key: string;
   title: string;
-  operation: '修改' | '新增';
   rows: DiffRow[];
 };
 
@@ -177,7 +175,6 @@ function buildDiffGroups(
           {
             key: `update-${changeIndex}`,
             title: '原款式资料缺失',
-            operation: '修改' as const,
             rows: [
               {
                 key: `missing-${changeIndex}`,
@@ -224,12 +221,11 @@ function buildDiffGroups(
       if (pack) rows.push({ key: `${changeIndex}-pack`, field: pack.label, before: pack.before, after: pack.after });
 
       if (rows.length === 0) return [];
-      const sequence = before.sequence === null ? '' : `#${before.sequence} · `;
+      const sequence = before.sequence === null ? '' : `#${before.sequence} `;
       return [
         {
           key: `update-${changeIndex}`,
           title: `${sequence}${externalPriceBusinessText(before.name)}`,
-          operation: '修改' as const,
           rows,
         },
       ];
@@ -256,13 +252,12 @@ function buildDiffGroups(
         ];
       });
       const templateLabel = template
-        ? `参考 #${template.sequence ?? '—'} · ${externalPriceBusinessText(template.name)}`
+        ? `参考 #${template.sequence ?? '—'} ${externalPriceBusinessText(template.name)}`
         : '参考款式无法识别';
       return [
         {
           key: `add-${changeIndex}`,
-          title: `新增 · ${displayValue('name', change.name)}（${templateLabel}）`,
-          operation: '新增' as const,
+          title: `新增 ${displayValue('name', change.name)}（${templateLabel}）`,
           rows,
         },
       ];
@@ -284,19 +279,19 @@ export function OrderChangeFieldDiff({
       (proposedChanges.promisedDate === null || typeof proposedChanges.promisedDate === 'string')) {
     const before = beforeSnapshot && typeof beforeSnapshot === 'object' && 'promisedDate' in beforeSnapshot && typeof beforeSnapshot.promisedDate === 'string'
       ? formatYmd(beforeSnapshot.promisedDate, '未设置') : '未设置';
-    groups.unshift({ key: 'promised-date', title: '承诺交期', operation: '修改', rows: [{ key: 'promised-date', field: '承诺交期', before, after: formatYmd(proposedChanges.promisedDate, '未设置') }] });
+    groups.unshift({ key: 'promised-date', title: '承诺交期', rows: [{ key: 'promised-date', field: '承诺交期', before, after: formatYmd(proposedChanges.promisedDate, '未设置') }] });
   }
 
   const bagCounts = groupPackagingChangeTexts(readPackagingChanges(proposedChanges));
   if (bagCounts.length > 0) {
-    groups.push({ key: 'packaging', title: '包装', operation: '修改', rows: bagCounts.map((row) => ({ key: row.groupId, field: row.label, before: row.before, after: row.after })) });
+    groups.push({ key: 'packaging', title: '包装', rows: bagCounts.map((row) => ({ key: row.groupId, field: row.label, before: row.before, after: row.after })) });
   }
 
   if (groups.length === 0) {
     return (
       <p
         role="alert"
-        className="mt-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-warning-foreground"
+        className="mt-3 text-xs text-warning-foreground"
       >
         申请中没有可识别的逐字段差异，请勿仅凭摘要批准；需要提交人重新创建申请。
       </p>
@@ -309,23 +304,15 @@ export function OrderChangeFieldDiff({
       aria-label="申请字段差异"
       className="mt-3 space-y-3"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">逐字段差异</h3>
-      </div>
       <ol className="space-y-3">
         {groups.map((group) => (
-          <li key={group.key} className="min-w-0 rounded-lg border bg-muted/10">
-            <div className="flex min-w-0 flex-wrap items-center gap-2 border-b px-3 py-2">
-              <Badge variant={group.operation === '新增' ? 'secondary' : 'outline'}>
-                {group.operation}
-              </Badge>
-              <h4 className="admin-wrap-anywhere min-w-0 text-sm font-medium">
-                {group.title}
-              </h4>
-            </div>
+          <li key={group.key} className="min-w-0">
+            <h4 className="admin-wrap-anywhere mb-1 min-w-0 text-sm font-medium">
+              {group.title}
+            </h4>
             <TableScrollArea label={`${group.title}字段差异`}>
               <table className="w-full min-w-[30rem] text-xs">
-                <thead className="bg-muted/30 text-muted-foreground">
+                <thead className="border-b text-muted-foreground">
                   <tr>
                     <th className="px-3 py-2 text-left font-medium">字段</th>
                     <th className="px-3 py-2 text-left font-medium">修改前</th>

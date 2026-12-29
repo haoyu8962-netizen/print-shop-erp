@@ -17,7 +17,7 @@ import {
 import { FieldError, Group, PillPicker } from './OrderFieldPrimitives';
 
 type OrderPackagingRowView = {
-  /** 例：设计款 1 · 大号封 */
+  /** 例：设计款 1，大号封 */
   label: string;
   quantity: number;
   mode: OrderPackagingMode;
@@ -31,7 +31,8 @@ export type OrderPackagingView = {
   /** 与工单规格明细一一对应。 */
   rows: readonly OrderPackagingRowView[];
   selection: OrderPackagingSelection;
-  summary: string;
+  /** 多个规格时显示的整单合计。 */
+  summary: ReactNode;
   /** 包装组超过整单上限时的说明。 */
   limitIssue?: string | null;
 };
@@ -64,7 +65,7 @@ function choiceType(choice: RowChoice): [PackagingType, PackagingBoxType] {
 const ROW_GRID = '@min-[40rem]:grid-cols-[minmax(0,1fr)_5.5rem_11rem_9rem]';
 // Narrow containers show a caption per cell; wide ones rely on the header row. The
 // accessible label stays a plain sr-only <label> (the clipping gate exempts only that).
-const CELL_CAPTION = 'mb-1.5 block text-xs font-bold tracking-widest text-muted-foreground @min-[40rem]:hidden';
+const CELL_CAPTION = 'mb-1.5 block text-sm font-medium @min-[40rem]:hidden';
 
 function CellLabel({ htmlFor, children }: { htmlFor: string; children: string }) {
   return (
@@ -109,7 +110,7 @@ export function OrderPackagingSection({
       : selection.mixing === 'SINGLE_STYLE' && grouped ? '混装范围：本工单全部规格' : null;
 
   return (
-    <Group title="包装" appearance={grouped ? 'plain' : 'divided'} description={packaging.summary}>
+    <Group title="包装" appearance={grouped ? 'plain' : 'divided'} description={rows.length > 1 ? packaging.summary : undefined}>
       <div className="space-y-4">
         <PillPicker<PackagingType | ''>
           id={`${uid}-packaging-type`}
@@ -133,7 +134,7 @@ export function OrderPackagingSection({
             value={selection.box ?? ''}
             options={Object.entries(PACKAGING_BOXES).map(([value, box]) => ({
               value: value as PackagingBoxType,
-              label: `${box.label} · 最多 ${box.capacity} 个/盒`,
+              label: `${box.label}（最多 ${box.capacity} 个/盒）`,
             }))}
             disabled={disabled}
             onChange={(box) => {
@@ -170,7 +171,7 @@ export function OrderPackagingSection({
       <div data-slot="order-packaging-rows" className="mt-5 min-w-0">
         <div
           aria-hidden="true"
-          className={`hidden gap-3 border-b pb-2 text-xs font-bold text-muted-foreground @min-[40rem]:grid ${ROW_GRID}`}
+          className={`hidden gap-3 border-b pb-2 text-xs font-medium text-muted-foreground @min-[40rem]:grid ${ROW_GRID}`}
         >
           <span>{grouped ? '规格' : '款式'}</span>
           <span className="text-right">数量</span>
@@ -220,9 +221,10 @@ function PackagingRow({
   const quantity = `${row.quantity.toLocaleString('zh-CN')} 个`;
   return (
     <li className={`grid grid-cols-1 gap-3 py-3 @min-[40rem]:items-start ${ROW_GRID}`}>
-      <p id={`${prefix}-packaging-row`} className="min-w-0 text-sm font-semibold @min-[40rem]:pt-2.5">
+      <p id={`${prefix}-packaging-row`} className="min-w-0 text-sm font-medium @min-[40rem]:pt-2.5">
         {row.label}
-        <span className="font-normal text-muted-foreground @min-[40rem]:hidden"> · {quantity}</span>
+        {' '}
+        <span className="ml-1.5 font-normal text-muted-foreground @min-[40rem]:hidden">{quantity}</span>
       </p>
       <p className="hidden text-right text-sm tabular-nums @min-[40rem]:block @min-[40rem]:pt-2.5">{quantity}</p>
       <div className="min-w-0">

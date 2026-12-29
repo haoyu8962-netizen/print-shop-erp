@@ -17,6 +17,7 @@ import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { Label } from '@/components/ui/label';
 import { ActionNotice } from '@/components/ui-business';
 import { formatMoney } from '@/lib/dashboard/format';
+import { cn } from '@/lib/utils';
 import { useOrderEditorAuxiliary } from './use-order-editor-auxiliary';
 
 type Props = Pick<
@@ -125,7 +126,7 @@ export function AddOrderShipmentForm({
   return (
     <section
       aria-label="添加收货地址"
-      className="min-w-0 rounded-xl border bg-card p-4 [&_button]:min-h-11 [&_input]:min-h-11"
+      className={cn('min-w-0 [&_button]:min-h-11 [&_input]:min-h-11', opened && 'rounded-xl border bg-card p-4')}
     >
       {!opened ? (
         <Button
@@ -230,7 +231,7 @@ export function AddOrderShipmentForm({
             {source?.lines.map((line) => (
               <div key={line.orderItemId} className="min-w-0">
                 <Label htmlFor={`${uid}-${line.orderItemId}`}>
-                  {orderItemRowLabel(line)} · 分配数量（最多 {line.quantity}）
+                  {orderItemRowLabel(line)}：分配数量（最多 {line.quantity}）
                 </Label>
                 <Input
                   id={`${uid}-${line.orderItemId}`}
@@ -353,9 +354,8 @@ function ShipmentPricingPreview({
     <>
       {preview.charges.map((row) => (
         <p key={row.sequence}>
-          地址 {row.sequence} · 快递费{' '}
-          {row.shippingFee === null ? '待核价' : formatMoney(row.shippingFee)} ·
-          纸箱费{' '}
+          地址 {row.sequence}：快递费{' '}
+          {row.shippingFee === null ? '待核价' : formatMoney(row.shippingFee)}，纸箱费{' '}
           {row.packingMaterialFee === null
             ? '待核价'
             : formatMoney(row.packingMaterialFee)}

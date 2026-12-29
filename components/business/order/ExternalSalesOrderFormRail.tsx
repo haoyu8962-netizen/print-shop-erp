@@ -8,8 +8,7 @@ import type {
 } from './order-create-fee-types';
 import { useId } from 'react';
 import Decimal from 'decimal.js';
-import { Badge } from '@/components/ui/badge';
-import { ActionNotice } from '@/components/ui-business';
+import { ActionNotice, MetaList } from '@/components/ui-business';
 import { OrderCreateFeeDetails } from './OrderCreateFeeDetails';
 import { orderCreateFeeSummary } from './order-create-fee-summary';
 import { formatMoney } from '@/lib/dashboard/format';
@@ -130,21 +129,23 @@ export function OrderFormBRail(props: OrderFormBRailProps) {
         aria-labelledby={headingId}
         className="rounded-xl border bg-card p-4"
       >
-        <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 id={headingId} className="text-sm font-semibold">
-              费用明细
-            </h2>
-            <p className="mt-1 text-xs text-muted-foreground">{itemCount} 条规格明细</p>
-          </div>
-          <Badge variant="outline" className="h-auto max-w-full whitespace-normal">{settlementLabel}</Badge>
+        <div className="mb-3">
+          <h2 id={headingId} className="text-sm font-semibold">
+            费用明细
+          </h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            <MetaList>
+              <span>{settlementLabel}</span>
+              {itemCount > 1 ? <span>{itemCount} 条规格明细</span> : null}
+            </MetaList>
+          </p>
         </div>
         <OrderCreateFeeDetails {...props} />
-        <div className="mt-3 border-t-2 border-foreground pt-3">
-          <p className="text-xs font-semibold text-muted-foreground">
+        <div className="mt-3 border-t pt-3">
+          <p className="text-sm text-muted-foreground">
             {summary.excludedLabels.length ? '已知合计' : '当前合计'}
           </p>
-          <p className="mt-1 text-3xl font-bold tracking-tight tabular-nums">
+          <p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums">
             {total === null ? '——' : formatMoney(total)}
           </p>
           {summary.totalNote ? (
@@ -198,7 +199,7 @@ export function OrderFormBRail(props: OrderFormBRailProps) {
           className="rounded-xl border bg-card p-4"
         >
           <h2 className="text-sm font-semibold">
-            待补信息 <Badge variant="secondary">{gaps.length}</Badge>
+            待补信息（{gaps.length}）
           </h2>
           <ul className="mt-2 space-y-1 text-sm">
             {gaps.map((gap, index) => (

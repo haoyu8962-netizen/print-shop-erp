@@ -275,7 +275,7 @@ describe('sales list query boundary', () => {
       orderNo: 'GD-ATTENTION',
       itemCount: 1,
       totalQuantity: 2000,
-      craftSummary: '局部烫金 · 触感纸',
+      craftSummary: '局部烫金、触感纸',
       needsAction: true,
       // 列表小图走 160px 缩略图；放大预览用原图（Codex 2026-09-29：预览不能是缩略图）。
       thumbnail: {
@@ -403,7 +403,7 @@ describe('sales list query boundary', () => {
 
     expect(result).toMatchObject({
       orderNo: 'GD-260827-001',
-      craftSummary: '局部烫金 · 触感纸',
+      craftSummary: '局部烫金、触感纸',
     });
     expect(result).not.toHaveProperty('manualPricing');
     // The drawer API returns this DTO verbatim; the retired customer never leaves the server.
@@ -434,7 +434,7 @@ describe('sales list query boundary', () => {
     const result = await getSalesOrderByOrderNo(actor, 'GD-260827-001');
 
     expect(result!.items.map((item) => item.paper)).toEqual(['160g艳红珠光纸', '暗红珠光纸 150g']);
-    expect(result!.craftSummary).toBe('160g艳红珠光纸 · 暗红珠光纸');
+    expect(result!.craftSummary).toBe('160g艳红珠光纸、暗红珠光纸');
   });
 
   it('summarizes sales views and the current Shanghai shipping month', async () => {

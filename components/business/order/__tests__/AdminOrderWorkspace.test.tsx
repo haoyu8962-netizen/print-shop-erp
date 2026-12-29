@@ -64,7 +64,7 @@ describe('AdminOrderWorkspace', () => {
     expect(html).toContain('12,345');
     expect(html).toContain('¥ 4,567.80');
     expect(html).toContain('（未计入：待核价 1 单、金额不完整 3 单、历史金额 2 单）');
-    expect(html).toContain('待收款 · 2 张');
+    expect(html).toContain('待收款 2 张');
     expect(html).toContain('¥ 998.50');
     expect(html).toContain('仅未出账');
     expect(html).toContain('富行列表');
@@ -75,7 +75,7 @@ describe('AdminOrderWorkspace', () => {
     const html = renderWorkspace(query, undefined, null);
     const card = /<a[^>]*href="\/owner\/agent-bills\?status=CONFIRMED"[^>]*>([\s\S]*?)<\/a>/.exec(html)?.[1] ?? '';
     expect(card).toContain('暂时无法读取');
-    expect(card).toContain('待收款 · 刷新后重试');
+    expect(card).toContain('待收款，刷新后重试');
     expect(card).not.toContain('¥');
     expect(card).not.toMatch(/\d+ 张/);
   });

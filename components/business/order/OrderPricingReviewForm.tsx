@@ -24,8 +24,7 @@ import type { OrderPricingReviewPreview } from "@/lib/order/pricing-review";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Badge } from "@/components/ui/badge";
-import { StatusBadge } from "@/components/ui-business";
+import { MetaList, StatusBadge } from "@/components/ui-business";
 import { PRICING_REVIEW_STATUS_REGISTRY } from "@/lib/ui/status-registry";
 import { externalPriceBusinessText } from "@/lib/price/external-price-display";
 import { useOrderEditorAuxiliary } from './use-order-editor-auxiliary';
@@ -74,7 +73,7 @@ function priceBookLabel(
   book: OrderPricingReviewPreview["processingPriceBook"],
 ): string {
   return book
-    ? `${book.name} · 第 ${book.version} 版`
+    ? `${book.name}（第 ${book.version} 版）`
     : "历史金额";
 }
 
@@ -204,8 +203,10 @@ function PricingReviewShipmentFields({ preview, shipmentDrafts, setShipmentDraft
                   className="scroll-mt-24 space-y-3 py-3 first:pt-0 last:pb-0 text-sm"
                 >
                   <p className="font-medium">
-                    地址 {shipment.sequence} ·{" "}
-                    {shipment.itemQuantity.toLocaleString("zh-CN")} 个
+                    <MetaList>
+                      {`地址 ${shipment.sequence}`}
+                      {`${shipment.itemQuantity.toLocaleString("zh-CN")} 个`}
+                    </MetaList>
                   </p>
                   {[
                     ...shipment.shipping.errors,
@@ -404,10 +405,6 @@ function useOrderPricingReview({ orderId, variant = 'page', onSuccess }: Props) 
   const productionReadiness = finalizeState?.status === "success" ? finalizeState.productionReadiness : preview?.productionReadiness;
   const previewError = resultError(previewState);
   const finalizeError = resultError(finalizeState);
-  const incompleteItemCount =
-    preview?.items.filter((item) => !item.complete).length ?? 0;
-  const incompletePackagingGroupCount =
-    preview?.packagingGroups.filter((group) => !group.complete).length ?? 0;
   const pendingReviewTargets = preview
     ? [
         ...preview.items
@@ -547,8 +544,6 @@ function useOrderPricingReview({ orderId, variant = 'page', onSuccess }: Props) 
     productionReadiness,
     previewError,
     finalizeError,
-    incompleteItemCount,
-    incompletePackagingGroupCount,
     pendingReviewTargets,
     missingRequirements,
     pricingFinalized,
@@ -564,22 +559,11 @@ function PricingReviewItemAndPackagingFields({ model }: { model: ReturnType<type
     setPackagingGroupDrafts,
     showReadOnly,
     preview,
-    incompleteItemCount,
-    incompletePackagingGroupCount,
   } = model;
   if (!preview) return null;
   return (<>
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">款式加工费</h3>
-        <Badge
-          variant="secondary"
-        >
-          {incompleteItemCount > 0
-            ? `${incompleteItemCount} 款需人工核价`
-            : "已报价"}
-        </Badge>
-      </div>
+      <h3 className="text-sm font-semibold">款式加工费</h3>
       <ol className="divide-y">
         {preview.items.filter((item) => showReadOnly || !item.complete).map((item) => (
           <li
@@ -589,15 +573,17 @@ function PricingReviewItemAndPackagingFields({ model }: { model: ReturnType<type
           >
             <div className="flex flex-wrap items-start justify-between gap-2">
               <p className="font-medium">
-                #{item.sequence} · {externalPriceBusinessText(item.name)} ·{" "}
-                {item.quantity.toLocaleString("zh-CN")} 个
+                <MetaList>
+                  {`#${item.sequence} ${externalPriceBusinessText(item.name)}`}
+                  {`${item.quantity.toLocaleString("zh-CN")} 个`}
+                </MetaList>
               </p>
               <PricingReviewStatusBadge complete={item.complete} />
             </div>
             {item.complete ? (
               <p className="mt-2 font-sans text-xs tabular-nums text-muted-foreground">
-                保持已有金额不变：单价 {item.currentUnitPrice} · 一次性费用{" "}
-                {item.currentFixedFee} · 小计 {item.currentSubtotal}
+                保持已有金额不变：单价 {item.currentUnitPrice}，一次性费用{" "}
+                {item.currentFixedFee}，小计 {item.currentSubtotal}
               </p>
             ) : (
               <div className="mt-3 space-y-3">
@@ -704,16 +690,7 @@ function PricingReviewItemAndPackagingFields({ model }: { model: ReturnType<type
 
     {preview.packagingGroups.some((group) => showReadOnly || !group.complete) ? (
       <div className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">包装组费用</h3>
-          <Badge
-            variant="secondary"
-          >
-            {incompletePackagingGroupCount > 0
-              ? `${incompletePackagingGroupCount} 组需人工核价`
-              : "已报价"}
-          </Badge>
-        </div>
+        <h3 className="text-sm font-semibold">包装组费用</h3>
         <ol className="divide-y">
           {preview.packagingGroups.filter((group) => showReadOnly || !group.complete).map((group) => {
             const defaultDraft: PackagingGroupDraft = {
@@ -730,11 +707,13 @@ function PricingReviewItemAndPackagingFields({ model }: { model: ReturnType<type
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <p className="font-medium">
-                    包装组 #{group.sequence} · {group.name ?? "未命名"} ·{" "}
-                    {PACKAGING_MODE_LABELS[group.mode]}
-                    {group.mode !== "UNPACKED"
-                      ? ` · ${group.actualBagCount.toLocaleString("zh-CN")} ${packagingUnit(group.mode)}`
-                      : null}
+                    <MetaList>
+                      {`包装组 #${group.sequence} ${group.name ?? "未命名"}`}
+                      {PACKAGING_MODE_LABELS[group.mode]}
+                      {group.mode !== "UNPACKED"
+                        ? `${group.actualBagCount.toLocaleString("zh-CN")} ${packagingUnit(group.mode)}`
+                        : null}
+                    </MetaList>
                   </p>
                   <PricingReviewStatusBadge complete={group.complete} />
                 </div>
@@ -874,12 +853,7 @@ export function OrderPricingReviewForm(props: Parameters<typeof useOrderPricingR
     >
       {auxiliary.blocked ? <p className="text-xs text-muted-foreground">请先保存或还原正在编辑的工单资料或费用。</p> : null}
       <fieldset disabled={auxiliary.blocked || finalizePending || previewPending} className="min-w-0 space-y-4">
-      {variant !== 'drawer' ? <div>
-        <h2 className="text-base font-semibold">工厂核价确认</h2>
-        <p className="mt-1 text-xs text-muted-foreground">
-          请补录待核价项。
-        </p>
-      </div> : null}
+      {variant !== 'drawer' ? <h2 className="text-base font-semibold">工厂核价确认</h2> : null}
 
       {previewPending && !preview ? (
         <p role="status" className="text-sm text-muted-foreground">
@@ -888,7 +862,7 @@ export function OrderPricingReviewForm(props: Parameters<typeof useOrderPricingR
       ) : null}
       <ProductionReadinessWarning readiness={productionReadiness} saved={finalizeState?.status === "success"} />
       {previewError ? (
-        <div className="space-y-2 rounded-md border border-destructive/40 p-3">
+        <div className="space-y-2">
           <p role="alert" className="text-sm text-destructive">
             {previewError}
           </p>
@@ -908,15 +882,8 @@ export function OrderPricingReviewForm(props: Parameters<typeof useOrderPricingR
           {variant === 'drawer' ? <Button type="button" variant="outline" aria-expanded={expandedReadOnly} onClick={() => setExpandedReadOnly(!expandedReadOnly)}>
             {expandedReadOnly ? '收起已确定费用' : '查看已确定费用'}
           </Button> : null}
-          <div className="rounded-lg bg-muted/40 p-3 text-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-semibold">待管理员补录</h3>
-              <Badge
-                variant="secondary"
-              >
-                {pendingReviewTargets.length} 项
-              </Badge>
-            </div>
+          <div className="text-sm">
+            <h3 className="font-semibold">待管理员补录</h3>
             {pendingReviewTargets.length > 0 ? (
               <>
                 <ul className="mt-1 flex flex-wrap gap-x-4">
@@ -971,12 +938,7 @@ export function OrderPricingReviewForm(props: Parameters<typeof useOrderPricingR
 
           {preview.orderCharges.length > 0 ? (
             <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold">整单待核价费用</h3>
-                <Badge variant="secondary">
-                  {preview.orderCharges.length} 项待人工核价
-                </Badge>
-              </div>
+              <h3 className="text-sm font-semibold">整单待核价费用</h3>
               <ol className="divide-y">
                 {preview.orderCharges.map((charge) => {
                   const defaultDraft: OrderChargeDraft = {
@@ -1073,11 +1035,7 @@ export function OrderPricingReviewForm(props: Parameters<typeof useOrderPricingR
 
           <div
             aria-live="polite"
-            className={`rounded-md border p-3 text-sm ${
-              missingRequirements.length > 0
-                ? "border-destructive/40 bg-destructive/5"
-                : "bg-muted/30"
-            }`}
+            className="text-sm"
           >
             {missingRequirements.length > 0 ? (
               <>

@@ -5,6 +5,7 @@ import { readWorkbenchTransfer } from '@/lib/workbench/order-transfer';
 import type { WorkbenchItemQuoteInput } from '@/lib/workbench/item-quote';
 import { Button } from '@/components/ui/button';
 import { ActionNotice } from '@/components/ui-business';
+import { cn } from '@/lib/utils';
 import {
   parseLocalOrderFormDraft,
   type LocalOrderFormDraftPricingScope,
@@ -76,7 +77,7 @@ export function WorkbenchOrderTransfer({
   if (done) return null;
   return (
     <section
-      className="space-y-3 rounded-xl border p-4"
+      className={cn('space-y-3', !error && 'rounded-xl border p-4')}
       aria-label="带入报价条件"
     >
       {error ? (
