@@ -248,7 +248,6 @@ export default async function OwnerNotificationsPage({
             page={unresolvedPage.page}
             pageCount={unresolvedPage.pageCount}
             total={unresolvedCount}
-            pageSize={UNKNOWN_PAGE_SIZE}
             queryParams={{}}
           />
         ) : null}

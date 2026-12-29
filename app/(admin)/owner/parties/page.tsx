@@ -133,7 +133,6 @@ export default async function OwnerPartiesPage({ searchParams }: PageProps) {
             page={partyPage.page}
             pageCount={partyPage.pageCount}
             total={partyPage.total}
-            pageSize={partyPage.pageSize}
             queryParams={queryParams}
           />
         }

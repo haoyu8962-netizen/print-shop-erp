@@ -83,7 +83,7 @@ export default async function SalesBillDetailPage({ params, searchParams }: Prop
       {members.total > 0 ? <SalesBillExportButton href={buildTableHref(`/api/sales/bills/${bill.id}/export`, {}, { q: members.q || undefined })} label={members.q ? '导出匹配明细 CSV' : '导出账单明细 CSV'} /> : null}
     </div>
     {members.rows.length === 0 ? <EmptyState title="未找到匹配的工单" /> : <BillItemsList items={members.rows} period={bill.period} billId={bill.id} billStatus={bill.status} returnTo={returnTo} sales />}
-    <AdminPagination basePath={basePath} page={members.page} pageCount={members.pageCount} total={members.total} pageSize={members.pageSize} queryParams={{ q: members.q || undefined, returnTo }} />
+    <AdminPagination basePath={basePath} page={members.page} pageCount={members.pageCount} total={members.total} queryParams={{ q: members.q || undefined, returnTo }} />
     </section>
     {bill.adjustments.length ? <section className="space-y-3"><h2 className="font-semibold">抵扣与补收明细</h2>{bill.adjustments.map((item) => <p key={item.id} className="flex flex-wrap justify-between gap-3"><span>{item.credit.sourceItem.orderNoSnapshot}<BillDetailDisclosure label={`查看${billAdjustmentKind(item.amount)}来源`} title={`${billAdjustmentKind(item.amount)}来源`} description={`${bill.period} 货款账单${billAdjustmentKind(item.amount)}`}>
         <p>本账单{billAdjustmentKind(item.amount)} {formatMoneyDelta(item.amount)}</p>

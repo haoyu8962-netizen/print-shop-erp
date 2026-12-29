@@ -3,15 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { Suspense } from 'react';
 import Link from 'next/link';
 import {
-  AlertTriangle,
   ArrowRightLeft,
   ClipboardCheck,
-  History,
-  MapPin,
-  PackageCheck,
-  PackageOpen,
-  ShieldCheck,
-  Warehouse,
 } from 'lucide-react';
 import { createStockTransferAction } from '@/actions/owner-inventory';
 import { ActiveStatusBadge } from '@/components/business/master-data/ActiveStatusBadge';
@@ -133,16 +126,14 @@ async function WarehouseDashboardContent({
   return (
     <>
       <StatGroup className="sm:grid-cols-2 xl:grid-cols-6">
-        <StatCard label="启用仓库" value={`${dashboard.metrics.warehouseCount}`} icon={Warehouse} tone="neutral" />
-        <StatCard label="启用库位" value={`${dashboard.metrics.activeLocationCount}`} icon={MapPin} tone="neutral" />
-        <StatCard label="有库存库位" value={`${dashboard.metrics.stockPositionCount}`} icon={PackageCheck} tone="neutral" />
-        <StatCard label="待收货明细" value={`${dashboard.metrics.pendingReceiptLineCount}`} icon={PackageOpen} tone={dashboard.metrics.pendingReceiptLineCount ? 'warning' : 'neutral'} />
-        <StatCard label="今日收货单" value={`${dashboard.metrics.todayReceiptCount}`} icon={History} tone="neutral" />
+        <StatCard label="启用仓库" value={`${dashboard.metrics.warehouseCount}`} />
+        <StatCard label="启用库位" value={`${dashboard.metrics.activeLocationCount}`} />
+        <StatCard label="有库存库位" value={`${dashboard.metrics.stockPositionCount}`} />
+        <StatCard label="待收货明细" value={`${dashboard.metrics.pendingReceiptLineCount}`} />
+        <StatCard label="今日收货单" value={`${dashboard.metrics.todayReceiptCount}`} />
         <StatCard
           label="库存一致性"
           value={integrityOk ? '正常' : `${dashboard.metrics.integrityMismatchCount} 项异常`}
-          icon={integrityOk ? ShieldCheck : AlertTriangle}
-          tone={integrityOk ? 'success' : 'warning'}
         />
       </StatGroup>
 

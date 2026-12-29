@@ -913,7 +913,7 @@ function ownerRoutes(data: WorkerUiFixture): readonly AdminRoute[] {
     ...(['due', 'shipments', 'outsource', 'over-reports'] as const).map(kind => ({
       name: `owner-attention-${kind}`, path: `/owner/attention?kind=${kind}`, readyHeading: '关注事项',
       prepareGateState: async (page: Page) => {
-        await expect(page.getByText(/共 \d+ 条 · 每页/).and(page.locator(':visible'))).toHaveCount(1);
+        await expect(page.getByText(/^共 \d+ 条/).and(page.locator(':visible'))).toHaveCount(1);
       },
     })),
     {

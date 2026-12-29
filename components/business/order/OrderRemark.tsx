@@ -9,7 +9,7 @@ export function OrderRemark({ remark, compact = false }: { remark?: string | nul
   const text = remark?.trim();
   if (!text) return null;
   if (compact) return (
-    <Disclosure data-slot="order-remark" className="mt-2 min-w-0 border-l-2 border-primary pl-3" onClick={(event) => event.stopPropagation()}>
+    <Disclosure data-slot="order-remark" className="mt-2 min-w-0" onClick={(event) => event.stopPropagation()}>
       <DisclosureSummary className="min-w-0 flex-col items-start justify-center gap-1 text-primary">
         <span className="flex w-full items-center gap-2">
           <span className="text-xs font-semibold">工单备注</span>
@@ -21,7 +21,7 @@ export function OrderRemark({ remark, compact = false }: { remark?: string | nul
     </Disclosure>
   );
   return (
-    <section aria-label="工单备注" data-slot="order-remark" className="min-w-0 border-l-2 border-primary pl-3 text-primary">
+    <section aria-label="工单备注" data-slot="order-remark" className="min-w-0 text-primary">
       <h2 className="text-sm font-semibold">工单备注</h2>
       <p className="mt-2 whitespace-pre-wrap break-words text-sm font-semibold">{text}</p>
     </section>

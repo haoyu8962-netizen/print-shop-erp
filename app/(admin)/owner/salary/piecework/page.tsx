@@ -1,7 +1,7 @@
 import Decimal from 'decimal.js';
 import Form from 'next/form';
 import Link from 'next/link';
-import { Calculator, Download, FileText } from 'lucide-react';
+import { Download, FileText } from 'lucide-react';
 import { PieceworkSettlementStatus } from '@/generated/prisma/enums';
 import { requirePermission } from '@/lib/auth/permissions';
 import { parseStrictYmd } from '@/lib/auth/schemas';
@@ -111,21 +111,15 @@ export default async function PieceworkSettlementPage({
         <StatCard
           label="已锁定记录"
           value={`${data.settlements.length} 条`}
-          icon={FileText}
-          tone="neutral"
           hint={`合计 ${formatMoney(lockedTotal)}`}
         />
         <StatCard
           label="未发放"
           value={formatMoney(unpaidTotal)}
-          icon={Calculator}
-          tone="warning"
         />
         <StatCard
           label="待结算师傅"
           value={`${lockableCount} 人`}
-          icon={Calculator}
-          tone={data.candidates.length > 0 ? 'warning' : 'neutral'}
           hint={alreadyLockedCount > 0 ? `另有 ${alreadyLockedCount} 人已锁定，仍有待办` : undefined}
         />
       </StatGroup>

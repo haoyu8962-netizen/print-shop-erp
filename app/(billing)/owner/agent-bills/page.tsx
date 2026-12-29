@@ -5,10 +5,7 @@ import { randomUUID } from 'node:crypto';
 import Form from 'next/form';
 import Link from 'next/link';
 import {
-  Banknote,
   Inbox,
-  ReceiptText,
-  TriangleAlert,
 } from 'lucide-react';
 import { AgentMonthlyBillStatus } from '@/generated/prisma/enums';
 import { requirePermission } from '@/lib/auth/permissions';
@@ -75,20 +72,14 @@ export default async function AgentMonthlyBillsPage({ searchParams }: PageProps)
         <StatCard
           label="待收款"
           value={formatMoney(stats.receivableAmount)}
-          icon={Banknote}
-          tone="warning"
         />
         <StatCard
           label="待收账单"
           value={`${stats.receivableBillCount} 张`}
-          icon={ReceiptText}
-          tone="warning"
         />
         <StatCard
           label="未出账已结算工单"
           value={`${stats.unbilledOrderCount} 单`}
-          icon={TriangleAlert}
-          tone={stats.unbilledOrderCount > 0 ? 'warning' : 'neutral'}
         />
       </StatGroup>
 
@@ -161,8 +152,8 @@ export default async function AgentMonthlyBillsPage({ searchParams }: PageProps)
         <p className="text-sm text-muted-foreground">当前筛选 · {result.total} 张账单</p>
         <StatGroup className="sm:grid-cols-3">
           <StatCard label="草稿金额" value={formatMoney(result.summary.DRAFT.amount)} hint="未计入待收款" />
-          <StatCard label="待收款" value={formatMoney(result.summary.CONFIRMED.amount)} tone="warning" />
-          <StatCard label="已结清金额" value={formatMoney(result.summary.PAID.amount)} tone="success" />
+          <StatCard label="待收款" value={formatMoney(result.summary.CONFIRMED.amount)} />
+          <StatCard label="已结清金额" value={formatMoney(result.summary.PAID.amount)} />
         </StatGroup>
       </section>
 
@@ -253,7 +244,6 @@ export default async function AgentMonthlyBillsPage({ searchParams }: PageProps)
         page={result.page}
         pageCount={result.pageCount}
         total={result.total}
-        pageSize={result.pageSize}
         queryParams={{ period, status, agentUserId }}
       />
     </div>

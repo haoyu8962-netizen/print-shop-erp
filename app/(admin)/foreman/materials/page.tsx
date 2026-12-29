@@ -1,11 +1,7 @@
 import Form from 'next/form';
 import Link from 'next/link';
 import {
-  AlertTriangle,
-  Boxes,
-  PackageCheck,
   Search,
-  TrendingUp,
 } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -76,34 +72,24 @@ export default async function ForemanMaterialsPage({ searchParams }: PageProps) 
         <StatCard
           label="物料总数"
           value={`${dashboard.totals.materialCount} 种`}
-          icon={Boxes}
-          tone="neutral"
           hint={`${dashboard.totals.activeMaterialCount} 种启用`}
         />
         <StatCard
           label="低于安全库存"
           value={`${dashboard.totals.lowStockCount} 种`}
-          icon={AlertTriangle}
-          tone={dashboard.totals.lowStockCount > 0 ? 'warning' : 'neutral'}
         />
         <StatCard
           label={dashboard.totals.stockValue !== null && dashboard.totals.missingCostCount > 0 ? '已知库存金额' : '库存金额'}
           value={stockValueText(dashboard.totals.stockValue)}
-          icon={PackageCheck}
-          tone="neutral"
           hint={stockValueBasis(dashboard.totals)}
         />
         <StatCard
           label="今日入库"
           value={unitQuantityText(dashboard.totals.todayIn)}
-          icon={TrendingUp}
-          tone="neutral"
         />
         <StatCard
           label="今日出库"
           value={unitQuantityText(dashboard.totals.todayOut)}
-          icon={TrendingUp}
-          tone="neutral"
         />
       </StatGroup>
 

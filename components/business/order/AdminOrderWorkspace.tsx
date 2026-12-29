@@ -282,7 +282,6 @@ export function AdminOrderWorkspace({
             page={data.page}
             pageCount={data.pageCount}
             total={data.total}
-            pageSize={data.pageSize}
             queryParams={paginationParams}
           />
         }

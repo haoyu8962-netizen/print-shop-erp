@@ -56,7 +56,7 @@ describe('外协创建入口', () => {
     });
     const html = renderToStaticMarkup(await OutsourceListPage({ searchParams: Promise.resolve({ page: '2' }) }));
     expect(listOutsourceOrders).toHaveBeenLastCalledWith({ page: 2 });
-    expect(html).toContain('共 120 条 · 每页 50 条 · 第 2 / 3 页');
+    expect(html).toContain('共 120 条，第 2 / 3 页');
     expect(html).toContain('href="/foreman/outsource?page=1"');
     expect(html).toContain('href="/foreman/outsource?page=3"');
   });

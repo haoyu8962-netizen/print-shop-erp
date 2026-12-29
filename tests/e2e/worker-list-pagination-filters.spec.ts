@@ -46,7 +46,7 @@ test.describe.serial('师傅端同页多个列表翻页时保留其他列表的�
     await signIn(page, `/worker/tasks?${new URLSearchParams({ q: token, view: 'progress' })}`);
     const production = page.getByRole('region', { name: '已安排的生产' });
     const scope = page.getByRole('navigation', { name: '任务范围' });
-    await expect(production.getByText('共 21 条 · 每页 20 条 · 第 1 / 2 页')).toBeVisible();
+    await expect(production.getByText('共 21 条，第 1 / 2 页')).toBeVisible();
     await production.getByRole('link', { name: '下一页' }).click();
     await expect(production.getByText('第 2 / 2 页')).toBeVisible();
     await expect(scope.getByRole('link', { name: '共享进度' })).toHaveAttribute('aria-current', 'page');
@@ -55,9 +55,9 @@ test.describe.serial('师傅端同页多个列表翻页时保留其他列表的�
     await expect(scope.getByRole('link', { name: '本岗位待做' })).toHaveAttribute('aria-current', 'page');
     await expect(production.getByText('第 2 / 2 页')).toBeVisible();
 
-    await expect(page.getByText('共 22 条 · 每页 20 条 · 第 1 / 2 页')).toBeVisible();
-    await page.getByText('共 22 条 · 每页 20 条 · 第 1 / 2 页').locator('..').getByRole('link', { name: '下一页' }).click();
-    await expect(page.getByText('共 22 条 · 每页 20 条 · 第 2 / 2 页')).toBeVisible();
+    await expect(page.getByText('共 22 条，第 1 / 2 页')).toBeVisible();
+    await page.getByText('共 22 条，第 1 / 2 页').locator('..').getByRole('link', { name: '下一页' }).click();
+    await expect(page.getByText('共 22 条，第 2 / 2 页')).toBeVisible();
     await expect(production.getByText('第 2 / 2 页')).toBeVisible();
     await expect(scope.getByRole('link', { name: '本岗位待做' })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('textbox', { name: '搜索工单或款式' })).toHaveValue(token);

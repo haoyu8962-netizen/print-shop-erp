@@ -1,6 +1,6 @@
 import { AdminPagination } from '@/components/business/admin/AdminDataTable';
 import Form from 'next/form';
-import { Calculator, FileText } from 'lucide-react';
+import { FileText } from 'lucide-react';
 import { listHourlyPayrolls, listHourlyPayrollWorkerIds } from '@/lib/salary/hourly-aggregate';
 import { listUsers } from '@/lib/account';
 import { WORKER_TYPE_LABELS } from '@/lib/auth/role-labels';
@@ -76,20 +76,14 @@ export default async function HourlySalaryPage({ searchParams }: PageProps) {
         <UiStatCard
           label="记录数"
           value={`${salaryPage.total} 条`}
-          icon={FileText}
-          tone="neutral"
         />
         <UiStatCard
           label="实发合计"
           value={formatMoney(totalSalary)}
-          icon={Calculator}
-          tone="neutral"
         />
         <UiStatCard
           label="未发合计"
           value={formatMoney(unpaidSalary)}
-          icon={Calculator}
-          tone="warning"
         />
       </div>
 

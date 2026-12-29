@@ -96,7 +96,6 @@ export default async function OwnerPurchasesPage({ searchParams }: PageProps) {
             page={purchasePage.page}
             pageCount={purchasePage.pageCount}
             total={purchasePage.total}
-            pageSize={purchasePage.pageSize}
             queryParams={queryParams}
           />
         }

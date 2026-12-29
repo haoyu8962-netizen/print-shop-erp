@@ -215,7 +215,6 @@ export async function ProductCatalogList({
                 page={productPage.page}
                 pageCount={productPage.pageCount}
                 total={productPage.total}
-                pageSize={productPage.pageSize}
                 queryParams={queryParams}
               />
             }

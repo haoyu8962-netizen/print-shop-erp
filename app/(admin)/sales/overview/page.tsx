@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ArrowRight, ClipboardList, Wallet } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { requirePermission } from '@/lib/auth/permissions';
 import { listSalesMonthlyBills } from '@/lib/agent-monthly-billing/sales-query';
 import { getSalesOrderListSummary, listSalesOrdersPage } from '@/lib/order/sales-list-query';
@@ -40,7 +40,7 @@ export default async function SalesOverviewPage() {
         </div>
         <StatGroup className="grid-cols-2 xl:grid-cols-4">
           {orderCards.map((card) => <Link key={card.href} href={card.href} className="min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-ring">
-            <StatCard label={card.label} value={`${card.value} 张`} hint={card.hint} tone={card.tone} className="h-full w-full hover:bg-muted" />
+            <StatCard label={card.label} value={`${card.value} 张`} hint={card.hint} className="h-full w-full hover:bg-muted" />
           </Link>)}
         </StatGroup>
       </section>
@@ -52,13 +52,13 @@ export default async function SalesOverviewPage() {
         <p className="text-sm text-muted-foreground">全部账期</p>
         <StatGroup className="sm:grid-cols-3">
           <Link href="/sales/bills?status=CONFIRMED" className="min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-ring">
-            <StatCard label={statusRegistry.CONFIRMED.label} value={formatMoney(bills.summary.CONFIRMED.amount)} hint={`${bills.summary.CONFIRMED.count} 张账单`} icon={Wallet} tone="warning" className="h-full w-full hover:bg-muted" />
+            <StatCard label={statusRegistry.CONFIRMED.label} value={formatMoney(bills.summary.CONFIRMED.amount)} hint={`${bills.summary.CONFIRMED.count} 张账单`} className="h-full w-full hover:bg-muted" />
           </Link>
           <Link href="/sales/bills?status=DRAFT" className="min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-ring">
-            <StatCard label={statusRegistry.DRAFT.label} value={formatMoney(bills.summary.DRAFT.amount)} hint={`${bills.summary.DRAFT.count} 张账单 · 金额未定稿`} icon={ClipboardList} tone="neutral" className="h-full w-full hover:bg-muted" />
+            <StatCard label={statusRegistry.DRAFT.label} value={formatMoney(bills.summary.DRAFT.amount)} hint={`${bills.summary.DRAFT.count} 张账单 · 金额未定稿`} className="h-full w-full hover:bg-muted" />
           </Link>
           <Link href="/sales/bills?status=PAID" className="min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-ring">
-            <StatCard label={statusRegistry.PAID.label} value={formatMoney(bills.summary.PAID.amount)} hint={`${bills.summary.PAID.count} 张账单`} tone="success" className="h-full w-full hover:bg-muted" />
+            <StatCard label={statusRegistry.PAID.label} value={formatMoney(bills.summary.PAID.amount)} hint={`${bills.summary.PAID.count} 张账单`} className="h-full w-full hover:bg-muted" />
           </Link>
         </StatGroup>
         <SalesBillOverview months={bills.trend} />

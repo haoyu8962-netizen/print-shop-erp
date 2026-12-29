@@ -260,7 +260,6 @@ export async function SalesOrdersListSection({
           page={page.page}
           pageCount={page.pageCount}
           total={page.total}
-          pageSize={page.pageSize}
           queryParams={queryParams}
         />
       }

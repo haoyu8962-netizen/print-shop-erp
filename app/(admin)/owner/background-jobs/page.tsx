@@ -115,7 +115,7 @@ export default async function BackgroundJobsPage({ searchParams }: {
         </table>
       </TableScrollArea>
       {failedOnly ? <Link className={buttonVariants({ variant: 'outline' })} href="/owner/background-jobs">查看全部任务</Link> : null}
-      <AdminPagination basePath="/owner/background-jobs" page={jobsPage.page} pageSize={pageSize}
+      <AdminPagination basePath="/owner/background-jobs" page={jobsPage.page}
         pageCount={jobsPage.pageCount} total={jobsPage.total} queryParams={{ status: failedOnly ? 'failed' : undefined, pageSize }} />
     </div>
   );

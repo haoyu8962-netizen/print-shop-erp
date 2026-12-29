@@ -220,7 +220,6 @@ export async function MaterialCatalogList({
                 page={materialPage.page}
                 pageCount={materialPage.pageCount}
                 total={materialPage.total}
-                pageSize={materialPage.pageSize}
                 queryParams={queryParams}
               />
             }

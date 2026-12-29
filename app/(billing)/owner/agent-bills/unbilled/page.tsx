@@ -34,6 +34,6 @@ export default async function UnbilledOrdersPage({ searchParams }: { searchParam
         <td className="p-3 text-right tabular-nums">{formatMoney(row.settledFee!)}</td><td className="p-3">{billPeriod < currentPeriod ? <Link href={buildTableHref('/owner/agent-bills', {}, { period: billPeriod, agentUserId: row.submitter.id })} className={buttonVariants({ variant: 'outline' })}>处理 {billPeriod} 未出账工单</Link> : '本月结束后可出账'}</td>
       </tr>;
     })}</tbody></table></TableScrollArea> : <EmptyState title="当前条件下没有未出账工单" />}
-    <AdminPagination basePath="/owner/agent-bills/unbilled" page={result.page} pageCount={result.pageCount} total={result.total} pageSize={result.pageSize} queryParams={{ period }} />
+    <AdminPagination basePath="/owner/agent-bills/unbilled" page={result.page} pageCount={result.pageCount} total={result.total} queryParams={{ period }} />
   </div>;
 }

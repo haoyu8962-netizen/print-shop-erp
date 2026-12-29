@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import { Archive, Calculator } from 'lucide-react';
 import { getSalaryIndexSummary } from '@/lib/salary/summary';
 import { buttonVariants } from '@/components/ui/button';
 import { PageHeader, StatCard, StatGroup } from '@/components/ui-business';
@@ -43,22 +42,16 @@ export default async function SalaryIndexPage() {
           <StatCard
             label="今日已锁定"
             value={`${s.pieceworkToday.count} 条`}
-            icon={Calculator}
-            tone="neutral"
             hint={`合计 ${formatMoney(s.pieceworkToday.payableTotal)} · 按锁定时间，含以前工作日`}
           />
           <StatCard
             label="今日未发"
             value={formatMoney(s.pieceworkToday.unpaidTotal)}
-            icon={Calculator}
-            tone="warning"
             hint="今天锁定、尚未发放的工资"
           />
           <StatCard
             label="累计未发（所有日期）"
             value={formatMoney(s.pieceworkUnpaidAllTime.payableTotal)}
-            icon={Calculator}
-            tone="warning"
             hint={`${s.pieceworkUnpaidAllTime.count} 条`}
           />
         </StatGroup>
@@ -78,15 +71,11 @@ export default async function SalaryIndexPage() {
           <StatCard
             label="今日历史记录"
             value={`${s.dailyToday.count} 条`}
-            icon={Archive}
-            tone="neutral"
             hint={`历史金额合计 ${formatMoney(s.dailyToday.actualTotal)}`}
           />
           <StatCard
             label="历史累计未发"
             value={formatMoney(s.dailyUnpaidAllTime.actualTotal)}
-            icon={Archive}
-            tone="warning"
             hint={`${s.dailyUnpaidAllTime.count} 条`}
           />
         </StatGroup>

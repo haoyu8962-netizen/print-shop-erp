@@ -103,7 +103,6 @@ export default async function OutsourceListPage({
           page={result.page}
           pageCount={result.pageCount}
           total={result.total}
-          pageSize={result.pageSize}
           queryParams={{}}
         />
       ) : null}

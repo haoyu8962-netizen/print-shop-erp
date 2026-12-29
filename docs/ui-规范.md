@@ -136,7 +136,8 @@ gates:
 | 表单 | `Input`、`Textarea`、`Label`、`Checkbox`、`NativeSelect`（同一套规格见 `components/ui/field-styles.ts`；业务代码禁止原生 `<select>` / `<textarea>` / 可见 `<input>`，eslint 拦截） |
 | 容器 | `Card` 家族；手写卡面允许的唯一字面串是 `rounded-xl border bg-card p-4 shadow-sm`，新代码用 `Card` |
 | 卡内分组 | 一个区块只有一层外框。卡内的记录列表用 `divide-y`，事实列表与折叠区不加框，字段组用 `border-t` 分隔；带语义色的提示块、图片框、日历格除外 |
-| 统计数字组 | `StatGroup` 包 `StatCard`（ui-business），一组共用一张卡面 |
+| 统计数字组 | `StatGroup` 包 `StatCard`（ui-business），一组共用一张卡面，不配装饰图标 |
+| 并列的次要信息 | `MetaList`（ui-business），各项靠间距分开 |
 | 提示 | `Alert` 家族 |
 | 普通模态 | `Dialog` |
 | 高风险确认 | `AlertDialog`（只经 `ConfirmActionDialog` 使用） |
@@ -166,6 +167,7 @@ gates:
 | 操作反馈 | `ActionNotice` |
 | 字段反馈 | `FormMessage`、`FormErrorSummary` |
 | 批量 / 冲突 | `BatchActionResult`、`ConflictResolutionPanel` |
+| 并列信息 | `MetaList` |
 | 长任务 / 终态 | `LongTaskReceipt`、`TerminalReadOnlyBanner` |
 | 环境提示 | `EnvNotice` |
 | 横向表格 | `TableScrollArea`（裸 `<table>` 必须包裹；表头字号、底色与分隔线由 `components/ui/table.tsx` 的 `TABLE_HEAD_STYLE` 统一提供，不逐页重写） |
@@ -359,6 +361,15 @@ gates:
 物料库存列表以名称、分类、规格和单位识别物料，不在名称下常驻展示物料编码。编码保留在维护表单与检索中，数据库标识及库存关联不受展示精简影响。
 
 员工工资规则与账号工价页面明确显示适用对象、个人工价优先关系及计费数量。烫金字段、工价版本与发布核对直接使用“1–1000 个工资（含装版）”“1001 个及以上装版费”，不以“小单／大单”代替数量条件；说明登记完成与扫码分批报工的数量来源。包装账号只显示袋数和盒数的计费说明。该说明不改变后台实际金额算法。
+
+**界面精简（2026-12-29，`deslop-ui`）**
+
+- 并列的几项信息用 `MetaList` 或表格列、分行分开，不用「·」「|」把文字拼成一串。`<option>`、`aria-label`、页面标题和导出、打印文件不适用。
+- 不用左侧色条、渐变底色作强调；需要提醒的内容用 `ActionNotice` 或文字颜色。
+- 字段名用普通标签字重，不加宽字距、不转大写、不加装饰性眉标。
+- 一个字段只有一个标签，其下常驻文字只写单位、格式、范围等填写条件；从标题、列名或当前值能看出来的说明直接删除。
+- 徽标只标出需要留意的状态或类型，不给普通属性逐项套徽标。
+- 单行筛选不另套卡片；只有一页时不显示翻页按钮。
 
 ### 业务词映射
 

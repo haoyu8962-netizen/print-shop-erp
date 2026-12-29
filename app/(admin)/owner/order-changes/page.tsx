@@ -207,7 +207,6 @@ export default async function OrderChangesPage({ searchParams }: PageProps) {
           page={result.page}
           pageCount={result.pageCount}
           total={result.total}
-          pageSize={result.pageSize}
           queryParams={{}}
         />
       ) : null}

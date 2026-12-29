@@ -1,10 +1,4 @@
 import {
-  Activity,
-  Database,
-  ListChecks,
-  Search,
-  ShieldCheck,
-  Timer,
   TriangleAlert,
 } from 'lucide-react';
 import { PageHeader, StatCard, StatGroup, StatusBadge, TableScrollArea } from '@/components/ui-business';
@@ -103,24 +97,18 @@ function PigstyReadinessSummary({ ops, searchIndexes, security, partitions }: {
       <StatCard
         label="主机定时任务"
         value={`${HOST_CRON_TASKS.length} 项`}
-        icon={Timer}
-        tone="neutral"
         hint="是否已安装需在应用主机查看"
       />
       {ops.ok ? (
         <StatCard
           label="查询观测"
           value={ops.data.readyForQueryStats ? '就绪' : '未就绪'}
-          icon={Activity}
-          tone={ops.data.readyForQueryStats ? 'success' : 'warning'}
           hint={`${ops.data.queryObservationCandidateCount} 个诊断候选`}
         />
       ) : (
         <StatCard
           label="查询观测"
           value="待迁移"
-          icon={Database}
-          tone="warning"
           hint="app_ops.ops_extension_readiness 不可读"
         />
       )}
@@ -128,12 +116,6 @@ function PigstyReadinessSummary({ ops, searchIndexes, security, partitions }: {
         <StatCard
           label="搜索索引"
           value={`${searchIndexes.data.filter((row) => row.readyForSearch).length}/${searchIndexes.data.length}`}
-          icon={Search}
-          tone={
-            searchIndexes.data.every((row) => row.readyForSearch)
-              ? 'success'
-              : 'warning'
-          }
           hint={
             searchIndexes.data.some((row) => row.blockers.length > 0)
               ? '存在必需扩展、索引或拼音列缺口'
@@ -144,8 +126,6 @@ function PigstyReadinessSummary({ ops, searchIndexes, security, partitions }: {
         <StatCard
           label="搜索索引"
           value="待迁移"
-          icon={Search}
-          tone="warning"
           hint="app_ops.search_index_readiness 不可读"
         />
       )}
@@ -157,20 +137,12 @@ function PigstyReadinessSummary({ ops, searchIndexes, security, partitions }: {
               ? '部分就绪'
               : '未就绪'
           }
-          icon={ShieldCheck}
-          tone={
-            security.data.readyForAnonMasking && security.data.readyForPgaudit
-              ? 'success'
-              : 'warning'
-          }
           hint={`${security.data.policyCount} 条敏感列策略 · ${security.data.auditTableCount} 张审计候选表`}
         />
       ) : (
         <StatCard
           label="脱敏审计"
           value="待迁移"
-          icon={ShieldCheck}
-          tone="warning"
           hint="app_ops.security_extension_readiness 不可读"
         />
       )}
@@ -178,8 +150,6 @@ function PigstyReadinessSummary({ ops, searchIndexes, security, partitions }: {
         <StatCard
           label="分区维护"
           value={`${partitions.data.length} 张候选表`}
-          icon={ListChecks}
-          tone={partitions.data.some((row) => row.readyForPartman) ? 'success' : 'warning'}
           hint={
             partitions.data.some((row) => row.blockers.length > 0)
               ? '仍有表结构切换阻塞项'
@@ -190,8 +160,6 @@ function PigstyReadinessSummary({ ops, searchIndexes, security, partitions }: {
         <StatCard
           label="分区维护"
           value="待迁移"
-          icon={ListChecks}
-          tone="warning"
           hint="app_ops.partition_readiness 不可读"
         />
       )}

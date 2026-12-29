@@ -35,9 +35,9 @@ export default async function SalesBillsPage({ searchParams }: { searchParams: P
           <p className="mt-1 text-sm text-muted-foreground">当前筛选 · {result.total} 张账单</p>
         </div>
         <StatGroup className="grid-cols-2 sm:grid-cols-3">
-          <StatCard label={statusRegistry.DRAFT.label} value={formatMoney(summary.DRAFT.amount)} tone="neutral" hint="金额未定稿" className="col-span-2 sm:col-span-1" />
-          <StatCard label={statusRegistry.CONFIRMED.label} value={formatMoney(summary.CONFIRMED.amount)} tone="warning" />
-          <StatCard label={statusRegistry.PAID.label} value={formatMoney(summary.PAID.amount)} tone="success" />
+          <StatCard label={statusRegistry.DRAFT.label} value={formatMoney(summary.DRAFT.amount)} hint="金额未定稿" className="col-span-2 sm:col-span-1" />
+          <StatCard label={statusRegistry.CONFIRMED.label} value={formatMoney(summary.CONFIRMED.amount)} />
+          <StatCard label={statusRegistry.PAID.label} value={formatMoney(summary.PAID.amount)} />
         </StatGroup>
         <div className="flex min-w-0 flex-wrap items-end justify-between gap-3">
           {/* next/form 软导航不重建非受控字段：按已应用查询重建，以支持清除筛选和后退。 */}
@@ -55,7 +55,7 @@ export default async function SalesBillsPage({ searchParams }: { searchParams: P
           {rows.length > 0 ? <SalesBillExportButton href={buildTableHref('/api/sales/bills/export', {}, { period: filters.period, status: filters.status })} label="导出当前筛选 CSV" /> : null}
         </div>
         {rows.length === 0 ? <EmptyState title="当前筛选条件下暂无账单" /> : <SalesBillsList rows={rows} returnTo={buildTableHref('/sales/bills', {}, { period: filters.period, status: filters.status, page: result.page })} />}
-        <AdminPagination basePath="/sales/bills" page={result.page} pageCount={result.pageCount} total={result.total} pageSize={result.pageSize} queryParams={{ period: filters.period, status: filters.status }} />
+        <AdminPagination basePath="/sales/bills" page={result.page} pageCount={result.pageCount} total={result.total} queryParams={{ period: filters.period, status: filters.status }} />
       </section>
       {result.trend.length > 0 ? (
         <Disclosure className="min-w-0 border-t pt-3">

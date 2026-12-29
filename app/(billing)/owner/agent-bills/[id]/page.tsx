@@ -115,7 +115,7 @@ export default async function AgentMonthlyBillDetailPage({ params, searchParams 
           {members.q ? <FilterClearLink formId="agent-bill-item-search" href={buildTableHref(basePath, {}, { returnTo: returnHref })} className={buttonVariants({ variant: 'ghost' })}>清除筛选</FilterClearLink> : null}
         </Form>
         {members.rows.length ? <BillItemsList items={members.rows} period={bill.period} billId={bill.id} billStatus={bill.status} returnTo={returnHref} /> : <EmptyState title="未找到匹配的工单" />}
-        <AdminPagination basePath={basePath} page={members.page} pageCount={members.pageCount} total={members.total} pageSize={members.pageSize} queryParams={{ q: members.q || undefined, returnTo: returnHref }} />
+        <AdminPagination basePath={basePath} page={members.page} pageCount={members.pageCount} total={members.total} queryParams={{ q: members.q || undefined, returnTo: returnHref }} />
       </section>
 
       {bill.adjustments.length > 0 ? (

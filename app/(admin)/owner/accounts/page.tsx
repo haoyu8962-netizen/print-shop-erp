@@ -81,7 +81,6 @@ export default async function AccountsListPage({ searchParams }: PageProps) {
               page={accountPage.page}
               pageCount={accountPage.pageCount}
               total={accountPage.total}
-              pageSize={accountPage.pageSize}
               queryParams={queryParams}
             />
           </div>

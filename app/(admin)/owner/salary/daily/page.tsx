@@ -2,7 +2,7 @@ import { AdminPagination } from '@/components/business/admin/AdminDataTable';
 import Decimal from 'decimal.js';
 import Form from 'next/form';
 import Link from 'next/link';
-import { Archive, Calculator, Download, FileText } from 'lucide-react';
+import { Archive, Download, FileText } from 'lucide-react';
 import { MachineType } from '@/generated/prisma/enums';
 import { requirePermission } from '@/lib/auth/permissions';
 import { MACHINE_TYPE_LABELS } from '@/lib/auth/role-labels';
@@ -94,20 +94,14 @@ export default async function DailySalaryPage({ searchParams }: PageProps) {
         <StatCard
           label="历史记录"
           value={`${salaryPage.total} 条`}
-          icon={FileText}
-          tone="neutral"
         />
         <StatCard
           label="历史实发合计"
           value={formatMoney(totalActual)}
-          icon={Calculator}
-          tone="neutral"
         />
         <StatCard
           label="历史未发合计"
           value={formatMoney(unpaidActual)}
-          icon={Calculator}
-          tone="warning"
         />
       </StatGroup>
 

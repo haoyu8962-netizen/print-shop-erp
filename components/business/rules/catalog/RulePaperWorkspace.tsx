@@ -228,7 +228,6 @@ export function RulePaperWorkspace({
           page={pagination.page}
           pageCount={pagination.pageCount}
           total={pagination.total}
-          pageSize={pagination.pageSize}
           queryParams={pagination.queryParams}
         />
       </div>

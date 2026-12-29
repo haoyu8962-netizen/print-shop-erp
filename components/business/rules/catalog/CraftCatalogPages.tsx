@@ -102,7 +102,6 @@ export async function CraftCatalogList({
             page={craftPage.page}
             pageCount={craftPage.pageCount}
             total={craftPage.total}
-            pageSize={craftPage.pageSize}
             queryParams={queryParams}
           />
         }
