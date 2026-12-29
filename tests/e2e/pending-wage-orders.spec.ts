@@ -44,12 +44,12 @@ test('按待补录提成筛选时，列表写明每笔待补发工资并能定�
 
   const lateLink = row(orders.late.orderId).getByRole('link', { name: /^待补发/ });
   await expect(lateLink).toHaveCount(1);
-  await expect(lateLink).toContainText(`v1 · ${orders.late.workerName}`);
+  await expect(lateLink).toContainText(`v1（${orders.late.workerName}，`);
   await expect(lateLink).toHaveAttribute('href', `/orders/${orders.late.orderId}#production-job-${orders.late.jobId}`);
   // 只有协作师傅的提成待补发，不能写成生产师傅。
   const raisedLink = row(orders.raised.orderId).getByRole('link', { name: /^待补发/ });
   await expect(raisedLink).toHaveCount(1);
-  await expect(raisedLink).toContainText(`v1 · ${orders.raised.helperName}`);
+  await expect(raisedLink).toContainText(`v1（${orders.raised.helperName}，`);
   await expect(raisedLink).toHaveAttribute('href', `/orders/${orders.raised.orderId}#production-job-${orders.raised.jobId}`);
   await expect(rows.getByRole('link', { name: '待补录提成', exact: true })).toHaveCount(0);
 

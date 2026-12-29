@@ -69,7 +69,7 @@ test.describe.serial('师傅端同页多个列表翻页时保留其他列表的�
     page.on('pageerror', error => errors.push(error.message));
     await signIn(page, '/worker/salary?status=unpaid');
     const status = page.getByRole('navigation', { name: '发放状态' });
-    const wages = page.getByRole('heading', { name: '完工提成 · 待结算' }).locator('xpath=..');
+    const wages = page.getByRole('heading', { name: '待结算完工提成' }).locator('xpath=..');
     const reports = page.getByRole('region', { name: /未结算报工/ });
     await expect(status.getByRole('link', { name: '待发放' })).toHaveAttribute('aria-current', 'page');
 

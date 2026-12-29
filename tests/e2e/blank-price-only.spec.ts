@@ -432,7 +432,7 @@ test('单价直接启用：真实建单用料、停售重试、历史材料核�
     for (const oldPath of ['/owner/rules/stock-skus', '/owner/rules/stock-skus/new', `/owner/rules/stock-skus/${legacy.id}`]) {
       await page.goto(oldPath);
       await expect(page).toHaveURL(/\/owner\/rules\/customer-pricing\?section=blank$/);
-      await expect(page.getByRole('heading', { name: '局部烫金 · 空白封现货单价', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: '局部烫金空白封现货单价', exact: true })).toBeVisible();
       await expect(page.getByRole('link', { name: '可建单产品组合', exact: true })).toHaveCount(0);
       await expect(page.getByRole('heading', { name: /可建单产品组合|新增产品组合/ })).toHaveCount(0);
     }

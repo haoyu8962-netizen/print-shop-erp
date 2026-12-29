@@ -33,9 +33,9 @@ test('历史账单的期初已收注明时间未知，普通收款仍显示实�
     await page.goto(`/owner/bills/archive/${billId}`);
     const records = page.locator('section').filter({ has: page.getByRole('heading', { name: '历史收款记录', exact: true }) }).getByRole('listitem');
     await expect(records).toHaveText([
-      '历史期初 · 时间未知¥ 50.00',
-      '2026/05/01 12:30 · 现金¥ 10.00',
-      '2026/05/04 12:30 · 未记录方式¥ 20.00',
+      '历史期初（时间未知）¥ 50.00',
+      '2026/05/01 12:30 现金¥ 10.00',
+      '2026/05/04 12:30 未记录方式¥ 20.00',
     ]);
     for (const width of [320, 375, 768, 1280]) {
       await page.setViewportSize({ width, height: 900 });

@@ -43,7 +43,7 @@ for (const role of ['owner', 'sales'] as const) {
     await page.getByRole('group', { name: '规格', exact: true }).getByRole('button', { name: '西封大号', exact: true }).click();
     await page.getByRole('spinbutton', { name: '数量', exact: true }).fill('100');
     const specs = page.getByRole('tablist', { name: '规格明细' });
-    await expect(specs.getByRole('tab', { name: /· 100 个/ })).toBeVisible();
+    await expect(specs.getByRole('tab', { name: /，100 个/ })).toBeVisible();
     const designPanel = page.getByRole('tabpanel').filter({ has: page.getByRole('tablist', { name: '规格明细' }) });
     const specPanel = designPanel.getByRole('tabpanel');
     await expect(specPanel.getByRole('spinbutton', { name: '数量', exact: true })).toHaveValue('100');
@@ -65,10 +65,10 @@ for (const role of ['owner', 'sales'] as const) {
     await expect(specPanel.getByRole('spinbutton', { name: '数量', exact: true })).toHaveValue('100');
     await page.getByRole('button', { name: '＋ 添加规格', exact: true }).click();
     await page.getByRole('button', { name: '移除当前规格', exact: true }).click();
-    await expect(specs.getByRole('tab', { name: /· \d+ 个/ })).toHaveCount(2);
+    await expect(specs.getByRole('tab', { name: /，\d+ 个/ })).toHaveCount(2);
     await page.getByRole('button', { name: '＋ 添加设计款', exact: true }).click();
     await expect(page.getByRole('tablist', { name: '设计款' }).getByRole('tab')).toHaveCount(2);
-    await expect(specs.getByRole('tab', { name: /· \d+ 个/ })).toHaveCount(1);
+    await expect(specs.getByRole('tab', { name: /，\d+ 个/ })).toHaveCount(1);
     await expect(page.getByText('shared-design.cdr', { exact: false })).toHaveCount(0);
     const designs = page.getByRole('tablist', { name: '设计款', exact: true });
     await designs.getByRole('tab').last().press('Home');
@@ -315,12 +315,12 @@ test('批量逐张保存，规格分组持久化，刷新后不会重新创建',
   const orders = page.getByRole('navigation', { name: '待建工单' });
   await orders.getByRole('button', { name: '工单 1', exact: true }).click();
   await page.getByRole('button', { name: '保存草稿', exact: true }).click();
-  await expect(orders.getByRole('button', { name: '工单 1 · 已完成' })).toBeVisible();
+  await expect(orders.getByRole('button', { name: '工单 1（已完成）' })).toBeVisible();
   await expect(page.getByRole('textbox', { name: '工单名称', exact: true })).toHaveValue(names[1]);
   await page.getByRole('button', { name: '保存草稿', exact: true }).click();
   await expect(page.getByRole('heading', { name: '工单已创建' })).toBeVisible();
   await page.reload();
-  await expect(orders.getByRole('button', { name: '工单 1 · 已完成' })).toBeVisible();
+  await expect(orders.getByRole('button', { name: '工单 1（已完成）' })).toBeVisible();
   const db = new Client({ connectionString: process.env.DATABASE_URL });
   await db.connect();
   try {
@@ -356,7 +356,7 @@ test('批量寄样工单保存后继续下一张普通工单', async ({ page }) 
   await page.getByRole('button', { name: '保存工单', exact: true }).click();
   await page.getByRole('button', { name: '保存并继续下一张', exact: true }).click();
   await expect(page.getByRole('textbox', { name: '工单名称', exact: true })).toHaveValue('下一张普通工单');
-  await expect(page.getByRole('button', { name: '工单 2 · 已完成', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '工单 2（已完成）', exact: true })).toBeVisible();
 });
 
 // 业主 2026-09-24：管理员建单一律代外部销售，“创建并编辑收费”会同时提交，

@@ -8,7 +8,7 @@ type Fixture = Awaited<ReturnType<typeof seedSalaryLedgerFixture>>;
 
 async function attendancePanel(page: Page, fixture: Fixture) {
   await page.goto(`/foreman/attendance?month=${fixture.month}&workerId=${fixture.worker.id}`);
-  const panel = page.locator('details').filter({ hasText: `${fixture.worker.name} · ${formatYmd(fixture.date)}` });
+  const panel = page.locator('details').filter({ hasText: `${fixture.worker.name} ${formatYmd(fixture.date)}` });
   await panel.locator('summary').click();
   await expect(panel.getByRole('button', { name: '保存', exact: true })).toBeVisible();
   return panel;
@@ -53,8 +53,9 @@ test('打包考勤录入走真实管理页面，历史时薪月结存档月份�
   expect(await salaryLedger(fixture.worker.id, fixture.month)).toEqual(archived);
 
   await page.goto(`/owner/salary/hourly?month=${fixture.month}&workerId=${fixture.worker.id}`);
-  const row = page.getByRole('row').filter({ hasText: fixture.worker.name });
-  await expect(row).toContainText('已归档');
+  const row = page.getByRole('region', { name: '时薪月结列表' }).getByRole('row').filter({ hasText: fixture.worker.name });
+  await expect(row).toContainText('110.00');
+  await expect(row).toContainText('已发');
   await expect(page.getByRole('button', { name: /重算|标记已发/ })).toHaveCount(0);
   expect(await salaryLedger(fixture.worker.id, fixture.month)).toEqual(archived);
   expect(errors).toEqual([]);

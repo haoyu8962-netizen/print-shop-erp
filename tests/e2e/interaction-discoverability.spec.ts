@@ -16,7 +16,7 @@ test('从外协列表选择工单后真实创建外协', async ({ page }) => {
   await page.getByRole('button', { name: '应用筛选', exact: true }).click();
   await page.locator(`a[href="/orders/${fixture.orderId}"]`).first().click();
   await page.getByRole('link', { name: '新建外协单', exact: true }).click();
-  await page.getByRole('checkbox', { name: /^#1 · 外协回归款1/ }).check();
+  await page.getByRole('checkbox', { name: /^#1 外协回归款1/ }).check();
   const supplierName = `可发现性回归外协厂 ${fixture.orderNo}`;
   await page.getByLabel('外协厂名 *', { exact: true }).fill(supplierName);
   await page.getByRole('button', { name: '创建并标记已发出', exact: true }).click();

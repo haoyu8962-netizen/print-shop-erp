@@ -115,7 +115,7 @@ test.describe('administrator workspace', () => {
     const routes: AdminRoute[] = [{ name: 'warehouse-maintenance', path: '/owner/warehouses', readyHeading: '仓库/库位', prepareGateState: async (page) => {
       const disclosure = page.locator('#admin-main').getByText('仓库与库位设置', { exact: true });
       await disclosure.click();
-      const settings = disclosure.locator('..');
+      const settings = disclosure.locator('xpath=ancestor::details[1]');
       await settings.getByText('改名', { exact: true }).first().click();
       await expect(settings.getByRole('button', { name: '保存名称', exact: true }).first()).toBeVisible();
     } }];
@@ -561,12 +561,12 @@ test.describe('设计稿客户计价板块', () => {
     page,
   }, testInfo) => {
     const sections = [
-      ['blank', '局部烫金 · 空白封现货单价'],
-      ['machine', '局部烫金 · 机烫费与制版费'],
-      ['tiers', '专版烫金 · 阶梯单价'],
-      ['adds', '专版烫金 · 加价'],
+      ['blank', '局部烫金空白封现货单价'],
+      ['machine', '局部烫金机烫费与制版费'],
+      ['tiers', '专版烫金阶梯单价'],
+      ['adds', '专版烫金加价'],
       ['print', '彩印阶梯总价'],
-      ['ship', '包装 · 纸箱耗材 · 中通快递'],
+      ['ship', '包装、纸箱耗材与中通快递'],
     ] as const;
 
     for (const [section, heading] of sections) {
@@ -989,21 +989,21 @@ function ownerRoutes(data: WorkerUiFixture): readonly AdminRoute[] {
     {
       name: 'rule-center-customer-processing',
       path: customerPricingHref('processing'),
-      readyHeading: '局部烫金 · 空白封现货单价',
+      readyHeading: '局部烫金空白封现货单价',
       prepareGateState: (page) =>
         prepareDedicatedPriceSectionState(
           page,
-          '局部烫金 · 空白封现货单价',
+          '局部烫金空白封现货单价',
         ),
     },
     {
       name: 'rule-center-customer-logistics',
       path: customerPricingHref('logistics'),
-      readyHeading: '包装 · 纸箱耗材 · 中通快递',
+      readyHeading: '包装、纸箱耗材与中通快递',
       prepareGateState: (page) =>
         prepareDedicatedPriceSectionState(
           page,
-          '包装 · 纸箱耗材 · 中通快递',
+          '包装、纸箱耗材与中通快递',
         ),
     },
     {
@@ -1062,7 +1062,7 @@ function ownerRoutes(data: WorkerUiFixture): readonly AdminRoute[] {
       readyHeading: '工单修改申请',
     },
     { name: 'salary', path: '/owner/salary', readyHeading: '薪资总览' },
-    { name: 'salary-daily-detail', path: `/owner/salary/daily/${data.salaryId}`, readyHeading: `E2E 开机仔 · ${data.salaryDate.replaceAll('-', '/')}` },
+    { name: 'salary-daily-detail', path: `/owner/salary/daily/${data.salaryId}`, readyHeading: `E2E 开机仔 ${data.salaryDate.replaceAll('-', '/')}` },
     { name: 'warehouses', path: '/owner/warehouses', readyHeading: '仓库/库位' },
     { name: 'pigsty', path: '/owner/pigsty', readyHeading: 'Pigsty 运维' },
     { name: 'settings', path: '/owner/settings', readyHeading: '系统设置' },
@@ -1436,7 +1436,7 @@ async function prepareDeterministicPriceWorkspaceState(
     '[data-slot="rule-price-workbench"] section#selected-charge-detail',
   );
   await expect(
-    matrix.getByText(/^7 档 · 7 个数量档·/),
+    matrix.getByText(/^7 档（1,000 \//),
   ).toBeVisible();
   await expect(
     selectedDetail.getByRole('heading', {
@@ -1773,6 +1773,7 @@ async function prepareOrderDetailDesignPreview(
     exact: true,
   })).toBeVisible();
   await expect(mainItem.getByText('1,234,567 个', { exact: true })).toBeVisible();
+  await expect(mainItem.locator('dt').filter({ hasText: /^工艺$/ }).locator('..').locator('dd')).toContainText(data.craftName);
   await expect(mainItem.getByText('特种珠光纸ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', { exact: true })).toBeVisible();
   await expect(mainItem.getByText('https://example.invalid/specification/ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/very-long-unbroken-value', { exact: true })).toBeVisible();
   const visibleProcessingAmount = mainItem.getByText('¥ 152,345.57', { exact: true }).filter({ visible: true });
@@ -1807,10 +1808,7 @@ async function prepareOrderDetailDesignPreview(
       .locator('..')
       .locator('dd');
 
-  await expect(itemCard.getByText('1,234,567', { exact: true })).toBeVisible();
   await expect(itemCard.getByText('¥ 0.1234', { exact: true })).toBeVisible();
-  await expect(itemCard.getByText('¥ 152,345.57', { exact: true })).toBeVisible();
-  await expect(definition('工艺')).toHaveText(data.craftName);
   await expect(definition('加工面')).toHaveText('双面加工');
   await expect(definition('双色烫金')).toHaveText('是');
   await expect(definition('生产工序')).toContainText('局部烫金：进行中');

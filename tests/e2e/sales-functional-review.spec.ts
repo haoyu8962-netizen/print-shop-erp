@@ -545,7 +545,7 @@ test('销售编辑新增地址先分货复核费用，保存后地址与总价�
   await add.getByRole('button', { name: '预览费用' }).click();
   await expect(add.getByRole('button', { name: '保存地址' })).toBeVisible();
   await add.getByRole('button', { name: '保存地址' }).click();
-  await expect(page.getByRole('heading', { name: '配送信息 · 2 票' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '配送信息（2 票）' })).toBeVisible();
   const rows = await fixtureSql(async (db) => (await db.query('SELECT s.sequence, sum(l.quantity)::int AS quantity FROM "OrderShipment" s JOIN "OrderShipmentLine" l ON l."shipmentId"=s.id WHERE s."orderId"=$1 GROUP BY s.sequence ORDER BY s.sequence', [id])).rows);
   expect(rows).toEqual([{ sequence: 1, quantity: 600 }, { sequence: 2, quantity: 400 }]);
   const saved = await readOrder(id);

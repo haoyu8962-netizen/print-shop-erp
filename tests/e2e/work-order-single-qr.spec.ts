@@ -92,7 +92,7 @@ test.describe('工单单码跨岗位入口', () => {
       await expect(packerPage.getByRole('link', { name: /局部烫金/ })).toHaveCount(0);
       await packerPage.getByRole('link', { name: /包装组 #1/ }).click();
       await expect(packerPage).toHaveURL(new RegExp(`/worker/tasks/${fixture.packId}\\?reportBatch=\\d+$`));
-      await expect(packerPage.getByText('#1 · 花好月圆 · 每袋 10 个')).toBeVisible();
+      await expect(packerPage.getByRole('listitem').filter({ hasText: '#1 花好月圆' })).toContainText('每袋 10 个');
       await workerPage.goto(`/wo/${fixture.id}?v=1&task=${fixture.foilId}`);
       await expect(workerPage.getByRole('main').getByRole('alert').filter({ hasText: '此工单已作废' })).toContainText('此工单已作废，当前版本 v2');
       await packerPage.goto(`/wo/${fixture.id}?v=2&task=${fixture.foilId}`);

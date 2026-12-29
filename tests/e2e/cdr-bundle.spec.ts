@@ -195,13 +195,13 @@ test.describe('CDR 汇总下载 — 同一页面连续生成', () => {
     const all = form.getByRole('checkbox', { name: '全选 / 全不选' });
     await expect(all).toBeChecked();
     await all.click();
-    await expect(form.getByText('已选 0 单 · 共 0 个 CDR 文件')).toBeVisible();
+    await expect(form.getByText('已选 0 单，共 0 个 CDR 文件')).toBeVisible();
     await row(kept.orderNo).click();
 
     const expectOnlyKeptSelected = async () => {
       await expect(row(kept.orderNo)).toBeChecked();
       await expect(row(excluded.orderNo)).not.toBeChecked();
-      await expect(form.getByText('已选 1 单 · 共 2 个 CDR 文件')).toBeVisible();
+      await expect(form.getByText('已选 1 单，共 2 个 CDR 文件')).toBeVisible();
     };
     await expectOnlyKeptSelected();
     return { excluded, kept, form, row, expectOnlyKeptSelected };
@@ -263,7 +263,7 @@ test.describe('CDR 汇总下载 — 同一页面连续生成', () => {
 
     await row(excluded.orderNo).click();
     await expect(row(excluded.orderNo)).toBeChecked();
-    await expect(form.getByText('已选 2 单 · 共 3 个 CDR 文件')).toBeVisible();
+    await expect(form.getByText('已选 2 单，共 3 个 CDR 文件')).toBeVisible();
     await submit.click();
     await expect(form.getByText('已生成 3 个 CDR 文件的下载包')).toBeVisible();
     const last = (await savedBundles()).at(-1)!;
@@ -279,7 +279,7 @@ test.describe('CDR 汇总下载 — 同一页面连续生成', () => {
       [type, `${excluded.orderId}-item`],
     ));
     await row(excluded.orderNo).click();
-    await expect(form.getByText('已选 2 单 · 共 3 个 CDR 文件')).toBeVisible();
+    await expect(form.getByText('已选 2 单，共 3 个 CDR 文件')).toBeVisible();
 
     // 打开页面后，销售移除了其中一单的全部 CDR。
     await setDesignType('IMAGE');
@@ -319,7 +319,7 @@ test.describe('CDR 汇总下载 — 同一页面连续生成', () => {
     await refresh.click();
     await expect(notice).toBeVisible();
     await expect(row(kept.orderNo)).toHaveCount(0);
-    await expect(form.getByText('已选 0 单 · 共 0 个 CDR 文件')).toBeVisible();
+    await expect(form.getByText('已选 0 单，共 0 个 CDR 文件')).toBeVisible();
     await expect(form.getByRole('checkbox', { name: '全选 / 全不选' })).not.toBeChecked();
     await expect(submit).toBeDisabled();
     await expectNoticeReadable(page, info);

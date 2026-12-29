@@ -194,7 +194,7 @@ test('同页启用或停用物料后，基本资料里未保存的成本仍保�
   await page.getByRole('button', { name: '启用物料', exact: true }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: '启用物料', exact: true }).click();
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: '停用物料', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '停用物料', exact: true })).toBeVisible();
   await expect(cost).toHaveValue('21.3350');
 
   await page.getByRole('button', { name: '保存修改', exact: true }).click();
@@ -225,7 +225,7 @@ for (const entry of [
     await page.getByRole('button', { name: '启用物料', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: '启用物料', exact: true }).click();
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: '停用物料', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '停用物料', exact: true })).toBeVisible();
     await expect(name).toHaveValue(`启用后名${id}`);
     await page.getByRole('button', { name: '保存修改', exact: true }).click();
     await expect(page.getByText('物料已保存', { exact: true })).toBeVisible();

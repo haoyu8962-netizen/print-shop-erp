@@ -111,7 +111,7 @@ test('个人调价按单版取消、保留草稿和后继、重复请求只记�
     expect((await c.query('SELECT count(*)::int AS n FROM "BusinessAuditLog" WHERE "entityId"=$1 AND action=\'CANCEL_SCHEDULE\'', [s.id])).rows[0].n).toBe(1);
     await cancel(page, n);
     await publish(page, workerId, null, null);
-    await workerPage.goto(`/worker/tasks/${operationId}`); await expect(workerPage.getByText(/本人适用工价/)).toContainText('统一工价'); await report(workerPage);
+    await workerPage.goto(`/worker/tasks/${operationId}`); await expect(workerPage.getByText('本人适用工价').locator('..')).toContainText('统一工价'); await report(workerPage);
     expect((await c.query('SELECT * FROM "ProductionReport" WHERE id=ANY($1::text[]) ORDER BY id', [history.map((r) => r.id)])).rows).toEqual(history);
     await publish(page, workerId, '2037-01-01T08:00'); const inactivePlan = await latest(c, workerId);
     await c.query('UPDATE "User" SET "isActive"=false WHERE id=$1', [workerId]); await page.reload();

@@ -128,7 +128,7 @@ test('先关闭恢复产量的待补工资，再核对其他旧任务后，新�
   await expect(panel(page, siblingId)).toHaveAttribute('open');
   await verifyUnproduced(page, siblingId);
   await page.goto(`/orders/${orderId}`);
-  await expect(panel(page, nextId)).toContainText('v2 · 局部烫金 · 核对师傅 · 310 个');
+  await expect(panel(page, nextId)).toContainText('v2 局部烫金 核对师傅 310 个');
   const rows = await jobs(orderId);
   expect(rows.find(job => job.id === oldId)).toEqual({ id: oldId, version: 1, status: 'COMPLETED', planned: 1000, completed: 990, review: 'DISMISSED', wages: [] });
   expect(rows.find(job => job.id === nextId)).toEqual({ id: nextId, version: 2, status: 'PENDING', planned: 310, completed: null, review: 'UNPRODUCED', wages: [] });

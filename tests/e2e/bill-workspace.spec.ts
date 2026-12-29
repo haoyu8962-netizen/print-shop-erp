@@ -81,7 +81,7 @@ test('月账单两端关联、跨月抵扣、历史依据与响应式浏览', as
   const open = page.getByRole('button', { name: `查看 ${source.orderNo} 明细`, exact: true });
   await open.click();
   const sheet = page.getByRole('dialog');
-  await expect(sheet).toContainText('已抵扣 ¥ 20.00 · 待抵扣 ¥ 10.00');
+  await expect(sheet).toContainText('已抵扣 ¥ 20.00 待抵扣 ¥ 10.00');
   await expect(sheet.getByRole('link', { name: new RegExp(target.period) })).toHaveAttribute('href', `/owner/agent-bills/${targetId}`);
   await expect(sheet).toContainText('加工费');
   await page.keyboard.press('Escape');
@@ -166,7 +166,7 @@ test('月账单两端关联、跨月抵扣、历史依据与响应式浏览', as
       await evidenceTrigger.tap();
       const detail = sales.getByRole('dialog');
       await expect(detail).toBeVisible();
-      await expect(detail).toContainText('已抵扣 ¥ 20.00 · 待抵扣 ¥ 10.00');
+      await expect(detail).toContainText('已抵扣 ¥ 20.00 待抵扣 ¥ 10.00');
       await expect(detail).not.toContainText('仅管理员可见的质量调整');
       expect(await sales.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       const close = detail.getByRole('button', { name: '关闭', exact: true });

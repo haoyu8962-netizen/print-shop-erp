@@ -139,7 +139,7 @@ test('owner: 批量建单完成寄样后，普通单还没上传的设计文件�
   await saveSample(page, receiverName);
   await button(page, '保存并继续下一张').click();
 
-  await expect(batch(page).getByRole('button')).toHaveText(['工单 1 · 已完成', '工单 2', '工单 3']);
+  await expect(batch(page).getByRole('button')).toHaveText(['工单 1（已完成）', '工单 2', '工单 3']);
   await expect(page.getByTitle('批量普通单.png').first()).toBeVisible();
   const [sample] = await orders(receiverName);
   const notice = page.getByRole('status').filter({ hasText: sample.orderNo });
@@ -147,12 +147,12 @@ test('owner: 批量建单完成寄样后，普通单还没上传的设计文件�
   await checkNotice(page);
 
   await button(page, '保存草稿').click();
-  await expect(batch(page).getByRole('button', { name: '工单 2 · 已完成', exact: true })).toBeVisible({ timeout: 45_000 });
+  await expect(batch(page).getByRole('button', { name: '工单 2（已完成）', exact: true })).toBeVisible({ timeout: 45_000 });
   await expect(notice).toHaveCount(0);
   expect((await orders(receiverName)).map(({ purpose, files }) => ({ purpose, files }))).toEqual([
     { purpose: 'SAMPLE_SHIPMENT', files: [] }, { purpose: 'STANDARD', files: ['批量普通单.png'] },
   ]);
-  await batch(page).getByRole('button', { name: '工单 1 · 已完成', exact: true }).click();
+  await batch(page).getByRole('button', { name: '工单 1（已完成）', exact: true }).click();
   await expect(page.getByRole('link', { name: '查看工单', exact: true })).toHaveAttribute('href', `/orders/${sample.id}`);
   expect(errors).toEqual([]);
 });
@@ -167,7 +167,7 @@ for (const finish of ['保存并继续下一张', '提交工单']) {
     await selectExternalSalesForAdminOrder(page);
     await saveSample(page, receiverName);
     await button(page, finish).click();
-    await expect(batch(page).getByRole('button', { name: '工单 1 · 已完成', exact: true })).toBeVisible({ timeout: 45_000 });
+    await expect(batch(page).getByRole('button', { name: '工单 1（已完成）', exact: true })).toBeVisible({ timeout: 45_000 });
     const cachedAfterCompletion = await sampleCache(page);
     await fillOrdinary(page, 'owner', receiverName);
     await button(page, '保存草稿').click();

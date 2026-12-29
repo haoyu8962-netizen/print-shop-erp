@@ -10,7 +10,7 @@ test('待收账款求和中断时，工单看板的待收款卡提示无法读�
   await login(page, { from: '/orders', username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
   const board = page.getByRole('region', { name: '工单决定看板' });
   const card = board.locator('a[href="/owner/agent-bills?status=CONFIRMED"]');
-  await expect(card).toContainText('待收款 ·');
+  await expect(card).toContainText('待收款');
 
   // 锁住月账单表，等待收款求和语句排队后只取消这一条，其余读取在解锁后照常完成。
   let navigation: Promise<unknown> = Promise.resolve();
@@ -34,13 +34,13 @@ test('待收账款求和中断时，工单看板的待收款卡提示无法读�
   await expect(page.getByText('账单统计暂时无法加载')).toBeVisible();
   await expect(card).toContainText('暂时无法读取');
   await expect(card).not.toContainText('¥');
-  await expect(card).not.toContainText(/待收款 · \d+ 张/);
+  await expect(card).not.toContainText(/待收款 \d+ 张/);
   // 列表仍可用，账单入口保留。
   await expect(page.getByRole('region', { name: '当前筛选合计' })).toBeVisible();
   await expect(card).toHaveAttribute('href', '/owner/agent-bills?status=CONFIRMED');
 
   await page.reload();
   await expect(page.getByText('账单统计暂时无法加载')).toHaveCount(0);
-  await expect(card).toContainText(`待收款 · ${(await confirmedBillCount()).toLocaleString('zh-CN')} 张`);
+  await expect(card).toContainText(`待收款 ${(await confirmedBillCount()).toLocaleString('zh-CN')} 张`);
   await expect(card).toContainText('¥');
 });
