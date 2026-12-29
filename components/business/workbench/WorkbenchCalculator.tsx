@@ -34,8 +34,9 @@ import { formatMoney } from '@/lib/dashboard/format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
+import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
 import { Card } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
 import { ActionNotice, EmptyState } from '@/components/ui-business';
 import { useWorkbenchAutoQuote } from './useWorkbenchAutoQuote';
 
@@ -172,6 +173,10 @@ function WorkbenchCalculatorEditor({
     quote?.baseAmount ?? null,
     markupValid ? Number(markup) : 0,
   );
+  function feeLabel(amount: string | null) {
+    if (!quote) return '—';
+    return amount === null ? '待核价' : formatMoney(amount);
+  }
   function createOrder() {
     if (!parsed.success || inputIssue) return;
     try {
@@ -286,26 +291,21 @@ function WorkbenchCalculatorEditor({
             >
               加工费参考报价
             </h2>
-            <div role="status" aria-live="polite" aria-atomic="true">
+            <div
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              aria-describedby={quote?.needsPricing ? `${uid}-pricing-reasons` : undefined}
+              className="flex min-h-16 flex-col justify-center"
+            >
               {pending ? (
                 <p className="text-sm text-muted-foreground">正在计算…</p>
               ) : result?.status === 'error' ? (
-                <ActionNotice tone="error" title={result.message} />
+                <ActionNotice tone="error" title={result.message} className="p-2 text-sm" />
               ) : quote ? (
-                <>
-                  <p className="text-3xl font-semibold tabular-nums">
-                    {quote.needsPricing ||
-                    !markupValid ||
-                    suggested.suggestedAmount === null
-                      ? '待核价'
-                      : formatMoney(suggested.suggestedAmount)}
-                  </p>
-                  {quote.needsPricing ? (
-                    <p className="mt-2 text-sm text-warning-foreground">
-                      {quote.pricingReasons?.join('；') || '部分费用待核价'}
-                    </p>
-                  ) : null}
-                </>
+                <p className="text-3xl font-semibold tabular-nums">
+                  {feeLabel(quote.needsPricing || !markupValid ? null : suggested.suggestedAmount)}
+                </p>
               ) : (
                 <p className="text-sm text-muted-foreground">
                   {inputIssue ?? '正在准备报价'}
@@ -338,46 +338,19 @@ function WorkbenchCalculatorEditor({
                 </p>
               ) : null}
             </div>
-            {quote ? (
-              <>
-                <dl className="space-y-2 text-sm tabular-nums">
-                  <div className="flex justify-between gap-2">
-                    <dt>基础加工费</dt>
-                    <dd>
-                      {quote.baseAmount === null
-                        ? '待核价'
-                        : formatMoney(quote.baseAmount)}
-                    </dd>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <dt>加价金额</dt>
-                    <dd>
-                      {!markupValid || suggested.markupAmount === null
-                        ? '待核价'
-                        : formatMoney(suggested.markupAmount)}
-                    </dd>
-                  </div>
-                </dl>
-                <Disclosure className="border-t pt-3">
-                  <DisclosureSummary className="min-h-11 cursor-pointer text-sm">
-                    费用明细（第 {quote.processingVersion} 版）
-                  </DisclosureSummary>
-                  <dl className="space-y-2 text-sm">
-                    {quote.lines.map((line, index) => (
-                      <div key={index} className="flex justify-between gap-3">
-                        <dt>{line.name}</dt>
-                        <dd className="shrink-0 tabular-nums">
-                          {formatMoney(line.amount)}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                </Disclosure>
-                <p className="text-xs text-muted-foreground">
-                  {quote.plateFeePending ? '制版费待定；' : ''}包装、运费另计
-                </p>
-              </>
-            ) : null}
+            <dl className="space-y-2 text-sm tabular-nums">
+              <div className="flex justify-between gap-2">
+                <dt>基础加工费</dt>
+                <dd>{feeLabel(quote?.baseAmount ?? null)}</dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt>加价金额</dt>
+                <dd>{feeLabel(markupValid ? suggested.markupAmount : null)}</dd>
+              </div>
+            </dl>
+            <p className="text-xs text-muted-foreground">
+              {quote?.plateFeePending ? '制版费待定；' : ''}包装、运费另计
+            </p>
             <Button
               className="min-h-11"
               type="button"
@@ -402,6 +375,36 @@ function WorkbenchCalculatorEditor({
             {transferError ? (
               <ActionNotice tone="error" title={transferError} />
             ) : null}
+            {/* 核价说明和展开的费用明细在操作区下方自然换行，重新报价时按钮保持原位。 */}
+            <div className="border-t pt-3">
+              {quote?.needsPricing ? (
+                <p id={`${uid}-pricing-reasons`} className="text-sm text-warning-foreground">
+                  {quote.pricingReasons?.join('；') || '部分费用待核价'}
+                </p>
+              ) : null}
+              {quote ? (
+                <Disclosure>
+                  <DisclosureSummary>
+                    <span>费用明细（第 {quote.processingVersion} 版）</span>
+                    <DisclosureIndicator />
+                  </DisclosureSummary>
+                  <dl className="space-y-2 text-sm">
+                    {quote.lines.map((line, index) => (
+                      <div key={index} className="flex justify-between gap-3">
+                        <dt>{line.name}</dt>
+                        <dd className="shrink-0 tabular-nums">
+                          {formatMoney(line.amount)}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </Disclosure>
+              ) : (
+                <div aria-hidden="true" className="flex min-h-11 items-center">
+                  {!inputIssue && result?.status !== 'error' ? <Skeleton className="h-4 w-32" /> : null}
+                </div>
+              )}
+            </div>
           </Card>}
         </aside> : null}
       </div>

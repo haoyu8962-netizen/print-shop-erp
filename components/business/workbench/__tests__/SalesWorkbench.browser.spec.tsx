@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
+import { Sidebar, SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import {
   WORKBENCH_CATALOG,
   WORKBENCH_CRAFTS,
@@ -93,6 +94,14 @@ function render(unavailable = false, catalog = options) {
 }
 function geometry(width: number) {
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+  if (width === 320) {
+    const tab = page.getByRole('button', { name: '纸张与规格' }).element();
+    const label = document.createRange();
+    label.selectNodeContents(tab);
+    expect(label.getBoundingClientRect().height).toBeLessThanOrEqual(
+      parseFloat(getComputedStyle(tab).lineHeight),
+    );
+  }
   // Match the shared ui-gates contract: Base UI's aria-hidden form inputs
   // are not touch controls; their visible combobox triggers are checked.
   if (width <= 768)
@@ -114,8 +123,11 @@ function geometry(width: number) {
 }
 describe('sales workbench responsive gates', () => {
   for (const [width, height] of [
+    [320, 568],
     [375, 667],
+    [390, 844],
     [393, 852],
+    [430, 932],
     [768, 1024],
     [1024, 768],
     [1280, 800],
@@ -144,6 +156,132 @@ describe('sales workbench responsive gates', () => {
       });
   }
 });
+it('keeps the workbench centered when switching between short and scrolling sections', async () => {
+  await page.viewport(1641, 1038);
+  const html = document.documentElement;
+  const originalGutter = getComputedStyle(html).scrollbarGutter;
+  render();
+  const nav = page.getByRole('navigation', { name: '工作台分区' });
+  const left = () => nav.element().getBoundingClientRect().left;
+  await page.getByRole('group', { name: '工单类型' })
+    .getByRole('button', { name: '彩印', exact: true }).click();
+  await waitForStableLayout(host);
+  expect(html.scrollHeight).toBeLessThanOrEqual(innerHeight);
+  const initial = left();
+  await nav.getByRole('button', { name: '话术应对' }).click();
+  await waitForStableLayout(host);
+  expect(html.scrollHeight).toBeGreaterThan(innerHeight);
+  expect(left()).toBe(initial);
+  // 无界面浏览器可能隐藏系统滚动条，仍需检查滚动区域是否预留。
+  expect(getComputedStyle(html).scrollbarGutter).toBe('stable');
+  await nav.getByRole('button', { name: '报价计算' }).click();
+  await waitForStableLayout(host);
+  expect(left()).toBe(initial);
+  flushSync(() => root.render(null));
+  expect(getComputedStyle(html).scrollbarGutter).toBe(originalGutter);
+});
+
+it('keeps the workbench usable with an expanded sidebar and 200% text at 768px', async () => {
+  await page.viewport(768, 1024);
+  const html = document.documentElement;
+  const previous = html.style.fontSize;
+  try {
+    html.style.fontSize = '32px';
+    host.className = '';
+    flushSync(() => root.render(
+      <SidebarProvider className="admin-viewport" defaultOpen>
+        <Sidebar />
+        <SidebarInset className="min-w-0">
+          <div className="admin-safe-inline">
+            <SalesWorkbench options={options} crafts={WORKBENCH_CRAFTS} draftScope="sales" />
+          </div>
+        </SidebarInset>
+      </SidebarProvider>,
+    ));
+    await expect.element(page.getByText('费用明细（第 1 版）')).toBeVisible();
+    await waitForStableLayout(host);
+    expect(html.scrollWidth).toBeLessThanOrEqual(html.clientWidth);
+    const nav = page.getByRole('navigation', { name: '工作台分区' });
+    for (const button of nav.element().querySelectorAll('button')) {
+      expect(button.scrollHeight).toBeLessThanOrEqual(button.clientHeight);
+      expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
+    }
+  } finally {
+    html.style.fontSize = previous;
+  }
+});
+
+async function quotePositions() {
+  await waitForStableLayout(host);
+  const heading = page.getByRole('heading', { name: '加工费参考报价' });
+  const markup = page.getByRole('spinbutton', { name: '加工费加价比例（%）' });
+  const refresh = page.getByRole('button', { name: /^(刷新报价|正在计算…|重试报价)$/ });
+  const create = page.getByRole('button', { name: '按此款式新建工单' });
+  // 窄屏上款式字段与报价纵向排列，按报价标题衡量卡片内部的移动。
+  const top = heading.element().getBoundingClientRect().top;
+  return [markup, refresh, create].map(
+    (control) => control.element().getBoundingClientRect().top - top,
+  );
+}
+
+const quoteViewports = [[1641, 1038], [320, 568]] as const;
+it.each(quoteViewports)('keeps quote controls in place while replacing a stale price at %i×%i', async (width, height) => {
+  await page.viewport(width, height);
+  render();
+  const price = page.getByRole('status').getByText('¥ 492.75', { exact: true });
+  const create = page.getByRole('button', { name: '按此款式新建工单' });
+  await expect.element(price).toBeVisible();
+  const original = await quotePositions();
+  const next = Promise.withResolvers<WorkbenchQuoteResult>();
+  mocks.quote.mockReturnValueOnce(next.promise);
+  await page.getByRole('group', { name: '工单类型' })
+    .getByRole('button', { name: '彩印', exact: true }).click();
+  await expect.element(price).not.toBeInTheDocument();
+  await expect.element(page.getByText('¥ 365.00', { exact: true })).not.toBeInTheDocument();
+  await expect.element(page.getByText('¥ 127.75', { exact: true })).not.toBeInTheDocument();
+  expect(await quotePositions()).toEqual(original);
+  await expect.element(page.getByRole('status')).toHaveTextContent('正在计算');
+  await expect.element(create).toBeDisabled();
+  expect(await quotePositions()).toEqual(original);
+  next.resolve(success);
+  await expect.element(price).toBeVisible();
+  await expect.element(create).toBeEnabled();
+  expect(await quotePositions()).toEqual(original);
+});
+
+it.each(quoteViewports)('keeps quote controls in place for expanded fees and manual pricing at %i×%i', async (width, height) => {
+  await page.viewport(width, height);
+  render();
+  const details = page.getByText('费用明细（第 1 版）');
+  await expect.element(details).toBeVisible();
+  const original = await quotePositions();
+  await details.click();
+  await expect.element(page.getByText('烫金费', { exact: true })).toBeVisible();
+  expect(await quotePositions()).toEqual(original);
+  const reasons = [
+    '所选数量暂无专版烫金价格，请联系管理员核价',
+    '所选纸张暂无专版烫金价格，请选择其他纸张或联系管理员核价',
+  ];
+  mocks.quote.mockResolvedValueOnce({
+    status: 'success',
+    quote: {
+      ...success.quote,
+      baseAmount: null,
+      suggestedAmount: null,
+      markupAmount: null,
+      lines: [],
+      needsPricing: true,
+      pricingReasons: reasons,
+    },
+  });
+  await page.getByRole('spinbutton', { name: '数量', exact: true }).fill('9999999');
+  await expect.element(page.getByText('烫金费', { exact: true })).not.toBeInTheDocument();
+  await expect.element(page.getByText(reasons.join('；'))).toBeVisible();
+  await expect.element(page.getByRole('status')).toHaveTextContent('待核价');
+  await expect.element(page.getByRole('status')).toHaveAccessibleDescription(reasons.join('；'));
+  expect(await quotePositions()).toEqual(original);
+});
+
 it('searches, clears empty results, copies a reply and displays failures', async () => {
   await page.viewport(393, 852);
   render();
@@ -355,9 +493,11 @@ it('quotes and transfers the selected finishing for a COATED catalog paper', asy
       .lamination,
   ).toBe(OrderLamination.SOFT_TOUCH);
 });
-it('rejects invalid quantities and stale asynchronous results, preserves focus, and retries failures', async () => {
+it.each(quoteViewports)('rejects invalid quantities and stale asynchronous results, preserves focus, and retries failures at %i×%i', async (width, height) => {
+  await page.viewport(width, height);
   render();
   await expect.poll(() => mocks.quote.mock.calls.length).toBe(1);
+  const original = await quotePositions();
   let resolve!: (result: WorkbenchQuoteResult) => void;
   mocks.quote.mockImplementationOnce(
     () =>
@@ -374,16 +514,19 @@ it('rejects invalid quantities and stale asynchronous results, preserves focus, 
     .element(page.getByText('¥ 492.75', { exact: true }))
     .not.toBeInTheDocument();
   await expect.element(quantity).toHaveFocus();
+  expect(await quotePositions()).toEqual(original);
   mocks.quote.mockRejectedValueOnce(new Error('offline'));
   await quantity.fill('9999999');
   await expect
     .element(page.getByText('计算失败，请检查网络后重新计算'))
     .toBeVisible();
+  expect(await quotePositions()).toEqual(original);
   await page.getByRole('button', { name: '重试报价' }).click();
   await expect
     .element(page.getByText('¥ 492.75', { exact: true }))
     .toBeVisible();
   expect(mocks.quote.mock.calls.at(-1)?.[0].item.quantity).toBe(9999999);
+  expect(await quotePositions()).toEqual(original);
 });
 it('keeps missing prices unknown and passes only item conditions to order creation', async () => {
   mocks.quote.mockResolvedValue({

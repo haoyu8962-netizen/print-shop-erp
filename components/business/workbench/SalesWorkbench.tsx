@@ -2,7 +2,7 @@
 
 import { paperDisplayLabel } from '@/lib/rules/paper-label';
 import { useState } from 'react';
-import { Copy, Plus, Search } from 'lucide-react';
+import { BookOpen, Calculator, Copy, MessageCircle, Plus, Search } from 'lucide-react';
 import type { ExternalCreateOrderOptions } from '@/lib/order/create-order-options';
 import { parseCatalogPaperWeight } from '@/lib/order/catalog-pricing-facts';
 import {
@@ -54,25 +54,26 @@ export function SalesWorkbench({
     ...new Set(SALES_SCENARIOS.map((item) => item.category)),
   ];
   return (
-    <div className="mx-auto max-w-7xl space-y-4" data-testid="sales-workbench">
+    <div className="mx-auto max-w-7xl space-y-4" data-slot="sales-workbench" data-testid="sales-workbench">
       <PageHeader title={title} className="sr-only" />
-      <nav aria-label="工作台分区" className="grid grid-cols-3 gap-2 sm:flex">
+      <nav aria-label="工作台分区" className="@container grid min-w-0 grid-cols-3 gap-2">
         {[
-          { value: 'quote', label: '报价计算' },
-          { value: 'materials', label: '纸张与规格' },
-          { value: 'sales', label: '话术应对' },
-        ].map(({ value, label }) => (
+          { value: 'quote', label: '报价计算', icon: Calculator },
+          { value: 'materials', label: '纸张与规格', icon: BookOpen },
+          { value: 'sales', label: '话术应对', icon: MessageCircle },
+        ].map(({ value, label, icon: Icon }) => (
           <Button
             key={value}
             type="button"
             variant={section === value ? 'selected' : 'ghost'}
-            className="min-h-11 whitespace-normal px-2 sm:px-4"
+            className="h-auto min-h-11 whitespace-normal px-0.5 @min-[26rem]:px-2"
             aria-pressed={section === value}
             onClick={() => {
               setSection(value);
               reset();
             }}
           >
+            <Icon aria-hidden className="hidden size-4 @min-[26rem]:block" />
             {label}
           </Button>
         ))}
