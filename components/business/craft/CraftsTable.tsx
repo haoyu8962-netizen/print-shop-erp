@@ -42,7 +42,7 @@ export function CraftsTable({
             <TableCell>{c.name}</TableCell>
             <TableCell>
               {c.isOutsource ? (
-                <Badge variant="secondary">外协</Badge>
+                '外协'
               ) : (
                 <span className="text-muted-foreground">—</span>
               )}

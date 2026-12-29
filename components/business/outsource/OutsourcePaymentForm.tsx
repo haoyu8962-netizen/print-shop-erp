@@ -262,7 +262,7 @@ export function OutsourcePaymentForm({
         onConfirm={() => {
           confirmedRef.current = true;
         }}>
-        <ConfirmActionDialog action={`向${supplierName}记录外协付款${orderNo ? ` · ${orderNo}` : ''}`} changes={[]} consequences={
+        <ConfirmActionDialog action={`向${supplierName}记录外协付款${orderNo ? `（工单 ${orderNo}）` : ''}`} changes={[]} consequences={
           preview ? outsourcePaymentImpactItems(preview, remainingAmount) : []
         } confirmText="确认记录付款" />
       </ConfirmActionController>
@@ -271,7 +271,7 @@ export function OutsourcePaymentForm({
         <ActionNotice
           tone="success"
           title="外协付款流水已记入"
-          description={`已付 ${formatMoney(visibleState.newPaidAmount)} / ${formatMoney(visibleState.totalAmount)} · ${visibleState.isFullyPaid ? '已结清' : `未付 ${formatMoney(visibleState.remainingAmount)}`}`}
+          description={`已付 ${formatMoney(visibleState.newPaidAmount)} / ${formatMoney(visibleState.totalAmount)}，${visibleState.isFullyPaid ? '已结清' : `未付 ${formatMoney(visibleState.remainingAmount)}`}`}
         />
       ) : null}
       {visibleState?.status === 'error' ? (

@@ -16,7 +16,6 @@ import {
   getMaterialStockDetail,
   getMaterialSummary,
   listActiveBomsUsingMaterial,
-  MATERIAL_CATEGORY_LABELS,
 } from '@/lib/material';
 import { listActiveWarehouseLocationOptions } from '@/lib/warehouse';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
@@ -78,7 +77,7 @@ export default async function EditForemanMaterialPage({ params, searchParams }: 
       <BreadcrumbEntity label={externalPriceBusinessText(material.name)} />
       <PageHeader
         title={`编辑物料：${externalPriceBusinessText(material.name)}`}
-        subtitle={`${MATERIAL_CATEGORY_LABELS[material.category]} · 当前库存 ${decimal(material.currentStock)} ${material.unit}`}
+        subtitle={`当前库存 ${decimal(material.currentStock)} ${material.unit}`}
         status={<ActiveStatusBadge active={material.isActive} />}
       />
 
@@ -122,7 +121,6 @@ export default async function EditForemanMaterialPage({ params, searchParams }: 
                 <TableEmptyState
                   colSpan={3}
                   title="暂无库位库存记录"
-                  description="完成首次入库后，各库位库存会显示在这里。"
                 />
               ) : (
                 locationStocks.map((stock) => (
@@ -140,16 +138,11 @@ export default async function EditForemanMaterialPage({ params, searchParams }: 
         </TableScrollArea>
       </section>
 
-      <section className="rounded-xl border bg-card p-6 shadow-sm">
-        <h2 className="mb-2 text-base font-semibold">
-          {material.isActive ? '停用物料' : '启用物料'}
-        </h2>
-        <ToggleMaterialActiveButton
-          materialId={material.id}
-          currentlyActive={material.isActive}
-          activeBoms={activeBoms}
-        />
-      </section>
+      <ToggleMaterialActiveButton
+        materialId={material.id}
+        currentlyActive={material.isActive}
+        activeBoms={activeBoms}
+      />
     </FormPage>
   );
 }

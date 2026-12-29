@@ -198,8 +198,9 @@ describe('administrator edit design', () => {
   it('shows the same work-order version as detail and print, not the concurrency revision', async () => {
     mount({ revision: 7, workOrderVersion: 3 });
     await page.getByText('工单信息', { exact: true }).click();
-    await expect.element(page.getByText('GD-260908-001 · 第 3 版', { exact: true })).toBeVisible();
-    expect(host.textContent).not.toContain('GD-260908-001 · 第 7 版');
+    await expect.element(page.getByText('GD-260908-001', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('第 3 版', { exact: true })).toBeVisible();
+    expect(host.textContent).not.toContain('第 7 版');
   });
 
   for (const [width, height] of [

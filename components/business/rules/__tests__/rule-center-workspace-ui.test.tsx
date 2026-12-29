@@ -126,7 +126,7 @@ describe('rule center workspace UI', () => {
       />,
     );
 
-    expect(visibleText(html)).toContain('规则配置中心/ 空白封单价');
+    expect(visibleText(html)).not.toContain('规则配置中心');
     expect(visibleText(html)).toContain('加工费默认价格待发布');
     expect(visibleText(html)).toContain('物流费默认价格待生效');
     expect(html).toContain('aria-label="规则中心版本与发布"');

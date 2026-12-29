@@ -5,7 +5,7 @@ import type { Role } from '@/generated/prisma/enums';
 import { assertWorkerPortalActor } from '@/lib/production/worker-report-portal';
 import { getWorkerCompletionJob } from '@/lib/production/worker-completion-detail';
 import { todayShanghai } from '@/lib/dashboard/shanghai-clock';
-import { PageHeader } from '@/components/ui-business';
+import { MetaList, PageHeader } from '@/components/ui-business';
 import { productionTaskStyles } from '@/lib/production/task-styles';
 import { CompletionRegistrationForm } from './CompletionRegistrationForm';
 import { ProductionTaskStyles } from './ProductionTaskStyles';
@@ -18,7 +18,7 @@ export async function WorkerCompletionDetail({ id, actor }: { id: string; actor:
   return <div className="min-w-0 space-y-5">
     <PageHeader size="worker" back={{ href: '/worker/tasks', label: '返回工序工单' }}
       title={job.order.customName || job.order.orderNo}
-      subtitle={`${job.label} · 第 ${job.workOrderVersion} 版`} />
+      subtitle={<MetaList>{job.label}{`第 ${job.workOrderVersion} 版`}</MetaList>} />
     <ProductionTaskStyles styles={productionTaskStyles(job.snapshot, job.order.items)} />
     <Link className="inline-flex min-h-11 items-center underline" href={`/worker/orders/${job.orderId}`}>查看工单与设计资料</Link>
     {job.order.remark && <p className="break-words">{job.order.remark}</p>}

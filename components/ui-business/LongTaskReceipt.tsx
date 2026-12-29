@@ -115,10 +115,10 @@ export function LongTaskReceipt({
                 className="flex min-w-0 flex-wrap items-baseline justify-between gap-2 py-2 text-sm"
               >
                 <span>
-                  {item.createdAtLabel} · {item.actorName}
+                  {item.createdAtLabel}，{item.actorName}
                 </span>
                 <span className="font-sans tabular-nums text-muted-foreground">
-                  {historyStatusLabel(item.status)} · 下载 {item.downloadCount} 次
+                  {historyStatusLabel(item.status)}，下载 {item.downloadCount} 次
                 </span>
               </li>
             ))}

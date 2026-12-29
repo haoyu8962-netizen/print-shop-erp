@@ -31,16 +31,16 @@ async function SummarySection({ actor, filters }: Props) {
   try { data = await Promise.all([getAnalyticsOverview(actor, filters), getAnalyticsFinance(actor, filters)]); }
   catch (error) { if (error instanceof AnalyticsInputError) return <p role="alert" className="rounded-xl border p-4 text-sm">{error.message}</p>; throw error; }
   const [summary, finance] = data;
-  return <div className="space-y-3"><AnalyticsMetrics metrics={[...summary.metrics, { label: '本期出账', value: finance.issued, format: 'money', hint: '按账单确认日期，含已付账单' }, { label: '本期收款', value: finance.received, format: 'money', hint: '按实际收款日期' }, { label: '当前待收款', value: finance.outstanding, format: 'money', hint: '全部未收账单，不受日期影响' }, { label: '本期结算', value: finance.settled, format: 'money', hint: '按外部销售工单结算日期' }]} /><p className="text-sm text-muted-foreground">工单与加工费按提交日期统计；完工趋势按完工日期统计。加工费、结算、出账和收款分别核对，不相加。</p></div>;
+  return <div className="space-y-3"><AnalyticsMetrics metrics={[...summary.metrics, { label: '本期出账', value: finance.issued, format: 'money', hint: '按账单确认日期，含已付账单' }, { label: '本期收款', value: finance.received, format: 'money', hint: '按实际收款日期' }, { label: '当前待收款', value: finance.outstanding, format: 'money', hint: '全部未收账单，不受日期影响' }, { label: '本期结算', value: finance.settled, format: 'money', hint: '按外部销售工单结算日期' }]} /><p className="text-sm text-muted-foreground">加工费、销售排行和产品线分布也按提交日期统计。加工费、结算、出账和收款分别核对，不相加。</p></div>;
 }
 export async function ProductionTrendChartSection({ actor, filters }: Props) {
   const data = await getAnalyticsTrend(actor, filters);
-  return <div data-slot="dashboard-chart-deferred"><section data-slot="dashboard-chart-trend-card" aria-label="工单趋势" className="min-w-0 space-y-3 rounded-xl border bg-card p-4"><h2 className="text-base font-semibold">工单趋势</h2><p className="text-sm text-muted-foreground">按所选日期统计工单数；超过 62 天按月汇总，首尾月份仅计所选日期。</p><AnalyticsTrend data={data} /></section></div>;
+  return <div data-slot="dashboard-chart-deferred"><section data-slot="dashboard-chart-trend-card" aria-label="工单趋势" className="min-w-0 space-y-3 rounded-xl border bg-card p-4"><h2 className="text-base font-semibold">工单趋势</h2>{data[0]?.day.length === 7 ? <p className="text-sm text-muted-foreground">按月汇总，首尾月份仅计所选日期。</p> : null}<AnalyticsTrend data={data} /></section></div>;
 }
 export async function SalesRankingChartSection({ actor, filters }: Props) {
   const groups = (await getAnalyticsOverview(actor, filters)).ranking;
-  return <div data-slot="dashboard-chart-deferred"><AnalyticsBars title="销售加工费 Top 10" groups={groups.slice(0, 10)} money slot="dashboard-chart-ranking-card" note="按提交日期，仅计正加工费；完整排行见订单与收费。" /></div>;
+  return <div data-slot="dashboard-chart-deferred"><AnalyticsBars title="销售加工费前 10 名" groups={groups.slice(0, 10)} money slot="dashboard-chart-ranking-card" note="仅计正加工费。" /></div>;
 }
 export async function CategoryDistributionChartSection({ actor, filters }: Props) {
-  return <div data-slot="dashboard-chart-deferred"><AnalyticsBars title="产品线分布" groups={(await getAnalyticsOverview(actor, filters)).distribution} slot="dashboard-chart-category-card" note="按工单去重；同一工单可属于多条产品线，各组不可相加。" /></div>;
+  return <div data-slot="dashboard-chart-deferred"><AnalyticsBars title="产品线分布" groups={(await getAnalyticsOverview(actor, filters)).distribution} slot="dashboard-chart-category-card" note="同一工单可属于多条产品线，各组不可相加。" /></div>;
 }

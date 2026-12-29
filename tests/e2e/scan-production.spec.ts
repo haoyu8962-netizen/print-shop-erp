@@ -63,7 +63,7 @@ test('发货结算后，已完成工序仍可查看进度', async ({ page }) => 
   await login(page, { from: '/worker/tasks', username: PACKER, password: E2E_PASSWORD });
 
   await openOrder(page, order.orderId);
-  await page.getByText('已完成工序 · 1').click();
+  await page.getByText('已完成工序（1）').click();
   await page.getByRole('link', { name: /包装组 #1.*查看进度/ }).click();
   await expect(page).toHaveURL(`/worker/tasks/${order.packId}`);
   await expect(page.locator('dt').filter({ hasText: /^合格完成$/ }).locator('..').locator('dd')).toHaveText('100');
@@ -92,8 +92,8 @@ test('装盒任务从工单、报工到工资明细和导出都按盒显示', as
   await card.click();
   await expect(page).toHaveURL(`/worker/tasks/${order.packId}?reportBatch=0`);
   const main = page.getByRole('main');
-  await expect(page.getByRole('heading', { name: '打包装盒 · 包装组 #1', exact: true })).toBeVisible();
-  await expect(main).toContainText('剩余 10 盒');
+  await expect(page.getByRole('heading', { name: '打包装盒（包装组 #1）', exact: true })).toBeVisible();
+  await expect(main).toContainText('最多 10 盒');
   await expect(main).toContainText('每盒 8 个');
   await expect(main).toContainText('合格完成数填盒数');
   await expect(main).not.toContainText('袋');

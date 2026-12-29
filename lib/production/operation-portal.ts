@@ -348,7 +348,7 @@ export async function listProductionOperationsForReporter(
       operation.order,
     );
     return {
-      sourceLabels: operation.sources.flatMap((source) => source.orderItem ? [`${source.orderItem.name}${source.orderItem.specification ? ` · ${source.orderItem.specification}` : ''}`] : []),
+      sourceLabels: operation.sources.flatMap((source) => source.orderItem ? [`${source.orderItem.name}${source.orderItem.specification ? `（${source.orderItem.specification}）` : ''}`] : []),
       id: operation.id,
       orderId: operation.orderId,
       orderNo: operation.order.orderNo,

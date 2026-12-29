@@ -163,7 +163,8 @@ describe('EnvNotice', () => {
     const html = renderToStaticMarkup(<EnvNotice>mock-mode</EnvNotice>);
     expect(html).toContain('<aside');
     expect(html).toContain('aria-label="环境提示"');
-    expect(html).toContain('border-l-info-neutral');
+    expect(html).toContain('text-info-neutral-foreground');
+    expect(html).not.toContain('border');
     expect(html).not.toContain('bg-warning');
     expect(html).not.toContain('role="alert"');
   });

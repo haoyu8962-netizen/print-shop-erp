@@ -15,6 +15,7 @@ export function AnalyticsFilters({ filters, sales, crafts, presets }: {
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const applied = Boolean(filters.sales || filters.customer || filters.craft || filters.paper || filters.supplier || filters.q);
   const movedSales = sales.filter(sale => !sale.current);
   return <div className="min-w-0 space-y-3">
     <div className="flex flex-wrap gap-2" role="group" aria-label="快捷时间范围">
@@ -43,7 +44,7 @@ export function AnalyticsFilters({ filters, sales, crafts, presets }: {
           <label className="min-w-0 text-xs text-muted-foreground">纸张全称<Input name="paper" defaultValue={filters.paper} className="mt-1 min-h-11" /></label>
         </> : null}
         {filters.view !== 'overview' ? <label className="min-w-0 text-xs text-muted-foreground">{filters.view === 'inventory' ? '物料关键词' : '工单关键词'}<Input name="q" defaultValue={filters.q} className="mt-1 min-h-11" /></label> : null}
-        <div className="flex min-w-0 flex-wrap gap-2"><Button type="submit" variant="outline" disabled={pending} className="min-h-11">{pending ? '正在更新…' : '筛选'}</Button><Link  href={analyticsUrl(filters, { sales: '', customer: '', craft: '', paper: '', supplier: '', q: '', page: 1 })} prefetch={false} className={buttonVariants({ variant: "ghost", className: "min-h-11" })}>清除筛选</Link></div>
+        <div className="flex min-w-0 flex-wrap gap-2"><Button type="submit" variant="outline" disabled={pending} className="min-h-11">{pending ? '正在更新…' : '筛选'}</Button>{applied ? <Link href={analyticsUrl(filters, { sales: '', customer: '', craft: '', paper: '', supplier: '', q: '', page: 1 })} prefetch={false} className={buttonVariants({ variant: "ghost", className: "min-h-11" })}>清除筛选</Link> : null}</div>
       </fieldset>
       {pending ? <p role="status" className="mt-2 text-sm text-muted-foreground">正在更新统计，当前仍显示上次结果。</p> : null}
     </form>

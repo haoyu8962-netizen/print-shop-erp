@@ -74,9 +74,13 @@ test.describe('ProductionOperation 扫码报工 — 主流程', () => {
       const reportSection = page.locator('section').filter({
         has: page.getByRole('heading', { name: '扫码报工', exact: true }),
       });
-      await expect(reportSection).toContainText(
-        `累计合格 ${completedQtyBefore} / ${fixture.plannedCompletedQty}`,
-      );
+      const completedMetric = page
+        .locator('dt')
+        .filter({ hasText: /^合格完成$/ })
+        .locator('..')
+        .locator('dd');
+      await expect(completedMetric).toHaveText(completedQtyBefore);
+      await expect(page.getByText(new RegExp(`^计划 ${fixture.plannedCompletedQty} 个$`))).toBeVisible();
       await expect(reportSection.getByRole('spinbutton', { name: '本次合格完成数', exact: true })).toHaveValue('');
       await expect(reportSection.getByRole('spinbutton', { name: '本次工单件数进度', exact: true })).toHaveValue('');
       await reportSection
@@ -110,18 +114,7 @@ test.describe('ProductionOperation 扫码报工 — 主流程', () => {
       await expectNoNextErrorOverlay(page);
 
       await page.reload();
-      const refreshedReportSection = page.locator('section').filter({
-        has: page.getByRole('heading', { name: '扫码报工', exact: true }),
-      });
-      await expect(refreshedReportSection).toContainText(
-        `累计合格 ${expectedCompletedQty} / ${fixture.plannedCompletedQty}`,
-      );
-
-      const completedMetric = page
-        .locator('dt')
-        .filter({ hasText: /^合格完成$/ })
-        .locator('..')
-        .locator('dd');
+      await expect(reportSection).toBeVisible();
       await expect(completedMetric).toHaveText(expectedCompletedQty);
       await page.goto('/worker/salary');
       const pending = page.getByRole('region', { name: /未结算报工/ });

@@ -31,7 +31,7 @@ export function CancelPieceworkPlan({ workerId, targetId, hasDraft = false, onSu
     });
   }
   return <div className="mt-4 space-y-3">
-    {!review ? <Button type="button" variant="destructive" disabled={loading} onClick={prepare}>{loading ? '正在核对…' : '取消调价计划'}</Button> : <form action={action} onReset={(event) => event.preventDefault()} aria-label="取消调价计划复核" aria-busy={pending} className="space-y-4 rounded-lg border bg-muted/20 p-4">
+    {!review ? <Button type="button" variant="destructive" disabled={loading} onClick={prepare}>{loading ? '正在核对…' : '取消调价计划'}</Button> : <form action={action} onReset={(event) => event.preventDefault()} aria-label="取消调价计划复核" aria-busy={pending} className="space-y-4 border-t pt-4">
       <h3 className="font-medium">取消第 {review.target.version} 版调价计划</h3>
       <p className="text-sm">第 {review.target.version} 版：待生效 → 已取消</p>
       <p className="text-sm">原生效时段：{formatDateTimeShanghai(new Date(review.target.effectiveFrom))} 起{review.target.effectiveTo ? `，至 ${formatDateTimeShanghai(new Date(review.target.effectiveTo))}` : ''}</p>

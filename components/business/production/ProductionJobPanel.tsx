@@ -1,6 +1,5 @@
-import { ChevronDown } from 'lucide-react';
 import { CorrectRegistrationButton } from './CorrectRegistrationButton';
-import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
+import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
 import { formatMoney, formatMoneyDelta } from '@/lib/dashboard/format';
 import Link from 'next/link';
 import { getAdminProductionDetail } from '@/lib/production/admin-production-detail';
@@ -8,7 +7,7 @@ import { carriedProductionQuantity } from '@/lib/production/quantity-differences
 import { ProductionFactReviewForm } from './ProductionFactReviewForm';
 import { requirePermission } from '@/lib/auth/permissions';
 import { todayShanghai } from '@/lib/dashboard/shanghai-clock';
-import { StatusBadge } from '@/components/ui-business';
+import { MetaList, StatusBadge } from '@/components/ui-business';
 import { CompletionRegistrationForm } from './CompletionRegistrationForm';
 import { ProductionTaskStyles } from './ProductionTaskStyles';
 import { ProductionWageForm } from './ProductionWageForm';
@@ -22,7 +21,7 @@ export async function ProductionJobPanel({ orderId }: { orderId: string }) {
   if (actor.role !== 'ADMIN') return null;
   const { jobs, workers, canAssign } = await getAdminProductionDetail(orderId, actor);
   if (!canAssign && jobs.length === 0) return null;
-  return <section className="min-w-0 space-y-4 rounded-xl border bg-card p-4" aria-label="生产安排与提成">
+  return <section className="min-w-0 space-y-4" aria-label="生产安排与提成">
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">生产安排与提成</h2>{canAssign && <Link className="inline-flex min-h-11 items-center underline" href={`/orders/production?ids=${encodeURIComponent(orderId)}`}>安排生产师傅</Link>}</div>
     {jobs.map(job => {
       const currentWages = job.wages.filter(wage => wage.workDate.getTime() === job.workDate?.getTime());
@@ -41,7 +40,7 @@ export async function ProductionJobPanel({ orderId }: { orderId: string }) {
         ...supplementOnly.map(workerId => ({ workerId, name: job.wageSupplements.find(row => row.workerId === workerId)!.worker.displayName, amount: job.settledBaselines[workerId] ?? '', revision: -1 }))];
       const snapshot = job.snapshot as { items?: Array<{ id: string; name: string; quantity: number }>; productionQuantities?: Record<string, string> };
       return <Disclosure key={job.id} id={`production-job-${job.id}`} tabIndex={-1} className="min-w-0 border-t pt-3" open={job.status === 'REQUESTED' || needsReview || job.workOrderVersion === jobs[0]?.workOrderVersion || job.wages.some(wage => wage.amount === null) || job.wageSupplements.some(row => row.status === 'DUE')}>
-      <DisclosureSummary className="min-h-11 cursor-pointer gap-2 py-2"><span className="min-w-0 flex-1 break-words">v{job.workOrderVersion} · {job.label} · {job.workerName} · {job.status === 'CARRIED' ? carriedProductionQuantity(job.snapshot) : job.completedQty?.toString() ?? job.plannedQty.toString()} 个 <StatusBadge tone={job.status === 'COMPLETED' || job.status === 'CARRIED' ? 'success' : 'neutral'}>{job.status === 'COMPLETED' ? '已登记完成' : job.status === 'CARRIED' ? '沿用已产数量' : job.status === 'REQUESTED' ? '数量待审批' : job.status === 'CANCELLED' ? '已取消' : '生产中'}</StatusBadge>{job.manualPricing && ' · 改版生产'}{job.wages.some(wage => wage.amount === null) && ' · 待补录提成'}{(job.factReview?.status === 'WAGES_DUE' || job.wageSupplements.some(row => row.status === 'DUE')) && ' · 工资待补发'}</span><ChevronDown aria-hidden className="size-4 shrink-0 transition-transform group-open:rotate-180" /></DisclosureSummary>
+      <DisclosureSummary className="min-h-11 cursor-pointer gap-2 py-2"><MetaList className="flex-1 items-center break-words">{`v${job.workOrderVersion}`}{job.label}{job.workerName}{`${job.status === 'CARRIED' ? carriedProductionQuantity(job.snapshot) : job.completedQty?.toString() ?? job.plannedQty.toString()} 个`}<StatusBadge tone={job.status === 'COMPLETED' || job.status === 'CARRIED' ? 'success' : 'neutral'}>{job.status === 'COMPLETED' ? '已登记完成' : job.status === 'CARRIED' ? '沿用已产数量' : job.status === 'REQUESTED' ? '数量待审批' : job.status === 'CANCELLED' ? '已取消' : '生产中'}</StatusBadge>{job.manualPricing && '改版生产'}{job.wages.some(wage => wage.amount === null) && '待补录提成'}{(job.factReview?.status === 'WAGES_DUE' || job.wageSupplements.some(row => row.status === 'DUE')) && '工资待补发'}</MetaList><DisclosureIndicator /></DisclosureSummary>
       <div className="space-y-4 pt-3">
         <ProductionTaskStyles styles={job.styles} />
         {needsReview && <p role="status" className="text-sm text-warning-foreground">历史生产待核对：{job.factReview!.reason}</p>}
@@ -62,9 +61,9 @@ export async function ProductionJobPanel({ orderId }: { orderId: string }) {
           <LateWageDueNote evidence={job.factReview.evidence} />
           <ProductionFactReviewForm jobId={job.id} jobRevision={job.revision} reviewRevision={job.factReview.revision} mode="DISMISS_WAGE" /></div>}
         {job.workDate && <p className="text-sm">实际生产日期：{formatYmd(job.workDate.toISOString().slice(0, 10))}</p>}
-        {job.wages.map(wage => <p key={wage.id} className="text-sm">{wage.worker.displayName}：{wage.amount === null ? '待补录提成' : formatMoney(wage.amount)}{wage.settlementId ? ' · 已结算' : ''}</p>)}
+        {job.wages.map(wage => <p key={wage.id} className="text-sm">{wage.worker.displayName}：{wage.amount === null ? '待补录提成' : formatMoney(wage.amount)}{wage.settlementId ? '（已结算）' : ''}</p>)}
         {job.wageSupplements.map(row => <div key={row.id} className="space-y-2">
-          <p role={row.status === 'DUE' ? 'status' : undefined} className="text-sm">{row.worker.displayName}：已结算 {formatMoney(row.previousAmount)}；{row.workerId === job.workerId ? '本人提成' : '协作提成'}{row.status === 'DUE' ? '待补发' : '补发已关闭'} {formatMoneyDelta(row.commissionAmount)}，抵扣保底后应补 {row.expectedAmount === null ? '待核定' : formatMoney(row.expectedAmount)}{row.status === 'DISMISSED' && row.resolutionReason ? ` · 关闭依据：${row.resolutionReason}` : ''}</p>
+          <p role={row.status === 'DUE' ? 'status' : undefined} className="text-sm">{row.worker.displayName}：已结算 {formatMoney(row.previousAmount)}；{row.workerId === job.workerId ? '本人提成' : '协作提成'}{row.status === 'DUE' ? '待补发' : '补发已关闭'} {formatMoneyDelta(row.commissionAmount)}，抵扣保底后应补 {row.expectedAmount === null ? '待核定' : formatMoney(row.expectedAmount)}{row.status === 'DISMISSED' && row.resolutionReason ? `；关闭依据：${row.resolutionReason}` : ''}</p>
           {row.status === 'DUE' && <WageSupplementCloseForm supplementId={row.id} revision={row.revision} workerName={row.worker.displayName} workDate={row.workDate.toISOString().slice(0, 10)}
             commissionAmount={row.commissionAmount.toString()} expectedAmount={row.expectedAmount?.toString() ?? null} />}
         </div>)}

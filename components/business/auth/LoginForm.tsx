@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useRef, useSyncExternalStore } from 'react';
 import { returnPathWithLegacyOrderHash } from '@/lib/order/order-link';
+import { authInputClassName } from './auth-input';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -16,10 +17,6 @@ function subscribeHash(listener: () => void) {
   window.addEventListener('hashchange', listener);
   return () => window.removeEventListener('hashchange', listener);
 }
-
-const inputClassName =
-  'border-muted-foreground/80 bg-card dark:bg-card dark:aria-invalid:border-destructive ' +
-  'aria-invalid:ring-0 focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring';
 
 export function LoginForm({ from }: { from: string }) {
   const formRef = useRef<HTMLFormElement>(null);
@@ -53,7 +50,7 @@ export function LoginForm({ from }: { from: string }) {
         key={state?.username ?? ''}
         id="username"
         name="username"
-        className={inputClassName}
+        className={authInputClassName}
         defaultValue={state?.username ?? ''}
         type="text"
         autoComplete="username"
@@ -79,7 +76,7 @@ export function LoginForm({ from }: { from: string }) {
       <Input
         id="password"
         name="password"
-        className={inputClassName}
+        className={authInputClassName}
         type="password"
         autoComplete="current-password"
         required

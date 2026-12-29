@@ -112,7 +112,7 @@ test('新地址只填纸箱费时快递费待核价，管理员填写后才能�
     const id = await submitOrder(sales, 1000);
     await login(page, { from: '/orders' });
     const form = await previewSplit(page, id, 1, 2, 500, { province: '香港', carton: '3.00', reason: '加固纸箱' });
-    await expect(form.getByRole('status')).toContainText('地址 2 · 快递费 待核价 · 纸箱费 ¥ 3.00');
+    await expect(form.getByRole('status')).toContainText('地址 2：快递费 待核价，纸箱费 ¥ 3.00');
     await saveSplit(form, id, 2);
     expect((await freight(id)).shipments[1]).toEqual({ quantity: 500, shipping: 'PENDING_AMOUNT', carton: '3.00' });
     await confirmPendingFreight(page, id, { 2: '46.00' }, '香港专线报价');
@@ -139,7 +139,7 @@ test('顺丰到付工单分出 500 件到新地址，预览与保存的快递费
 
     await login(page, { username: E2E_USERS.owner.username, password: E2E_PASSWORD, from: '/orders' });
     const form = await previewSplit(page, id, 1, 2, 500);
-    await expect(form.getByRole('status')).toContainText('地址 2 · 快递费 ¥ 0.00');
+    await expect(form.getByRole('status')).toContainText('地址 2：快递费 ¥ 0.00');
     await saveSplit(form, id, 2);
     expect(await freight(id)).toEqual({ ...before, shipments: [{ quantity: 500, shipping: '0.00', carton: '3.00' }, { quantity: 500, shipping: '0.00', carton: '0.00' }] });
     expect(await withDb(async db => (await db.query(`SELECT c.status::text, u.username, c."finalizedAt" IS NOT NULL AS timed
@@ -163,7 +163,7 @@ test('顺丰到付寄样单提交后，销售把 1 件样品分到新地址，�
   const before = await freight(id);
 
   const form = await previewSplit(page, id, 1, 2, 1);
-  await expect(form.getByRole('status')).toContainText('地址 2 · 快递费 ¥ 0.00');
+  await expect(form.getByRole('status')).toContainText('地址 2：快递费 ¥ 0.00');
   await saveSplit(form, id, 2);
   expect(await freight(id)).toEqual({ ...before, shipments: [{ ...before.shipments[0]!, quantity: 1 }, { quantity: 1, shipping: '0.00', carton: '0.00' }] });
   expect(await withDb(async db => (await db.query(`SELECT c.status::text, u.username, c."finalizedAt" IS NOT NULL AS timed
@@ -544,8 +544,8 @@ test('同一工单再次分货时，纸箱费按整单只收一次', async ({ pa
 
     const form = await previewSplit(page, id, 2, 3, 250);
     const preview = form.getByRole('status');
-    await expect(preview).toContainText('地址 2 · 快递费 ¥ 4.30 · 纸箱费 ¥ 0.00');
-    await expect(preview).toContainText('地址 3 · 快递费 ¥ 4.30 · 纸箱费 ¥ 0.00');
+    await expect(preview).toContainText('地址 2：快递费 ¥ 4.30，纸箱费 ¥ 0.00');
+    await expect(preview).toContainText('地址 3：快递费 ¥ 4.30，纸箱费 ¥ 0.00');
     await expect(preview).toContainText('差额 ¥ 2.80');
     await saveSplit(form, id, 3);
 

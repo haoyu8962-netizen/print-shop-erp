@@ -35,7 +35,7 @@ export function WarehouseMaintenance(props: Props) {
           <Label htmlFor={`${formId}-name`}>{label}名称</Label>
           <Input key={props.updatedAt} id={`${formId}-name`} name="name" defaultValue={props.name} maxLength={64} disabled={pending} {...(error ? formMessageA11yProps(`${formId}-name`, 'error') : {})} />
           {error ? <FormMessage fieldId={`${formId}-name`} tone="error">{error}</FormMessage> : null}
-          <PendingButton pending={pending} pendingLabel="正在保存…">保存名称</PendingButton>
+          <PendingButton pending={pending} pendingLabel="正在保存…" variant="outline">保存名称</PendingButton>
         </form>
       </Disclosure>
       {props.isDefault ? <p className="py-3 text-sm text-muted-foreground">默认{label}不能停用</p> : <>

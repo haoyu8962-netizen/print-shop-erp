@@ -10,12 +10,11 @@ import {
 import { fullDayNormalHours } from '@/lib/salary/full-day-hours';
 import { getActiveWorkHours } from '@/lib/salary/rules';
 import { roleLabel, workerTypeLabel } from '@/lib/auth/role-labels';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { AttendanceRecordDialog } from '@/components/business/attendance/AttendanceRecordDialog';
-import { EmptyState, PageHeader } from '@/components/ui-business';
+import { EmptyState, MetaList, PageHeader } from '@/components/ui-business';
 import { requirePermission } from '@/lib/auth/permissions';
 import { parseStrictYmd } from '@/lib/auth/schemas';
 import { currentShanghaiMonth } from '@/lib/dashboard/shanghai-clock';
@@ -92,24 +91,20 @@ export default async function ForemanAttendancePage({ searchParams }: PageProps)
       <PageHeader
         title="工时录入"
         subtitle={
-          <>
-            按半天记录上班和请假；时薪岗位另填工时。
-            {workHours ? (
-              <>
-                {' · '}当前工时段:{' '}
-                <span className="font-sans tabular-nums">
-                  {workHours.morning.start}–{workHours.morning.end} +{' '}
-                  {workHours.afternoon.start}–{workHours.afternoon.end}
-                </span>
-                ，加班 <span className="font-sans tabular-nums">{workHours.otStart}</span> 起
-              </>
-            ) : (
-              <span className="text-destructive">
-                {' '}
-                · 未配置工时规则，暂不能快速填&ldquo;全勤&rdquo;
+          workHours ? (
+            <>
+              标准工时{' '}
+              <span className="font-sans tabular-nums">
+                {workHours.morning.start}–{workHours.morning.end}、
+                {workHours.afternoon.start}–{workHours.afternoon.end}
               </span>
-            )}
-          </>
+              ，加班 <span className="font-sans tabular-nums">{workHours.otStart}</span> 起
+            </>
+          ) : (
+            <span className="text-destructive">
+              未配置工时规则，暂不能快速填&ldquo;全勤&rdquo;
+            </span>
+          )
         }
       />
 
@@ -137,109 +132,101 @@ export default async function ForemanAttendancePage({ searchParams }: PageProps)
           }
         />
       ) : (
-        <div className="space-y-6">
-          <div className="rounded-xl border bg-card p-4 shadow-sm">
-            <div className="text-sm font-semibold">
-              {selectedWorker.displayName}
-              <span className="ml-2 text-xs text-muted-foreground">
-                ({roleLabel(selectedWorker.role)}
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h2 className="text-base font-semibold">{selectedWorker.displayName}</h2>
+              <MetaList className="text-xs text-muted-foreground">
+                {roleLabel(selectedWorker.role)}
                 {selectedWorker.workerType
-                  ? ` · ${workerTypeLabel(selectedWorker.workerType)}`
-                  : ''}
-                {' · '}
-                {selectedWorker.username})
-              </span>
-            </div>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <Badge variant="secondary">实际上班 {workedDays} 天</Badge>
-              <Badge variant="outline">请假 {leaveDays} 天</Badge>
-              <Badge variant="outline">
+                  ? workerTypeLabel(selectedWorker.workerType)
+                  : null}
                 {EMPLOYMENT_LABELS[selectedWorker.employmentType]}
-              </Badge>
+                {selectedWorker.username}
+              </MetaList>
             </div>
-            {/* 员工筛选走 next/form 软导航，React 会按位置复用日历。key 带上员工与月份，
-                切换员工后所有日卡（展开态）与录入面板（useState 初值）整体重建，
-                杜绝用 A 的输入值、B 的 workerId 保存（服务端按 workerId_date upsert）。 */}
-            <div
-              key={`${selectedWorker.id}|${selectedMonth}`}
-              className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4 lg:grid-cols-7"
-            >
-              {dates.map((d) => {
-                const att = attendanceByDate.get(d);
-                const dayOfWeek = new Date(d + 'T00:00:00Z').getUTCDay();
-                return (
-                  <Disclosure
-                    key={`${selectedWorker.id}|${d}`}
-                    className={`min-w-0 rounded-md border p-2 text-xs open:col-span-full ${
-                      att ? 'bg-muted/40' : 'bg-background'
-                    }`}
-                  >
-                    <DisclosureSummary className="block font-normal">
-                      <span className="flex items-center justify-between">
-                        <span className="font-sans tabular-nums">{d.slice(8)}</span>
-                        <span className="text-muted-foreground">
-                          {['日', '一', '二', '三', '四', '五', '六'][dayOfWeek]}
-                        </span>
-                      </span>
-                      {att ? (
-                        <span className="mt-1 block font-sans tabular-nums text-xs leading-tight">
-                          上班 {String(att.workUnits)} 天
-                          {Number(att.leaveUnits) > 0 ? (
-                            <>
-                              <br />请假 {String(att.leaveUnits)} 天
-                            </>
-                          ) : null}
-                          {Number(att.normalHours) > 0 ? (
-                            <>
-                              <br />N {String(att.normalHours)}
-                            </>
-                          ) : null}
-                          {Number(att.otHours) > 0 ? (
-                            <>
-                              <br />O {String(att.otHours)}
-                            </>
-                          ) : null}
-                        </span>
-                      ) : (
-                        <Badge variant="outline" className="mt-1 text-xs">
-                          未录
-                        </Badge>
-                      )}
-                    </DisclosureSummary>
-                    <AttendanceRecordDialog
-                      workerId={selectedWorker.id}
-                      workerName={selectedWorker.displayName}
-                      workerType={selectedWorker.workerType}
-                      date={d}
-                      existing={
-                        att
-                          ? {
-                              normalHours: String(att.normalHours),
-                              otHours: String(att.otHours),
-                              workUnits: String(att.workUnits),
-                              leaveUnits: String(att.leaveUnits),
-                              leaveType: att.leaveType,
-                              remark: att.remark,
-                            }
-                          : undefined
-                      }
-                      quickFill={
-                        selectedWorker.workerType === WorkerType.PACKER &&
-                        fullDayNormal !== null &&
-                        workHours
-                          ? {
-                              normalHours: fullDayNormal,
-                              otStartHour: workHours.otStart,
-                            }
-                          : undefined
-                      }
-                    />
-                  </Disclosure>
-                );
-              })}
-            </div>
+            <MetaList className="text-sm tabular-nums">
+              <>实际上班 {workedDays} 天</>
+              <>请假 {leaveDays} 天</>
+            </MetaList>
           </div>
-        </div>
+          <p className="text-xs text-muted-foreground">点击日期录入当天考勤。</p>
+          {/* 员工筛选走 next/form 软导航，React 会按位置复用日历。key 带上员工与月份，
+              切换员工后所有日卡（展开态）与录入面板（useState 初值）整体重建，
+              杜绝用 A 的输入值、B 的 workerId 保存（服务端按 workerId_date upsert）。 */}
+          <div
+            key={`${selectedWorker.id}|${selectedMonth}`}
+            className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4 lg:grid-cols-7"
+          >
+            {dates.map((d) => {
+              const att = attendanceByDate.get(d);
+              const dayOfWeek = new Date(d + 'T00:00:00Z').getUTCDay();
+              return (
+                <Disclosure
+                  key={`${selectedWorker.id}|${d}`}
+                  className={`min-w-0 rounded-md border p-2 text-xs open:col-span-full ${
+                    att ? 'bg-muted/40' : 'bg-background'
+                  }`}
+                >
+                  <DisclosureSummary className="block font-normal">
+                    <span className="flex items-center justify-between">
+                      <span className="font-sans tabular-nums">{d.slice(8)}</span>
+                      <span className="text-muted-foreground">
+                        {['日', '一', '二', '三', '四', '五', '六'][dayOfWeek]}
+                      </span>
+                    </span>
+                    {att ? (
+                      <span className="mt-1 block font-sans tabular-nums text-xs leading-tight">
+                        上班 {String(att.workUnits)} 天
+                        {Number(att.leaveUnits) > 0 ? (
+                          <>
+                            <br />请假 {String(att.leaveUnits)} 天
+                          </>
+                        ) : null}
+                        {Number(att.normalHours) > 0 ? (
+                          <>
+                            <br />正常 {String(att.normalHours)} 小时
+                          </>
+                        ) : null}
+                        {Number(att.otHours) > 0 ? (
+                          <>
+                            <br />加班 {String(att.otHours)} 小时
+                          </>
+                        ) : null}
+                      </span>
+                    ) : (
+                      <span className="sr-only">未录</span>
+                    )}
+                  </DisclosureSummary>
+                  <AttendanceRecordDialog
+                    workerId={selectedWorker.id}
+                    workerName={selectedWorker.displayName}
+                    workerType={selectedWorker.workerType}
+                    date={d}
+                    existing={
+                      att
+                        ? {
+                            normalHours: String(att.normalHours),
+                            otHours: String(att.otHours),
+                            workUnits: String(att.workUnits),
+                            leaveUnits: String(att.leaveUnits),
+                            leaveType: att.leaveType,
+                            remark: att.remark,
+                          }
+                        : undefined
+                    }
+                    quickFill={
+                      selectedWorker.workerType === WorkerType.PACKER &&
+                      fullDayNormal !== null
+                        ? { normalHours: fullDayNormal }
+                        : undefined
+                    }
+                  />
+                </Disclosure>
+              );
+            })}
+          </div>
+        </section>
       )}
     </div>
   );

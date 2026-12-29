@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import {
   DisabledReason,
   FormMessage,
+  MetaList,
   formMessageA11yProps,
   PendingButton,
 } from '@/components/ui-business';
@@ -123,8 +124,8 @@ export function RuleForm({
           f === AMOUNT_PAYLOAD_FIELD,
         ) ? (
           <p className="text-xs text-muted-foreground">
-            金额类占位符（<code className="rounded-md bg-muted px-1">{`{${AMOUNT_PAYLOAD_FIELD}}`}</code>
-            总金额）只是千分位数字，<strong>不含</strong>货币符号。需要 ¥ 请在模板里手写。
+            <code className="rounded-md bg-muted px-1">{`{${AMOUNT_PAYLOAD_FIELD}}`}</code>
+            不含货币符号，需要 ¥ 请写在模板里。
           </p>
         ) : null}
       </div>
@@ -140,18 +141,19 @@ export function RuleForm({
         </legend>
         {managementRole ? (
           <div className="text-sm">
-            <p>
-              接收人：
-              <strong>
-                {managementRole === 'factoryConfirmer'
-                  ? '工厂确认人'
-                  : '老板'}
-              </strong>
-              {' · '}
+            <MetaList className="items-center">
+              <>
+                接收人：
+                <strong>
+                  {managementRole === 'factoryConfirmer'
+                    ? '工厂确认人'
+                    : '老板'}
+                </strong>
+              </>
               <Link href="/owner/settings" className="font-medium underline">
                 管理接收群
               </Link>
-            </p>
+            </MetaList>
             {/* Preserve legacy bindings for rollback compatibility. Runtime
                 routing ignores them for managed events, and direct form
                 editing cannot silently delete historical configuration. */}
@@ -256,7 +258,7 @@ export function RuleForm({
       </label>
 
       {state?.status === 'error' ? (
-        <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+        <p role="alert" className="text-sm text-destructive">
           {state.message}
         </p>
       ) : null}

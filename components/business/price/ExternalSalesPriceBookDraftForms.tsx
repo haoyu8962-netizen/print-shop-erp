@@ -541,7 +541,7 @@ export function CreateCustomerPriceBookDraftForm({
       className={
         presentation === 'dialog'
           ? 'min-w-0 space-y-3'
-          : 'mt-4 min-w-0 space-y-3 rounded-lg border border-dashed p-3'
+          : 'min-w-0 space-y-3 border-t pt-4'
       }
     >
       <input type="hidden" name="purpose" value={purpose} />
@@ -695,17 +695,15 @@ export function PublishCustomerPriceBookDraftForm({
         aria-labelledby={`publish-summary-${priceBookId}`}
         className="space-y-4"
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 id={`publish-summary-${priceBookId}`} className="font-medium">
-            确认本次价格变更
-          </h3>
-        </div>
+        <h3 id={`publish-summary-${priceBookId}`} className="font-medium">
+          确认本次价格变更
+        </h3>
 
         <dl className="grid gap-3 text-sm [&_dt]:shrink-0 [&_dd]:min-w-0 [&_dd]:text-right [&_dd]:break-words">
           <div className="flex justify-between gap-3">
             <dt className="text-muted-foreground">变更范围</dt>
             <dd className="font-sans tabular-nums">
-              {impact?.changedItemCount ?? '—'} 个收费项目 ·{' '}
+              {impact?.changedItemCount ?? '—'} 个收费项目、
               {impact?.changedRuleCount ?? '—'} 条规则
             </dd>
           </div>
@@ -739,12 +737,12 @@ export function PublishCustomerPriceBookDraftForm({
         </dl>
 
         {!hasChanges ? (
-          <p role="alert" className="rounded-md border border-destructive/30 bg-background p-2 text-xs text-destructive">
+          <p role="alert" className="text-sm text-destructive">
             草稿和当前生效版没有可发布的差异。
           </p>
         ) : null}
         {!validationPassed ? (
-          <div className="space-y-2 rounded-md border border-destructive/30 bg-background p-2 text-xs text-destructive">
+          <div className="space-y-2 text-sm text-destructive">
             <p className="font-medium">发布检查未通过，请先修正以下问题：</p>
             <ul className="space-y-1.5">
               {impact?.validationIssues?.map((issue, index) => (
@@ -764,12 +762,12 @@ export function PublishCustomerPriceBookDraftForm({
           </div>
         ) : null}
 
-        <p className="rounded-md border border-warning/40 bg-warning/10 p-2 text-xs leading-5 text-warning-foreground">
+        <p className="text-sm text-warning-foreground">
           已开工单价格不变；新价格仅用于发布后新建或重新报价的工单。
         </p>
 
         {requiresHighRiskConfirmation ? (
-          <div className="space-y-3 rounded-lg border border-warning/40 bg-warning/10 p-3">
+          <div className="space-y-3 border-t pt-4">
             <p className="text-sm font-medium text-warning-foreground">
               检测到 {impact?.highRiskRuleCount} 条高风险报价变更
             </p>
@@ -778,8 +776,9 @@ export function PublishCustomerPriceBookDraftForm({
               或价格在 0 元与非零之间、无报价与有报价之间切换，
               以及有效规则新增、移除或启停时，需要单独确认。
             </p>
-            <label className="flex min-h-11 cursor-pointer items-start gap-1 rounded-md border pr-3 text-sm has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:text-muted-foreground">
+            <label className="flex min-h-11 cursor-pointer items-start text-sm has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:text-muted-foreground">
               <Checkbox
+                className="-ml-3"
                 name="confirmedHighRisk"
                 value="true"
                 checked={confirmedHighRisk}
@@ -910,7 +909,7 @@ export function DiscardCustomerPriceBookDraftForm({
       action={formAction}
       aria-label="放弃价目草稿"
       aria-busy={pending}
-      className="min-w-0 space-y-3 rounded-lg border border-destructive/30 p-3"
+      className="min-w-0 space-y-3"
     >
       <input type="hidden" name="priceBookId" value={priceBookId} />
       <input
@@ -1146,19 +1145,20 @@ function MatchCheckboxGroup<T extends string>({
   const visibleValues =
     values ?? (Object.keys(labels) as T[]);
   return (
-    <fieldset className="min-w-0 rounded-lg border p-3">
-      <legend className="px-1 text-sm font-medium">
+    <fieldset className="min-w-0">
+      <legend className="text-sm font-medium">
         {legend}
         {required ? '（必选）' : '（不选表示不限）'}
       </legend>
-      <div className="mt-2 grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mt-1 grid min-w-0 gap-x-4 sm:grid-cols-2 lg:grid-cols-4">
         {visibleValues.map(
           (value) => (
             <label
               key={value}
-              className="flex min-h-11 min-w-0 cursor-pointer items-center gap-1 rounded-lg border bg-background pr-2 text-sm has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:text-muted-foreground"
+              className="flex min-h-11 min-w-0 cursor-pointer items-center text-sm has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:text-muted-foreground"
             >
               <Checkbox
+                className="-ml-3"
                 name={name}
                 value={value}
                 defaultChecked={defaultValues.includes(value)}
@@ -1485,7 +1485,7 @@ function DraftRuleCoreFields({ model }: { model: ReturnType<typeof useDraftRuleE
         <>
           <div className="min-w-0 space-y-2 text-sm">
             <p className="font-medium">费用分类</p>
-            <p className="admin-wrap-anywhere min-h-11 rounded-lg border bg-muted/40 px-3 py-2.5">
+            <p className="admin-wrap-anywhere">
               {rule.categoryName}
             </p>
           </div>
@@ -1494,7 +1494,7 @@ function DraftRuleCoreFields({ model }: { model: ReturnType<typeof useDraftRuleE
       {isShipping ? (
         <div className="min-w-0 space-y-2 text-sm">
           <p className="font-medium">适用地区</p>
-          <p className="admin-wrap-anywhere min-h-11 rounded-lg border bg-muted/40 px-3 py-2.5">
+          <p className="admin-wrap-anywhere">
             {rule.shippingScopeLabel}
           </p>
         </div>
@@ -1630,18 +1630,15 @@ function DraftRuleProcessingFields({ model }: { model: ReturnType<typeof useDraf
   return (<>
     {isProcessing ? (
       <Disclosure
-        className="min-w-0 rounded-xl border bg-muted/20 p-3"
+        className="min-w-0 border-t pt-2"
         open={hasMatchErrors || undefined}
       >
         <DisclosureSummary className="font-semibold">
           适用范围
         </DisclosureSummary>
         <div className="mt-3 space-y-4">
-          <p className="text-xs leading-5 text-muted-foreground">
-            仅在适用范围变化时修改。
-          </p>
           {rule.matchValidationErrors.length > 0 ? (
-            <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+            <div role="alert" className="text-sm text-destructive">
               <p className="font-medium">原适用条件需重新确认：</p>
               <ul className="mt-1 list-disc space-y-1 pl-5">
                 {rule.matchValidationErrors.map((message) => (
@@ -1692,7 +1689,7 @@ function DraftRuleProcessingFields({ model }: { model: ReturnType<typeof useDraf
               {rule.match.pricingRoutes.includes(
                 OrderItemPricingRoute.MANUAL_QUOTE,
               ) ? (
-                <p className="rounded-lg border border-warning/40 bg-warning/10 p-2 text-xs text-warning-foreground">
+                <p className="text-xs text-warning-foreground">
                   历史规则仅可查看；新规则限选三种计价方式。
                 </p>
               ) : null}

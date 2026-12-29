@@ -127,7 +127,7 @@ describe('工作台关注列表预览', () => {
   it.each(scenarios)('$kind 无数据展示对应空态，无空列表和无意义的查看全部入口', async (scenario) => {
     const html = renderToStaticMarkup(await scenario.render(true));
     expect(html).toContain(scenario.emptyText);
-    expect(html).toContain('0 条');
+    expect(html).not.toContain('0 条');
     expect(html).not.toMatch(/<ul\b/);
     expect(html).not.toContain('查看全部');
   });
@@ -189,7 +189,7 @@ describe('超计划报工数量呈现', () => {
   it('预览展示审计数量和报工人，不从冲突备注生成计划或超出量', async () => {
     const html = renderToStaticMarkup(await scenarios[3].render(false));
     expect(html).toContain('实际合计 130');
-    expect(html).toContain('合格 120 · 不良 4 · 返工 6');
+    for (const text of ['合格 120', '不良 4', '返工 6']) expect(html).toContain(text);
     expect(html).toContain('报工人小张');
     expect(html).not.toContain('999');
     expect(html).not.toContain('888');

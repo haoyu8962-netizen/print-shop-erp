@@ -2,9 +2,8 @@ import Link from 'next/link';
 import { AdminPagination } from '@/components/business/admin/AdminDataTable';
 import { parsePositiveInt } from '@/lib/admin/table';
 import { BackgroundJobActionButton } from '@/components/business/admin/BackgroundJobActionButton';
-import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
-import { PageHeader, StatusBadge as UiStatusBadge, TableEmptyState, TableScrollArea } from '@/components/ui-business';
+import { MetaList, PageHeader, StatCard, StatGroup, StatusBadge as UiStatusBadge, TableEmptyState, TableScrollArea } from '@/components/ui-business';
 import { requirePermission } from '@/lib/auth/permissions';
 import { listBackgroundJobs } from '@/lib/background-jobs/repository';
 import { getBackgroundJobHealth } from '@/lib/background-jobs/health';
@@ -48,35 +47,44 @@ export default async function BackgroundJobsPage({ searchParams }: {
         title="后台任务"
       />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Metric label="轻任务待处理" value={health.pending.LIGHT} />
-        <Metric label="重任务待处理" value={health.pending.HEAVY} />
-        <Metric label="执行中" value={health.running} />
-        <Link href="/owner/background-jobs?status=failed" aria-label="查看失败的后台任务" className="grid items-stretch rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"><Metric
+      <StatGroup className="grid-cols-2 lg:grid-cols-4">
+        <StatCard label="轻任务待处理" value={`${health.pending.LIGHT}`} />
+        <StatCard label="重任务待处理" value={`${health.pending.HEAVY}`} />
+        <StatCard label="执行中" value={`${health.running}`} />
+        <Link href="/owner/background-jobs?status=failed" aria-label="查看失败的后台任务" className="grid items-stretch focus-visible:outline-2 focus-visible:outline-ring"><StatCard
           label="24 小时内失败"
-          value={health.deadLast24h}
+          value={`${health.deadLast24h}`}
           // 只有非通知类死信才标红：企业微信抖一次就能产出上百条通知死信，
           // 一直红着反而让人对这个数字脱敏。通知的部分放在副标里。
-          alert={health.deadLast24h - health.deadNotificationLast24h > 0}
-          note={
+          className={health.deadLast24h - health.deadNotificationLast24h > 0 ? 'text-destructive' : undefined}
+          hint={
             health.deadNotificationLast24h > 0
               ? `其中通知 ${health.deadNotificationLast24h} 条（见推送日志）`
               : undefined
           }
         /></Link>
-      </div>
+      </StatGroup>
 
-      <div className="rounded-xl border bg-card p-4 text-sm shadow-sm">
-        <div className="font-medium">在线的后台处理进程</div>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {health.activeWorkers.length ? health.activeWorkers.map((worker, index) => (
-            <Badge key={`${worker.queue}-${index}`} variant="outline">
-              {backgroundJobQueueLabel(worker.queue)} · {formatDateTimeShanghai(worker.lastSeenAt)}
-              {worker.queue === 'HEAVY' ? ` · PDF ${worker.pdfReady === true ? '可用' : worker.pdfReady === false ? '暂不可用' : '状态未知'}` : ''}
-            </Badge>
-          )) : <span className="text-destructive">未检测到在线的后台处理进程</span>}
-        </div>
-      </div>
+      {health.activeWorkers.length ? (
+        <section className="space-y-1 text-sm">
+          <h2 className="font-medium">在线的后台处理进程</h2>
+          <ul className="space-y-1">
+            {health.activeWorkers.map((worker, index) => (
+              <li key={`${worker.queue}-${index}`}>
+                <MetaList>
+                  {backgroundJobQueueLabel(worker.queue)}
+                  {`最近心跳 ${formatDateTimeShanghai(worker.lastSeenAt)}`}
+                  {worker.queue === 'HEAVY'
+                    ? `PDF ${worker.pdfReady === true ? '可用' : worker.pdfReady === false ? '暂不可用' : '状态未知'}`
+                    : null}
+                </MetaList>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : (
+        <p className="text-sm text-destructive">未检测到在线的后台处理进程</p>
+      )}
 
       <TableScrollArea label="后台任务列表" className="rounded-xl border bg-card shadow-sm">
         <table className="w-full text-sm">
@@ -99,9 +107,9 @@ export default async function BackgroundJobsPage({ searchParams }: {
               <tr key={job.id}>
                 <td className="px-3 py-2 text-xs">{formatDateTimeShanghai(job.createdAt)}</td>
                 <td className="px-3 py-2 text-xs">{backgroundJobTypeLabel(job.type)}</td>
-                <td className="px-3 py-2"><Badge variant="outline">{backgroundJobQueueLabel(job.queue)}</Badge></td>
+                <td className="px-3 py-2 text-xs">{backgroundJobQueueLabel(job.queue)}</td>
                 <td className="px-3 py-2"><JobStatus status={job.status} /></td>
-                <td className="px-3 py-2 text-right font-mono text-xs">{job.attempts}/{job.maxAttempts}</td>
+                <td className="px-3 py-2 text-right font-sans text-xs tabular-nums">{job.attempts}/{job.maxAttempts}</td>
                 {/* 通知的永久性投递失败让 job 正常 SUCCEEDED（重试也是同样
                     结果），证据只在 result 里 —— 这里把它提上来，别让一行
                     「一条都没送到」的任务在 ops 页看起来全绿。 */}
@@ -115,8 +123,10 @@ export default async function BackgroundJobsPage({ searchParams }: {
         </table>
       </TableScrollArea>
       {failedOnly ? <Link className={buttonVariants({ variant: 'outline' })} href="/owner/background-jobs">查看全部任务</Link> : null}
-      <AdminPagination basePath="/owner/background-jobs" page={jobsPage.page} pageSize={pageSize}
-        pageCount={jobsPage.pageCount} total={jobsPage.total} queryParams={{ status: failedOnly ? 'failed' : undefined, pageSize }} />
+      {jobsPage.total > 0 ? (
+        <AdminPagination basePath="/owner/background-jobs" page={jobsPage.page}
+          pageCount={jobsPage.pageCount} total={jobsPage.total} queryParams={{ status: failedOnly ? 'failed' : undefined, pageSize }} />
+      ) : null}
     </div>
   );
 }
@@ -174,21 +184,6 @@ function JobOperation({ job }: {
     );
   }
   return '—';
-}
-
-function Metric({ label, value, alert = false, note }: {
-  label: string;
-  value: number;
-  alert?: boolean;
-  note?: string;
-}) {
-  return (
-    <div className="rounded-xl border bg-card p-4 shadow-sm">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className={`mt-1 text-2xl font-semibold ${alert ? 'text-destructive' : ''}`}>{value}</div>
-      {note ? <div className="mt-1 text-xs text-muted-foreground">{note}</div> : null}
-    </div>
-  );
 }
 
 function JobStatus({ status }: { status: BackgroundJobStatus }) {

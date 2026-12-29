@@ -36,7 +36,7 @@ export function ProductCategoryNodesTable({
       <TableBody>
         {nodes.map((node) => {
           const depth = Math.max(0, node.path.split('.').length - 2);
-          const prefix = depth > 0 ? `${'· '.repeat(depth)}` : '';
+          const prefix = '　'.repeat(depth);
           return (
             <TableRow
               key={node.id}

@@ -32,9 +32,9 @@ describe('AccountsTable responsive boundary', () => {
     const html = renderToStaticMarkup(<AccountsTable accounts={[account]} />);
 
     expect(html).toContain('aria-label="账号列表"');
-    expect(html).toContain('class="grid gap-3 lg:hidden"');
+    expect(html).toContain('class="divide-y lg:hidden"');
     expect(html).toContain('class="hidden lg:block"');
-    expect(html).toContain('min-w-[71rem] table-fixed');
+    expect(html).toContain('min-w-[58rem] table-fixed');
     expect(html).toContain('admin-wrap-anywhere');
     expect(html).toContain(`title="${longUsername}"`);
     expect(html).toContain(`title="${longDisplayName}"`);

@@ -151,7 +151,7 @@ test('single owner dispatch, quantity approval, wages and external sales state',
     await page.keyboard.press('Escape');
     await expect(page.getByRole('alertdialog')).toBeHidden();
     await workerPage.goto('/worker/salary');
-    await expect(workerPage.getByRole('heading', { name: '完工提成 · 待结算' })).toBeVisible();
+    await expect(workerPage.getByRole('heading', { name: '待结算完工提成' })).toBeVisible();
     await gates(workerPage, info, 'worker-wages');
     const states = await withDb(async db => (await db.query('SELECT o.status, p.status AS packing FROM "Order" o JOIN "ProductionOperation" p ON p."orderId"=o.id AND p."operationType"=\'PACKING\' WHERE o.id=$1', [fixture.id])).rows[0]);
     expect(states).toEqual({ status: 'PACKING', packing: 'PENDING' });

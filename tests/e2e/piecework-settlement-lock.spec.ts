@@ -55,7 +55,7 @@ test('确认框打开后工资或考勤有变化时不锁定，核对最新金�
   await candidate.getByRole('button', { name: '锁定结算', exact: true }).click();
   await expect(dialog).toContainText('285.00');
   await confirm.click();
-  await expect(page.getByText('计件结算已锁定')).toBeVisible();
+  await expect(page.getByRole('status', { name: '计件结算已锁定' })).toBeVisible();
   expect(await settlementsOf([row.workerId])).toEqual([{ worker: row.workerId, payable: '285.00' }]);
   expect(errors).toEqual([]);
 });
@@ -179,7 +179,7 @@ test('薪资总览的今日卡片计入今天锁定的以前工作日工资，�
   await page.goto(`/owner/salary/piecework?date=${day}`);
   await page.locator('tr').filter({ hasText: workerId }).getByRole('button', { name: '锁定结算', exact: true }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: '锁定结算', exact: true }).click();
-  await expect(page.getByText('计件结算已锁定')).toBeVisible();
+  await expect(page.getByRole('status', { name: '计件结算已锁定' })).toBeVisible();
   expect(await settlementsOf([workerId])).toEqual([{ worker: workerId, payable: '100.00' }]);
   expect(await overview()).toEqual({ count: before.count + 1, locked: before.locked + 10_000, unpaid: before.unpaid + 10_000, allUnpaid: before.allUnpaid + 10_000 });
   await expect(card('今日已锁定')).toContainText('按锁定时间，含以前工作日');

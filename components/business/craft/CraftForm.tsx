@@ -72,23 +72,21 @@ export function CraftForm(props: Props) {
       <TextField
         id="name"
         label="工艺名"
-        hint="例如：专版单色平烫。"
         required
         disabled={pending}
         error={errs.name?.[0]}
         defaultValue={initial?.name}
       />
 
-      <label className="flex min-h-11 cursor-pointer items-start gap-1 rounded-lg border bg-background pr-3 text-sm has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:text-muted-foreground">
+      <label className="flex min-h-11 w-fit cursor-pointer items-center text-sm has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:text-muted-foreground">
         <Checkbox
+          className="-ml-3"
           name="isOutsource"
           defaultChecked={initial?.isOutsource}
           disabled={pending}
           aria-label="外协工艺"
         />
-        <span className="min-w-0 space-y-1 py-2.5">
-          <span className="block">外协工艺</span>
-        </span>
+        外协工艺
       </label>
 
       {initial?.machineTypes === null ? null : (
@@ -150,13 +148,14 @@ function MachineTypeFields({
   return (
     <fieldset className="min-w-0 space-y-2" aria-describedby={messageId}>
       <legend className="text-sm font-medium">生产机型</legend>
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className="flex flex-wrap gap-x-6">
         {CRAFT_MACHINE_TYPES.map((type) => (
           <label
             key={type}
-            className="flex min-h-11 cursor-pointer items-center gap-1 rounded-lg border bg-background pr-3 text-sm has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:text-muted-foreground"
+            className="flex min-h-11 cursor-pointer items-center text-sm has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:text-muted-foreground"
           >
             <Checkbox
+              className="-ml-3"
               name="machineTypes"
               value={type}
               defaultChecked={selected.includes(type)}

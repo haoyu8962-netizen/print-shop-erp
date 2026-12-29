@@ -116,6 +116,8 @@ test('手机抽屉里的导航同样先确认，确认窗口在最上层可以�
     await page.getByRole('button', { name: '打开/关闭侧边栏菜单' }).first().click();
     await sidebar(page).getByRole('link', { name: '我的工单', exact: true }).click();
     await expect(leaveDialog(page)).toContainText('本单 1 个未上传的设计文件将丢失');
+    // 淡入动画可能还没开始，先等弹窗完全显示，再量对比度。
+    await expect(leaveDialog(page)).toHaveCSS('opacity', '1');
     await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined))));
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
     expect((await new AxeBuilder({ page }).include('[role="alertdialog"]').analyze()).violations).toEqual([]);

@@ -7,7 +7,7 @@ test.beforeEach(assertSupplyChainIsolation);
 
 async function createStyleOutsource(page: Page, orderId: string, sequence: number) {
   await page.goto(`/foreman/outsource/new?orderId=${orderId}`);
-  await page.getByRole('checkbox', { name: new RegExp(`^#${sequence} · 外协回归款${sequence}`) }).check();
+  await page.getByRole('checkbox', { name: new RegExp(`^#${sequence} 外协回归款${sequence}`) }).check();
   await page.getByLabel('外协厂名 *', { exact: true }).fill(`回归外协厂${sequence}`);
   await page.getByLabel('工艺 / 内容', { exact: true }).fill('纯彩印外协');
   const submitted = page.waitForRequest((request) =>
@@ -174,8 +174,8 @@ test('两款数量互换后，旧外协表单被拒绝并列出差异，重新�
   const [firstItem, secondItem] = fixture.itemIds;
   await login(page, { username: E2E_USERS.owner!.username, password: E2E_PASSWORD });
   await page.goto(`/foreman/outsource/new?orderId=${fixture.orderId}`);
-  const firstStyle = page.getByRole('checkbox', { name: /^#1 · 外协回归款1/ });
-  const secondStyle = page.getByRole('checkbox', { name: /^#2 · 外协回归款2/ });
+  const firstStyle = page.getByRole('checkbox', { name: /^#1 外协回归款1/ });
+  const secondStyle = page.getByRole('checkbox', { name: /^#2 外协回归款2/ });
   await firstStyle.check();
   await secondStyle.check();
   await page.getByLabel('外协厂名 *', { exact: true }).fill('数量核对外协厂');
@@ -186,12 +186,12 @@ test('两款数量互换后，旧外协表单被拒绝并列出差异，重新�
   await submit.click();
   const refused = page.getByRole('alert').filter({ hasText: '款式数量已变化' });
   await expect(refused).toBeVisible();
-  await expect(refused).toContainText('#1 · 外协回归款1：原为 100 个，现为 200 个');
-  await expect(refused).toContainText('#2 · 外协回归款2：原为 200 个，现为 100 个');
+  await expect(refused).toContainText('#1 外协回归款1：原为 100 个，现为 200 个');
+  await expect(refused).toContainText('#2 外协回归款2：原为 200 个，现为 100 个');
   expect((await readOutsourceState(fixture.orderId)).rows).toHaveLength(0);
 
-  await expect(page.getByRole('checkbox', { name: '#1 · 外协回归款1 · 数量 200', exact: true })).not.toBeChecked();
-  await expect(page.getByRole('checkbox', { name: '#2 · 外协回归款2 · 数量 100', exact: true })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: '#1 外协回归款1 数量 200', exact: true })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: '#2 外协回归款2 数量 100', exact: true })).not.toBeChecked();
   await expect(page.getByLabel('外协厂名 *', { exact: true })).toHaveValue('数量核对外协厂');
   await expect(page.getByLabel('备注', { exact: true })).toHaveValue('先做第一款');
   await expect(submit).toBeDisabled();

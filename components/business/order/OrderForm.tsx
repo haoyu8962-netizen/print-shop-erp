@@ -405,7 +405,7 @@ function externalQuoteComponentLabel(
       component.adjustmentType === 'FIXED_AMOUNT'
         ? `${passCount}次过版 × ${compactDecimal(component.rate)}元`
         : `${Number(component.units).toLocaleString('zh-CN')}次印刷 × ${compactDecimal(component.rate)}`;
-    return `机烫金 ${foilSummary} · ${calculation}`;
+    return `机烫金 ${foilSummary}（${calculation}）`;
   }
   return displayName;
 }
@@ -1290,7 +1290,7 @@ function useOrderUploads({
         if (!result.ok) {
           (failed[fieldId] ??= []).push(image);
           failureMessages.push(
-            `款式 ${itemIndex + 1} · ${image.prepared.file.name}：${result.message}`,
+            `款式 ${itemIndex + 1}，${image.prepared.file.name}：${result.message}`,
           );
         }
       }
@@ -2528,7 +2528,7 @@ function readOrderQuotePresentation({
       key: fieldId,
       design: { key: watchedItems[index]?.designGroupKey ?? fieldId,
         label: `设计款 ${designGroups.findIndex((group) => group.indexes.includes(index)) + 1}` },
-      specificationLabel: `${watchedItems[index]?.specification || '待选规格'} · ${watchedItems[index]?.quantity ?? 0} 个`,
+      specificationLabel: `${watchedItems[index]?.specification || '待选规格'}，${watchedItems[index]?.quantity ?? 0} 个`,
       label:
         watchedItems[index]?.name?.trim() ||
         ORDER_PRICING_ROUTE_LABELS[
@@ -2591,10 +2591,10 @@ function readOrderQuotePresentation({
         totalAmount: currentLogisticsResult?.suggestedTotal ?? null,
         ...shippingFeesByAddress(currentLogisticsResult),
         shippingLabel: watchedIsSfCollect
-          ? '快递费 · 顺丰到付'
+          ? '快递费（顺丰到付）'
           : watchedShipments.length > 0
-            ? `快递费 中通 · ${watchedShipments.length + 1} 个地址`
-          : `快递费 中通 · ${watchedDestinationProvince || (watchedReceiverAddress?.trim() ? '省份待确认' : '未填地址')}${typeof billableWeight === 'string' || typeof billableWeight === 'number' ? ` · ${billableWeight}kg` : ''}`,
+            ? `快递费（中通，${watchedShipments.length + 1} 个地址）`
+          : `快递费（中通，${watchedDestinationProvince || (watchedReceiverAddress?.trim() ? '省份待确认' : '未填地址')}${typeof billableWeight === 'string' || typeof billableWeight === 'number' ? `，${billableWeight}kg` : ''}）`,
         packagingLabel: `纸箱耗材 ${totalQuantity.toLocaleString('zh-CN')}个`,
         message:
           logisticsQuote?.error ??
@@ -3040,8 +3040,8 @@ function readOrderSubmissionReviewItems({
           : item.frontFoilColors.map(foilColorLabel).join('+') || '不烫金';
         const processSummary =
           item.pricingRoute === OrderItemPricingRoute.COLOR_PRINT
-            ? `彩印${item.lamination !== OrderLamination.NONE ? ` · 覆${LAMINATION_LABELS[item.lamination]}` : ''}${item.foilColors.length > 0 ? ` · ${item.hasLocalFoil ? '局部烫金' : '专版烫金'} ${foilSummary}` : ''}`
-            : `烫金 ${foilSummary}${item.foilTechnique === OrderFoilTechnique.RELIEF ? ' · 浮雕' : item.foilTechnique === OrderFoilTechnique.RAISED ? ' · 激凸' : ''}`;
+            ? `彩印${item.lamination !== OrderLamination.NONE ? `，覆${LAMINATION_LABELS[item.lamination]}` : ''}${item.foilColors.length > 0 ? `，${item.hasLocalFoil ? '局部烫金' : '专版烫金'} ${foilSummary}` : ''}`
+            : `烫金 ${foilSummary}${item.foilTechnique === OrderFoilTechnique.RELIEF ? '，浮雕' : item.foilTechnique === OrderFoilTechnique.RAISED ? '，激凸' : ''}`;
         // The signed quote keeps the engine's wording; only the rail shows current paper names.
         const manualQuoteReasons =
           quote?.status === 'complete'
@@ -3058,10 +3058,10 @@ function readOrderSubmissionReviewItems({
               : undefined,
           specification,
           dimensions,
-          materialSummary: `${ORDER_PRICING_ROUTE_LABELS[item.pricingRoute]} · ${paper?.label ?? (item.paperType ? paperDisplayLabel(item.paperType) : '未选纸张')} ${item.paperWeightGsm ?? '—'}g`,
+          materialSummary: `${ORDER_PRICING_ROUTE_LABELS[item.pricingRoute]}，${paper?.label ?? (item.paperType ? paperDisplayLabel(item.paperType) : '未选纸张')} ${item.paperWeightGsm ?? '—'}g`,
           specificationWarning: item.customSizeRequested || item.manualPaperWeight
             ? `${[item.customSizeRequested ? '自定义尺寸' : null, item.manualPaperWeight ? '手填克重' : null]
-                .filter(Boolean).join('、')} · 需工厂核价`
+                .filter(Boolean).join('、')}，需工厂核价`
             : undefined,
           processSummary,
           facts: [
@@ -3212,7 +3212,7 @@ function readOrderFormPresentation({
     shipmentQuantities: packagingShipments,
   });
   const packagingRowLabel = (index: number) =>
-    `设计款 ${designGroups.findIndex((group) => group.indexes.includes(index)) + 1} · ${watchedItems[index]?.specification || '待选规格'}`;
+    `设计款 ${designGroups.findIndex((group) => group.indexes.includes(index)) + 1}，${watchedItems[index]?.specification || '待选规格'}`;
   const packagingView: OrderPackagingView = {
     rows: packagingRows.map((row, index) => ({
       label: packagingRowLabel(index),
@@ -3470,7 +3470,7 @@ function renderOrderFormExtras(model: ReturnType<typeof useOrderFormController>)
                 >
                   {canAssignExternalSales ? (
                     <div>
-                      <Label htmlFor="externalSalesUserId">
+                      <Label htmlFor="externalSalesUserId" className="block">
                         关联外部销售<RequiredMark />
                       </Label>
                       <NativeSelect
@@ -3678,14 +3678,14 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
                   aria-label="多地址发货"
                   className="mt-4 border-t pt-4"
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-xs font-semibold tracking-widest text-muted-foreground">
+                      <h2 className="text-sm font-semibold">
                         多地址发货
                       </h2>
-                      <p className="mt-1.5 text-xs text-muted-foreground">
-                        主地址承接未分配数量；需要时再增加额外地址。
-                      </p>
+                      {shipmentsArray.fields.length > 0 ? <p className="mt-1.5 text-xs text-muted-foreground">
+                        没有分配到其他地址的数量发往主地址。
+                      </p> : null}
                     </div>
                     <Button
                       type="button"
@@ -3715,9 +3715,9 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
                     </Button>
                   </div>
                   {shipmentsArray.fields.length > 0 ? (
-                    <ol className="mt-4 space-y-4">
+                    <ol className="mt-4 divide-y border-t">
                       {shipmentsArray.fields.map((shipment, shipmentIndex) => (
-                        <li key={shipment.id} className="rounded-xl border p-4">
+                        <li key={shipment.id} className="py-4 last:pb-0">
                           <div className="flex items-center justify-between gap-3">
                             <h3 className="text-sm font-semibold">
                               地址 {shipmentIndex + 2}
@@ -3790,7 +3790,7 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
                             </div>
                           </div>
                           <fieldset className="mt-4">
-                            <legend className="text-xs font-bold tracking-widest text-muted-foreground">
+                            <legend className="text-sm font-medium">
                               款式分配数量
                             </legend>
                             <div className="mt-2 grid min-w-0 grid-cols-1 gap-3 @min-[560px]:grid-cols-2">
@@ -4032,7 +4032,6 @@ function OrderFormFields({ model }: { model: ReturnType<typeof useOrderFormContr
           title="新建工单"
           // 页头唯一返回入口；提交 / 上传中锁住，避免中途离开（§8.3）。
           back={leave.back('/orders', '返回工单列表')}
-          settlementLabel={settlementLabel}
           customNameRequired
           designImageRequired
           receiverNameRequired
@@ -4380,11 +4379,10 @@ function LocalDraftPromptSection({ pendingLocalDraft, restoreLocalDraft, discard
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
         最近保存于 {formatLocalDraftTime(pendingLocalDraft.savedAt)}
-        ，请选择恢复或放弃。
+        。图片和 CDR 文件不会保存在本地草稿中。
       </p>
-      <p className="mt-1 text-xs text-muted-foreground">图片和 CDR 文件不会保存在本地草稿中。</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button type="button" onClick={restoreLocalDraft}>
+        <Button type="button" variant="outline" onClick={restoreLocalDraft}>
           恢复本地草稿
         </Button>
         <Button type="button" variant="outline" onClick={discardLocalDraft}>

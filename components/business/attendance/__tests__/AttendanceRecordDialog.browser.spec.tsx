@@ -38,7 +38,7 @@ it('同月切换员工后，面板初值来自新员工，保存用新员工的 
   await normal.fill('3');
 
   renderFor('worker-b', '员工乙', { normalHours: '6.5', remark: '乙的备注' });
-  await expect.element(page.getByText(`员工乙 · ${date.replaceAll("-", "/")}`)).toBeVisible();
+  await expect.element(page.getByText(`员工乙 ${date.replaceAll("-", "/")}`)).toBeVisible();
   await expect.element(remark).toHaveValue('乙的备注');
   await expect.element(normal).toHaveValue(6.5);
 
@@ -60,7 +60,7 @@ function renderWithQuickFill() {
       workerType={WorkerType.PACKER}
       date={date}
       existing={{ normalHours: '0', otHours: '0', remark: null, workUnits: '0', leaveUnits: '1', leaveType: '请假' }}
-      quickFill={{ normalHours: 8, otStartHour: '17:30' }}
+      quickFill={{ normalHours: 8 }}
     />,
   ));
 }

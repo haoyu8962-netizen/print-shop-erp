@@ -30,7 +30,7 @@ type RuleCenterSidebarItem = {
     | 'BookOpen'
     | 'PackageOpen'
     | 'FileText'
-    | 'Sparkles'
+    | 'Stamp'
     | 'FileArchive'
     | 'Users';
   breadcrumbLabel: string;
@@ -210,7 +210,7 @@ export const RULE_CENTER_SIDEBAR_ITEMS = [
     effect: 'immediate',
     href: RULE_CENTER_HREFS.crafts,
     activeRouteBase: RULE_CENTER_HREFS.crafts,
-    iconName: 'Sparkles',
+    iconName: 'Stamp',
     breadcrumbLabel: '建单工艺目录',
     requiredPermission: 'dict:craft:manage',
   },

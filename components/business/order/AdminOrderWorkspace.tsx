@@ -282,7 +282,6 @@ export function AdminOrderWorkspace({
             page={data.page}
             pageCount={data.pageCount}
             total={data.total}
-            pageSize={data.pageSize}
             queryParams={paginationParams}
           />
         }
@@ -464,7 +463,7 @@ function AdminOrderDecisionDashboard({
               {formatMoney(billingStats.receivableAmount)}
             </span>
             <span className="mt-0.5 block text-xs font-semibold text-muted-foreground">
-              待收款 · {billingStats.receivableBillCount.toLocaleString('zh-CN')} 张
+              待收款 {billingStats.receivableBillCount.toLocaleString('zh-CN')} 张
             </span>
           </>
         ) : (
@@ -473,7 +472,7 @@ function AdminOrderDecisionDashboard({
               暂时无法读取
             </span>
             <span className="mt-0.5 block text-xs font-semibold text-muted-foreground">
-              待收款 · 刷新后重试
+              待收款，刷新后重试
             </span>
           </>
         )}

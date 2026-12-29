@@ -385,7 +385,7 @@ function WorkbenchCalculatorEditor({
               {quote ? (
                 <Disclosure>
                   <DisclosureSummary>
-                    费用明细 · 第 {quote.processingVersion} 版
+                    <span>费用明细（第 {quote.processingVersion} 版）</span>
                     <DisclosureIndicator />
                   </DisclosureSummary>
                   <dl className="space-y-2 text-sm">

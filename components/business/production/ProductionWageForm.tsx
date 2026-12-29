@@ -50,7 +50,7 @@ export function ProductionWageForm({ jobId, owner, wages, workers, lockedWorkerI
     <Button type="button" variant="outline" className="min-h-11" disabled={pending || rows.length >= 20 || state?.ok} onClick={() => setRows(current => [...current, { workerId: '', name: '', amount: '', revision: -1 }])}>添加协作师傅提成</Button>
     <div className="space-y-1"><label htmlFor={`${jobId}-wage-reason`}>金额依据</label><Input id={`${jobId}-wage-reason`} className="min-h-11" value={reason} maxLength={500} required onChange={event => setReason(event.target.value)} /></div>
     </fieldset>
-    {reviewing && <section className="space-y-2 rounded-lg border p-3" aria-label="核对提成金额"><h4 className="font-medium">核对最终提成</h4>{absent.map(row => <p key={row.workerId} className="break-words">{row.name}：未参加本次生产，不登记提成</p>)}{submitted.map(row => {
+    {reviewing && <section className="space-y-2 border-t pt-3" aria-label="核对提成金额"><h4 className="font-medium">核对最终提成</h4>{absent.map(row => <p key={row.workerId} className="break-words">{row.name}：未参加本次生产，不登记提成</p>)}{submitted.map(row => {
       if (row.locked) {
         const increase = new Decimal(row.amount || '0').minus(row.settledAmount || '0');
         return <p key={row.workerId} className="break-words">{row.name}：已结算 {formatMoney(row.settledAmount ?? '0')} → {formatMoney(row.amount)}{increase.gt(0) ? `（待补发 ${formatMoneyDelta(increase)}，是否被当日保底抵扣以登记后显示为准）` : '（不变）'}</p>;

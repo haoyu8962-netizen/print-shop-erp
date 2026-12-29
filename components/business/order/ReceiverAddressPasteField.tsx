@@ -71,7 +71,10 @@ export function ReceiverAddressPasteField({
   textareaClassName,
 }: Props) {
   const parsed = parseReceiverAddressInput(value);
-  const showPreview = preview && value.trim().length > 0;
+  const hasAddress = preview && value.trim().length > 0;
+  // 输入的内容本身就是地址时不再重复显示一遍；拆分出其他信息或没有识别到地址时才列出。
+  const showAddress = parsed.address !== value.trim();
+  const showRows = hasAddress && (showAddress || showProvince || Boolean(parsed.platformCode));
   // The clipboard text, consumed by the input event the browser fires right
   // after the paste (the native insertion keeps form-level onChange / dirty
   // tracking working). Cleared on the next tick in case nothing was inserted.
@@ -130,39 +133,29 @@ export function ReceiverAddressPasteField({
         }}
       />
       {after}
-      {showPreview ? (
-        <div className="mt-3 overflow-hidden rounded-xl border">
-          {children ? <div className="border-b p-3">{children}</div> : null}
-          <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center px-3 py-2.5">
-            <span className="text-xs font-bold tracking-widest text-muted-foreground">
-              地址
-            </span>
-            <p className="min-w-0 break-words text-sm font-semibold">
-              {parsed.address || '—'}
-            </p>
-          </div>
+      {hasAddress && children ? <div className="mt-3">{children}</div> : null}
+      {showRows ? (
+        <dl className="mt-3 space-y-1.5 text-sm">
+          {showAddress ? <PreviewRow label="地址">{parsed.address || '—'}</PreviewRow> : null}
           {showProvince ? (
-            <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center border-t px-3 py-2.5">
-              <span className="text-xs font-bold tracking-widest text-muted-foreground">
-                省份
-              </span>
-              <p className="min-w-0 break-words text-sm font-semibold">
-                {parsed.province ?? '未识别，请在地址中写明省市（如广东省佛山市），否则快递费待核价'}
-              </p>
-            </div>
+            <PreviewRow label="省份">
+              {parsed.province ?? '未识别，请在地址中写明省市（如广东省佛山市），否则快递费待核价'}
+            </PreviewRow>
           ) : null}
           {parsed.platformCode ? (
-            <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center border-t px-3 py-2.5">
-              <span className="text-xs font-bold tracking-widest text-muted-foreground">
-                平台码
-              </span>
-              <p className="min-w-0 break-words font-mono text-sm font-semibold">
-                {parsed.platformCode}
-              </p>
-            </div>
+            <PreviewRow label="平台码"><span className="font-mono">{parsed.platformCode}</span></PreviewRow>
           ) : null}
-        </div>
+        </dl>
       ) : null}
+    </div>
+  );
+}
+
+function PreviewRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)]">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 break-words">{children}</dd>
     </div>
   );
 }

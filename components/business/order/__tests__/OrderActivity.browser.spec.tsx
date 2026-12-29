@@ -46,8 +46,7 @@ describe('activity layout and interactions', () => {
     await page.viewport(1280,800); render();
     vi.mocked(loadOrderActivity).mockResolvedValue({ ok: true, page: { events: [event('first'),event('older')], nextCursor: null } });
     await page.getByRole('button',{ name:'加载更早记录' }).click();
-    await expect.element(page.getByText('已显示 2 条')).toBeVisible();
-    expect(host.querySelectorAll('article')).toHaveLength(2); expect(host.querySelectorAll('h3')).toHaveLength(1);
+    await expect.poll(() => host.querySelectorAll('article')).toHaveLength(2); expect(host.querySelectorAll('h3')).toHaveLength(1);
     await expect.element(page.getByRole('button',{ name:'加载更早记录' })).not.toBeInTheDocument();
     expect(document.activeElement).toBe(host.querySelector('ol'));
   });

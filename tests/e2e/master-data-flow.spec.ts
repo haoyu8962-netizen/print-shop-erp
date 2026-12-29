@@ -518,7 +518,7 @@ test('产品、产品结构分类和工艺编辑页填写未保存内容后启�
     const name = page.getByLabel('分类名', { exact: true });
     await name.fill(`新分类${s}`);
     await confirmState(page, '启用分类');
-    await expect(page.getByRole('heading', { name: '停用分类', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '停用分类', exact: true })).toBeVisible();
     await expect(name).toHaveValue(`新分类${s}`);
     await save.click();
     await expect.poll(() => readMasterRow('category', ids.category)).toMatchObject({
@@ -534,7 +534,7 @@ test('产品、产品结构分类和工艺编辑页填写未保存内容后启�
     await page.getByLabel('纸张（选填）', { exact: true }).fill('珠光纸');
     await page.getByRole('button', { name: '启用产品', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: '确认启用', exact: true }).click();
-    await expect(page.getByRole('heading', { name: '停用产品资料', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '停用产品', exact: true })).toBeVisible();
     await expect(name).toHaveValue(`新产品${s}`);
     await save.click();
     await expect.poll(() => readMasterRow('product', ids.product)).toMatchObject({
@@ -555,7 +555,7 @@ test('产品、产品结构分类和工艺编辑页填写未保存内容后启�
     await name.fill(`新工艺${s}`);
     await outsource.check();
     await confirmState(page, '启用工艺');
-    await expect(page.getByRole('heading', { name: '停用工艺', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '停用工艺', exact: true })).toBeVisible();
     await expect(name).toHaveValue(`新工艺${s}`);
     await expect(outsource).toBeChecked();
     await save.click();

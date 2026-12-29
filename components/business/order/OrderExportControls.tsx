@@ -6,7 +6,7 @@ import { FileSpreadsheet, X } from 'lucide-react';
 import { requestOrderExportAction, type OrderExportActionResult } from '@/actions/order-export';
 import { OrderExportStatus } from '@/generated/prisma/enums';
 import { Button } from '@/components/ui/button';
-import { StatusBadge } from '@/components/ui-business';
+import { MetaList, StatusBadge } from '@/components/ui-business';
 import {
   Sheet,
   SheetClose,
@@ -192,24 +192,26 @@ export function OrderExportControls({
           {recent.length > 0 ? (
             <div className="min-w-0 border-t pt-4">
               <h3 className="text-sm font-medium">最近导出</h3>
-              <ul className="mt-2 space-y-2" aria-label="最近导出记录">
+              <ul className="mt-2 divide-y" aria-label="最近导出记录">
                 {recent.map((item) => (
                   <li
                     key={item.id}
-                    className="flex min-w-0 flex-col gap-2 rounded-lg border px-3 py-2 text-sm sm:flex-row sm:items-center sm:justify-between"
+                    className="flex min-w-0 flex-col gap-2 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="min-w-0">
                       <p className="admin-wrap-anywhere font-medium">
                         {item.fileName}
                       </p>
-                      <p className="text-xs text-muted-foreground">
-                        {item.scope === 'all'
-                          ? '全部工单'
-                          : item.scope === 'selected'
-                            ? '所选工单'
-                            : '当时筛选结果'} ·{' '}
-                        {formatDateTimeShanghai(new Date(item.createdAt))} ·{' '}
-                        <ExportStatusText item={item} />
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        <MetaList className="items-center">
+                          {item.scope === 'all'
+                            ? '全部工单'
+                            : item.scope === 'selected'
+                              ? '所选工单'
+                              : '当时筛选结果'}
+                          {formatDateTimeShanghai(new Date(item.createdAt))}
+                          <ExportStatusText item={item} />
+                        </MetaList>
                       </p>
                     </div>
                     {item.status === OrderExportStatus.READY ? (

@@ -35,7 +35,7 @@ test('师傅工单列表：工序全部取消的工单不再列出，仍有有�
       await card.click();
       await expect(page).toHaveURL(new RegExp(`/worker/orders/${data.partial}$`));
       await expect(page.getByRole('heading', { level: 1, name: '工序工单' })).toBeVisible();
-      await expect(page.getByText(`${data.partialNo} · 第 1 版`)).toBeVisible();
+      await expect(page.getByText(`${data.partialNo} 第 1 版`)).toBeVisible();
     } else {
       await expect(page.getByText('没有匹配的工单')).toBeVisible();
       await expect(card).toHaveCount(0);

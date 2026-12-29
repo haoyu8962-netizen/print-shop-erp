@@ -5,7 +5,7 @@ import { ProductionTaskDisputeStatus } from '@/generated/prisma/enums';
 import { reviewTaskDisputeAction } from '@/actions/task-disputes';
 import type { TaskDisputeMutationResult } from '@/actions/task-disputes.types';
 import { Button } from '@/components/ui/button';
-import { ActionNotice } from '@/components/ui-business';
+import { ActionNotice, MetaList } from '@/components/ui-business';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
 import { TaskDisputeStatusBadge } from './TaskDisputeStatusBadge';
 import { formatMoney } from '@/lib/dashboard/format';
@@ -37,29 +37,21 @@ export function TaskDisputeAdminPanel({
   headingLevel?: 2 | 3;
   disputes: AdminTaskDisputeRow[];
 }) {
+  if (disputes.length === 0) return null;
   const Heading = headingLevel === 3 ? 'h3' : 'h2';
-  const pendingCount = disputes.filter(
-    (dispute) => dispute.status === ProductionTaskDisputeStatus.PENDING,
-  ).length;
   return (
-    <section className="space-y-3 rounded-xl border bg-card p-4 shadow-sm sm:p-6">
-      <div>
-        <Heading className="text-base font-semibold">师傅任务 / 计件异议</Heading>
-        {pendingCount > 0 ? <p className="mt-1 text-xs text-muted-foreground">待处理 {pendingCount} 条</p> : null}
-      </div>
-      {disputes.length === 0 ? (
-        <p className="text-sm text-muted-foreground">暂无师傅异议</p>
-      ) : (
+    <section className="space-y-3">
+      <Heading className="text-base font-semibold">师傅任务 / 计件异议</Heading>
         <ol className="divide-y">
           {disputes.map((dispute) => (
             <li key={dispute.id} className="min-w-0 py-3 first:pt-0 last:pb-0 text-sm">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <TaskDisputeStatusBadge status={dispute.status} />
                 <span className="font-medium">
-                  #{dispute.task.itemSequence} · {dispute.task.itemName}
+                  #{dispute.task.itemSequence} {dispute.task.itemName}
                 </span>
                 <span className="text-muted-foreground">
-                  {dispute.task.craftName} · {dispute.workerName}
+                  <MetaList>{dispute.task.craftName}{dispute.workerName}</MetaList>
                 </span>
               </div>
               <p className="admin-wrap-anywhere mt-2 whitespace-pre-wrap">
@@ -97,15 +89,13 @@ export function TaskDisputeAdminPanel({
                     {dispute.resolution}
                   </p>
                   <p className="mt-1 text-muted-foreground">
-                    {dispute.resolvedByName ?? '管理员'} ·{' '}
-                    {formatDateTimeShanghai(dispute.resolvedAt)}
+                    <MetaList>{dispute.resolvedByName ?? '管理员'}{formatDateTimeShanghai(dispute.resolvedAt)}</MetaList>
                   </p>
                 </div>
               )}
             </li>
           ))}
         </ol>
-      )}
     </section>
   );
 }

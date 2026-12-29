@@ -50,7 +50,7 @@ function designImage(label: string, color: string): string {
 }
 
 function detailModel(overrides: Partial<AdminOrderDetailModel> = {}): AdminOrderDetailModel {
-  const diffs = [{ id: 'change-qty', label: '第 2 款 · 数量', before: '1,000', after: '2,000', targetItemId: 'item-2' }];
+  const diffs = [{ id: 'change-qty', label: '第 2 款数量', before: '1,000', after: '2,000', targetItemId: 'item-2' }];
   return {
     remark: '先核对样稿\n再安排生产',
     id: 'detail-order-1', no: 'GD-260908-DETAIL-001', name: '中秋礼品红包', version: 2,
@@ -259,7 +259,7 @@ describe('admin order detail design and interaction gates', () => {
   it('jumps to the matching item and lets every additional record close and reopen by mouse and keyboard', async () => {
     await page.viewport(393, 852);
     renderDetail();
-    await page.getByRole('button', { name: /第 2 款 · 数量/ }).click();
+    await page.getByRole('button', { name: /第 2 款数量/ }).click();
     const target = document.getElementById('order-detail-item-item-2');
     expect(target).not.toBeNull();
     await expect.poll(() => target!.getBoundingClientRect().top).toBeLessThan(852);

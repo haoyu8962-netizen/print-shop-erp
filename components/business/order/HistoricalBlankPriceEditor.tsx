@@ -31,9 +31,9 @@ export function HistoricalBlankPriceEditor(props: Props) {
       const draft = drafts[item.id];
       const value = draft?.value ?? item.unitPrice ?? '';
       const savedChanged = draft !== undefined && draft.base !== item.unitPrice;
-      return <div key={item.id} className="flex min-w-0 flex-wrap items-end gap-3 rounded-md border p-3">
+      return <div key={item.id} className="flex min-w-0 flex-wrap items-end gap-3 border-b pb-3 last:border-b-0">
         <label className="min-w-0 flex-1 space-y-1 text-sm">
-          <span className="admin-wrap-anywhere">{item.label} · 材料单价（元 / 个，最多四位小数）</span>
+          <span className="admin-wrap-anywhere">{item.label}：材料单价（元 / 个，最多四位小数）</span>
           <Input inputMode="decimal" value={value} placeholder="待核价" disabled={pending}
             onChange={(event) => {
               const next = event.target.value;

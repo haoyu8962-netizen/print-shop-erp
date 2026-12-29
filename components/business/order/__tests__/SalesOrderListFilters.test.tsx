@@ -3,6 +3,13 @@ import { describe, expect, it } from 'vitest';
 import type { SalesOrderListQuery } from '@/lib/order/sales-list-query';
 import { SalesOrderListFilters } from '../SalesOrderListFilters';
 
+function tabCounts(html: string) {
+  const nav = html.match(/<nav[\s\S]*?<\/nav>/)![0];
+  return Object.fromEntries(
+    [...nav.matchAll(/<a[^>]*>([^<]+)<span[^>]*>(\d+)<\/span>/g)].map(([, label, count]) => [label, Number(count)]),
+  );
+}
+
 describe('SalesOrderListFilters', () => {
   it('preserves the month in status navigation and clears month/search together', () => {
     const html = renderToStaticMarkup(<SalesOrderListFilters query={salesQuery({ q: '年款', createdMonth: '2025-01', view: 'done' })} summary={{ all: 3, todo: 0, doing: 0, shipped: 3, done: 3, cancelled: 0, draft: 0, shippedThisMonth: 0 }} issues={[]} />);
@@ -11,7 +18,7 @@ describe('SalesOrderListFilters', () => {
     expect(html).toContain('value="2025-01"');
     expect(html).toContain('createdMonth=2025-01');
     expect(html).toContain('href="/orders?view=done"');
-    expect(html).toContain('当前筛选：3 单 · 0 单需关注');
+    expect(tabCounts(html)).toEqual({ 全部: 3, 需关注: 0, 进行中: 0, 已发货: 3, 已完成: 3, 已取消: 0, 草稿: 0 });
   });
 
   it('renders the seven sales views, scoped search and business summary', () => {
@@ -45,7 +52,9 @@ describe('SalesOrderListFilters', () => {
     ]) {
       expect(html).toContain(label);
     }
-    expect(html).toContain('当前筛选：18 单 · 3 单需关注');
+    // 各视图数量只在标签上出现一次，不再另写「当前筛选」汇总。
+    expect(tabCounts(html)).toEqual({ 全部: 18, 需关注: 3, 进行中: 8, 已发货: 2, 已完成: 4, 已取消: 0, 草稿: 1 });
+    expect(html).not.toContain('当前筛选');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('name="q"');
     expect(html).toContain('aria-label="搜索工单名或工单号"');

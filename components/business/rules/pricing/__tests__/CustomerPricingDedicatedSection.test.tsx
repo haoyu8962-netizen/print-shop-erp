@@ -510,9 +510,9 @@ describe('CustomerPricingDedicatedSection', () => {
 
     expect(draftHtml).toContain('aria-label="调价草稿状态"');
     expect(draftHtml).not.toContain('>发起调价</a>');
-    expect(scheduledHtml).toContain('加工费 · 等待生效');
+    expect(scheduledHtml).toMatch(/加工费<\/span><span[^>]*>(?:<[^>]*>)*等待生效/);
     expect(scheduledHtml).toContain('生效前不能再发起新调价');
-    expect(unavailableHtml).toContain('加工费 · 暂无生效价');
+    expect(unavailableHtml).toMatch(/加工费<\/span><span[^>]*>(?:<[^>]*>)*暂无生效价/);
     expect(unavailableHtml).toContain('当前没有可复制的生效价格版本');
     expect(twoDraftsHtml).toContain('aria-label="物流费调价草稿状态"');
     expect(twoDraftsHtml).toContain('aria-label="入袋费调价草稿状态"');

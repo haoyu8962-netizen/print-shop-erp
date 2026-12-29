@@ -28,13 +28,13 @@ export async function CdrWorkbenchSection({ searchParams }: { searchParams: Prom
         <label className="min-w-0 space-y-1 text-xs text-muted-foreground">提交起日<Input name="cdrFrom" type="date" defaultValue={filter.from} className="block w-auto max-w-full" /></label>
         <label className="min-w-0 space-y-1 text-xs text-muted-foreground">提交止日<Input name="cdrTo" type="date" defaultValue={filter.to} className="block w-auto max-w-full" /></label>
         <label className="min-w-0 flex-1 basis-48 space-y-1 text-xs text-muted-foreground">搜索工单或外部销售<Input name="cdrQ" maxLength={100} defaultValue={filter.q} placeholder="工单号 / 名称 / 销售账号" /></label>
-        <Button type="submit" variant="outline">筛选</Button><Button nativeButton={false} render={<Link href="/owner#cdr-download" />} variant="ghost">清除筛选</Button>
+        <Button type="submit" variant="outline">筛选</Button>{(!parsed.success || filter.scope !== 'pending' || filter.from || filter.to || filter.q) && <Button nativeButton={false} render={<Link href="/owner#cdr-download" />} variant="ghost">清除筛选</Button>}
       </Form>
       {!parsed.success && <ActionNotice tone="error" title="筛选条件无效，已显示默认范围" />}
-      <p className="text-xs text-muted-foreground">{filter.scope === 'pending' ? '待生产含待安排、已下发及历史排产工单，不含寄样；缺少 CDR 的工单列在待处理中。不限日期时包含往日工单。' : '全部范围含暂停、取消和已完成工单，请核对状态。'} 共 {total} 单，本页 {orders.length} 单。</p>
+      <p className="text-xs text-muted-foreground">{filter.scope === 'pending' ? '待生产含待安排、已下发及历史排产工单，不含寄样。' : '全部范围含暂停、取消和已完成工单，请核对状态。'}</p>
       <CdrWorkbench scope={filter.scope} orders={orders} bundles={history.map((row) => presentCdrHistory(row))} mock={isMockMode()} now={new Date().toISOString()} />
       {total > CDR_WORKBENCH_PAGE_SIZE && <AdminPagination basePath="/owner" anchor="cdr-download" page={page}
-        pageCount={Math.ceil(total / CDR_WORKBENCH_PAGE_SIZE)} total={total} pageSize={CDR_WORKBENCH_PAGE_SIZE}
+        pageCount={Math.ceil(total / CDR_WORKBENCH_PAGE_SIZE)} total={total}
         pageParam="cdrPage" queryParams={{ cdrScope: filter.scope, cdrFrom: filter.from, cdrTo: filter.to, cdrQ: filter.q }} />}
     </CardContent>
   </Card>;

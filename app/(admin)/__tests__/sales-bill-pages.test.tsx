@@ -237,7 +237,7 @@ it('puts the month list before optional amount distribution and keeps status whe
   expect(html).toContain('<details');
   expect(html).not.toMatch(/<details[^>]*\bopen=/);
   expect(html.indexOf('id="sales-bill-results"')).toBeLessThan(html.indexOf('查看账期金额分布'));
-  expect(html).toContain('全部账单 · 最近 1 个账期');
+  expect(html).toContain('全部账单，最近 1 个账期');
   expect(html).toContain('period=2026-08&amp;status=CONFIRMED#sales-bill-results');
   expect(html).toContain('id="sales-bill-results"');
   expect(html).toContain('导出当前筛选 CSV');

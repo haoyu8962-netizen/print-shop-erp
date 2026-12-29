@@ -103,7 +103,7 @@ function WarehouseCreateForm() {
         />
       ) : null}
       {success ? <ActionNotice tone="success" title={success} /> : null}
-      <PendingButton pending={pending} pendingLabel="正在创建仓库…">
+      <PendingButton pending={pending} pendingLabel="正在创建仓库…" variant="outline">
         创建仓库
       </PendingButton>
     </form>
@@ -212,6 +212,7 @@ function LocationCreateForm({ warehouses }: { warehouses: WarehouseFormOption[] 
       <PendingButton
         pending={pending}
         pendingLabel="正在创建库位…"
+        variant="outline"
         disabled={missingWarehouses}
       >
         创建库位

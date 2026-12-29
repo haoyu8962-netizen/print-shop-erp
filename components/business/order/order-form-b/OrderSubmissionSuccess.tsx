@@ -1,5 +1,6 @@
 'use client';
 
+import { CircleCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -39,22 +40,15 @@ export function OrderSubmissionSuccess({
       className={cn('mx-auto max-w-lg px-4 py-10 text-center', className)}
     >
       <div role="status" aria-live="polite">
-        <div
-          aria-hidden="true"
-          className="mx-auto flex size-14 items-center justify-center rounded-full bg-foreground text-2xl font-bold text-background"
-        >
-          ✓
-        </div>
-        <h2 className="mt-5 text-2xl font-bold tracking-tight">{title}</h2>
-        <p className="mt-2 font-mono text-sm font-semibold tracking-wide">
+        <CircleCheck aria-hidden="true" className="mx-auto size-10 text-success" />
+        <h2 className="mt-4 text-2xl font-semibold tracking-tight">{title}</h2>
+        <p className="mt-2 font-mono text-sm">
           {orderNumber}
         </p>
         <p
           className={cn(
-            'mt-3 inline-flex rounded-full border px-4 py-1.5 text-xs font-semibold',
-            manualQuote
-              ? 'border-primary bg-primary/5 text-primary'
-              : 'border-border text-foreground',
+            'mt-1 text-sm',
+            manualQuote ? 'font-medium text-primary' : 'text-muted-foreground',
           )}
         >
           {statusLabel}

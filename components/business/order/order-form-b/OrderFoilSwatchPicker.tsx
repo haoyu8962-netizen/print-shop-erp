@@ -155,6 +155,10 @@ export function OrderFoilSwatchPicker({
   const maximum = Math.max(1, Math.floor(maxSelections));
   const selected = [...new Set(value)];
   const selectionFull = selected.length >= maximum;
+  const optionIdentities = new Set(options.map((option) => foilColorIdentity(option.value)));
+  // 只选一色时没有先后；已停用、不在可选色块里的颜色仍要列出，否则无法移除。
+  const showOrder = maximum > 1 && (selected.length > 1
+    || selected.some((color) => !optionIdentities.has(foilColorIdentity(color))));
   const messageId = `${id}-message`;
   const statusId = `${id}-status`;
 
@@ -168,10 +172,10 @@ export function OrderFoilSwatchPicker({
         [statusId, error || hint ? messageId : null].filter(Boolean).join(' ')
       }
     >
-      <legend className="text-xs font-semibold tracking-widest text-muted-foreground">
+      <legend className="text-sm font-medium">
         {label}
         {maximum > 1 ? (
-          <span className="ml-2 font-normal tracking-normal text-muted-foreground">
+          <span className={cn('text-xs font-normal text-muted-foreground', label && 'ml-2')}>
             最多 {maximum} 色
           </span>
         ) : null}
@@ -250,24 +254,17 @@ export function OrderFoilSwatchPicker({
           );
         })}
       </div>
-      <p
-        id={statusId}
-        aria-live="polite"
-        className="text-xs font-medium text-muted-foreground"
-      >
+      <p id={statusId} aria-live="polite" className="sr-only">
         已选 {selected.length}/{maximum}
-        {selected.length > 0 ? (
-          <span className="sr-only">
-            ，选择顺序：
-            {selected
+        {selected.length > 0
+          ? `，选择顺序：${selected
               .map((color, index) => `第 ${index + 1} 色 ${foilColorLabel(color)}`)
-              .join(' · ')}
-          </span>
-        ) : null}
+              .join('、')}`
+          : null}
       </p>
-      {maximum > 1 && selected.length > 0 ? (
+      {showOrder ? (
         <div className="space-y-1.5">
-          <p className="text-xs font-medium text-muted-foreground">烫印顺序</p>
+          <p className="text-xs text-muted-foreground">烫印顺序</p>
           <ol className="flex min-w-0 flex-wrap gap-1.5">
             {selected.map((color, index) => (
               <li

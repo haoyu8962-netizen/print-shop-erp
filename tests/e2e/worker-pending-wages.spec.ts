@@ -29,7 +29,7 @@ test('更正为没有实际生产的登记不再列为待结算，实际生产�
     await allocateProductionWages({ jobId: produced.id, requestKey: 'e2e-zero-' + wage.id, reason: '本次不计提成', allocations: [{ workerId: mixed.id, amount: '0', expectedRevision: wage.revision }] }, facts.admin);
     return { corrected: corrected.id, mixed: mixed.id, correctedJob, producedJob: produced.id };`);
   await withDb((db) => db.query(`UPDATE "User" SET password = (SELECT password FROM "User" WHERE username = 'e2e-worker-hand') WHERE id = ANY($1)`, [[row.corrected, row.mixed]]));
-  const pending = page.getByRole('heading', { name: '完工提成 · 待结算' });
+  const pending = page.getByRole('heading', { name: '待结算完工提成' });
   const summary = page.getByRole('heading', { name: /^已结算工资/ });
 
   await login(page, { username: row.mixed, password: E2E_PASSWORD, from: '/worker/salary' });

@@ -13,7 +13,6 @@ import { readReceipt } from '@/lib/admin/receipt';
 import { requirePermission } from '@/lib/auth/permissions';
 import {
   getPartySummary,
-  PARTY_TYPE_LABELS,
 } from '@/lib/party';
 import { BreadcrumbEntity } from '@/components/business/admin/breadcrumb-entity';
 
@@ -66,7 +65,6 @@ export default async function EditOwnerPartyPage({ params, searchParams }: PageP
       <BreadcrumbEntity label={party.name} />
       <PageHeader
         title={`编辑客户/供应商：${party.name}`}
-        subtitle={`${PARTY_TYPE_LABELS[party.type]} · 编码 ${party.code}`}
         back={supplement ? { href: supplementReturnHref(supplement), label: '返回原录入' } : undefined}
         status={<ActiveStatusBadge active={party.isActive} />}
         actions={supplement && party.isActive && party.type !== 'CUSTOMER' ? <Link href={supplementReturnHref(supplement, party.id)} className={buttonVariants()}>选用该供应商并返回</Link> : undefined}
@@ -82,15 +80,10 @@ export default async function EditOwnerPartyPage({ params, searchParams }: PageP
         />
       </section>
 
-      <section className="rounded-xl border bg-card p-6 shadow-sm">
-        <h2 className="mb-2 text-base font-semibold">
-          {party.isActive ? '停用客户/供应商' : '启用客户/供应商'}
-        </h2>
-        <TogglePartyActiveButton
-          partyId={party.id}
-          currentlyActive={party.isActive}
-        />
-      </section>
+      <TogglePartyActiveButton
+        partyId={party.id}
+        currentlyActive={party.isActive}
+      />
     </FormPage>
   );
 }

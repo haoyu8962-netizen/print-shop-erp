@@ -1,6 +1,5 @@
 'use client';
 
-import { Badge } from '@/components/ui/badge';
 import Decimal from 'decimal.js';
 import { CustomerPriceCalculationType } from '@/generated/prisma/enums';
 import { formatRate } from '@/lib/format/unit-price';
@@ -29,21 +28,16 @@ function CurrentPriceTierPanel() {
       aria-label="当前产品价格阶梯"
       className="min-w-0 rounded-xl border bg-card shadow-sm"
     >
-      <header className="min-w-0 border-b bg-muted/30 p-4">
-        <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-muted-foreground">
-              当前生效·产品价格阶梯
-            </p>
-            <h2 className="admin-wrap-anywhere mt-1 text-base font-semibold">
-              {VISUAL_TIER_PRODUCT}
-            </h2>
-          </div>
-          <Badge variant="outline" className="w-fit font-sans tabular-nums">
+      <header className="min-w-0 border-b p-4">
+        <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <h2 className="admin-wrap-anywhere min-w-0 text-base font-semibold">
+            {VISUAL_TIER_PRODUCT}
+          </h2>
+          <span className="font-sans text-sm tabular-nums text-muted-foreground">
             {VISUAL_PRICE_TIERS.length} 个数量档
-          </Badge>
+          </span>
         </div>
-        <dl className="mt-3 flex min-w-0 flex-wrap gap-x-5 gap-y-2 text-sm">
+        <dl className="mt-2 flex min-w-0 flex-wrap gap-x-5 gap-y-2 text-sm">
           <div className="flex min-w-0 gap-2">
             <dt className="shrink-0 text-muted-foreground">纸张</dt>
             <dd className="admin-wrap-anywhere font-medium">

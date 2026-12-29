@@ -49,7 +49,6 @@ import {
   getMaterialSummary,
   listActiveBomsUsingMaterial,
   listMaterialsPage,
-  MATERIAL_CATEGORY_LABELS,
   MATERIAL_LIST_SORT_KEYS,
 } from '@/lib/material';
 import { listActiveWarehouseLocationOptions } from '@/lib/warehouse';
@@ -220,7 +219,6 @@ export async function MaterialCatalogList({
                 page={materialPage.page}
                 pageCount={materialPage.pageCount}
                 total={materialPage.total}
-                pageSize={materialPage.pageSize}
                 queryParams={queryParams}
               />
             }
@@ -349,7 +347,7 @@ export async function EditMaterialCatalogItem({
           }`}
           effect="immediate"
           status={<ActiveStatusBadge active={material.isActive} />}
-          subtitle={`${MATERIAL_CATEGORY_LABELS[material.category]} · 当前库存 ${decimal(material.currentStock)} ${material.unit}`}
+          subtitle={`当前库存 ${decimal(material.currentStock)} ${material.unit}`}
         />
       ) : (
         <PageHeader
@@ -357,7 +355,7 @@ export async function EditMaterialCatalogItem({
             externalPriceBusinessText(material.name) || '未命名物料'
           }`}
           status={<ActiveStatusBadge active={material.isActive} />}
-          subtitle={`${MATERIAL_CATEGORY_LABELS[material.category]} · 当前库存 ${decimal(material.currentStock)} ${material.unit}`}
+          subtitle={`当前库存 ${decimal(material.currentStock)} ${material.unit}`}
         />
       )}
 
@@ -418,17 +416,12 @@ export async function EditMaterialCatalogItem({
         </TableScrollArea>
       </section>
 
-      <section className="rounded-xl border bg-card p-6 shadow-sm">
-        <h2 className="mb-2 text-base font-semibold">
-          {material.isActive ? '停用物料' : '启用物料'}
-        </h2>
-        <ToggleMaterialActiveButton
-          materialId={material.id}
-          currentlyActive={material.isActive}
-          activeBoms={activeBoms}
-          action={paperOnly ? setPaperActiveAction : undefined}
-        />
-      </section>
+      <ToggleMaterialActiveButton
+        materialId={material.id}
+        currentlyActive={material.isActive}
+        activeBoms={activeBoms}
+        action={paperOnly ? setPaperActiveAction : undefined}
+      />
     </FormPageContainer>
   );
 }

@@ -198,7 +198,7 @@ it('keeps the workbench usable with an expanded sidebar and 200% text at 768px',
         </SidebarInset>
       </SidebarProvider>,
     ));
-    await expect.element(page.getByText('费用明细 · 第 1 版')).toBeVisible();
+    await expect.element(page.getByText('费用明细（第 1 版）')).toBeVisible();
     await waitForStableLayout(host);
     expect(html.scrollWidth).toBeLessThanOrEqual(html.clientWidth);
     const nav = page.getByRole('navigation', { name: '工作台分区' });
@@ -252,7 +252,7 @@ it.each(quoteViewports)('keeps quote controls in place while replacing a stale p
 it.each(quoteViewports)('keeps quote controls in place for expanded fees and manual pricing at %i×%i', async (width, height) => {
   await page.viewport(width, height);
   render();
-  const details = page.getByText('费用明细 · 第 1 版');
+  const details = page.getByText('费用明细（第 1 版）');
   await expect.element(details).toBeVisible();
   const original = await quotePositions();
   await details.click();

@@ -3,11 +3,7 @@
 /* eslint-disable @next/next/no-img-element */
 
 import Link from 'next/link';
-import {
-  Copy,
-  FileImage,
-  PackageCheck,
-} from 'lucide-react';
+import { Copy, FileImage } from 'lucide-react';
 import {
   useEffect,
   useMemo,
@@ -40,7 +36,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import { EmptyState, StatusBadge, useCopyToClipboard } from '@/components/ui-business';
+import { EmptyState, MetaList, StatusBadge, useCopyToClipboard } from '@/components/ui-business';
 import { PENDING_ORDER_CHANGE_REGISTRY, promisedDateAlertDefinition, SALES_AGENT_MONTHLY_BILL_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 import { SalesOrderFeeBreakdown } from './SalesOrderFeeBreakdown';
 import { SalesOrderStatusBadge } from './SalesOrderStatusBadge';
@@ -185,23 +181,21 @@ export function SalesOrdersList({
           </ul>
         </>
       ) : (
-        <div className="rounded-xl border bg-card p-4 shadow-sm">
-          <EmptyState
-            kind={query.filters.q || query.createdMonth || query.view ? 'no-result' : 'no-data'}
-            noun="工单"
-            onClear={
-              query.filters.q || query.createdMonth || query.view ? (
-                <Link
-                  href="/orders"
-                  prefetch={false}
-                  className={buttonVariants({ variant: 'outline' })}
-                >
-                  查看全部工单
-                </Link>
-              ) : undefined
-            }
-          />
-        </div>
+        <EmptyState
+          kind={query.filters.q || query.createdMonth || query.view ? 'no-result' : 'no-data'}
+          noun="工单"
+          onClear={
+            query.filters.q || query.createdMonth || query.view ? (
+              <Link
+                href="/orders"
+                prefetch={false}
+                className={buttonVariants({ variant: 'outline' })}
+              >
+                查看全部工单
+              </Link>
+            ) : undefined
+          }
+        />
       )}
       {footer ? (
         <div data-slot="sales-orders-pagination" className="mt-4">
@@ -266,9 +260,8 @@ function SalesOrdersTable({
           const amount = salesOrderAmountPresentation(order);
           const attention = [
             order.pendingChangeRequest ? (order.pendingChangeRequest.type === 'CANCEL' ? '取消申请中' : '修改申请中') : null,
-            order.pricingAttentionReason,
             order.rejectedChangeRequest ? (order.rejectedChangeRequest.type === 'CANCEL' ? '取消申请被拒' : '修改申请被拒') : null,
-          ].filter(Boolean).join(' · ');
+          ].filter(Boolean).join('，');
           return (
             <TableRow
               key={order.id}
@@ -284,7 +277,7 @@ function SalesOrdersTable({
                     onClick={() => onOpen(order.orderNo)}
                     title={`预览工单 ${order.orderNo}`}
                     aria-haspopup="dialog"
-                    className="h-auto max-w-48 justify-start p-0 text-left font-normal tabular-nums"
+                    className="h-auto max-w-48 justify-start p-0 text-left font-normal tabular-nums text-foreground"
                   >
                     <span className="truncate" title={order.orderNo}>{order.orderNo}</span>
                   </Button>
@@ -361,7 +354,7 @@ function SalesOrdersTable({
                   <Link
                     href={`/orders/${order.id}`}
                     prefetch={false}
-                    className={buttonVariants({ variant: order.needsAction ? 'default' : 'outline', size: 'sm' })}
+                    className={buttonVariants({ variant: 'outline', size: 'sm' })}
                   >
                     {salesOrderPrimaryAction(order)}
                   </Link>
@@ -398,9 +391,8 @@ function SalesOrderCard({
       data-order-id={order.id}
       data-sales-order-card=""
       className={cn(
-        'grid min-w-0 grid-cols-[3rem_minmax(0,1fr)] gap-3 rounded-xl border bg-background p-3 transition-colors hover:border-foreground/30 sm:grid-cols-[3.25rem_minmax(0,1fr)_auto] sm:px-4',
-        order.needsAction &&
-          'border-warning/60 bg-linear-to-r from-warning/10 via-background to-background',
+        'grid min-w-0 grid-cols-[3rem_minmax(0,1fr)] gap-3 rounded-xl border bg-card p-3 sm:grid-cols-[3.25rem_minmax(0,1fr)_auto] sm:px-4',
+        order.needsAction && 'bg-warning/5',
       )}
     >
       <OrderThumbnail order={order} />
@@ -439,44 +431,41 @@ function SalesOrderCard({
           >
             <Copy aria-hidden="true" />
           </Button>
-          <span>记录版本 {order.revision}</span>
         </div>
 
         <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <span>下单 {formatDateShanghai(new Date(order.createdAt))}</span>
           <DueDate order={order} />
-          {order.itemCount > 0 ? <span>
-            <b className="font-medium text-foreground">{order.itemCount}</b> 款 ·{' '}
-            <b className="font-medium text-foreground tabular-nums">
-              {order.totalQuantity.toLocaleString('zh-CN')}
-            </b>{' '}
-            个
-          </span> : <span>款式与数量未填写</span>}
+          {order.itemCount > 0 ? (
+            <MetaList>
+              <><b className="font-medium text-foreground">{order.itemCount}</b> 款</>
+              <>
+                <b className="font-medium text-foreground tabular-nums">
+                  {order.totalQuantity.toLocaleString('zh-CN')}
+                </b>{' '}
+                个
+              </>
+            </MetaList>
+          ) : <span>款式与数量未填写</span>}
           <span className="max-w-full truncate" title={order.craftSummary}>
             {order.craftSummary}
           </span>
           <span>{formatSalesOrderUpdatedAt(order.updatedAt, nowIso)}</span>
         </div>
 
-        {order.pricingAttentionReason ? (
-          <p className="mt-2 border-l-2 border-primary pl-2 text-xs font-medium text-primary">
-            {order.pricingAttentionReason}
-          </p>
-        ) : null}
         {order.bill ? <Link href={`/sales/bills/${order.bill.id}`} className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'mt-2 max-w-full whitespace-normal text-left')}>
-          {order.bill.period} 账单 · {SALES_AGENT_MONTHLY_BILL_STATUS_REGISTRY[order.bill.status].label}
+          {order.bill.period} 账单（{SALES_AGENT_MONTHLY_BILL_STATUS_REGISTRY[order.bill.status].label}）
         </Link> : null}
         {order.rejectedChangeRequest ? (
-          <p className="mt-2 border-l-2 border-destructive pl-2 text-xs font-medium text-destructive">
-            {order.rejectedChangeRequest.type === 'CANCEL' ? '取消申请被拒' : '修改申请被拒'} ·{' '}
+          <p className="mt-2 text-xs font-medium text-destructive">
+            {order.rejectedChangeRequest.type === 'CANCEL' ? '取消申请被拒' : '修改申请被拒'}：
             {order.rejectedChangeRequest.reviewRemark ?? '请查看申请详情'}
           </p>
         ) : null}
         {order.shipment ? (
           <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2 text-xs">
-            <PackageCheck aria-hidden="true" className="size-4 text-success" />
             <span>{order.shipment.carrier}</span>
-            <span className="rounded-md bg-muted px-2 py-1 font-sans tabular-nums">
+            <span className="admin-wrap-anywhere min-w-0 font-sans tabular-nums">
               {order.shipment.trackingNo}
             </span>
             <Button
@@ -520,7 +509,7 @@ function SalesOrderCard({
           href={`/orders/${order.id}`}
           prefetch={false}
           className={cn(
-            buttonVariants({ variant: order.needsAction ? 'default' : 'outline', size: 'sm' }),
+            buttonVariants({ variant: 'outline', size: 'sm' }),
             'min-h-9 px-3',
           )}
         >
@@ -548,7 +537,7 @@ function OrderThumbnail({ order }: { order: SalesOrderListRow }) {
   const coverPhoto = stylePhotos[0];
 
   return (
-    <div className="relative h-16 w-12 shrink-0 overflow-visible rounded-md border bg-muted sm:h-[4.5rem] sm:w-[3.25rem]">
+    <div className="h-16 w-12 shrink-0 rounded-md bg-muted sm:h-[4.5rem] sm:w-[3.25rem]">
       {coverPhoto ? (
         <Dialog>
           <DialogTrigger
@@ -576,7 +565,7 @@ function OrderThumbnail({ order }: { order: SalesOrderListRow }) {
               款式照片
             </DialogTitle>
             <DialogDescription className="text-xs">
-              已上传 {stylePhotos.length} / {order.itemCount} 款，按款式展示代表照片。
+              已上传 {stylePhotos.length} / {order.itemCount} 款
             </DialogDescription>
             <ul
               aria-label="款式照片列表"
@@ -600,9 +589,7 @@ function OrderThumbnail({ order }: { order: SalesOrderListRow }) {
                     </div>
                     <figcaption className="admin-wrap-anywhere border-t px-3 py-2 text-xs">
                       <span className="font-semibold">第 {photo.sequence} 款</span>
-                      <span className="ml-1 text-muted-foreground">
-                        · {photo.name}
-                      </span>
+                      <span className="ml-2 text-muted-foreground">{photo.name}</span>
                     </figcaption>
                   </figure>
                 </li>
@@ -616,11 +603,6 @@ function OrderThumbnail({ order }: { order: SalesOrderListRow }) {
           <span className="sr-only">暂无款式照片</span>
         </span>
       )}
-      {order.itemCount > 1 ? (
-        <span className="pointer-events-none absolute -right-1.5 -bottom-1.5 rounded-full border-2 border-background bg-foreground px-1.5 py-0.5 text-xs font-semibold text-background">
-          {order.itemCount}款
-        </span>
-      ) : null}
     </div>
   );
 }
@@ -703,21 +685,16 @@ function SalesOrderDrawer({
             {order.shippedAt ? <div><dt className="inline">发货日期 </dt><dd className="inline">{formatDateShanghai(new Date(order.shippedAt))}</dd></div> : null}
           </dl>
           <SalesOrderProgress status={order.status} />
-          {order.pricingAttentionReason ? (
-            <p className="mt-3 border-l-2 border-primary pl-3 text-xs font-medium text-primary">
-              {order.pricingAttentionReason}
-            </p>
-          ) : null}
           {order.pendingChangeRequest ? (
-            <div className="mt-3 rounded-lg border border-foreground/30 p-3 text-xs">
-              <p className="font-semibold">{order.pendingChangeRequest.type === 'CANCEL' ? '取消申请' : '修改申请'} · 等待管理员处理</p>
+            <div className="mt-3 text-xs">
+              <p className="font-semibold">{order.pendingChangeRequest.type === 'CANCEL' ? '取消申请' : '修改申请'}等待管理员处理</p>
               <p className="mt-1 text-muted-foreground">
                 {order.pendingChangeRequest.reason}
               </p>
             </div>
           ) : null}
           {order.rejectedChangeRequest ? (
-            <div className="mt-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs">
+            <div className="mt-3 text-xs">
               <p className="font-semibold text-destructive">{order.rejectedChangeRequest.type === 'CANCEL' ? '取消申请被拒' : '修改申请被拒'}</p>
               <p className="mt-1">{order.rejectedChangeRequest.reason}</p>
               <p className="mt-1 text-muted-foreground">
@@ -728,7 +705,7 @@ function SalesOrderDrawer({
           ) : null}
         </DrawerSection>
 
-        <DrawerSection title={order.itemCount ? `款式 · ${order.itemCount} 款` : '款式'}>
+        <DrawerSection title={order.itemCount ? `款式（${order.itemCount}）` : '款式'}>
           {order.items.some((item) => item.thumbnail && isStylePhotoFileName(item.thumbnail.fileName)) ? (
             <div className="mb-3 flex items-center gap-3">
               <OrderThumbnail order={order} />
@@ -739,10 +716,10 @@ function SalesOrderDrawer({
           <ul className="divide-y">
             {order.items.map((item) => (
               <li key={item.id} className="flex min-w-0 items-center gap-3 py-2.5">
-                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground text-xs font-semibold text-background">
-                  {item.sequence}
+                <span className="w-6 shrink-0 text-sm tabular-nums text-muted-foreground">
+                  #{item.sequence}
                 </span>
-                <div className="h-12 w-9 shrink-0 overflow-hidden rounded-md border bg-muted">
+                <div className="h-12 w-9 shrink-0 overflow-hidden rounded-md bg-muted">
                   {item.thumbnail ? (
                     <img
                       src={item.thumbnail.url}
@@ -763,18 +740,15 @@ function SalesOrderDrawer({
                   <p className="admin-wrap-anywhere text-sm font-medium">
                     {item.name}
                   </p>
-                  <p
-                    className="mt-0.5 truncate text-xs text-muted-foreground"
-                    title={
-                      [...item.crafts, item.paper, item.specification]
-                        .filter(Boolean)
-                        .join(' · ') || '工艺信息待补充'
-                    }
-                  >
-                    {[...item.crafts, item.paper, item.specification]
-                      .filter(Boolean)
-                      .join(' · ') || '工艺信息待补充'}
-                  </p>
+                  {item.crafts.length > 0 || item.paper || item.specification ? (
+                    <MetaList className="admin-wrap-anywhere mt-0.5 text-xs text-muted-foreground">
+                      {item.crafts}
+                      {item.paper}
+                      {item.specification}
+                    </MetaList>
+                  ) : (
+                    <p className="mt-0.5 text-xs text-muted-foreground">工艺信息待补充</p>
+                  )}
                 </div>
                 <p className="shrink-0 text-right font-sans text-sm font-semibold tabular-nums">
                   {item.quantity.toLocaleString('zh-CN')}
@@ -795,9 +769,12 @@ function SalesOrderDrawer({
 
         <DrawerSection title="收货">
           <p className="text-sm font-medium">
-            {[order.receiver.name, order.receiver.phone]
-              .filter(Boolean)
-              .join(' · ') || '收货人未填写'}
+            {order.receiver.name || order.receiver.phone ? (
+              <MetaList>
+                {order.receiver.name}
+                {order.receiver.phone}
+              </MetaList>
+            ) : '收货人未填写'}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             {order.receiver.address ?? '收货地址未填写'}
@@ -827,12 +804,12 @@ function SalesOrderShipments({ order, onCopy }: {
 }) {
   if (order.shipments.length === 0) return null;
   return (
-    <DrawerSection title={`发货 · ${order.shipments.length} 个运单`}>
+    <DrawerSection title={`发货（${order.shipments.length} 个运单）`}>
       <ul className="space-y-3">
         {order.shipments.map((shipment, index) => (
           <li key={`${shipment.trackingNo}:${index}`} className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
             <span>{shipment.carrier}</span>
-            <span className="admin-wrap-anywhere rounded-md bg-muted px-2 py-1 font-sans text-xs tabular-nums">
+            <span className="admin-wrap-anywhere font-sans tabular-nums">
               {shipment.trackingNo}
             </span>
             <Button type="button" variant="outline" size="xs" aria-label={`复制运单号 ${shipment.trackingNo}`} onClick={() => onCopy(shipment.trackingNo, '运单号')}>
@@ -900,8 +877,8 @@ function DrawerSection({
   children: ReactNode;
 }) {
   return (
-    <section className="mb-6 last:mb-0">
-      <h3 className="mb-2 border-b pb-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+    <section className="mt-5 border-t pt-4 first:mt-0 first:border-t-0 first:pt-0">
+      <h3 className="mb-2 text-sm font-semibold">
         {title}
       </h3>
       {children}

@@ -410,7 +410,7 @@ function ExistingOrderItemChanges({
                 }
               />
               <span className="admin-wrap-anywhere min-w-0 pt-3 leading-5 font-medium">
-                #{item.sequence} · {externalPriceBusinessText(item.name)}
+                #{item.sequence} {externalPriceBusinessText(item.name)}
               </span>
             </label>
             {current.selected ? (
@@ -556,7 +556,7 @@ function OrderChangeReasonFields({ modifyKind, setModifyKind, reason, setReason,
           ))}
         </NativeSelect>
         <span className="block text-xs text-muted-foreground">
-          选择交期时填写新的承诺交期；收货地址通过工单资料编辑修改。
+          收货地址通过工单资料编辑修改。
         </span>
       </label>
 

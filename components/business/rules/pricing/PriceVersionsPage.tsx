@@ -273,81 +273,80 @@ function PurposeGapCard({
         : { tone: 'danger' as const, label: '缺少当前版' };
 
   return (
-    <article className="min-w-0 rounded-xl border bg-background p-4">
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+    <article className="min-w-0 space-y-4 px-4 py-4 sm:px-5">
+      <div className="flex min-w-0 flex-wrap items-center gap-3">
         <h3 className="min-w-0 font-semibold">{meta.label}</h3>
         <StatusBadge tone={status.tone} dot>
           {status.label}
         </StatusBadge>
       </div>
 
-      <dl className="mt-4 grid grid-cols-3 gap-2 rounded-lg bg-muted/40 p-3 text-sm">
+      <dl className="grid grid-cols-3 gap-4 text-sm">
         <div className="min-w-0">
           <dt className="text-xs text-muted-foreground">当前</dt>
-          <dd className="mt-1 font-sans font-semibold tabular-nums">
+          <dd className="mt-1 font-sans font-medium tabular-nums">
             {current ? `第 ${current.version} 版` : '—'}
           </dd>
         </div>
         <div className="min-w-0">
           <dt className="text-xs text-muted-foreground">草稿</dt>
-          <dd className="mt-1 font-sans font-semibold tabular-nums">
+          <dd className="mt-1 font-sans font-medium tabular-nums">
             {listedDraft ? `第 ${listedDraft.version} 版` : '—'}
           </dd>
         </div>
         <div className="min-w-0">
           <dt className="text-xs text-muted-foreground">计划</dt>
-          <dd className="mt-1 font-sans font-semibold tabular-nums">
+          <dd className="mt-1 font-sans font-medium tabular-nums">
             {scheduled ? `第 ${scheduled.version} 版` : '—'}
           </dd>
         </div>
       </dl>
 
       {preview ? (
-        <div className="mt-4 space-y-3">
-          <dl className="grid grid-cols-2 gap-2 text-sm">
+        <div className="space-y-4">
+          <dl className="grid grid-cols-3 gap-4 text-sm">
             <div>
               <dt className="text-xs text-muted-foreground">本次变更</dt>
-              <dd className="mt-1 font-sans font-semibold tabular-nums">
-                {preview.changedItemCount} 个收费项 ·{' '}
-                {preview.changedRuleCount} 条规则
+              <dd className="mt-1 font-sans font-medium tabular-nums">
+                {preview.changedItemCount} 个收费项、{preview.changedRuleCount} 条规则
               </dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">涨价 / 下调</dt>
-              <dd className="mt-1 font-sans font-semibold tabular-nums">
+              <dd className="mt-1 font-sans font-medium tabular-nums">
                 {preview.increasedRuleCount} / {preview.decreasedRuleCount} 条
               </dd>
             </div>
           </dl>
 
           {preview.validation.status === 'FAIL' ? (
-            <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3">
-              <p className="text-sm font-semibold text-destructive">
+            <div>
+              <p className="text-sm font-medium text-destructive">
                 校验未通过，当前不能发布
               </p>
-              <ul className="mt-2 space-y-1.5 text-sm">
+              <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
                 {preview.validation.issues.map((issue, index) => (
                   <li
                     key={`${issue.ruleId ?? 'price-book'}-${index}`}
                     className="admin-wrap-anywhere"
                   >
-                    · {externalPriceBookValidationMessage(issue.message)}
+                    {externalPriceBookValidationMessage(issue.message)}
                   </li>
                 ))}
               </ul>
             </div>
           ) : (
-            <p className="rounded-lg border border-success/30 bg-success/10 p-3 text-sm leading-6 text-success-foreground">
+            <p className="text-sm text-success-foreground">
               校验通过
             </p>
           )}
         </div>
       ) : listedDraft ? (
-        <p className="mt-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+        <p className="text-sm text-destructive">
           费用预览未加载，暂不可发布，请重新打开此草稿。
         </p>
       ) : (
-        <p className="mt-4 text-sm leading-6 text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           {scheduled
             ? `计划第 ${scheduled.version} 版已经排期，待生效后才能创建下一份调价草稿。`
             : current
@@ -356,12 +355,12 @@ function PurposeGapCard({
         </p>
       )}
 
-      <div className="mt-4 flex min-w-0 flex-wrap gap-2 border-t pt-4">
+      <div className="flex min-w-0 flex-wrap gap-2">
         {listedDraft && preview && draftResult?.draft ? (
           <Link
             href={gapDraftHref(listedDraft.id)}
             prefetch={false}
-            className={cn(buttonVariants(), 'min-h-11')}
+            className={cn(buttonVariants({ variant: 'outline' }), 'min-h-11')}
           >
             审阅差异并准备发布
           </Link>
@@ -395,14 +394,6 @@ function RulePriceGapWorkspace({
   const previews = draftResults.flatMap((result) =>
     result.preview ? [result.preview] : [],
   );
-  const changedItemCount = previews.reduce(
-    (total, preview) => total + preview.changedItemCount,
-    0,
-  );
-  const changedRuleCount = previews.reduce(
-    (total, preview) => total + preview.changedRuleCount,
-    0,
-  );
   const issueCount = previews.reduce(
     (total, preview) => total + preview.validation.issues.length,
     0,
@@ -413,18 +404,13 @@ function RulePriceGapWorkspace({
       aria-labelledby="rule-price-gap-workspace-heading"
       className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-sm"
     >
-      <header className="flex min-w-0 flex-wrap items-start justify-between gap-4 border-b bg-muted/30 px-4 py-4 sm:px-5">
-        <div className="min-w-0">
-          <p className="font-sans text-xs font-semibold tracking-widest text-muted-foreground">
-            PENDING WORKSPACE
-          </p>
-          <h2
-            id="rule-price-gap-workspace-heading"
-            className="mt-1 text-lg font-semibold"
-          >
-            待处理工作队列
-          </h2>
-        </div>
+      <header className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:px-5">
+        <h2
+          id="rule-price-gap-workspace-heading"
+          className="text-base font-semibold"
+        >
+          待处理工作队列
+        </h2>
         <StatusBadge
           tone={
             issueCount > 0
@@ -443,33 +429,7 @@ function RulePriceGapWorkspace({
         </StatusBadge>
       </header>
 
-      <div className="grid min-w-0 gap-3 border-b px-4 py-3 text-sm sm:grid-cols-3 sm:px-5">
-        <div className="flex items-baseline justify-between gap-3 sm:block">
-          <p className="text-xs text-muted-foreground">待审草稿</p>
-          <p className="mt-1 font-sans text-lg font-semibold tabular-nums">
-            {listedDrafts.length} 份
-          </p>
-        </div>
-        <div className="flex items-baseline justify-between gap-3 sm:block sm:border-l sm:pl-4">
-          <p className="text-xs text-muted-foreground">本次变更</p>
-          <p className="mt-1 font-sans text-lg font-semibold tabular-nums">
-            {changedItemCount} 项 · {changedRuleCount} 条
-          </p>
-        </div>
-        <div className="flex items-baseline justify-between gap-3 sm:block sm:border-l sm:pl-4">
-          <p className="text-xs text-muted-foreground">校验缺口</p>
-          <p
-            className={cn(
-              'mt-1 font-sans text-lg font-semibold tabular-nums',
-              issueCount > 0 ? 'text-destructive' : 'text-success-foreground',
-            )}
-          >
-            {issueCount} 个
-          </p>
-        </div>
-      </div>
-
-      <div className="grid min-w-0 gap-4 p-4 lg:grid-cols-2 sm:p-5">
+      <div className="divide-y">
         {GAP_PURPOSES.map((purpose) => (
           <PurposeGapCard
             key={purpose}

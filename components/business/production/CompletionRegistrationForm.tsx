@@ -6,8 +6,8 @@ import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { registerProductionCompletionAction } from '@/actions/production-dispatch';
 import { WorkerQuickComplete } from './WorkerQuickComplete';
-import { ChevronDown } from 'lucide-react';
-import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
+import { MetaList } from '@/components/ui-business';
+import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
 
 type RegistrationJob = {
   id: string; revision: number; workerName: string; quantity: string; requestedQty: string | null; requestReason: string | null; status: string;
@@ -33,10 +33,10 @@ export function CompletionRegistrationForm({ job, admin, today }: { job: Registr
   if (!['PENDING', 'REQUESTED'].includes(job.status) && !(recovery && job.status === 'CANCELLED')) return <p>{job.status === 'CANCELLED' ? '该次生产已取消' : '已登记完成'}</p>;
   // 师傅默认一键完成（按计划数量）；数量不一致才展开上报，仍走原审批（业主 2026-10-01）。
   if (!admin) return <div className="space-y-4">
-    <p className="text-sm">生产师傅：{job.workerName} · 计划 {job.quantity} 个</p>
+    <p className="text-sm"><MetaList>{`生产师傅：${job.workerName}`}{`计划 ${job.quantity} 个`}</MetaList></p>
     <WorkerQuickComplete job={{ id: job.id, revision: job.revision, plannedQty: job.quantity }} />
-    <Disclosure className="rounded-lg border p-3">
-      <DisclosureSummary className="gap-2"><span className="min-w-0 flex-1">实际数量与计划不一致？上报数量</span><ChevronDown aria-hidden className="size-4 shrink-0 transition-transform group-open:rotate-180" /></DisclosureSummary>
+    <Disclosure className="border-t pt-2">
+      <DisclosureSummary className="gap-2"><span className="min-w-0 flex-1">实际数量与计划不一致？上报数量</span><DisclosureIndicator /></DisclosureSummary>
       <form action={action} onReset={keepInput} aria-busy={pending} className="space-y-3 pt-2">
         <input type="hidden" name="jobId" value={job.id} /><input type="hidden" name="revision" value={job.revision} />
         <div className="space-y-1"><label htmlFor={`${job.id}-quantity`}>实际完成数量</label><Input id={`${job.id}-quantity`} className="min-h-11" name="quantity" type="number" min="1" step="1" max="9999999999" required value={reportedQuantity} onChange={event => setReportedQuantity(event.target.value)} /></div>
@@ -53,8 +53,7 @@ export function CompletionRegistrationForm({ job, admin, today }: { job: Registr
     {/* 两项声明由组件状态提交，与页面勾选和互斥关系保持一致。 */}
     {additional && <input type="hidden" name="confirmedAdditionalProduction" value="on" />}
     {notProduced && <input type="hidden" name="notActuallyProduced" value="on" />}
-    <p className="text-sm">生产师傅：{job.workerName} · 计划 {job.quantity} 个</p>
-    {approval && <p className="text-sm">申请 {job.requestedQty} 个 · {job.requestReason}</p>}
+    {approval && <p className="text-sm">申请 {job.requestedQty} 个，计划 {job.quantity} 个，原因：{job.requestReason}</p>}
     <div className="space-y-1"><label htmlFor={`${job.id}-quantity`}>{approval ? '核定数量' : '完成数量'}</label><Input id={`${job.id}-quantity`} className="min-h-11" name="quantity" type="number" min="1" step="1" max="9999999999" required defaultValue={job.requestedQty ?? job.quantity} /></div>
     <div className="space-y-1"><label htmlFor={`${job.id}-date`}>实际生产日期</label><Input id={`${job.id}-date`} className="min-h-11" name="workDate" type="date" max={today} required readOnly={!!job.workDate} value={day} ref={adoptFilledDay} onChange={event => setDay(event.target.value)} /></div>
     {job.items && job.items.length > 1 && <fieldset className="space-y-2"><legend>逐款实际数量</legend>{job.items.map(item => <label key={item.id} className="block space-y-1" htmlFor={`${job.id}-item-${item.id}`}><span>{item.name}</span><Input id={`${job.id}-item-${item.id}`} name={`itemQuantity:${item.id}`} type="number" min="0" step="1" required defaultValue={item.quantity} className="min-h-11" /></label>)}</fieldset>}

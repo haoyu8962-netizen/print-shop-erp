@@ -22,7 +22,7 @@ describe('SalesOrdersList', () => {
     expect(table).toContain('查看原因');
     expect(table).toContain('href="/sales/bills/bill-1"');
     expect(table).toContain('2026-08 账单 · 待付款');
-    expect(table).toContain('局部烫金 · 触感纸');
+    expect(table).toContain('局部烫金、触感纸');
     expect(table).toContain('待工厂核价');
     expect(table).not.toContain('<img');
     expect(table).not.toContain('75312884629891');
@@ -63,7 +63,7 @@ describe('SalesOrdersList', () => {
     expect(html).toContain('GD-260827-001');
     expect(html).toContain('>2</b> 款');
     expect(html).toContain('2,000');
-    expect(html).toContain('局部烫金 · 触感纸');
+    expect(html).toContain('局部烫金、触感纸');
     expect(html).toContain('待工厂处理');
     expect(html).toContain('待工厂核价');
     expect(html).toContain('修改申请中');

@@ -19,12 +19,8 @@ type EligibleOrder = {
   cdrCount: number;
 };
 
-// 客户名称/简称停用后（业主 2026-09-27）按“工单名称 · 外部销售”指认候选工单；
-// 工单号已单列，名称缺失时不重复工单号，外部销售缺失时与打印单同一提示。
-function orderIdentityLabel(order: EligibleOrder): string {
-  return `${order.customName?.trim() || '未命名工单'} · ${order.externalSalesName ?? '外部销售未填'}`;
-}
-
+// 客户名称/简称停用后（业主 2026-09-27）按工单名称与外部销售指认候选工单；
+// 工单号已单列，名称缺失时不重复工单号。
 export function CreateBundleForm({
   from,
   to,
@@ -81,12 +77,12 @@ export function CreateBundleForm({
         <input key={order.id} type="hidden" name="orderIds" value={order.id} />
       ))}
 
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold">
-          候选工单（{from === to ? formatYmd(from) : `${formatYmd(from)} → ${formatYmd(to)}`}）
+          候选工单（{from === to ? formatYmd(from) : `${formatYmd(from)} 至 ${formatYmd(to)}`}）
         </h2>
         <div className="text-xs text-muted-foreground">
-          已选 {selectedOrders.length} 单 · 共 {totalCdr} 个 CDR 文件
+          已选 {selectedOrders.length} 单，共 {totalCdr} 个 CDR 文件
         </div>
       </div>
 
@@ -136,7 +132,8 @@ export function CreateBundleForm({
                   />
                 </th>
                 <th className="px-3 py-2 text-left">工单号</th>
-                <th className="px-3 py-2 text-left">工单名称 · 外部销售</th>
+                <th className="px-3 py-2 text-left">工单名称</th>
+                <th className="px-3 py-2 text-left">外部销售</th>
                 <th className="px-3 py-2 text-right">CDR 数</th>
                 <th className="px-3 py-2 text-left">提交时间</th>
                 <th className="px-3 py-2"></th>
@@ -156,7 +153,8 @@ export function CreateBundleForm({
                   <td className="px-3 py-2 font-sans tabular-nums text-xs">
                     {o.orderNo}
                   </td>
-                  <td className="px-3 py-2">{orderIdentityLabel(o)}</td>
+                  <td className="px-3 py-2">{o.customName?.trim() || '未命名工单'}</td>
+                  <td className="px-3 py-2">{o.externalSalesName ?? '未填'}</td>
                   <td className="px-3 py-2 text-right font-sans tabular-nums">{o.cdrCount}</td>
                   <td className="px-3 py-2 text-xs text-muted-foreground">
                     {formatDateTimeShanghai(new Date(o.submittedAt))}
@@ -164,9 +162,9 @@ export function CreateBundleForm({
                   <td className="px-3 py-2 text-right">
                     <Link
                       href={`/orders/${o.id}`}
-                      className="text-xs underline-offset-2 hover:underline"
+                      className="inline-flex min-h-11 items-center whitespace-nowrap text-xs text-primary underline-offset-2 hover:underline"
                     >
-                      查看 →
+                      查看工单
                     </Link>
                   </td>
                 </tr>

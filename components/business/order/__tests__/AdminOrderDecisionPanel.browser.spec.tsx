@@ -172,7 +172,7 @@ describe('admin order decisions require review before mutation', () => {
     await expect.element(page.getByRole('spinbutton', { name: '已产数量' })).toHaveValue(200);
     await expect.element(page.getByRole('textbox', { name: '最终结算金额', exact: true })).toHaveValue('');
     await expect.element(page.getByRole('button', { name: '确认取消并结算工单', exact: true })).toBeDisabled();
-    expect(host.textContent).not.toContain('引擎参考价');
+    expect(host.textContent).not.toContain('参考价 ¥');
     expect(actions.review).not.toHaveBeenCalled();
 
     const nextReference = { ...reference, referenceSettleFee: '200.00' };
@@ -190,7 +190,7 @@ describe('admin order decisions require review before mutation', () => {
     await page.getByRole('spinbutton', { name: '已产数量', exact: true }).fill('100');
     await page.getByRole('button', { name: '计算参考价', exact: true }).click();
     await expect.element(page.getByText('打样整单价 ¥ 88.00', { exact: true })).toBeVisible();
-    expect(host.textContent).not.toContain('引擎参考价');
+    expect(host.textContent).not.toContain('参考价 ¥');
     const amount = page.getByRole('textbox', { name: '最终结算金额', exact: true });
     const submit = page.getByRole('button', { name: '确认取消并结算工单', exact: true });
     await expect.element(amount).toHaveValue('');

@@ -818,7 +818,7 @@ describe('external sales price book pages', () => {
     expect(html).toContain('物流费');
     expect(html).not.toContain('版本号互不绑定');
     expect(html).toContain('1 份草稿待审阅');
-    expect(html).toContain('2 个收费项 · 2 条规则');
+    expect(html).toContain('2 个收费项、2 条规则');
     expect(html).toContain('1 / 1 条');
     expect(html).toContain('校验通过');
     expect(html).toContain('计划第 3 版已经排期');
@@ -923,7 +923,7 @@ describe('external sales price book pages', () => {
     expect(html).toContain('加工费调价草稿');
     expect(html).toContain('本次修改');
     expect(html).toContain('确认本次价格变更');
-    expect(html).toContain('2 个收费项目 · 2 条规则');
+    expect(html).toContain('2 个收费项目、2 条规则');
     expect(html).toContain('2 条规则已通过');
     expect(html).toContain('立即生效');
     expect(html).toContain('补充发布说明（可选）');

@@ -50,7 +50,6 @@ export function stockTransactionImpactItems(
 ): string[] {
   return [
     `方向：${preview.direction === 'IN' ? '入库' : '出库'}`,
-    '物料：当前详情页物料',
     `库位：${preview.locationLabel}`,
     `数量：${preview.quantity} ${preview.unit}`,
     `单位成本：${preview.unitCost || '未填写'}`,

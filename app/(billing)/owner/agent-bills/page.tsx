@@ -4,12 +4,6 @@ import { buildTableHref } from '@/lib/admin/table';
 import { randomUUID } from 'node:crypto';
 import Form from 'next/form';
 import Link from 'next/link';
-import {
-  Banknote,
-  Inbox,
-  ReceiptText,
-  TriangleAlert,
-} from 'lucide-react';
 import { AgentMonthlyBillStatus } from '@/generated/prisma/enums';
 import { requirePermission } from '@/lib/auth/permissions';
 import { previousShanghaiMonth } from '@/lib/cron/schedule';
@@ -53,6 +47,7 @@ export default async function AgentMonthlyBillsPage({ searchParams }: PageProps)
     getAgentBillDashboard(actor),
   ]);
 
+  const hasFilter = Boolean(period || status || agentUserId);
   const latestClosedPeriod = previousShanghaiMonth();
   const generatePeriod = period && period <= latestClosedPeriod ? period : latestClosedPeriod;
 
@@ -70,35 +65,23 @@ export default async function AgentMonthlyBillsPage({ searchParams }: PageProps)
         }
       />
 
-      <p className="text-sm text-muted-foreground">全部账期 · 全部外部销售 · 不含历史账单</p>
-      <StatGroup className="sm:grid-cols-3">
-        <StatCard
-          label="待收款"
-          value={formatMoney(stats.receivableAmount)}
-          icon={Banknote}
-          tone="warning"
-        />
-        <StatCard
-          label="待收账单"
-          value={`${stats.receivableBillCount} 张`}
-          icon={ReceiptText}
-          tone="warning"
-        />
-        <StatCard
-          label="未出账已结算工单"
-          value={`${stats.unbilledOrderCount} 单`}
-          icon={TriangleAlert}
-          tone={stats.unbilledOrderCount > 0 ? 'warning' : 'neutral'}
-        />
-      </StatGroup>
-
-      <div className="flex flex-wrap gap-3">
-        <Link href="/owner/agent-bills?status=DRAFT" className={buttonVariants({ variant: 'outline' })}>待确认 {stats.draftBillCount} 张</Link>
-        <Link href="/owner/agent-bills?status=CONFIRMED" className={buttonVariants({ variant: 'outline' })}>查看待收账单</Link>
-        <Link href="/owner/agent-bills/unbilled" className={buttonVariants({ variant: 'outline' })}>查看未出账工单</Link>
-      </div>
-      <BillDashboard data={dashboard} accounts={accounts} expanded={!period && !status && !agentUserId} />
-      <section className="rounded-xl border bg-card p-4 shadow-sm">
+      <section aria-label="全部月账单汇总" className="space-y-3">
+        <p className="text-sm text-muted-foreground">全部账期、全部外部销售，不含历史账单</p>
+        <StatGroup className="sm:grid-cols-3">
+          {[
+            { label: '待收款', value: formatMoney(stats.receivableAmount), hint: `${stats.receivableBillCount} 张账单`, href: '/owner/agent-bills?status=CONFIRMED' },
+            { label: '待确认', value: `${stats.draftBillCount} 张`, href: '/owner/agent-bills?status=DRAFT' },
+            { label: '未出账已结算工单', value: `${stats.unbilledOrderCount} 单`, href: '/owner/agent-bills/unbilled' },
+          ].map(({ href, ...card }) => (
+            <Link key={href} href={href} className="min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-ring">
+              <StatCard {...card} className="h-full w-full hover:bg-muted" />
+            </Link>
+          ))}
+        </StatGroup>
+      </section>
+      <BillDashboard data={dashboard} accounts={accounts} expanded={!hasFilter} />
+      <section aria-labelledby="generate-agent-bills" className="rounded-xl border bg-card p-4 shadow-sm">
+        <h2 id="generate-agent-bills" className="mb-3 text-base font-semibold">生成账单草稿</h2>
         <GenerateAgentMonthlyBillsForm key={generatePeriod} defaultPeriod={generatePeriod} />
         <p className="mt-2 text-xs text-muted-foreground">
           仅可选择已结束的月份。生成或更新全部外部销售该月的草稿账单，不受列表筛选影响。
@@ -149,21 +132,23 @@ export default async function AgentMonthlyBillsPage({ searchParams }: PageProps)
         <Button type="submit" variant="outline">
           筛选
         </Button>
-        <FilterClearLink formId="agent-bill-filters"
-          href="/owner/agent-bills"
-          className={buttonVariants({ variant: 'ghost' })}
-        >
-          清除筛选
-        </FilterClearLink>
+        {hasFilter ? (
+          <FilterClearLink formId="agent-bill-filters"
+            href="/owner/agent-bills"
+            className={buttonVariants({ variant: 'ghost' })}
+          >
+            清除筛选
+          </FilterClearLink>
+        ) : null}
       </Form>
 
-      <section aria-label="筛选结果汇总" className="space-y-3">
-        <p className="text-sm text-muted-foreground">当前筛选 · {result.total} 张账单</p>
-        <StatGroup className="sm:grid-cols-3">
-          <StatCard label="草稿金额" value={formatMoney(result.summary.DRAFT.amount)} hint="未计入待收款" />
-          <StatCard label="待收款" value={formatMoney(result.summary.CONFIRMED.amount)} tone="warning" />
-          <StatCard label="已结清金额" value={formatMoney(result.summary.PAID.amount)} tone="success" />
-        </StatGroup>
+      <section aria-label="筛选结果汇总" className="flex flex-wrap items-baseline gap-x-6 gap-y-1 text-sm">
+        <p>{hasFilter ? '当前筛选' : '全部'} {result.total} 张账单</p>
+        <dl className="flex flex-wrap gap-x-6 gap-y-1 text-muted-foreground">
+          <div className="flex gap-1.5"><dt>待收款</dt><dd className="tabular-nums text-foreground">{formatMoney(result.summary.CONFIRMED.amount)}</dd></div>
+          <div className="flex gap-1.5"><dt>已结清</dt><dd className="tabular-nums text-foreground">{formatMoney(result.summary.PAID.amount)}</dd></div>
+          <div className="flex gap-1.5"><dt>草稿（未计入待收款）</dt><dd className="tabular-nums text-foreground">{formatMoney(result.summary.DRAFT.amount)}</dd></div>
+        </dl>
       </section>
 
       <AgentMonthlyBillExportControls
@@ -183,10 +168,7 @@ export default async function AgentMonthlyBillsPage({ searchParams }: PageProps)
       />
 
       {result.rows.length === 0 ? (
-        <EmptyState
-          icon={Inbox}
-          title="当前筛选下暂无账单"
-        />
+        <EmptyState title={hasFilter ? '当前筛选下暂无账单' : '暂无账单'} />
       ) : (
         <TableScrollArea
           label="外部销售月账单列表"
@@ -231,7 +213,7 @@ export default async function AgentMonthlyBillsPage({ searchParams }: PageProps)
                       ? `结清 ${formatDateTimeShanghai(bill.paidAt)}`
                       : bill.confirmedAt
                         ? `确认 ${formatDateTimeShanghai(bill.confirmedAt)}`
-                        : '尚未确认'}
+                        : '—'}
                   </td>
                   <td className="px-4 py-3 text-right">
                     <Link
@@ -253,7 +235,6 @@ export default async function AgentMonthlyBillsPage({ searchParams }: PageProps)
         page={result.page}
         pageCount={result.pageCount}
         total={result.total}
-        pageSize={result.pageSize}
         queryParams={{ period, status, agentUserId }}
       />
     </div>

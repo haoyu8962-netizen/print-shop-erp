@@ -30,10 +30,12 @@ import {
   ConfirmActionController,
   ConfirmActionDialog,
   DisabledReason,
+  MetaList,
 } from '@/components/ui-business';
 import { OrderChangeReviewForm } from './OrderChangeReviewForm';
 import { orderItemRowLabel } from '@/lib/order/item-label';
 import { cancellationReviewIssue, initialSettlementFee, manualSettlementCause, reviewProducedItems, type ProducedItemDraft } from './admin-order-cancellation-review';
+import { cn } from '@/lib/utils';
 import { CancellationProducedItems } from './CancellationProducedItems';
 import { AdminOrderInlineOperations } from './AdminOrderInlineOperations';
 import { PrintPageLink } from './PrintPageLink';
@@ -104,29 +106,17 @@ function ConfirmationPreflightNotice({ order }: { order: AdminOrderWorkspaceRow 
     return null;
   }
   const issues = order.confirmationPreflight.issues;
-  if (issues.length === 0 && !order.canAssignProduction && !order.capabilities.ship) return null;
-  const ok = issues.length === 0 && (order.canAssignProduction || order.capabilities.ship);
+  // 没有阻碍时，下面的操作按钮已说明可以做什么。
+  if (issues.length === 0) return null;
   return (
-    <div
-      id="admin-order-confirmation-preflight"
-      className={`mt-2 rounded-md border px-2.5 py-2 text-xs ${
-        ok
-          ? 'border-success/40 bg-success/10 text-success-foreground'
-          : 'border-warning/40 bg-warning/10 text-warning-foreground'
-      }`}
-    >
-      {ok ? (
-        <p className="font-medium">{order.canAssignProduction ? '可安排生产' : '可处理发货'}</p>
-      ) : (
-        <>
-          <p className="font-medium">待处理事项</p>
-          <ul className="mt-1 list-disc space-y-0.5 pl-4">
-            {issues.map((issue) => (
-              <li key={issue}>{issue}</li>
-            ))}
-          </ul>
-        </>
-      )}
+    <div id="admin-order-confirmation-preflight" className="mt-2 text-xs text-warning-foreground">
+      {/* 待确认工单的卡片标题已是「待处理事项」。 */}
+      {order.status === 'CONFIRMED' ? <p className="font-medium">待处理事项</p> : null}
+      <ul className="mt-1 list-disc space-y-0.5 pl-4">
+        {issues.map((issue) => (
+          <li key={issue}>{issue}</li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -140,8 +130,8 @@ function MissingConfirmedFeeNotice({
 }) {
   if (!visible) return null;
   return (
-    <div className="mt-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-2 text-xs">
-      <p className="font-medium">暂不能结算：工单缺少确认金额。</p>
+    <div className="mt-2 text-xs">
+      <p className="font-medium text-warning-foreground">暂不能结算：工单缺少确认金额。</p>
       <Link
         href={`/orders/${orderId}#pricing-review`}
         prefetch={false}
@@ -241,7 +231,7 @@ function SettlementReferenceSummary({ preview }: { preview: CancellationSettleme
   const { calculation, components, referenceSettleFee } = preview;
   if (calculation === 'PROOF_ORDER_TOTAL_V1' || calculation === 'PROOF_PARTIAL_MANUAL_V1') {
     return (
-      <div className="rounded-md bg-muted/50 p-2 text-xs">
+      <div className="text-xs">
         <p className="font-semibold">打样整单价 {formatMoney(referenceSettleFee)}</p>
         <p className="mt-1 text-muted-foreground">
           {calculation === 'PROOF_PARTIAL_MANUAL_V1'
@@ -252,15 +242,17 @@ function SettlementReferenceSummary({ preview }: { preview: CancellationSettleme
     );
   }
   return (
-    <div className="rounded-md bg-muted/50 p-2 text-xs">
+    <div className="text-xs">
       <p className="font-semibold">
-        引擎参考价 {formatMoney(referenceSettleFee)}
+        参考价 {formatMoney(referenceSettleFee)}
       </p>
       <p className="mt-1 text-muted-foreground">
-        款级 {formatMoney(components.itemProcessing)} ·
-        入袋 {formatMoney(components.bagging)} ·
-        纸箱 {formatMoney(components.carton)} ·
-        运费 {formatMoney(0)}
+        <MetaList>
+          {`款式加工 ${formatMoney(components.itemProcessing)}`}
+          {`入袋 ${formatMoney(components.bagging)}`}
+          {`纸箱 ${formatMoney(components.carton)}`}
+          {`运费 ${formatMoney(0)}`}
+        </MetaList>
       </p>
       {calculation === 'MIXED_PACKAGING_MANUAL_V1' ? (
         <p className="mt-1">
@@ -405,7 +397,7 @@ function AdminDecisionForm({
       ) : null}
       {mode === 'change-approve' &&
       order.pendingChangeRequest?.type === 'CANCEL' ? (
-        <div className="space-y-2 rounded-lg border bg-background p-2.5">
+        <div className="space-y-2">
           <div className="flex gap-2">
             <Input
               type="number"
@@ -992,12 +984,28 @@ function DecisionPanelSection({
   message,
   feedback,
 }: RenderDecisionPanelOptions) {
+  // 没有具体事项时，外层「当前待办」已说明用途，标题只留给读屏。
+  const specificHeading = order.pendingChangeRequest
+    ? order.pendingChangeRequest.type === 'MODIFY'
+      ? '变更申请'
+      : '取消申请'
+    : awaitingConfirmation
+      ? '待处理事项'
+      : order.status === 'ON_HOLD'
+        ? '暂停处理'
+        : order.capabilities.ship
+          ? '录运单发货'
+          : order.canAssignProduction
+            ? '安排生产'
+            : order.capabilities.settle || settlementBlockedByMissingFee
+              ? '结算'
+              : null;
   return (
     <section
       data-slot="admin-order-decision-panel"
       data-compact={compact || undefined}
       aria-labelledby="admin-order-decision-title"
-      className="mb-6 rounded-xl border border-foreground/15 bg-muted/20 p-3"
+      className="min-w-0"
     >
       <h3 id="admin-order-decision-title" className={hideHeading ? 'sr-only' : 'text-sm font-semibold'}>
         {compact ? '待你处理' : '工厂裁决'}
@@ -1005,22 +1013,8 @@ function DecisionPanelSection({
       <div data-slot={compact ? 'admin-order-decision-card' : undefined}>
         {compact ? (
           <>
-            <h4 data-slot="admin-order-decision-heading" className="text-sm font-semibold">
-              {order.pendingChangeRequest
-                ? order.pendingChangeRequest.type === 'MODIFY'
-                  ? '变更申请'
-                  : '取消申请'
-                : awaitingConfirmation
-                  ? '待处理事项'
-                  : order.status === 'ON_HOLD'
-                    ? '暂停处理'
-                    : order.capabilities.ship
-                      ? '录运单发货'
-                      : order.canAssignProduction
-                        ? '安排生产'
-                        : order.capabilities.settle || settlementBlockedByMissingFee
-                          ? '结算'
-                          : '工单处理'}
+            <h4 data-slot="admin-order-decision-heading" className={cn('text-sm font-semibold', !specificHeading && 'sr-only')}>
+              {specificHeading ?? '工单处理'}
             </h4>
             {order.pendingChangeRequest ? (
               <p className="mt-2 text-sm font-semibold">{order.pendingChangeRequest.reason}</p>
@@ -1048,7 +1042,7 @@ function DecisionPanelSection({
           />
         ) : null}
         {order.capabilities.reviewChange && order.pendingChangeRequest?.approvalBlockedReason ? (
-          <p data-slot="change-approval-blocked" role="note" className="mt-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-foreground">
+          <p data-slot="change-approval-blocked" role="note" className="mt-3 text-xs text-warning-foreground">
             {order.pendingChangeRequest.approvalBlockedReason}
           </p>
         ) : null}

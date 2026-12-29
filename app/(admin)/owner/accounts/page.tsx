@@ -3,6 +3,7 @@ import { buttonVariants } from '@/components/ui/button';
 import {
   AdminListToolbar,
   AdminPagination,
+  AdminTableCard,
 } from '@/components/business/admin/AdminDataTable';
 import { listUsersPage } from '@/lib/account';
 import { AccountsTable } from '@/components/business/account/AccountsTable';
@@ -67,26 +68,24 @@ export default async function AccountsListPage({ searchParams }: PageProps) {
         hiddenParams={{ pageSize }}
       />
 
-      <div className="min-w-0 rounded-xl border bg-card shadow-sm">
-        <div className="min-w-0 p-3 sm:p-4">
-          <AccountsTable
-            accounts={accountPage.rows}
-            hasFilters={Boolean(q)}
-          />
-        </div>
-        {accountPage.total > 0 ? (
-          <div className="border-t px-4 py-3">
+      {accountPage.total > 0 ? (
+        <AdminTableCard
+          isEmpty={false}
+          footer={
             <AdminPagination
               basePath={OWNER_ACCOUNTS_PATH}
               page={accountPage.page}
               pageCount={accountPage.pageCount}
               total={accountPage.total}
-              pageSize={accountPage.pageSize}
               queryParams={queryParams}
             />
-          </div>
-        ) : null}
-      </div>
+          }
+        >
+          <AccountsTable accounts={accountPage.rows} hasFilters={Boolean(q)} />
+        </AdminTableCard>
+      ) : (
+        <AccountsTable accounts={accountPage.rows} hasFilters={Boolean(q)} />
+      )}
     </div>
   );
 }

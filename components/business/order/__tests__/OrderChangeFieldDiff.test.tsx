@@ -44,7 +44,7 @@ describe('OrderChangeFieldDiff', () => {
     );
 
     expect(html).toContain('data-slot="order-change-field-diff"');
-    expect(html).toContain('#1 · 红包 A');
+    expect(html).toContain('#1 红包 A');
     expect(html).not.toContain('<th scope="row" class="px-3 py-2 text-left font-medium">款式名称</th>');
     expect(html).toContain('1,000');
     expect(html).toContain('1,200');
@@ -89,7 +89,7 @@ describe('OrderChangeFieldDiff', () => {
       />,
     );
 
-    expect(html).toContain('新增 · 红包 B（参考 #1 · 红包 A）');
+    expect(html).toContain('新增 红包 B（参考 #1 红包 A）');
     expect(html).toContain('—（新增）');
     expect(html).toContain('500');
   });

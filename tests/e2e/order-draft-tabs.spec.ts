@@ -174,7 +174,7 @@ for (const actor of ['owner', 'sales'] as const) {
     // 已完成的草稿同样不再恢复。
     if (actor === 'sales') await serveDesignUploads(next);
     await requestSave(next, actor);
-    await expect(next.getByRole('button', { name: '工单 2 · 已完成', exact: true })).toBeVisible({ timeout: 45_000 });
+    await expect(next.getByRole('button', { name: '工单 2（已完成）', exact: true })).toBeVisible({ timeout: 45_000 });
     await next.close();
     const last = await openNew(context);
     await expect(tabs(last)).toHaveText(['工单 1']);
@@ -222,7 +222,7 @@ for (const actor of ['owner', 'sales'] as const) {
     await expect(nameField(page)).toHaveValue(second);
     if (actor === 'sales') await serveDesignUploads(page);
     await requestSave(page, actor);
-    await expect(page.getByRole('button', { name: '工单 2 · 已完成', exact: true })).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByRole('button', { name: '工单 2（已完成）', exact: true })).toBeVisible({ timeout: 45_000 });
     expect(await orders(second)).toHaveLength(1);
     expect(await orders(first)).toEqual([]);
     expect(errors).toEqual([]);

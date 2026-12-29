@@ -8,7 +8,7 @@ import { OrderExternalSalesField } from './OrderExternalSalesField';
 import type { EditableShipment } from '@/lib/order/edit-shipment-fields';
 import { OrderReceiverContactFields } from './OrderReceiverContactFields';
 import { ReceiverAddressPasteField } from './ReceiverAddressPasteField';
-import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
+import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
 import { ActionNotice } from '@/components/ui-business';
 import Link from 'next/link';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -189,12 +189,10 @@ export function EditOrderForm({
           description="处理当前申请后再修改工单。"
         />
       ) : null}
-      {isShippingOnly && (
-        <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-foreground">
-          {designLayout
-            ? '工单名称和外部销售不可修改。'
-            : '工单已确认，仅可修改配送信息、包装补充说明与工单备注。'}
-        </div>
+      {isShippingOnly && !designLayout && (
+        <p className="text-sm text-muted-foreground">
+          工单已确认，仅可修改配送信息、包装补充说明与工单备注。
+        </p>
       )}
 
       <OrderBasicFieldsSection {...{
@@ -214,13 +212,13 @@ export function EditOrderForm({
       <Card aria-label="分货与包装" id="saved-packaging">
         <CardHeader>
           <h2 className="text-base font-semibold">
-            {designLayout ? '包装补充说明' : '分货与包装'}
+            分货与包装
           </h2>
         </CardHeader>
         <CardContent className="space-y-4">
           {designLayout && packagingDetails ? (
             <Disclosure>
-              <DisclosureSummary>分货与包装明细</DisclosureSummary>
+              <DisclosureSummary><span>分货与包装明细</span><DisclosureIndicator /></DisclosureSummary>
               <div className="pt-3">{packagingDetails}</div>
             </Disclosure>
           ) : (
@@ -295,7 +293,7 @@ function OrderDeliveryFieldsSection({
   return (
     <Card aria-label="配送信息">
       <CardHeader>
-        <h2 className="text-base font-semibold">配送信息 · {delivery.length} 票</h2>
+        <h2 className="text-base font-semibold">配送信息（{delivery.length} 票）</h2>
       </CardHeader>
       <CardContent className="space-y-4">
         {delivery.length === 0 ? (
@@ -315,8 +313,8 @@ function OrderDeliveryFieldsSection({
               className="min-w-0 space-y-3 border-t pt-3"
             >
               <legend className="pr-2 text-sm font-medium">
-                第 {row.sequence} 票{row.sequence === 1 ? ' · 主收货地址' : ''}
-                {row.status === 'SHIPPED' ? ' · 已发货' : ''}
+                第 {row.sequence} 票{row.sequence === 1 ? '，主收货地址' : ''}
+                {row.status === 'SHIPPED' ? '（已发货）' : ''}
               </legend>
               <OrderReceiverContactFields
                 idPrefix={`edit-shipment-${index}`}
@@ -364,7 +362,7 @@ function OrderDeliveryFieldsSection({
                 </div>
               </div>
               {addressChanged && !isSfCollect && billsFreight ? (
-                <div className="rounded-md border border-warning/40 p-3">
+                <div>
                   <label className="flex min-h-11 items-center gap-1 text-sm">
                     <Checkbox
                       className="-ml-3"
@@ -448,7 +446,7 @@ function OrderBasicFieldsSection({
   return (
     <Card>
       <CardHeader>
-        <h2 className="text-base font-semibold">{designLayout ? '订单信息' : '基本信息'}</h2>
+        <h2 className="text-base font-semibold">基本信息</h2>
       </CardHeader>
       <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field
@@ -459,6 +457,7 @@ function OrderBasicFieldsSection({
           full
           disabled={pendingLocked || (FULL_ONLY_FIELDS.has('customName') && isShippingOnly)}
           initial={initial.customName}
+          description={designLayout && isShippingOnly ? '工单已确认，不能修改名称。' : undefined}
           errors={fieldErrors(state, 'customName')}
         />
         {externalSalesAssociation ? (
@@ -603,7 +602,7 @@ function Field({
   const errorId = `${name}-error`;
   return (
     <div className={full ? 'sm:col-span-2' : undefined}>
-      <Label htmlFor={name} className="text-sm text-muted-foreground">
+      <Label htmlFor={name} className="block">
         {label}
         {required ? (
           <RequiredMark />

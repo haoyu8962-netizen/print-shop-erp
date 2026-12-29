@@ -67,7 +67,7 @@ async function fill() {
     .getByRole('textbox', { name: '计费省份', exact: true })
     .fill('江西');
   await page
-    .getByRole('spinbutton', { name: '#1 花好月圆红包 · 大号封 · 分配数量（最多 1000）', exact: true })
+    .getByRole('spinbutton', { name: '#1 花好月圆红包 · 大号封：分配数量（最多 1000）', exact: true })
     .fill('400');
 }
 describe('add delivery', () => {
@@ -96,10 +96,10 @@ describe('add delivery', () => {
       .element(page.getByRole('button', { name: '保存地址' }))
       .toBeVisible();
     expect(host.textContent).toContain('#1 花好月圆红包 · 大号封：地址 1 1000 → 600');
-    expect(host.textContent).not.toContain('#2 花好月圆红包 · 中号封：');
+    expect(host.textContent).not.toContain('#2 花好月圆红包 · 中号封：地址');
     expect(host.textContent).toContain('108.25');
     await expect
-      .element(page.getByRole('spinbutton', { name: '#2 花好月圆红包 · 中号封 · 分配数量（最多 500）', exact: true }))
+      .element(page.getByRole('spinbutton', { name: '#2 花好月圆红包 · 中号封：分配数量（最多 500）', exact: true }))
       .toBeDisabled();
     await page.getByRole('button', { name: '继续修改' }).click();
     await expect

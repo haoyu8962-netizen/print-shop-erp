@@ -28,7 +28,7 @@ export function OrderSpecificationTabs({ id, indexes, items, itemFields, activeI
       <div className="w-full min-w-0 @min-[560px]:w-auto">
         <EditorTabs ref={navRef} id={id} label="规格明细" variant="outline" disabled={disabled}
           tabs={indexes.map((index) => ({ value: itemFields[index].id,
-            label: `${items[index].specification || '选择规格'} · ${items[index].quantity} 个${errors?.items?.[index] ? ' · 待完善' : ''}` }))}
+            label: `${items[index].specification || '选择规格'}，${items[index].quantity} 个${errors?.items?.[index] ? '（待完善）' : ''}` }))}
           value={itemFields[activeIndex].id} onChange={(value) => onSelect(itemFields.findIndex((entry) => entry.id === value))} />
       </div>
       <Button type="button" variant="outline" className="min-h-11" disabled={disabled || items.length >= MAX_ORDER_ITEMS_PER_ORDER} onClick={onAdd}>＋ 添加规格</Button>

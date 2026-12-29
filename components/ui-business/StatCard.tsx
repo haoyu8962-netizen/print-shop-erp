@@ -1,10 +1,9 @@
-import type { LucideIcon } from 'lucide-react';
 import { ArrowDown, ArrowRight, ArrowUp } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { TONE_ICON_BOX, type Tone } from './_tones';
+import type { Tone } from './_tones';
 
-// KPI 卡片——主页 dashboard 4 张卡的视觉契约（参考截图：
-// icon 圆角方 + 标签 + 大号数字 + delta 同比指示）。
+// KPI 卡片：标签 + 大号数字 + 可选的同比与补充说明。不放装饰图标，
+// 层级只靠字号和字重表达。
 //
 // **server component 安全**：纯展示，无状态。
 //
@@ -28,9 +27,6 @@ export type StatDelta = {
 export type StatCardProps = {
   label: string;
   value: string;
-  // tinted icon 容器里画的 icon。用 lucide-react 类型保证 tree-shaking。
-  icon?: LucideIcon;
-  tone?: Tone;
   delta?: StatDelta;
   hint?: React.ReactNode;
   className?: string;
@@ -51,8 +47,6 @@ function deltaTone(d: StatDelta): Tone {
 export function StatCard({
   label,
   value,
-  icon: Icon,
-  tone = 'primary',
   delta,
   hint,
   className,
@@ -60,56 +54,39 @@ export function StatCard({
   const DeltaIcon = delta ? DELTA_ICON[delta.direction] : null;
   const dTone = delta ? deltaTone(delta) : 'neutral';
 
-  // 卡片本身是容器：窄于 10rem 内容宽时图标叠到数值上方，把整行宽度留给数值。
   // 数值不用 break-words——它会在放不下时把「¥ 15,395.29」从数字中间折开
   // （2026-10-01 在 768 宽的月账单页实测折成三行）；只允许在「¥」后的空格处换行。
   return (
     <div
       data-slot="dashboard-kpi"
-      data-tone={tone}
       className={cn(
-        '@container rounded-xl border bg-card p-4 shadow-sm',
+        'min-w-0 rounded-xl border bg-card p-4 shadow-sm',
         className,
       )}
     >
-      <div className="flex flex-col items-start gap-2 @min-[10rem]:flex-row @min-[10rem]:gap-3">
-      {Icon ? (
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="mt-1 font-sans tabular-nums text-xl font-semibold tracking-tight">
+        {value}
+      </div>
+      {delta && DeltaIcon ? (
         <div
-          aria-hidden
+          data-tone={dTone}
           className={cn(
-            'flex size-10 shrink-0 items-center justify-center rounded-lg',
-            TONE_ICON_BOX[tone],
+            'mt-1 inline-flex items-center gap-1 text-xs',
+            dTone === 'success'
+              ? 'text-success-foreground'
+              : dTone === 'warning'
+                ? 'text-warning-foreground'
+                : 'text-muted-foreground',
           )}
         >
-          <Icon className="size-5" />
+          <DeltaIcon className="size-3" aria-hidden />
+          <span>{delta.label}</span>
         </div>
       ) : null}
-      <div className="min-w-0 flex-1">
-        <div className="text-xs text-muted-foreground">{label}</div>
-        <div className="mt-1 font-sans tabular-nums text-xl font-semibold tracking-tight">
-          {value}
-        </div>
-        {delta && DeltaIcon ? (
-          <div
-            data-tone={dTone}
-            className={cn(
-              'mt-1 inline-flex items-center gap-1 text-xs',
-              dTone === 'success'
-                ? 'text-success-foreground'
-                : dTone === 'warning'
-                  ? 'text-warning-foreground'
-                  : 'text-muted-foreground',
-            )}
-          >
-            <DeltaIcon className="size-3" aria-hidden />
-            <span>{delta.label}</span>
-          </div>
-        ) : null}
-        {hint ? (
-          <div className="mt-1 text-xs text-muted-foreground">{hint}</div>
-        ) : null}
-      </div>
-      </div>
+      {hint ? (
+        <div className="mt-1 text-xs text-muted-foreground">{hint}</div>
+      ) : null}
     </div>
   );
 }

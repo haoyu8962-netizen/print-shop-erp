@@ -14,7 +14,7 @@ import { RefreshCw, Search } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ActionNotice, ConfirmActionController, ConfirmActionDialog, DisabledReason, FormErrorSummary, FormMessage, TableScrollArea, formMessageA11yProps, type FormErrorSummaryItem } from '@/components/ui-business';
+import { ActionNotice, ConfirmActionController, ConfirmActionDialog, DisabledReason, FormErrorSummary, FormMessage, StatCard, StatGroup, TableScrollArea, formMessageA11yProps, type FormErrorSummaryItem } from '@/components/ui-business';
 import type { InventoryCountMutationResult } from '@/actions/owner-inventory.types';
 import type { InventoryCountMaterialRow } from '@/lib/inventory-count';
 import { warehouseLocationLabel } from '@/lib/warehouse-location-label';
@@ -33,7 +33,6 @@ import {
 import { unitQuantityText } from '@/lib/unit-quantity-totals';
 import { MATERIAL_CATEGORY_LABELS } from '@/lib/material-labels';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
-import { ActiveStatusBadge } from '@/components/business/master-data/ActiveStatusBadge';
 
 type ApiResponse = { materials: InventoryCountMaterialRow[] };
 
@@ -365,7 +364,7 @@ function InventoryCountSearch({ model }: { model: ReturnType<typeof useInventory
     <form
       id="inventory-count-search-form"
       aria-busy={fetchPending}
-      className="flex flex-col gap-2 rounded-xl border bg-card p-3 shadow-sm sm:flex-row"
+      className="flex flex-col gap-2 sm:flex-row"
       onSubmit={(event) => {
         event.preventDefault();
         setSubmittedQuery(query);
@@ -442,11 +441,11 @@ export function InventoryCountClient(props: Parameters<typeof useInventoryCountC
     <section className="space-y-4">
       <InventoryCountSearch model={model} />
 
-      <div className="grid gap-3 md:grid-cols-3">
-        <Summary label="有差异库位" value={`${totals.changed}`} />
-        <Summary label="盘盈合计" value={totals.surplus} />
-        <Summary label="盘亏合计" value={totals.shortage} />
-      </div>
+      <StatGroup className="grid-cols-3">
+        <StatCard label="有差异库位" value={`${totals.changed}`} />
+        <StatCard label="盘盈合计" value={totals.surplus} />
+        <StatCard label="盘亏合计" value={totals.shortage} />
+      </StatGroup>
 
       {fetchError ? (
         <ActionNotice
@@ -501,7 +500,7 @@ export function InventoryCountClient(props: Parameters<typeof useInventoryCountC
                       <tr key={row.id} className="border-b last:border-0">
                         <MaterialCells row={row} />
                         <td colSpan={4} className="px-4 py-3 text-muted-foreground">
-                          无库位库存记录，请先通过收货、调拨或其他入库建立库位。
+                          无库位库存，入库后才能盘点。
                         </td>
                       </tr>,
                     ];
@@ -610,7 +609,7 @@ export function InventoryCountClient(props: Parameters<typeof useInventoryCountC
           </FormMessage>
         ) : null}
 
-        <div className="rounded-xl border bg-card p-4 shadow-sm">
+        <div>
           <Button
             ref={confirmationTriggerRef}
             id="inventory-count-submit-trigger"
@@ -712,10 +711,7 @@ function MaterialCells({
         )}
       </td>
       <td rowSpan={rowSpan} className="px-4 py-3 align-top">
-        <div className="flex flex-wrap gap-1">
-          <Badge variant="outline">{MATERIAL_CATEGORY_LABELS[row.category]}</Badge>
-          {row.isActive ? null : <ActiveStatusBadge active={false} />}
-        </div>
+        {MATERIAL_CATEGORY_LABELS[row.category]}
       </td>
     </>
   );
@@ -723,15 +719,6 @@ function MaterialCells({
 
 function EmptyRow({ text }: { text: string }) {
   return <tr><td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">{text}</td></tr>;
-}
-
-function Summary({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-lg border bg-card px-4 py-3 shadow-sm">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="mt-1 font-sans tabular-nums text-lg font-semibold">{value}</div>
-    </div>
-  );
 }
 
 function toInventoryCountErrorSummary(

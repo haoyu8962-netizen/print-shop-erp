@@ -9,8 +9,7 @@ import { Suspense } from 'react';
 import { Inbox } from 'lucide-react';
 import { PieceworkOperationType } from '@/generated/prisma/enums';
 import { requireSession } from '@/lib/auth/session';
-import { EmptyState, PageHeader, SectionLoading, StatusBadge } from '@/components/ui-business';
-import { Badge } from '@/components/ui/badge';
+import { EmptyState, MetaList, PageHeader, SectionLoading, StatusBadge } from '@/components/ui-business';
 import { UrgentBadge } from '@/components/business/order/UrgentBadge';
 import { formatDateShanghai } from '@/lib/format/dates';
 import { PRODUCTION_OPERATION_STATUS_REGISTRY } from '@/lib/ui/status-registry';
@@ -26,7 +25,7 @@ export default async function WorkerTasksPage({ searchParams }: { searchParams: 
   // 两块取数互不依赖：各自一个 Suspense 分区并行加载，key 随筛选变化以重新显示加载态。
 
   return (
-    <div className="min-w-0 space-y-3">
+    <div className="min-w-0 space-y-4">
       <PageHeader size="worker" title="生产工序" className="worker-wrap-anywhere" />
 
       {/* 两张列表各翻各的页：链接只替换本列表页码，保留搜索、任务范围和另一列表的页码。 */}
@@ -54,7 +53,7 @@ async function OtherOperations({ actor, view, query, page: pageParam, production
           title="暂无其他待处理工序"
         />
       ) : (
-        <ul className="space-y-3">
+        <ul className="divide-y overflow-hidden rounded-xl border bg-card">
           {operations.map((operation) => {
             const statusDefinition =
               PRODUCTION_OPERATION_STATUS_REGISTRY[operation.status];
@@ -62,7 +61,7 @@ async function OtherOperations({ actor, view, query, page: pageParam, production
               <li key={operation.id}>
                 <Link
                   href={`/worker/tasks/${operation.id}`}
-                  className="block min-h-11 min-w-0 rounded-xl border bg-card p-4 shadow-sm transition hover:bg-muted/40"
+                  className="block min-h-11 min-w-0 p-4 transition hover:bg-muted/40 focus-visible:-outline-offset-2"
                 >
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="font-sans text-sm tabular-nums">
@@ -76,25 +75,21 @@ async function OtherOperations({ actor, view, query, page: pageParam, production
                       {statusDefinition.label}
                     </StatusBadge>
                   </div>
-                  <h2 className="worker-wrap-anywhere mt-2 font-semibold">
+                  <h3 className="worker-wrap-anywhere mt-2 font-semibold">
                     {operationLabel(operation.operationType, operation.unit)}
-                  </h2>
-                  {operation.sourceLabels?.map((label, index) => <p key={index} className="worker-wrap-anywhere mt-2 text-base font-medium">{label}</p>)}
+                  </h3>
+                  {operation.sourceLabels?.map((label, index) => <p key={index} className="worker-wrap-anywhere mt-1">{label}</p>)}
                   {operation.customName ? (
                     <p className="worker-wrap-anywhere mt-1 text-sm">
                       {operation.customName}
                     </p>
                   ) : null}
-                  <p className="worker-wrap-anywhere mt-1 text-sm text-muted-foreground">
-                    已完成 {operation.completedQty} /{' '}
-                    {operation.plannedCompletedQty}
-                    {operation.operationType === PieceworkOperationType.PARTIAL
-                      ? ` · 每个计薪 ${operation.payrollPassCount} 次`
-                      : ''}
-                    {operation.promisedDate
-                      ? ` · 交期 ${formatDateShanghai(operation.promisedDate)}`
-                      : ''}
-                  </p>
+                  <TaskProgressLine
+                    completed={operation.completedQty}
+                    planned={operation.plannedCompletedQty}
+                    promisedDate={operation.promisedDate}
+                    payrollPasses={operation.operationType === PieceworkOperationType.PARTIAL ? operation.payrollPassCount : null}
+                  />
                 </Link>
               </li>
             );
@@ -106,7 +101,7 @@ async function OtherOperations({ actor, view, query, page: pageParam, production
               <li key={step.id}>
                 <Link
                   href={`/worker/tasks/${step.id}`}
-                  className="block min-h-11 min-w-0 rounded-xl border bg-card p-4 shadow-sm transition hover:bg-muted/40"
+                  className="block min-h-11 min-w-0 p-4 transition hover:bg-muted/40 focus-visible:-outline-offset-2"
                 >
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="font-sans text-sm tabular-nums">
@@ -119,20 +114,14 @@ async function OtherOperations({ actor, view, query, page: pageParam, production
                     >
                       {statusDefinition.label}
                     </StatusBadge>
-                    <Badge variant="outline">进度·不计薪</Badge>
                   </div>
-                  <h2 className="worker-wrap-anywhere mt-2 font-semibold">
+                  <h3 className="worker-wrap-anywhere mt-2 font-semibold">
                     {step.craftName}
-                  </h2>
+                  </h3>
                   <p className="worker-wrap-anywhere mt-1 text-sm">
-                    #{step.orderItemSequence} · {step.orderItemName}
+                    #{step.orderItemSequence} {step.orderItemName}
                   </p>
-                  <p className="worker-wrap-anywhere mt-1 text-sm text-muted-foreground">
-                    已完成 {step.completedQty} / {step.plannedQty}
-                    {step.promisedDate
-                      ? ` · 交期 ${formatDateShanghai(step.promisedDate)}`
-                      : ''}
-                  </p>
+                  <TaskProgressLine completed={step.completedQty} planned={step.plannedQty} promisedDate={step.promisedDate} />
                 </Link>
               </li>
             );
@@ -141,5 +130,24 @@ async function OtherOperations({ actor, view, query, page: pageParam, production
       )}
       {page.pageCount > 1 && <AdminPagination basePath="/worker/tasks" {...page} queryParams={{ q: query, view, productionPage }} />}
     </>
+  );
+}
+
+function TaskProgressLine({ completed, planned, promisedDate, payrollPasses = null }: {
+  completed: string | number;
+  planned: string | number;
+  promisedDate: Date | null;
+  payrollPasses?: number | null;
+}) {
+  return (
+    <div className="worker-wrap-anywhere mt-2 flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
+      <span className="tabular-nums">
+        <MetaList>
+          {`已完成 ${completed} / ${planned}`}
+          {payrollPasses !== null ? `每个计薪 ${payrollPasses} 次` : null}
+        </MetaList>
+      </span>
+      {promisedDate ? <span className="tabular-nums text-muted-foreground">交期 {formatDateShanghai(promisedDate)}</span> : null}
+    </div>
   );
 }

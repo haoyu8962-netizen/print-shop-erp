@@ -14,7 +14,8 @@ import { formatUnitPrice } from '@/lib/format/unit-price';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { signDesignReadUrl } from '@/lib/oss/read-url';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
-import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
+import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
+import { MetaList } from '@/components/ui-business';
 import { DesignUploadPanel } from './DesignUploadPanel';
 
 type Order = NonNullable<Awaited<ReturnType<typeof getOrderDetail>>>;
@@ -54,7 +55,7 @@ export function OrderSavedConfiguration({
               <Disclosure key={item.id}>
                 <DisclosureSummary className="justify-between gap-3 py-3 text-sm">
                   <span className="min-w-0 break-words">
-                    第 {item.sequence} 款 · {readable(item.name)}
+                    第 {item.sequence} 款 {readable(item.name)}
                   </span>
                   <strong className="ml-auto shrink-0 tabular-nums">
                     {'subtotal' in item ? (item.subtotal == null ? '待核定' : formatMoney(String(item.subtotal))) : '待核定'}
@@ -89,7 +90,7 @@ export function OrderSavedConfiguration({
                 <span>
                   {charge.category.name}
                   {charge.shipment
-                    ? ` · 第 ${charge.shipment.sequence} 票`
+                    ? `（第 ${charge.shipment.sequence} 票）`
                     : ''}
                 </span>
                 <span className="tabular-nums">{charge.amount == null ? '待核定' : formatMoney(String(charge.amount))}</span>
@@ -114,7 +115,8 @@ export function OrderSavedConfiguration({
           </div>
           <Disclosure>
             <DisclosureSummary className="text-xs text-muted-foreground">
-              报价与结算记录
+              <span>报价与结算记录</span>
+              <DisclosureIndicator />
             </DisclosureSummary>
             <dl className="grid grid-cols-1 gap-3 pt-3 sm:grid-cols-3">
               <Fact label="原始报价">{order.quotedFee == null ? '待核定' : formatMoney(String(order.quotedFee))}</Fact>
@@ -134,7 +136,7 @@ export function OrderSavedConfiguration({
         <Card id="saved-items">
           <CardHeader>
             <h2 className="text-base font-semibold">
-              款式与设计 · {order.items.length} 款
+              款式与设计（{order.items.length} 款）
             </h2>
           </CardHeader>
           <CardContent className="divide-y">
@@ -148,7 +150,7 @@ export function OrderSavedConfiguration({
                 <Disclosure key={item.id} className="min-w-0">
                   <DisclosureSummary className="min-h-11 flex-wrap py-3">
                     <span className="min-w-0 break-words">
-                      #{item.sequence} · {readable(item.name)}
+                      #{item.sequence} {readable(item.name)}
                     </span>
                     <span className="ml-auto text-sm tabular-nums">
                       {qty(item.quantity)} 个
@@ -219,10 +221,10 @@ export function OrderSavedConfiguration({
                 <span className="min-w-0 break-words">
                   {charge.category.name}
                   {charge.shipment
-                    ? ` · 第 ${charge.shipment.sequence} 票`
+                    ? `（第 ${charge.shipment.sequence} 票）`
                     : ''}
                   {charge.description
-                    ? ` · ${readable(charge.description)}`
+                    ? `：${readable(charge.description)}`
                     : ''}
                 </span>
                 <span className="tabular-nums">{charge.amount == null ? '待核定' : formatMoney(String(charge.amount))}</span>
@@ -277,7 +279,7 @@ export function OrderSavedItemDetails({
         </Fact>
         <Fact label="纸张与克重">
           {paperDisplayLabel(readable(item.paperType))}
-          {item.paperWeightGsm !== null ? ` · ${item.paperWeightGsm} g/㎡` : ''}
+          {item.paperWeightGsm !== null ? ` ${item.paperWeightGsm} g/㎡` : ''}
         </Fact>
         <Fact label="版组">{item.plateGroupId}</Fact>
         <Fact label="覆膜">
@@ -360,11 +362,13 @@ export function OrderSavedItemDetails({
           <h3 className="text-sm font-medium">制版明细</h3>
           {item.plateDetails.map((plate) => (
             <p key={plate.id} className="break-words text-sm">
-              {plate.name}
-              {plate.isActive ? '' : '（已移除）'} ·{' '}
-              {readable(plate.specification)} · {plate.quantity} ×{' '}
-              {plate.unitPrice == null ? '待核定' : formatMoney(String(plate.unitPrice))} · {plate.amount == null ? '待核定' : formatMoney(String(plate.amount))}
-              {plate.remark ? ` · ${plate.remark}` : ''}
+              <MetaList>
+                {`${plate.name}${plate.isActive ? '' : '（已移除）'}`}
+                {readable(plate.specification)}
+                {`${plate.quantity} × ${plate.unitPrice == null ? '待核定' : formatMoney(String(plate.unitPrice))}`}
+                {plate.amount == null ? '待核定' : formatMoney(String(plate.amount))}
+                {plate.remark || null}
+              </MetaList>
             </p>
           ))}
         </div>
@@ -393,12 +397,11 @@ export function OrderSavedItemDetails({
 /** Saved allocations and bag quantities remain read-only during basic edits. */
 export function OrderSavedPackaging({ order }: { order: Order }) {
   return (
-    <div className="space-y-4">
-      <div className="space-y-3">
+    <div className="divide-y">
         {order.shipments.map((shipment) => (
-          <div key={shipment.id} className="min-w-0 rounded-lg border p-3">
+          <div key={shipment.id} className="min-w-0 py-4 first:pt-0 last:pb-0">
             <h3 className="text-sm font-medium">
-              第 {shipment.sequence} 票 ·{' '}
+              第 {shipment.sequence} 票：
               {shipment.receiverName ?? '未填收件人'}
             </h3>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -425,19 +428,19 @@ export function OrderSavedPackaging({ order }: { order: Order }) {
             </dl>
           </div>
         ))}
-      </div>
       {order.packagingGroups.length === 0 ? (
-        <p className="text-sm text-muted-foreground">未记录包装明细。</p>
+        <p className="py-4 text-sm text-muted-foreground first:pt-0 last:pb-0">未记录包装明细。</p>
       ) : null}
       {order.packagingGroups.map((group) => (
-        <div key={group.id} className="min-w-0 rounded-lg border p-3">
+        <div key={group.id} className="min-w-0 py-4 first:pt-0 last:pb-0">
           <h3 className="text-sm font-medium">
-            包装组 #{group.sequence}
-            {group.name ? ` · ${group.name}` : ''} ·{' '}
-            {packagingModeLabel(group.mode)}
+            <MetaList>
+              {`包装组 #${group.sequence}${group.name ? ` ${group.name}` : ''}`}
+              {packagingModeLabel(group.mode)}
+            </MetaList>
           </h3>
           <p className="mt-1 text-sm">
-            {group.mode === 'UNPACKED' ? '不收取包装费' : `实际 ${qty(group.actualBagCount)} ${packagingUnit(group.mode)}`} ·{' '}
+            {group.mode === 'UNPACKED' ? '不收取包装费' : `实际 ${qty(group.actualBagCount)} ${packagingUnit(group.mode)}`}；
             {group.lines
               .map(
                 (line) =>
@@ -447,11 +450,11 @@ export function OrderSavedPackaging({ order }: { order: Order }) {
           </p>
           {'subtotal' in group ? (
             <p className="mt-1 text-sm text-muted-foreground">
-              包装单价 {formatUnitPrice(String(group.unitPrice))} · 小计{' '}
-              {group.subtotal == null ? '待核定' : formatMoney(String(group.subtotal))}
-              {group.priceOverrideReason
-                ? ` · ${group.priceOverrideReason}`
-                : ''}
+              <MetaList>
+                {`包装单价 ${formatUnitPrice(String(group.unitPrice))}`}
+                {`小计 ${group.subtotal == null ? '待核定' : formatMoney(String(group.subtotal))}`}
+                {group.priceOverrideReason ? String(group.priceOverrideReason) : null}
+              </MetaList>
             </p>
           ) : null}
         </div>

@@ -18,16 +18,16 @@ function targetLabel(
   categoryLabelById: Record<string, string>,
 ): string {
   if (bom.blankPaperMaterial) {
-    return `${externalPriceBusinessText(bom.blankPaperMaterial.name)} ${externalPriceBusinessText(bom.blankPaperMaterial.specification ?? '')} · ${BLANK_SPECIFICATIONS.find((spec) => spec.key === bom.blankSpecificationKey)?.label ?? bom.blankSpecificationKey}`;
+    return `${externalPriceBusinessText(bom.blankPaperMaterial.name)} ${externalPriceBusinessText(bom.blankPaperMaterial.specification ?? '')}，${BLANK_SPECIFICATIONS.find((spec) => spec.key === bom.blankSpecificationKey)?.label ?? bom.blankSpecificationKey}`;
   }
   if (bom.product) {
-    return `${bom.product.code ? `${bom.product.code} · ` : ''}${externalPriceBusinessText(bom.product.name)}`;
+    return `${externalPriceBusinessText(bom.product.name)}${bom.product.code ? `（${bom.product.code}）` : ''}`;
   }
   if (bom.categoryNode) {
     // 名称链（"定制 / 平面烫金"）消歧跨父级重名的分类
     const label =
       categoryLabelById[bom.categoryNode.id] ?? bom.categoryNode.name;
-    return `分类 · ${externalPriceBusinessText(label)}`;
+    return `分类：${externalPriceBusinessText(label)}`;
   }
   return '—';
 }

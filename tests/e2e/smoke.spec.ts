@@ -62,22 +62,22 @@ test.describe('automation smoke', () => {
       [
         '空白封单价',
         '/owner/rules/customer-pricing?section=blank',
-        '局部烫金 · 空白封现货单价',
+        '局部烫金空白封现货单价',
       ],
       [
         '局部烫金机烫费',
         '/owner/rules/customer-pricing?section=machine',
-        '局部烫金 · 机烫费与制版费',
+        '局部烫金机烫费与制版费',
       ],
       [
         '专版烫金单价',
         '/owner/rules/customer-pricing?section=tiers',
-        '专版烫金 · 阶梯单价',
+        '专版烫金阶梯单价',
       ],
       [
         '专版烫金加价',
         '/owner/rules/customer-pricing?section=adds',
-        '专版烫金 · 加价',
+        '专版烫金加价',
       ],
       [
         '彩印阶梯价',
@@ -87,7 +87,7 @@ test.describe('automation smoke', () => {
       [
         '包装与快递',
         '/owner/rules/customer-pricing?purpose=logistics&section=ship',
-        '包装 · 纸箱耗材 · 中通快递',
+        '包装、纸箱耗材与中通快递',
       ],
     ] as const;
     await expect(
@@ -124,7 +124,7 @@ test.describe('automation smoke', () => {
     await page.goto('/owner/rules/customer-pricing?section=blank');
     await expect(
       page.getByRole('heading', {
-        name: '局部烫金 · 空白封现货单价',
+        name: '局部烫金空白封现货单价',
         exact: true,
       }),
     ).toBeVisible();
@@ -456,7 +456,7 @@ test.describe('automation smoke', () => {
     await expect(page.getByRole('heading', { name: '物料用量估算' })).toBeVisible();
     await expect(page.getByText('Codex E2E 标准 BOM')).toBeVisible();
     await expect(
-      page.getByText(`${fixture.materialCode} · ${fixture.materialName}`, {
+      page.getByText(`${fixture.materialCode} ${fixture.materialName}`, {
         exact: true,
       }),
     ).toBeVisible();

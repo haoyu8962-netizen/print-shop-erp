@@ -78,11 +78,11 @@ describe('admin order detail projection', () => {
     ['珠光艳闪 160 G', 160, '艳红珠光纸 160 G'],
     ['珠光艳闪（160克）', 160, '艳红珠光纸（160克）'],
     ['珠光艳闪 160gsm', 160, '艳红珠光纸 160gsm'],
-    ['珠光艳闪', 160, '艳红珠光纸 · 160g'],
-    ['120g珠光艳闪', 160, '120g艳红珠光纸 · 160g'],
-    ['160g珠光艳闪', 60, '160g艳红珠光纸 · 60g'],
-    ['1600g红卡', 160, '1600g红卡纸 · 160g'],
-    ['160.5g珠光艳闪', 160, '160.5g艳红珠光纸 · 160g'],
+    ['珠光艳闪', 160, '艳红珠光纸，160g'],
+    ['120g珠光艳闪', 160, '120g艳红珠光纸，160g'],
+    ['160g珠光艳闪', 60, '160g艳红珠光纸，60g'],
+    ['1600g红卡', 160, '1600g红卡纸，160g'],
+    ['160.5g珠光艳闪', 160, '160.5g艳红珠光纸，160g'],
     ['珠光艳闪', null, '艳红珠光纸'],
     ['160g珠光闪红', 160, '160g暗红珠光纸'],
     [null, 160, '160g'],
@@ -105,7 +105,7 @@ describe('admin order detail projection', () => {
     expect(result.feeStages.map((stage) => stage.current)).toEqual([false, true, false]);
     expect(result.items[0]!.fees).toEqual([
       { id: 'item-1-subtotal', label: '款式加工费', amount: '100.10' },
-      { id: 'plate-1', label: '版费 · 正面', amount: '0.00' },
+      { id: 'plate-1', label: '版费：正面', amount: '0.00' },
     ]);
     expect(result.orderFees).toEqual([{ id: 'packaging', label: '包装费', amount: '0.00' }]);
     expect(result.feeStages[0]).not.toHaveProperty('processingAmount');
@@ -221,7 +221,7 @@ describe('admin order detail projection', () => {
     input.order.changeRequests = [change({ id: 'pending', status: 'PENDING', workOrderVersionAfter: null }), change()];
     const result = buildAdminOrderDetailModel(input);
     expect(result.vdiff).toMatchObject({ from: 1, to: 2, at: '2026/09/06 10:00' });
-    expect(result.vdiff?.items).toEqual([{ id: 'change-1-0-quantity', label: '第 1 款 · 数量', before: '500', after: '1,000', targetItemId: 'item-1' }]);
+    expect(result.vdiff?.items).toEqual([{ id: 'change-1-0-quantity', label: '第 1 款数量', before: '500', after: '1,000', targetItemId: 'item-1' }]);
     expect(result.changes).toHaveLength(2);
     expect(result.changes[1]).toMatchObject({ reviewer: '管理员', requester: '销售甲' });
     input.order.changeRequests = [change({ workOrderVersionAfter: 1 })];
@@ -251,11 +251,11 @@ describe('admin order detail projection', () => {
         groups: [{ groupId: 'group-1', sequence: 1, mode: 'SINGLE_STYLE', before: 100, after: 200 }] },
     } })];
     expect(buildAdminOrderDetailModel(input).vdiff?.items).toEqual([
-      { id: 'change-1-0-pack', label: '第 1 款 · 每袋数量', before: '10 个', after: '5 个', targetItemId: 'item-1' },
+      { id: 'change-1-0-pack', label: '第 1 款每袋数量', before: '10 个', after: '5 个', targetItemId: 'item-1' },
       { id: 'change-1-packaging-group-1', label: '袋数', before: '100 袋', after: '200 袋', targetItemId: null, targetSection: 'items' },
     ]);
     input.order.changeRequests = [change({ proposedChanges: { items: [{ operation: 'UPDATE', itemId: 'item-1', pack: 5 }] } })];
-    expect(buildAdminOrderDetailModel(input).vdiff?.items).toEqual([expect.objectContaining({ label: '第 1 款 · 每袋数量', before: '未记录', after: '5 个' })]);
+    expect(buildAdminOrderDetailModel(input).vdiff?.items).toEqual([expect.objectContaining({ label: '第 1 款每袋数量', before: '未记录', after: '5 个' })]);
   });
 
   it('marks new items only when the approved snapshot proves they were absent', () => {
@@ -305,7 +305,7 @@ describe('admin order detail projection', () => {
     ] as unknown as AdminOrderDetailInput['order']['customerCharges'];
     expect(buildAdminOrderDetailModel(input).orderFees).toEqual([
       { id: 'packaging', label: '包装费', amount: '0.00' },
-      { id: 'shipping', label: '运费 · 第 1 票', amount: '20.05' },
+      { id: 'shipping', label: '运费（第 1 票）', amount: '20.05' },
     ]);
   });
 
@@ -330,7 +330,7 @@ describe('list/detail delivery and craft consistency', () => {
     input.order.items[0]!.craft = 'PRINT';
     input.order.items[0]!.craftNames = [];
     const model = buildAdminOrderDetailModel(input);
-    expect(model.craft).toBe('专版烫金 · 彩印');
+    expect(model.craft).toBe('专版烫金、彩印');
     expect(model.items[0]!.specs[0]!.value).toBe('彩印');
     expect(model.due).toBe('2099/12/31');
     expect(model.dueLeft).toBe('');

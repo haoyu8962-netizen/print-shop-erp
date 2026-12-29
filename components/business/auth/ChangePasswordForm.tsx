@@ -2,6 +2,7 @@
 
 import { useActionState } from 'react';
 import { Button } from '@/components/ui/button';
+import { authInputClassName } from './auth-input';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { changeMyPassword, type ChangePasswordResult } from '@/actions/account';
@@ -48,7 +49,7 @@ export function ChangePasswordForm() {
 
       {success ? (
         <p role="status" className="text-sm text-success-foreground">
-          ✓ 密码已更新
+          密码已更新
         </p>
       ) : null}
 
@@ -84,6 +85,7 @@ function Field({
         disabled={disabled}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `${id}-error` : undefined}
+        className={authInputClassName}
       />
       {error ? (
         <p id={`${id}-error`} className="text-sm text-destructive">

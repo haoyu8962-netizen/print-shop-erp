@@ -11,7 +11,7 @@ import {
   PurchaseOrderStatusBadge,
   PurchaseReceiptStatusBadge,
 } from '@/components/business/purchase/PurchaseStatusBadge';
-import { PageHeader, TableEmptyState, TableScrollArea, ReceiptNotice } from '@/components/ui-business';
+import { MetaList, PageHeader, TableEmptyState, TableScrollArea, ReceiptNotice } from '@/components/ui-business';
 import { readReceipt } from '@/lib/admin/receipt';
 import { requirePermission } from '@/lib/auth/permissions';
 import { getPurchaseOrderDetail, type PurchaseOrderDetail } from '@/lib/purchase';
@@ -78,16 +78,27 @@ export default async function OwnerPurchaseDetailPage({ params, searchParams }: 
       <BreadcrumbEntity label={order.purchaseNo} />
       <PageHeader
         title={`采购单：${order.purchaseNo}`}
-        subtitle={`${order.supplierName} · ${order.supplierCode}`}
+        subtitle={
+          <MetaList>
+            {order.supplierName}
+            {order.supplierCode}
+          </MetaList>
+        }
         status={<PurchaseOrderStatusBadge status={order.status} />}
       />
 
       <section className="rounded-xl border bg-card p-6 shadow-sm">
         <h2 className="mb-4 text-base font-semibold">采购明细</h2>
-        <dl className="mb-4 grid gap-3 text-sm sm:grid-cols-2">
-          <div><dt className="text-muted-foreground">预计到货日</dt><dd>{order.expectedDate ? formatDateShanghai(order.expectedDate) : '未填写'}</dd></div>
-          <div className="min-w-0"><dt className="text-muted-foreground">采购备注</dt><dd className="whitespace-pre-wrap wrap-anywhere">{order.remark || '未填写'}</dd></div>
-        </dl>
+        {order.expectedDate || order.remark ? (
+          <dl className="mb-4 grid gap-3 text-sm sm:grid-cols-2">
+            {order.expectedDate ? (
+              <div><dt className="text-muted-foreground">预计到货日</dt><dd>{formatDateShanghai(order.expectedDate)}</dd></div>
+            ) : null}
+            {order.remark ? (
+              <div className="min-w-0"><dt className="text-muted-foreground">采购备注</dt><dd className="whitespace-pre-wrap wrap-anywhere">{order.remark}</dd></div>
+            ) : null}
+          </dl>
+        ) : null}
         <TableScrollArea label="采购明细">
           <table className="w-full text-sm">
             <thead>
@@ -139,8 +150,7 @@ export default async function OwnerPurchaseDetailPage({ params, searchParams }: 
               return (
                 <div key={item.id} className="py-5 first:pt-0 last:pb-0">
                   <div className="mb-3 text-sm font-medium">
-                    {externalPriceBusinessText(item.material.name)} · 剩余 {remain}{' '}
-                    {item.material.unit}
+                    {externalPriceBusinessText(item.material.name)}
                   </div>
                   <PurchaseReceiptForm
                     action={boundReceiptAction}
@@ -222,20 +232,17 @@ export default async function OwnerPurchaseDetailPage({ params, searchParams }: 
       </section>
 
       {order.status === PurchaseOrderStatus.ORDERED ? (
-        <section className="rounded-xl border bg-card p-6 shadow-sm">
-          <h2 className="mb-2 text-base font-semibold">取消采购单</h2>
-          <CancelPurchaseOrderButton
-            purchaseOrderId={order.id}
-            purchaseNo={order.purchaseNo}
-            supplierName={order.supplierName}
-            items={order.items.map((item) => ({
-              materialCode: item.material.code,
-              materialName: externalPriceBusinessText(item.material.name),
-              quantity: decimal(item.quantity),
-              unit: item.material.unit,
-            }))}
-          />
-        </section>
+        <CancelPurchaseOrderButton
+          purchaseOrderId={order.id}
+          purchaseNo={order.purchaseNo}
+          supplierName={order.supplierName}
+          items={order.items.map((item) => ({
+            materialCode: item.material.code,
+            materialName: externalPriceBusinessText(item.material.name),
+            quantity: decimal(item.quantity),
+            unit: item.material.unit,
+          }))}
+        />
       ) : null}
     </div>
   );

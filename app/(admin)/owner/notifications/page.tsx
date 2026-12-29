@@ -151,12 +151,7 @@ export default async function OwnerNotificationsPage({
       {/* UNKNOWN 与 RETRYING + DEAD 都不能只混在最近 20 条中：
           新日志会把它们挤走，而它们都是 owner 的持久化待办。 */}
       <section className="space-y-3">
-        <div className="flex items-baseline justify-between gap-3">
-          <h2 className="text-base font-semibold">待人工处理</h2>
-          <span className="text-xs text-muted-foreground">
-            共 {unresolvedCount} 条 · 第 {unresolvedPage.page}/{unresolvedPage.pageCount} 页
-          </span>
-        </div>
+        <h2 className="text-base font-semibold">待人工处理</h2>
         <NotificationResolutionReceipt>
         {unresolvedLogs.length === 0 ? (
           <TableEmptyState
@@ -181,7 +176,7 @@ export default async function OwnerNotificationsPage({
               <tbody className="divide-y">
                 {unresolvedLogs.map((log) => (
                   <tr key={log.id}>
-                    <td className="px-3 py-2 font-mono text-xs">
+                    <td className="px-3 py-2 font-sans text-xs tabular-nums">
                       {formatDateTimeShanghai(log.lastAttemptAt)}
                     </td>
                     <td className="px-3 py-2 text-xs">
@@ -241,14 +236,13 @@ export default async function OwnerNotificationsPage({
             </table>
           </TableScrollArea>
         )}
-        {unresolvedCount > UNKNOWN_PAGE_SIZE ? (
+        {unresolvedCount > 0 ? (
           <AdminPagination
             basePath="/owner/notifications"
             pageParam="unknownPage"
             page={unresolvedPage.page}
             pageCount={unresolvedPage.pageCount}
             total={unresolvedCount}
-            pageSize={UNKNOWN_PAGE_SIZE}
             queryParams={{}}
           />
         ) : null}
@@ -280,7 +274,7 @@ export default async function OwnerNotificationsPage({
               <tbody className="divide-y">
                 {logs.map((l) => (
                   <tr key={l.id}>
-                    <td className="px-3 py-2 font-mono text-xs">
+                    <td className="px-3 py-2 font-sans text-xs tabular-nums">
                       {formatDateTimeShanghai(l.lastAttemptAt)}
                     </td>
                     <td className="px-3 py-2 text-xs">
@@ -302,9 +296,11 @@ export default async function OwnerNotificationsPage({
                       />
                     </td>
                     <td className="px-3 py-2 text-xs text-muted-foreground">
-                      {notificationDeliveryMessage(l.errorMessage) ??
-                        (l.status === 'SUCCESS' ? '—' : '推送失败')}
-                      {l.retryCount > 0 ? ` · 重试 ${l.retryCount} 次` : ''}
+                      {[
+                        notificationDeliveryMessage(l.errorMessage) ??
+                          (l.status === 'SUCCESS' ? null : '推送失败'),
+                        l.retryCount > 0 ? `重试 ${l.retryCount} 次` : null,
+                      ].filter(Boolean).join('，') || '—'}
                     </td>
                   </tr>
                 ))}
@@ -335,14 +331,6 @@ function NotificationChannelsSection({ channels }: {
         <TableEmptyState
           variant="compact"
           title="尚未配置企业微信通知目标"
-          action={
-            <Link
-              href="/owner/notifications/channels/new"
-              className={buttonVariants({ size: 'sm' })}
-            >
-              新建通知目标
-            </Link>
-          }
         />
       ) : (
         <TableScrollArea label="企业微信通知目标列表" className="rounded-xl border bg-card shadow-sm">
@@ -383,7 +371,7 @@ function NotificationChannelsSection({ channels }: {
                         <ActiveStatusBadge active={c.isActive} />
                       )}
                     </td>
-                    <td className="px-3 py-2 text-center font-mono text-xs">
+                    <td className="px-3 py-2 text-center font-sans text-xs tabular-nums">
                       {c.referencingConfigurationCount}
                     </td>
                     <td className="px-3 py-2 text-right">
@@ -452,7 +440,7 @@ function NotificationRulesSection({ rules }: {
             <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
               <tr>
                 <th className="px-3 py-2 text-left">事件</th>
-                <th className="px-3 py-2 text-left">模板（前 60 字）</th>
+                <th className="px-3 py-2 text-left">模板</th>
                 <th className="px-3 py-2 text-center">状态</th>
                 <th className="px-3 py-2 text-center">路由</th>
                 <th className="px-3 py-2 text-right">操作</th>
@@ -505,7 +493,7 @@ function SmartBotConnectionPanel({
   return (
     <div
       data-slot="notifications-smart-bot-connection"
-      className={`rounded-md border bg-card px-3 py-2 text-sm ${presentation.danger ? 'border-destructive/40' : ''}`}
+      className="text-sm"
     >
       <div className="flex flex-wrap items-center gap-2">
         <strong>智能机器人长连接</strong>

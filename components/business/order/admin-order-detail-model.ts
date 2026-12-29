@@ -128,7 +128,7 @@ function paperDescription(type: string | null, weight: number | null): string {
   // Keep the saved material name intact. Only omit the additional weight when
   // that exact value is already present; 160g must not match 60g or 1600g.
   const includesWeight = weight && new RegExp(`(?:^|[^\\d.])${weight}\\s*(?:gsm|g|克)(?![a-z])`, 'i').test(paper);
-  return [paper, weight && !includesWeight ? `${weight}g` : null].filter(Boolean).join(' · ') || '未记录';
+  return [paper, weight && !includesWeight ? `${weight}g` : null].filter(Boolean).join('，') || '未记录';
 }
 
 const DIFF_FIELDS = [
@@ -151,7 +151,7 @@ function changeDiffs(request: Order['changeRequests'][number], currentItemIds: S
     const itemId = typeof change.itemId === 'string' ? change.itemId : null;
     const source = itemId ? beforeItems.get(itemId) : undefined;
     if (change.operation !== 'ADD' && (change.operation !== 'UPDATE' || !source)) continue;
-    const prefix = source ? `第 ${source.sequence ?? '—'} 款 · ` : '添加款式 · ';
+    const prefix = source ? `第 ${source.sequence ?? '—'} 款` : '添加款式的';
     for (const [field, label] of DIFF_FIELDS) {
       if (!(field in change)) continue;
       if (source && JSON.stringify(source[field] ?? null) === JSON.stringify(change[field] ?? null)) continue;
@@ -216,7 +216,7 @@ export function buildAdminOrderDetailModel(input: AdminOrderDetailInput): AdminO
     }];
     if ('plateDetails' in item) {
       for (const plate of item.plateDetails.filter((row) => row.isActive)) {
-        fees.push({ id: plate.id, label: `版费 · ${plate.name}`, amount: amount(plate.amount) });
+        fees.push({ id: plate.id, label: `版费：${plate.name}`, amount: amount(plate.amount) });
       }
     }
     return {
@@ -252,7 +252,7 @@ export function buildAdminOrderDetailModel(input: AdminOrderDetailInput): AdminO
     // Keep the item-level breakdown and do not display it a second time here.
     if (charge.businessKey.startsWith('PLATE_DETAIL:') && displayedPlateIds.has(charge.businessKey.slice('PLATE_DETAIL:'.length))) continue;
     if (charge.status === 'WAIVED') continue;
-    orderFees.push({ id: charge.id, label: `${charge.category.name}${charge.shipment ? ` · 第 ${charge.shipment.sequence} 票` : ''}`, amount: amount(charge.amount),
+    orderFees.push({ id: charge.id, label: `${charge.category.name}${charge.shipment ? `（第 ${charge.shipment.sequence} 票）` : ''}`, amount: amount(charge.amount),
       ...(charge.status === 'ESTIMATED' ? { estimated: true } : {}) });
   }
   const dueLeft = adminOrderDueHint(workspace.dueAlert) ?? '';
@@ -266,7 +266,7 @@ export function buildAdminOrderDetailModel(input: AdminOrderDetailInput): AdminO
     id: order.id, no: order.orderNo, name: order.customName || '未命名工单',
     version: order.workOrderVersion, status: order.status,
     sales: detailExternalSalesName(order),
-    craft: workspace.craftTags?.join(' · ') || workspace.craftSummary,
+    craft: workspace.craftTags?.join('、') || workspace.craftSummary,
     due: workspace.promisedDate ? formatYmd(workspace.promisedDate.slice(0, 10)) : null, dueLeft, qty: workspace.totalQuantity, isUrgent: order.isUrgent,
     items, orderFees, total: monetaryFacts.totalAmount, feeSource: monetaryFacts.feeSource, feeStages,
     pricingStatus: monetaryFacts.pricingStatus, totalEstimated: monetaryFacts.estimated,

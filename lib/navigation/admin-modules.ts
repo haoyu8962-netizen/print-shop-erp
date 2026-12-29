@@ -20,7 +20,7 @@ export type IconName =
   | 'Clock'
   | 'FileText'
   | 'TrendingUp'
-  | 'Sparkles'
+  | 'Stamp'
   | 'Bell'
   | 'FileArchive'
   | 'Database'

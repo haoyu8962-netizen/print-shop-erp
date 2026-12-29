@@ -42,12 +42,12 @@ export function AdminListToolbar({
     // next/form（审查 #41）：有 JS 时客户端导航 + 预取，无 JS 时仍是原生 GET 提交。
     // 软导航不会重建非受控字段：key 取全部已应用查询，提交 / 清空 / 后退时字段按 URL 重建，
     // 否则清空后输入框仍显示旧词，再提交又把旧条件带回来。
-    // 宽度：与下方 AdminTableCard 同宽（全宽、同为 rounded-xl 卡片），左右边缘对齐。
+    // 单行筛选不另套卡片；与下方 AdminTableCard 同宽，左右边缘对齐。
     <Form
       id={formId}
       key={adminListToolbarKey(query, hiddenParams, filterValues)}
       action={action}
-      className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-3 shadow-sm"
+      className="flex min-w-0 flex-col gap-2"
     >
       <div className="flex flex-col gap-2 sm:flex-row">
         <div className="relative min-w-0 flex-1">
@@ -176,7 +176,6 @@ export function AdminPagination({
   page,
   pageCount,
   total,
-  pageSize,
   queryParams,
   pageParam = 'page',
   anchor,
@@ -185,7 +184,6 @@ export function AdminPagination({
   page: number;
   pageCount: number;
   total: number;
-  pageSize: number;
   queryParams: TableHrefParams;
   /** 同页多张表时用于区分的分页参数名，默认 `page`。 */
   pageParam?: string;
@@ -199,48 +197,50 @@ export function AdminPagination({
   return (
     <div className="flex flex-col gap-2 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
       <div>
-        共 {total} 条 · 每页 {pageSize} 条 · 第 {page} / {pageCount} 页
+        {pageCount > 1 ? `共 ${total} 条，第 ${page} / ${pageCount} 页` : `共 ${total} 条`}
       </div>
-      <div className="flex gap-2">
-        {page <= 1 ? (
-          <span
-            aria-disabled="true"
-            className={cn(
-              buttonVariants({ variant: 'outline' }),
-              'pointer-events-none bg-muted text-muted-foreground',
-            )}
-          >
-            上一页
-          </span>
-        ) : (
-          <Link
-            href={prevHref}
-            prefetch={false}
-            className={buttonVariants({ variant: 'outline' })}
-          >
-            上一页
-          </Link>
-        )}
-        {page >= pageCount ? (
-          <span
-            aria-disabled="true"
-            className={cn(
-              buttonVariants({ variant: 'outline' }),
-              'pointer-events-none bg-muted text-muted-foreground',
-            )}
-          >
-            下一页
-          </span>
-        ) : (
-          <Link
-            href={nextHref}
-            prefetch={false}
-            className={buttonVariants({ variant: 'outline' })}
-          >
-            下一页
-          </Link>
-        )}
-      </div>
+      {pageCount > 1 || page > 1 ? (
+        <div className="flex gap-2">
+          {page <= 1 ? (
+            <span
+              aria-disabled="true"
+              className={cn(
+                buttonVariants({ variant: 'outline' }),
+                'pointer-events-none min-h-11 min-w-11 bg-muted text-muted-foreground',
+              )}
+            >
+              上一页
+            </span>
+          ) : (
+            <Link
+              href={prevHref}
+              prefetch={false}
+              className={buttonVariants({ variant: 'outline' })}
+            >
+              上一页
+            </Link>
+          )}
+          {page >= pageCount ? (
+            <span
+              aria-disabled="true"
+              className={cn(
+                buttonVariants({ variant: 'outline' }),
+                'pointer-events-none min-h-11 min-w-11 bg-muted text-muted-foreground',
+              )}
+            >
+              下一页
+            </span>
+          ) : (
+            <Link
+              href={nextHref}
+              prefetch={false}
+              className={buttonVariants({ variant: 'outline' })}
+            >
+              下一页
+            </Link>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

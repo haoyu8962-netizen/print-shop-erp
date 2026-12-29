@@ -152,7 +152,7 @@ describe('RulePriceWorkbench', () => {
       'aria-label="正在编辑收费项目：中号专版双面烫金"',
     );
     expect(html).toContain('id="selected-charge-detail"');
-    expect(html).toContain('>直接编辑<');
+    expect(html).toMatch(/<h2 id="selected-charge-heading"[^>]*>中号专版双面烫金<\/h2>/);
     expect(html).toContain('aria-label="编辑收费项目"');
     expect(html).toContain('编辑中号专版双面烫金');
     expect(html).toContain('保存修改');

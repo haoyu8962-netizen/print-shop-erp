@@ -2,14 +2,14 @@ import { AdminPagination } from '@/components/business/admin/AdminDataTable';
 import Decimal from 'decimal.js';
 import Form from 'next/form';
 import Link from 'next/link';
-import { Archive, Calculator, Download, FileText } from 'lucide-react';
+import { Download, FileText } from 'lucide-react';
 import { MachineType } from '@/generated/prisma/enums';
 import { requirePermission } from '@/lib/auth/permissions';
 import { MACHINE_TYPE_LABELS } from '@/lib/auth/role-labels';
 import { parseStrictYmd } from '@/lib/auth/schemas';
 import { todayShanghai } from '@/lib/dashboard/shanghai-clock';
 import { formatMoney } from '@/lib/dashboard/format';
-import { formatDateShanghai, formatYmd } from '@/lib/format/dates';
+import { formatYmd } from '@/lib/format/dates';
 import {
   listDailyWorkerSalaries,
   listMachineWorkersForSalary,
@@ -73,9 +73,8 @@ export default async function DailySalaryPage({ searchParams }: PageProps) {
           <div className="flex flex-wrap gap-2">
             <Link
               href="/owner/salary/piecework"
-              className={buttonVariants({ variant: 'outline' })}
+              className={buttonVariants({ variant: 'ghost' })}
             >
-              <Archive className="mr-2 size-4" />
               工序计件结算
             </Link>
             <a
@@ -83,31 +82,21 @@ export default async function DailySalaryPage({ searchParams }: PageProps) {
               className={buttonVariants({ variant: 'outline' })}
               download
             >
-              <Download className="mr-2 size-4" />
+              <Download className="size-4" />
               导出历史记录
             </a>
           </div>
         }
       />
 
-      <StatGroup className="sm:grid-cols-3">
+      <StatGroup className="sm:grid-cols-2">
         <StatCard
-          label="历史记录"
-          value={`${salaryPage.total} 条`}
-          icon={FileText}
-          tone="neutral"
-        />
-        <StatCard
-          label="历史实发合计"
+          label="实发合计"
           value={formatMoney(totalActual)}
-          icon={Calculator}
-          tone="neutral"
         />
         <StatCard
-          label="历史未发合计"
+          label="未发合计"
           value={formatMoney(unpaidActual)}
-          icon={Calculator}
-          tone="warning"
         />
       </StatGroup>
 
@@ -115,6 +104,7 @@ export default async function DailySalaryPage({ searchParams }: PageProps) {
         selectedDate={selectedDate}
         paid={sp.paid}
         workerId={sp.workerId}
+        filtered={selectedDate !== todayShanghai() || Boolean(sp.paid || sp.workerId)}
         workers={workers}
       />
 
@@ -128,7 +118,6 @@ export default async function DailySalaryPage({ searchParams }: PageProps) {
           <table className="w-full min-w-[960px] text-sm">
             <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
               <tr>
-                <th className="px-4 py-2 text-left">日期</th>
                 <th className="px-4 py-2 text-left">师傅</th>
                 <th className="px-4 py-2 text-left">机型</th>
                 <th className="px-4 py-2 text-right">计件合计</th>
@@ -144,9 +133,6 @@ export default async function DailySalaryPage({ searchParams }: PageProps) {
             <tbody className="divide-y">
               {rows.map((row) => (
                 <tr key={row.id}>
-                  <td className="px-4 py-3 font-sans tabular-nums text-xs">
-                    {formatDateShanghai(row.date)}
-                  </td>
                   <td className="px-4 py-3">{row.worker.displayName}</td>
                   <td className="px-4 py-3 text-xs">
                     {MACHINE_TYPE_LABELS[row.machineType as MachineType] ??
@@ -211,11 +197,13 @@ function FilterBar({
   selectedDate,
   paid,
   workerId,
+  filtered,
   workers,
 }: {
   selectedDate: string;
   paid?: string;
   workerId?: string;
+  filtered: boolean;
   workers: Array<{ id: string; displayName: string; username: string }>;
 }) {
   return (
@@ -260,12 +248,12 @@ function FilterBar({
       <Button type="submit" variant="outline">
         筛选
       </Button>
-      <FilterClearLink formId="salary-daily-filters"
+      {filtered ? <FilterClearLink formId="salary-daily-filters"
         href="/owner/salary/daily"
         className={buttonVariants({ variant: 'ghost' })}
       >
         清除筛选
-      </FilterClearLink>
+      </FilterClearLink> : null}
     </Form>
   );
 }

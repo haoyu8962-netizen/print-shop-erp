@@ -377,9 +377,9 @@ for (const variant of [
   { label: '不包装 1000 个', type: '不包装', quantity: 1000, split: 0, bags: 0,
     shown: ['不包装', '全组 1,000 个'], hidden: ['每袋', '每盒', '入袋', '装盒', '实际'] },
   { label: '每袋 10 个共 101 个', type: '入袋', quantity: 101, split: 0, bags: 11,
-    shown: ['实际 11 袋', '每袋共 10 个', '入袋单价', '每袋 10 个 · 全组 101 个'], hidden: ['110 个', '盒'] },
+    shown: ['实际 11 袋', '每袋共 10 个', '入袋单价', '每袋 10 个 全组 101 个'], hidden: ['110 个', '盒'] },
   { label: '两个地址各 5 个每盒 10 个', type: '装盒', quantity: 10, split: 5, bags: 2,
-    shown: ['实际 2 盒', '每盒共 10 个', '装盒单价', '/ 盒', '每盒 10 个 · 全组 10 个', '地址 1：5 个', '地址 2：5 个'], hidden: ['袋', '20 个'] },
+    shown: ['实际 2 盒', '每盒共 10 个', '装盒单价', '/ 盒', '每盒 10 个 全组 10 个', '地址 1：5 个', '地址 2：5 个'], hidden: ['袋', '20 个'] },
 ] as const) test(`管理员详情按实际货品数和包装单位显示：${variant.label}`, async ({ page }) => {
   test.setTimeout(150_000);
   const errors: string[] = [];

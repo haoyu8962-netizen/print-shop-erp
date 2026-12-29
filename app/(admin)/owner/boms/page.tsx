@@ -72,7 +72,6 @@ export default async function OwnerBomsPage({ searchParams }: PageProps) {
             page={bomPage.page}
             pageCount={bomPage.pageCount}
             total={bomPage.total}
-            pageSize={bomPage.pageSize}
             queryParams={queryParams}
           />
         }

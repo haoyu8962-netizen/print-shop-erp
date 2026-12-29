@@ -58,13 +58,9 @@ export function SalesOrdersFiltersSkeleton({
     <div
       aria-busy="true"
       aria-live={announce ? 'polite' : undefined}
-      className="space-y-3 rounded-xl border bg-card p-4 shadow-sm"
+      className="space-y-3"
     >
       {announce ? <span className="sr-only">正在加载销售工单筛选</span> : null}
-      <div className="space-y-2" aria-hidden="true">
-        <Skeleton className="h-5 w-24 motion-reduce:animate-none" />
-        <Skeleton className="h-4 w-44 motion-reduce:animate-none" />
-      </div>
       <div className="flex gap-2 overflow-hidden" aria-hidden="true">
         {Array.from({ length: 6 }, (_, index) => (
           <Skeleton

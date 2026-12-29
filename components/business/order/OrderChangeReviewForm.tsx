@@ -28,8 +28,8 @@ import type {
 } from '@/lib/order/change-request';
 import { groupPackagingChangeTexts, itemPackagingChangeText } from '@/lib/order/change-request-display';
 import { Button } from '@/components/ui/button';
-import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
-import { ConfirmActionController, ConfirmActionDialog } from '@/components/ui-business';
+import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
+import { ConfirmActionController, ConfirmActionDialog, MetaList } from '@/components/ui-business';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
@@ -181,26 +181,26 @@ export function orderChangeApprovalConfirmation(
   for (const item of preview.items) {
     const label = externalPriceBusinessText(item.name);
     if (item.previousQuantity !== item.quantity) {
-      changes.push({ label: `${label} · 数量`, old: item.previousQuantity === null ? '新增' : `${item.previousQuantity.toLocaleString('zh-CN')} 个`, new: `${item.quantity.toLocaleString('zh-CN')} 个` });
+      changes.push({ label: `${label}：数量`, old: item.previousQuantity === null ? '新增' : `${item.previousQuantity.toLocaleString('zh-CN')} 个`, new: `${item.quantity.toLocaleString('zh-CN')} 个` });
     }
     const pack = updatedItemPackaging(preview, item);
-    if (pack) changes.push({ label: `${label} · ${pack.label}`, old: pack.before, new: pack.after });
+    if (pack) changes.push({ label: `${label}：${pack.label}`, old: pack.before, new: pack.after });
     if (item.previousName && item.previousName !== item.name) {
       changes.push({ label: '款式名称', old: externalPriceBusinessText(item.previousName), new: label });
     }
     if (item.previousSpecification !== item.specification) {
-      changes.push({ label: `${label} · 规格`, old: item.previousSpecification ?? '待录', new: item.specification ?? '待录' });
+      changes.push({ label: `${label}：规格`, old: item.previousSpecification ?? '待录', new: item.specification ?? '待录' });
     }
     for (const [side, before, after] of [
       ['正面烫金', item.previousFrontFoilColors, item.frontFoilColors],
       ['反面烫金', item.previousBackFoilColors, item.backFoilColors],
     ] as const) {
       if (item.operation === 'ADD' || !hasSameTextSet(before ?? [], after ?? [])) {
-        changes.push({ label: `${label} · ${side}`, old: item.operation === 'ADD' ? '新增' : foilColorText(before ?? []), new: foilColorText(after ?? []) });
+        changes.push({ label: `${label}：${side}`, old: item.operation === 'ADD' ? '新增' : foilColorText(before ?? []), new: foilColorText(after ?? []) });
       }
     }
     if (item.oldSubtotal !== item.newSubtotal) {
-      changes.push({ label: `${label} · 加工费`, old: item.oldSubtotal === null ? '新增' : formatMoney(item.oldSubtotal), new: item.newSubtotal === null ? '待核价' : formatMoney(item.newSubtotal) });
+      changes.push({ label: `${label}：加工费`, old: item.oldSubtotal === null ? '新增' : formatMoney(item.oldSubtotal), new: item.newSubtotal === null ? '待核价' : formatMoney(item.newSubtotal) });
     }
   }
   for (const group of groupPackagingChangeTexts(preview.packaging)) {
@@ -300,7 +300,7 @@ export function OrderChangePricingPreviewPanel({
     <section
       aria-label="审批计价预览"
       data-slot="order-change-pricing-preview"
-      className="space-y-3 rounded-lg border bg-muted/20 p-3"
+      className="space-y-3"
     >
       <h3 className="text-sm font-semibold">变更费用</h3>
 
@@ -342,24 +342,24 @@ export function OrderChangePricingPreviewPanel({
       {preview.requiresReviewRemark ? (
         <p
           role="alert"
-          className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive"
+          className="text-xs text-destructive"
         >
           费用尚未核齐，请补录待核价项或修正计价规则。
         </p>
       ) : null}
 
       {preview.totalExcludesPendingPlateFee ? (
-        <p className="rounded-md border border-warning/40 bg-warning/10 p-2 text-xs text-warning-foreground">
+        <p className="text-xs text-warning-foreground">
           版费待核价
         </p>
       ) : null}
 
       {pendingCharges.length > 0 ? (
         <p
-          className={`rounded-md border p-2 text-xs ${
+          className={`text-xs ${
             unresolvedPendingChargeCount > 0
-              ? 'border-warning/40 bg-warning/10 text-warning-foreground'
-              : 'border-success/40 bg-success/10 text-success-foreground'
+              ? 'text-warning-foreground'
+              : 'text-success-foreground'
           }`}
         >
           {unresolvedPendingChargeCount > 0
@@ -422,7 +422,7 @@ export function OrderChangePricingPreviewPanel({
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                 <p className="admin-wrap-anywhere min-w-0 font-medium">
                   {item.operation === 'ADD' ? '添加款式' : '修改款式'}
-                  {currentItem ? ` #${currentItem.sequence}` : ''} ·{' '}
+                  {currentItem ? ` #${currentItem.sequence}` : ''}：
                   {externalPriceBusinessText(item.name)}
                 </p>
                 <span
@@ -496,9 +496,10 @@ export function OrderChangePricingPreviewPanel({
               </p>
               {item.priceImpact === 'QUOTED' ? (
                 <p className="mt-1 text-muted-foreground">
-                  自动单价 {formatUnitPrice(item.suggestedUnitPrice as string)} ·
-                  每款一次性费用{' '}
-                  {formatMoney(item.suggestedFixedFee as string)}
+                  <MetaList>
+                    {`自动单价 ${formatUnitPrice(item.suggestedUnitPrice as string)}`}
+                    {`每款一次性费用 ${formatMoney(item.suggestedFixedFee as string)}`}
+                  </MetaList>
                 </p>
               ) : null}
               {item.errors.length > 0 ? (
@@ -522,13 +523,13 @@ export function OrderChangeCompactPreview({ preview, currentItems }: {
 }) {
   return (
     <section aria-label="审批计价预览" className="space-y-3">
-      <ul data-slot="order-change-summary" className="space-y-2 text-sm">
+      <ul data-slot="order-change-summary" className="divide-y text-sm">
         {preview.items.map((item) => {
           const previousQuantity = item.previousQuantity ?? currentItems.find((current) => current.id === item.sourceItemId)?.quantity ?? 0;
           const pack = updatedItemPackaging(preview, item);
           return (
-            <li key={`${item.changeIndex}-${item.sourceItemId}`} className="rounded-lg border p-3">
-              <p className="admin-wrap-anywhere font-medium">{item.operation === 'ADD' ? '添加款式' : '修改款式'} · {externalPriceBusinessText(item.name)}</p>
+            <li key={`${item.changeIndex}-${item.sourceItemId}`} className="py-3 first:pt-0 last:pb-0">
+              <p className="admin-wrap-anywhere font-medium">{item.operation === 'ADD' ? '添加款式' : '修改款式'}：{externalPriceBusinessText(item.name)}</p>
               <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
                 {item.operation === 'ADD' ? <li>数量 {item.quantity.toLocaleString('zh-CN')} 个</li>
                   : previousQuantity !== item.quantity ? <li>数量 {previousQuantity.toLocaleString('zh-CN')} → {item.quantity.toLocaleString('zh-CN')} 个</li> : null}
@@ -550,9 +551,9 @@ export function OrderChangeCompactPreview({ preview, currentItems }: {
       </dl>
       {preview.totalExcludesPendingPlateFee && <p className="text-xs text-warning-foreground">版费待核定，暂不计算整单差额；批准后仍需补核版费。</p>}
       {!preview.complete && <p role="status" className="text-xs text-warning-foreground">费用未完整确定，请补齐下方运费或处理计价问题后重新预览。</p>}
-      <Disclosure className="rounded-lg border p-3">
-        <DisclosureSummary>费用明细</DisclosureSummary>
-        <div className="mt-3"><OrderChangePricingPreviewPanel preview={preview} currentItems={currentItems} /></div>
+      <Disclosure className="border-t">
+        <DisclosureSummary className="gap-2"><span>费用明细</span><DisclosureIndicator /></DisclosureSummary>
+        <div className="py-3"><OrderChangePricingPreviewPanel preview={preview} currentItems={currentItems} /></div>
       </Disclosure>
     </section>
   );
@@ -578,9 +579,9 @@ export function OrderChangePendingChargeEditor({
   return (
     <fieldset
       disabled={disabled}
-      className="space-y-3 rounded-lg border border-warning/40 bg-warning/5 p-3"
+      className="space-y-3"
     >
-      <legend className="px-1 text-sm font-semibold">逐票运费核对</legend>
+      <legend className="text-sm font-semibold">逐票运费核对</legend>
       <p className="text-xs text-muted-foreground">
         金额不小于 0，必填核价依据。
       </p>
@@ -593,12 +594,15 @@ export function OrderChangePendingChargeEditor({
         return (
           <div
             key={charge.businessKey}
-            className="space-y-2 border-t border-warning/40 pt-3 first-of-type:border-t-0 first-of-type:pt-0"
+            className="space-y-2 border-t pt-3 first-of-type:border-t-0 first-of-type:pt-0"
           >
             <div>
               <p className="text-sm font-medium">
-                第 {charge.shipmentSequence} 票 · {destination} ·{' '}
-                {charge.projectedQuantity.toLocaleString('zh-CN')} 个
+                <MetaList>
+                  {`第 ${charge.shipmentSequence} 票`}
+                  {destination}
+                  {`${charge.projectedQuantity.toLocaleString('zh-CN')} 个`}
+                </MetaList>
               </p>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 {charge.description}
@@ -669,23 +673,23 @@ function OrderChangeReviewDecisionFields({
   const rejectionImpactItems = orderChangeRejectionImpactItems();
   return (
     <>
-      <Disclosure open={compact ? undefined : true} className="rounded-lg border p-3">
-        <DisclosureSummary>填写拒绝原因 / 审核备注</DisclosureSummary>
-      <label className="mt-2 block space-y-1 text-sm">
-        <span>审核备注 / 拒绝原因</span>
+      <Disclosure open={compact ? undefined : true} className="border-t">
+        <DisclosureSummary className="gap-2"><span>填写拒绝原因 / 审核备注</span><DisclosureIndicator /></DisclosureSummary>
+      <label className="block space-y-1 pb-2 text-sm">
+        <span className="sr-only">审核备注 / 拒绝原因</span>
         <Textarea
           aria-describedby={`change-review-remark-help-${requestId}`}
           value={reviewRemark}
           onChange={(event) => setReviewRemark(event.target.value)}
           rows={2}
           maxLength={500}
-          className="w-full rounded-md border bg-background px-3 py-2"
+          className="w-full"
         />
         <span
           id={`change-review-remark-help-${requestId}`}
           className="block text-xs text-muted-foreground"
         >
-          拒绝时必填；批准备注可选。人工运费的金额与依据请在上方逐票填写。
+          拒绝时必填，批准时可选。
         </span>
       </label>
       </Disclosure>
@@ -756,7 +760,7 @@ function OrderChangePreviewFeedback({ previewPending, hasPreview, previewError, 
         </p>
       ) : null}
       {previewError ? (
-        <div className="space-y-2 rounded-md border border-destructive/40 p-2">
+        <div className="space-y-2">
           <p role="alert" className="text-sm text-destructive">
             计价预览失败：{previewError}
           </p>
@@ -1115,9 +1119,9 @@ function ModificationPreviewSection({
 function PendingFreightDisclosureSection({ pendingChargesVerified, pendingCharges, pendingChargeFields }: { pendingChargesVerified: boolean; pendingCharges: OrderChangePendingChargePreview[]; pendingChargeFields: React.ReactNode; }
 ) {
   return (
-    <Disclosure open={!pendingChargesVerified} className="rounded-lg border p-3">
-      <DisclosureSummary>补录运费 · {pendingCharges.length} 票</DisclosureSummary>
-      <div className="mt-3 space-y-2">{pendingChargeFields}</div>
+    <Disclosure open={!pendingChargesVerified} className="border-t">
+      <DisclosureSummary className="gap-2"><span>补录运费（{pendingCharges.length} 票）</span><DisclosureIndicator /></DisclosureSummary>
+      <div className="space-y-2 pb-3">{pendingChargeFields}</div>
     </Disclosure>
   );
 }

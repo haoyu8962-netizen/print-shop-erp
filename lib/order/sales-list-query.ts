@@ -645,7 +645,7 @@ function summarizeCrafts(items: SalesOrderListRow['items']): string {
     ),
   ].filter(Boolean);
   if (values.length === 0) return '工艺待补充';
-  const shown = values.slice(0, 3).join(' · ');
+  const shown = values.slice(0, 3).join('、');
   return values.length > 3 ? `${shown} 等 ${values.length} 项` : shown;
 }
 

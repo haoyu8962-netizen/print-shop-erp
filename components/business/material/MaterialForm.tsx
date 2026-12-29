@@ -175,7 +175,7 @@ export function MaterialForm(props: Props) {
             type="hidden"
             value={props.categoryScope}
           />
-          <p className="rounded-md border bg-muted/30 px-3 py-2 text-sm">
+          <p className="text-sm">
             {CATEGORY_OPTIONS.find(
               (option) => option.value === props.categoryScope,
             )?.label ?? '未识别分类'}
@@ -298,7 +298,7 @@ function LockedUnitField({ unit }: { unit: string }) {
         {...formMessageA11yProps('unit', 'hint')}
       />
       <FormMessage fieldId="unit" tone="hint" className="text-xs">
-        计量单位决定库存与业务数量的含义，物料创建后不能修改。如需使用新单位，请新建物料。
+        物料创建后不能修改。如需使用新单位，请新建物料。
       </FormMessage>
     </div>
   );

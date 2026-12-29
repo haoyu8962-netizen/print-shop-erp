@@ -150,7 +150,10 @@ test('处理完末页最后一条后显示剩余的待处理消息，过大的�
   await rows.getByRole('button', { name: '确认已送达', exact: true }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: '确认已送达', exact: true }).click();
 
-  const summary = page.getByText(`共 ${fullPages * 25} 条 · 第 ${fullPages}/${fullPages} 页`);
+  const summary = page.getByText(
+    fullPages > 1 ? `共 ${fullPages * 25} 条，第 ${fullPages} / ${fullPages} 页` : `共 ${fullPages * 25} 条`,
+    { exact: true },
+  );
   await expect(summary).toBeVisible();
   await expect(rows).toHaveCount(25);
   await expect(page.getByText('没有待人工处理的消息')).toHaveCount(0);

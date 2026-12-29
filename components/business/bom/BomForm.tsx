@@ -119,7 +119,8 @@ export function BomForm({ action, products, categories, materials, papers, draft
 
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-2">
-          <div className="flex items-center justify-between gap-3">
+          {/* 与右侧带“新建分类”的标签行等高，两列输入框才能对齐。 */}
+          <div className="md:flex md:min-h-11 md:items-center">
             <Label htmlFor="productId">其他产品</Label>
           </div>
           <NativeSelect
@@ -231,11 +232,11 @@ export function BomForm({ action, products, categories, materials, papers, draft
         {errs.items?.[0] ? (
           <p className="text-sm text-destructive">{errs.items[0]}</p>
         ) : null}
-        <div className="space-y-3">
+        <div className="divide-y border-y">
           {rows.map((row, index) => (
-            <div key={row.rowId} className="rounded-lg border p-4">
+            <div key={row.rowId} className="py-4">
               <div className="mb-3 flex items-center justify-between">
-                <span className="text-xs text-muted-foreground">#{index + 1}</span>
+                <span className="text-xs text-muted-foreground">第 {index + 1} 行</span>
                 {rows.length > 1 ? (
                   <Button
                     type="button"
@@ -278,6 +279,7 @@ export function BomForm({ action, products, categories, materials, papers, draft
                   value={row.quantity}
                   onChange={(value) => changeRow(row.rowId, 'quantity', value)}
                   label="用量"
+                  alignWithLinkedLabel
                   disabled={disabled}
                 />
                 <TextField
@@ -286,6 +288,7 @@ export function BomForm({ action, products, categories, materials, papers, draft
                   value={row.remark}
                   onChange={(value) => changeRow(row.rowId, 'remark', value)}
                   label="备注"
+                  alignWithLinkedLabel
                   disabled={disabled}
                 />
               </div>
@@ -323,6 +326,7 @@ function TextField({
   value,
   onChange,
   disabled,
+  alignWithLinkedLabel = false,
 }: {
   id: string;
   name?: string;
@@ -331,10 +335,14 @@ function TextField({
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
+  /** 同一行有带链接的标签时，标签行取相同高度，输入框才能对齐。 */
+  alignWithLinkedLabel?: boolean;
 }) {
   return (
     <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
+      <div className={alignWithLinkedLabel ? 'md:flex md:min-h-11 md:items-center' : undefined}>
+        <Label htmlFor={id}>{label}</Label>
+      </div>
       <Input
         id={id}
         name={name}

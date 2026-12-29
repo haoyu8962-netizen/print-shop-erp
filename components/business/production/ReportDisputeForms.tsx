@@ -10,7 +10,7 @@ export function ReportDisputeForm({ reportId }: { reportId: string }) {
   const [state, action, pending] = useActionState<ReportDisputeResult | null, FormData>(createReportDisputeAction.bind(null, reportId), null);
   return <form action={action} aria-busy={pending} className="space-y-3">
     <label className="block space-y-2"><span>问题说明</span>
-      <Textarea name="reason" required minLength={5} maxLength={1000} rows={3} disabled={pending} className="w-full" placeholder="说明数量或提成金额的问题（5–1000 个字）" />
+      <Textarea name="reason" required minLength={5} maxLength={1000} rows={3} disabled={pending} className="w-full bg-card" placeholder="说明数量或提成金额的问题（5–1000 个字）" />
     </label>
     <p className="text-sm text-muted-foreground">提交后由管理员核对，不直接更改报工或工资。</p>
     {state && <p role={state.status === 'error' ? 'alert' : 'status'}>{state.message}</p>}

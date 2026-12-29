@@ -133,7 +133,6 @@ export type OrderFormBProps = {
   title?: string;
   /** 页头唯一返回入口；提交中由调用方传 pending 锁住（§8.3）。 */
   back?: PageHeaderProps['back'];
-  settlementLabel?: string;
   customNameRequired?: boolean;
   designImageRequired?: boolean;
   receiverNameRequired?: boolean;
@@ -283,28 +282,27 @@ function DesignFileBox({
         </div>
       ) : null}
       <div className="min-w-0 flex-1 basis-32">
-        <p className="admin-wrap-anywhere text-sm font-bold leading-snug">
+        <p className="admin-wrap-anywhere text-sm font-medium leading-snug">
           {entry
             ? image
               ? '设计图'
               : 'CDR 文件'
             : image
-              ? '粘贴或上传设计图'
+              ? '上传设计图'
               : '上传 CDR 文件'}
           {required && !entry ? <RequiredMark /> : null}
         </p>
         {!entry ? (
-          <p className="mt-0.5 text-xs font-medium text-muted-foreground">
+          <p className="mt-0.5 text-xs font-normal text-muted-foreground">
             {image ? '可粘贴或拖放图片' : '可多选或拖放多个文件'}
           </p>
         ) : null}
         {entry ? (
           <p
-            className="mt-0.5 truncate text-xs font-medium text-muted-foreground"
+            className="mt-0.5 truncate text-xs text-muted-foreground"
             title={entry.prepared.file.name}
           >
-            {entry.prepared.file.name} ·{' '}
-            {formatDesignFileSize(entry.prepared.file.size)}
+            {entry.prepared.file.name}（{formatDesignFileSize(entry.prepared.file.size)}）
           </p>
         ) : null}
       </div>
@@ -340,7 +338,7 @@ function DesignFileBox({
         <div
           data-invalid={Boolean(error)}
           className={cn(
-            'flex w-full flex-wrap items-center gap-3 rounded-xl border bg-card p-3 text-left',
+            'flex w-full flex-wrap items-center gap-3 rounded-xl border border-transparent bg-muted/40 p-3 text-left',
             error && 'border-destructive bg-destructive/5',
             disabled && 'opacity-50',
           )}
@@ -413,7 +411,7 @@ function DesignFileBox({
           }}
         >
           {uploadContent}
-          <span className="shrink-0 rounded-md border bg-card px-2.5 py-1.5 text-xs font-bold">
+          <span className="shrink-0 rounded-md border bg-card px-2.5 py-1.5 text-xs font-medium">
             选择文件
           </span>
         </Button>
@@ -477,12 +475,12 @@ function OrderDesignFilesSection({ itemNumber, queue, disabled, required, groupe
             onFile={(file) => onCdrFiles([file])}
             onRemove={() => {}}
             files={cdrEntries.length > 0 ? (
-              <ul className="mt-1.5 space-y-1.5">
+              <ul className="mt-1.5 divide-y">
                 {cdrEntries.map((entry) => (
-                  <li key={entry.id} className="flex min-w-0 items-center gap-2 rounded-lg border bg-card py-1 pr-1 pl-3">
-                    <span data-slot="design-file-marker" className="shrink-0 text-xs font-bold text-muted-foreground"><span>CDR</span></span>
+                  <li key={entry.id} className="flex min-w-0 items-center gap-2 py-1.5">
+                    <span data-slot="design-file-marker" className="shrink-0 text-xs font-medium text-muted-foreground"><span>CDR</span></span>
                     <p className="min-w-0 flex-1 truncate text-sm" title={entry.prepared.file.name}>
-                      {entry.prepared.file.name} · {formatDesignFileSize(entry.prepared.file.size)}
+                      {entry.prepared.file.name}（{formatDesignFileSize(entry.prepared.file.size)}）
                     </p>
                     <Button
                       type="button" variant="outline" disabled={disabled}
@@ -512,7 +510,6 @@ function useOrderFormBController({
   values,
   title = '新建工单',
   back,
-  settlementLabel,
   customNameRequired = true,
   designImageRequired = true,
   receiverNameRequired = false,
@@ -721,7 +718,6 @@ function useOrderFormBController({
     values,
     title,
     back,
-    settlementLabel,
     customNameRequired,
     designImageRequired,
     receiverNameRequired,
@@ -813,7 +809,6 @@ function OrderFormBStyleNavigation({ model }: { model: NonNullable<ReturnType<ty
     onDuplicate,
     onRemove,
     safeActiveIndex,
-    groups,
     removeButtonRef,
     styleNavRef,
     restoreDeleteFocusRef,
@@ -866,10 +861,7 @@ function OrderFormBStyleNavigation({ model }: { model: NonNullable<ReturnType<ty
           删除当前
         </Button>
       ) : null}
-      <span className="ml-auto flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-        <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
-        {savedLabel}
-      </span>
+      <span className="ml-auto text-xs text-muted-foreground">{savedLabel}</span>
     </div>
 
     <nav
@@ -901,9 +893,7 @@ function OrderFormBStyleNavigation({ model }: { model: NonNullable<ReturnType<ty
           ) : null}
         </Button>
       ))}
-    </nav></> : <div className="mb-4 space-y-3">
-      <p className="text-xs text-muted-foreground">{savedLabel} · {groups.length} 个设计款，{items.length} 个规格明细</p>
-    </div>}
+    </nav></> : null}
   </>);
 }
 
@@ -1060,7 +1050,7 @@ export function OrderFormB(props: Parameters<typeof useOrderFormBController>[0])
   const {
     title,
     back,
-    settlementLabel,
+    savedLabel,
     designImageRequired,
     materialExtras,
     pricingExtras,
@@ -1149,10 +1139,8 @@ export function OrderFormB(props: Parameters<typeof useOrderFormBController>[0])
         className="mb-4"
         title={title}
         back={back}
-        actions={settlementLabel ? (
-          <span className="rounded-full border px-3 py-1 text-xs font-semibold text-muted-foreground">
-            {settlementLabel}
-          </span>
+        actions={onAddSpecification ? (
+          <span className="text-xs text-muted-foreground">{savedLabel}</span>
         ) : undefined}
       />
 
@@ -1179,7 +1167,7 @@ export function OrderFormB(props: Parameters<typeof useOrderFormBController>[0])
             </div>
               <EditorTabs ref={styleNavRef} id={`${uid}-design`} label="设计款" variant="folder" disabled={disabled}
                 tabs={groups.map((group, index) => ({ value: itemFields[group.indexes[0]].id,
-                  label: `设计款 ${index + 1}${group.indexes.some((member) => fieldErrors?.items?.[member]) || fieldErrors?.designs?.[group.indexes[0]] ? ' · 待完善' : ''}` }))}
+                  label: `设计款 ${index + 1}${group.indexes.some((member) => fieldErrors?.items?.[member]) || fieldErrors?.designs?.[group.indexes[0]] ? '（待完善）' : ''}` }))}
                 value={itemFields[activeGroup?.indexes[0] ?? safeActiveIndex].id}
                 onChange={(value) => { cancelIssueFocus(); onActiveIndexChange(itemFields.findIndex((entry) => entry.id === value)); }} />
             {items.length >= MAX_ORDER_ITEMS_PER_ORDER ? <p className="text-sm text-muted-foreground">每张工单最多 {MAX_ORDER_ITEMS_PER_ORDER} 个规格明细。</p> : null}
@@ -1192,7 +1180,7 @@ export function OrderFormB(props: Parameters<typeof useOrderFormBController>[0])
             hideRoute={Boolean(onPurposeChange)}
             uid={uid}
             item={item}
-            title={onAddSpecification ? '工艺' : `工艺 · 第 ${safeActiveIndex + 1} 款`}
+            title={onAddSpecification ? '工艺' : `第 ${safeActiveIndex + 1} 款工艺`}
             paperKey={paperKey}
             paperOptions={paperOptions}
             foilOptions={foilOptions}
@@ -1236,7 +1224,7 @@ export function OrderFormB(props: Parameters<typeof useOrderFormBController>[0])
             onRemove={() => { cancelIssueFocus(); restoreDeleteFocusRef.current = 'specification'; onRemove(safeActiveIndex); }}
           /> : null}
           <div role={onAddSpecification ? 'tabpanel' : undefined} id={`${uid}-spec-panel`}
-            className={onAddSpecification ? 'space-y-5' : undefined}
+            className={onAddSpecification ? 'space-y-5' : 'mt-5'}
             aria-labelledby={onAddSpecification ? `${uid}-spec-tab-${field.id}` : undefined}>
             {onAddSpecification ? <OrderItemSpecificationFields
               uid={uid} item={item} disabled={disabled} itemErrors={itemErrors}
@@ -1244,7 +1232,6 @@ export function OrderFormB(props: Parameters<typeof useOrderFormBController>[0])
               onSpecificationChange={onSpecificationChange} onCustomSizeChange={onCustomSizeChange}
               onDimensionChange={onDimensionChange}
             /> : null}
-          <Group title="数量" appearance={onAddSpecification ? 'plain' : 'divided'}>
             <div className="grid grid-cols-1 gap-3.5 @min-[560px]:grid-cols-2">
               <OrderItemQuantityField
                 uid={uid}
@@ -1254,7 +1241,6 @@ export function OrderFormB(props: Parameters<typeof useOrderFormBController>[0])
                 onQuantityChange={onQuantityChange}
               />
             </div>
-          </Group>
 
           </div>
           </div>
@@ -1268,7 +1254,7 @@ export function OrderFormB(props: Parameters<typeof useOrderFormBController>[0])
           />
 
           {pricingExtras ? <Group title="收费与其他要求" appearance={onAddSpecification ? 'plain' : 'divided'}>
-            {onAddSpecification ? <p className="mb-4 text-sm text-muted-foreground">当前规格：{item.specification || '待选规格'} · {item.quantity} 个</p> : null}
+            {onAddSpecification && items.length > 1 ? <p className="mb-4 text-sm text-muted-foreground">当前规格：{item.specification || '待选规格'}，{item.quantity} 个</p> : null}
             <div className="space-y-5">
               {pricingExtras}
             </div>
@@ -1296,12 +1282,12 @@ export function OrderFormB(props: Parameters<typeof useOrderFormBController>[0])
               role="alert"
               data-slot="order-form-errors"
               tabIndex={-1}
-              className="mt-5 rounded-xl border border-destructive bg-destructive/5 px-4 py-3.5 text-destructive"
+              className="mt-5 rounded-xl border border-destructive/40 bg-destructive/5 px-4 py-3.5 text-destructive"
             >
               <h2 className="text-sm font-semibold">
                 还有 {fieldErrors.summary.length} 处需要处理
               </h2>
-              <ul className="mt-2 text-xs font-semibold">
+              <ul className="mt-2 text-sm">
                 {fieldErrors.summary.map((message, index) => (
                   <li key={`${message}-${index}`}>
                     <Button

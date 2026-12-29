@@ -9,6 +9,8 @@ import { EnvNotice, LongTaskReceipt } from '@/components/ui-business';
 
 /** 与下方记录同一次读取的最近下载包；读取失败时为 null。 */
 export type RecentBundleSnapshot = { now: string; bundles: readonly CdrHistoryRow[] } | null;
+// 回执显示在表单卡片里，不再套一层边框。
+const RECEIPT_CLASS = 'rounded-md border-0 bg-muted shadow-none';
 type AcceptedResult = Extract<CreateBundleResult, { status: 'queued' | 'success' }>;
 
 /** 本次提交的下载包状态，随下方记录一起更新；记录读取中或读取失败时显示提交时的结果。 */
@@ -38,6 +40,7 @@ function Receipt({ result, snapshot }: { result: AcceptedResult; snapshot: Recen
   if (bundle?.status === 'FAILED') {
     return (
       <LongTaskReceipt
+        className={RECEIPT_CLASS}
         taskId={taskId}
         status="failed"
         title="下载包生成失败"
@@ -48,6 +51,7 @@ function Receipt({ result, snapshot }: { result: AcceptedResult; snapshot: Recen
   if (bundle?.revokedAt) {
     return (
       <LongTaskReceipt
+        className={RECEIPT_CLASS}
         taskId={taskId}
         status="expired"
         title="下载包已撤销"
@@ -58,6 +62,7 @@ function Receipt({ result, snapshot }: { result: AcceptedResult; snapshot: Recen
   if (bundle ? bundle.status === 'PENDING' : result.status === 'queued') {
     return (
       <LongTaskReceipt
+        className={RECEIPT_CLASS}
         taskId={taskId}
         status="accepted"
         title={`已受理：正在生成 ${result.fileCount} 个 CDR 文件`}
@@ -76,6 +81,7 @@ function Receipt({ result, snapshot }: { result: AcceptedResult; snapshot: Recen
   if (bundle && snapshot && bundle.expiresAt <= snapshot.now) {
     return (
       <LongTaskReceipt
+        className={RECEIPT_CLASS}
         taskId={taskId}
         status="expired"
         title="下载包已过期"
@@ -88,6 +94,7 @@ function Receipt({ result, snapshot }: { result: AcceptedResult; snapshot: Recen
   return (
     <div className="space-y-3">
       <LongTaskReceipt
+        className={RECEIPT_CLASS}
         taskId={taskId}
         status="ready"
         title={`已生成 ${result.fileCount} 个 CDR 文件的下载包`}

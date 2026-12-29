@@ -102,7 +102,6 @@ export async function CraftCatalogList({
             page={craftPage.page}
             pageCount={craftPage.pageCount}
             total={craftPage.total}
-            pageSize={craftPage.pageSize}
             queryParams={queryParams}
           />
         }
@@ -163,7 +162,6 @@ export async function EditCraftCatalogItem({
             {isRetired ? <StatusBadge tone="warning">历史 / 已退役</StatusBadge> : null}
           </>
         }
-        subtitle={craft.isOutsource ? '外协工艺' : undefined}
       />
 
       <section className="rounded-xl border bg-card p-6 shadow-sm">
@@ -184,15 +182,10 @@ export async function EditCraftCatalogItem({
       </section>
 
       {craft.isActive || !isRetired ? (
-        <section className="rounded-xl border bg-card p-6 shadow-sm">
-          <h2 className="mb-2 text-base font-semibold">
-            {craft.isActive ? '停用工艺' : '启用工艺'}
-          </h2>
-          <ToggleActiveButton
-            craftId={craft.id}
-            currentlyActive={craft.isActive}
-          />
-        </section>
+        <ToggleActiveButton
+          craftId={craft.id}
+          currentlyActive={craft.isActive}
+        />
       ) : null}
     </FormPageContainer>
     </FormPendingScope>

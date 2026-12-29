@@ -25,15 +25,15 @@ test('发货前按工序和款式核对产量，改交期或多款相抵都不�
 
   await login(page, { from: `/orders/${orders.carried}#shipment-registration` });
   const differences = page.getByRole('complementary', { name: '生产数量差异' });
-  await expect(differences).toContainText('局部烫金 · 验收款1 · 沿用师傅：订购 1000 个，实际完成 990 个（含改版前 990 个）');
+  await expect(differences).toContainText('局部烫金（验收款1，沿用师傅）：订购 1000 个，实际完成 990 个（含改版前 990 个）');
   await expect(differences).not.toContainText('验收款2');
 
   await page.goto(`/orders/${orders.offset}#shipment-registration`);
-  await expect(differences).toContainText('局部烫金 · 验收款1 · 两款师傅：订购 1000 个，实际完成 990 个。');
-  await expect(differences).toContainText('局部烫金 · 验收款2 · 两款师傅：订购 1000 个，实际完成 1010 个。');
+  await expect(differences).toContainText('局部烫金（验收款1，两款师傅）：订购 1000 个，实际完成 990 个。');
+  await expect(differences).toContainText('局部烫金（验收款2，两款师傅）：订购 1000 个，实际完成 1010 个。');
 
   await page.goto(`/orders/${orders.carried}#detail-production-records`);
-  await expect(page.getByRole('region', { name: '生产安排与提成' })).toContainText('v2 · 局部烫金 · 沿用师傅 · 990 个 沿用已产数量');
+  await expect(page.getByRole('region', { name: '生产安排与提成' })).toContainText('v2 局部烫金 沿用师傅 990 个 沿用已产数量');
   expect(await ordered()).toEqual(before);
   expect(errors).toEqual([]);
 });

@@ -43,7 +43,7 @@ it('款式数量变化时列出差异，只取消变化款式的勾选，并按�
   await second.click();
   await page.getByLabelText('外协厂名 *', { exact: true }).fill('测试外协厂');
   await submit.click();
-  await expect.element(page.getByRole('alert')).toHaveTextContent('#1 · 甲款：原为 500 个，现为 1,000 个');
+  await expect.element(page.getByRole('alert')).toHaveTextContent('#1 甲款：原为 500 个，现为 1,000 个');
   render(1000);
   await expect.element(first).not.toBeChecked();
   await expect.element(second).toBeChecked();

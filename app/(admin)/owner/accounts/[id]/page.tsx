@@ -76,16 +76,11 @@ export default async function EditAccountPage({ params, searchParams }: PageProp
       {account.role === 'WORKER' && <PieceworkPriceBookForm cancellationEnabled={pieceworkScheduleCancellationEnabled()} books={personalBooks} now={new Date().toISOString()} personal={{ workerId: id, lane, canEdit: Boolean(lane), unifiedBooks }} />}
 
       <section className="rounded-xl border bg-card p-6 shadow-sm">
-        <h2 className="mb-2 text-base font-semibold">重置密码</h2>
+        <h2 className="mb-4 text-base font-semibold">重置密码</h2>
         <ResetPasswordForm userId={account.id} />
       </section>
 
-      <section className="rounded-xl border bg-card p-6 shadow-sm">
-        <h2 className="mb-2 text-base font-semibold">
-          {account.isActive ? '停用账号' : '激活账号'}
-        </h2>
-        <ToggleActiveButton userId={account.id} currentlyActive={account.isActive} />
-      </section>
+      <ToggleActiveButton userId={account.id} currentlyActive={account.isActive} />
     </FormPage>
   );
 }

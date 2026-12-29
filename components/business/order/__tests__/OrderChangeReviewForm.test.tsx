@@ -241,7 +241,7 @@ describe('OrderChangePricingPreviewPanel', () => {
     expect(panel).toContain('<li>每袋数量 10 个 → 5 个</li>');
     expect(panel).toContain('袋数：100 袋 → 200 袋');
     expect(orderChangeApprovalConfirmation(packOnly).changes).toEqual(expect.arrayContaining([
-      { label: '红包 A · 每袋数量', old: '10 个', new: '5 个' },
+      { label: '红包 A：每袋数量', old: '10 个', new: '5 个' },
       { label: '袋数', old: '100 袋', new: '200 袋' },
     ]));
   });
@@ -291,7 +291,7 @@ describe('OrderChangePricingPreviewPanel', () => {
     );
 
     expect(html).toContain('逐票运费核对');
-    expect(html).toContain('第 2 票 · 广东省 · 400 个');
+    expect(html.replace(/<[^>]*>/g, '')).toContain('第 2 票 广东省 400 个');
     expect(html).toContain('未匹配到唯一物流规则');
     expect(html).toContain('金额不小于 0，必填核价依据');
     expect(html).toContain('第 2 票运费金额');
@@ -351,10 +351,10 @@ describe('OrderChangePricingPreviewPanel', () => {
     );
 
     expect(impact.changes).toEqual(expect.arrayContaining([
-      { label: '红包 A · 数量', old: '1,000 个', new: '1,200 个' },
-      { label: '红包 A · 加工费', old: '¥ 1,000.00', new: '¥ 960.00' },
-      { label: '红包 B · 数量', old: '新增', new: '1,200 个' },
-      { label: '红包 B · 正面烫金', old: '新增', new: '金色' },
+      { label: '红包 A：数量', old: '1,000 个', new: '1,200 个' },
+      { label: '红包 A：加工费', old: '¥ 1,000.00', new: '¥ 960.00' },
+      { label: '红包 B：数量', old: '新增', new: '1,200 个' },
+      { label: '红包 B：正面烫金', old: '新增', new: '金色' },
       { label: '工单金额（差额 -¥ 40.00）', old: '¥ 1,000.00', new: '¥ 960.00' },
     ]));
     expect(impact.consequences).toEqual(['待开工任务将采用本次款式和数量。']);

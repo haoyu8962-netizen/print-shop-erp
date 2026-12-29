@@ -153,11 +153,6 @@ function FoilSideFields({
     );
   }
 
-  const sameAsFront =
-    backEnabled &&
-    front.length === back.length &&
-    front.every((color, index) => color === back[index]);
-
   return (
     <fieldset
       className="mt-5 min-w-0"
@@ -165,47 +160,33 @@ function FoilSideFields({
       aria-invalid={Boolean(error)}
       aria-describedby={error ? `${idStem}-foil-message` : undefined}
     >
-      <legend className="mb-2 text-xs font-bold tracking-widest text-muted-foreground">
+      <legend className="mb-2 text-sm font-medium">
         烫金颜色
       </legend>
-      <div className="rounded-xl bg-muted/30 p-3.5">
-        <div className="mb-2.5 flex items-center gap-2">
-          <span className="text-sm font-semibold text-foreground">正面</span>
-        </div>
-        <OrderFoilSwatchPicker
-          id={`${idStem}-foil-front`}
-          label=""
-          accessibleLabel="正面烫金颜色"
-          value={front}
-          options={foilOptions}
-          maxSelections={maxSelections}
-          minimumSelections={0}
-          disabled={disabled}
-          onChange={(nextFront) => onFoilSidesChange(nextFront, back)}
-        />
-      </div>
-      <div
-        className={cn(
-          'mt-2 rounded-xl bg-muted/30 p-3.5',
-          !backEnabled && 'bg-muted/15',
-        )}
-      >
-        <div className={cn('flex flex-wrap items-center gap-2', backEnabled && 'mb-2.5')}>
-          <span className="text-sm font-semibold text-foreground">反面</span>
-          <span className="text-xs font-semibold text-muted-foreground">
-            {backEnabled
-              ? sameAsFront
-                ? '与正面同色'
-                : back.join(' + ') || '未选'
-              : '不烫'}
-          </span>
+      <OrderFoilSwatchPicker
+        id={`${idStem}-foil-front`}
+        label="正面"
+        accessibleLabel="正面烫金颜色"
+        value={front}
+        options={foilOptions}
+        maxSelections={maxSelections}
+        minimumSelections={0}
+        disabled={disabled}
+        onChange={(nextFront) => onFoilSidesChange(nextFront, back)}
+      />
+      <div className="mt-3 border-t pt-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-medium">反面</span>
+          {!backEnabled || back.length === 0 ? (
+            <span className="text-xs text-muted-foreground">{backEnabled ? '未选' : '不烫'}</span>
+          ) : null}
           <Button
             type="button"
             size="sm"
             variant="ghost"
             aria-pressed={backEnabled}
             disabled={disabled}
-            className="ml-auto min-h-11 text-xs font-semibold"
+            className="ml-auto min-h-11 text-xs"
             onClick={() => onBackFoilToggle(!backEnabled)}
           >
             {backEnabled ? '取消反面' : '＋ 加烫反面'}
@@ -247,7 +228,7 @@ function SpecialTechnique({
   ] as const;
   return (
     <fieldset className="mt-5">
-      <legend className="mb-2 text-xs font-bold tracking-widest text-muted-foreground">
+      <legend className="mb-2 text-sm font-medium">
         特殊工艺
       </legend>
       <div className="flex flex-wrap gap-1.5">
@@ -480,7 +461,7 @@ function ManualWeightField({ weight, listed, disabled, errorId, onWeightChange }
           if (next !== null && next > 0) onWeightChange(next);
         }}
       />
-      <span className="text-xs font-bold text-muted-foreground">g</span>
+      <span className="text-sm text-muted-foreground">g</span>
     </div>
   );
 }
@@ -515,7 +496,7 @@ export function OrderItemSpecificationFields({
         ) : null}
         {allowCustomSize && customSizeSelected && onDimensionChange ? (
           <fieldset className="mt-2 space-y-2">
-            <legend className="text-sm font-semibold">实际尺寸（毫米，可留空交工厂核定）</legend>
+            <legend className="text-sm font-medium">实际尺寸（毫米，可留空交工厂核定）</legend>
             <div className="grid grid-cols-2 gap-3">
               {(['actualWidthMm', 'actualHeightMm'] as const).map((field) => (
                 <div key={field}>

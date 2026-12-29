@@ -224,7 +224,6 @@ describe('OrderPricingReviewForm snapshot confirmation contract', () => {
     const html = render();
 
     expect(html).toContain('工厂核价确认');
-    expect(html).toContain('请补录待核价项。');
     expect(html).toContain('已报价');
     expect(html).toContain('建单转人工原因：客户自带纸，建单时转人工');
     expect(html).toContain('整单待核价费用');

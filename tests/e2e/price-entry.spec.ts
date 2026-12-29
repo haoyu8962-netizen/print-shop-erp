@@ -2,8 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { E2E_PASSWORD, E2E_USERS, login } from './_helpers';
 import { RULE_CENTER_HREFS } from '../../lib/navigation/rule-center';
 
-const blankHeading = '局部烫金 · 空白封现货单价';
-const machineHeading = '局部烫金 · 机烫费与制版费';
+const blankHeading = '局部烫金空白封现货单价';
+const machineHeading = '局部烫金机烫费与制版费';
 
 async function expectPricingSection(page: Page, section: string, heading: string) {
   await expect(page).toHaveURL((url) =>
@@ -44,7 +44,7 @@ test.describe('customer pricing entry normalization', () => {
 
       await test.step('legacy logistics entry retains its business section', async () => {
         await page.goto('/owner/prices/external-sales?section=logistics');
-        await expectPricingSection(page, 'ship', '包装 · 纸箱耗材 · 中通快递');
+        await expectPricingSection(page, 'ship', '包装、纸箱耗材与中通快递');
       });
 
       await test.step('real Next links, back and forward keep the same document', async () => {

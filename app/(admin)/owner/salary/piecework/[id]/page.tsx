@@ -25,7 +25,7 @@ import { MarkPieceworkSettlementPaidForm } from '@/components/business/salary/Pi
 import { PieceworkSettlementStatusBadge } from '@/components/business/salary/SalaryStatusBadge';
 import { buttonVariants } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { PageHeader, TableEmptyState, TableScrollArea } from '@/components/ui-business';
+import { PageHeader, StatCard, StatGroup, TableEmptyState, TableScrollArea } from '@/components/ui-business';
 import { BreadcrumbEntity, BreadcrumbParent } from '@/components/business/admin/breadcrumb-entity';
 import { formatRate } from '@/lib/format/unit-price';
 
@@ -58,6 +58,7 @@ export default async function PieceworkSettlementDetailPage({
   const settlement = await getPageData(id);
   if (!settlement) notFound();
   const workDate = formatDateInputShanghai(settlement.workDate);
+  const recordedAt = settlement.paidAt ?? settlement.lockedAt;
   const returnTo = `/owner/salary/piecework/${settlement.id}`;
 
   return (
@@ -66,54 +67,45 @@ export default async function PieceworkSettlementDetailPage({
       <BreadcrumbParent href={`/owner/salary/piecework?date=${workDate}`} />
       <BreadcrumbEntity label={`${settlement.reporter.displayName} · ${formatYmd(workDate)}`} />
       <PageHeader
-        title={`${settlement.reporter.displayName} · ${formatYmd(workDate)}`}
-        subtitle="已结算报工明细"
+        title={`${settlement.reporter.displayName} ${formatYmd(workDate)}`}
+        subtitle={recordedAt ? (
+          <>
+            <span>{settlement.paidAt ? '发放时间' : '锁定时间'}</span>{' '}
+            <span className="font-sans tabular-nums">{formatDateTimeShanghai(recordedAt)}</span>
+          </>
+        ) : undefined}
         status={<PieceworkSettlementStatusBadge status={settlement.status} />}
         actions={
           <div className="flex flex-wrap gap-2">
             <a
               href={`/api/salary/piecework-settlements/export?from=${workDate}&to=${workDate}&workerId=${settlement.reporterId}`}
               className={buttonVariants({ variant: 'outline' })}
-
               download
             >
               导出计件结算
             </a>
+            {settlement.status === PieceworkSettlementStatus.LOCKED ? (
+              <MarkPieceworkSettlementPaidForm
+                settlementId={settlement.id}
+                reporterName={settlement.reporter.displayName}
+                workDate={workDate}
+                amount={String(settlement.payableAmount)}
+                returnTo={returnTo}
+              />
+            ) : null}
           </div>
         }
       />
 
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-        <Summary label="状态" value={<PieceworkSettlementStatusBadge status={settlement.status} />} />
-        <Summary label="报工金额" value={formatMoney(settlement.reportAmount)} />
-        <Summary label={settlementAdjustmentLabel(settlement.snapshot)} value={formatMoney(settlement.adjustmentAmount)} />
-        <Summary label="应发" value={formatMoney(settlement.payableAmount)} strong />
-        <Summary label="明细数" value={`${settlement.items.length + settlement.productionWages.length} 条`} />
-        <Summary
-          label={settlement.paidAt ? '发放时间' : '锁定时间'}
-          value={
-            settlement.paidAt
-              ? formatDateTimeShanghai(settlement.paidAt)
-              : settlement.lockedAt
-                ? formatDateTimeShanghai(settlement.lockedAt)
-                : '—'
-          }
-        />
-      </section>
+      <StatGroup className="grid-cols-2 lg:grid-cols-4">
+        <StatCard label="应发" value={formatMoney(settlement.payableAmount)} />
+        <StatCard label="报工金额" value={formatMoney(settlement.reportAmount)} />
+        <StatCard label={settlementAdjustmentLabel(settlement.snapshot)} value={formatMoney(settlement.adjustmentAmount)} />
+        <StatCard label="明细数" value={`${settlement.items.length + settlement.productionWages.length} 条`} />
+      </StatGroup>
       {settlementMinimumNote(settlement.snapshot) ? <p className="text-sm text-muted-foreground">{settlementMinimumNote(settlement.snapshot)}</p> : null}
 
       <SettledProductionWages wages={settlement.productionWages} admin />
-      {settlement.status === PieceworkSettlementStatus.LOCKED ? (
-        <section className="rounded-xl border bg-card p-4 shadow-sm">
-          <MarkPieceworkSettlementPaidForm
-            settlementId={settlement.id}
-            reporterName={settlement.reporter.displayName}
-            workDate={workDate}
-            amount={String(settlement.payableAmount)}
-            returnTo={returnTo}
-          />
-        </section>
-      ) : null}
 
       <section className="space-y-3">
         <h2 className="font-semibold">报工明细</h2>
@@ -155,11 +147,11 @@ export default async function PieceworkSettlementDetailPage({
                     {operationLabel(report.operation.operationType, report.unit)}
                   </td>
                   <td className="px-4 py-3 text-center">
-                    <Badge variant="outline">
-                      {report.entryType === ProductionReportEntryType.ADJUSTMENT ? '人工调整' : report.entryType === ProductionReportEntryType.REVERSAL
-                        ? '冲正'
-                        : '报工'}
-                    </Badge>
+                    {report.entryType === ProductionReportEntryType.ADJUSTMENT ? (
+                      <Badge variant="outline">人工调整</Badge>
+                    ) : report.entryType === ProductionReportEntryType.REVERSAL ? (
+                      <Badge variant="outline">冲正</Badge>
+                    ) : '报工'}
                   </td>
                   <td className="px-4 py-3 text-right font-sans tabular-nums">
                     {String(report.reportedCompletedQty)} / {String(report.defectQty)} /{' '}
@@ -186,27 +178,6 @@ export default async function PieceworkSettlementDetailPage({
           </table>
         </TableScrollArea>
       </section>
-    </div>
-  );
-}
-
-function Summary({
-  label,
-  value,
-  strong = false,
-}: {
-  label: string;
-  value: React.ReactNode;
-  strong?: boolean;
-}) {
-  return (
-    <div className="rounded-xl border bg-card p-4 shadow-sm">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <div
-        className={`mt-1 font-sans tabular-nums ${strong ? 'text-lg font-semibold' : 'font-medium'}`}
-      >
-        {value}
-      </div>
     </div>
   );
 }

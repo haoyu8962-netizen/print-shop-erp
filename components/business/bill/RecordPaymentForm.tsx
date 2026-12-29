@@ -240,7 +240,7 @@ export function RecordPaymentForm({
         <ActionNotice
           tone="success"
           title="收款流水已录入"
-          description={`已付 ${formatMoney(visibleState.newPaidAmount)} / ${formatMoney(visibleState.totalAmount)} · ${visibleState.billStatus === 'FULLY_PAID' ? '账单已结清' : '账单部分结清'}`}
+          description={`已付 ${formatMoney(visibleState.newPaidAmount)} / ${formatMoney(visibleState.totalAmount)}，${visibleState.billStatus === 'FULLY_PAID' ? '账单已结清' : '账单部分结清'}`}
         />
       ) : null}
       {visibleState?.status === 'error' ? (

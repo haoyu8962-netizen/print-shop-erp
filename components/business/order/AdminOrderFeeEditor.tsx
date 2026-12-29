@@ -7,7 +7,7 @@ import type { PreviewOrderPricingReviewResult, FinalizeOrderPricingMutationResul
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { ActionNotice } from '@/components/ui-business';
+import { ActionNotice, MetaList } from '@/components/ui-business';
 import { useOrderEditorAuxiliary } from './use-order-editor-auxiliary';
 import { adminFeeRows, feeEditorCommand, feeEditorReductionError, feeEditorTotal } from '@/lib/order/admin-fee-draft';
 import { RequiredMark } from '@/components/business/form/RequiredMark';
@@ -40,7 +40,7 @@ export function AdminOrderFeeEditor({ orderId, canEditCommercial = false }: { or
   const total = preview ? feeEditorTotal(preview, rows, values) : null;
   const reductionError = preview ? feeEditorReductionError(preview, rows, values) : null;
   const error = errorMessage(result) ?? errorMessage(previewState);
-  return <section id="admin-fee-editor" className="min-w-0 space-y-4 rounded-xl border bg-card p-4">
+  return <section id="admin-fee-editor" className="min-w-0 space-y-4 border-t pt-4">
     <Button type="button" className="min-h-11" variant="outline" aria-expanded={open} disabled={busy || auxiliary.blocked} onClick={() => { setOpen(!open); operationResult?.clear(); if (!open) startTransition(() => previewAction({ orderId, editAll: true })); }}>编辑全部收费</Button>
     {open ? <>
       {busy && !preview ? <p role="status">正在读取收费明细…</p> : null}
@@ -51,7 +51,7 @@ export function AdminOrderFeeEditor({ orderId, canEditCommercial = false }: { or
           <h3 className="break-words text-sm font-medium">{row.label}</h3>
           <div className="grid gap-3 sm:grid-cols-2">{row.fields.map((field) => <div key={field.key} className="min-w-0 space-y-2">
             <label className="block space-y-1 text-sm"><span>{field.label}（元）</span><Input className="min-h-11" inputMode="decimal" value={values[field.key] ?? field.value} onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))} /></label>
-            <p className="text-xs text-muted-foreground">参考价 {field.reference === null ? '待核价' : field.scale === 4 ? formatUnitPrice(field.reference) : formatMoney(field.reference)} · 最多 {field.scale} 位小数</p>
+            <p className="text-xs text-muted-foreground"><MetaList>{`参考价 ${field.reference === null ? '待核价' : field.scale === 4 ? formatUnitPrice(field.reference) : formatMoney(field.reference)}`}{`最多 ${field.scale} 位小数`}</MetaList></p>
             <div className="flex flex-wrap gap-2"><Button type="button" variant="ghost" className="min-h-11" disabled={field.reference === null} onClick={() => setValues((current) => ({ ...current, [field.key]: field.reference! }))}>采用参考价</Button><Button type="button" variant="ghost" className="min-h-11" onClick={() => setValues((current) => ({ ...current, [field.key]: '0' }))}>免收</Button></div>
           </div>)}</div>
         </div>)}

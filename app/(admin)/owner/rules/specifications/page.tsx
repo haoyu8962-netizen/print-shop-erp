@@ -1,4 +1,3 @@
-import { EmptyState } from '@/components/ui-business';
 import { requirePermission } from '@/lib/auth/permissions';
 import { listProductSpecificationFacts } from '@/lib/product';
 import { BLANK_SPECIFICATIONS } from '@/lib/price/blank-paper';
@@ -21,14 +20,16 @@ export default async function SpecificationsPage() {
     .map((product) => externalPriceBusinessText(product.specification ?? '')).filter(Boolean))];
   return <div className="space-y-6">
     <RuleCenterPageHeader title="规格目录" back={{ href: '/owner/rules/papers', label: '返回纸张' }} />
-    <section className="space-y-3 rounded-xl border bg-card p-4"><h2 className="font-semibold">空白封</h2>
-      <ul className="grid gap-3 sm:grid-cols-2">{BLANK_SPECIFICATIONS.map((spec) => <li key={spec.key}>{spec.specification} mm</li>)}</ul>
+    <div className="divide-y rounded-xl border bg-card px-4">
+    <section className="space-y-2 py-4"><h2 className="font-semibold">空白封</h2>
+      <ul className="grid gap-2 sm:grid-cols-2">{BLANK_SPECIFICATIONS.map((spec) => <li key={spec.key}>{spec.specification} mm</li>)}</ul>
     </section>
-    <section className="space-y-3 rounded-xl border bg-card p-4"><h2 className="font-semibold">专版烫金</h2>
+    <section className="space-y-2 py-4"><h2 className="font-semibold">专版烫金</h2>
       <ul className="space-y-2">{full.map((spec) => <li key={spec.label}>{spec.label}：{spec.values.join('、') || '暂无产品尺寸'}</li>)}</ul>
     </section>
-    <section className="space-y-3 rounded-xl border bg-card p-4"><h2 className="font-semibold">彩印</h2>
-      {print.length > 0 ? <ul className="space-y-2">{print.map((spec) => <li key={spec}>{spec}</li>)}</ul> : <EmptyState title="暂无彩印规格" />}
+    <section className="space-y-2 py-4"><h2 className="font-semibold">彩印</h2>
+      {print.length > 0 ? <ul className="space-y-2">{print.map((spec) => <li key={spec}>{spec}</li>)}</ul> : <p className="text-sm text-muted-foreground">暂无彩印规格</p>}
     </section>
+    </div>
   </div>;
 }

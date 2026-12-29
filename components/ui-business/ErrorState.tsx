@@ -44,7 +44,7 @@ export function ErrorState({
       aria-atomic="true"
       className={cn(
         'min-w-0 rounded-xl border p-4',
-        scope === 'field' && 'rounded-md border-l-4 py-3',
+        scope === 'field' && 'rounded-md py-3',
         scope === 'page' && 'p-5 shadow-sm',
         blocking
           ? 'border-warning/40 bg-warning/10 text-warning-foreground'

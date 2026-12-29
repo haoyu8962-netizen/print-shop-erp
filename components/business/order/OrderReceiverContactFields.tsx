@@ -65,7 +65,7 @@ export function OrderReceiverContactFields({
         ] as const
       ).map((field) => (
         <div key={field.id} className="min-w-0 space-y-1.5">
-          <Label htmlFor={field.id}>
+          <Label htmlFor={field.id} className="block">
             {field.label}
             {field.required ? (
               <RequiredMark />

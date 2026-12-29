@@ -4,13 +4,11 @@ import {
   Bell,
   BookOpen,
   Boxes,
-  ClipboardList,
   FileArchive,
   FileText,
   Inbox,
   PackageOpen,
   PlusCircle,
-  TrendingUp,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -118,29 +116,21 @@ function ShowcaseOverviewSections() {
         <StatCard
           label="今日工单"
           value="23 单"
-          icon={ClipboardList}
-          tone="primary"
           delta={{ direction: 'up', label: '15%', goodDirection: 'up' }}
         />
         <StatCard
           label="待处理工单"
           value="12 单"
-          icon={Inbox}
-          tone="warning"
           delta={{ direction: 'down', label: '8%', goodDirection: 'down' }}
         />
         <StatCard
           label="本月销售额"
           value="¥186,560"
-          icon={TrendingUp}
-          tone="info"
           delta={{ direction: 'up', label: '12.6%', goodDirection: 'up' }}
         />
         <StatCard
           label="待收款金额"
           value="¥68,920"
-          icon={Wallet}
-          tone="success"
           delta={{ direction: 'down', label: '6.3%', goodDirection: 'down' }}
         />
       </div>

@@ -16,7 +16,7 @@ import {
 } from '@/lib/format/dates';
 import { buttonVariants } from '@/components/ui/button';
 import { PaymentStatusBadge } from '@/components/business/salary/SalaryStatusBadge';
-import { PageHeader, TableScrollArea } from '@/components/ui-business';
+import { MetaList, PageHeader, StatCard, StatGroup, TableScrollArea } from '@/components/ui-business';
 import type { LegacyMachineRuleSnapshot } from '@/lib/salary/legacy-machine-snapshot';
 import { formatRate } from '@/lib/format/unit-price';
 import { BreadcrumbEntity } from '@/components/business/admin/breadcrumb-entity';
@@ -59,43 +59,30 @@ export default async function DailySalaryDetailPage({ params }: PageProps) {
     <div className="space-y-6">
       <BreadcrumbEntity label={`${salary.worker.displayName} · ${formatDateShanghai(salary.date)}`} />
       <PageHeader
-        title={`${salary.worker.displayName} · ${formatDateShanghai(salary.date)}`}
-        subtitle="历史日薪明细"
+        title={`${salary.worker.displayName} ${formatDateShanghai(salary.date)}`}
+        subtitle={`保底机型 ${MACHINE_TYPE_LABELS[salary.machineType]}`}
         status={<PaymentStatusBadge isPaid={salary.isPaid} />}
         actions={
-          <div className="flex gap-2">
-            <a
-              href={`/api/salary/piecework/export?date=${salaryDateKey}&workerId=${salary.workerId}`}
-              className={buttonVariants({ variant: 'outline' })}
-
-              download
-            >
-              导出 Excel
-            </a>
-          </div>
+          <a
+            href={`/api/salary/piecework/export?date=${salaryDateKey}&workerId=${salary.workerId}`}
+            className={buttonVariants({ variant: 'outline' })}
+            download
+          >
+            导出 Excel
+          </a>
         }
       />
 
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-        <Summary
-          label="保底机型"
-          value={MACHINE_TYPE_LABELS[salary.machineType]}
-        />
-        <Summary label="计件合计" value={formatMoney(salary.totalPieceworkAmount)} />
-        <Summary label="每日保底" value={formatMoney(salary.baseSalary)} />
-        <Summary label="人工调整" value={formatMoney(salary.adjustmentAmount)} />
-        <Summary label="实发" value={formatMoney(salary.actualSalary)} strong />
-        <div className="rounded-xl border bg-card p-4 shadow-sm">
-          <p className="text-xs text-muted-foreground">状态</p>
-          <div className="mt-2">
-            <PaymentStatusBadge isPaid={salary.isPaid} />
-          </div>
-        </div>
-      </section>
+      <StatGroup className="grid-cols-2 lg:grid-cols-4">
+        <StatCard label="实发" value={formatMoney(salary.actualSalary)} />
+        <StatCard label="计件合计" value={formatMoney(salary.totalPieceworkAmount)} />
+        <StatCard label="每日保底" value={formatMoney(salary.baseSalary)} />
+        <StatCard label="人工调整" value={formatMoney(salary.adjustmentAmount)} />
+      </StatGroup>
 
-      {salary.adjustments.length > 0 ? <section className="rounded-xl border bg-card p-5 shadow-sm">
+      {salary.adjustments.length > 0 ? <section className="space-y-3">
         <h2 className="font-semibold">历史人工调整</h2>
-          <ul className="divide-y border-t text-sm">
+          <ul className="divide-y rounded-xl border bg-card px-4 text-sm shadow-sm">
             {salary.adjustments.map((entry) => (
               <li key={entry.id} className="grid min-w-0 grid-cols-1 gap-2 py-3 sm:grid-cols-2 xl:grid-cols-[6rem_6rem_minmax(0,1fr)_14rem]">
                 <span>{ADJUSTMENT_LABELS[entry.type]}</span>
@@ -103,26 +90,25 @@ export default async function DailySalaryDetailPage({ params }: PageProps) {
                   {Number(entry.amount) > 0 ? '+' : ''}{String(entry.amount)}
                 </span>
                 <span className="admin-wrap-anywhere min-w-0">{entry.reason}</span>
-                <span className="admin-wrap-anywhere min-w-0 text-xs text-muted-foreground">
-                  {entry.createdBy.displayName} · {formatDateTimeShanghai(entry.createdAt)}
-                </span>
+                <MetaList className="admin-wrap-anywhere text-xs text-muted-foreground">
+                  {entry.createdBy.displayName}
+                  {formatDateTimeShanghai(entry.createdAt)}
+                </MetaList>
               </li>
             ))}
           </ul>
       </section> : null}
 
-      <section className="overflow-hidden rounded-xl border bg-card shadow-sm">
-        <div className="p-5">
-          <h2 className="font-semibold">计件任务明细（{salary.items.length}）</h2>
-        </div>
+      <section className="space-y-3">
+        <h2 className="font-semibold">计件任务明细（{salary.items.length}）</h2>
         {salary.items.length === 0 ? (
-          <p className="px-5 pb-5 text-sm text-muted-foreground">
-            当日没有完工的计件任务，本行按保底发放。
+          <p className="text-sm text-muted-foreground">
+            当日没有完工的计件任务，按保底发放。
           </p>
         ) : (
-        <TableScrollArea label="日薪明细">
+        <TableScrollArea label="日薪明细" className="rounded-xl border bg-card shadow-sm">
           <table className="w-full min-w-[1250px] text-sm">
-            <thead className="border-y bg-muted/40 text-xs text-muted-foreground">
+            <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
               <tr>
                 <th className="px-4 py-2 text-left">工单 / 款式</th>
                 <th className="px-4 py-2 text-left">工艺</th>
@@ -179,14 +165,5 @@ function formatRuleSnapshot(snapshot: unknown): string {
     );
   }
   parts.push(`大单装板 ${formatRate(rule.largeOrderSetupFee ?? 0)}`);
-  return parts.join(' · ');
-}
-
-function Summary({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
-  return (
-    <div className="rounded-xl border bg-card p-4 shadow-sm">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={`mt-1 font-sans tabular-nums ${strong ? 'text-lg font-semibold text-primary' : 'font-medium'}`}>{value}</p>
-    </div>
-  );
+  return parts.join('，');
 }

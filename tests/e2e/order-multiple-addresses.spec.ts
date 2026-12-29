@@ -311,12 +311,12 @@ test('建单地址没有写明省份时快递费待核价，补上省份后按�
   await expect(shippingFee.getByRole('definition')).toHaveText('待核价', { timeout: 30_000 });
   await address.fill('张广东 13800138000 新疆乌鲁木齐市北京路88号');
   await expect(form.getByText('新疆', { exact: true })).toBeVisible();
-  await expect(shippingFee).toContainText('快递费 中通 · 新疆');
+  await expect(shippingFee).toContainText('快递费（中通，新疆');
   await expect(shippingFee.getByRole('definition')).toContainText(/¥\s*\d/, { timeout: 30_000 });
   // 地址末尾带公司名时，仍按写明的省份报价。
   await address.fill('张三 13800138000 广东省佛山市南海区桂城街道测试路1号某某科技有限公司');
   await expect(form.getByText('广东', { exact: true })).toBeVisible();
-  await expect(shippingFee).toContainText('快递费 中通 · 广东');
+  await expect(shippingFee).toContainText('快递费（中通，广东');
   await expect(shippingFee.getByRole('definition')).toContainText(/¥\s*\d/, { timeout: 30_000 });
 });
 
@@ -339,17 +339,17 @@ test('勾选再取消顺丰到付后，每个地址仍按原来的省份报价�
   await form.getByRole('button', { name: '添加地址 3', exact: true }).click();
   await extra.getByLabel('详细地址').nth(1).fill('王五 13900139001 江西省南昌市测试路3号');
   await extra.getByRole('spinbutton').nth(1).fill('200');
-  await expect(shippingFee).toContainText('快递费 中通 · 3 个地址');
+  await expect(shippingFee).toContainText('快递费（中通，3 个地址');
   await expect(shippingFee.getByRole('definition')).toContainText(/¥\s*\d/, { timeout: 30_000 });
   const prepaid = (await shippingFee.getByRole('definition').textContent())!;
 
   await collect.check();
-  await expect(shippingFee).toContainText('快递费 · 顺丰到付');
+  await expect(shippingFee).toContainText('快递费（顺丰到付）');
   await expect(shippingFee.getByRole('definition')).toContainText(/¥\s*0\.00/, { timeout: 30_000 });
   // 到付期间改过门牌的地址，取消到付后按新地址的省份计费。
   await extra.getByLabel('详细地址').nth(1).fill('王五 13900139001 江西省九江市测试路3号');
   await collect.uncheck();
-  await expect(shippingFee).toContainText('快递费 中通 · 3 个地址');
+  await expect(shippingFee).toContainText('快递费（中通，3 个地址');
   await expect(shippingFee.getByRole('definition')).toHaveText(prepaid, { timeout: 30_000 });
 
   await page.getByRole('button', { name: '保存草稿', exact: true }).click();
@@ -377,12 +377,12 @@ test('手工选择过省份的地址，勾选再取消顺丰到付后仍保留�
   await form.getByRole('spinbutton', { name: '数量', exact: true }).fill('1000');
   const shippingFee = page.getByRole('region', { name: '费用明细', exact: true })
     .locator('dl > div').filter({ has: page.getByRole('term').filter({ hasText: /^快递费/ }) });
-  await expect(shippingFee).toContainText('快递费 中通 · 广东');
+  await expect(shippingFee).toContainText('快递费（中通，广东');
   const collect = form.getByRole('checkbox', { name: /顺丰到付/ });
   await collect.check();
-  await expect(shippingFee).toContainText('快递费 · 顺丰到付');
+  await expect(shippingFee).toContainText('快递费（顺丰到付）');
   await collect.uncheck();
-  await expect(shippingFee).toContainText('快递费 中通 · 广东');
+  await expect(shippingFee).toContainText('快递费（中通，广东');
   await expect(shippingFee.getByRole('definition')).toContainText(/¥\s*\d/, { timeout: 30_000 });
 });
 
@@ -457,15 +457,15 @@ test('部分地址运费待核时，人工定价后的已知合计仍包含其�
   const expected = automatic.minus(suggested).minus(suggestedBag).plus('123.45').toFixed(2);
   await expect.poll(async () => amount(await total.innerText()).toFixed(2), { timeout: 15_000 }).toBe(expected);
   expect(await rowSum(fees)).toBe(expected);
-  await expect(fees.locator('dl > div').filter({ hasText: '地址 1 · 广东' }).getByRole('definition')).toContainText(/¥\s*\d/);
-  await expect(fees.locator('dl > div').filter({ hasText: '地址 2 · 省份待确认' }).getByRole('definition')).toHaveText('待核价');
+  await expect(fees.locator('dl > div').filter({ hasText: '地址 1（广东' }).getByRole('definition')).toContainText(/¥\s*\d/);
+  await expect(fees.locator('dl > div').filter({ hasText: '地址 2（省份待确认）' }).getByRole('definition')).toHaveText('待核价');
   await expect(fees.getByText('不含部分地址的快递费', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: '创建并提交', exact: true }).click();
   const review = page.getByRole('dialog');
   await expect(review.getByText('提交前复核', { exact: true })).toBeVisible({ timeout: 30_000 });
   const reviewFees = review.getByRole('region', { name: '费用复核', exact: true });
-  await expect(reviewFees.locator('dl > div').filter({ hasText: '地址 2 · 省份待确认' }).getByRole('definition')).toHaveText('待核价');
+  await expect(reviewFees.locator('dl > div').filter({ hasText: '地址 2（省份待确认）' }).getByRole('definition')).toHaveText('待核价');
   expect(await rowSum(reviewFees)).toBe(expected);
   expect(amount(await review.locator('strong').filter({ hasText: '¥' }).last().innerText()).toFixed(2)).toBe(expected);
   for (const width of [375, 1280]) for (const colorScheme of ['light', 'dark'] as const) {
@@ -591,7 +591,7 @@ test('额外地址的联系信息过长或分配数量有误时说明原因并�
   await extra.getByLabel('联系电话').fill('13900139001');
   await expect(submit).toBeEnabled();
   await submit.click();
-  await expect(review).toContainText('地址 2 · 400 件');
+  await expect(review).toContainText('地址 2，400 件');
   await review.getByRole('button', { name: /^(确认提交并申请核价|确认无误，提交)$/ }).click();
   await expect.poll(() => withDb(async (db) => (await db.query(
     `SELECT s."receiverName",s."receiverPhone",s."expressCode" FROM "OrderShipment" s JOIN "Order" o ON o.id=s."orderId"
@@ -650,7 +650,7 @@ test('外部销售建单页添加地址并纳入报价和提交复核', async ({
   await extra.getByRole('spinbutton').fill('400');
   await expect(extra.getByLabel('联系电话')).toHaveValue('13900139000');
   await expect(
-    page.getByText('快递费 中通 · 2 个地址', { exact: false }),
+    page.getByText('快递费（中通，2 个地址', { exact: false }),
   ).toBeVisible();
   await form.locator('input[type="file"]').first().setInputFiles({ name: 'design.png', mimeType: 'image/png', buffer: await sharp({ create: { width: 64, height: 64, channels: 3, background: 'white' } }).png().toBuffer() });
   await extra.getByLabel('联系电话').fill('');
@@ -663,8 +663,8 @@ test('外部销售建单页添加地址并纳入报价和提交复核', async ({
   const review = page.getByRole('dialog');
   await expect(review).toContainText('江西省南昌市测试路2号');
   await expect(review.getByRole('region', { name: '工单备注', exact: true })).toContainText(note);
-  await expect(review).toContainText('地址 1 · 600 件');
-  await expect(review).toContainText('地址 2 · 400 件');
+  await expect(review).toContainText('地址 1，600 件');
+  await expect(review).toContainText('地址 2，400 件');
   await review.getByRole('button', { name: '返回修改', exact: true }).click();
   await expect(extra.getByRole('spinbutton')).toHaveValue('400');
 });

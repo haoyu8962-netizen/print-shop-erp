@@ -59,7 +59,7 @@ test('不同师傅个人价、未来生效、切回统一价、历史和账号�
     await login(page, { from: `/owner/accounts/${workerA}` });
     await publish(page, workerA, '0.1234');
     await report(a, false);
-    await a.reload(); await expect(a.getByText(/本人适用工价/)).toContainText('0.1234'); await report(a);
+    await a.reload(); await expect(a.getByText('本人适用工价').locator('..')).toContainText('0.1234'); await report(a);
     await publish(page, workerB, '0.4321');
     await login(b, { username: workerB, password: E2E_PASSWORD, from: task }); await report(b);
     const rows = (await c.query('SELECT "reporterId", rate::text, amount::text, "chargeableQty"::text, snapshot FROM "ProductionReport" WHERE "reporterId"=ANY($1::text[]) AND snapshot#>>\'{payroll,rateSource}\'=\'PERSONAL\'', [[workerA, workerB]])).rows;
@@ -71,9 +71,9 @@ test('不同师傅个人价、未来生效、切回统一价、历史和账号�
     }
     expect((await c.query('SELECT id, amount::text, snapshot FROM "ProductionReport" WHERE id=ANY($1::text[])', [old.map((r) => r.id)])).rows).toEqual(old);
     await publish(page, workerA, null);
-    await a.goto(task); await expect(a.getByText(/本人适用工价/)).toContainText('统一工价'); await report(a);
+    await a.goto(task); await expect(a.getByText('本人适用工价').locator('..')).toContainText('统一工价'); await report(a);
     await publish(page, workerB, '0.9000', true);
-    await b.reload(); await expect(b.getByText(/本人适用工价/)).toContainText('0.4321');
+    await b.reload(); await expect(b.getByText('本人适用工价').locator('..')).toContainText('0.4321');
     // Database guard must independently reject using a different account's price.
     const wrongBook = (await c.query('SELECT * FROM "PieceworkPriceBook" WHERE "workerId"=$1 AND status=\'PUBLISHED\' AND "effectiveFrom" <= now() ORDER BY version DESC LIMIT 1', [workerB])).rows[0];
     await expect(c.query('UPDATE "PieceworkPriceBook" SET "useUnifiedRates"=true WHERE id=$1', [wrongBook.id])).rejects.toThrow(/immutable/);

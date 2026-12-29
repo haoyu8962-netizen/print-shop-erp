@@ -53,7 +53,7 @@ export function OrderMaterialUsageEstimate({
                 {estimate.items.map((item) => (
                   <tr key={item.orderItemId} className="border-b last:border-0">
                     <td className="px-3 py-3 align-top">
-                      #{item.sequence} · {externalPriceBusinessText(item.itemName)}
+                      #{item.sequence} {externalPriceBusinessText(item.itemName)}
                       <div className="font-sans tabular-nums text-xs text-muted-foreground">
                         数量 {item.quantity.toLocaleString('zh-CN')}
                       </div>
@@ -80,7 +80,7 @@ export function OrderMaterialUsageEstimate({
                         <ul className="space-y-1">
                           {item.materials.map((material) => (
                             <li key={material.materialId}>
-                              {material.code} · {externalPriceBusinessText(material.name)}
+                              <span className="text-muted-foreground">{material.code}</span> {externalPriceBusinessText(material.name)}
                               <span className="ml-2 whitespace-nowrap font-sans tabular-nums text-xs">
                                 {formatDecimalQuantity(material.quantity)} {material.unit}
                               </span>
@@ -117,7 +117,7 @@ export function OrderMaterialUsageEstimate({
                     className="flex items-center justify-between gap-3 border-b py-2 text-sm"
                   >
                     <span>
-                      {material.code} · {externalPriceBusinessText(material.name)}
+                      <span className="text-muted-foreground">{material.code}</span> {externalPriceBusinessText(material.name)}
                     </span>
                     <span className="whitespace-nowrap font-sans tabular-nums text-xs">
                       {formatDecimalQuantity(material.quantity)} {material.unit}

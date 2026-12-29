@@ -118,7 +118,7 @@ describe('OrderFoilSwatchPicker', () => {
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="银金"/);
     expect(html).toContain('已选 2/2');
     expect(html).toMatch(
-      /class="sr-only">，选择顺序：第 1 色 红金 · 第 2 色 哑金<\/span>/,
+      /class="sr-only">已选 2\/2，选择顺序：第 1 色 红金、第 2 色 哑金<\/p>/,
     );
     expect(html).toContain('烫印顺序');
     expect(html.indexOf('data-order-color="红色"')).toBeLessThan(
@@ -163,8 +163,8 @@ describe('OrderSubmissionReviewContent', () => {
       shippingCharge={{ label: '快递费', amountLabel: '¥18.70' }} totalLabel="¥118.70"
       onBack={noop} onConfirm={noop}
     />);
-    expect(html).toContain('地址 1 · 600 件');
-    expect(html).toContain('地址 2 · 400 件');
+    expect(html).toContain('地址 1，600 件');
+    expect(html).toContain('地址 2，400 件');
     expect(html).toContain('广东主地址');
     expect(html).toContain('江西第二地址');
     expect(html).toContain('13900139000');
@@ -289,7 +289,7 @@ describe('OrderSubmissionSuccess', () => {
     expect(html).toContain('GD-20260827-1234');
     expect(html).toContain('待工厂核价确认');
     // 待工厂核价 = 主强调，不是失败色（§4.3）。
-    expect(html).toContain('border-primary bg-primary/5 text-primary">待工厂核价确认');
+    expect(html).toContain('font-medium text-primary">待工厂核价确认');
     expect(html).not.toContain('bg-destructive/5');
     expect(html).toContain('再建一单');
     expect(html).toContain('返回工单列表');

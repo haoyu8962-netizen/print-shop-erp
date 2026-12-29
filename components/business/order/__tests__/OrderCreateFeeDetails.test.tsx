@@ -30,8 +30,8 @@ describe('建单复核的费用明细', () => {
     expect(html).toContain('包装费（另有待核金额）');
     expect(html).toContain('快递费（另有待核金额）');
     expect(html).toContain('¥ 12.00');
-    expect(html).toContain('地址 1 · 广东 · 3kg');
-    expect(html).toContain('地址 2 · 香港<');
+    expect(html).toContain('地址 1（广东，3kg）');
+    expect(html).toContain('地址 2（香港）<');
     expect(html.match(/待工厂核价/g)).toHaveLength(1);
   });
 
@@ -46,7 +46,7 @@ describe('建单复核的费用明细', () => {
     const pending = quote([{ amount: null }, { amount: null }]);
     expect(pending.knownShippingAmount).toBeNull();
     expect(pending.addresses?.map(({ label, status }) => [label, status])).toEqual([
-      ['地址 1 · 省份待确认', 'missing'], ['地址 2 · 省份待确认', 'missing'],
+      ['地址 1（省份待确认）', 'missing'], ['地址 2（省份待确认）', 'missing'],
     ]);
     expect(shippingFeesByAddress(undefined)).toEqual({ addresses: [], knownShippingAmount: null });
   });

@@ -6,6 +6,7 @@ import { OutsourceStatus } from '@/generated/prisma/enums';
 import { getOutsourceOrderDetail } from '@/lib/outsource';
 import { isTerminalOutsourceStatus } from '@/lib/outsource/status-machine';
 import {
+  MetaList,
   PageHeader,
   StatusBadge as UiStatusBadge,
   TableEmptyState,
@@ -74,7 +75,7 @@ export default async function OutsourceDetailPage({ params }: PageProps) {
           不产生额外请求；组件自身不渲染任何 DOM。 */}
       <BreadcrumbEntity label={row.supplierName} />
       <PageHeader
-        title={`外协单 · ${row.supplierName}`}
+        title={`外协单：${row.supplierName}`}
         subtitle={
           <>
             工单号：
@@ -103,40 +104,28 @@ export default async function OutsourceDetailPage({ params }: PageProps) {
       <section className="rounded-xl border bg-card p-6 text-sm shadow-sm space-y-3">
         <h2 className="text-base font-semibold">基本信息</h2>
         <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
-          <Row label="外协厂" value={row.supplierName} />
-          <Row label="联系方式" value={row.supplierContact ?? '—'} />
-          <Row label="工艺" value={row.craftDescription ?? '—'} full />
-          <Row
-            label="特殊要求"
-            value={row.specialRequirement ?? '—'}
-            full
-          />
+          {row.supplierContact ? <Row label="联系方式" value={row.supplierContact} full /> : null}
+          {row.craftDescription ? <Row label="工艺" value={row.craftDescription} full /> : null}
+          {row.specialRequirement ? <Row label="特殊要求" value={row.specialRequirement} full /> : null}
           <Row
             label="总数量"
             value={row.totalQty?.toLocaleString() ?? '—'}
             tabular
           />
           <Row
-            label="确认应付金额"
-            value={payableAmount === null ? '—' : formatMoney(payableAmount)}
-            tabular
-          />
-          <Row label="预计回货" value={formatDateShanghai(row.expectedDate)} />
-          <Row label="实际回货" value={formatDateShanghai(row.actualDate)} />
-          <Row
             label="关联款式"
             value={row.orderItemIds.length.toString()}
             tabular
           />
+          {row.expectedDate ? <Row label="预计回货" value={formatDateShanghai(row.expectedDate)} /> : null}
+          {row.actualDate ? <Row label="实际回货" value={formatDateShanghai(row.actualDate)} /> : null}
           {row.remark ? <Row label="备注" value={row.remark} full /> : null}
         </dl>
       </section>
 
       {row.status === OutsourceStatus.CANCELLED ? null : (
         <section className="rounded-xl border bg-card p-6 shadow-sm space-y-3">
-          <div>
-            <h2 className="text-base font-semibold">外协金额确认</h2>
-          </div>
+          <h2 className="text-base font-semibold">外协金额确认</h2>
           <OutsourceAmountForm
             id={row.id}
             currentAmount={row.amount === null ? null : String(row.amount)}
@@ -162,10 +151,10 @@ export default async function OutsourceDetailPage({ params }: PageProps) {
                     : formatMoney(change.previousAmount)}{' '}
                   → {formatMoney(change.newAmount)}
                 </span>
-                <span className="text-xs text-muted-foreground">
-                  {change.changedBy.displayName} ·{' '}
+                <MetaList className="text-xs text-muted-foreground">
+                  {change.changedBy.displayName}
                   {formatDateTimeShanghai(change.createdAt)}
-                </span>
+                </MetaList>
                 <span className="admin-wrap-anywhere">{change.reason}</span>
               </li>
             ))}
@@ -174,11 +163,9 @@ export default async function OutsourceDetailPage({ params }: PageProps) {
       ) : null}
 
       <section className="rounded-xl border bg-card shadow-sm">
-        <div className="border-b px-4 py-3 sm:px-6">
-          <h2 className="text-base font-semibold">外协付款</h2>
-        </div>
+        <h2 className="px-4 pt-4 text-base font-semibold sm:px-6">外协付款</h2>
 
-        <dl className="grid grid-cols-1 divide-y sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <dl className="grid grid-cols-3 gap-3 px-4 py-4 sm:px-6">
           <PaymentSummary
             label="外协加工应付"
             value={
@@ -225,18 +212,14 @@ export default async function OutsourceDetailPage({ params }: PageProps) {
             />
           )}
         </div>
-      </section>
 
-      <section className="rounded-xl border bg-card shadow-sm">
-        <h2 className="border-b px-4 py-3 text-base font-semibold sm:px-6">
+        <h3 className="border-t px-4 pt-4 text-sm font-semibold sm:px-6">
           付款明细（{row.payments.length}）
-        </h2>
+        </h3>
         {row.payments.length === 0 ? (
           <TableEmptyState
             variant="compact"
             title="暂无外协付款记录"
-            description="外协单回货并确认金额后，录入的付款会显示在这里。"
-            className="m-4 sm:m-6"
           />
         ) : (
           <ol className="divide-y text-sm">
@@ -248,23 +231,33 @@ export default async function OutsourceDetailPage({ params }: PageProps) {
                 <span className="font-sans font-medium tabular-nums">
                   {formatMoney(payment.amount.toString())}
                 </span>
-                <span className="text-xs text-muted-foreground">
-                  {formatDateTimeShanghai(payment.paidAt)} ·{' '}
+                <MetaList className="text-xs text-muted-foreground">
+                  {formatDateTimeShanghai(payment.paidAt)}
                   {payment.recordedBy.displayName}
-                </span>
-                <span className="admin-wrap-anywhere text-xs text-muted-foreground">
-                  {[payment.method, payment.reference, payment.remark]
-                    .filter(Boolean)
-                    .join(' · ') || '未填写付款方式或备注'}
-                </span>
+                </MetaList>
+                <MetaList className="admin-wrap-anywhere text-xs text-muted-foreground">
+                  {payment.method}
+                  {payment.reference}
+                  {payment.remark}
+                </MetaList>
               </li>
             ))}
           </ol>
         )}
       </section>
 
-      <section className="rounded-xl border bg-card p-6 shadow-sm space-y-3">
-        <h2 className="text-base font-semibold">状态操作</h2>
+      {/* 终态没有可执行的操作，只收起卡片和标题；OutsourceActions 仍留在原位，
+          否则刚提交的回货、取消回执会随它一起卸载。 */}
+      <section
+        className={
+          canReceive || canCancel
+            ? 'space-y-3 rounded-xl border bg-card p-6 shadow-sm'
+            : undefined
+        }
+      >
+        {canReceive || canCancel ? (
+          <h2 className="text-base font-semibold">状态操作</h2>
+        ) : null}
         <OutsourceActions
           id={row.id}
           canReceive={canReceive}
@@ -274,11 +267,6 @@ export default async function OutsourceDetailPage({ params }: PageProps) {
           totalQty={row.totalQty}
           expectedDateLabel={formatDateShanghai(row.expectedDate)}
         />
-        {!canReceive && !canCancel ? (
-          <p className="text-sm text-muted-foreground">
-            该外协单已结束，没有可执行的状态操作。
-          </p>
-        ) : null}
       </section>
     </div>
   );
@@ -286,7 +274,7 @@ export default async function OutsourceDetailPage({ params }: PageProps) {
 
 function PaymentSummary({ label, value }: { label: string; value: string }) {
   return (
-    <div className="px-4 py-4 sm:px-6">
+    <div className="min-w-0">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="mt-1 font-sans text-lg font-semibold tabular-nums">
         {value}

@@ -17,7 +17,7 @@ export function SalesTextEditForm({ orderId, targetId, field, version, value, la
     if (state?.saved && !state.changed) setDraft(value);
   }
   const busy = pending || Boolean(state?.changed);
-  return <form action={action} aria-label={label} aria-busy={busy} className="mt-3 space-y-2 rounded-md border p-3">
+  return <form action={action} aria-label={label} aria-busy={busy} className="mt-3 space-y-2">
     <input type="hidden" name="expectedEditVersion" value={version} />
     <label className="block space-y-1 text-sm"><span>{label}</span>{field === 'itemRemark' ? <Textarea name="value" value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={1000} disabled={busy} /> : <Input name="value" value={draft} onChange={(event) => setDraft(event.target.value)} required={field === 'itemName'} maxLength={64} disabled={busy} />}</label>
     {state?.error ? <p role="alert" className="text-sm text-destructive">{state.error}</p> : null}

@@ -1,4 +1,4 @@
-import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
+import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
 import Link from 'next/link';
 import Form from 'next/form';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -14,16 +14,16 @@ const WORKER_TASK_FILTER_FORM_ID = 'worker-task-filters';
 /** 切换任务范围只重置下方列表的页码，保留搜索和上方生产列表的页码。 */
 export function WorkerTaskFilters({ query, view, productionPage }: { query: string; view: string; productionPage?: string }) {
   return <div className="space-y-3">
-    <nav aria-label="任务范围" className="flex flex-wrap gap-2 rounded-xl border bg-card p-2">
-      {[['paid', '本岗位待做'], ['progress', '共享进度']].map(([value, label]) => <Link key={value} href={buildTableHref(WORKER_TASKS.href, { view: value, q: query, productionPage }, {})} scroll={false} aria-current={view === value ? 'page' : undefined} className={cn(buttonVariants({ variant: view === value ? 'selected' : 'ghost' }), 'relative min-h-11 px-3 font-medium')}>{label}<LinkPendingHint /></Link>)}
-      <Link href="/worker/reports" className="inline-flex min-h-11 items-center rounded-md px-3 font-medium">我已报工</Link>
+    <nav aria-label="任务范围" className="flex flex-wrap gap-2">
+      {[['paid', '本岗位待做'], ['progress', '共享进度（不计薪）']].map(([value, label]) => <Link key={value} href={buildTableHref(WORKER_TASKS.href, { view: value, q: query, productionPage }, {})} scroll={false} aria-current={view === value ? 'page' : undefined} className={cn(buttonVariants({ variant: view === value ? 'selected' : 'ghost' }), 'relative min-h-11 px-3')}>{label}<LinkPendingHint /></Link>)}
+      <Link href="/worker/reports" className={cn(buttonVariants({ variant: 'ghost' }), 'min-h-11 px-3')}>我已报工</Link>
     </nav>
     {/* next/form 软导航不重建非受控字段：key 取已应用查询，提交 / 清除 / 后退时按 URL 重建。 */}
-    <Form id={WORKER_TASK_FILTER_FORM_ID} key={JSON.stringify([view, query])} action={WORKER_TASKS.href} scroll={false} className="flex flex-wrap gap-2 rounded-xl border bg-card p-3">
+    <Form id={WORKER_TASK_FILTER_FORM_ID} key={JSON.stringify([view, query])} action={WORKER_TASKS.href} scroll={false} className="flex flex-wrap gap-2">
       <input type="hidden" name="view" value={view} />
-      <label className="min-w-0 flex-1"><span className="sr-only">搜索工单或款式</span><Input name="q" defaultValue={query} maxLength={100} placeholder="工单号、工单名或款式" className="min-h-11" /></label>
-      <Button type="submit">搜索</Button>{query && <FilterClearLink href={`/worker/tasks?view=${view}`} formId={WORKER_TASK_FILTER_FORM_ID} className="inline-flex min-h-11 items-center underline" />}
+      <label className="min-w-0 flex-1"><span className="sr-only">搜索工单或款式</span><Input name="q" defaultValue={query} maxLength={100} placeholder="工单号、工单名或款式" className="min-h-11 bg-card" /></label>
+      <Button type="submit" variant="outline">搜索</Button>{query && <FilterClearLink href={`/worker/tasks?view=${view}`} formId={WORKER_TASK_FILTER_FORM_ID} className="inline-flex min-h-11 items-center underline" />}
     </Form>
-    <Disclosure className="rounded-xl border bg-card p-3 text-sm"><DisclosureSummary className="cursor-pointer font-medium">如何扫码报工</DisclosureSummary><p className="mt-2">用微信扫一扫或手机相机扫描纸质工单上的二维码，登录本人账号后选择工序。无法扫码时，可搜索工单号进入报工。</p></Disclosure>
+    <Disclosure className="text-sm"><DisclosureSummary className="gap-3">如何扫码报工<DisclosureIndicator /></DisclosureSummary><p className="pb-2 text-muted-foreground">用微信扫一扫或手机相机扫描纸质工单上的二维码，登录本人账号后选择工序。无法扫码时，可搜索工单号进入报工。</p></Disclosure>
   </div>;
 }

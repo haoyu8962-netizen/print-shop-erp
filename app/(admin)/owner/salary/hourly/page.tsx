@@ -1,6 +1,6 @@
 import { AdminPagination } from '@/components/business/admin/AdminDataTable';
 import Form from 'next/form';
-import { Calculator, FileText } from 'lucide-react';
+import { FileText } from 'lucide-react';
 import { listHourlyPayrolls, listHourlyPayrollWorkerIds } from '@/lib/salary/hourly-aggregate';
 import { listUsers } from '@/lib/account';
 import { WORKER_TYPE_LABELS } from '@/lib/auth/role-labels';
@@ -8,7 +8,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PaymentStatusBadge } from '@/components/business/salary/SalaryStatusBadge';
 import { requirePermission } from '@/lib/auth/permissions';
-import { EmptyState, PageHeader, StatCard as UiStatCard, TableScrollArea, FilterClearLink } from '@/components/ui-business';
+import { EmptyState, PageHeader, StatCard, StatGroup, TableScrollArea, FilterClearLink } from '@/components/ui-business';
 import {
   getAttendanceSummaries,
   parseShanghaiMonth,
@@ -72,31 +72,22 @@ export default async function HourlySalaryPage({ searchParams }: PageProps) {
     <div className="space-y-6">
       <PageHeader title="历史时薪档案" />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <UiStatCard
-          label="记录数"
-          value={`${salaryPage.total} 条`}
-          icon={FileText}
-          tone="neutral"
-        />
-        <UiStatCard
+      <StatGroup className="sm:grid-cols-2">
+        <StatCard
           label="实发合计"
           value={formatMoney(totalSalary)}
-          icon={Calculator}
-          tone="neutral"
         />
-        <UiStatCard
+        <StatCard
           label="未发合计"
           value={formatMoney(unpaidSalary)}
-          icon={Calculator}
-          tone="warning"
         />
-      </div>
+      </StatGroup>
 
       <FilterBar
         selectedMonth={selectedMonth}
         paid={sp.paid}
         workerId={sp.workerId}
+        filtered={selectedMonth !== currentMonth || Boolean(sp.paid || sp.workerId)}
         workers={workers}
       />
 
@@ -104,14 +95,12 @@ export default async function HourlySalaryPage({ searchParams }: PageProps) {
         <EmptyState
           icon={FileText}
           title={`${selectedMonth} 暂无月结记录`}
-          description="可选择其他月份查看历史记录。"
         />
       ) : (
         <TableScrollArea label="时薪月结列表" className="rounded-xl border bg-card shadow-sm">
           <table className="w-full whitespace-nowrap text-sm">
             <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
               <tr>
-                <th className="px-4 py-2 text-left">月份</th>
                 <th className="px-4 py-2 text-left">师傅</th>
                 <th className="px-4 py-2 text-left">类型</th>
                 <th className="px-4 py-2 text-right">正常工时</th>
@@ -121,7 +110,6 @@ export default async function HourlySalaryPage({ searchParams }: PageProps) {
                 <th className="px-4 py-2 text-right">加班费</th>
                 <th className="px-4 py-2 text-right">实发</th>
                 <th className="px-4 py-2 text-center">状态</th>
-                <th className="px-4 py-2"></th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -135,7 +123,6 @@ export default async function HourlySalaryPage({ searchParams }: PageProps) {
                 };
                 return (
                   <tr key={r.id}>
-                    <td className="px-4 py-3 font-sans tabular-nums text-xs">{r.month}</td>
                     <td className="min-w-40 max-w-64 whitespace-normal break-words px-4 py-3">{r.worker.displayName}</td>
                     <td className="px-4 py-3 text-xs">
                       {wt ? (WORKER_TYPE_LABELS[wt] ?? '未识别岗位') : '—'}
@@ -161,9 +148,6 @@ export default async function HourlySalaryPage({ searchParams }: PageProps) {
                     <td className="px-4 py-3 text-center">
                       <PaymentStatusBadge isPaid={r.isPaid} />
                     </td>
-                    <td className="px-4 py-3 text-right">
-                      <span className="text-xs text-muted-foreground">已归档</span>
-                    </td>
                   </tr>
                 );
               })}
@@ -184,11 +168,13 @@ function FilterBar({
   selectedMonth,
   paid,
   workerId,
+  filtered,
   workers,
 }: {
   selectedMonth: string;
   paid: string | undefined;
   workerId: string | undefined;
+  filtered: boolean;
   workers: Array<{
     id: string;
     username: string;
@@ -242,12 +228,12 @@ function FilterBar({
       <Button type="submit" variant="outline">
         筛选
       </Button>
-      <FilterClearLink formId="salary-hourly-filters"
+      {filtered ? <FilterClearLink formId="salary-hourly-filters"
         href="/owner/salary/hourly"
         className={buttonVariants({ variant: 'ghost' })}
       >
         清除筛选
-      </FilterClearLink>
+      </FilterClearLink> : null}
     </Form>
   );
 }

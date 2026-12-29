@@ -23,7 +23,7 @@ import {
   ConfirmAgentMonthlyBillForm,
   MarkAgentMonthlyBillPaidForm,
 } from '@/components/business/agent-monthly-billing/AgentMonthlyBillForms';
-import { PageHeader, StatusBadge, EmptyState, FilterClearLink } from '@/components/ui-business';
+import { MetaList, PageHeader, StatusBadge, EmptyState, FilterClearLink } from '@/components/ui-business';
 import { BreadcrumbEntity, BreadcrumbParent } from '@/components/business/admin/breadcrumb-entity';
 import { AGENT_MONTHLY_BILL_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -49,8 +49,8 @@ export default async function AgentMonthlyBillDetailPage({ params, searchParams 
       <BreadcrumbEntity label={`${bill.period} · ${bill.agentDisplayNameSnapshot}`} />
       <BreadcrumbParent href={returnHref} />
       <PageHeader
-        title={`${bill.period} · ${bill.agentDisplayNameSnapshot}`}
-        subtitle={`账单账号 ${bill.agentUsernameSnapshot} · 工单 ${itemCount} 单`}
+        title={`${bill.period} ${bill.agentDisplayNameSnapshot}`}
+        subtitle={`账单账号 ${bill.agentUsernameSnapshot}`}
         status={
           <StatusBadge
             tone={AGENT_MONTHLY_BILL_STATUS_REGISTRY[bill.status].tone}
@@ -65,13 +65,11 @@ export default async function AgentMonthlyBillDetailPage({ params, searchParams 
         <Amount label="工单合计" value={String(bill.memberSubtotal)} />
         <Amount label="跨月调整（抵扣 / 补收）" value={String(bill.adjustmentAmount)} />
         <Amount label={bill.status === 'DRAFT' ? '整单金额（未定稿）' : '整单金额'} value={String(bill.totalAmount)} strong />
-        <p className="text-xs text-muted-foreground sm:col-span-3">
+        {bill.paidAt || bill.confirmedAt ? <p className="text-xs text-muted-foreground sm:col-span-3">
           {bill.paidAt
             ? `已于 ${formatDateTimeShanghai(bill.paidAt)} 结清`
-            : bill.confirmedAt
-              ? `已于 ${formatDateTimeShanghai(bill.confirmedAt)} 确认`
-              : '草稿'}
-        </p>
+            : `已于 ${formatDateTimeShanghai(bill.confirmedAt!)} 确认`}
+        </p> : null}
       </section>
 
       <ConfirmAgentMonthlyBillForm
@@ -106,16 +104,16 @@ export default async function AgentMonthlyBillDetailPage({ params, searchParams 
       <section aria-labelledby="agent-bill-items-title" className="space-y-4">
         <div>
           <h2 id="agent-bill-items-title" className="font-semibold">账单明细</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{members.q ? `匹配 ${members.total} / ${itemCount} 单` : `${itemCount} 单`}</p>
+          {itemCount > 0 ? <p className="mt-1 text-sm text-muted-foreground">{members.q ? `匹配 ${members.total} / ${itemCount} 单` : `${itemCount} 单`}</p> : null}
         </div>
-        <Form action={basePath} id="agent-bill-item-search" key={members.q} className="flex flex-wrap items-end gap-3">
+        {itemCount > 0 ? <Form action={basePath} id="agent-bill-item-search" key={members.q} className="flex flex-wrap items-end gap-3">
           <input type="hidden" name="returnTo" value={returnHref} />
           <label className="grid gap-1 text-sm">查找账单内工单<Input name="q" type="search" defaultValue={members.q} placeholder="工单名称 / 工单号" maxLength={100} /></label>
           <Button type="submit" variant="outline">搜索</Button>
           {members.q ? <FilterClearLink formId="agent-bill-item-search" href={buildTableHref(basePath, {}, { returnTo: returnHref })} className={buttonVariants({ variant: 'ghost' })}>清除筛选</FilterClearLink> : null}
-        </Form>
-        {members.rows.length ? <BillItemsList items={members.rows} period={bill.period} billId={bill.id} billStatus={bill.status} returnTo={returnHref} /> : <EmptyState title="未找到匹配的工单" />}
-        <AdminPagination basePath={basePath} page={members.page} pageCount={members.pageCount} total={members.total} pageSize={members.pageSize} queryParams={{ q: members.q || undefined, returnTo: returnHref }} />
+        </Form> : null}
+        {members.rows.length ? <BillItemsList items={members.rows} period={bill.period} billId={bill.id} billStatus={bill.status} returnTo={returnHref} /> : <EmptyState title={itemCount === 0 ? '暂无工单' : '未找到匹配的工单'} />}
+        {members.total > 0 ? <AdminPagination basePath={basePath} page={members.page} pageCount={members.pageCount} total={members.total} queryParams={{ q: members.q || undefined, returnTo: returnHref }} /> : null}
       </section>
 
       {bill.adjustments.length > 0 ? (
@@ -124,9 +122,11 @@ export default async function AgentMonthlyBillDetailPage({ params, searchParams 
           <ul className="divide-y text-sm">
             {bill.adjustments.map((row) => (
               <li key={row.id} className="flex flex-wrap justify-between gap-3 py-3">
-                <span>
-                  来源 {row.credit.sourceItem.bill.period} ·{' '}
-                  {row.credit.sourceItem.orderNoSnapshot}
+                <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                  <MetaList>
+                    {`来源 ${row.credit.sourceItem.bill.period}`}
+                    {row.credit.sourceItem.orderNoSnapshot}
+                  </MetaList>
                   <BillDetailDisclosure label={`查看${billAdjustmentKind(row.amount)}来源`} title={`${billAdjustmentKind(row.amount)}来源`} description={`${bill.period} 月账单${billAdjustmentKind(row.amount)}`}>
                     <p>本账单{billAdjustmentKind(row.amount)} {formatMoneyDelta(row.amount)}</p>
                     <p>来源工单 {row.credit.sourceItem.orderNoSnapshot}</p>

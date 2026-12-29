@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useRef, useTransition } from 'react';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -78,7 +79,7 @@ export function SfCollectToggleForm({
       className={
         requiresShippedChargeCorrection
           ? 'w-full space-y-4 rounded-lg border border-warning/40 bg-warning/5 p-3 sm:p-4'
-          : 'flex flex-wrap items-center gap-2'
+          : cn('flex flex-wrap items-center gap-2', awaitsLogisticsReview && 'basis-full')
       }
       aria-label={
         requiresShippedChargeCorrection
@@ -97,7 +98,7 @@ export function SfCollectToggleForm({
               已发货工单取消顺丰到付
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              快递费已终审，必须按每票补齐计费省份和最终重量。实际快递费留空时，系统使用该工单冻结的价目自动核价。
+              快递费已终审，必须按每票补齐计费省份和最终重量。
             </p>
           </div>
           <div className="space-y-3">
@@ -190,23 +191,20 @@ export function SfCollectToggleForm({
                       aria-invalid={Boolean(shippingError)}
                       aria-describedby={
                         shippingError
-                          ? `${prefix}-shipping-error`
+                          ? `${prefix}-shipping-error ${prefix}-shipping-hint`
                           : `${prefix}-shipping-hint`
                       }
-                      placeholder="留空则按创建时价格自动核价"
                     />
+                    <p
+                      id={`${prefix}-shipping-hint`}
+                      className="text-xs text-muted-foreground"
+                    >
+                      留空则按创建时价格自动核价；填写则以该金额为准，与系统建议不同时须说明原因。
+                    </p>
                     <FieldError
                       id={`${prefix}-shipping-error`}
                       message={shippingError}
                     />
-                    {!shippingError ? (
-                      <p
-                        id={`${prefix}-shipping-hint`}
-                        className="text-xs text-muted-foreground"
-                      >
-                        手工填写表示以该金额为准；与系统建议不同时请说明原因。
-                      </p>
-                    ) : null}
                   </div>
                   <div className="min-w-0 space-y-1">
                     <label htmlFor={`${prefix}-reason`} className="text-xs font-medium">
@@ -226,7 +224,6 @@ export function SfCollectToggleForm({
                         reasonError ? `${prefix}-reason-error` : undefined
                       }
                       className="w-full"
-                      placeholder="人工收费与系统建议不同时必填"
                     />
                     <FieldError
                       id={`${prefix}-reason-error`}

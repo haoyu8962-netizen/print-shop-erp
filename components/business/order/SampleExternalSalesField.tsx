@@ -18,7 +18,7 @@ export const SampleExternalSalesField = forwardRef<HTMLSelectElement, {
   const id = useId();
   return (
     <div className="space-y-2">
-      <Label htmlFor={`${id}-sales`}>关联外部销售<RequiredMark /></Label>
+      <Label htmlFor={`${id}-sales`} className="block">关联外部销售<RequiredMark /></Label>
       <NativeSelect ref={ref} id={`${id}-sales`} required aria-required="true" disabled={disabled}
         aria-invalid={Boolean(error)} aria-describedby={`${id}-sales-hint`}
         value={value ?? ''} onChange={(event) => onChange(event.target.value || null)}>

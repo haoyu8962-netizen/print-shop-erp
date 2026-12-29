@@ -95,7 +95,7 @@ export function ProductCategoryForm(props: Props) {
             ))}
           </NativeSelect>
           <p className="text-xs text-muted-foreground">
-            不选则创建为顶级分类；层级创建后不可移动。
+            层级创建后不可移动。
           </p>
           {errs.parentId?.[0] ? (
             <p className="text-sm text-destructive">{errs.parentId[0]}</p>

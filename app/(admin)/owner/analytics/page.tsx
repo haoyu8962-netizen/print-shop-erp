@@ -8,7 +8,6 @@ import { AnalyticsFilters } from '@/components/business/analytics/AnalyticsFilte
 import { SalesBillExportButton } from '@/components/business/billing/SalesBillExportButton';
 import { ANALYTICS_VIEWS, AnalyticsInputError, analyticsPeriod, analyticsUrl, parseAnalyticsFilters, type AnalyticsParams, type AnalyticsView } from '@/lib/analytics/filters';
 import { getAnalyticsCrafts, getAnalyticsSales } from '@/lib/analytics/queries';
-import { formatYmd } from '@/lib/format/dates';
 
 export const metadata = { title: '经营概览' };
 export default async function OwnerAnalyticsPage({ searchParams }: { searchParams: Promise<AnalyticsParams> }) {
@@ -29,7 +28,6 @@ export default async function OwnerAnalyticsPage({ searchParams }: { searchParam
     <PageHeader title="经营概览" actions={<SalesBillExportButton key={exportHref} href={exportHref} label="导出当前分析 CSV" />} />
     <nav aria-label="经营分析视图" className="flex flex-wrap gap-2">{Object.entries(ANALYTICS_VIEWS).map(([view, label]) => <Link key={view}  href={analyticsUrl(filters, { view: view as AnalyticsView })} aria-current={view === filters.view ? 'page' : undefined} prefetch={false} className={buttonVariants({ variant: view === filters.view ? 'selected' : 'outline', className: "min-h-11" })}>{label}</Link>)}</nav>
     <AnalyticsFilters key={`filters-${analyticsUrl(filters)}`} filters={filters} sales={sales} crafts={craftOptions} presets={presets} />
-    <p className="text-sm text-muted-foreground">{formatYmd(filters.from)} 至 {formatYmd(filters.to)} · 上海时间</p>
     {filters.view === 'inventory' ? <nav aria-label="采购库存明细" className="flex flex-wrap gap-2">{([['purchases', '采购明细'], ['receipts', '入库明细'], ['stock', '当前库存']] as const).map(([inventoryKind, label]) => <Link key={inventoryKind}  href={analyticsUrl(filters, { inventoryKind, page: 1 })} aria-current={inventoryKind === filters.inventoryKind ? 'page' : undefined} prefetch={false} className={buttonVariants({ variant: inventoryKind === filters.inventoryKind ? 'selected' : 'outline', className: "min-h-11" })}>{label}</Link>)}</nav> : null}
     <OwnerAnalytics key={`report-${analyticsUrl(filters)}`} actor={actor} filters={filters} />
   </div>;

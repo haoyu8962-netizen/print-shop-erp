@@ -22,7 +22,7 @@ export function WorkerBottomNavigation() {
   return (
     <nav
       aria-label="师傅工作台导航"
-      className="worker-safe-inline worker-safe-bottom fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 pt-1 shadow-[0_-6px_20px_-16px_var(--foreground)] backdrop-blur-sm"
+      className="worker-safe-inline worker-safe-bottom fixed inset-x-0 bottom-0 z-40 border-t bg-background pt-1"
     >
       <div className="mx-auto grid w-full max-w-3xl grid-cols-3 gap-1 text-xs">
         {WORKER_NAV_ITEMS.map((item) => {
@@ -34,9 +34,9 @@ export function WorkerBottomNavigation() {
               href={item.href}
               aria-current={current ? 'page' : undefined}
               className={cn(
-                'flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1 text-center transition-colors',
+                'flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1 text-center font-medium transition-colors',
                 current
-                  ? 'bg-muted font-semibold text-foreground'
+                  ? 'bg-muted text-foreground'
                   : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
               )}
             >

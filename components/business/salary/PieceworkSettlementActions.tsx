@@ -53,14 +53,14 @@ export function LockPieceworkSettlementForm({
   const error = pending ? null : actionError(state);
   return (
     <div className="space-y-2">
-      <form id={formId} action={action} aria-busy={pending}>
+      <form id={formId} action={action} aria-busy={pending} className="contents">
         <input type="hidden" name="returnTo" value={returnTo} />
         <input type="hidden" name="previewAmount" value={amount} />
         <input type="hidden" name="previewBasis" value={previewBasis} />
       </form>
       <ConfirmActionController level="L2"
         trigger={
-          <Button type="button" size="sm" disabled={pending}>
+          <Button type="button" size="sm" variant="outline" disabled={pending}>
             {pending ? '正在锁定…' : '锁定结算'}
           </Button>
         }
@@ -95,7 +95,7 @@ export function LockPieceworkSettlementDayForm({
   const partial = !pending && state?.status === 'partial' ? state : null;
   return (
     <div className="space-y-2">
-      <form id={formId} action={action} aria-busy={pending}>
+      <form id={formId} action={action} aria-busy={pending} className="contents">
         <input type="hidden" name="workDate" value={workDate} />
         <input type="hidden" name="returnTo" value={returnTo} />
       </form>
@@ -136,12 +136,15 @@ export function MarkPieceworkSettlementPaidForm({
   workDate,
   amount,
   returnTo,
+  triggerVariant = 'default',
 }: {
   settlementId: string;
   reporterName: string;
   workDate: string;
   amount: string;
   returnTo: string;
+  /** 列表行内用 outline，整页只有一个主按钮。 */
+  triggerVariant?: 'default' | 'outline';
 }) {
   const formId = useId();
   const bound = markPieceworkSettlementPaidAction.bind(null, settlementId);
@@ -152,12 +155,12 @@ export function MarkPieceworkSettlementPaidForm({
   const error = pending ? null : actionError(state);
   return (
     <div className="space-y-2">
-      <form id={formId} action={action} aria-busy={pending}>
+      <form id={formId} action={action} aria-busy={pending} className="contents">
         <input type="hidden" name="returnTo" value={returnTo} />
       </form>
       <ConfirmActionController level="L2"
         trigger={
-          <Button type="button" size="sm" disabled={pending}>
+          <Button type="button" size={triggerVariant === 'outline' ? 'sm' : undefined} variant={triggerVariant} disabled={pending}>
             {pending ? '正在处理…' : '标记已发'}
           </Button>
         }

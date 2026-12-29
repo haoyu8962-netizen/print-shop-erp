@@ -82,9 +82,9 @@ describe('CustomerPricingSectionViews', () => {
     );
     const text = visibleText(html);
 
-    expect(text).toContain('局部烫金 · 机烫费与制版费');
+    expect(text).toContain('局部烫金机烫费与制版费');
     expect(text).toContain('制烫金版费');
-    expect(text).toContain('默认 0 元 · 可人工添加');
+    expect(text).toContain('默认 0 元，可人工添加');
     expect(text).not.toContain('版费默认 0 元');
     expect(html).not.toContain('aria-label="价格参数"');
     expect(html).not.toContain('value="999.99"');
@@ -113,7 +113,7 @@ describe('CustomerPricingSectionViews', () => {
 
     expect(html.match(/role="table"/g)).toHaveLength(1);
     expect(html).toContain('aria-label="专版烫金阶梯单价"');
-    expect(text).toContain('专版烫金 · 阶梯单价');
+    expect(text).toContain('专版烫金阶梯单价');
     expect(text).toContain('数量范围');
     expect(text).toContain('数量上界（含）');
     expect(text).toContain('中号组单价');

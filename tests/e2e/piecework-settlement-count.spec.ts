@@ -42,7 +42,7 @@ test('已锁定结算的明细数合计扫码报工与完工提成，列表、�
     await page.goto(`/owner/salary/piecework?date=${day}`);
     const table = page.getByRole('region', { name: '已锁定计件结算' });
     const listed = table.getByRole('row').filter({ hasText: row.workerId });
-    await expect(listed.getByRole('cell').nth(2)).toHaveText(String(count));
+    await expect(listed.getByRole('cell').nth(1)).toHaveText(String(count));
     expect((await new AxeBuilder({ page }).include('main').analyze()).violations).toEqual([]);
 
     await listed.getByRole('link', { name: '核对明细', exact: true }).click();

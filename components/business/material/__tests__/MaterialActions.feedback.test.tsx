@@ -53,7 +53,6 @@ describe('material action forms structured feedback', () => {
       }),
     ).toEqual([
       '方向：出库',
-      '物料：当前详情页物料',
       '库位：主仓 / 成品区',
       '数量：12.50 张',
       '单位成本：0.1200',

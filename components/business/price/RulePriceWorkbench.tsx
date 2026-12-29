@@ -12,7 +12,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { Input } from '@/components/ui/input';
 import { Table } from '@/components/ui/table';
-import { EmptyState, FilterClearLink, TableScrollArea } from '@/components/ui-business';
+import { EmptyState, FilterClearLink, MetaList, TableScrollArea } from '@/components/ui-business';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { cn } from '@/lib/utils';
 import {
@@ -286,7 +286,7 @@ function WorkspaceFilters(props: FilterProps) {
       action={props.searchAction}
       role="search"
       aria-label="查找收费项目"
-      className="min-w-0 rounded-xl border bg-card p-3 shadow-sm"
+      className="min-w-0"
     >
       {Object.entries(props.hiddenSearchFields ?? {}).map(([name, value]) => (
         <input key={name} type="hidden" name={name} value={value} />
@@ -393,8 +393,9 @@ function WorkspaceFilters(props: FilterProps) {
             ]}
           />
           {props.changedFilterAvailable ? (
-            <label className="flex min-h-11 min-w-0 cursor-pointer items-center gap-1 self-end rounded-lg border bg-background pr-3 text-sm font-medium">
+            <label className="flex min-h-11 min-w-0 cursor-pointer items-center self-end text-sm font-medium">
               <Checkbox
+                className="-ml-3"
                 name="changed"
                 value="1"
                 defaultChecked={props.filters.changedOnly}
@@ -478,7 +479,7 @@ function WorkbenchHeader({
   description?: string;
   basisLabel?: string;
 }) {
-  // 页面标题统一经 PageHeader（ui-规范 §8.3）；计价口径放进 scope 胶囊。
+  // 页面标题统一经 PageHeader（ui-规范 §8.3）；计价口径写在标题旁。
   return (
     <RuleCenterPageHeader
       title={
@@ -486,12 +487,7 @@ function WorkbenchHeader({
         (purpose === 'processing' ? '客户加工费规则' : '包装、纸箱与快递规则')
       }
       scope={basisLabel}
-      subtitle={
-        description ??
-        (purpose === 'processing'
-          ? '直接查看每个收费项的当前价、数量档与草稿价。'
-          : '物流规则保持独立版本，与加工费分开审阅和发布。')
-      }
+      subtitle={description}
     />
   );
 }
@@ -507,7 +503,7 @@ function tierSummary(item: ExternalSalesChargeWorkspaceItem) {
   return {
     count,
     changedCount,
-    label: count > 1 ? `${count} 档 · ${item.quantityLabel}` : item.quantityLabel,
+    label: count > 1 ? `${count} 档（${item.quantityLabel}）` : item.quantityLabel,
   };
 }
 
@@ -520,7 +516,7 @@ function TierPreview({
 }) {
   if (!item.priceTiers?.length) return null;
   return (
-    <div className="overflow-hidden rounded-lg border bg-background">
+    <div className="min-w-0 border-t">
       <Table
         label={`${externalPriceBusinessText(item.name)}价格阶梯`}
         className="w-full min-w-[34rem] border-collapse text-sm"
@@ -581,20 +577,15 @@ function SelectedInlineDetail({
       id="selected-charge-detail"
       tabIndex={-1}
       aria-labelledby="selected-charge-heading"
-      className="admin-scroll-target min-w-0 space-y-4 rounded-xl border bg-muted/15 p-4 focus-visible:outline-none"
+      className="admin-scroll-target min-w-0 space-y-4 rounded-xl border bg-card p-4 focus-visible:outline-none"
     >
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-xs font-semibold tracking-widest text-muted-foreground uppercase">
-            {editor ? '直接编辑' : '规则详情'}
-          </div>
-          <h2
-            id="selected-charge-heading"
-            className="admin-wrap-anywhere mt-1 text-lg font-bold"
-          >
-            {externalPriceBusinessText(item.name)}
-          </h2>
-        </div>
+        <h2
+          id="selected-charge-heading"
+          className="admin-wrap-anywhere min-w-0 text-lg font-semibold"
+        >
+          {externalPriceBusinessText(item.name)}
+        </h2>
         <PriceWorkspaceLink
           href={listHref}
           prefetch={false}
@@ -623,12 +614,14 @@ function SelectedInlineDetail({
           <dt className="text-xs text-muted-foreground">计价方式</dt>
           <dd className="mt-1">{item.calculationLabel}</dd>
         </div>
-        <div>
-          <dt className="text-xs text-muted-foreground">当前价</dt>
-          <dd className="mt-1 font-sans font-semibold tabular-nums">
-            {item.currentAmountLabel}
-          </dd>
-        </div>
+        {hasDraft ? null : (
+          <div>
+            <dt className="text-xs text-muted-foreground">当前价</dt>
+            <dd className="mt-1 font-sans font-semibold tabular-nums">
+              {item.currentAmountLabel}
+            </dd>
+          </div>
+        )}
       </dl>
 
       {hasDraft ? (
@@ -664,7 +657,7 @@ function SelectedInlineDetail({
       ) : null}
 
       {item.changeSummaryLabels?.length ? (
-        <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+        <div className="border-t pt-4 text-sm">
           <p className="font-semibold">其他业务变更</p>
           <ul className="mt-1 list-disc space-y-1 pl-5 text-muted-foreground">
             {item.changeSummaryLabels.map((label) => (
@@ -819,10 +812,10 @@ function RuleRows({
               <p className="admin-wrap-anywhere font-semibold">
                 {externalPriceBusinessText(item.name)}
               </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {externalPriceBusinessText(item.categoryLabel)} ·{' '}
+              <MetaList className="mt-1 text-xs text-muted-foreground">
+                {externalPriceBusinessText(item.categoryLabel)}
                 {item.calculationLabel}
-              </p>
+              </MetaList>
             </div>
           </div>
         </td>
@@ -889,7 +882,7 @@ function Pagination({
   return (
     <nav
       aria-label="收费项目分页"
-      className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-3 sm:flex-row sm:items-center sm:justify-between"
+      className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
     >
       <p className="font-sans text-sm tabular-nums text-muted-foreground">
         第 {pagination.page} / {pagination.pageCount} 页，共{' '}

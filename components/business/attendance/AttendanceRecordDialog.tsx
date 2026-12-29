@@ -29,7 +29,6 @@ type Props = {
   // 如果规则缺失就是 null，面板不显示快速填按钮。
   quickFill?: {
     normalHours: number;
-    otStartHour: string;
   };
 };
 
@@ -125,17 +124,9 @@ function AttendanceRecordEditor({
   return (
     <div className="space-y-3 p-4">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <div className="text-sm font-semibold">
-            {workerName} · <span className="font-sans tabular-nums">{formatYmd(date)}</span>
-          </div>
-          <div className="text-xs text-muted-foreground">
-            {workerTypeLabel(workerType)}
-            {quickFill
-              ? ` · 工时段: 正常 ${quickFill.normalHours}h, 加班 ${quickFill.otStartHour} 起`
-              : ''}
-          </div>
-        </div>
+        <p className="min-w-0 text-sm font-semibold">
+          {workerName} <span className="font-sans tabular-nums">{formatYmd(date)}</span>
+        </p>
         {quickFill ? (
           <Button
             type="button"
@@ -236,7 +227,7 @@ function AttendanceRecordEditor({
           freshnessPolicy 提成 RefreshAll、对当前 URL 重新取数（见
           next/dist/client/components/router-reducer/reducers/
           server-action-reducer.js 与 next/dist/server/web/spec-extension/
-          revalidate.js），所以上方的汇总徽章和日卡片是会跟着变的。
+          revalidate.js），所以上方的汇总天数和日卡片是会跟着变的。
 
           真正缺的是「回执」：那次刷新对读屏器不产生任何播报，视觉上变化
           也离按钮很远，容易被当成没存上而重复录入。补一条 role="status"
@@ -274,15 +265,6 @@ function AttendanceRecordEditor({
       </div>
     </div>
   );
-}
-
-function workerTypeLabel(t: WorkerType | null): string {
-  switch (t) {
-    case WorkerType.PACKER:
-      return '打包工';
-    default:
-      return t ?? '正式员工';
-  }
 }
 
 function fieldErr(

@@ -25,8 +25,7 @@ import {
   WORKER_TYPE_LABELS,
 } from '@/lib/auth/role-labels';
 import { formatDateShanghai, formatYmd } from '@/lib/format/dates';
-import { Badge } from '@/components/ui/badge';
-import { EmptyState, PageHeader, SectionLoading, FilterClearLink, LinkPendingHint } from '@/components/ui-business';
+import { EmptyState, MetaList, PageHeader, SectionLoading, StatCard, StatGroup, FilterClearLink, LinkPendingHint } from '@/components/ui-business';
 import { PaymentStatusBadge } from '@/components/business/salary/SalaryStatusBadge';
 import { SalaryFloorBadge } from '@/components/business/salary/SalaryFloorBadge';
 import { parseStrictYmd } from '@/lib/auth/schemas';
@@ -57,11 +56,11 @@ export default async function WorkerSalaryPage({ searchParams }: PageProps) {
     let content = <OperationPieceworkSalaryContent actor={actor} searchParams={sp} />;
     if (history) {
       content = hourly
-        ? <HourlySalaryContent actor={actor} workerType={user.workerType} searchParams={sp} historical />
-        : <PieceworkSalaryContent actor={actor} searchParams={sp} historical />;
+        ? <HourlySalaryContent actor={actor} searchParams={sp} />
+        : <PieceworkSalaryContent actor={actor} searchParams={sp} />;
     }
     return <div className="min-w-0 space-y-5">
-      <nav aria-label="工资类型" className="flex gap-2 rounded-xl border bg-card p-2">
+      <nav aria-label="工资类型" className="flex flex-wrap gap-2">
         <Link href="/worker/salary" scroll={false} aria-current={!history ? 'page' : undefined} className={buttonVariants({ variant: !history ? 'selected' : 'outline', className: 'relative min-h-11 px-4' })}>计件工资<LinkPendingHint /></Link>
         <Link href="/worker/salary?view=history" scroll={false} aria-current={history ? 'page' : undefined} className={buttonVariants({ variant: history ? 'selected' : 'outline', className: 'relative min-h-11 px-4' })}>历史工资档案<LinkPendingHint /></Link>
       </nav>
@@ -107,7 +106,7 @@ function OperationPieceworkSalaryContent({
   // 结算汇总/列表、生产工资、待结算报工三块取数互不依赖：各自 Suspense 分区并行加载。
   return (
     <section className="min-w-0 space-y-4">
-      <SalaryHeader />
+      <SalaryHeader title="我的工资" />
       <Suspense key={`summary|${settlementKey}`} fallback={<SectionLoading label="工资汇总" />}>
         <SettlementSummary {...settlementProps} />
       </Suspense>
@@ -171,21 +170,40 @@ async function SettlementList(props: SettlementSectionProps) {
   const settlements = result.rows;
   return (
     <>
-      <nav aria-label="发放状态" className="flex flex-wrap gap-2">{[['', '全部结算'], ['unpaid', '待发放'], ['paid', '已发放']].map(([value, label]) => <Link key={value} href={`/worker/salary?${salaryQuery({ ...listParams, status: value, page: undefined })}`} scroll={false} aria-current={(sp.status ?? '') === value ? 'page' : undefined} className={buttonVariants({ variant: (sp.status ?? '') === value ? 'selected' : 'outline', className: 'relative min-h-11 px-3' })}>{label}<LinkPendingHint /></Link>)}</nav>
+      {result.productionObligations.length > 0 && (
+        <section className="space-y-2 rounded-xl border bg-card p-4" aria-label="生产工资待办">
+          <h2 className="font-semibold">生产工资待办</h2>
+          <p className="text-sm text-muted-foreground">以下记录尚未计入已结算工资，管理员核对后处理。</p>
+          <ul className="divide-y">
+            {result.productionObligations.map((item) => {
+              const facts = <MetaList>{item.orderName}{item.label}{`第 ${item.version} 版`}</MetaList>;
+              return (
+                <li key={item.id} className="min-w-0 break-words py-2 text-sm">
+                  {item.kind === 'SUPPLEMENT'
+                    ? <p className="flex min-h-11 items-center">{facts}</p>
+                    : <Link href={`/worker/orders/${item.orderId}`} className="inline-flex min-h-11 items-center underline">{facts}</Link>}
+                  <p>{item.kind === 'SUPPLEMENT' ? '提成已核定，工资待补发' : item.status === 'WAGES_DUE' ? '实际生产已核定，工资待补发' : item.status === 'REQUESTED' ? `数量待核定：${item.quantity} 个` : '历史生产待核对'}</p>
+                  <p className="text-muted-foreground">{item.workDate ? formatYmd(item.workDate) : `${formatYmd(item.periodStart)} 至 ${formatYmd(item.periodEnd)}`}</p>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
       <h2 className="font-semibold">{sp.status === 'unpaid' ? '待发放工资' : sp.status === 'paid' ? '已发放工资' : '已结算工资'}{rangeLabel}</h2>
-      {result.productionObligations.length > 0 && <section className="space-y-3 rounded-xl border bg-card p-4" aria-label="生产工资待办"><h2 className="font-semibold">生产工资待办</h2><p className="text-sm text-muted-foreground">以下记录尚未计入已结算工资，管理员核对后处理。</p><ul className="space-y-2">{result.productionObligations.map(item => <li key={item.id} className="min-w-0 break-words text-sm">{item.kind === 'SUPPLEMENT' ? <p className="flex min-h-11 items-center">{item.orderName} · {item.label} · v{item.version}</p> : <Link href={`/worker/orders/${item.orderId}`} className="inline-flex min-h-11 items-center underline">{item.orderName} · {item.label} · v{item.version}</Link>}<p>{item.kind === 'SUPPLEMENT' ? '提成已核定，工资待补发' : item.status === 'WAGES_DUE' ? '实际生产已核定，工资待补发' : item.status === 'REQUESTED' ? `数量待核定：${item.quantity} 个` : '历史生产待核对'}{item.workDate ? ` · ${formatYmd(item.workDate)}` : ` · ${formatYmd(item.periodStart)} 至 ${formatYmd(item.periodEnd)}`}</p></li>)}</ul></section>}
+      <nav aria-label="发放状态" className="flex flex-wrap gap-2">{[['', '全部结算'], ['unpaid', '待发放'], ['paid', '已发放']].map(([value, label]) => <Link key={value} href={`/worker/salary?${salaryQuery({ ...listParams, status: value, page: undefined })}`} scroll={false} aria-current={(sp.status ?? '') === value ? 'page' : undefined} className={buttonVariants({ variant: (sp.status ?? '') === value ? 'selected' : 'outline', className: 'relative min-h-11 px-3' })}>{label}<LinkPendingHint /></Link>)}</nav>
       {settlements.length === 0 ? (
         <EmptyState
           icon={WalletCards}
           title="暂无已结算工资"
         />
       ) : (
-        <ul className="space-y-3">
+        <ul className="divide-y overflow-hidden rounded-xl border bg-card">
           {settlements.map((settlement) => (
             <li key={settlement.id}>
               <Link
                 href={`/worker/salary/${settlement.id}`}
-                className="block min-h-11 min-w-0 rounded-xl border bg-card p-4 shadow-sm transition hover:bg-muted/40"
+                className="block min-h-11 min-w-0 p-4 transition hover:bg-muted/40 focus-visible:-outline-offset-2"
               >
                 <div className="flex min-w-0 flex-wrap items-start gap-3 sm:flex-nowrap">
                   <div className="min-w-0 flex-1">
@@ -196,13 +214,13 @@ async function SettlementList(props: SettlementSectionProps) {
                           settlement.status === PieceworkSettlementStatus.PAID
                         }
                       />
-                      <Badge variant="outline">
-                        {settlement._count.items + settlement._count.productionWages} 条记录
-                      </Badge>
                     </div>
                     <p className="worker-wrap-anywhere mt-2 text-sm text-muted-foreground">
-                      报工金额 {formatMoney(settlement.reportAmount)} · {settlementAdjustmentLabel(settlement.snapshot)}{' '}
-                      {formatMoney(settlement.adjustmentAmount)}
+                      <MetaList>
+                        {`${settlement._count.items + settlement._count.productionWages} 条记录`}
+                        {`报工金额 ${formatMoney(settlement.reportAmount)}`}
+                        {`${settlementAdjustmentLabel(settlement.snapshot)} ${formatMoney(settlement.adjustmentAmount)}`}
+                      </MetaList>
                     </p>
                     {settlementMinimumNote(settlement.snapshot) ? <p className="worker-wrap-anywhere mt-1 text-xs text-muted-foreground">{settlementMinimumNote(settlement.snapshot)}</p> : null}
                   </div>
@@ -221,7 +239,6 @@ async function SettlementList(props: SettlementSectionProps) {
 async function PieceworkSalaryContent({
   actor,
   searchParams: sp,
-  historical = false,
 }: {
   actor: WorkerSalaryActor;
   searchParams: { from?: string; to?: string; page?: string | string[]; pendingPage?: string | string[]; wagePage?: string | string[]; view?: string; status?: string };
@@ -241,12 +258,7 @@ async function PieceworkSalaryContent({
   return (
     <div className="min-w-0 space-y-4">
       <SalaryHeader
-        title={historical ? '历史日薪档案' : undefined}
-        description={
-          historical
-            ? '历史日薪记录'
-            : '开机师傅'
-        }
+        title="历史日薪档案"
       />
       <SalarySummary total={total} unpaid={unpaid} />
       <SalaryRangeFilter
@@ -255,21 +267,21 @@ async function PieceworkSalaryContent({
         toLabel="结束日期"
         from={from ? sp.from : undefined}
         to={to ? sp.to : undefined}
-        historical={historical}
+        historical
       />
 
       {salaries.length === 0 ? (
         <EmptyState
           icon={WalletCards}
-          title="暂无计件工资"
+          title="暂无历史日薪记录"
         />
       ) : (
-        <ul className="space-y-3">
+        <ul className="divide-y overflow-hidden rounded-xl border bg-card">
           {salaries.map((salary) => (
             <li key={salary.id}>
               <Link
                 href={`/worker/salary/${salary.id}`}
-                className="block min-h-11 min-w-0 rounded-xl border bg-card p-4 shadow-sm transition hover:bg-muted/40"
+                className="block min-h-11 min-w-0 p-4 transition hover:bg-muted/40 focus-visible:-outline-offset-2"
               >
                 <div className="flex min-w-0 flex-wrap items-start gap-3 sm:flex-nowrap">
                   <div className="min-w-0 flex-1">
@@ -282,13 +294,18 @@ async function PieceworkSalaryContent({
                       />
                     </div>
                     <p className="worker-wrap-anywhere mt-2 text-sm text-muted-foreground">
-                      {MACHINE_TYPE_LABELS[salary.machineType]} · {salary.taskCount}{' '}
-                      项任务 / {salary.orderCount} 个工单
+                      <MetaList>
+                        {MACHINE_TYPE_LABELS[salary.machineType]}
+                        {`${salary.taskCount} 项任务`}
+                        {`${salary.orderCount} 个工单`}
+                      </MetaList>
                     </p>
                     <p className="worker-wrap-anywhere mt-1 text-sm text-muted-foreground">
-                      计件 {formatMoney(salary.totalPieceworkAmount)} · 保底 {formatMoney(salary.baseSalary)} · 调整{' '}
-                      {Number(salary.adjustmentAmount) > 0 ? '+' : ''}
-                      {String(salary.adjustmentAmount)}
+                      <MetaList>
+                        {`计件 ${formatMoney(salary.totalPieceworkAmount)}`}
+                        {`保底 ${formatMoney(salary.baseSalary)}`}
+                        {`调整 ${Number(salary.adjustmentAmount) > 0 ? '+' : ''}${salary.adjustmentAmount}`}
+                      </MetaList>
                     </p>
                     {new Decimal(
                       salary.totalPieceworkAmount as Decimal.Value,
@@ -305,20 +322,17 @@ async function PieceworkSalaryContent({
           ))}
         </ul>
       )}
-      <AdminPagination basePath="/worker/salary" {...salaryPage}
-        queryParams={{ from: sp.from, to: sp.to, view: historical ? 'history-daily' : undefined }} />
+      {salaryPage.pageCount > 1 && <AdminPagination basePath="/worker/salary" {...salaryPage}
+        queryParams={{ from: sp.from, to: sp.to, view: 'history-daily' }} />}
     </div>
   );
 }
 
 async function HourlySalaryContent({
   actor,
-  workerType,
   searchParams: sp,
-  historical = false,
 }: {
   actor: WorkerSalaryActor;
-  workerType: WorkerType;
   searchParams: { from?: string; to?: string; page?: string | string[]; pendingPage?: string | string[]; wagePage?: string | string[]; view?: string; status?: string };
   historical?: boolean;
 }) {
@@ -333,12 +347,7 @@ async function HourlySalaryContent({
   return (
     <div className="min-w-0 space-y-4">
       <SalaryHeader
-        title={historical ? '历史打包时薪档案' : undefined}
-        description={
-          historical
-            ? '历史时薪记录'
-            : `${WORKER_TYPE_LABELS[workerType]}`
-        }
+        title="历史打包时薪档案"
       />
       <SalarySummary total={total} unpaid={unpaid} />
       <SalaryRangeFilter
@@ -347,23 +356,23 @@ async function HourlySalaryContent({
         toLabel="结束月份"
         from={fromMonth}
         to={toMonth}
-        historical={historical}
+        historical
       />
 
       {payrolls.length === 0 ? (
         <EmptyState
           icon={WalletCards}
-          title="暂无月结工资"
+          title="暂无历史时薪记录"
         />
       ) : (
-        <ul className="space-y-3">
+        <ul className="divide-y overflow-hidden rounded-xl border bg-card">
           {payrolls.map((payroll) => {
             const payrollWorkerType = payroll.payrollWorkerType;
             return (
             <li key={payroll.id}>
               <Link
                 href={`/worker/salary/${payroll.id}`}
-                className="block min-h-11 min-w-0 rounded-xl border bg-card p-4 shadow-sm transition hover:bg-muted/40"
+                className="block min-h-11 min-w-0 p-4 transition hover:bg-muted/40 focus-visible:-outline-offset-2"
               >
                 <div className="flex min-w-0 flex-wrap items-start gap-3 sm:flex-nowrap">
                   <div className="min-w-0 flex-1">
@@ -372,17 +381,19 @@ async function HourlySalaryContent({
                         {payroll.month}
                       </strong>
                       <PaymentStatusBadge isPaid={payroll.isPaid} />
-                      <Badge variant="outline">
-                        {payrollWorkerType
-                          ? WORKER_TYPE_LABELS[payrollWorkerType]
-                          : '历史岗位未知'}
-                      </Badge>
                     </div>
                     <p className="worker-wrap-anywhere mt-2 text-sm text-muted-foreground">
-                      {`正常 ${String(payroll.totalWorkHours)} 小时 · 加班 ${String(payroll.totalOtHours)} 小时`}
+                      <MetaList>
+                        {payrollWorkerType ? WORKER_TYPE_LABELS[payrollWorkerType] : '历史岗位未知'}
+                        {`正常 ${payroll.totalWorkHours} 小时`}
+                        {`加班 ${payroll.totalOtHours} 小时`}
+                      </MetaList>
                     </p>
                     <p className="worker-wrap-anywhere mt-1 text-sm text-muted-foreground">
-                      {`正常工资 ${formatMoney(payroll.baseSalary)} · 加班工资 ${formatMoney(payroll.otSalary)}`}
+                      <MetaList>
+                        {`正常工资 ${formatMoney(payroll.baseSalary)}`}
+                        {`加班工资 ${formatMoney(payroll.otSalary)}`}
+                      </MetaList>
                     </p>
                   </div>
                   <SalaryAmount value={payroll.totalSalary} />
@@ -397,34 +408,16 @@ async function HourlySalaryContent({
   );
 }
 
-function SalaryHeader({
-  title = '我的工资',
-  description,
-}: {
-  title?: string;
-  description?: string;
-}) {
-  return (
-    <PageHeader size="worker" title={title} subtitle={description} className="worker-wrap-anywhere" />
-  );
+function SalaryHeader({ title }: { title: string }) {
+  return <PageHeader size="worker" title={title} className="worker-wrap-anywhere" />;
 }
 
 function SalarySummary({ total, unpaid, totalLabel = '累计工资' }: { total: Decimal; unpaid: Decimal; totalLabel?: string }) {
   return (
-    <section className="grid min-w-0 grid-cols-1 gap-3 text-sm min-[360px]:grid-cols-2">
-      <div className="min-w-0 rounded-xl border bg-card p-4 shadow-sm">
-        <p className="text-sm text-muted-foreground">{totalLabel}</p>
-        <p className="worker-wrap-anywhere mt-1 font-sans tabular-nums text-lg font-semibold">
-          {formatMoney(total)}
-        </p>
-      </div>
-      <div className="min-w-0 rounded-xl border bg-card p-4 shadow-sm">
-        <p className="text-sm text-muted-foreground">尚未发放</p>
-        <p className="worker-wrap-anywhere mt-1 font-sans tabular-nums text-lg font-semibold">
-          {formatMoney(unpaid)}
-        </p>
-      </div>
-    </section>
+    <StatGroup className="grid-cols-2">
+      <StatCard label={totalLabel} value={formatMoney(total)} />
+      <StatCard label="尚未发放" value={formatMoney(unpaid)} />
+    </StatGroup>
   );
 }
 
@@ -449,7 +442,7 @@ function SalaryRangeFilter({
   const view = historical ? (inputType === 'month' ? 'history-hourly' : 'history-daily') : undefined;
   return (
     // next/form 软导航不重建非受控字段：key 取已应用查询，提交 / 清除 / 后退时按 URL 重建。
-    <Form id="worker-salary-filters" key={JSON.stringify([historical, inputType, from ?? '', to ?? ''])} action="/worker/salary" className="grid min-w-0 grid-cols-1 gap-3 rounded-xl border bg-card p-3 text-sm min-[360px]:grid-cols-2">
+    <Form id="worker-salary-filters" key={JSON.stringify([historical, inputType, from ?? '', to ?? ''])} action="/worker/salary" className="grid min-w-0 grid-cols-1 gap-3 text-sm min-[360px]:grid-cols-2">
       {view && <input type="hidden" name="view" value={view} />}
       {status === 'paid' || status === 'unpaid' ? <input type="hidden" name="status" value={status} /> : null}
       <label className="space-y-1">
@@ -458,7 +451,7 @@ function SalaryRangeFilter({
           type={inputType}
           name="from"
           defaultValue={from ?? ''}
-          className="w-full"
+          className="w-full bg-card"
         />
       </label>
       <label className="space-y-1">
@@ -467,19 +460,21 @@ function SalaryRangeFilter({
           type={inputType}
           name="to"
           defaultValue={to ?? ''}
-          className="w-full"
+          className="w-full bg-card"
         />
       </label>
       <div className="flex flex-wrap gap-2 min-[360px]:col-span-2">
-        <Button type="submit" className="min-h-11">
+        <Button type="submit" variant="outline" className="min-h-11">
           查询范围
         </Button>
-        <FilterClearLink formId="worker-salary-filters"
-          href={view ? `/worker/salary?view=${view}` : '/worker/salary'}
-          className="inline-flex min-h-11 items-center px-3 text-sm underline"
-        >
-          清除筛选
-        </FilterClearLink>
+        {from || to ? (
+          <FilterClearLink formId="worker-salary-filters"
+            href={view ? `/worker/salary?view=${view}` : '/worker/salary'}
+            className="inline-flex min-h-11 items-center px-3 text-sm underline"
+          >
+            清除筛选
+          </FilterClearLink>
+        ) : null}
       </div>
     </Form>
   );

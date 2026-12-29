@@ -255,10 +255,9 @@ export function AccountForm(props: Props) {
           <NativeSelect
             id="machineType"
             name="machineType"
-            {...formMessageA11yProps(
-              'machineType',
-              errs.machineType?.[0] ? 'error' : 'hint',
-            )}
+            {...(errs.machineType?.[0]
+              ? formMessageA11yProps('machineType', 'error')
+              : {})}
             value={machineType}
             onChange={(e) =>
               setMachineType(e.target.value as MachineType | '')
@@ -276,11 +275,7 @@ export function AccountForm(props: Props) {
             <FormMessage fieldId="machineType" tone="error">
               {errs.machineType[0]}
             </FormMessage>
-          ) : (
-            <FormMessage fieldId="machineType" tone="hint" className="text-xs">
-              主机型用于标识该账号所属的固定生产工序。
-            </FormMessage>
-          )}
+          ) : null}
         </div>
       ) : null}
 

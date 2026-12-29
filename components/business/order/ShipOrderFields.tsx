@@ -5,6 +5,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { ZTO_PROVINCE_OPTIONS } from '@/lib/price/external-order-charges';
 
 import type { ShipmentInput } from '@/lib/order/shipping-fields';
+import { MetaList } from '@/components/ui-business';
 import { RequiredMark } from '@/components/business/form/RequiredMark';
 export type { ShipmentInput } from '@/lib/order/shipping-fields';
 
@@ -64,7 +65,7 @@ export function ShipOrderShipmentFields({
   result: OrderMutationResult | null;
 }) {
   return (
-    <ol className="space-y-3">
+    <ol className="divide-y">
       {shipments.map((shipment, index) => (
         <ShipmentFieldsRow
           key={shipment.id}
@@ -100,12 +101,14 @@ function ShipmentFieldsRow({
   const weightError = fieldError('weightKg');
 
   return (
-    <li className="grid min-w-0 gap-3 rounded-lg border p-3 sm:grid-cols-2">
+    <li className="grid min-w-0 gap-3 py-4 first:pt-0 last:pb-0 sm:grid-cols-2">
       <div className="admin-wrap-anywhere min-w-0 text-sm sm:col-span-2">
         <p className="font-medium">地址 {shipment.sequence}</p>
         <p className="text-xs text-muted-foreground">
-          {shipment.receiverName ?? '未填收货人'} ·{' '}
-          {shipment.receiverAddress ?? '未填地址'}
+          <MetaList>
+            {shipment.receiverName ?? '未填收货人'}
+            {shipment.receiverAddress ?? '未填地址'}
+          </MetaList>
         </p>
       </div>
       <div>

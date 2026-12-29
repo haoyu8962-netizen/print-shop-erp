@@ -26,7 +26,7 @@ export function WageSupplementCloseForm({ supplementId, revision, workerName, wo
   const disabled = pending || !!state?.ok;
   const openConfirmation = () => { if (formRef.current?.reportValidity()) setConfirming(true); };
   // 只有确认层里的「确认关闭待补工资」能提交；回车隐式提交（没有 submitter）改为打开确认层。
-  return <form id={formId} ref={formRef} action={action} aria-busy={pending} className="space-y-3 rounded-lg border p-3"
+  return <form id={formId} ref={formRef} action={action} aria-busy={pending} className="space-y-3"
     onSubmit={event => { if (!(event.nativeEvent as SubmitEvent).submitter) { event.preventDefault(); if (!disabled) openConfirmation(); } }}>
     <input type="hidden" name="supplementId" value={supplementId} /><input type="hidden" name="revision" value={revision} />
     <p className="text-sm">仅在已线下补付、或有证据证明无需补发时关闭；补发记录和原结算继续保留。</p>
@@ -35,7 +35,7 @@ export function WageSupplementCloseForm({ supplementId, revision, workerName, wo
       onClick={openConfirmation}>{pending ? '正在保存…' : '据证关闭待补工资'}</Button>
     <ConfirmActionController level="L2" formId={formId} disabled={disabled} open={confirming} onOpenChange={setConfirming} focusReturnRef={triggerRef}>
       <ConfirmActionDialog action="关闭待补工资"
-        changes={[{ label: `${workerName} · ${formatYmd(workDate)}`, old: '待补发', new: '已关闭' }]}
+        changes={[{ label: `${workerName}（${formatYmd(workDate)}）`, old: '待补发', new: '已关闭' }]}
         consequences={[
           `本条提成 ${formatMoneyDelta(commissionAmount)}，抵扣保底后应补 ${expectedAmount === null ? '待核定' : formatMoney(expectedAmount)}。`,
           '关闭后不可撤销，不能再改回待补发；请确认已线下补付或有证据无需补发。',
