@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useMemo, useState } from 'react';
+import { useActionState, useState } from 'react';
 import { createSalaryRuleVersionAction } from '@/actions/owner-salary-rules';
 import type { SalaryRuleVersionMutationResult } from '@/actions/owner-salary-rules.types';
 import {
@@ -34,10 +34,6 @@ export function SalaryRuleSettingsForm({
 }) {
   const [selectedKey, setSelectedKey] = useState<SalaryRuleKey>(
     SALARY_RULE_CATALOG[0].key,
-  );
-  const selected = useMemo(
-    () => SALARY_RULE_CATALOG.find((rule) => rule.key === selectedKey)!,
-    [selectedKey],
   );
   const current = rules[selectedKey];
   const [state, formAction, pending] = useActionState<
@@ -87,12 +83,9 @@ export function SalaryRuleSettingsForm({
         </Field>
       </div>
 
-      <div className="rounded-lg border bg-muted/20 p-3 text-sm">
-        <p className="font-medium">{selected.label}</p>
-        <p className="mt-2 text-xs text-muted-foreground">
-          当前版本：{current ? `自 ${formatDateTime(current.effectiveFrom)} 起生效` : '尚未配置'}。
-        </p>
-      </div>
+      <p className="text-sm text-muted-foreground">
+        当前版本：{current ? `自 ${formatDateTime(current.effectiveFrom)} 起生效` : '尚未配置'}
+      </p>
 
       {selectedKey === 'WORK_HOURS' ? (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -117,16 +110,14 @@ export function SalaryRuleSettingsForm({
           工资规则新版本已保存。
         </FormMessage>
       ) : null}
-      <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={pending}>{pending ? '正在保存…' : '保存新规则版本'}</Button>
-      </div>
+      <Button type="submit" disabled={pending}>{pending ? '正在保存…' : '保存新规则版本'}</Button>
     </form>
   );
 }
 
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="space-y-1 text-sm"><span className="text-xs text-muted-foreground">{label}</span>{children}</label>;
+  return <label className="block space-y-1 text-sm"><span>{label}</span>{children}</label>;
 }
 
 function ErrorText({ text }: { text: string }) {

@@ -24,7 +24,7 @@ function workerDetail(a: AccountSummary): string {
   if (a.role !== Role.WORKER) return '—';
   const wt = workerTypeLabel(a.workerType);
   const machine = machineTypeLabel(a.machineType);
-  return machine ? `${wt} · ${machine}` : wt || '—';
+  return machine ? `${wt}（${machine}）` : wt || '—';
 }
 
 export function AccountsTable({
@@ -42,14 +42,11 @@ export function AccountsTable({
 
   return (
     <>
-      <ul aria-label="账号列表" className="grid gap-3 lg:hidden">
+      <ul aria-label="账号列表" className="divide-y lg:hidden">
         {accounts.map((a) => {
           const detail = workerDetail(a);
           return (
-            <li
-              key={a.id}
-              className="min-w-0 rounded-xl border bg-card p-3 shadow-sm"
-            >
+            <li key={a.id} className="min-w-0 p-4 sm:px-0">
               <div className="flex min-w-0 items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-xs text-muted-foreground">用户名</p>
@@ -87,7 +84,7 @@ export function AccountsTable({
                 </div>
               </dl>
 
-              <div className="mt-3 flex justify-end border-t pt-2">
+              <div className="mt-2 flex justify-end">
                 <Link
                   href={`/owner/accounts/${a.id}`}
                   prefetch={false}
@@ -102,17 +99,17 @@ export function AccountsTable({
       </ul>
 
       <div className="hidden lg:block">
-        <Table label="账号列表" className="min-w-[71rem] table-fixed">
+        <Table label="账号列表" className="min-w-[58rem] table-fixed">
           <TableHeader>
             <TableRow>
-              <TableHead className="w-56">用户名</TableHead>
-              <TableHead className="w-56">姓名</TableHead>
-              <TableHead className="w-28">角色</TableHead>
+              <TableHead className="w-44">用户名</TableHead>
+              <TableHead className="w-40">姓名</TableHead>
+              <TableHead className="w-24">角色</TableHead>
               <TableHead className="w-36">岗位 / 工序</TableHead>
-              <TableHead className="w-36">电话</TableHead>
-              <TableHead className="w-20">状态</TableHead>
-              <TableHead className="w-28">创建于</TableHead>
-              <TableHead className="w-24">操作</TableHead>
+              <TableHead className="w-28">电话</TableHead>
+              <TableHead className="w-18">状态</TableHead>
+              <TableHead className="w-24">创建于</TableHead>
+              <TableHead className="w-18">操作</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>

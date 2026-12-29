@@ -39,7 +39,7 @@ export default async function NewBlankPaperPage() {
           })}
         />
       ) : (
-        <div className="space-y-4 rounded-xl border bg-card p-5">
+        <div className="space-y-4">
           <p>请先发起加工费调价，再添加纸张与规格价格。</p>
           <Link
             href="/owner/rules/customer-pricing?section=blank&start=1&purpose=processing"

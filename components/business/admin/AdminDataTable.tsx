@@ -206,7 +206,7 @@ export function AdminPagination({
               aria-disabled="true"
               className={cn(
                 buttonVariants({ variant: 'outline' }),
-                'pointer-events-none bg-muted text-muted-foreground',
+                'pointer-events-none min-h-11 min-w-11 bg-muted text-muted-foreground',
               )}
             >
               上一页
@@ -225,7 +225,7 @@ export function AdminPagination({
               aria-disabled="true"
               className={cn(
                 buttonVariants({ variant: 'outline' }),
-                'pointer-events-none bg-muted text-muted-foreground',
+                'pointer-events-none min-h-11 min-w-11 bg-muted text-muted-foreground',
               )}
             >
               下一页

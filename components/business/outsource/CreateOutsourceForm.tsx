@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { DisabledReason, PendingLink } from '@/components/ui-business';
+import { DisabledReason, MetaList, PendingLink } from '@/components/ui-business';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -141,7 +141,7 @@ export function CreateOutsourceForm({
                   id={`item-${it.id}`}
                   checked={!!selected[it.id]}
                   disabled={pending}
-                  aria-label={`#${it.sequence} · ${externalPriceBusinessText(it.name)} · 数量 ${it.quantity.toLocaleString()}`}
+                  aria-label={`#${it.sequence} ${externalPriceBusinessText(it.name)}，数量 ${it.quantity.toLocaleString()}`}
                   onCheckedChange={(checked) =>
                     setSelected((prev) => ({
                       ...prev,
@@ -150,8 +150,10 @@ export function CreateOutsourceForm({
                   }
                 />
                 <Label htmlFor={`item-${it.id}`} className="block min-w-0 flex-1 pt-3 leading-5">
-                  #{it.sequence} · {externalPriceBusinessText(it.name)} · 数量{' '}
-                  {it.quantity.toLocaleString()}
+                  <MetaList>
+                    {`#${it.sequence} ${externalPriceBusinessText(it.name)}`}
+                    {`数量 ${it.quantity.toLocaleString()}`}
+                  </MetaList>
                 </Label>
               </li>
             ))}
@@ -202,7 +204,8 @@ export function CreateOutsourceForm({
             full
           />
           <Field
-            label="供应商应付金额（人工确认，元）"
+            label="供应商应付金额（元）"
+            hint="选填，由人工确认，可回货后补录。"
             value={amount}
             disabled={pending}
             onChange={setAmount}
@@ -226,9 +229,6 @@ export function CreateOutsourceForm({
             full
           />
         </div>
-        <p className="text-xs text-muted-foreground">
-          外协金额选填，回货后可补录。
-        </p>
       </section>
 
       {state?.status === 'error' ? (
@@ -238,7 +238,7 @@ export function CreateOutsourceForm({
             <ul className="list-disc space-y-1 pl-5 tabular-nums">
               {state.quantityChanges.map((change) => (
                 <li key={change.orderItemId}>
-                  {`#${change.sequence} · ${externalPriceBusinessText(change.name)}：原为 ${change.expected.toLocaleString()} 个，现为 ${change.current.toLocaleString()} 个`}
+                  {`#${change.sequence} ${externalPriceBusinessText(change.name)}：原为 ${change.expected.toLocaleString()} 个，现为 ${change.current.toLocaleString()} 个`}
                 </li>
               ))}
             </ul>
@@ -246,7 +246,7 @@ export function CreateOutsourceForm({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-start gap-3">
         {!pending && (chosenIds.length === 0 || supplierName === '') ? (
           <DisabledReason
             cause="prerequisite"
@@ -288,8 +288,10 @@ function Field({
   full,
   type = 'text',
   inputMode,
+  hint,
 }: {
   label: string;
+  hint?: string;
   value: string;
   disabled: boolean;
   onChange: (v: string) => void;
@@ -300,11 +302,10 @@ function Field({
 }) {
   const inputId = useId();
   const errorId = `${inputId}-error`;
+  const hintId = `${inputId}-hint`;
   return (
     <div className={full ? 'sm:col-span-2' : undefined}>
-      <Label htmlFor={inputId} className="text-xs text-muted-foreground">
-        {label}
-      </Label>
+      <Label htmlFor={inputId}>{label}</Label>
       <Input
         id={inputId}
         type={type}
@@ -313,8 +314,8 @@ function Field({
         onChange={(e) => onChange(e.target.value)}
         inputMode={inputMode}
         aria-invalid={errors.length > 0}
-        aria-describedby={errors.length > 0 ? errorId : undefined}
-        className={`mt-1 ${errors.length > 0 ? 'border-destructive' : ''}`}
+        aria-describedby={errors.length > 0 ? errorId : hint ? hintId : undefined}
+        className={`mt-2 ${errors.length > 0 ? 'border-destructive' : ''}`}
       />
       {errors.length > 0 ? (
         <p
@@ -323,6 +324,10 @@ function Field({
           aria-live="polite"
         >
           {errors[0]}
+        </p>
+      ) : hint ? (
+        <p id={hintId} className="mt-1 text-xs text-muted-foreground">
+          {hint}
         </p>
       ) : null}
     </div>

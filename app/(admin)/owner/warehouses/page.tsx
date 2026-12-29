@@ -2,10 +2,7 @@ import { WarehouseMaintenance } from '@/components/business/warehouse/WarehouseM
 import { randomUUID } from 'node:crypto';
 import { Suspense } from 'react';
 import Link from 'next/link';
-import {
-  ArrowRightLeft,
-  ClipboardCheck,
-} from 'lucide-react';
+import { ClipboardCheck } from 'lucide-react';
 import { createStockTransferAction } from '@/actions/owner-inventory';
 import { ActiveStatusBadge } from '@/components/business/master-data/ActiveStatusBadge';
 import { PurchaseOrderStatusBadge } from '@/components/business/purchase/PurchaseStatusBadge';
@@ -13,10 +10,11 @@ import { StockTransferForm } from '@/components/business/warehouse/StockTransfer
 import { WarehouseForms } from '@/components/business/warehouse/WarehouseForms';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
-import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
+import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   ErrorBoundary,
+  MetaList,
   PageHeader,
   SlowLoadingHint,
   StatCard,
@@ -58,7 +56,7 @@ export default async function OwnerWarehousesPage() {
       <PageHeader
         title="仓库/库位"
         actions={
-          <Link href="/owner/materials/count" className={buttonVariants()}>
+          <Link href="/owner/materials/count" className={buttonVariants({ variant: 'outline' })}>
             <ClipboardCheck aria-hidden />
             库存盘点
           </Link>
@@ -75,31 +73,36 @@ export default async function OwnerWarehousesPage() {
         </Suspense>
       </ErrorBoundary>
 
-      <section className="grid gap-6 xl:grid-cols-2" aria-label="最近仓库单据">
-        <ErrorBoundary
-          scope="section"
-          title="最近调拨单暂时无法加载"
-          description="其他仓库数据仍可使用；请重试最近调拨单区域。"
-          className="h-full"
-        >
-          <Suspense fallback={<DocumentListSkeleton title="最近调拨单" />}>
-            <RecentStockTransfersContent
-              recentTransfersPromise={recentTransfersPromise}
-            />
-          </Suspense>
-        </ErrorBoundary>
-        <ErrorBoundary
-          scope="section"
-          title="最近盘点单暂时无法加载"
-          description="其他仓库数据仍可使用；请重试最近盘点单区域。"
-          className="h-full"
-        >
-          <Suspense fallback={<DocumentListSkeleton title="最近盘点单" />}>
-            <RecentInventoryCountsContent
-              recentCountsPromise={recentCountsPromise}
-            />
-          </Suspense>
-        </ErrorBoundary>
+      <section
+        className="grid divide-y rounded-xl border bg-card shadow-sm xl:grid-cols-2 xl:divide-x xl:divide-y-0"
+        aria-label="最近仓库单据"
+      >
+        <div className="min-w-0 p-5">
+          <ErrorBoundary
+            scope="section"
+            title="最近调拨单暂时无法加载"
+            description="其他仓库数据仍可使用；请重试最近调拨单区域。"
+          >
+            <Suspense fallback={<DocumentListSkeleton title="最近调拨单" />}>
+              <RecentStockTransfersContent
+                recentTransfersPromise={recentTransfersPromise}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        </div>
+        <div className="min-w-0 p-5">
+          <ErrorBoundary
+            scope="section"
+            title="最近盘点单暂时无法加载"
+            description="其他仓库数据仍可使用；请重试最近盘点单区域。"
+          >
+            <Suspense fallback={<DocumentListSkeleton title="最近盘点单" />}>
+              <RecentInventoryCountsContent
+                recentCountsPromise={recentCountsPromise}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        </div>
       </section>
 
       <ErrorBoundary
@@ -125,10 +128,7 @@ async function WarehouseDashboardContent({
 
   return (
     <>
-      <StatGroup className="sm:grid-cols-2 xl:grid-cols-6">
-        <StatCard label="启用仓库" value={`${dashboard.metrics.warehouseCount}`} />
-        <StatCard label="启用库位" value={`${dashboard.metrics.activeLocationCount}`} />
-        <StatCard label="有库存库位" value={`${dashboard.metrics.stockPositionCount}`} />
+      <StatGroup className="grid-cols-3">
         <StatCard label="待收货明细" value={`${dashboard.metrics.pendingReceiptLineCount}`} />
         <StatCard label="今日收货单" value={`${dashboard.metrics.todayReceiptCount}`} />
         <StatCard
@@ -165,9 +165,7 @@ async function WarehouseDashboardContent({
       </section>
 
       <section className="rounded-xl border bg-card p-5 shadow-sm">
-        <div className="mb-4">
-          <h2 className="flex items-center gap-2 font-semibold"><ArrowRightLeft className="size-4" aria-hidden />库位调拨</h2>
-        </div>
+        <h2 className="mb-4 font-semibold">库位调拨</h2>
         <StockTransferForm
           action={createStockTransferAction}
           materials={dashboard.materials}
@@ -205,7 +203,7 @@ async function WarehouseDashboardContent({
                 <tr key={transaction.id} className="border-b last:border-0">
                   <td className="px-3 py-2 whitespace-nowrap">{formatDateTimeShanghai(transaction.occurredAt)}</td>
                   <td className="px-3 py-2"><div>{externalPriceBusinessText(transaction.material.name)}</div><div className="font-sans tabular-nums text-xs text-muted-foreground">{transaction.material.code}</div></td>
-                  <td className="px-3 py-2"><Badge variant={transaction.direction === 'IN' ? 'outline' : 'secondary'}>{transaction.direction === 'IN' ? '入库' : '出库'} · {txReasonLabel(transaction.reasonType)}</Badge></td>
+                  <td className="px-3 py-2">{transaction.direction === 'IN' ? '入库' : '出库'}，{txReasonLabel(transaction.reasonType)}</td>
                   <td className="px-3 py-2">{transaction.warehouse?.name ?? '—'} / {transaction.location?.name ?? '—'}</td>
                   <td className="whitespace-nowrap px-3 py-2 text-right font-sans tabular-nums">{transaction.direction === 'IN' ? '+' : '-'}{formatDecimalQuantity(transaction.quantity)} {transaction.material.unit}</td>
                   <td className="px-3 py-2">{transaction.operator.displayName}</td>
@@ -234,7 +232,12 @@ async function RecentStockTransfersContent({
       rows={recentTransfers.map((transfer) => ({
         id: transfer.id,
         number: transfer.transferNo,
-        description: `${externalPriceBusinessText(transfer.material.name)} · ${recordedLocationLabel(transfer.sourceLocation)} → ${recordedLocationLabel(transfer.destinationLocation)}`,
+        description: (
+          <MetaList>
+            {externalPriceBusinessText(transfer.material.name)}
+            {`${recordedLocationLabel(transfer.sourceLocation)} → ${recordedLocationLabel(transfer.destinationLocation)}`}
+          </MetaList>
+        ),
         quantity: `${transfer.quantity} ${transfer.material.unit}`,
         time: formatDateTimeShanghai(transfer.occurredAt),
       }))}
@@ -256,7 +259,12 @@ async function RecentInventoryCountsContent({
       rows={recentCounts.map((count) => ({
         id: count.id,
         number: count.countNo,
-        description: `${count.items.length} 条库位明细 · ${count.countedBy.displayName}`,
+        description: (
+          <MetaList>
+            {`${count.items.length} 条库位明细`}
+            {count.countedBy.displayName}
+          </MetaList>
+        ),
         quantity: `${count.items.filter((item) => Number(item.difference) !== 0).length} 条差异`,
         time: formatDateTimeShanghai(count.countedAt),
       }))}
@@ -274,7 +282,8 @@ async function WarehouseSettingsContent({
   return (
     <Disclosure className="rounded-xl border bg-card p-5 shadow-sm">
       <DisclosureSummary className="font-semibold">
-        仓库与库位设置
+        <span>仓库与库位设置</span>
+        <DisclosureIndicator />
       </DisclosureSummary>
       <div className="mt-5 space-y-5">
         <WarehouseForms
@@ -285,9 +294,9 @@ async function WarehouseSettingsContent({
             isActive: warehouse.isActive,
           }))}
         />
-        <div className="divide-y">
+        <div className="divide-y border-t">
           {dashboard.warehouses.map((warehouse) => (
-            <div key={warehouse.id} className="py-5 first:pt-0 last:pb-0">
+            <div key={warehouse.id} className="py-5 last:pb-0">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="font-medium">{warehouse.name}</div>
@@ -303,23 +312,25 @@ async function WarehouseSettingsContent({
                 </div>
               </div>
               <WarehouseMaintenance kind="warehouse" id={warehouse.id} name={warehouse.name} isActive={warehouse.isActive} isDefault={warehouse.isDefault} updatedAt={warehouse.updatedAt.toISOString()} />
-              <div className="mt-4 grid gap-3 xl:grid-cols-2">
+              <div className="mt-4 grid gap-x-6 gap-y-3 xl:grid-cols-2">
                 {warehouse.locations.map((location) => (
                   <div
                     key={location.id}
-                    className="space-y-3 rounded-lg bg-muted/40 p-3 text-sm"
+                    className="space-y-3 border-t pt-3 text-sm"
                   >
-                    <div>
-                      <div>{location.name}</div>
-                      <div className="font-sans tabular-nums text-xs text-muted-foreground">
-                        {location.code}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div>{location.name}</div>
+                        <div className="font-sans tabular-nums text-xs text-muted-foreground">
+                          {location.code}
+                        </div>
                       </div>
-                    </div>
-                    <div className="flex gap-2">
-                      {location.isDefault ? (
-                        <Badge variant="outline">默认</Badge>
-                      ) : null}
-                      <ActiveStatusBadge active={location.isActive} />
+                      <div className="flex gap-2">
+                        {location.isDefault ? (
+                          <Badge variant="outline">默认</Badge>
+                        ) : null}
+                        <ActiveStatusBadge active={location.isActive} />
+                      </div>
                     </div>
                     <WarehouseMaintenance kind="location" id={location.id} name={location.name} isActive={location.isActive} isDefault={location.isDefault} parentActive={warehouse.isActive} updatedAt={location.updatedAt.toISOString()} />
                   </div>
@@ -337,9 +348,9 @@ function EmptyRow({ columns, text }: { columns: number; text: string }) {
   return <TableEmptyState colSpan={columns} title={text} />;
 }
 
-function DocumentList({ title, empty, rows }: { title: string; empty: string; rows: { id: string; number: string; description: string; quantity: string; time: string }[] }) {
+function DocumentList({ title, empty, rows }: { title: string; empty: string; rows: { id: string; number: string; description: React.ReactNode; quantity: string; time: string }[] }) {
   return (
-    <div className="rounded-xl border bg-card p-5 shadow-sm">
+    <div>
       <h2 className="mb-4 font-semibold">{title}</h2>
       {rows.length === 0 ? <p className="text-sm text-muted-foreground">{empty}</p> : <div className="divide-y">{rows.map((row) => <div key={row.id} className="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"><div><div className="font-sans tabular-nums text-sm font-medium">{row.number}</div><div className="mt-1 text-xs text-muted-foreground">{row.description}</div><div className="mt-1 text-xs text-muted-foreground">{row.time}</div></div><span className="whitespace-nowrap font-sans text-sm tabular-nums">{row.quantity}</span></div>)}</div>}
     </div>
@@ -352,12 +363,12 @@ function WarehouseDashboardSkeleton() {
       <span className="sr-only">正在加载仓库数据</span>
       <div
         aria-hidden="true"
-        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6"
+        className="grid grid-cols-3 divide-x rounded-xl border bg-card shadow-sm"
       >
-        {Array.from({ length: 6 }, (_, index) => (
-          <div key={index} className="space-y-3 rounded-xl border bg-card p-4 shadow-sm">
-            <Skeleton className="h-4 w-20 motion-reduce:animate-none" />
-            <Skeleton className="h-7 w-16 motion-reduce:animate-none" />
+        {Array.from({ length: 3 }, (_, index) => (
+          <div key={index} className="space-y-3 p-4">
+            <Skeleton className="h-4 w-full max-w-20 motion-reduce:animate-none" />
+            <Skeleton className="h-7 w-full max-w-16 motion-reduce:animate-none" />
           </div>
         ))}
       </div>
@@ -381,7 +392,7 @@ function DocumentListSkeleton({ title }: { title: string }) {
     <div
       aria-busy="true"
       aria-live="polite"
-      className="h-full space-y-4 rounded-xl border bg-card p-5 shadow-sm"
+      className="space-y-4"
     >
       <h2 className="font-semibold">{title}</h2>
       <span className="sr-only">正在加载{title}</span>

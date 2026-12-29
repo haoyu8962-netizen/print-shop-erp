@@ -30,10 +30,8 @@ export default async function SalesBillsPage({ searchParams }: { searchParams: P
     <div className="min-w-0 space-y-6">
       <PageHeader title={SALES_BILL_PAGE_TITLE} />
       <section id="sales-bill-results" aria-labelledby="sales-bill-results-title" className="scroll-mt-24 space-y-4">
-        <div>
-          <h2 id="sales-bill-results-title" className="font-semibold">月账单列表</h2>
-          <p className="mt-1 text-sm text-muted-foreground">当前筛选 · {result.total} 张账单</p>
-        </div>
+        <h2 id="sales-bill-results-title" className="sr-only">月账单列表</h2>
+        <p className="text-sm text-muted-foreground">{filters.status || filters.period ? '当前筛选' : '全部账期'} {result.total} 张账单</p>
         <StatGroup className="grid-cols-2 sm:grid-cols-3">
           <StatCard label={statusRegistry.DRAFT.label} value={formatMoney(summary.DRAFT.amount)} hint="金额未定稿" className="col-span-2 sm:col-span-1" />
           <StatCard label={statusRegistry.CONFIRMED.label} value={formatMoney(summary.CONFIRMED.amount)} />
@@ -50,16 +48,16 @@ export default async function SalesBillsPage({ searchParams }: { searchParams: P
             </label>
             <label className="grid gap-1 text-xs text-muted-foreground">账期<Input name="period" type="month" defaultValue={filters.period ?? ''} className="w-auto" /></label>
             <Button type="submit" variant="outline">筛选</Button>
-            <FilterClearLink formId="sales-bill-filters" href="/sales/bills" className={buttonVariants({ variant: 'ghost' })}>清除筛选</FilterClearLink>
+            {filters.status || filters.period ? <FilterClearLink formId="sales-bill-filters" href="/sales/bills" className={buttonVariants({ variant: 'ghost' })}>清除筛选</FilterClearLink> : null}
           </Form>
           {rows.length > 0 ? <SalesBillExportButton href={buildTableHref('/api/sales/bills/export', {}, { period: filters.period, status: filters.status })} label="导出当前筛选 CSV" /> : null}
         </div>
-        {rows.length === 0 ? <EmptyState title="当前筛选条件下暂无账单" /> : <SalesBillsList rows={rows} returnTo={buildTableHref('/sales/bills', {}, { period: filters.period, status: filters.status, page: result.page })} />}
-        <AdminPagination basePath="/sales/bills" page={result.page} pageCount={result.pageCount} total={result.total} queryParams={{ period: filters.period, status: filters.status }} />
+        {rows.length === 0 ? <EmptyState title={filters.status || filters.period ? '当前筛选条件下暂无账单' : '暂无账单'} /> : <SalesBillsList rows={rows} returnTo={buildTableHref('/sales/bills', {}, { period: filters.period, status: filters.status, page: result.page })} />}
+        {result.total > 0 ? <AdminPagination basePath="/sales/bills" page={result.page} pageCount={result.pageCount} total={result.total} queryParams={{ period: filters.period, status: filters.status }} /> : null}
       </section>
       {result.trend.length > 0 ? (
         <Disclosure className="min-w-0 border-t pt-3">
-          <DisclosureSummary className="justify-between gap-3 px-2">
+          <DisclosureSummary className="justify-between gap-3">
             查看账期金额分布<ChevronDown aria-hidden className="size-4 shrink-0 transition-transform group-open:rotate-180" />
           </DisclosureSummary>
           <div className="pt-3"><SalesBillOverview months={result.trend} status={filters.status} /></div>

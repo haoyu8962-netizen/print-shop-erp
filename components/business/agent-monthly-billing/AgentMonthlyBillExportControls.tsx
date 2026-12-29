@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { FileSpreadsheet, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import {
   requestAgentMonthlyBillExportAction,
   type AgentMonthlyBillExportActionResult,
@@ -13,7 +13,7 @@ import {
 } from '@/generated/prisma/enums';
 import { Button } from '@/components/ui/button';
 import { SalesBillExportButton } from '@/components/business/billing/SalesBillExportButton';
-import { StatusBadge } from '@/components/ui-business';
+import { MetaList, StatusBadge } from '@/components/ui-business';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
 import { AGENT_MONTHLY_BILL_EXPORT_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 
@@ -147,20 +147,11 @@ export function AgentMonthlyBillExportControls({
   }
 
   return (
-    <section className="space-y-4 rounded-xl border bg-card p-4 shadow-sm">
+    <section aria-label="导出账单" className="space-y-3">
       <p role="status" aria-live="polite" className="sr-only">
         {liveMessage}
       </p>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="flex items-center gap-2 font-semibold">
-            <FileSpreadsheet aria-hidden="true" className="size-4" />
-            导出账单
-          </h2>
-          <p className="mt-1 text-xs text-muted-foreground">
-            导出当前筛选结果。下载文件保留 24 小时。
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center gap-3">
         <form action={action} aria-busy={pending}>
           <input type="hidden" name="requestKey" value={requestKey} />
           <input type="hidden" name="period" value={filter.period ?? ''} />
@@ -174,15 +165,16 @@ export function AgentMonthlyBillExportControls({
             {pending ? '正在提交…' : `导出当前结果（${filteredTotal} 张）`}
           </Button>
         </form>
+        <p className="text-xs text-muted-foreground">下载文件保留 24 小时。</p>
       </div>
       {feedback ? <ActionFeedback state={feedback} /> : null}
       {pendingIds.length > 0 && pollingIssue?.signature === pendingSignature ? <p className="text-sm text-muted-foreground">{pollingIssue.message}</p> : null}
       {recent.length === 0 && feedback?.status === 'error' ? <Button type="button" variant="outline" onClick={refresh}>刷新导出记录</Button> : null}
 
       {recent.length > 0 ? (
-        <div className="border-t pt-3">
+        <div>
           <div className="flex items-center justify-between gap-3">
-            <h3 className="text-sm font-medium">最近导出</h3>
+            <h2 className="text-sm font-medium">最近导出</h2>
             {pendingIds.length > 0 || feedback?.status === 'error' ? (
               <Button
                 type="button"
@@ -195,7 +187,7 @@ export function AgentMonthlyBillExportControls({
               </Button>
             ) : null}
           </div>
-          <ul className="mt-2 divide-y" aria-label="月账单最近导出">
+          <ul className="mt-2 divide-y border-y" aria-label="月账单最近导出">
             {recent.map((item) => {
               const definition =
                 AGENT_MONTHLY_BILL_EXPORT_STATUS_REGISTRY[item.status];
@@ -208,12 +200,12 @@ export function AgentMonthlyBillExportControls({
                     <p className="admin-wrap-anywhere font-medium">
                       {item.fileName}
                     </p>
-                    <p className="text-xs text-muted-foreground">
-                      {formatDateTimeShanghai(new Date(item.createdAt))} ·{' '}
+                    <MetaList className="text-xs text-muted-foreground">
+                      {formatDateTimeShanghai(new Date(item.createdAt))}
                       {item.status === AgentMonthlyBillExportStatus.READY
                         ? `${item.matchedBillCount} 张账单`
-                        : definition.label}
-                    </p>
+                        : null}
+                    </MetaList>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <StatusBadge tone={definition.tone} dot={definition.dot}>

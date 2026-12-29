@@ -69,7 +69,7 @@ export default async function ExternalSalesPriceVisualFixturePage({
     name: VISUAL_TIER_SIZE,
     categoryLabel: '彩印基础加工费',
     subjectLabel: VISUAL_TIER_PAPER,
-    quantityLabel: '7 个数量档·1,000 / 2,000 / 3,000 / 4,000 / 5,000 / 10,000 / 20,000 个',
+    quantityLabel: '1,000 / 2,000 / 3,000 / 4,000 / 5,000 / 10,000 / 20,000 个',
     calculationLabel: perPiece ? '按个计价' : '整批固定总价',
     currentAmountLabel: perPiece ? '¥ 0.19–¥ 0.52 / 个' : '¥ 295.00–¥ 2,300.00 / 批',
     draftAmountLabel: hasDraft

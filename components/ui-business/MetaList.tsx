@@ -1,7 +1,7 @@
 import { Children, Fragment } from 'react';
 import { cn } from '@/lib/utils';
 
-export type MetaListProps = {
+type MetaListProps = {
   children: React.ReactNode;
   className?: string;
 };

@@ -84,7 +84,7 @@ export function ResetPasswordForm({ userId }: { userId: string }) {
         <ActionNotice tone="success" title="密码已重置" />
       ) : null}
 
-      <PendingButton pending={pending} pendingLabel="正在重置密码…">
+      <PendingButton pending={pending} pendingLabel="正在重置密码…" variant="outline">
         重置密码
       </PendingButton>
     </form>

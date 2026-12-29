@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { StatusBadge } from '@/components/ui-business';
+import { MetaList, StatusBadge } from '@/components/ui-business';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { OrderStatusBadge } from '@/components/business/order/OrderStatusBadge';
 import { UrgentBadge } from '@/components/business/order/UrgentBadge';
@@ -91,7 +91,7 @@ export async function PendingShipmentsWatchlist({
       {result.rows.slice(0, DASHBOARD_PREVIEW_LIMIT).map((row) => (
         <li
           key={row.id}
-          className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-3 px-4 py-3 text-sm"
+          className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-3 py-3 text-sm"
         >
           <div className="min-w-0">
             <OrderIdentity {...row} />
@@ -126,7 +126,7 @@ export async function DueOrdersWatchlist({
       {result.rows.slice(0, DASHBOARD_PREVIEW_LIMIT).map((row) => (
         <li
           key={row.id}
-          className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-3 px-4 py-3 text-sm"
+          className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-3 py-3 text-sm"
         >
           <div className="min-w-0">
             <OrderIdentity {...row} />
@@ -154,7 +154,7 @@ export async function OverdueOutsourcingWatchlist({
       {rows.slice(0, DASHBOARD_PREVIEW_LIMIT).map((row) => (
         <li
           key={row.id}
-          className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-3 px-4 py-3 text-sm"
+          className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-3 py-3 text-sm"
         >
           <div className="min-w-0">
             <Link className={linkClass} href={`/foreman/outsource/${row.id}`}>
@@ -180,9 +180,11 @@ function OverReportQuantities({ row }: { row: OverReportRow }) {
   return row.quantities ? (
     <div className="space-y-1 text-xs text-muted-foreground">
       <p className="font-sans tabular-nums">实际合计 {row.quantities.totalQty}</p>
-      <p>
-        合格 {row.quantities.completedQty} · 不良 {row.quantities.defectQty} · 返工 {row.quantities.reworkQty}
-      </p>
+      <MetaList>
+        <>合格 {row.quantities.completedQty}</>
+        <>不良 {row.quantities.defectQty}</>
+        <>返工 {row.quantities.reworkQty}</>
+      </MetaList>
     </div>
   ) : (
     <span className="text-xs text-muted-foreground">
@@ -204,14 +206,15 @@ export async function OverReportsWatchlist({
       emptyText="近 7 天无超计划报工记录"
     >
       {result.rows.slice(0, DASHBOARD_PREVIEW_LIMIT).map((row) => (
-        <li key={row.id} className="space-y-2 px-4 py-3 text-sm">
+        <li key={row.id} className="space-y-2 py-3 text-sm">
           <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
             <Link className={linkClass} href={`/orders/${row.orderId}`}>
               {row.orderNo}
             </Link>
-            <span className="text-xs text-muted-foreground">
-              {row.operatorDisplayName} · {formatDateTimeShanghai(row.createdAt)}
-            </span>
+            <MetaList className="text-xs text-muted-foreground">
+              {row.operatorDisplayName}
+              {formatDateTimeShanghai(row.createdAt)}
+            </MetaList>
           </div>
           <OverReportQuantities row={row} />
         </li>

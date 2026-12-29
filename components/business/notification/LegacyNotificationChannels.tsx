@@ -1,7 +1,6 @@
 import Link from 'next/link';
-import { ChevronDown } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/button';
-import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
+import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
 
 type LegacyChannel = {
   id: string;
@@ -24,11 +23,11 @@ export function LegacyNotificationChannels({
     <Disclosure
       open={open}
       data-slot="legacy-notification-channels"
-      className="rounded-lg border bg-muted/20 px-4"
+      className="border-y"
     >
       <DisclosureSummary className="gap-2">
-        <ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
-        旧版通知记录（{channels.length}）· 已归档
+        旧版通知记录（{channels.length}，已归档）
+        <DisclosureIndicator />
       </DisclosureSummary>
       <div className="space-y-3 pb-4 text-sm">
         <p className="text-muted-foreground">

@@ -93,7 +93,7 @@ export function ChannelForm(props: Props) {
         )}
         <FieldError fieldId="channelKey" messages={fieldErrors?.channelKey} />
         <p id="channelKey-hint" className="text-xs text-muted-foreground">
-          英文小写、数字或下划线，例如 <code>scheduling_group</code>。
+          {isCreate ? '英文小写、数字或下划线。' : '创建后不可修改。'}
         </p>
       </div>
 
@@ -128,8 +128,9 @@ export function ChannelForm(props: Props) {
         </p>
       ) : null}
 
-      <label className="flex min-h-11 cursor-pointer items-center gap-1 rounded-lg border bg-background pr-3 text-sm has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:text-muted-foreground">
+      <label className="flex min-h-11 cursor-pointer items-center gap-1 pr-3 text-sm has-[[data-disabled]]:cursor-not-allowed has-[[data-disabled]]:text-muted-foreground">
         <Checkbox
+          className="-ml-3"
           id="isActive"
           name="isActive"
           checked={isActive}
@@ -154,7 +155,7 @@ export function ChannelForm(props: Props) {
       ) : null}
 
       {state?.status === 'error' ? (
-        <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+        <p role="alert" className="text-sm text-destructive">
           {state.message}
         </p>
       ) : null}

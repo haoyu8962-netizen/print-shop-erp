@@ -62,7 +62,7 @@ describe('CreateBundleForm state contract', () => {
     );
   });
 
-  it('按“工单名称 · 外部销售”指认候选工单，缺失时给出明确占位', () => {
+  it('按工单名称和外部销售指认候选工单，缺失时给出明确占位', () => {
     const html = render([
       ...eligible,
       {
@@ -75,9 +75,9 @@ describe('CreateBundleForm state contract', () => {
       },
     ]);
     const headers = (html.match(/<th[^>]*>[^<]*<\/th>/g) ?? []).map((cell) => cell.replace(/<[^>]+>/g, ''));
-    expect(headers).toEqual(['工单号', '工单名称 · 外部销售', 'CDR 数', '提交时间', '']);
-    expect(html).toContain('<td class="px-3 py-2">中秋礼盒 · 桂林</td>');
-    expect(html).toContain('<td class="px-3 py-2">未命名工单 · 外部销售未填</td>');
+    expect(headers).toEqual(['工单号', '工单名称', '外部销售', 'CDR 数', '提交时间', '']);
+    expect(html).toContain('<td class="px-3 py-2">中秋礼盒</td><td class="px-3 py-2">桂林</td>');
+    expect(html).toContain('<td class="px-3 py-2">未命名工单</td><td class="px-3 py-2">未填</td>');
     expect(html).not.toContain('客户');
   });
 
@@ -136,7 +136,7 @@ describe('CreateBundleForm state contract', () => {
     expect(html).toContain('回执 bundle-2');
     expect(html).toContain('https://files.example.test/bundle-2');
     expect(html).toContain('data-slot="env-notice"');
-    expect(html).toContain('border-l-info-neutral');
+    expect(html).toContain('text-info-neutral-foreground');
     expect(html).not.toContain('bg-warning');
   });
 });

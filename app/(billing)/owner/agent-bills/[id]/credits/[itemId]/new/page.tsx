@@ -7,7 +7,7 @@ import { findUnfinishedAdjustments } from '@/lib/agent-monthly-billing/unfinishe
 import { billAdjustmentKind, billScopedHref, remainingCreditAmount } from '@/lib/agent-monthly-billing/presentation';
 import { createAgentMonthlyBillCreditAction, resumeAgentMonthlyBillCreditAction } from '@/actions/agent-monthly-bill';
 import { CreateAgentMonthlyBillCreditForm } from '@/components/business/agent-monthly-billing/AgentMonthlyBillForms';
-import { PageHeader } from '@/components/ui-business';
+import { MetaList, PageHeader } from '@/components/ui-business';
 import { BreadcrumbEntity, BreadcrumbParent } from '@/components/business/admin/breadcrumb-entity';
 import { formatMoney } from '@/lib/dashboard/format';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
@@ -15,7 +15,7 @@ import { formatDateTimeShanghai } from '@/lib/format/dates';
 export const metadata = { title: '录入抵扣或补收' };
 
 function adjustmentSummary(row: { requestedAmount: Decimal.Value; createdAt: Date }) {
-  return `${billAdjustmentKind(row.requestedAmount)} ${formatMoney(new Decimal(row.requestedAmount).abs())} · ${formatDateTimeShanghai(row.createdAt)}`;
+  return `${billAdjustmentKind(row.requestedAmount)} ${formatMoney(new Decimal(row.requestedAmount).abs())}，${formatDateTimeShanghai(row.createdAt)}`;
 }
 
 export default async function CreditPage({ params, searchParams }: { params: Promise<{ id: string; itemId: string }>; searchParams?: Promise<{ returnTo?: string | string[] }> }) {
@@ -35,8 +35,8 @@ export default async function CreditPage({ params, searchParams }: { params: Pro
     {/* 返回月账单由面包屑父级承担，带上原列表的筛选（returnTo）；父级显示账单标题。 */}
     <BreadcrumbEntity label={`${bill.period} · ${bill.agentDisplayNameSnapshot}`} />
     <BreadcrumbParent href={billScopedHref(`/owner/agent-bills/${id}`, returnTo)} />
-    <PageHeader title="录入抵扣或补收" subtitle={`${bill.period} · ${item.orderNoSnapshot}`} />
-    <p className="break-words">{bill.agentDisplayNameSnapshot} · <span className="break-all">{bill.agentUsernameSnapshot}</span></p>
+    <PageHeader title="录入抵扣或补收" subtitle={<MetaList>{bill.period}{item.orderNoSnapshot}</MetaList>} />
+    <MetaList className="break-words">{bill.agentDisplayNameSnapshot}<span className="break-all">{bill.agentUsernameSnapshot}</span></MetaList>
     <dl className="grid gap-4 sm:grid-cols-2">
       <div><dt className="text-sm text-muted-foreground">原结算金额</dt><dd>{formatMoney(item.settledFeeSnapshot)}</dd></div>
       <div><dt className="text-sm text-muted-foreground">本工单可新增的抵扣金额</dt><dd>{formatMoney(remaining)}</dd></div>

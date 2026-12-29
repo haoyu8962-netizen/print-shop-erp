@@ -1,8 +1,6 @@
 import Form from 'next/form';
 import Link from 'next/link';
-import {
-  Search,
-} from 'lucide-react';
+import { Search } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { requirePermission } from '@/lib/auth/permissions';
@@ -46,9 +44,22 @@ function stockValueText(value: string | null): string {
 
 type DashboardTotals = Awaited<ReturnType<typeof getMaterialInventoryDashboard>>['totals'];
 
-function stockValueBasis({ stockValue, missingCostCount }: DashboardTotals): string {
+function missingCostNote({ stockValue, missingCostCount }: DashboardTotals): string {
   if (missingCostCount === 0) return '库存 × 参考成本';
   return `${missingCostCount} 种有库存的物料缺少参考成本，${stockValue === null ? '暂时无法计算' : '未计入'}`;
+}
+
+/** 没有发生的方向不占一行，两个方向都没有时只留一个空值。 */
+function Movement({ stockIn, stockOut, unit }: { stockIn: string; stockOut: string; unit: string }) {
+  const hasIn = Number(stockIn) !== 0;
+  const hasOut = Number(stockOut) !== 0;
+  if (!hasIn && !hasOut) return '—';
+  return (
+    <>
+      {hasIn ? <div>入 {qty(stockIn, unit)}</div> : null}
+      {hasOut ? <div>出 {qty(stockOut, unit)}</div> : null}
+    </>
+  );
 }
 
 export default async function ForemanMaterialsPage({ searchParams }: PageProps) {
@@ -68,12 +79,7 @@ export default async function ForemanMaterialsPage({ searchParams }: PageProps) 
         }
       />
 
-      <StatGroup className="sm:grid-cols-2 xl:grid-cols-5">
-        <StatCard
-          label="物料总数"
-          value={`${dashboard.totals.materialCount} 种`}
-          hint={`${dashboard.totals.activeMaterialCount} 种启用`}
-        />
+      <StatGroup className="grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="低于安全库存"
           value={`${dashboard.totals.lowStockCount} 种`}
@@ -81,7 +87,7 @@ export default async function ForemanMaterialsPage({ searchParams }: PageProps) 
         <StatCard
           label={dashboard.totals.stockValue !== null && dashboard.totals.missingCostCount > 0 ? '已知库存金额' : '库存金额'}
           value={stockValueText(dashboard.totals.stockValue)}
-          hint={stockValueBasis(dashboard.totals)}
+          hint={missingCostNote(dashboard.totals)}
         />
         <StatCard
           label="今日入库"
@@ -94,12 +100,11 @@ export default async function ForemanMaterialsPage({ searchParams }: PageProps) 
       </StatGroup>
 
       {/* next/form 软导航不重建非受控字段：key 取已应用查询，提交 / 清除 / 后退时按 URL 重建。 */}
-      {/* 宽度：与下方物料表格卡片同宽（全宽、同为 rounded-xl 卡片），左右边缘对齐。 */}
       <Form
         id={MATERIAL_FILTER_FORM_ID}
         key={JSON.stringify([q])}
         action="/foreman/materials"
-        className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-3 shadow-sm sm:flex-row"
+        className="flex min-w-0 flex-col gap-2 sm:flex-row"
       >
         <div className="relative min-w-0 flex-1">
           <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -148,12 +153,11 @@ export default async function ForemanMaterialsPage({ searchParams }: PageProps) 
                 </td>
                 <td className="px-4 py-3">
                   <div>{MATERIAL_CATEGORY_LABELS[row.category]}</div>
-                  <div className="mt-1 text-xs text-muted-foreground">
-                    {row.specification
-                      ? externalPriceBusinessText(row.specification)
-                      : '—'}{' '}
-                    · {row.unit}
-                  </div>
+                  {row.specification ? (
+                    <div className="mt-1 text-xs text-muted-foreground">
+                      {externalPriceBusinessText(row.specification)}
+                    </div>
+                  ) : null}
                 </td>
                 <td className="px-4 py-3 text-right font-sans tabular-nums">
                   {qty(row.currentStock, row.unit)}
@@ -162,12 +166,10 @@ export default async function ForemanMaterialsPage({ searchParams }: PageProps) 
                   {row.safetyStock ? qty(row.safetyStock, row.unit) : '—'}
                 </td>
                 <td className="px-4 py-3 text-right font-sans tabular-nums text-xs">
-                  <div>入 {qty(row.todayIn, row.unit)}</div>
-                  <div>出 {qty(row.todayOut, row.unit)}</div>
+                  <Movement stockIn={row.todayIn} stockOut={row.todayOut} unit={row.unit} />
                 </td>
                 <td className="px-4 py-3 text-right font-sans tabular-nums text-xs">
-                  <div>入 {qty(row.totalIn, row.unit)}</div>
-                  <div>出 {qty(row.totalOut, row.unit)}</div>
+                  <Movement stockIn={row.totalIn} stockOut={row.totalOut} unit={row.unit} />
                 </td>
                 <td className="px-4 py-3 text-right font-sans tabular-nums">
                   {stockValueText(row.stockValue)}

@@ -14,7 +14,7 @@ import {
 } from '@/lib/dashboard/owner-watchlist';
 import { formatMoney } from '@/lib/dashboard/format';
 import { DASHBOARD_PREVIEW_LIMIT } from '@/lib/dashboard/attention';
-import { ErrorBoundary, PageHeader, StatCard, StatGroup } from '@/components/ui-business';
+import { ErrorBoundary, MetaList, PageHeader, StatCard, StatGroup } from '@/components/ui-business';
 import { buttonVariants } from '@/components/ui/button';
 import {
   OrderAttentionLoading,
@@ -95,7 +95,7 @@ export default async function OwnerDashboardPage({ searchParams = Promise.resolv
           <NotificationAttention countPromise={recentNotificationFailuresPromise} />
         </Suspense>
       </ErrorBoundary>
-      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2">
+      <div className="grid min-w-0 items-start gap-x-8 gap-y-4 lg:grid-cols-2">
         <ErrorBoundary
           scope="section"
           title="交期预警暂时无法加载"
@@ -118,7 +118,7 @@ export default async function OwnerDashboardPage({ searchParams = Promise.resolv
           </Suspense>
         </ErrorBoundary>
       </div>
-      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2">
+      <div className="grid min-w-0 items-start gap-x-8 gap-y-4 lg:grid-cols-2">
         <ErrorBoundary
           scope="section"
           title="超期外协暂时无法加载"
@@ -206,9 +206,10 @@ async function MonthlyStatsSection({
       label="本月已出账金额"
       value={formatMoney(monthly.total)}
       hint={(
-        <>
-          本月已收 {formatMoney(monthly.paid)} · 待收款 {formatMoney(monthly.outstanding)}
-        </>
+        <MetaList>
+          <>本月已收 {formatMoney(monthly.paid)}</>
+          <>待收款 {formatMoney(monthly.outstanding)}</>
+        </MetaList>
       )}
     />
   );

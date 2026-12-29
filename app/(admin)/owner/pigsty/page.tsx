@@ -1,6 +1,4 @@
-import {
-  TriangleAlert,
-} from 'lucide-react';
+import { TriangleAlert } from 'lucide-react';
 import { PageHeader, StatCard, StatGroup, StatusBadge, TableScrollArea } from '@/components/ui-business';
 import { OpsReadinessBadge } from '@/components/business/ops/OpsReadinessBadge';
 import { SensitiveColumnMaskingBadge } from '@/components/business/ops/SensitiveColumnMaskingBadge';
@@ -45,7 +43,7 @@ async function read<T>(promise: Promise<T>): Promise<ReadState<T>> {
 }
 
 function blockersLabel(blockers: readonly string[]): string {
-  return blockers.length > 0 ? blockers.join(', ') : '无阻塞项';
+  return blockers.length > 0 ? blockers.join(', ') : '—';
 }
 
 function ErrorPanel({ title, error }: { title: string; error: string }) {
@@ -97,7 +95,6 @@ function PigstyReadinessSummary({ ops, searchIndexes, security, partitions }: {
       <StatCard
         label="主机定时任务"
         value={`${HOST_CRON_TASKS.length} 项`}
-        hint="是否已安装需在应用主机查看"
       />
       {ops.ok ? (
         <StatCard
@@ -119,7 +116,7 @@ function PigstyReadinessSummary({ ops, searchIndexes, security, partitions }: {
           hint={
             searchIndexes.data.some((row) => row.blockers.length > 0)
               ? '存在必需扩展、索引或拼音列缺口'
-              : '搜索必需的扩展、索引和拼音列就绪'
+              : undefined
           }
         />
       ) : (
@@ -137,7 +134,7 @@ function PigstyReadinessSummary({ ops, searchIndexes, security, partitions }: {
               ? '部分就绪'
               : '未就绪'
           }
-          hint={`${security.data.policyCount} 条敏感列策略 · ${security.data.auditTableCount} 张审计候选表`}
+          hint={`${security.data.policyCount} 条敏感列策略、${security.data.auditTableCount} 张审计候选表`}
         />
       ) : (
         <StatCard
@@ -153,7 +150,7 @@ function PigstyReadinessSummary({ ops, searchIndexes, security, partitions }: {
           hint={
             partitions.data.some((row) => row.blockers.length > 0)
               ? '仍有表结构切换阻塞项'
-              : '候选表无阻塞项'
+              : undefined
           }
         />
       ) : (
@@ -233,11 +230,6 @@ export default async function PigstyOpsPage() {
         >
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             <ExtensionLine
-              name="数据库 HTTP 调度（已退役）"
-              ready={false}
-              blockers={['database_http_scheduler_retired']}
-            />
-            <ExtensionLine
               name="pg_stat_statements"
               ready={ops.data.readyForQueryStats}
               blockers={ops.data.blockers.filter((b) =>
@@ -290,7 +282,7 @@ export default async function PigstyOpsPage() {
       {security.ok || sensitiveColumns.ok || auditTables.ok ? (
         <Section
           title="脱敏与审计"
-          description="anon 标签和 pgaudit 授权只输出建议 SQL，实际启用由 Pigsty 运维执行。"
+          description="建议 SQL 由 Pigsty 运维执行后才生效。"
         >
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             {security.ok ? (
@@ -337,7 +329,6 @@ export default async function PigstyOpsPage() {
       {partitions.ok ? (
         <Section
           title="分区维护"
-          description="当前只做 pg_partman 候选表预检，不自动重写现有主键和外键。"
         >
           <TableScrollArea label="分区维护预检" className="rounded-lg border bg-card">
             <table className="w-full min-w-[780px] text-sm">
@@ -417,7 +408,7 @@ function SearchReadinessTable({ rows }: { rows: SearchIndexReadiness[] }) {
   return (
     <Section
       title="搜索索引预检"
-      description="工单、商品和物料搜索上线前，确认必需扩展、索引和拼音列齐全，并执行 EXPLAIN 检查真实生产计划。列出缺失的拼音列时，先安装 pg_pinyin，再执行 SELECT app_ops.ensure_pinyin_search_columns(); 转换。"
+      description="缺少拼音列时，先安装 pg_pinyin，再执行 SELECT app_ops.ensure_pinyin_search_columns();"
     >
       <TableScrollArea label="搜索索引预检" className="rounded-lg border bg-card">
         <table className="w-full min-w-[980px] text-sm">
@@ -426,7 +417,7 @@ function SearchReadinessTable({ rows }: { rows: SearchIndexReadiness[] }) {
               <th className="px-3 py-2 font-medium">搜索面</th>
               <th className="px-3 py-2 font-medium">状态</th>
               <th className="px-3 py-2 font-medium">缺失项</th>
-              <th className="px-3 py-2 font-medium">可选增强</th>
+              <th className="px-3 py-2 font-medium">可选项缺失</th>
               <th className="px-3 py-2 font-medium">EXPLAIN SQL</th>
             </tr>
           </thead>
@@ -465,10 +456,10 @@ function SearchReadinessTable({ rows }: { rows: SearchIndexReadiness[] }) {
                 <td className="px-3 py-2 text-xs text-muted-foreground">
                   <div className="space-y-1">
                     <div>
-                      可选扩展缺失：{compactList(row.missingOptionalExtensions)}
+                      扩展：{compactList(row.missingOptionalExtensions)}
                     </div>
                     <div>
-                      可选索引缺失：{compactList(row.missingOptionalIndexes)}
+                      索引：{compactList(row.missingOptionalIndexes)}
                     </div>
                   </div>
                 </td>
@@ -518,9 +509,11 @@ function ExtensionLine({
     <div className="flex items-start justify-between gap-3 border-b pb-3">
       <div className="min-w-0">
         <div className="text-sm font-medium">{name}</div>
-        <div className="mt-1 break-words text-xs text-muted-foreground">
-          {blockersLabel(blockers)}
-        </div>
+        {blockers.length > 0 ? (
+          <div className="mt-1 break-words text-xs text-muted-foreground">
+            {blockersLabel(blockers)}
+          </div>
+        ) : null}
       </div>
       <OpsReadinessBadge ready={ready} blockers={blockers} />
     </div>
@@ -531,7 +524,7 @@ function HostCronTable() {
   return (
     <Section
       title="主机定时任务"
-      description="按 deploy/crontab.example 列出全部任务，时间均为上海时间。实际安装了哪些，请在应用主机执行 sudo crontab -l 核对；手工执行命令时，需带上其中的 APP_PUBLIC_URL 与 CRON_SECRET_FILE。"
+      description="时间均为上海时间。实际安装情况请在应用主机执行 sudo crontab -l 核对；手工执行命令时，需带上其中的 APP_PUBLIC_URL 与 CRON_SECRET_FILE。"
     >
       <TableScrollArea label="主机定时任务" className="rounded-lg border bg-card">
         <table className="w-full min-w-[760px] text-sm">
@@ -568,7 +561,7 @@ function RetiredDatabaseCronTable({ rows }: { rows: CronHttpJobReadiness[] }) {
   return (
     <Section
       title="历史记录：数据库旧调度"
-      description="数据库调度已停用，以下时间不再生效，仅供查阅。现行任务见上方“主机定时任务”。"
+      description="以下计划已停用，现行任务见上方“主机定时任务”。"
     >
       <TableScrollArea label="数据库旧调度记录" className="rounded-lg border bg-card">
         <table className="w-full min-w-[760px] text-sm">
@@ -610,7 +603,6 @@ function QueryObservabilityTable({
   return (
     <Section
       title="查询观测候选"
-      description="用于定位搜索、Dashboard、账单、库存和薪资路径的慢查询。"
     >
       <TableScrollArea label="查询观测候选" className="rounded-lg border bg-card">
         <table className="w-full min-w-[920px] text-sm">
@@ -638,15 +630,15 @@ function QueryObservabilityTable({
                       {row.routePath}
                     </div>
                   </td>
-                  <td className="px-3 py-2">
-                    <StatusBadge tone="info">{row.suggestedExtension}</StatusBadge>
-                  </td>
+                  <td className="px-3 py-2 font-mono text-xs">{row.suggestedExtension}</td>
                   <td className="px-3 py-2">
                     <div className="space-y-1">
                       <OpsReadinessBadge ready={ready} blockers={row.blockers} />
-                      <div className="max-w-[220px] break-words text-xs text-muted-foreground">
-                        {blockersLabel(row.blockers)}
-                      </div>
+                      {row.blockers.length > 0 ? (
+                        <div className="max-w-[220px] break-words text-xs text-muted-foreground">
+                          {blockersLabel(row.blockers)}
+                        </div>
+                      ) : null}
                     </div>
                   </td>
                   <td className="px-3 py-2">

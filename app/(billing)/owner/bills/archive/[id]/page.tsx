@@ -5,7 +5,7 @@ import { getAdminBillDetail } from '@/lib/bill';
 import { isLegacyOpeningBillPayment } from '@/lib/bill/payment-display';
 import { formatMoney } from '@/lib/dashboard/format';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
-import { PageHeader, TableEmptyState, TableScrollArea, ReceiptNotice } from '@/components/ui-business';
+import { MetaList, PageHeader, TableEmptyState, TableScrollArea, ReceiptNotice } from '@/components/ui-business';
 import { readReceipt } from '@/lib/admin/receipt';
 import { BillStatusBadge } from '@/components/business/bill/BillStatusBadge';
 import { BreadcrumbEntity } from '@/components/business/admin/breadcrumb-entity';
@@ -32,8 +32,8 @@ export default async function LegacyBillArchiveDetailPage({ params, searchParams
       <ReceiptNotice receipt={receipt} messages={{ issued: () => ({ title: '账单已出账', description: '账单已发出，进入应收跟进。' }) }} />
       <BreadcrumbEntity label={`${bill.period} · #${bill.sequence}`} />
       <PageHeader
-        title={`${bill.period} · #${bill.sequence} · ${bill.salesUser.displayName}`}
-        subtitle={`发单 ${formatDateTimeShanghai(bill.issuedAt)} · 结清 ${formatDateTimeShanghai(bill.paidAt)}`}
+        title={`${bill.period} #${bill.sequence} ${bill.salesUser.displayName}`}
+        subtitle={<MetaList>{`发单 ${formatDateTimeShanghai(bill.issuedAt)}`}{`结清 ${formatDateTimeShanghai(bill.paidAt)}`}</MetaList>}
         status={<BillStatusBadge status={bill.status} />}
       />
       <section className="grid gap-4 rounded-xl border bg-card p-5 shadow-sm sm:grid-cols-3">
@@ -79,11 +79,14 @@ export default async function LegacyBillArchiveDetailPage({ params, searchParams
           <ul className="mt-3 divide-y text-sm">
             {payments.map((payment) => (
               <li key={payment.id} className="flex flex-wrap justify-between gap-3 py-3">
-                <span>
-                  {isLegacyOpeningBillPayment(payment)
-                    ? '历史期初 · 时间未知'
-                    : `${formatDateTimeShanghai(payment.paidAt)} · ${payment.paymentMethod ?? '未记录方式'}`}
-                </span>
+                {isLegacyOpeningBillPayment(payment) ? (
+                  <span>历史期初（时间未知）</span>
+                ) : (
+                  <MetaList>
+                    {formatDateTimeShanghai(payment.paidAt)}
+                    {payment.paymentMethod ?? '未记录方式'}
+                  </MetaList>
+                )}
                 <strong className="font-sans tabular-nums">{formatMoney(payment.amount)}</strong>
               </li>
             ))}

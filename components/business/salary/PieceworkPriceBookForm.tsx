@@ -59,7 +59,7 @@ export function PieceworkPriceBookForm({ books, now, personal, cancellationEnabl
     <h2 id="piecework-heading" className="font-semibold">计件工价</h2>
     <div className="space-y-3 text-sm text-muted-foreground">
       {personal ? <p>当前模式：{current && !current.useUnifiedRates ? '个人工价' : '统一工价'}，适用于本账号的生产计件工资。</p> : <>
-        <p>统一工价适用于使用统一工价的生产师傅。已启用个人工价的师傅，按账号中生效的个人工价计算。</p>
+        <p>已启用个人工价的师傅，按账号中生效的个人工价计算；其他生产师傅使用统一工价。</p>
         <Link href="/owner/accounts" className="inline-flex min-h-11 items-center underline underline-offset-4">到师傅账号设置个人工价</Link>
       </>}
       {(!personal || personal.lane === 'PARTIAL' || personal.lane === 'FULL') && <div className="space-y-3">
@@ -87,16 +87,16 @@ export function PieceworkPriceBookForm({ books, now, personal, cancellationEnabl
     {!draft && canEdit && template && template.effectiveFrom > now && <p className="text-sm">新草稿将沿用待生效的第 {template.version} 版工价；其计划时间为 {formatDateTimeShanghai(new Date(template.effectiveFrom))}。</p>}
     {!draft && canEdit && <form aria-busy={pending} action={action}><Button type="submit" name="intent" value="create" disabled={pending}>{pending ? '正在创建…' : '新建调价草稿'}</Button></form>}
     {draft && canEdit && <DraftEditor unifiedReference={unifiedReference} personal={Boolean(personal)} fields={fields} key={`${draft.version}:${draft.updatedAt}`} draft={draft} previous={previous} action={action} pending={pending} fieldErrors={state?.fieldErrors} />}
-    <div className="divide-y border-t">
+    <div className="divide-y border-t empty:hidden">
       {books.filter((b) => b.status !== 'DRAFT').map((book) => <Disclosure key={book.version} className="py-3" open={cancelled?.id === book.id || ['CURRENT', 'SCHEDULED'].includes(versionStatus(book, now))}>
-        <DisclosureSummary ref={(node) => { if (node) summaries.current.set(book.id, node); else summaries.current.delete(book.id); }} className="flex-wrap gap-2">第 {book.version} 版 <VersionBadge status={versionStatus(book, now)} /> · {formatDateTimeShanghai(new Date(book.effectiveFrom))}</DisclosureSummary>
+        <DisclosureSummary ref={(node) => { if (node) summaries.current.set(book.id, node); else summaries.current.delete(book.id); }} className="flex-wrap gap-x-3 gap-y-1">第 {book.version} 版 <VersionBadge status={versionStatus(book, now)} /> <span className="font-normal text-muted-foreground">{formatDateTimeShanghai(new Date(book.effectiveFrom))}</span></DisclosureSummary>
         {personal && <p className="mt-3 text-sm">{book.useUnifiedRates ? '使用统一工价' : '使用个人工价'}</p>}
         <dl className="mt-3 grid gap-3 sm:grid-cols-2">
           {(book.useUnifiedRates ? [] : allFields.filter((f) => (!personal || book.rules.some((r) => r.unit === f.unit)) && (!('column' in f) || rateFor(book, f) !== ''))).map((field) => <div key={field.key}><dt className="text-sm text-muted-foreground">{field.label}</dt><dd>{rateFor(book, field) || '未配置'} {rateFor(book, field) && field.unitLabel}</dd></div>)}
         </dl>
         {!personal && <p className="mt-3 break-words text-sm">调价依据：{book.sourceName}</p>}
         <p className="break-words text-sm">调整说明：{book.publishNote}</p>
-        {book.status === 'CANCELLED' && <p className="mt-3 break-words text-sm">取消原因：{book.cancelReason}{book.cancelledAt ? ` · ${formatDateTimeShanghai(new Date(book.cancelledAt))}` : ''}</p>}
+        {book.status === 'CANCELLED' && <p className="mt-3 break-words text-sm">取消原因：{book.cancelReason}{book.cancelledAt ? `（${formatDateTimeShanghai(new Date(book.cancelledAt))}）` : ''}</p>}
         {book.status === 'CANCELLED' && draft && canEdit && <Link className="inline-flex min-h-11 items-center text-sm underline" href="#piecework-draft">继续编辑调价草稿</Link>}
         {cancellationEnabled && book.status === 'PUBLISHED' && book.effectiveFrom > now && <CancelPieceworkPlan workerId={personal?.workerId ?? null} targetId={book.id} hasDraft={Boolean(draft)} onSuccess={(message) => setCancelled({ id: book.id, message, previousResult: state })} />}
       </Disclosure>)}
@@ -117,7 +117,7 @@ function DraftEditor({ draft, previous, action, pending, fieldErrors, fields, pe
   const validTime = effective && Number.isFinite(new Date(`${effective}+08:00`).getTime());
   const ready = Boolean((personal || draft.sourceName) && draft.publishNote.length >= 2 && (draft.useUnifiedRates || fields.filter((f) => f.key !== 'box' && (personal || f.key !== 'bag')).every((field) => rateFor(draft, field))));
   return <div id="piecework-draft" className="space-y-4">
-    <p className="text-sm font-medium">第 {draft.version} 版 · 草稿</p>
+    <h3 className="text-sm font-medium">第 {draft.version} 版草稿</h3>
     {/* React 会在提交结束后重置表单；保存失败须保留输入，保存成功由草稿版本的 key 重建。 */}
     <form aria-busy={pending} action={action} onReset={(event) => event.preventDefault()} onChange={() => { setDirty(true); setReview(false); }} className="space-y-4">
       <input type="hidden" name="version" value={draft.version} />
@@ -126,7 +126,7 @@ function DraftEditor({ draft, previous, action, pending, fieldErrors, fields, pe
       {personal && <div className="space-y-1 text-sm"><label htmlFor="piecework-personal-mode">工价模式</label><NativeSelect id="piecework-personal-mode" name="useUnifiedRates" value={unified ? 'true' : 'false'} onChange={(e) => setUnified(e.target.value === 'true')} disabled={pending}><option value="true">使用统一工价</option><option value="false">使用个人工价</option></NativeSelect></div>}
       <fieldset disabled={pending} className="grid min-w-0 gap-4 sm:grid-cols-2">
         {(personal && unified ? [] : fields).map((field) => <label key={field.key} className="space-y-1 text-sm" htmlFor={`piecework-${field.key}`}>
-          <span>{field.label}（{field.unitLabel}）{(field.key === 'box' || (!personal && field.key === 'bag')) ? ' · 选填' : ''}</span>
+          <span>{field.label}（{field.unitLabel}）{(field.key === 'box' || (!personal && field.key === 'bag')) ? '（选填）' : ''}</span>
           <Input id={`piecework-${field.key}`} name={field.key} aria-invalid={Boolean(fieldErrors?.[field.key])} aria-describedby={fieldErrors?.[field.key] ? `piecework-${field.key}-message` : undefined} inputMode="decimal" defaultValue={rateFor(draft, field) || ('defaultValue' in field ? field.defaultValue : field.key === 'partial' ? DEFAULT_FOIL_WAGES.PARTIAL.pieceRate : field.key === 'full' ? DEFAULT_FOIL_WAGES.FULL.pieceRate : '')} placeholder="待录" maxLength={15} pattern="[0-9]{1,10}(\.[0-9]{1,4})?" />
           {fieldErrors?.[field.key]?.map((message) => <FormMessage key={message} fieldId={`piecework-${field.key}`} tone="error">{message}</FormMessage>)}
         </label>)}
@@ -141,7 +141,7 @@ function DraftEditor({ draft, previous, action, pending, fieldErrors, fields, pe
       </div>
       {dirty && <FormMessage fieldId="piecework-save">请先保存修改再发布。</FormMessage>}
     </form>
-    {review && <form aria-busy={pending} action={action} className="space-y-4 rounded-lg border bg-muted/20 p-4" aria-label="发布工价">
+    {review && <form aria-busy={pending} action={action} className="space-y-4 border-t pt-4" aria-label="发布工价">
       <h3 className="font-medium">发布第 {draft.version} 版工价</h3>
       {personal && <p className="text-sm">工价模式：{!previous || previous.useUnifiedRates ? '统一工价' : '个人工价'} → {draft.useUnifiedRates ? '统一工价' : '个人工价'}</p>}
       <ul className="space-y-2 text-sm">

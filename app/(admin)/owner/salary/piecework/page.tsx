@@ -11,7 +11,7 @@ import { formatMoney } from '@/lib/dashboard/format';
 import { getPieceworkSettlementDay } from '@/lib/salary/piecework-settlement';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { EmptyState, PageHeader, StatCard, StatGroup, TableScrollArea, ReceiptNotice, FilterClearLink } from '@/components/ui-business';
+import { EmptyState, MetaList, PageHeader, StatCard, StatGroup, TableScrollArea, ReceiptNotice, FilterClearLink } from '@/components/ui-business';
 import { PieceworkSettlementStatusBadge } from '@/components/business/salary/SalaryStatusBadge';
 import { readReceipt } from '@/lib/admin/receipt';
 import {
@@ -89,20 +89,20 @@ export default async function PieceworkSettlementPage({
         title="工序计件结算"
         actions={
           <div className="flex flex-wrap gap-2">
-            <a
-              href={`/api/salary/piecework-settlements/export?from=${workDate}&to=${workDate}${status ? `&status=${status}` : ''}`}
-              className={buttonVariants({ variant: 'outline' })}
-              download
-            >
-              <Download className="mr-2 size-4" />
-              导出计件结算
-            </a>
             <Link
               href="/owner/salary/daily"
               className={buttonVariants({ variant: 'ghost' })}
             >
               查看历史日薪
             </Link>
+            <a
+              href={`/api/salary/piecework-settlements/export?from=${workDate}&to=${workDate}${status ? `&status=${status}` : ''}`}
+              className={buttonVariants({ variant: 'outline' })}
+              download
+            >
+              <Download className="size-4" />
+              导出计件结算
+            </a>
           </div>
         }
       />
@@ -131,7 +131,7 @@ export default async function PieceworkSettlementPage({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-semibold">待锁定报工</h2>
-              <p className="text-sm text-muted-foreground">含出勤日薪，以及只完成浮雕、激凸等非计件工艺的日薪。当天提成与日薪保底合并结算；全天请假且当天只有管理员代登记的，只计提成、不计日薪保底。</p>
+              <p className="text-sm text-muted-foreground">含出勤日薪和只完成非计件工艺的日薪，当天提成与日薪保底合并结算。</p>
             </div>
             <LockPieceworkSettlementDayForm
               key={workDate}
@@ -143,7 +143,7 @@ export default async function PieceworkSettlementPage({
           {data.candidates.length === 0 ? (
             <EmptyState
               icon={FileText}
-              title={`${formatYmd(workDate)} 没有待锁定报工`}
+              title={`${formatYmd(workDate)} 暂无待锁定报工`}
             />
           ) : (
             <TableScrollArea label="待锁定报工明细" className="rounded-xl border bg-card shadow-sm">
@@ -167,19 +167,19 @@ export default async function PieceworkSettlementPage({
                         </p>
                       </td>
                       <td className="px-4 py-3 text-xs">
-                        {Object.entries(row.operationCounts)
-                          .map(([label, count]) => `${label} ${count}`)
-                          .join(' · ')}
+                        <MetaList>
+                          {Object.entries(row.operationCounts).map(([label, count]) => `${label} ${count}`)}
+                        </MetaList>
                       </td>
                       <td className="px-4 py-3 text-center font-sans tabular-nums">
                         {row.reportCount} / {row.orderCount}
                       </td>
                       <td className="px-4 py-3 text-right font-sans tabular-nums font-medium">
                         <span className="whitespace-nowrap">{row.reportCount || row.applies ? formatMoney(row.payableAmount) : row.obligations.every(item => item.status === 'WAGES_DUE') ? '待补发' : '待核定'}</span>
-                        {row.applies && <p className="text-xs text-muted-foreground">提成 {formatMoney(row.reportAmount)} · 日薪补足 {formatMoney(row.adjustmentAmount)}</p>}
+                        {row.applies && <p><MetaList className="justify-end text-xs font-normal text-muted-foreground"><>提成 {formatMoney(row.reportAmount)}</><>日薪补足 {formatMoney(row.adjustmentAmount)}</></MetaList></p>}
                         {row.minimumExclusion && <p className="text-xs text-muted-foreground">全天请假，代登记只计提成、不计日薪保底</p>}
                         {row.pendingPricing > 0 && <p className="text-sm text-warning-foreground">待补录提成 {row.pendingPricing} 笔</p>}
-                        {row.obligations.map(item => <p key={item.id}><Link href={`/orders/${item.orderId}#production-job-${item.jobId}`} className="inline-flex min-h-11 items-center text-sm underline">{item.kind === 'SUPPLEMENT' ? '提成待补发' : item.status === 'WAGES_DUE' ? '工资待补发' : item.status === 'REQUESTED' ? '数量待核定' : '历史生产待核对'} · {item.orderName} · v{item.version}</Link></p>)}
+                        {row.obligations.map(item => <p key={item.id}><Link href={`/orders/${item.orderId}#production-job-${item.jobId}`} className="inline-flex min-h-11 items-center text-sm underline">{item.kind === 'SUPPLEMENT' ? '提成待补发' : item.status === 'WAGES_DUE' ? '工资待补发' : item.status === 'REQUESTED' ? '数量待核定' : '历史生产待核对'}：{item.orderName}（v{item.version}）</Link></p>)}
                       </td>
                       <td className="px-4 py-3 text-right">
                         {row.settled && <p className="text-xs text-muted-foreground">当日工资已锁定</p>}
@@ -207,14 +207,13 @@ export default async function PieceworkSettlementPage({
         {data.settlements.length === 0 ? (
           <EmptyState
             icon={FileText}
-            title={`${formatYmd(workDate)} 暂无符合筛选的结算`}
+            title={status ? `${formatYmd(workDate)} 没有匹配的结算` : `${formatYmd(workDate)} 暂无已锁定结算`}
           />
         ) : (
           <TableScrollArea label="已锁定计件结算" className="rounded-xl border bg-card shadow-sm">
             <table className="w-full min-w-[860px] text-sm">
               <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
                 <tr>
-                  <th className="px-4 py-2 text-left">日期</th>
                   <th className="px-4 py-2 text-left">报工人</th>
                   <th className="px-4 py-2 text-center">明细</th>
                   <th className="px-4 py-2 text-right">报工金额</th>
@@ -227,9 +226,6 @@ export default async function PieceworkSettlementPage({
               <tbody className="divide-y">
                 {data.settlements.map((row) => (
                   <tr key={row.id}>
-                    <td className="whitespace-nowrap px-4 py-3 font-sans tabular-nums">
-                      {formatYmd(row.workDate)}
-                    </td>
                     <td className="px-4 py-3">
                       <p className="font-medium">{row.reporter.displayName}</p>
                       <p className="text-xs text-muted-foreground">
@@ -261,13 +257,14 @@ export default async function PieceworkSettlementPage({
                           href={`/owner/salary/piecework/${row.id}`}
                           className={buttonVariants({
                             size: 'sm',
-                            variant: 'outline',
+                            variant: 'ghost',
                           })}
                         >
                           核对明细
                         </Link>
                         {row.status === PieceworkSettlementStatus.LOCKED ? (
                           <MarkPieceworkSettlementPaidForm
+                            triggerVariant="outline"
                             settlementId={row.id}
                             reporterName={row.reporter.displayName}
                             workDate={row.workDate}
@@ -322,12 +319,12 @@ function FilterBar({
       <Button type="submit" variant="outline">
         筛选
       </Button>
-      <FilterClearLink formId="salary-piecework-filters"
+      {status || workDate !== yesterdayShanghai() ? <FilterClearLink formId="salary-piecework-filters"
         href="/owner/salary/piecework"
         className={buttonVariants({ variant: 'ghost' })}
       >
         清除筛选
-      </FilterClearLink>
+      </FilterClearLink> : null}
     </Form>
   );
 }

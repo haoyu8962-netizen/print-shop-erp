@@ -63,7 +63,7 @@ export function OutsourceActions({
     `外协厂：${supplierName}`,
     `关联工单：${orderNo ?? '未关联'}`,
     `总数量：${totalQty?.toLocaleString() ?? '未填写'}`,
-  ].join(' · ');
+  ].join('，');
   const visibleReceiveState = receivePending ? null : receiveState;
   const visibleCancelState = cancelPending ? null : cancelState;
 
@@ -89,7 +89,7 @@ export function OutsourceActions({
           data-risk-level="L2"
         >
           <div className="flex min-w-0 flex-wrap items-end gap-3">
-            <label className="grid min-w-0 gap-1 text-sm text-muted-foreground">
+            <label className="grid min-w-0 gap-1 text-sm">
               回货日期（可留空，默认为今天）
               <Input
                 type="date"
@@ -118,7 +118,7 @@ export function OutsourceActions({
               onConfirm={() => {
                 confirmedReceiveRef.current = true;
               }}>
-              <ConfirmActionDialog action="确认该外协单已回货" changes={[{ label: `${contextLabel} · 回货日期（计划 → 实际）`, old: expectedDateLabel, new: formatYmd(actualDate, '今天') }]} consequences={[
+              <ConfirmActionDialog action="确认该外协单已回货" changes={[{ label: `${contextLabel}。回货日期（计划 → 实际）`, old: expectedDateLabel, new: formatYmd(actualDate, '今天') }]} consequences={[
                 '外协单将进入已回货终态，不能直接回退。',
                 '本操作不会自动确认外协应付金额，也不会记录付款。',
                 '若内部工序与外协均已完成，关联工单将自动完工并发送通知。',

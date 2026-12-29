@@ -47,9 +47,9 @@ export function GenerateBillsForm({ defaultPeriod }: Props) {
           <span role="status" className="text-xs text-muted-foreground">
             {state.period} 已处理 {state.generatedCount} 位销售
             {state.supplementalCount > 0
-              ? ` · 新建 ${state.supplementalCount} 张补充账单`
+              ? `，新建 ${state.supplementalCount} 张补充账单`
               : ''}
-            {state.errorCount > 0 ? ` · ${state.errorCount} 个失败` : ''}
+            {state.errorCount > 0 ? `，${state.errorCount} 个失败` : ''}
           </span>
         ) : null}
       </div>

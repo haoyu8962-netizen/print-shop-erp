@@ -12,10 +12,10 @@ export function SalesBillOverview({ months, status }: { months: Month[]; status?
   const total = (row: Month) => new Decimal(row.draft).plus(row.confirmed).plus(row.paid);
   const max = Decimal.max(0, ...months.map(total));
   const width = (amount: string) => `${max.isZero() ? 0 : new Decimal(amount).div(max).times(100).toNumber()}%`;
-  return <section aria-labelledby="sales-bill-overview-title" className="min-w-0 space-y-3 rounded-xl border bg-card p-4">
+  return <section aria-labelledby="sales-bill-overview-title" className="min-w-0 space-y-3">
     <div>
       <h2 id="sales-bill-overview-title" className="font-semibold">账期概览</h2>
-      <p className="mt-1 text-sm text-muted-foreground">全部账单 · 最近 {months.length} 个账期</p>
+      <p className="mt-1 text-sm text-muted-foreground">全部账单，最近 {months.length} 个账期</p>
     </div>
     <ul aria-label="我的账期概览" className="grid min-w-0 gap-x-6 gap-y-1 lg:grid-cols-2">
       {months.map((month) => <li key={month.period} className="min-w-0">

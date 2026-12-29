@@ -1,10 +1,10 @@
 import Decimal from 'decimal.js';
 import Link from 'next/link';
 import { OrderCostCategory } from '@/generated/prisma/enums';
-import { Badge } from '@/components/ui/badge';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
 import { listOrderCostEntryDetails } from '@/lib/bill/costing';
 
+import { MetaList } from '@/components/ui-business';
 import { formatMoney } from '@/lib/dashboard/format';
 import { formatUnitPrice } from '@/lib/format/unit-price';
 type CostOrder = Parameters<typeof listOrderCostEntryDetails>[0];
@@ -53,33 +53,33 @@ export function BillCostEntryList({
                   >
                     {row.sourceOrderNo}
                   </Link>
-                  <Badge variant="outline">
+                  <span className="text-xs text-muted-foreground">
                     {row.source === 'rework' ? '重做单' : '原单'}
-                  </Badge>
+                  </span>
                 </div>
                 <span>{COST_LABELS[row.entry.category]}</span>
                 <div className="admin-wrap-anywhere">
                   <p>
                     {row.entry.description}
                     {row.entry.quantity
-                      ? ` · ${String(row.entry.quantity)} ${row.entry.unit ?? ''}`
+                      ? `，${String(row.entry.quantity)} ${row.entry.unit ?? ''}`
                       : ''}
                     {row.entry.unitPrice
                       ? ` × ${formatUnitPrice(row.entry.unitPrice)}`
                       : ''}
                     {row.includedInCostTotal
                       ? ''
-                      : ' · 已有自动流水，未重复计入合计'}
+                      : '（已有自动流水，未重复计入合计）'}
                   </p>
                   {row.entry.remark ? (
                     <p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">
                       备注：{row.entry.remark}
                     </p>
                   ) : null}
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    录入人：{row.entry.createdBy.displayName} ·{' '}
+                  <MetaList className="mt-1 text-xs text-muted-foreground">
+                    {`录入人：${row.entry.createdBy.displayName}`}
                     {formatDateTimeShanghai(row.entry.createdAt)}
-                  </p>
+                  </MetaList>
                 </div>
                 <span className="font-sans tabular-nums">
                   {formatMoney(row.entry.amount)}

@@ -2,7 +2,7 @@ import { VerifiedDraftReceipt } from '@/components/business/form-drafts/Verified
 import { cache } from 'react';
 import { notFound } from 'next/navigation';
 import { ActiveStatusBadge } from '@/components/business/master-data/ActiveStatusBadge';
-import { PageHeader, TableEmptyState, TableScrollArea, ReceiptNotice } from '@/components/ui-business';
+import { MetaList, PageHeader, TableEmptyState, TableScrollArea, ReceiptNotice } from '@/components/ui-business';
 import { readReceipt } from '@/lib/admin/receipt';
 import { ToggleBomActiveButton } from '@/components/business/bom/ToggleBomActiveButton';
 import { requirePermission } from '@/lib/auth/permissions';
@@ -27,10 +27,10 @@ async function targetLabel(
 ): Promise<string> {
   if (!bom) return '—';
   if (bom.blankPaperMaterial) {
-    return `${externalPriceBusinessText(bom.blankPaperMaterial.name)} ${externalPriceBusinessText(bom.blankPaperMaterial.specification ?? '')} · ${BLANK_SPECIFICATIONS.find((spec) => spec.key === bom.blankSpecificationKey)?.label ?? bom.blankSpecificationKey}`;
+    return `${externalPriceBusinessText(bom.blankPaperMaterial.name)} ${externalPriceBusinessText(bom.blankPaperMaterial.specification ?? '')}，${BLANK_SPECIFICATIONS.find((spec) => spec.key === bom.blankSpecificationKey)?.label ?? bom.blankSpecificationKey}`;
   }
   if (bom.product) {
-    return `${bom.product.code ? `${bom.product.code} · ` : ''}${externalPriceBusinessText(bom.product.name)}`;
+    return `${externalPriceBusinessText(bom.product.name)}${bom.product.code ? `（${bom.product.code}）` : ''}`;
   }
   if (bom.categoryNode) {
     // 名称链消歧跨父级重名的分类
@@ -38,7 +38,7 @@ async function targetLabel(
     const label =
       categoryChainLabelMap(nodes).get(bom.categoryNode.id) ??
       bom.categoryNode.name;
-    return `分类 · ${externalPriceBusinessText(label)}`;
+    return `分类：${externalPriceBusinessText(label)}`;
   }
   return '—';
 }
@@ -80,7 +80,13 @@ export default async function OwnerBomDetailPage({ params, searchParams }: PageP
       <BreadcrumbEntity label={externalPriceBusinessText(bom.name)} />
       <PageHeader
         title={externalPriceBusinessText(bom.name)}
-        subtitle={`${await targetLabel(bom)} · 版本 ${bom.version} · 基准产量 ${bom.baseQuantity}`}
+        subtitle={
+          <MetaList>
+            {await targetLabel(bom)}
+            {`版本 ${bom.version}`}
+            {`基准产量 ${bom.baseQuantity}`}
+          </MetaList>
+        }
         status={<ActiveStatusBadge active={bom.isActive} />}
       />
 
@@ -105,13 +111,15 @@ export default async function OwnerBomDetailPage({ params, searchParams }: PageP
                 bom.items.map((item) => (
                   <tr key={item.id} className="border-b last:border-0">
                     <td className="px-3 py-3">
-                      {item.material.code} ·{' '}
                       {externalPriceBusinessText(item.material.name)}
                       {!item.material.isActive ? (
                         <span className="ml-2 text-xs text-muted-foreground">
                           已停用
                         </span>
                       ) : null}
+                      <div className="font-sans tabular-nums text-xs text-muted-foreground">
+                        {item.material.code}
+                      </div>
                     </td>
                     <td className="px-3 py-3 text-right font-sans tabular-nums text-xs">
                       {String(item.quantity)} {item.material.unit}
@@ -127,12 +135,7 @@ export default async function OwnerBomDetailPage({ params, searchParams }: PageP
         </TableScrollArea>
       </section>
 
-      {bom.product?.category === 'BLANK_STOCK' ? <p className="text-sm text-muted-foreground">此清单用于历史工单，不能再修改。</p> : <section className="rounded-xl border bg-card p-6 shadow-sm">
-        <h2 className="mb-2 text-base font-semibold">
-          {bom.isActive ? '停用用料清单' : '启用用料清单'}
-        </h2>
-        <ToggleBomActiveButton bomId={bom.id} currentlyActive={bom.isActive} />
-      </section>}
+      {bom.product?.category === 'BLANK_STOCK' ? <p className="text-sm text-muted-foreground">此清单用于历史工单，不能再修改。</p> : <ToggleBomActiveButton bomId={bom.id} currentlyActive={bom.isActive} />}
     </div>
   );
 }

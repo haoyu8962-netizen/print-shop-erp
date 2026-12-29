@@ -1,5 +1,4 @@
 import Form from 'next/form';
-import Link from 'next/link';
 import { Suspense } from 'react';
 import { requirePermission } from '@/lib/auth/permissions';
 import {
@@ -38,7 +37,7 @@ type EligibleOrdersPromise = ReturnType<typeof listEligibleOrders>;
 type RecentBundlesPromise = ReturnType<typeof listRecentBundles>;
 
 // SPEC §3.5：CDR 汇总下载 = 管理员按日期窗口勾工单 → 生成 24h 短链
-// → 复制给外协模具厂。候选表按工单号 + “工单名称 · 外部销售” + CDR 文件数
+// → 复制给外协模具厂。候选表按工单号、工单名称、外部销售和 CDR 文件数
 // 指认工单（客户名称/简称已于 2026-09-27 停用）；下载包内容只按工单号组织。
 //
 // `from` / `to` URL query：foreman 输入起 / 止日期（YYYY-MM-DD），
@@ -163,22 +162,13 @@ async function CdrRecentBundlesSection({
         <EmptyState
           kind="no-data"
           noun="CDR 下载包"
-          onCreate={
-            <Button
-              render={<Link href="#cdr-bundle-form" prefetch={false} />}
-              nativeButton={false}
-              variant="outline"
-            >
-              去勾选候选工单
-            </Button>
-          }
         />
       ) : (
         <TableScrollArea label="CDR 下载包历史" className="rounded-xl border bg-card shadow-sm">
           <table className="w-full text-sm">
             <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
               <tr>
-                <th className="px-4 py-2 text-left">日期窗口</th>
+                <th className="px-4 py-2 text-left">日期范围</th>
                 <th className="px-4 py-2 text-right">工单数</th>
                 <th className="px-4 py-2 text-right">CDR 数</th>
                 <th className="px-4 py-2 text-left">下载链接</th>
@@ -202,9 +192,11 @@ async function CdrRecentBundlesSection({
                 return (
                   <tr key={bundle.id}>
                     <td className="px-4 py-3 font-sans tabular-nums text-xs">
-                      {formatDateShanghai(bundle.dateRangeFrom)} →{' '}
-                      {formatDateShanghai(
-                        new Date(bundle.dateRangeTo.getTime() - 1),
+                      {dateRangeLabel(
+                        formatDateShanghai(bundle.dateRangeFrom),
+                        formatDateShanghai(
+                          new Date(bundle.dateRangeTo.getTime() - 1),
+                        ),
                       )}
                     </td>
                     <td className="px-4 py-3 text-right font-sans tabular-nums">
@@ -283,6 +275,9 @@ async function CdrRecentBundlesSection({
   );
 }
 
+function dateRangeLabel(from: string, to: string) {
+  return from === to ? from : `${from} 至 ${to}`;
+}
 
 function BundleFailureMessage({ errorCode }: { errorCode: string | null }) {
   const display = cdrBundleFailureDisplay(errorCode);

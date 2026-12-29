@@ -2,7 +2,6 @@
 // 引入，不要单独 deep-import 文件路径，方便未来重构。
 
 export { MetaList } from './MetaList';
-export type { MetaListProps } from './MetaList';
 export { StatCard } from './StatCard';
 export { StatGroup } from './StatGroup';
 export type { StatCardProps, StatDelta } from './StatCard';

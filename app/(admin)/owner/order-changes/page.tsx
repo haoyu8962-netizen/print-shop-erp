@@ -25,10 +25,7 @@ import {
 } from '@/components/ui/table';
 import { AdminPagination } from '@/components/business/admin/AdminDataTable';
 import { OrderStatusBadge } from '@/components/business/order/OrderStatusBadge';
-import {
-  ChangeRequestStatusBadge,
-  ChangeRequestTypeBadge,
-} from '@/components/business/order/ChangeRequestStatusBadge';
+import { ChangeRequestTypeBadge } from '@/components/business/order/ChangeRequestStatusBadge';
 import { EmptyState, PageHeader, StatusBadge } from '@/components/ui-business';
 
 export const metadata = {
@@ -64,11 +61,11 @@ export default async function OrderChangesPage({ searchParams }: PageProps) {
     <div className="min-w-0 space-y-6">
       <PageHeader
         title="工单修改申请"
-        actions={
-          <StatusBadge tone={result.total > 0 ? 'warning' : 'neutral'}>
+        actions={result.total > 0 ? (
+          <StatusBadge tone="warning">
             待审核 {result.total}
           </StatusBadge>
-        }
+        ) : undefined}
       />
 
       {result.rows.length === 0 ? (
@@ -88,14 +85,13 @@ export default async function OrderChangesPage({ searchParams }: PageProps) {
                 className="min-w-0 rounded-xl border bg-card p-3 shadow-sm"
               >
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <ChangeRequestStatusBadge status={request.status} />
                   <ChangeRequestTypeBadge type={request.type} />
                   <span className="admin-wrap-anywhere min-w-0 font-sans text-sm font-semibold tabular-nums">
                     {request.order.orderNo}
                   </span>
                 </div>
                 <p className="admin-wrap-anywhere mt-2 text-sm font-medium">
-                  {request.order.customName ?? '未命名工单'} ·{' '}
+                  {request.order.customName ?? '未命名工单'}：
                   {summarizePendingRequest(request)}
                 </p>
                 <p className="admin-wrap-anywhere mt-1 text-xs text-muted-foreground">
@@ -130,7 +126,7 @@ export default async function OrderChangesPage({ searchParams }: PageProps) {
                   <Link
                     href={reviewHref(request.order.orderNo)}
                     prefetch={false}
-                    className={`${buttonVariants({ size: 'sm' })} min-h-11 w-full sm:w-auto`}
+                    className={`${buttonVariants({ variant: 'outline', size: 'sm' })} min-h-11 w-full sm:w-auto`}
                   >
                     查看并审核
                   </Link>
@@ -147,7 +143,7 @@ export default async function OrderChangesPage({ searchParams }: PageProps) {
               <TableHeader className="bg-muted/40 text-xs text-muted-foreground">
                 <TableRow>
                   <TableHead className="w-[44%] px-4">
-                    工单 / 客户 · 申请摘要
+                    工单与申请摘要
                   </TableHead>
                   <TableHead className="w-24 px-4">提交人</TableHead>
                   <TableHead className="w-32 px-4">当前工单状态</TableHead>
@@ -157,17 +153,16 @@ export default async function OrderChangesPage({ searchParams }: PageProps) {
               </TableHeader>
               <TableBody>
                 {result.rows.map((request) => (
-                  <TableRow key={request.id} className="bg-warning/5">
+                  <TableRow key={request.id}>
                     <TableCell className="min-w-0 whitespace-normal px-4 py-3">
                       <div className="flex min-w-0 flex-wrap items-center gap-2">
-                        <ChangeRequestStatusBadge status={request.status} />
                         <ChangeRequestTypeBadge type={request.type} />
                         <span className="admin-wrap-anywhere font-sans font-medium tabular-nums">
                           {request.order.orderNo}
                         </span>
                       </div>
                       <p className="admin-wrap-anywhere mt-1 text-xs text-muted-foreground">
-                        {request.order.customName ?? '未命名工单'} ·{' '}
+                        {request.order.customName ?? '未命名工单'}：
                         {summarizePendingRequest(request)}
                       </p>
                       <p className="admin-wrap-anywhere mt-1 text-xs text-muted-foreground">
@@ -188,7 +183,7 @@ export default async function OrderChangesPage({ searchParams }: PageProps) {
                       <Link
                         href={reviewHref(request.order.orderNo)}
                         prefetch={false}
-                        className={buttonVariants({ size: 'sm' })}
+                        className={buttonVariants({ variant: 'outline', size: 'sm' })}
                       >
                         查看并审核
                       </Link>
@@ -230,7 +225,7 @@ function VersionMismatchNotice({
   if (!hasMismatch) return null;
 
   return (
-    <p className="mt-2 rounded-md border border-warning/30 bg-warning/10 px-2 py-1.5 text-xs font-medium text-warning-foreground">
+    <p className="mt-2 text-xs font-medium text-warning-foreground">
       工单已更新，申请需重新提交
     </p>
   );

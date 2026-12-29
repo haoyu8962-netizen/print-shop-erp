@@ -88,7 +88,7 @@ export function OutsourceAmountForm({
             aria-invalid={Boolean(errors.reason?.length)}
           />
         </div>
-        <Button type="submit" disabled={pending} className="min-h-11">
+        <Button type="submit" variant="outline" disabled={pending} className="min-h-11">
           {pending ? '正在保存…' : currentAmount === null ? '确认金额' : '保存更正'}
         </Button>
       </div>

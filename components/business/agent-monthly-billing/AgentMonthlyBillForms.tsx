@@ -79,20 +79,17 @@ export function ConfirmAgentMonthlyBillForm({
   // 另一窗口已确认时移除提交入口，保留本次提交的核对提示。
   if (!reviewToken) return state?.status === 'error' ? <Feedback state={state} /> : null;
   return (
-    <section className="space-y-3 rounded-xl border bg-card p-5 shadow-sm">
-      <h2 className="font-semibold">对账确认</h2>
-      <form action={action} aria-busy={pending} className="space-y-2">
-        <input type="hidden" name="idempotencyKey" value={initialIdempotencyKey} />
-        <input type="hidden" name="reviewToken" value={reviewToken} />
-        <Button type="submit" disabled={pending}>
-          {pending ? '正在确认…' : '确认账单'}
-        </Button>
-        <p className="text-xs text-muted-foreground">
-          确认后账单不可修改。
-        </p>
-        <Feedback state={state} />
-      </form>
-    </section>
+    <form action={action} aria-busy={pending} className="space-y-2">
+      <input type="hidden" name="idempotencyKey" value={initialIdempotencyKey} />
+      <input type="hidden" name="reviewToken" value={reviewToken} />
+      <Button type="submit" disabled={pending}>
+        {pending ? '正在确认…' : '确认账单'}
+      </Button>
+      <p className="text-xs text-muted-foreground">
+        确认后账单不可修改。
+      </p>
+      <Feedback state={state} />
+    </form>
   );
 }
 
@@ -163,11 +160,11 @@ function UnfinishedCreditForm({
       action={action}
       aria-busy={pending}
       aria-labelledby="unfinished-credit-title"
-      className="mt-3 space-y-3 rounded-lg border border-warning/40 bg-warning/10 p-3"
+      className="mt-3 space-y-3"
     >
       {/* 一次计入会重新分摊该销售的全部调整，多笔待计入时只需提交一次。 */}
       <input type="hidden" name="creditId" value={credits[0]!.creditId} />
-      <h2 id="unfinished-credit-title" className="font-semibold">已保存，尚未计入后续账单</h2>
+      <h2 id="unfinished-credit-title" className="font-semibold text-warning-foreground">已保存，尚未计入后续账单</h2>
       <ul className="space-y-2 text-sm">
         {credits.map((credit) => (
           <li key={credit.creditId}>
@@ -263,7 +260,7 @@ export function CreateAgentMonthlyBillCreditForm({
       // 提交结束时浏览器重置会清空未保存的输入。
       onReset={(event) => event.preventDefault()}
       aria-busy={pending}
-      className="group/entry mt-3 grid items-end gap-2 rounded-lg bg-muted/40 p-3 sm:grid-cols-[9rem_1fr_auto]"
+      className="group/entry mt-3 grid items-end gap-3 sm:grid-cols-[9rem_1fr_auto]"
     >
       <input type="hidden" name="idempotencyKey" value={initialIdempotencyKey} />
       <input type="hidden" name="sourceItemId" value={sourceItemId} />

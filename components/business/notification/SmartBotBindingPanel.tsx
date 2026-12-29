@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { createSmartBotBindingCodeAction } from '@/actions/owner-notifications';
 import { Button } from '@/components/ui/button';
-import { ActionNotice, PendingButton, useCopyToClipboard } from '@/components/ui-business';
+import { ActionNotice, MetaList, PendingButton, useCopyToClipboard } from '@/components/ui-business';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
 
 type BindingCodeReceipt = {
@@ -70,8 +70,9 @@ export function SmartBotBindingPanel({
         <h2 id="smart-bot-binding-title" className="font-semibold">
           绑定企业微信群
         </h2>
-        {!isBound ? <p className="text-sm text-muted-foreground">
-          生成绑定码，在目标企业微信群 @机器人并发送完整绑定码。
+        {!isBound ? <p className="text-sm">
+          <strong className="font-medium text-warning-foreground">尚未绑定</strong>
+          <span className="ml-2 text-muted-foreground">生成绑定码，在目标企业微信群 @机器人并发送完整绑定码。</span>
         </p> : null}
       </div>
 
@@ -81,39 +82,29 @@ export function SmartBotBindingPanel({
             tone="success"
             title="已绑定企业微信群"
             description={
-              <>
+              <MetaList>
                 <span className="font-mono">
                   {targetMasked ?? '目的地已隐藏'}
                 </span>
-                {boundAt ? (
-                  <span className="ml-2">
-                    · {formatDateTimeShanghai(new Date(boundAt))} 绑定
-                  </span>
-                ) : null}
-              </>
+                {boundAt ? `${formatDateTimeShanghai(new Date(boundAt))} 绑定` : null}
+              </MetaList>
             }
           />
           <p className="text-xs text-muted-foreground">
             如需换群，请新建通知目标。
           </p>
         </div>
-      ) : (
-        <ActionNotice
-          tone="warning"
-          title="尚未绑定"
-        />
-      )}
+      ) : null}
 
       {receipt && !isBound ? (
-        <div className="space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-3">
+        <div className="space-y-3">
           <div className="space-y-1">
             <p className="text-sm font-medium">一次性绑定码</p>
-            <code className="block break-all rounded-md bg-background px-3 py-2 text-sm select-all">
+            <code className="block break-all rounded-md bg-muted px-3 py-2 text-sm select-all">
               {receipt.bindingCode}
             </code>
             <p className="text-xs text-muted-foreground">
-              请在 {formatDateTimeShanghai(new Date(receipt.expiresAt))}{' '}
-              前在目标群 @机器人并发送。
+              有效期至 {formatDateTimeShanghai(new Date(receipt.expiresAt))}，重新生成后旧码失效。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -155,8 +146,6 @@ export function SmartBotBindingPanel({
           </Button>
         ) : null}
       </div>
-
-      {receipt && !isBound ? <p className="text-xs text-muted-foreground">重新生成绑定码后，旧码失效。</p> : null}
     </section>
   );
 }

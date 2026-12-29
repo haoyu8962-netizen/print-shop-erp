@@ -22,18 +22,18 @@ export default async function UnbilledOrdersPage({ searchParams }: { searchParam
     <PageHeader title="未出账工单" />
     <Form id="unbilled-filters" key={period ?? ''} action="/owner/agent-bills/unbilled" className="flex flex-wrap items-end gap-3 text-sm">
       <label className="grid gap-1 text-xs text-muted-foreground">结算月份<Input name="period" type="month" defaultValue={period} className="w-auto" /></label>
-      <Button type="submit" variant="outline">筛选</Button><FilterClearLink formId="unbilled-filters" href="/owner/agent-bills/unbilled" className={buttonVariants({ variant: 'ghost' })}>清除筛选</FilterClearLink>
+      <Button type="submit" variant="outline">筛选</Button>{period ? <FilterClearLink formId="unbilled-filters" href="/owner/agent-bills/unbilled" className={buttonVariants({ variant: 'ghost' })}>清除筛选</FilterClearLink> : null}
     </Form>
-    {result.rows.length ? <TableScrollArea label="未出账工单列表" className="rounded-xl border bg-card shadow-sm"><table className="w-full min-w-[48rem] text-sm"><thead><tr>
+    {result.rows.length ? <TableScrollArea label="未出账工单列表" className="rounded-xl border bg-card shadow-sm"><table className="w-full min-w-[48rem] text-sm"><thead className="border-b bg-muted/40 text-xs text-muted-foreground"><tr>
       <th className="p-3 text-left">工单</th><th className="p-3 text-left">外部销售</th><th className="p-3 text-left">结算时间</th><th className="p-3 text-right">金额</th><th className="p-3 text-left">出账</th>
-    </tr></thead><tbody>{result.rows.map((row) => {
+    </tr></thead><tbody className="divide-y">{result.rows.map((row) => {
       const billPeriod = formatDateInputShanghai(row.settledAt!).slice(0, 7);
-      return <tr key={row.id} className="border-t">
-        <td className="p-3"><Link href={`/orders/${row.id}`} className={buttonVariants({ variant: 'ghost' })}>{row.customName?.trim() || row.orderNo}</Link></td>
+      return <tr key={row.id}>
+        <td className="p-3"><Link className="inline-flex min-h-11 items-center font-medium underline underline-offset-4" href={`/orders/${row.id}`}>{row.customName?.trim() || row.orderNo}</Link></td>
         <td className="min-w-48 p-3">{row.submitter.displayName}<span className="block break-all text-xs text-muted-foreground">{row.submitter.username}</span></td><td className="p-3">{formatDateTimeShanghai(row.settledAt!)}</td>
         <td className="p-3 text-right tabular-nums">{formatMoney(row.settledFee!)}</td><td className="p-3">{billPeriod < currentPeriod ? <Link href={buildTableHref('/owner/agent-bills', {}, { period: billPeriod, agentUserId: row.submitter.id })} className={buttonVariants({ variant: 'outline' })}>处理 {billPeriod} 未出账工单</Link> : '本月结束后可出账'}</td>
       </tr>;
-    })}</tbody></table></TableScrollArea> : <EmptyState title="当前条件下没有未出账工单" />}
-    <AdminPagination basePath="/owner/agent-bills/unbilled" page={result.page} pageCount={result.pageCount} total={result.total} queryParams={{ period }} />
+    })}</tbody></table></TableScrollArea> : <EmptyState title={period ? '当前条件下没有未出账工单' : '暂无未出账工单'} />}
+    {result.total > 0 ? <AdminPagination basePath="/owner/agent-bills/unbilled" page={result.page} pageCount={result.pageCount} total={result.total} queryParams={{ period }} /> : null}
   </div>;
 }

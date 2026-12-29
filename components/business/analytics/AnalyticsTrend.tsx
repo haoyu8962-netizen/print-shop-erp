@@ -11,7 +11,7 @@ export function AnalyticsTrend({ data }: { data: { day: string; count: number; s
       <Button className="min-h-11" variant={metric === 'completed' ? 'selected' : 'outline'} aria-pressed={metric === 'completed'} onClick={() => setMetric('completed')}>完工工单</Button>
       <Button className="min-h-11" variant={metric === 'submitted' ? 'selected' : 'outline'} aria-pressed={metric === 'submitted'} onClick={() => setMetric('submitted')}>提交工单</Button>
     </div>
-    <p className="text-sm text-muted-foreground" role="status">{metric === 'completed' ? '按完工日期' : '按提交日期'} · 共 {data.reduce((sum, row) => sum + (metric === 'completed' ? row.count : row.submitted), 0)} 单</p>
+    <p className="text-sm text-muted-foreground" role="status">{metric === 'completed' ? '按完工日期' : '按提交日期'}，共 {data.reduce((sum, row) => sum + (metric === 'completed' ? row.count : row.submitted), 0)} 单</p>
     <Trend label={metric === 'completed' ? '完工' : '提交'} data={data.map(row => ({ day: row.day, count: metric === 'completed' ? row.count : row.submitted }))} />
   </div>;
 }

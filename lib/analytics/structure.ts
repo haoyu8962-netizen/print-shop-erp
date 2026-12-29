@@ -32,7 +32,6 @@ async function prepareStructure(tx: AnalyticsTx, filters: AnalyticsFilters, all:
         const href = key && dimension !== 'specification' ? analyticsUrl(filters, { [dimension]: key, page: 1 }) : undefined;
         return [textCell(key ? label : '未填写', href), quantityCell(String(orders)), quantityCell(String(quantity))];
       }),
-      note: '同一工单可能包含多种工艺、纸张或规格，各组工单数和数量不可相加。',
     };
   }
 
@@ -55,7 +54,7 @@ async function prepareStructure(tx: AnalyticsTx, filters: AnalyticsFilters, all:
     ],
     tables: [rollup('craft'), rollup('paper'), rollup('specification')],
     details: { title: '款式明细', columns: ['工单', '工艺', '纸张', '规格', '订购数量'], rows: [] },
-    notes: ['数量为订单订购数量。同款多道工艺不重复算作工厂产量。'],
+    notes: ['数量为订单订购数量。同款多道工艺不重复算作工厂产量。', '同一工单可能包含多种工艺、纸张或规格，各组工单数和数量不可相加。'],
     total, pages, page,
   };
   return { report, detail, row };

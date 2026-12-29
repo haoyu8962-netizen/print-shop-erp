@@ -32,6 +32,9 @@ type Props = {
   }[];
 };
 
+/** 只有开、关两种值的设置放在最后，分两列排。 */
+const SWITCH_KEYS = SETTING_KEYS.filter((key) => SETTING_METADATA[key].field.kind === 'boolean');
+
 export function SettingsForm({
   initialValues,
   notificationChannels = [],
@@ -42,22 +45,26 @@ export function SettingsForm({
     FormData
   >(updateSettingsAction, null);
   const draft = state?.status === 'invalid' ? state.draft : undefined;
+  const renderField = (key: SettingKey) => {
+    const value = draft?.attempted[key] ?? initialValues[key];
+    return <SettingField
+      key={`${key}:${value}`}
+      settingKey={key}
+      defaultValue={value}
+      errors={fieldErrors(state, key)}
+      notificationChannels={notificationChannels}
+    />;
+  };
 
   return (
     <form action={formAction} aria-busy={pending}>
       {SETTING_KEYS.map((key) => <input key={key} type="hidden" name={`original.${key}`} value={draft ? draft.originals[key] ?? '' : initialValues[key]} />)}
       <fieldset disabled={pending} className="min-w-0 space-y-6 border-0 p-0">
         <div className="space-y-5 rounded-xl border bg-card p-6 shadow-sm">
-          {SETTING_KEYS.map((key) => {
-            const value = draft?.attempted[key] ?? initialValues[key];
-            return <SettingField
-              key={`${key}:${value}`}
-              settingKey={key}
-              defaultValue={value}
-              errors={fieldErrors(state, key)}
-              notificationChannels={notificationChannels}
-            />;
-          })}
+          {SETTING_KEYS.filter((key) => !SWITCH_KEYS.includes(key)).map(renderField)}
+          <div className="grid gap-x-8 gap-y-5 border-t pt-5 sm:grid-cols-2">
+            {SWITCH_KEYS.map(renderField)}
+          </div>
         </div>
 
         {state?.status === 'error' ? (
@@ -116,10 +123,7 @@ function SettingField({
       <Label htmlFor={settingKey} className="text-sm font-medium">
         {definition.label}
       </Label>
-      {definition.help ? <p id={helpId} className="text-xs text-muted-foreground">
-        {definition.help}
-      </p> : null}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         {field.kind === 'boolean' ? (
           <NativeSelect
             className="w-auto"
@@ -162,6 +166,9 @@ function SettingField({
         {field.kind === 'int' ? (
           <span className="text-sm text-muted-foreground">{field.unit}</span>
         ) : null}
+        {definition.help ? <p id={helpId} className="text-xs text-muted-foreground">
+          {definition.help}
+        </p> : null}
       </div>
       {hasError ? (
         // 逐字段错误不标 role="alert"：靠 aria-describedby 与控件关联，
@@ -246,28 +253,32 @@ function ManagementNotificationRoutingField({
     },
   ];
 
+  const selectableChannels = (role: keyof RoutingValue) => channels.filter(
+    (channel) => channel.selectionIssue !== 'LEGACY_TRANSPORT' || routing[role].channelIds.includes(channel.id),
+  );
+  // 两个角色都没有可选的群时，原因和处理办法只写一次。
+  const noChannels = roles.every((role) => selectableChannels(role.key).length === 0);
+
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-3 border-t pt-5">
       <div className="text-sm font-medium">{definition.label}</div>
       {definition.help ? <p id={helpId} className="text-xs text-muted-foreground">
         {definition.help}
       </p> : null}
       <div
-        className="grid gap-3 lg:grid-cols-2"
+        className="grid gap-x-8 gap-y-5 lg:grid-cols-2"
         aria-invalid={hasError}
         aria-describedby={[hasError ? errorId : '', definition.help ? helpId : ''].filter(Boolean).join(' ') || undefined}
       >
         {roles.map((role) => {
           const current = routing[role.key];
           const selected = new Set(current.channelIds);
-          const visibleChannels = channels.filter(
-            (channel) => channel.selectionIssue !== 'LEGACY_TRANSPORT' || selected.has(channel.id),
-          );
+          const visibleChannels = selectableChannels(role.key);
           const prefix = `${settingKey}.${role.key}`;
           return (
             <section
               key={role.key}
-              className="space-y-3 rounded-lg border bg-muted/10 p-4"
+              className="space-y-3"
               aria-label={`${role.label}通知路由`}
             >
               <div>
@@ -277,7 +288,7 @@ function ManagementNotificationRoutingField({
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                <Label htmlFor={`${prefix}.enabled`} className="text-xs">
+                <Label htmlFor={`${prefix}.enabled`}>
                   角色开关
                 </Label>
                 <NativeSelect
@@ -291,9 +302,7 @@ function ManagementNotificationRoutingField({
                 </NativeSelect>
               </div>
               {visibleChannels.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  暂无企业微信群，请先到“推送配置”新建并验证群。
-                </p>
+                noChannels ? null : <NoChannelsNote />
               ) : (
                 <div
                   className="space-y-1"
@@ -355,12 +364,21 @@ function ManagementNotificationRoutingField({
           );
         })}
       </div>
+      {noChannels ? <NoChannelsNote /> : null}
       {hasError ? (
         <p id={errorId} className="text-xs text-destructive">
           {errors[0]}
         </p>
       ) : null}
     </div>
+  );
+}
+
+function NoChannelsNote() {
+  return (
+    <p className="text-xs text-muted-foreground">
+      暂无企业微信群，请先到“推送配置”新建并验证群。
+    </p>
   );
 }
 

@@ -10,8 +10,8 @@ import {
   YAxis,
 } from 'recharts';
 
-// 30 天产量曲线（完工口径）。Server lib 喂的数组**总有 30 个元素**，
-// 缺测的天 count=0 —— recharts 把空白点画成 0，曲线连续不跳。
+// 工单趋势折线。缺测的天 count=0，相邻数据点用直线相连，不做平滑，
+// 每个数据点画方形标记。
 //
 // `isAnimationActive={false}` 是视觉回归的硬要求：首帧动画会让 SVG
 // path 在不同帧之间不一致，baseline 会浮动（DECISIONS 2026-04-26
@@ -45,9 +45,9 @@ export function ProductionTrendChart({ data, label = '完工' }: ProductionTrend
       >
         <LineChart
           data={data as { day: string; count: number }[]}
-          margin={{ top: 8, right: 16, bottom: 8, left: 0 }}
+          margin={{ top: 8, right: 24, bottom: 8, left: 0 }}
         >
-          <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
+          <CartesianGrid stroke="var(--border)" vertical={false} />
           <XAxis
             dataKey="day"
             interval={0}
@@ -95,17 +95,30 @@ export function ProductionTrendChart({ data, label = '完工' }: ProductionTrend
             formatter={(value) => [`${Number(value)} 单`, label]}
           />
           <Line
-            type="monotone"
+            type="linear"
             dataKey="count"
             stroke="var(--chart-1)"
             strokeWidth={2}
-            dot={{ r: 2, fill: 'var(--chart-1)' }}
-            activeDot={{ r: 4 }}
+            dot={<SquareMark size={5} />}
+            activeDot={<SquareMark size={9} />}
             isAnimationActive={false}
           />
         </LineChart>
       </ResponsiveContainer>
     </div>
+  );
+}
+
+function SquareMark({ cx, cy, size }: { cx?: number; cy?: number; size: number }) {
+  if (cx == null || cy == null) return null;
+  return (
+    <rect
+      x={cx - size / 2}
+      y={cy - size / 2}
+      width={size}
+      height={size}
+      fill="var(--chart-1)"
+    />
   );
 }
 

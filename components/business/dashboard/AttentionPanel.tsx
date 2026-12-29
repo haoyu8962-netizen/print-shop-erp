@@ -21,29 +21,30 @@ export function AttentionPanel({
     <section
       data-slot={`dashboard-watchlist-${kind}`}
       aria-label={ATTENTION_TITLES[kind]}
-      className="min-w-0 rounded-xl border bg-card shadow-sm"
+      className="min-w-0"
     >
-      <header className="flex min-w-0 items-center justify-between gap-3 border-b px-4 py-3">
+      <header className="flex min-h-11 min-w-0 items-center gap-2 border-b">
         <h2 className="text-sm font-semibold">{ATTENTION_TITLES[kind]}</h2>
-        <span className="shrink-0 font-sans text-sm tabular-nums text-muted-foreground">
-          {count} 条
-        </span>
-      </header>
-      {count === 0 ? (
-        <p className="px-4 py-3 text-sm text-muted-foreground">{emptyText}</p>
-      ) : (
-        <>
-          <ul className="divide-y">{children}</ul>
-          <footer className="border-t px-4">
+        {count > 0 ? (
+          <>
+            <span className="shrink-0 font-sans text-sm tabular-nums text-muted-foreground">
+              {count} 条
+            </span>
             <Link
               prefetch={false}
               href={attentionHref(kind)}
-              className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline-offset-2 hover:underline"
+              aria-label={`查看全部${ATTENTION_TITLES[kind]}`}
+              className="ml-auto inline-flex min-h-11 shrink-0 items-center text-sm font-medium text-primary underline-offset-2 hover:underline"
             >
-              查看全部{ATTENTION_TITLES[kind]} →
+              查看全部
             </Link>
-          </footer>
-        </>
+          </>
+        ) : null}
+      </header>
+      {count === 0 ? (
+        <p className="py-3 text-sm text-muted-foreground">{emptyText}</p>
+      ) : (
+        <ul className="divide-y">{children}</ul>
       )}
     </section>
   );

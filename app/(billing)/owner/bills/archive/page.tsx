@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import { Archive } from 'lucide-react';
 import { requirePermission } from '@/lib/auth/permissions';
 import { listBills } from '@/lib/bill';
 import { formatMoney } from '@/lib/dashboard/format';
@@ -20,7 +19,7 @@ export default async function LegacyBillArchivePage() {
         subtitle="不计入当前月账单"
       />
       {rows.length === 0 ? (
-        <EmptyState icon={Archive} title="暂无历史账单" />
+        <EmptyState title="暂无历史账单" />
       ) : (
         <TableScrollArea label="历史账单归档" className="rounded-xl border bg-card shadow-sm">
           <table className="w-full whitespace-nowrap text-sm">
@@ -39,7 +38,7 @@ export default async function LegacyBillArchivePage() {
               {rows.map((bill) => (
                 <tr key={bill.id}>
                   <td className="px-4 py-3 font-sans tabular-nums">
-                    {bill.period} · #{bill.sequence}
+                    {bill.period} #{bill.sequence}
                   </td>
                   <td className="min-w-40 max-w-64 whitespace-normal break-words px-4 py-3">{bill.salesUser.displayName}</td>
                   <td className="px-4 py-3 text-right font-sans tabular-nums">{formatMoney(bill.totalAmount)}</td>
