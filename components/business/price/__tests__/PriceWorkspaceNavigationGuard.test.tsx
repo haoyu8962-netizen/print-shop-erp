@@ -16,11 +16,8 @@ describe('PriceWorkspaceNavigationGuard', () => {
     expect(message).not.toContain('服务器');
   });
 
-  it('未进入阶梯编辑时显示当前状态', () => {
-    const html = renderToStaticMarkup(<PriceWorkspaceUnsavedSummary />);
-
-    expect(html).toContain('当前未编辑价格阶梯');
-    expect(html).not.toContain('右侧表单');
+  it('没有待保存的档位时不显示提示', () => {
+    expect(renderToStaticMarkup(<PriceWorkspaceUnsavedSummary />)).toBe('');
   });
 
   it('全局侧栏切换价格分区时也会进入离开保护', () => {

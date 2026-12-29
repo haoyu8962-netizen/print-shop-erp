@@ -237,23 +237,10 @@ export function usePriceWorkspaceUnsavedTierChanges(
 export function PriceWorkspaceUnsavedSummary() {
   const { unsaved } = useContext(NavigationGuardContext);
 
-  if (!unsaved.registered) {
-    return (
-      <span className="text-xs text-muted-foreground">
-        当前未编辑价格阶梯
-      </span>
-    );
-  }
-  if (unsaved.tierCount === 0) {
-    return (
-      <span className="text-xs text-success-foreground">
-        当前阶梯组无待保存修改
-      </span>
-    );
-  }
+  if (!unsaved.registered || unsaved.tierCount === 0) return null;
   return (
     <span role="status" className="text-xs font-medium text-warning-foreground">
-      1 组 · {unsaved.tierCount.toLocaleString('zh-CN')} 档待保存
+      {unsaved.tierCount.toLocaleString('zh-CN')} 档待保存
     </span>
   );
 }

@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import { ChevronDown } from 'lucide-react';
 import {
   CancelScheduledCustomerPriceBookForm,
   CreateCustomerPriceBookDraftForm,
@@ -7,10 +6,9 @@ import {
   PublishCustomerPriceBookDraftForm,
   RescheduleCustomerPriceBookForm,
 } from '@/components/business/price/ExternalSalesPriceBookDraftForms';
-import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
-import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
-import { StatusBadge, TableScrollArea, LinkPendingHint } from '@/components/ui-business';
+import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
+import { MetaList, StatusBadge, TableScrollArea, LinkPendingHint } from '@/components/ui-business';
 import {
   CustomerPriceBookPurpose,
   CustomerPriceCalculationType,
@@ -190,7 +188,7 @@ function VersionHistoryEntry({
   version: CustomerPriceBookVersionAdminDto;
 }) {
   return (
-    <li className="min-w-0 border-b py-4 last:border-b-0">
+    <li className="min-w-0 py-4">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="font-medium">{version.status === 'CURRENT' ? '默认价格' : version.status === 'DRAFT' ? '调价草稿' : '待生效价格'}</p>
@@ -232,7 +230,7 @@ function VersionHistoryEntry({
             <dd className="admin-wrap-anywhere mt-1">
               {version.scheduleChangeReason}
               {version.scheduleChangedAt
-                ? ` · ${formatShanghaiDateTime(version.scheduleChangedAt)}`
+                ? `（${formatShanghaiDateTime(version.scheduleChangedAt)}）`
                 : ''}
             </dd>
           </div>
@@ -258,7 +256,7 @@ function VersionHistoryEntry({
         </div>
       ) : null}
       {version.status === 'SCHEDULED' ? (
-        <div className="mt-3 space-y-3 rounded-lg border border-info/30 bg-info/5 p-3">
+        <div className="mt-4 space-y-3 border-t pt-4">
           <RescheduleCustomerPriceBookForm
             priceBookId={version.id}
             expectedUpdatedAt={version.updatedAt}
@@ -297,13 +295,11 @@ function VersionHistory({
       aria-labelledby={`price-book-history-${purpose}`}
       className="min-w-0 rounded-xl border bg-card p-4 shadow-sm"
     >
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-        <h2 id={`price-book-history-${purpose}`} className="font-semibold">
-          {PURPOSE_LABELS[purpose]}
-        </h2>
-      </div>
+      <h2 id={`price-book-history-${purpose}`} className="font-semibold">
+        {PURPOSE_LABELS[purpose]}
+      </h2>
       {visibleVersions.length > 0 ? (
-        <ol className="mt-4 divide-y">
+        <ol className="divide-y">
           {visibleVersions.map((version) => (
             <VersionHistoryEntry key={version.id} version={version} />
           ))}
@@ -350,14 +346,14 @@ function priceSummary(
 ): string {
   if (!price) return '—';
   if (price.blankSalesEnabled === false) return '未启用';
-  const status = price.isActive ? '' : ' · 已停用';
+  const status = price.isActive ? '' : '（已停用）';
   if (
     price.includedUnits &&
     price.incrementUnits &&
     price.incrementAmount &&
     price.amount
   ) {
-    return `首重 ${formatRate(price.amount)} / ${price.includedUnits}kg · 续重 ${formatRate(price.incrementAmount)} / ${price.incrementUnits}kg${status}`;
+    return `首重 ${formatRate(price.amount)} / ${price.includedUnits}kg，续重 ${formatRate(price.incrementAmount)} / ${price.incrementUnits}kg${status}`;
   }
   if (!price.amount) return `人工确认${status}`;
   const unit = calculationType ? CALCULATION_LABELS[calculationType] : '项';
@@ -370,7 +366,7 @@ function deltaLabel(change: CustomerPriceBookDraftImpactChangeDto): string {
   if (change.direction === 'REMOVED') return '移除';
   if (change.direction === 'MIXED') return '多个金额涨跌不同';
   if (change.deltaPercentMin !== null && change.deltaPercentMax !== null) {
-    const amount = change.deltaAmount ? ` · ${signed(change.deltaAmount, ' 元')}` : '';
+    const amount = change.deltaAmount ? `（${signed(change.deltaAmount, ' 元')}）` : '';
     return `${percentRangeLabel(change.deltaPercentMin, change.deltaPercentMax)}${amount}`;
   }
   return change.changedFields.join('、');
@@ -399,7 +395,10 @@ function DraftChanges({ preview, draft }: {
     <section id={PRICE_DRAFT_CHANGES_ANCHOR} aria-labelledby="draft-change-list-heading" className="min-w-0 scroll-mt-4 overflow-hidden rounded-xl border bg-card">
       <header className="flex min-w-0 flex-wrap items-center gap-2 border-b px-4 py-3">
         <h3 id="draft-change-list-heading" className="font-semibold">本次修改</h3>
-        <Badge variant="secondary">{preview.changedItemCount} 项 · {preview.changedRuleCount} 档</Badge>
+        <MetaList className="text-sm text-muted-foreground">
+          {`${preview.changedItemCount} 项`}
+          {`${preview.changedRuleCount} 档`}
+        </MetaList>
       </header>
       <div className="divide-y md:hidden">
         {[...grouped].map(([name, changes]) => (
@@ -474,7 +473,7 @@ function DraftPublishPanel({
       aria-labelledby="selected-price-book-draft-heading"
       className="min-w-0 space-y-4"
     >
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3 rounded-xl border bg-muted/20 p-4">
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 id="selected-price-book-draft-heading" className="font-semibold">
             {PURPOSE_LABELS[draft.purpose]}调价草稿
@@ -529,15 +528,12 @@ function DraftPublishPanel({
         </aside>
       </div>
 
-      <Disclosure className="min-w-0 rounded-lg border bg-card p-3">
-        <DisclosureSummary className="justify-between gap-3">
-          <span>更多草稿操作</span>
-          <ChevronDown
-            aria-hidden="true"
-            className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"
-          />
+      <Disclosure className="min-w-0 border-t">
+        <DisclosureSummary className="gap-3">
+          更多草稿操作
+          <DisclosureIndicator />
         </DisclosureSummary>
-        <div className="border-t pt-3">
+        <div className="pt-2">
           <DiscardCustomerPriceBookDraftForm
             priceBookId={draft.id}
             expectedDraftUpdatedAt={preview.draftUpdatedAt}
@@ -585,7 +581,7 @@ export function ExternalSalesPriceBookVersionPanel({
               <Link key={purpose} href={href} prefetch={false} scroll={false} aria-current={activePurpose === purpose ? 'page' : undefined}
                 className={cn(buttonVariants({ variant: activePurpose === purpose ? 'selected' : 'ghost' }), 'relative min-h-11 h-auto flex-wrap gap-2')}>
                 <span className="font-semibold">{PURPOSE_LABELS[purpose]}</span>
-                <span className="text-xs text-muted-foreground group-aria-[current=page]/button:text-primary">{current ? '默认价格' : '无生效版本'}</span>
+                {current ? null : <span className="text-xs text-muted-foreground group-aria-[current=page]/button:text-primary">无生效版本</span>}
                 {pendingDraft ? <span className="text-xs text-warning-foreground">待发布</span> : null}
                 <LinkPendingHint />
               </Link>
@@ -595,7 +591,7 @@ export function ExternalSalesPriceBookVersionPanel({
       ) : null}
 
       {invalidDraftSelection ? (
-        <div role="alert" className="rounded-xl border bg-card p-4 text-sm">
+        <div role="alert" className="text-sm text-destructive">
           草稿不存在或不可编辑。
         </div>
       ) : null}
@@ -609,21 +605,18 @@ export function ExternalSalesPriceBookVersionPanel({
           defaultPublishAt={defaultPublishAt}
         />
       ) : draft ? (
-        <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm">
+        <div role="alert" className="text-sm text-destructive">
           发布数据读取失败，当前不能发布。
         </div>
       ) : null}
 
       {draft && preview ? (
-        <Disclosure className="min-w-0 rounded-lg border bg-card p-3">
-          <DisclosureSummary className="justify-between gap-3">
+        <Disclosure className="min-w-0 border-t">
+          <DisclosureSummary className="gap-3">
             <span>当前价格</span>
-            <ChevronDown
-              aria-hidden="true"
-              className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"
-            />
+            <DisclosureIndicator />
           </DisclosureSummary>
-          <div className="mt-3 border-t pt-3">{history}</div>
+          <div className="pt-2">{history}</div>
         </Disclosure>
       ) : (
         history

@@ -1,6 +1,5 @@
 import { RuleCenterPageHeader } from '@/components/business/rules/RuleCenterPageHeader';
 import type { ReactNode } from 'react';
-import { Badge } from '@/components/ui/badge';
 import {
   Card,
   CardContent,
@@ -250,7 +249,7 @@ function PricingNumericInput({
           aria-label={label}
           data-changed={changed || undefined}
           className={cn(
-            'h-8 min-w-0 text-right text-sm font-bold tabular-nums',
+            'h-8 min-w-0 text-right text-sm font-medium tabular-nums',
             changed &&
               'border-warning/50 bg-warning/10 text-warning-foreground',
             className,
@@ -266,7 +265,7 @@ function PricingNumericInput({
             data-disabled={disabled || undefined}
             data-changed={changed || undefined}
             className={cn(
-              'flex h-8 min-w-0 items-center justify-end rounded-md border border-transparent bg-transparent px-3 text-right text-sm font-bold tabular-nums',
+              'flex h-8 min-w-0 items-center justify-end rounded-md border border-transparent bg-transparent px-3 text-right text-sm font-medium tabular-nums',
               (value === null || value === '') && 'text-muted-foreground',
               disabled && 'text-muted-foreground',
               changed &&
@@ -290,9 +289,7 @@ function PricingNumericInput({
 
 function CardSectionLabel({ children }: { children: ReactNode }) {
   return (
-    <div className="border-b pb-2 text-xs font-semibold tracking-widest text-muted-foreground">
-      {children}
-    </div>
+    <h2 className="pb-1 text-sm font-semibold">{children}</h2>
   );
 }
 
@@ -350,7 +347,7 @@ export function CustomerBlankPricingSectionView({
     >
       <PricingSectionHeading
         headingId={headingId}
-        title="局部烫金 · 空白封现货单价"
+        title="局部烫金空白封现货单价"
         basis="元 / 个"
         actions={headingActions}
       />
@@ -360,14 +357,14 @@ export function CustomerBlankPricingSectionView({
         <CardContent className="min-w-0 p-0">
           <Table label="局部烫金空白封现货单价矩阵" style={{ minWidth: minimumWidth }}>
             <TableHeader>
-              <TableRow className="border-b-2 border-foreground hover:bg-transparent">
-                <TableHead className="w-44 px-4 text-xs font-semibold tracking-wide text-muted-foreground">
-                  纸张 · 克重
+              <TableRow className="border-b hover:bg-transparent">
+                <TableHead className="w-44 px-4 text-xs font-medium text-muted-foreground">
+                  纸张与克重
                 </TableHead>
                 {columns.map((column) => (
                   <TableHead
                     key={column.key}
-                    className="min-w-28 px-2 text-right text-xs font-semibold tracking-wide text-muted-foreground"
+                    className="min-w-28 px-2 text-right text-xs font-medium text-muted-foreground"
                   >
                     {column.label}
                   </TableHead>
@@ -377,9 +374,9 @@ export function CustomerBlankPricingSectionView({
             <TableBody>
               {rows.map((row) => (
                 <TableRow key={row.key} className="hover:bg-transparent">
-                  <TableCell className="px-4 py-2.5 text-left text-sm font-bold">
+                  <TableCell className="px-4 py-2.5 text-left text-sm font-medium">
                     {row.paperName}
-                    <span className="ml-1.5 font-mono text-xs font-semibold text-muted-foreground">
+                    <span className="ml-1.5 font-mono text-xs text-muted-foreground">
                       {displayWeight(row.weight)}
                     </span>
                   </TableCell>
@@ -436,10 +433,10 @@ function ParameterRow({
 }) {
   return (
     <div className="flex min-w-0 items-center gap-3 py-2.5">
-      <div className="min-w-0 flex-1 text-sm font-bold">
+      <div className="min-w-0 flex-1 text-sm font-medium">
         <div>{label}</div>
         {description ? (
-          <div className="mt-0.5 text-xs font-medium leading-4 text-muted-foreground">
+          <div className="mt-0.5 text-xs font-normal leading-4 text-muted-foreground">
             {description}
           </div>
         ) : null}
@@ -451,7 +448,7 @@ function ParameterRow({
         step={step}
         className="w-[110px] shrink-0"
       />
-      <span className="w-12 shrink-0 text-xs font-semibold text-muted-foreground">
+      <span className="w-12 shrink-0 text-xs text-muted-foreground">
         {unit}
       </span>
     </div>
@@ -476,7 +473,7 @@ export function CustomerMachinePricingSectionView({
     >
       <PricingSectionHeading
         headingId={headingId}
-        title="局部烫金 · 机烫费与制版费"
+        title="局部烫金机烫费与制版费"
         actions={headingActions}
       />
       {statusContent}
@@ -499,29 +496,16 @@ export function CustomerMachinePricingSectionView({
           />
           <ParameterRow
             label="跳变点"
-            description="低于此数量走固定费"
             field={jumpQuantity}
             unit="个"
           />
-        </CardContent>
-      </Card>
-
-      <Card className="min-w-0 gap-0 rounded-xl py-0 shadow-none">
-        <CardContent className="px-4 py-3 sm:px-5">
           <div
             id={plateFee.id}
             role="note"
-            className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4"
+            className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3 text-sm"
           >
-            <div className="min-w-0">
-              <div className="text-sm font-bold">制烫金版费</div>
-            </div>
-            <Badge
-              variant="outline"
-              className="h-auto w-fit shrink-0 rounded-md border-primary/40 bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary"
-            >
-              默认 0 元 · 可人工添加
-            </Badge>
+            <span className="font-medium">制烫金版费</span>
+            <span className="text-muted-foreground">默认 0 元，可人工添加</span>
           </div>
         </CardContent>
       </Card>
@@ -559,7 +543,7 @@ export function CustomerTiersPricingSectionView({
     >
       <PricingSectionHeading
         headingId={headingId}
-        title="专版烫金 · 阶梯单价"
+        title="专版烫金阶梯单价"
         basis="元 / 个"
         actions={headingActions}
       />
@@ -576,7 +560,7 @@ export function CustomerTiersPricingSectionView({
               <div role="rowgroup">
                 <div
                   role="row"
-                  className="grid grid-cols-[86px_minmax(18rem,1fr)_110px_100px_100px] items-center gap-2 border-b-2 border-foreground py-2 text-xs font-semibold tracking-wide text-muted-foreground"
+                  className="grid grid-cols-[86px_minmax(18rem,1fr)_110px_100px_100px] items-center gap-2 border-b py-2 text-xs font-medium text-muted-foreground"
                 >
                   <span role="columnheader">档位</span>
                   <span role="columnheader">数量范围</span>
@@ -601,12 +585,12 @@ export function CustomerTiersPricingSectionView({
                       key={row.key}
                       className="grid grid-cols-[86px_minmax(18rem,1fr)_110px_100px_100px] items-center gap-2 border-b py-1.5 text-sm last:border-b-0"
                     >
-                      <span role="cell" className="font-semibold">
+                      <span role="cell" className="font-medium">
                         {row.name}
                       </span>
                       <span
                         role="cell"
-                        className="text-xs font-semibold text-muted-foreground"
+                        className="text-xs text-muted-foreground"
                       >
                         {range?.label ?? '待推导'}
                       </span>
@@ -656,16 +640,16 @@ function AdjustmentRows({
       {rows.map((row) => (
         <div key={row.key} className="flex min-w-0 items-center gap-3 py-2.5">
           <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-sm font-medium">
               <span className="admin-wrap-anywhere">{row.label}</span>
               {row.isNew ? (
-                <Badge className="h-auto rounded-md border border-warning/40 bg-warning/10 px-1.5 py-0 text-xs font-semibold text-warning-foreground">
-                  新增 · 未发布
-                </Badge>
+                <span className="text-xs text-warning-foreground">
+                  新增，未发布
+                </span>
               ) : null}
             </div>
             {row.description ? (
-              <p className="mt-0.5 text-xs font-medium leading-4 text-muted-foreground">
+              <p className="mt-0.5 text-xs font-normal leading-4 text-muted-foreground">
                 {row.description}
               </p>
             ) : null}
@@ -676,7 +660,7 @@ function AdjustmentRows({
             step={AMOUNT_STEP}
             className="w-[110px] shrink-0"
           />
-          <span className="w-12 shrink-0 text-xs font-semibold text-muted-foreground">
+          <span className="w-12 shrink-0 text-xs text-muted-foreground">
             {row.unit}
           </span>
         </div>
@@ -700,7 +684,7 @@ export function CustomerAddsPricingSectionView({
     >
       <PricingSectionHeading
         headingId={headingId}
-        title="专版烫金 · 加价"
+        title="专版烫金加价"
         basis="元 / 个"
         actions={headingActions}
       />
@@ -708,14 +692,14 @@ export function CustomerAddsPricingSectionView({
 
       <Card className="min-w-0 gap-0 rounded-xl py-0 shadow-none">
         <CardContent className="px-4 py-4 sm:px-5">
-          <CardSectionLabel>专版烫金加价 · 纸张</CardSectionLabel>
+          <CardSectionLabel>纸张</CardSectionLabel>
           <AdjustmentRows rows={paperAdjustments} />
         </CardContent>
       </Card>
 
       <Card className="min-w-0 gap-0 rounded-xl py-0 shadow-none">
         <CardContent className="px-4 py-4 sm:px-5">
-          <CardSectionLabel>专版烫金加价 · 工艺</CardSectionLabel>
+          <CardSectionLabel>工艺</CardSectionLabel>
           <AdjustmentRows rows={craftAdjustments} />
         </CardContent>
       </Card>
@@ -755,14 +739,14 @@ export function CustomerPrintPricingSectionView({
         <CardContent className="min-w-0 p-0">
           <Table label="彩印阶梯整单总价矩阵" style={{ minWidth: minimumWidth }}>
             <TableHeader>
-              <TableRow className="border-b-2 border-foreground hover:bg-transparent">
-                <TableHead className="w-40 px-4 text-xs font-semibold tracking-wide text-muted-foreground">
+              <TableRow className="border-b hover:bg-transparent">
+                <TableHead className="w-40 px-4 text-xs font-medium text-muted-foreground">
                   纸张 规格
                 </TableHead>
                 {columns.map((column) => (
                   <TableHead
                     key={column.key}
-                    className="w-16 px-1 text-right text-xs font-semibold tracking-wide text-muted-foreground"
+                    className="w-16 px-1 text-right text-xs font-medium text-muted-foreground"
                   >
                     {column.label}
                   </TableHead>
@@ -772,7 +756,7 @@ export function CustomerPrintPricingSectionView({
             <TableBody>
               {rows.map((row) => (
                 <TableRow key={row.key} className="hover:bg-transparent">
-                  <TableCell className="px-4 py-2 text-sm font-bold">
+                  <TableCell className="px-4 py-2 text-sm font-medium">
                     {row.label}
                   </TableCell>
                   {columns.map((column) => {
@@ -797,7 +781,7 @@ export function CustomerPrintPricingSectionView({
                 </TableRow>
               ))}
               <TableRow className="hover:bg-transparent">
-                <TableCell className="px-4 py-2 text-sm font-bold">
+                <TableCell className="px-4 py-2 text-sm font-medium">
                   <span className="block">单色烫金套餐</span>
                   <span className="mt-0.5 block text-xs font-semibold text-primary">
                     含制版费
@@ -865,14 +849,14 @@ export function CustomerShipPricingSectionView({
     >
       <PricingSectionHeading
         headingId={headingId}
-        title="包装 · 纸箱耗材 · 中通快递"
+        title="包装、纸箱耗材与中通快递"
         actions={headingActions}
       />
       {statusContent}
 
       <Card className="min-w-0 gap-0 rounded-xl py-0 shadow-none">
         <CardContent className="px-4 py-4 sm:px-5">
-          <CardSectionLabel>包装 · 元/袋</CardSectionLabel>
+          <CardSectionLabel>入袋</CardSectionLabel>
           <div className="divide-y">
             <ParameterRow
               label="单款入袋"
@@ -893,7 +877,7 @@ export function CustomerShipPricingSectionView({
 
       {box ? <Card className="min-w-0 gap-0 rounded-xl py-0 shadow-none">
         <CardContent className="px-4 py-4 sm:px-5">
-          <CardSectionLabel>装盒 · 元/盒</CardSectionLabel>
+          <CardSectionLabel>装盒</CardSectionLabel>
           <div className="divide-y">{box.map((row) => <ParameterRow key={row.label} label={row.label} field={row.field} unit="元/盒" step={AMOUNT_STEP} />)}</div>
         </CardContent>
       </Card> : null}
@@ -902,7 +886,7 @@ export function CustomerShipPricingSectionView({
         <CardContent className="min-w-0 p-0">
           <div className="px-4 pt-4 sm:px-5">
             <CardSectionLabel>
-              纸箱档位 · 元/工单
+              纸箱档位（元/工单）
             </CardSectionLabel>
           </div>
           <TableScrollArea label="纸箱费用阶梯">
@@ -914,7 +898,7 @@ export function CustomerShipPricingSectionView({
               <div role="rowgroup">
                 <div
                   role="row"
-                  className="grid grid-cols-[86px_minmax(16rem,1fr)_110px_110px_34px] items-center gap-2 border-b-2 border-foreground py-2 text-xs font-semibold tracking-wide text-muted-foreground"
+                  className="grid grid-cols-[86px_minmax(16rem,1fr)_110px_110px_34px] items-center gap-2 border-b py-2 text-xs font-medium text-muted-foreground"
                 >
                   <span role="columnheader">档</span>
                   <span role="columnheader">范围（推导）</span>
@@ -934,12 +918,12 @@ export function CustomerShipPricingSectionView({
                     key={tier.key}
                     className="grid grid-cols-[86px_minmax(16rem,1fr)_110px_110px_34px] items-center gap-2 border-b py-1.5 text-sm last:border-b-0"
                   >
-                    <span role="cell" className="font-semibold">
+                    <span role="cell" className="font-medium">
                       {tier.name ?? `第${index + 1}档`}
                     </span>
                     <span
                       role="cell"
-                      className="text-xs font-semibold text-muted-foreground"
+                      className="text-xs text-muted-foreground"
                     >
                       {ranges[index]?.label ?? '待推导'}
                     </span>
@@ -1005,7 +989,7 @@ export function CustomerShipPricingSectionView({
         <CardContent className="min-w-0 p-0">
           <div className="px-4 pt-4 sm:px-5">
             <CardSectionLabel>
-              中通省份档 · 首重 1kg · 计费重量向上取整
+              中通省份档（首重 1kg，计费重量向上取整）
             </CardSectionLabel>
           </div>
           <TableScrollArea label="中通快递省份档">
@@ -1030,12 +1014,12 @@ export function CustomerShipPricingSectionView({
                     key={zone.key}
                     className="grid grid-cols-[34px_minmax(19rem,1fr)_100px_100px_70px] items-center gap-2 border-b py-1.5 text-sm last:border-b-0"
                   >
-                    <span role="cell" className="font-semibold">
+                    <span role="cell" className="font-medium">
                       {zone.name}
                     </span>
                     <span
                       role="cell"
-                      className="admin-wrap-anywhere whitespace-normal text-xs font-semibold leading-5 text-muted-foreground"
+                      className="admin-wrap-anywhere whitespace-normal text-xs leading-5 text-muted-foreground"
                     >
                       {zone.provinces.join(' ')}
                     </span>
@@ -1055,7 +1039,7 @@ export function CustomerShipPricingSectionView({
                     </div>
                     <span
                       role="cell"
-                      className="text-xs font-semibold text-muted-foreground"
+                      className="text-xs text-muted-foreground"
                     >
                       元/{decimalLabel(zone.incrementKilograms, 1)}kg
                     </span>

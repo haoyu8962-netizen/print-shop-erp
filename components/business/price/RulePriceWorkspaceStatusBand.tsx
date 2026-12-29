@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
-import { GitCompareArrows } from 'lucide-react';
-import { StatusBadge } from '@/components/ui-business';
+import { MetaList, StatusBadge } from '@/components/ui-business';
 import { PRICE_WORKSPACE_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 import { buttonVariants } from '@/components/ui/button';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
@@ -45,7 +44,7 @@ export function RulePriceWorkspaceStatusBand({
     return (
       <section
         aria-label={ariaLabel ?? '调价草稿状态'}
-        className="min-w-0 rounded-xl border border-warning/40 bg-warning/10 p-3 shadow-sm"
+        className="min-w-0 rounded-xl border border-warning/40 bg-warning/10 p-3"
       >
         <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
@@ -56,12 +55,12 @@ export function RulePriceWorkspaceStatusBand({
               </span>
               <PriceWorkspaceUnsavedSummary />
             </div>
-            <p className="admin-wrap-anywhere mt-1.5 text-sm">
+            <MetaList className="admin-wrap-anywhere mt-1.5 text-sm">
               {draft.changeReason}
-              <span className="ml-2 text-xs text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 最近保存 {draft.lastSavedLabel}
               </span>
-            </p>
+            </MetaList>
           </div>
           <div className="flex min-w-0 flex-wrap gap-2">
             <PriceWorkspaceLink
@@ -72,7 +71,6 @@ export function RulePriceWorkspaceStatusBand({
                 'min-h-11',
               )}
             >
-              <GitCompareArrows aria-hidden="true" />
               审阅变更
             </PriceWorkspaceLink>
             <PriceWorkspaceLink
@@ -98,7 +96,7 @@ export function RulePriceWorkspaceStatusBand({
   return (
     <section
       aria-label={ariaLabel ?? '价格状态'}
-      className="min-w-0 rounded-xl border bg-card p-3 shadow-sm"
+      className="min-w-0"
     >
       <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-wrap items-center gap-2">

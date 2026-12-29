@@ -657,7 +657,6 @@ function VersionHeadingActions({
             className={cn(
               buttonVariants({ variant: 'outline', size: 'sm' }),
               'min-h-11 shrink-0',
-              selected && 'border-foreground bg-muted',
             )}
           >
             {createDraftActionLabel(workspace, source, selected)}
@@ -689,12 +688,13 @@ function CompactVersionStatus({
   return (
     <section
       aria-label={`${purposeLabel}价格状态`}
-      className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border bg-muted/20 px-3 py-2"
+      className="flex min-w-0 flex-wrap items-center gap-2 text-sm"
     >
+      <span className="font-medium">{purposeLabel}</span>
       <StatusBadge tone={status.tone} dot={status.dot}>
-        {purposeLabel} · {status.label}
+        {status.label}
       </StatusBadge>
-      <p className="admin-wrap-anywhere text-xs leading-5 text-muted-foreground">
+      <p className="admin-wrap-anywhere text-muted-foreground">
         {message}
       </p>
     </section>
@@ -710,7 +710,7 @@ function VersionStatusBlocks({
       return (
         <div key={source.purpose} className="min-w-0 space-y-1.5">
           {multiple ? (
-            <p className="text-xs font-semibold tracking-wide text-muted-foreground">
+            <p className="text-sm font-medium">
               {sourcePurposeLabel(workspace, source)}
             </p>
           ) : null}
@@ -1378,7 +1378,7 @@ export function CustomerPricingDedicatedSection({
       />
     ),
     statusContent: (
-      <div className="min-w-0 space-y-3">
+      <div className="min-w-0 space-y-3 empty:hidden">
         <VersionStatusBlocks workspace={workspace} />
         <WarningBlocks
           warnings={[...assembly.warnings]}

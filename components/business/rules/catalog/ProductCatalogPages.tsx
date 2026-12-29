@@ -322,13 +322,7 @@ export async function EditProductCatalogItem({
             {isRetired ? <StatusBadge tone="warning">历史 / 已退役</StatusBadge> : null}
           </>
         }
-        subtitle={
-          <>
-            {externalPriceBusinessText(product.categoryNode.name) ||
-              '未命名分类'}
-            {isLegacyCompatibilityObject ? ' · 仅保留历史引用' : ''}
-          </>
-        }
+        subtitle={isLegacyCompatibilityObject ? '仅保留历史引用' : undefined}
       />
 
       <section className="rounded-xl border bg-card p-6 shadow-sm">
@@ -351,17 +345,12 @@ export async function EditProductCatalogItem({
       </section>
 
       {product.isActive || !isRetired ? (
-        <section className="rounded-xl border bg-card p-6 shadow-sm">
-          <h2 className="mb-2 text-base font-semibold">
-            {product.isActive ? '停用产品资料' : '启用产品资料'}
-          </h2>
-          <ToggleActiveButton
-            key={`${product.id}-${product.isActive}`}
-            productId={product.id}
-            currentlyActive={product.isActive}
-            impact={referenceImpact}
-          />
-        </section>
+        <ToggleActiveButton
+          key={`${product.id}-${product.isActive}`}
+          productId={product.id}
+          currentlyActive={product.isActive}
+          impact={referenceImpact}
+        />
       ) : null}
     </FormPageContainer>
   );

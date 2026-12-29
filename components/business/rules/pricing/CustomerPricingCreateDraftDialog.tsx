@@ -38,7 +38,7 @@ export function CustomerPricingCreateDraftDialog({
         <DialogHeader>
           <DialogTitle>发起{purposeLabel}调价</DialogTitle>
           <DialogDescription>
-            新草稿发布前不影响当前报价；填写原因后即可进入价格编辑。
+            草稿发布前不影响当前报价。
           </DialogDescription>
         </DialogHeader>
         {children}

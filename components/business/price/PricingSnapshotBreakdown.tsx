@@ -263,18 +263,13 @@ export function PricingSnapshotBreakdown({
   return (
     <section
       aria-label={title}
-      className={cn('min-w-0 rounded-lg bg-muted/20 p-3', className)}
+      className={cn('min-w-0', className)}
     >
       <h4 className="text-sm font-semibold">
         {title}（{components.length}）
       </h4>
       {summary.suggestedSubtotal !== null || summary.actualSubtotal !== null ? (
-        <div
-          className={cn(
-            'mt-3 rounded-md border p-3 text-xs',
-            adjusted ? 'border-warning/40 bg-warning/10' : 'bg-card',
-          )}
-        >
+        <div className="mt-2 text-xs">
           <dl className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
             {summary.suggestedSubtotal !== null ? (
               <BreakdownField
@@ -307,12 +302,12 @@ export function PricingSnapshotBreakdown({
       ) : null}
       <ol
         aria-label={`${title}项目`}
-        className="mt-3 grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-2"
+        className="mt-3 min-w-0 divide-y border-y"
       >
         {components.map((component, index) => (
           <li
             key={`${component.source ?? 'UNKNOWN'}:${component.sourceId ?? component.ruleCode ?? 'row'}:${index}`}
-            className="admin-wrap-anywhere min-w-0 rounded-lg border bg-card p-3"
+            className="admin-wrap-anywhere min-w-0 py-3"
           >
             <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
               <div className="min-w-0">
@@ -329,7 +324,7 @@ export function PricingSnapshotBreakdown({
               </p>
             </div>
 
-            <dl className="mt-3 grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 text-xs sm:grid-cols-2">
+            <dl className="mt-2 grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 text-xs sm:grid-cols-2">
               {component.adjustmentType ? (
                 <BreakdownField
                   label="计价方式"

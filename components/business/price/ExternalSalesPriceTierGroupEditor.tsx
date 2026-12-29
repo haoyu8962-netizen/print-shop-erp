@@ -11,7 +11,6 @@ import {
   Save,
   Undo2,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -642,24 +641,19 @@ function PriceTierGroupHeader({ model }: { model: ReturnType<typeof usePriceTier
     pending,
   } = model;
   return (<>
-    <header className="min-w-0 border-b bg-muted/30 p-4">
-      <div className="flex min-w-0 flex-col gap-3 @min-[31rem]:flex-row @min-[31rem]:items-start @min-[31rem]:justify-between">
-        <div className="min-w-0">
-          <p className="text-xs font-medium text-muted-foreground">
-            产品价格阶梯
-          </p>
-          <h3
-            id={headingId}
-            className="admin-wrap-anywhere mt-1 text-base font-semibold"
-          >
-            {productTitle}
-          </h3>
-        </div>
-        <Badge variant="outline" className="w-fit font-sans tabular-nums">
+    <header className="min-w-0 border-b py-4">
+      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h3
+          id={headingId}
+          className="admin-wrap-anywhere min-w-0 text-base font-semibold"
+        >
+          {productTitle}
+        </h3>
+        <span className="font-sans text-sm tabular-nums text-muted-foreground">
           {tiers.length} 个数量档
-        </Badge>
+        </span>
       </div>
-      <dl className="mt-3 flex min-w-0 flex-wrap gap-x-5 gap-y-2 text-sm">
+      <dl className="mt-2 flex min-w-0 flex-wrap gap-x-5 gap-y-2 text-sm">
         <div className="flex min-w-0 gap-2">
           <dt className="shrink-0 text-muted-foreground">纸张</dt>
           <dd className="admin-wrap-anywhere font-medium">{paperLabel}</dd>
@@ -722,7 +716,6 @@ function PriceTierGroupHeader({ model }: { model: ReturnType<typeof usePriceTier
             应用到启用档
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground">仅作用于当前启用档</p>
         {batchPercentError ? (
           <p
             id={`${headingId}-batch-percent-error`}
@@ -792,7 +785,7 @@ export function ExternalSalesPriceTierGroupEditor(props: Parameters<typeof usePr
       action={formAction}
       aria-labelledby={headingId}
       aria-busy={pending}
-      className="@container min-w-0 overflow-hidden rounded-xl border bg-card shadow-sm"
+      className="@container min-w-0 overflow-hidden border-t"
     >
       <PriceTierGroupHeader model={model} />
 
@@ -825,7 +818,7 @@ export function ExternalSalesPriceTierGroupEditor(props: Parameters<typeof usePr
                 className={cn(
                   'grid min-w-0 grid-cols-2 items-center gap-3 px-4 py-3 @min-[31rem]:min-h-12 @min-[31rem]:grid-cols-[minmax(4.75rem,0.65fr)_minmax(5.5rem,0.9fr)_minmax(7rem,1fr)_minmax(5.5rem,0.8fr)_5.25rem] @min-[31rem]:gap-2 @min-[31rem]:px-3 @min-[31rem]:py-1',
                   (tier.changed || locallyChanged) &&
-                    'bg-warning/5 ring-1 ring-inset ring-warning/30',
+                    'bg-warning/10',
                 )}
               >
                 <div className="min-w-0">
@@ -944,7 +937,7 @@ export function ExternalSalesPriceTierGroupEditor(props: Parameters<typeof usePr
         </ol>
       </div>
 
-      <footer className="sticky bottom-0 z-10 min-w-0 border-t bg-card/95 p-4 backdrop-blur supports-[backdrop-filter]:bg-card/85 admin-safe-bottom">
+      <footer className="sticky bottom-0 z-10 min-w-0 border-t bg-card/95 pt-4 backdrop-blur supports-[backdrop-filter]:bg-card/85 admin-safe-bottom">
         <div className="flex min-w-0 flex-col gap-3 @min-[31rem]:flex-row @min-[31rem]:items-center @min-[31rem]:justify-between">
           <div className="min-w-0">
             <TierMutationFeedback

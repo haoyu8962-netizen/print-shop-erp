@@ -504,7 +504,7 @@ describe('PublishCustomerPriceBookDraftForm', () => {
     );
 
     expect(html).toContain('确认本次价格变更');
-    expect(html).toContain('2 个收费项目 · 7 条规则');
+    expect(html).toContain('2 个收费项目、7 条规则');
     expect(html).toContain('121 条规则已通过');
     expect(html).toContain('立即生效');
     expect(html).toContain('确认并立即发布');

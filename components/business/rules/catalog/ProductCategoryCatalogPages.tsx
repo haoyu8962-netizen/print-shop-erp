@@ -180,15 +180,10 @@ export async function EditProductCategoryCatalogItem({
       </section>
 
       {node.isActive || !isRetired ? (
-        <section className="rounded-xl border bg-card p-6 shadow-sm">
-          <h2 className="mb-2 text-base font-semibold">
-            {node.isActive ? '停用分类' : '启用分类'}
-          </h2>
-          <ToggleProductCategoryActiveButton
-            nodeId={node.id}
-            currentlyActive={node.isActive}
-          />
-        </section>
+        <ToggleProductCategoryActiveButton
+          nodeId={node.id}
+          currentlyActive={node.isActive}
+        />
       ) : null}
     </FormPageContainer>
     </FormPendingScope>
