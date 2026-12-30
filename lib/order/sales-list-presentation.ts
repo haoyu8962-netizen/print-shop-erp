@@ -94,6 +94,12 @@ export function salesOrderPrimaryAction(
   return '查看详情';
 }
 
+const SHANGHAI_MONTH_DAY = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  month: '2-digit',
+  day: '2-digit',
+});
+
 export function formatSalesOrderUpdatedAt(
   updatedAt: string,
   nowIso: string,
@@ -109,9 +115,5 @@ export function formatSalesOrderUpdatedAt(
   if (hours < 24) return `${hours} 小时前更新`;
   const days = Math.floor(hours / 24);
   if (days < 14) return `${days} 天前更新`;
-  return `${new Intl.DateTimeFormat('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date(updated))} 更新`;
+  return `${SHANGHAI_MONTH_DAY.format(updated)} 更新`;
 }

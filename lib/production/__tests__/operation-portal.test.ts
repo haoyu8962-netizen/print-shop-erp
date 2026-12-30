@@ -249,6 +249,61 @@ describe('getProductionOperationForReporter', () => {
 });
 
 describe('listProductionOperationsForReporter', () => {
+  it('分页卡片只读取工单展示字段，完整列表仍计算本版工单合计', async () => {
+    const actor = { id: 'worker-1', role: Role.WORKER };
+    dbMock.user.findUnique.mockResolvedValue({
+      ...actor, isActive: true, workerType: WorkerType.MACHINE, machineType: MachineType.HAND_PRESS,
+    });
+    const operation = {
+      id: 'foil-2', orderId: 'order-1', workOrderVersion: 2, operationType: PieceworkOperationType.PARTIAL,
+      unit: PieceworkRateUnit.PER_PASS, status: ProductionOperationStatus.IN_PROGRESS,
+      plannedQty: new Decimal(240), carriedCompletedQty: new Decimal('3.25'), payrollPassCount: 3, payrollRevision: 1,
+      order: { orderNo: 'GD-1', customName: '双面', isUrgent: true, promisedDate: null, workOrderVersion: 2 },
+      sources: [{ orderItem: { frontFoilColors: ['亚金'], backFoilColors: ['红金'], name: '喜帖', specification: 'A5' } }],
+      reports: [{ reportedCompletedQty: new Decimal('7.75'), defectQty: new Decimal(1), reworkQty: new Decimal(2) }],
+    };
+    const ids = [operation.id, 'foil-1'];
+    dbMock.productionOperation.findMany.mockResolvedValueOnce([operation, { ...operation, id: 'foil-1', workOrderVersion: 1 }]);
+    const cards = await listProductionOperationsForReporter(actor, ids, 'cards');
+    const read = dbMock.productionOperation.findMany.mock.calls[0]![0];
+    expect(read.where.id).toEqual({ in: ids });
+    expect(read.where.operationType).toBe(PieceworkOperationType.PARTIAL);
+    expect(read.select.order.select).toEqual({
+      orderNo: true, customName: true, isUrgent: true, promisedDate: true, workOrderVersion: true,
+    });
+    expect(cards).toEqual([{
+      id: 'foil-2', orderId: 'order-1', orderNo: 'GD-1', customName: '双面', isUrgent: true, promisedDate: null,
+      operationType: 'PARTIAL', unit: 'PER_PASS', status: 'IN_PROGRESS', plannedCompletedQty: '120', completedQty: '11',
+      defectQty: '1', reworkQty: '2', passCount: 2, payrollPassCount: 3, payrollRevision: 1,
+      sourceCount: 1, sourceLabels: ['喜帖（A5）'],
+    }]);
+
+    dbMock.productionOperation.findMany.mockResolvedValueOnce([{
+      ...operation,
+      order: {
+        ...operation.order, items: [{ quantity: 120 }, { quantity: 30 }],
+        productionOperations: [{ workOrderVersion: 2, operationType: 'PARTIAL', carriedWorkOrderProgressQty: new Decimal(3) }],
+        productionWorkOrderProgress: [
+          { workOrderVersion: 2, stage: 'FOILING', workOrderProgressQuantity: new Decimal(7) },
+          { workOrderVersion: 1, stage: 'FOILING', workOrderProgressQuantity: new Decimal(100) },
+        ],
+      },
+    }]);
+    const full = await listProductionOperationsForReporter(actor, ids);
+    expect(full).toEqual([{ ...cards[0], workOrderStage: 'FOILING', workOrderTotalQty: '150', workOrderProgressQty: '10' }]);
+    const select = dbMock.productionOperation.findMany.mock.calls[1]![0].select.order.select;
+    expect(select.items).toEqual({ select: { quantity: true } });
+    expect(select.productionOperations.select.carriedWorkOrderProgressQty).toBe(true);
+    expect(select.productionWorkOrderProgress.select.workOrderProgressQuantity).toBe(true);
+  });
+
+  it('分页卡片查询前再次确认师傅账号仍在使用', async () => {
+    dbMock.user.findUnique.mockResolvedValue({ role: Role.WORKER, isActive: false });
+    await expect(listProductionOperationsForReporter({ id: 'packer-1', role: Role.WORKER }, ['packing-1'], 'cards'))
+      .rejects.toMatchObject({ code: 'ACCOUNT_NOT_AUTHORIZED' });
+    expect(dbMock.productionOperation.findMany).not.toHaveBeenCalled();
+  });
+
   it('lists the fixed account lane without a worker/order assignment filter', async () => {
     await expect(
       listProductionOperationsForReporter({ id: 'packer-1', role: Role.WORKER }),

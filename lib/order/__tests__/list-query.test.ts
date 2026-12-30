@@ -748,6 +748,22 @@ describe('order list URL and options', () => {
     });
   });
 
+  it('人员筛选只读取提交数量，无需为每名人员返回工单编号', async () => {
+    dbMock.user.findMany.mockResolvedValue([
+      { id: 'former', username: 'old', displayName: '老张', role: Role.WORKER, isActive: false, _count: { submittedOrders: 30_000 } },
+      { id: 'new', username: 'now', displayName: '新张', role: Role.WORKER, isActive: true, _count: { submittedOrders: 0 } },
+    ]);
+    const options = await getOrderListFilterOptions(adminActor);
+    expect(options.submitters).toEqual([{ id: 'former', label: '老张（已停用）' }]);
+    expect(options.workers.map(({ id }) => id)).toEqual(['former', 'new']);
+    const { select } = dbMock.user.findMany.mock.calls[0]![0];
+    expect(select).not.toHaveProperty('submittedOrders');
+    expect(select._count).toEqual({ select: { submittedOrders: true } });
+    dbMock.user.findMany.mockClear();
+    await expect(getOrderListFilterOptions(workerActor)).resolves.toEqual({ submitters: [], workers: [], crafts: [] });
+    expect(dbMock.user.findMany).not.toHaveBeenCalled();
+  });
+
   it('loads personnel only for administrators and keeps inactive historical options discoverable', async () => {
     dbMock.craft.findMany.mockResolvedValue([
       { id: 'c1', name: '烫金', isActive: true },
@@ -760,7 +776,7 @@ describe('order list URL and options', () => {
         displayName: '管理员',
         role: Role.ADMIN,
         isActive: true,
-        submittedOrders: [],
+        _count: { submittedOrders: 0 },
       },
       {
         id: 's1',
@@ -768,7 +784,7 @@ describe('order list URL and options', () => {
         displayName: '张师傅',
         role: Role.SALES,
         isActive: false,
-        submittedOrders: [],
+        _count: { submittedOrders: 0 },
       },
       {
         id: 'w1',
@@ -776,7 +792,7 @@ describe('order list URL and options', () => {
         displayName: '张师傅',
         role: Role.WORKER,
         isActive: true,
-        submittedOrders: [],
+        _count: { submittedOrders: 0 },
       },
       {
         // 由业务员转为师傅，仍有当年提交的工单。
@@ -785,7 +801,7 @@ describe('order list URL and options', () => {
         displayName: '老师傅',
         role: Role.WORKER,
         isActive: false,
-        submittedOrders: [{ id: 'order-1' }],
+        _count: { submittedOrders: 1 },
       },
     ]);
 
@@ -821,7 +837,7 @@ describe('order list URL and options', () => {
         displayName: true,
         role: true,
         isActive: true,
-        submittedOrders: { select: { id: true }, take: 1 },
+        _count: { select: { submittedOrders: true } },
       },
     });
 

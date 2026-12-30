@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { OrderPricingStatus, OrderStatus } from '../../../generated/prisma/enums';
 import {
   formatSalesOrderUpdatedAt,
@@ -136,6 +136,26 @@ describe('sales order list presentation', () => {
         needsAction: false,
       }),
     ).toBe('查看详情');
+  });
+
+  it('满十四天按上海日期展示月日，多张历史工单共用格式化器', () => {
+    const now = '2027-01-14T16:00:00.000Z';
+    const original = Intl.DateTimeFormat;
+    const formatter = vi.fn();
+    Intl.DateTimeFormat = new Proxy(original, {
+      construct(target, args) {
+        formatter();
+        return Reflect.construct(target, args);
+      },
+    });
+    try {
+      expect(formatSalesOrderUpdatedAt('2026-12-31T16:00:00.001Z', now)).toBe('13 天前更新');
+      expect(formatSalesOrderUpdatedAt('2026-12-31T16:00:00.000Z', now)).toBe('01/01 更新');
+      expect(formatSalesOrderUpdatedAt('2026-12-31T15:59:59.999Z', now)).toBe('12/31 更新');
+      expect(formatter).not.toHaveBeenCalled();
+    } finally {
+      Intl.DateTimeFormat = original;
+    }
   });
 
   it('formats relative updates against the server-provided reference time', () => {

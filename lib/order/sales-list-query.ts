@@ -223,6 +223,7 @@ const salesOrderSelect = {
     },
   },
   shipments: {
+    where: { trackingNo: { not: null } },
     orderBy: { sequence: 'asc' },
     select: {
       trackingNo: true,

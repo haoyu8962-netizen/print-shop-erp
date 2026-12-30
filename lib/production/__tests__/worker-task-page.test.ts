@@ -56,6 +56,18 @@ describe('listWorkerTaskPage progress lane', () => {
     expect(page).toMatchObject({ total: 0, progressSteps: [], operations: [] });
   });
 
+  it('计件任务分页只加载本页工序卡片，保留分页顺序', async () => {
+    mocks.operationType.mockResolvedValue('PARTIAL');
+    mocks.queryRaw.mockResolvedValueOnce([{ count: BigInt(22) }])
+      .mockResolvedValueOnce([{ id: 'step-z' }, { id: 'step-a' }]);
+    const tasks = [{ id: 'step-z' }, { id: 'step-a' }];
+    mocks.listOperations.mockResolvedValueOnce(tasks);
+    const page = await listWorkerTaskPage(actor, { view: 'paid', q: '', page: '2' });
+    expect(mocks.listOperations).toHaveBeenCalledExactlyOnceWith(actor, ['step-z', 'step-a'], 'cards');
+    expect(mocks.listProgress).not.toHaveBeenCalled();
+    expect(page).toMatchObject({ total: 22, page: 2, pageCount: 2, pageSize: 20, rows: ['step-z', 'step-a'], operations: tasks });
+  });
+
   it('keeps the paid view on the piecework lane only', async () => {
     mocks.operationType.mockResolvedValue('PARTIAL');
     mocks.queryRaw.mockImplementation(async (query: RawSql) => (query.sql.includes('count(*)') ? [{ count: BigInt(0) }] : []));
