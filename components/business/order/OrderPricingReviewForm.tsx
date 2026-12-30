@@ -562,50 +562,107 @@ function PricingReviewItemAndPackagingFields({ model }: { model: ReturnType<type
   } = model;
   if (!preview) return null;
   return (<>
-    <div className="space-y-2">
-      <h3 className="text-sm font-semibold">款式加工费</h3>
-      <ol className="divide-y">
-        {preview.items.filter((item) => showReadOnly || !item.complete).map((item) => (
-          <li
-            id={`pricing-review-item-${item.itemId}`}
-            key={item.itemId}
-            className="scroll-mt-24 py-3 first:pt-0 last:pb-0 text-sm"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <p className="font-medium">
-                <MetaList>
-                  {`#${item.sequence} ${externalPriceBusinessText(item.name)}`}
-                  {`${item.quantity.toLocaleString("zh-CN")} 个`}
-                </MetaList>
-              </p>
-              <PricingReviewStatusBadge complete={item.complete} />
-            </div>
-            {item.complete ? (
-              <p className="mt-2 font-sans text-xs tabular-nums text-muted-foreground">
-                保持已有金额不变：单价 {item.currentUnitPrice}，一次性费用{" "}
-                {item.currentFixedFee}，小计 {item.currentSubtotal}
-              </p>
-            ) : (
-              <div className="mt-3 space-y-3">
-                {item.manualQuoteReason ? (
-                  <p className="text-xs text-muted-foreground">
-                    建单转人工原因：{item.manualQuoteReason}
-                  </p>
-                ) : null}
-                {item.errors.length > 0 ? (
-                  <p className="text-xs text-destructive">
-                    {item.errors.join("；")}
-                  </p>
-                ) : null}
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="space-y-1 text-xs">
-                    <span>客户单价（最多 4 位小数）</span>
-                    <Input
+    {preview.items.some((item) => showReadOnly || !item.complete) ? (
+      <div className="space-y-2">
+        <h3 className="text-sm font-semibold">款式加工费</h3>
+        <ol className="divide-y">
+          {preview.items.filter((item) => showReadOnly || !item.complete).map((item) => (
+            <li
+              id={`pricing-review-item-${item.itemId}`}
+              key={item.itemId}
+              className="scroll-mt-24 py-3 first:pt-0 last:pb-0 text-sm"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <p className="font-medium">
+                  <MetaList>
+                    {`#${item.sequence} ${externalPriceBusinessText(item.name)}`}
+                    {`${item.quantity.toLocaleString("zh-CN")} 个`}
+                  </MetaList>
+                </p>
+                <PricingReviewStatusBadge complete={item.complete} />
+              </div>
+              {item.complete ? (
+                <p className="mt-2 font-sans text-xs tabular-nums text-muted-foreground">
+                  保持已有金额不变：单价 {item.currentUnitPrice}，一次性费用{" "}
+                  {item.currentFixedFee}，小计 {item.currentSubtotal}
+                </p>
+              ) : (
+                <div className="mt-3 space-y-3">
+                  {item.manualQuoteReason ? (
+                    <p className="text-xs text-muted-foreground">
+                      建单转人工原因：{item.manualQuoteReason}
+                    </p>
+                  ) : null}
+                  {item.errors.length > 0 ? (
+                    <p className="text-xs text-destructive">
+                      {item.errors.join("；")}
+                    </p>
+                  ) : null}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="space-y-1 text-xs">
+                      <span>客户单价（最多 4 位小数）</span>
+                      <Input
+                        required
+                        inputMode="decimal"
+                        value={
+                          itemDrafts[item.itemId]?.unitPrice ??
+                          item.currentUnitPrice
+                        }
+                        onChange={(event) =>
+                          setItemDrafts((current) => {
+                            const previous = current[item.itemId] ?? {
+                              unitPrice: item.currentUnitPrice,
+                              fixedFee: item.currentFixedFee,
+                              reason: item.currentReason ?? "",
+                            };
+                            return {
+                              ...current,
+                              [item.itemId]: {
+                                ...previous,
+                                unitPrice: event.target.value,
+                              },
+                            };
+                          })
+                        }
+                      />
+                    </label>
+                    <label className="space-y-1 text-xs">
+                      <span>每款一次性费用</span>
+                      <Input
+                        required
+                        inputMode="decimal"
+                        value={
+                          itemDrafts[item.itemId]?.fixedFee ??
+                          item.currentFixedFee
+                        }
+                        onChange={(event) =>
+                          setItemDrafts((current) => {
+                            const previous = current[item.itemId] ?? {
+                              unitPrice: item.currentUnitPrice,
+                              fixedFee: item.currentFixedFee,
+                              reason: item.currentReason ?? "",
+                            };
+                            return {
+                              ...current,
+                              [item.itemId]: {
+                                ...previous,
+                                fixedFee: event.target.value,
+                              },
+                            };
+                          })
+                        }
+                      />
+                    </label>
+                  </div>
+                  <label className="block space-y-1 text-xs">
+                    <span>定价依据</span>
+                    <Textarea
                       required
-                      inputMode="decimal"
+                      maxLength={500}
                       value={
-                        itemDrafts[item.itemId]?.unitPrice ??
-                        item.currentUnitPrice
+                        itemDrafts[item.itemId]?.reason ??
+                        item.currentReason ??
+                        ""
                       }
                       onChange={(event) =>
                         setItemDrafts((current) => {
@@ -618,34 +675,7 @@ function PricingReviewItemAndPackagingFields({ model }: { model: ReturnType<type
                             ...current,
                             [item.itemId]: {
                               ...previous,
-                              unitPrice: event.target.value,
-                            },
-                          };
-                        })
-                      }
-                    />
-                  </label>
-                  <label className="space-y-1 text-xs">
-                    <span>每款一次性费用</span>
-                    <Input
-                      required
-                      inputMode="decimal"
-                      value={
-                        itemDrafts[item.itemId]?.fixedFee ??
-                        item.currentFixedFee
-                      }
-                      onChange={(event) =>
-                        setItemDrafts((current) => {
-                          const previous = current[item.itemId] ?? {
-                            unitPrice: item.currentUnitPrice,
-                            fixedFee: item.currentFixedFee,
-                            reason: item.currentReason ?? "",
-                          };
-                          return {
-                            ...current,
-                            [item.itemId]: {
-                              ...previous,
-                              fixedFee: event.target.value,
+                              reason: event.target.value,
                             },
                           };
                         })
@@ -653,40 +683,12 @@ function PricingReviewItemAndPackagingFields({ model }: { model: ReturnType<type
                     />
                   </label>
                 </div>
-                <label className="block space-y-1 text-xs">
-                  <span>定价依据</span>
-                  <Textarea
-                    required
-                    maxLength={500}
-                    value={
-                      itemDrafts[item.itemId]?.reason ??
-                      item.currentReason ??
-                      ""
-                    }
-                    onChange={(event) =>
-                      setItemDrafts((current) => {
-                        const previous = current[item.itemId] ?? {
-                          unitPrice: item.currentUnitPrice,
-                          fixedFee: item.currentFixedFee,
-                          reason: item.currentReason ?? "",
-                        };
-                        return {
-                          ...current,
-                          [item.itemId]: {
-                            ...previous,
-                            reason: event.target.value,
-                          },
-                        };
-                      })
-                    }
-                  />
-                </label>
-              </div>
-            )}
-          </li>
-        ))}
-      </ol>
-    </div>
+              )}
+            </li>
+          ))}
+        </ol>
+      </div>
+    ) : null}
 
     {preview.packagingGroups.some((group) => showReadOnly || !group.complete) ? (
       <div className="space-y-2">

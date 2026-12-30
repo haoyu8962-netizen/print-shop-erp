@@ -195,7 +195,7 @@ export default async function ForemanAttendancePage({ searchParams }: PageProps)
                         ) : null}
                       </span>
                     ) : (
-                      <span className="sr-only">未录</span>
+                      <span className="mt-1 block text-xs leading-tight text-muted-foreground">未录</span>
                     )}
                   </DisclosureSummary>
                   <AttendanceRecordDialog

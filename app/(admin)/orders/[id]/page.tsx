@@ -1052,11 +1052,17 @@ function renderAdminDetailItems(context: AdminDetailContext) {
                   label="烫金方式"
                   value={FOIL_TECHNIQUE_LABELS[item.foilTechnique]}
                 />
-                {/* 上方卡片把空颜色显示为「无」；有烫金方式却没登记颜色时单独说明。 */}
+                {/* 上方卡片把空颜色显示为「无」；没登记颜色又不能确定是不烫金时单独说明。 */}
                 {item.foilColors.length === 0 &&
-                item.foilTechnique !== OrderFoilTechnique.NONE &&
-                item.foilTechnique !== OrderFoilTechnique.UNSPECIFIED ? (
-                  <Row label="烫金颜色" value="未填写" />
+                item.foilTechnique !== OrderFoilTechnique.NONE ? (
+                  <Row
+                    label="烫金颜色"
+                    value={
+                      item.foilTechnique === OrderFoilTechnique.UNSPECIFIED
+                        ? FOIL_TECHNIQUE_LABELS[item.foilTechnique]
+                        : '未填写'
+                    }
+                  />
                 ) : null}
                 <Row
                   label="双色烫金"

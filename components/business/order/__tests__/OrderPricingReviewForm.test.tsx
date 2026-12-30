@@ -235,6 +235,21 @@ describe('OrderPricingReviewForm snapshot confirmation contract', () => {
     expect(html).not.toContain('最新规则自动价');
   });
 
+  it('款式都已报价时，精简面板不留空的「款式加工费」标题', () => {
+    const drawer = () => {
+      harness.hookIndex = 0;
+      return renderToStaticMarkup(<OrderPricingReviewForm orderId="order-1" variant="drawer" />);
+    };
+    expect(drawer()).toContain('>款式加工费</h3>');
+    const data = preview();
+    data.items[0] = { ...data.items[0]!, complete: true, errors: [] };
+    harness.previewState = { status: 'success', preview: data };
+    const html = drawer();
+    expect(html).not.toContain('>款式加工费</h3>');
+    expect(html).toContain('>包装组费用</h3>');
+    expect(render()).toContain('>款式加工费</h3>');
+  });
+
   it('待人工款式和包装的兼容占位金额保持空白', () => {
     const data = preview();
     data.items[0] = {

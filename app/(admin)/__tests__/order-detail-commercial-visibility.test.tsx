@@ -323,6 +323,20 @@ describe('order detail amount consistency', () => {
     if (scenario.status === OrderStatus.DRAFT) expect(html).toContain('class="text-muted-foreground">未报价');
   });
 
+  it.each([
+    { technique: OrderFoilTechnique.UNSPECIFIED, expected: '历史数据未明确' },
+    { technique: OrderFoilTechnique.FLAT, expected: '未填写' },
+    { technique: OrderFoilTechnique.NONE, expected: null },
+  ])('没登记烫金颜色时，$technique 的说明为 $expected', async ({ technique, expected }) => {
+    requireSessionMock.mockResolvedValue({ user: { id: 'admin-1', role: Role.ADMIN } });
+    const order = { ...orderFixture(), pricingRevisions: [], priceRevision: 1 };
+    Object.assign(order.items[0]!, { foilTechnique: technique, foilColors: [] });
+    getOrderDetailMock.mockResolvedValue(order);
+    const html = renderToStaticMarkup(await OrderDetailPage({ params: Promise.resolve({ id: order.id }) }));
+    const value = html.split('>烫金颜色</dt>')[1]?.match(/<dd[^>]*>([\s\S]*?)<\/dd>/)?.[1]?.replace(/<[^>]+>/g, '') ?? null;
+    expect(value).toBe(expected);
+  });
+
   it('终价已保存后即使核价表单消失，详情仍显示未就绪原因和补录入口', async () => {
     requireSessionMock.mockResolvedValue({ user: { id: 'admin-1', role: Role.ADMIN } });
     const order = { ...orderFixture(), pricingRevisions: [], priceRevision: 1, status: OrderStatus.SUBMITTED, pricingStatus: 'ADMIN_CONFIRMED', packagingGroups: [] };
