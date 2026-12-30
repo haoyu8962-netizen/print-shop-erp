@@ -87,6 +87,7 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
     const quantityUnit = operationQuantityUnit(operation.unit);
     const packagingGroups = operation.sources.flatMap((source) => source.packagingGroup ? [`包装组 #${source.packagingGroup.sequence}`] : []);
     const setupUnit = operation.operationType === PieceworkOperationType.FULL ? '色' : '次';
+    const hasFoilTiers = currentRate?.rule.smallOrderAmount != null && currentRate.rule.setupAmount != null;
     const remainingQty = Decimal.max(
       new Decimal(operation.plannedCompletedQty).minus(operation.completedQty),
       0,
@@ -132,6 +133,11 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
                 { label: '1001 个及以上装版费', value: `${formatUnitPrice(currentRate.rule.setupAmount.toString())}/${setupUnit}` },
               ] : []),
             ]} />
+            {hasFoilTiers ? (
+              <p className="mb-4 text-sm text-muted-foreground">
+                按本工序各款式的总件数分档，不按本次报工数量。1–1000 个的固定工资或 1001 个及以上的装版费只在首次报工时计入。
+              </p>
+            ) : null}
             {currentRate ? (
             <OperationReportForm
               quantityUnit={quantityUnit}
