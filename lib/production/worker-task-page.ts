@@ -37,7 +37,7 @@ export async function listWorkerTaskPage(actor: { id: string; role: Role }, filt
     const ids = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`SELECT step.id FROM ${table} step JOIN "Order" current_order ON current_order.id=step."orderId" WHERE ${where} ORDER BY current_order."isUrgent" DESC, step."createdAt", step.id OFFSET ${window.skip} LIMIT ${window.take}`);
     return { ids: ids.map((row) => row.id), total, window };
   }, { isolationLevel: 'RepeatableRead' });
-  const operations = filters.view === 'paid' && result.ids.length ? await listProductionOperationsForReporter(actor, result.ids) : [];
+  const operations = filters.view === 'paid' && result.ids.length ? await listProductionOperationsForReporter(actor, result.ids, 'cards') : [];
   const progressSteps = filters.view === 'progress' && result.ids.length ? await listProductionProgressForReporter(actor, result.ids) : [];
   return { ...paginatedResult(result.ids, result.total, result.window), operations, progressSteps };
 }

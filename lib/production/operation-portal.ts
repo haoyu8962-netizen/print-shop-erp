@@ -247,14 +247,26 @@ function workOrderProgressForOperation(
   return { stage, orderTotal, completed: completed.plus(carried) };
 }
 
+type ReporterOperationCard = Omit<ReporterOperationListItem, 'workOrderStage' | 'workOrderTotalQty' | 'workOrderProgressQty'>;
+
 /**
  * Replacement portal feed. Visibility is the account's fixed operation lane,
  * not a ProductionTask.workerId assignment, candidate score, or machine load.
  */
 export async function listProductionOperationsForReporter(
   actor: { id: string; role: Role },
+  ids: string[],
+  projection: 'cards',
+): Promise<ReporterOperationCard[]>;
+export async function listProductionOperationsForReporter(
+  actor: { id: string; role: Role },
   ids?: string[],
-): Promise<ReporterOperationListItem[]> {
+): Promise<ReporterOperationListItem[]>;
+export async function listProductionOperationsForReporter(
+  actor: { id: string; role: Role },
+  ids?: string[],
+  projection?: 'cards',
+): Promise<ReporterOperationCard[]> {
   const operationType = await getReporterOperationType(actor);
 
   const operations = await db.productionOperation.findMany({
@@ -288,15 +300,18 @@ export async function listProductionOperationsForReporter(
           isUrgent: true,
           promisedDate: true,
           workOrderVersion: true,
-          items: { select: { quantity: true } },
-          productionOperations: { where: { carriedWorkOrderProgressQty: { gt: 0 } }, select: { workOrderVersion: true, operationType: true, carriedWorkOrderProgressQty: true } },
-          productionWorkOrderProgress: {
-            select: {
-              workOrderVersion: true,
-              stage: true,
-              workOrderProgressQuantity: true,
+          // 分页卡片展示本工序的完成数量，整张工单的进度另在完整列表和详情中计算。
+          ...(projection === 'cards' ? {} : {
+            items: { select: { quantity: true } },
+            productionOperations: { where: { carriedWorkOrderProgressQty: { gt: 0 } }, select: { workOrderVersion: true, operationType: true, carriedWorkOrderProgressQty: true } },
+            productionWorkOrderProgress: {
+              select: {
+                workOrderVersion: true,
+                stage: true,
+                workOrderProgressQuantity: true,
+              },
             },
-          },
+          }),
         },
       },
       sources: {
@@ -343,11 +358,7 @@ export async function listProductionOperationsForReporter(
       (total, report) => total.plus(report.reworkQty),
       new Decimal(0),
     );
-    const workOrderProgress = workOrderProgressForOperation(
-      operation.operationType,
-      operation.order,
-    );
-    return {
+    const card = {
       sourceLabels: operation.sources.flatMap((source) => source.orderItem ? [`${source.orderItem.name}${source.orderItem.specification ? `（${source.orderItem.specification}）` : ''}`] : []),
       id: operation.id,
       orderId: operation.orderId,
@@ -368,10 +379,18 @@ export async function listProductionOperationsForReporter(
       payrollPassCount: operation.payrollPassCount ?? passCount,
       payrollRevision: operation.payrollRevision ?? 0,
       sourceCount: operation.sources.length,
+    };
+    if (projection === 'cards') return card;
+    const workOrderProgress = workOrderProgressForOperation(
+      operation.operationType,
+      operation.order,
+    );
+    return {
+      ...card,
       workOrderStage: workOrderProgress.stage,
       workOrderTotalQty: workOrderProgress.orderTotal.toString(),
       workOrderProgressQty: workOrderProgress.completed.toString(),
-    };
+    } satisfies ReporterOperationListItem;
   });
 }
 

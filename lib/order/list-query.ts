@@ -923,8 +923,8 @@ export async function getOrderListFilterOptions(
             displayName: true,
             role: true,
             isActive: true,
-            // 已转岗为师傅的历史业务员仍可按其提交的工单筛选。
-            submittedOrders: { select: { id: true }, take: 1 },
+            // 转岗师傅仍可按历史工单筛选。只需提交数量，避免把所有人的工单编号带回服务端。
+            _count: { select: { submittedOrders: true } },
           },
         })
       : Promise.resolve([]),
@@ -948,7 +948,7 @@ export async function getOrderListFilterOptions(
       label: craft.isActive ? craft.name : `${craft.name}（已停用）`,
     })),
     submitters: users
-      .filter((user) => user.role !== Role.WORKER || user.submittedOrders.length > 0)
+      .filter((user) => user.role !== Role.WORKER || user._count.submittedOrders > 0)
       .map((user) => ({
         id: user.id,
         label: userLabel(user),

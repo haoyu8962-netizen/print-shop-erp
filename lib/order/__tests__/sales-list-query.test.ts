@@ -90,6 +90,31 @@ describe('sales list query boundary', () => {
     for (const [args] of dbMock.order.count.mock.calls) expect(args.where.AND[0]).toEqual(scope);
   });
 
+  it('销售列表和单号预览只读取已填写单号的运单，保留多地址顺序和费用', async () => {
+    const order = orderRecord({ shipments: [
+      { carrierCode: 'SF', trackingNo: '  ' },
+      { carrierCode: 'ZTO', trackingNo: ' 111 ' },
+      { carrierCode: 'SF', trackingNo: '222' },
+    ] });
+    dbMock.order.count.mockResolvedValue(1);
+    dbMock.order.findMany.mockResolvedValue([order]);
+    dbMock.order.findFirst.mockResolvedValue(order);
+    const page = await listSalesOrdersPage(actor, parseSalesOrderListQuery({}).query);
+    const preview = await getSalesOrderByOrderNo(actor, 'GD-260827-001');
+    for (const row of [page.rows[0], preview]) {
+      expect(row?.shipments).toEqual([{ carrier: '中通', trackingNo: '111' }, { carrier: '顺丰', trackingNo: '222' }]);
+      expect(row?.shipment).toEqual({ carrier: '中通', trackingNo: '111', additionalCount: 1 });
+      expect(row?.feeLines).toContainEqual({ id: 'charge-shipping', label: '快递费', amount: '41.30', estimated: true });
+      expect(row?.totalAmount).toBe('141.30');
+    }
+    for (const read of [dbMock.order.findMany, dbMock.order.findFirst]) {
+      expect(read.mock.calls[0]![0].select.shipments).toMatchObject({
+        where: { trackingNo: { not: null } },
+        orderBy: { sequence: 'asc' },
+      });
+    }
+  });
+
   it('includes actual dates and all recorded tracking numbers without guessing missing dates', async () => {
     dbMock.order.findFirst.mockResolvedValue(orderRecord({ shipments: [
       { carrierCode: 'ZTO', expressCode: null, trackingNo: ' 111 ' },
