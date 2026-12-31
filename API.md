@@ -27,14 +27,14 @@ applies_to: repository source at last_verified
 
 `GET /api/owner/analytics/export`：会话经 `requireSessionPermission('report:all')` 核对当前账号，仅管理员可导出。
 
-- `view=overview|orders|costs|structure|inventory`；默认 overview。`from/to=YYYY-MM-DD` 使用上海自然日、包含结束日期，默认本月截至今天，最多 366 天。
-- `sales` 为销售用户 ID；`customer/paper/supplier` 为全称；`craft` 为工艺枚举或字典 ID；`q` 为工单或物料关键词。采购库存不应用销售/客户/工艺/纸张条件；总览仅应用日期与销售。`inventoryKind=purchases|receipts|stock` 选择采购库存明细，默认 purchases。
+- `view=overview|orders|costs|structure`；默认 overview。`from/to=YYYY-MM-DD` 使用上海自然日、包含结束日期，默认本月截至今天，最多 366 天。
+- `sales` 为销售用户 ID；`customer/paper` 为全称；`craft` 为工艺枚举或字典 ID；`q` 为工单关键词。总览仅应用日期与销售。
 - 免费重做的 `sales` 筛选、明细名称及销售汇总取原单销售，创建重做的管理员不参与归属。`customer` 只读消费历史客户列，不恢复已停用的工单客户录入。
 - 成本中的生产申请、OPEN/CONFLICT 核对及 WAGES_DUE 待补工资使原单和关联重做处于待核范围；已有成本照常展示，该单不计入可核对差额。日薪保底补足不擅自分配到工单成本。
 - `page` 只影响页面。CSV 导出全部匹配明细和汇总。`structure` 允许最多 100,000 张工单、500,000 条款式，每个维度导出最多 30,000 组，文件最多 64 MiB。页面每个维度显示前 20 组和总组数，款式每页 25 条。其他视图导出仍按每类源记录 30,000 条限制，成本含关联重做。
 - 超出范围、日期或页码非法、视图无效或参数重复返回 400。登录失效或无权限返回 401。分析排队超限、数据库繁忙或查询被取消返回 503。错误响应为 `private, no-store` JSON，只有完整报表可下载。
-- 返回 UTF-8 BOM CSV，附件下载、`private, no-store`、`nosniff`；Decimal 金额两位、原单价四位，文本转义并防公式注入，未知金额标为“待核对”。库存参考金额先按每种物料取到分再合计，与车间用料页面相同。当前库存和当前待收款不代表所选历史日余额。
-- 分析使用只读、RepeatableRead 事务和查询超时；不创建/修改订单、账单、工资、采购或库存记录。日期和金额口径详见[经营概览方案](docs/audits/2026-10-03-analytics-refactor-plan.md)。
+- 返回 UTF-8 BOM CSV，附件下载、`private, no-store`、`nosniff`；Decimal 金额两位、原单价四位，文本转义并防公式注入，未知金额标为“待核对”。当前待收款不代表所选历史日余额。
+- 分析使用只读、RepeatableRead 事务和查询超时；不创建/修改订单、账单或工资记录。日期和金额口径详见[经营概览方案](docs/audits/2026-10-03-analytics-refactor-plan.md)。
 
 ## 2026-10-01 导出展示名称
 
@@ -81,23 +81,6 @@ applies_to: repository source at last_verified
 相同管理员、请求键及相同事实重试返回“该调价计划此前已取消”；改原因或对象拒绝。取消记录、状态、前版区间与审计在同一事务提交。已有草稿不删除、不覆盖、不自动发布。取消所有未来计划后可以立即发布纠正价；仍有未来计划时仅能在最后计划之后追加，页面说明其时间。新草稿优先返回已有草稿，否则复制该范围最新未取消发布版，版本号取全局最大值加一（包括取消版本）。旧标签页发布已取消版得到明确业务错误。
 
 取消成功或重放在工价区显示成功状态，刚取消的卡片保持展开，焦点返回其标题；仅存在草稿时说明草稿保留，只有可编辑账号显示继续编辑入口。CLI 在没有已发布统一工价且清单不对应现有草稿时，预览与执行都引导到工价页新建草稿发布，不绕过版本复核自举。
-
-## 2026-09-27 仓库维护
-
-`maintainWarehouseAction` 接收 kind（warehouse/location）、id、operation（rename/disable/restore）、expectedUpdatedAt 及改名时的 name。入口与领域均要求当前启用的 warehouse:manage 账号；编码、所属仓库和默认标记不可变。相同结果的重试不重复审计；其他旧版本提交拒绝并提示刷新。库存逐条非零时拒绝停用，默认对象不能停用，恢复父仓不改变子库位各自状态；恢复库位前必须先恢复所属仓库，等待配置锁后仍重新核对父状态。
-
-配置写入在取锁前设置事务内 3 秒锁等待上限，超时回滚并提示“仓库正在处理出入库，请稍后重试”。盘点页面在挂载或恢复时重新读取库存；未录入库位采用新账面数，已编辑过的库位保留原账面基线，后续提交仍接受逐行冲突检查。一次最多提交 100 个库位，提交只包含当前搜索结果；过账后只清除本次提交的行，其他搜索结果中已填写的实盘数和账面基线保留，页面会列出尚未提交的物料。停用物料在盘点表中标明且不能录入；填写期间被停用时整单不过账，提示物料名称和编码，页面重新读取后其余行可以直接提交。盘点后物料合计（含未盘点的库位）超过 9999999999.99 时整单不过账并指明物料；如有账面数已变动的行，先提示重新盘点这些库位。手工入库和采购收货同样按入库后的物料合计检查，超限时不入库。盘点可选行只包含启用仓库下的启用库位；旧页面提交会指明已停用仓库/库位，并要求移除该行或恢复后重试。
-
-
-## 2026-09-27 采购/BOM 录入恢复
-
-`createPurchaseOrderAction`、`createBomAction` 新表单提交 `draftId` 与 `clientRequestId`（UUID，必须成对）。服务端从当前会话取得 actor，按 actor / 表单类型 / 请求键串行核对；取得请求锁后复核当前账号启用状态和对应创建权限（含重放与状态查询）；同键同规范化事实返回原实体并显示“该录入此前已创建”，同键异内容拒绝。旧表单两键均缺失时保留兼容，但不提供自动恢复去重承诺。BOM 行数明确限制为 1～20。
-
-`getFormCreationStatusAction({kind,draftId,clientRequestId,payload?})` 使用对应创建权限和同一事务锁，返回 `not-created` 或 `created`（授权实体详情地址、业务差异）。业务差异的前后文字与录入选项写法一致：供应商、物料和产品带编码，分类写出完整上级，同名对象也能分辨。查询超时不意味着创建失败，客户端只允许沿用原键续填重试；明确“另建一单”才换键。详情回执 `createdDraft` / `creationRequest` 必须经服务器核对 actor、类型、draftId 和实体，才清理浏览器草稿。
-
-同键内容冲突的错误结果附 `creationConflict: true`，页面自动重新核对原请求；查询不可用时保留当前输入与“重新核对”，未知状态不提供另建。提交等待期间不能切换录入身份；明确另建后，旧请求的错误和字段提示不再显示。表单仍直接绑定原 Server Action，无 JavaScript 时可原生提交并通过返回列表重新新建。
-
-补资料只接收 `form_origin`、`form_draftId`、`form_nonce`、`form_entityType`、`form_target`；来源限定 `purchase-new` / `bom-new`，目的地由固定映射产生。成功额外返回 `form_entityId`。`resolveSupplementAction` 重新核对来源及资料权限、启用状态、供应商类型和分类适用性。采购补供应商不接受 CUSTOMER 类型。协议不接收任意返回 URL，身份标识不是授权凭证；供应商独立新建的原有受限 `returnTo` 保持兼容；带 `returnTo=/owner/purchases/new` 新建时同样只提供并只接受 SUPPLIER / BOTH，提交 CUSTOMER 在保存前以类型字段错误拒绝。
 
 ## 2026-09-13 管理员建单人工定价与拆址修复
 
@@ -208,7 +191,6 @@ v2 月账单入账前使用 Decimal 核对加工费＋对客收费明细＝工�
 
 | 方法与路径 | 认证 | 输入 | 主要响应 |
 |---|---|---|---|
-| `GET /api/admin/inventory-count/materials` | Permission `material:manage` | query `q`、`limit` | `200 {materials}`；未授权 `401` |
 | `GET /api/orders/admin/:orderNo` | Permission `order:view:all` + ADMIN | path `orderNo` | `200 {order}`；未授权 `401`，非管理员 `403`，不可见或不存在 `404`；响应 `private, no-store` |
 | `GET /api/cdr/bundles/:accessToken` | 256-bit capability URL | 服务端生成的 43 位 base64url token；不接受数据库 id | 就绪后校验 token 并 `302` 到 60 秒 OSS GET 签名，给出跳转地址时才增加下载次数；生成中 `409` + `Retry-After`；失效、撤销或不存在统一 `404`；频率超限 `429`；OSS 不可用 `503` |
 | `GET /api/orders/:id/pdf` | Session + production print scope | path `id`；query `mode=order`（可省略）；durable 重试可带 `jobId` | PDF `200`；排队为就地查询进度的 HTML `202`；非法模式 `400`；未授权 `401`；不可见 `404`；升版 `409`；渲染或分页失败 `500`；生成服务不可用或任务等待达到两分钟 `503`（手动查询原任务，不自动刷新） |

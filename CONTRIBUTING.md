@@ -51,7 +51,7 @@ applies_to: repository source at last_verified
 
 ### 金额、日期与历史记录
 
-- 金额、单价、比例、工时和库存数量沿用 Prisma `Decimal` / decimal.js 语义，不用 JavaScript 浮点数做最终财务计算。
+- 金额、单价、比例和工时沿用 Prisma `Decimal` / decimal.js 语义，不用 JavaScript 浮点数做最终财务计算。
 - 日期必须明确是 UTC 时间戳、数据库 `date`，还是上海业务日历；cron 默认日期不能依赖服务器本地时区猜测。
 - 历史价格、薪资和生产记录继续保存规则快照。修改当前规则不得重写已结算历史。
 - 批处理必须可安全重试；已有幂等键、唯一索引或任务 scope 不得被绕开。
@@ -89,7 +89,7 @@ applies_to: repository source at last_verified
 | Markdown 文档 | `pnpm check:docs`、本地链接与路径存在、`git diff --check` |
 | UI 原子件/状态组件 | 目标单测、`pnpm lint`、`pnpm typecheck`、相关视觉门禁 |
 | 普通领域逻辑 | 目标 Vitest、`pnpm test run`、类型与 lint |
-| 状态机、薪资、定价、库存、账单 | 目标边界测试、全量 Vitest、相关 E2E；覆盖率门禁不得降低 |
+| 状态机、薪资、定价、账单 | 目标边界测试、全量 Vitest、相关 E2E；覆盖率门禁不得降低 |
 | Server Action / 权限 | action 测试、越权失败用例、相关 E2E |
 | Route Handler | 状态码/响应体/认证测试，并更新 API 文档 |
 | Prisma migration | 开发库状态、fresh DB 完整迁移链、数据前后置检查 |

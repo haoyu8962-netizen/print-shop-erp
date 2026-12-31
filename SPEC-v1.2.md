@@ -199,7 +199,7 @@ API 的旧 release 请求仅兼容解析并拒绝写入；内部工序物化与�
 
 ### 1.3 范围边界
 
-**包含**：工单管理、设计文件管理（JPG+CDR）、生产任务分派与扫码报工、外协管理、产品与报价字典（参考）、双库存（P1）、师傅薪资体系、销售月度账单、企业微信推送、多角色权限、PC+手机H5。
+**包含**：工单管理、设计文件管理（JPG+CDR）、生产任务分派与扫码报工、外协管理、产品与报价字典（参考）、师傅薪资体系、销售月度账单、企业微信推送、多角色权限、PC+手机H5。
 
 **不包含**：终端客户CRM、在线支付、电子发票、硬件打卡、国际化、多工厂、高并发架构、复杂财务分录、与任何未声明的外部系统集成。
 
@@ -242,7 +242,7 @@ workerType ∈ {MACHINE, PACKER}
 | 标记急单 | ✓ | ✓ | — | — |
 | 排产、派师傅 | ✓ | — | — | — |
 | 外协管理 | ✓ | — | — | — |
-| 物料出入库（P1） | ✓ | — | ✓（领料） | — |
+| 物料目录维护、纸张缺货标记 | ✓ | — | — | — |
 | 报工 | — | — | ✓（自己任务） | ✓（自己任务） |
 | CDR汇总下载 | ✓ | — | — | — |
 | 查看所有应收账单 | ✓ | — | — | — |
@@ -468,7 +468,7 @@ workerType ∈ {MACHINE, PACKER}
 | **工单** | Order, OrderItem, OrderItemDesign, OrderLog | 工单核心 |
 | **生产** | ProductionTask, OutsourceOrder, DesignBundle | 生产流程 |
 | **字典** | Craft, Product, PriceTier, PriceAdjustment | 工艺/产品/报价 |
-| **物料（P1）** | Material, MaterialTransaction | 库存 |
+| **物料** | Material | 纸张、烫金色等物料目录 |
 | **薪资** | SalaryRule, DailyWorkerSalary, HourlyWorkerPayroll（只读历史存档） | 师傅薪资；客服工资表 2026-09-24 删除 |
 | **财务** | Bill, BillItem | 销售应收账单 |
 | **推送** | NotificationChannel, NotificationRule, NotificationLog | 企业微信 |
@@ -723,10 +723,9 @@ def calc_daily_salary(worker, date):
 | ORDER_SHIPPED | 工单发货 | 事件规则绑定群 |
 | OUTSOURCE_OVERDUE | 外协超预计回货日 | 事件规则绑定群 |
 | ORDER_OVERDUE | 承诺交期已过仍未发货 | 事件规则绑定群 |
-| STOCK_ALERT | 库存从安全线上方跌破安全线 | 事件规则绑定群 |
 | DAILY_WORKER_SALARY | 师傅日薪结算 | 事件规则绑定的车间共享群 |
 
-上表 13 个事件会预置 `NotificationRule`，但 seed 默认不启用、不猜测真实收件群。生产必须由管理员显式创建智能机器人通知目标，完成群绑定后，按业务启用规则并配置路由。对应师傅的个人或专属群通知目标映射尚未实现，不得宣称已达成原始&ldquo;对应师傅群&rdquo;的路由目标。原 `CS_PERIOD_ENDING` / `CS_PERIOD_SETTLED` 两个客服周期事件（2026-09-24 业主决定删除，见 DECISIONS）。
+上表 12 个事件会预置 `NotificationRule`，但 seed 默认不启用、不猜测真实收件群。生产必须由管理员显式创建智能机器人通知目标，完成群绑定后，按业务启用规则并配置路由。对应师傅的个人或专属群通知目标映射尚未实现，不得宣称已达成原始&ldquo;对应师傅群&rdquo;的路由目标。原 `CS_PERIOD_ENDING` / `CS_PERIOD_SETTLED` 两个客服周期事件（2026-09-24 业主决定删除，见 DECISIONS）。原 `STOCK_ALERT` 库存预警事件（2026-12-30 业主决定删除，见 DECISIONS）。
 
 ### 8.2 消息模板
 
@@ -768,14 +767,14 @@ def calc_daily_salary(worker, date):
 - 管理员汇总下载、24小时链接
 
 **推送**
-- 企业微信智能机器人群绑定配置、13 个预置事件、推送日志
+- 企业微信智能机器人群绑定配置、12 个预置事件、推送日志
 
 **统计**
 - 管理员Dashboard、基础生产和销售报表
 
 ### 9.2 P1（上线1-2月后）
 
-- 物料管理+出入库、备货报表、价格阶梯与加价规则完整配置、销售端建议价提示增强、完整财务报表、数据导出、工单历史数据导入
+- 备货报表、价格阶梯与加价规则完整配置、销售端建议价提示增强、完整财务报表、数据导出、工单历史数据导入
 
 ### 9.3 P2（长期）
 
@@ -976,7 +975,7 @@ const pdf = await page.pdf({ format: 'A4', printBackground: true });
 
 `app_ops.sensitive_column_policy` 按字符串登记脱敏策略，删列 / 删表不会级联清理。删除列或表的迁移
 必须同时（或以前向迁移）清理对应策略，否则 `app_ops.security_extension_readiness` 报
-`sensitive_policy_references_missing_columns`，`/owner/pigsty` 的脱敏就绪保持 false。
+`sensitive_policy_references_missing_columns`，脱敏就绪保持 false。
 2026-09-24 删除时薪空闲打包工资列与客服工资表后，由 `20260924150000_prune_removed_sensitive_column_policies`
 删除遗留的 10 条策略。
 

@@ -102,22 +102,18 @@ applies_to: repository source at last_verified
 
 升级不重写已有工价、规则、报工或结算。开启前及回退限制见 [部署指南](docs/部署指南.md#未来计件调价取消开关2026-09-28)。
 
-## 2026-09-27 仓库配置与库存并发边界
+## 没有应用入口的保留表
 
-本批无 schema 或迁移改动。仓库维护、仓库/库位创建使用 `hashtextextended('print-shop-erp:warehouse-configuration',0)` 事务独占锁；手工出入库、采购收货/反向取消、调拨、盘点过账在顶层事务首先取得同键共享锁，再取得既有请求、采购、物料等锁。库位状态在锁内读取，维护逐条查询非零库存；改名/启停采用 updatedAt 比较及严格递增时间，同事务记录前后值审计。默认对象仅由既有迁移初始化，运行时没有默认库位创建函数；不修改历史迁移。
+以下模型与数据库对象保留在 schema 和迁移链中，现有行原样保存，应用没有读取或写入它们的页面、Server Action 或接口：
 
-三个配置写入口在独占锁之前执行 `SET LOCAL lock_timeout = '3s'`，不修改库存共享锁策略；锁等待超时及交互事务繁忙转为可重试业务错误，全部回滚。兼容 Prisma 7 adapter 包装的 `55P03` 原因，其他异常继续抛出。
+- 往来单位：`Party`、`PartyContact`、`PartyAddress`。
+- 仓库与库存：`Warehouse`、`WarehouseLocation`、`MaterialLocationStock`、`MaterialTransaction`、`StockTransfer`、`InventoryCount`、`InventoryCountItem`，以及库存汇总视图 `material_inventory_movement_summary`、`material_inventory_daily_summary`。
+- 采购：`PurchaseOrder`、`PurchaseOrderItem`、`PurchaseReceipt`、`PurchaseReceiptItem`。
+- 用料清单：`BillOfMaterial`、`BillOfMaterialItem`。
+- 表单创建记录：`FormCreationRequest`（迁移 `20260927170000_form_creation_requests`，数据库禁止更新和删除其记录）。
+- `Material` 的库存列 `currentStock`、`safetyStock`、`averageCost`。
 
-
-库存写入的物料锁：手工出入库、采购收货、取消收货、调拨和盘点在写入任何引用物料的记录之前，按物料编号顺序对 `Material` 行取得 `FOR NO KEY UPDATE`（`lockStockMaterials`），随后才锁库位库存。该锁让库存写入之间依次执行，同时允许采购单、用料清单等记录引用同一物料。数据库因并发中止事务（`40P01`、`40001`、`55P03`）或连接繁忙时，页面提示再次提交；已填写内容和请求标识保留。物料详情页的总库存和库位明细在同一个可重复读事务中读取（`getMaterialStockDetail`），不等待库存写入。
-
-采购单与往来单位：创建采购单先对供应商 `Party` 行取得 `FOR SHARE`，再读取类型、启用状态和名称；修改往来单位先取得同一行的 `FOR UPDATE`，再统计关联单据并保存。两者任一先提交，后到的事务都按最新资料重新判断，已有采购单的单位不能成为纯客户。
-
-## 2026-09-27 表单创建记录
-
-前向迁移 `20260927170000_form_creation_requests` 新增 `FormCreationKind` 与 `FormCreationRequest`。记录包含操作者、采购/BOM 类型、UUID 请求键与 draftId、SHA-256 业务事实摘要和规范化 JSON、唯一目标实体引用及创建时间。CHECK 要求目标恰好一个并与类型对应，外键 Restrict 保留实体关系，`(actorId, kind, clientRequestId)` 唯一。禁止更新、删除记录，首版不做自动清理，避免丢失重试去重依据。
-
-创建领域事务先按请求取得事务级 advisory lock，再核对当前账号启用/创建权限并读旧记录；新实体、请求记录和创建审计同事务提交。状态查询使用相同锁，等待在途创建的提交或回滚。规范化事实保留 Decimal 精度，不包含生成单号、资料显示名、当前时间或浏览器暂存内容。既有单据不回填、不修改；兼容旧表单未提供请求键的原有创建入口。
+`Material` 的目录资料（编码、名称、类别、规格、单位、启停）与纸张缺货标记 `outOfStock` 由 `lib/material.ts` 维护。数据库侧的外键、CHECK 与触发器继续生效；清理这些表需要单独的前向迁移，并先核对正式库的现有行。
 
 ## 2026-09-13 工价后继版本迁移
 
@@ -158,12 +154,12 @@ Schema 中的模型按以下业务域组织；字段、关系、索引和约束�
 | 领域 | 代表模型 |
 |---|---|
 | 账号与审计 | `User`、`LoginRateLimitBucket`、`BusinessAuditLog` |
-| 客商与主数据 | `Party`、`PartyContact`、`PartyAddress`、`Craft`、`Product`、`ProductCategoryNode` |
+| 主数据 | `Craft`、`Product`、`ProductCategoryNode`、`Material` |
 | 工单 | `Order`、`OrderItem`、`OrderChangeRequest`、`OrderShipment`、`OrderLog` |
 | 设计与导出 | `OrderItemDesign`、`DesignBundle`、`OrderExport` |
 | 生产与外协 | `ProductionTask`、`OutsourceOrder`、`OutsourceOrderItemSnapshot`、`OutsourcePayment` |
 | 定价 | `PriceTier`、`PriceAdjustment`、`CustomerPriceBook`、`CustomerPriceRule`、`OrderCustomerCharge` |
-| BOM、库存与采购 | `BillOfMaterial`、`Material`、`Warehouse`、`MaterialLocationStock`、`MaterialTransaction`、`InventoryCount`、`PurchaseOrder`、`PurchaseReceipt` |
+| 没有应用入口的保留表 | `Party`、`BillOfMaterial`、`Warehouse`、`MaterialLocationStock`、`MaterialTransaction`、`InventoryCount`、`PurchaseOrder`、`PurchaseReceipt`、`FormCreationRequest`，完整清单见[没有应用入口的保留表](#没有应用入口的保留表) |
 | 薪资与考勤 | `SalaryRule`、`WorkerMachineSalaryRule`、`DailyWorkerSalary`、`HourlyWorkerPayroll`（只读打包历史存档）、`Attendance` |
 | 账单与成本 | `Bill`、`BillPayment`、`BillItem`、`OrderCostEntry` |
 | 通知与任务 | `NotificationChannel`、`NotificationRule`、`NotificationLog`、`BackgroundJob`、`BackgroundJobAttempt`、`BackgroundWorkerHeartbeat` |
@@ -346,11 +342,9 @@ pnpm db:studio
 
 该迁移仅新增列和表，无历史状态或金额回填。已在本地开发库应用；独立 `erp_shipping_verify_20260911` 空库完整验证 141 个迁移及后置条件。`migrate dev --create-only` 遇到既有并发索引不能在 shadow 事务运行，因此使用 Prisma schema diff 生成新增 SQL、审查后 migrate deploy；没有修改既有迁移。
 
-## 手工出入库请求幂等（2026-09-11 局部核对）
+## 库存流水的请求键列（2026-09-11 迁移）
 
-前向迁移 `20260911040000_manual_material_request_idempotency` 为 `MaterialTransaction` 添加可空的唯一 `idempotencyKey` 和 `requestFingerprint`。旧流水不回填、不改写；没有这对字段的采购、调拨、盘点流水继续由各自单据的幂等规则管理。数据库要求新请求键与 64 位摘要成对存在，唯一索引作为最终去重约束。
-
-手工表单携带服务端生成的请求键，仅在成功响应后换新键；网络失败重试沿用原键。服务在事务内先锁请求、核对操作者与规范化业务内容的摘要，再锁定物料和库位更新库存、写流水及通知 outbox。同键同内容返回首次流水，不再更新余额或发送预警；同键不同内容拒绝。上线前必须先应用前向迁移，不能只部署新的 Prisma Client。
+前向迁移 `20260911040000_manual_material_request_idempotency` 为 `MaterialTransaction` 添加可空的唯一 `idempotencyKey` 和 `requestFingerprint`。数据库要求请求键与 64 位摘要成对存在，唯一索引作为去重约束。`MaterialTransaction` 属于[没有应用入口的保留表](#没有应用入口的保留表)，这两列随表保留。
 
 （2026-09-11 当时的行为，2026-09-24 起时薪月结不再生成、重算或标记发放，打包历史月结只读：）已发时薪再次提交同一“已发”状态时保留原 `paidAt` 和 `updatedAt`，不能把重试时间写成首次发放时间。验证与候选状态见 [整改执行记录](./docs/audits/2026-09-11-remediation-validation.md)。
 
@@ -425,10 +419,10 @@ pnpm db:studio
 
 新空白封 `OrderItem.productId=null`，继续保存完整事实和快照。历史材料补核存于原款式价格快照的独立确认元数据；订单总额不在补核动作中变更，修订与日志留痕。旧 Product 不参与新销售启用，仍保留有订单、价目、BOM、阶梯或审计引用的历史行。
 
-升级操作与历史约束见[操作说明](./docs/空白封纸张规格管理-20260913.md)。BOM 复制工具默认只读，显式 `--apply` 才复制并核对，用量/基数/版本不一致整体回滚。
+升级操作与历史约束见[操作说明](./docs/空白封纸张规格管理-20260913.md)。
 
 
-2026-09-21 审查补充：上述两条迁移已在本机日常库应用，不修改其 SQL 或校验和。升级入口先检查全部存量 STOCK_BASE 身份重复、旧语义零价与产品文本漂移，再持有价目排他 advisory lock 执行这两条迁移；详见[部署指南](./docs/部署指南.md#空白封按单价管理的升级前置2026-09-20)。此保护不能追溯修复已失败的迁移，也不代表正式库数据已通过。用料估算遇纸张身份冲突或默认分类异常时逐款返回“未估算”及原因，正常款式照常计算，汇总明确仅含已估算款式；不猜测物料或把异常算作零用量。
+2026-09-21 审查补充：上述两条迁移已在本机日常库应用，不修改其 SQL 或校验和。升级入口先检查全部存量 STOCK_BASE 身份重复、旧语义零价与产品文本漂移，再持有价目排他 advisory lock 执行这两条迁移；详见[部署指南](./docs/部署指南.md#空白封按单价管理的升级前置2026-09-20)。此保护不能追溯修复已失败的迁移，也不代表正式库数据已通过。
 
 ## 报工代次插入保护（2026-09-21）
 

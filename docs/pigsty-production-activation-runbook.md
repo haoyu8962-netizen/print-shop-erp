@@ -20,7 +20,8 @@ Primary references:
 Covered extensions:
 
 - Search: `pg_pinyin`, `pg_bigm`
-- Inventory summaries: `pg_ivm`
+- Inventory summaries: `pg_ivm` (the summary views stay in the database; no
+  application page reads them)
 - Scheduler is intentionally out of scope: production uses host crontab with a
   root-only secret file. Database HTTP scheduling is retired.
 - Query observability: `pg_stat_statements`
@@ -41,7 +42,7 @@ Before any production activation:
 1. Confirm current app revision includes the readiness migrations.
 2. Confirm pgBackRest backup is green and a restore drill has been tested.
 3. Apply and verify this runbook on staging restored from production-like data.
-4. Confirm `/owner/pigsty` can be opened by an ADMIN user.
+4. Confirm an operator can run the Phase 5 readiness SQL against the target database.
 5. Keep `CRON_SECRET` and webhook/OSS secrets outside git and PostgreSQL.
 6. Do not create `pg_cron` + `pg_net` HTTP schedules for this application.
 
@@ -249,7 +250,8 @@ It returns the converted tables and an empty array when nothing is left to do.
 
 ## Phase 5: Readiness SQL
 
-These checks are the SQL backing `/owner/pigsty`.
+Run these checks directly against the database. The application has no
+readiness page.
 
 ### Search
 
@@ -344,8 +346,7 @@ the retired database plans as history: its times are no longer in effect, it
 still lists three deleted endpoints (`hourly-payroll`, `cs-settle`,
 `cs-period-ending`, all rejected by `deploy/run-cron.sh`), and it omits newer
 tasks. Do not use its `schedule_expr` or `manual_curl` to run or install jobs;
-the current list is `deploy/crontab.example`, also shown under 主机定时任务 on
-`/owner/pigsty`.
+the current list is `deploy/crontab.example`.
 
 ```sql
 SELECT
@@ -506,8 +507,8 @@ masked export role depends on it.
 ### Inventory Summaries
 
 If `pg_ivm` causes write performance issues, disable by a planned migration that
-replaces IMMVs with ordinary views. Do not drop summary objects during business
-hours; `/foreman/materials` reads them.
+replaces IMMVs with ordinary views. Drop summary objects only through a planned
+migration.
 
 ### Search Extensions
 
@@ -528,7 +529,7 @@ A09 cutover rollback plan.
 
 ## Final Acceptance Checklist
 
-- `/owner/pigsty` shows no blockers for search required extensions/indexes.
+- The Phase 5 search readiness SQL shows no missing required extensions or indexes.
 - Host crontab contains exactly the expected ERP jobs and uses
   `/usr/local/sbin/print-shop-erp-cron`.
 - `cron.job` contains no ERP HTTP jobs, and PostgreSQL has no

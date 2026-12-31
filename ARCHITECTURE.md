@@ -31,7 +31,7 @@ applies_to: repository source at last_verified
 - `lib/order/production-readiness.ts` 在已授权写事务中复核保存的报价、收货资料、待审批和工艺／包装事实；`lib/production/routing.ts` 区分厂内安排、寄样、外协、包装、直接履约和资料异常。
 - `lib/production/dispatch.ts` 在同一事务准备厂内工序、保存单负责人和打印请求；内部 release 物化仍被使用，但不再暴露独立管理员下发步骤。自动准备不产生结算，也不绕过存量报工守卫。
 - 每个生产版本的外协工艺在物化时写入 `Order.outsourceCraftIds`。完工、工单详情、发货、派工目标和履约去向都经 `lib/outsource/coverage.ts` 的 `applyOutsourceScope` 判断，不直接读取工艺字典的外协标记。修改申请批准后的新版本由 `inheritOutsourceScope` 沿用上一版本的范围，字典修改只影响之后首次投产的工单。
-- `/owner/analytics` 与 CSV 导出共用 `lib/analytics/filters.ts`、`service.ts` 及分视图报表；五个视图定义于 `views.ts`。分析只读，页面分页与全量导出采用同一筛选口径；不把现金收款、加工费、出账或当前库存混成同一日期指标。
+- `/owner/analytics` 与 CSV 导出共用 `lib/analytics/filters.ts`、`service.ts` 及分视图报表；四个视图定义于 `views.ts`。分析只读，页面分页与全量导出采用同一筛选口径；不把现金收款、加工费和出账混成同一日期指标。
 - 分析销售归属共用 `lib/analytics/sales-scope.ts`，免费重做跟随原单销售。生产核对和待补工资属于成本完整性证据，不能因尚无工资行而视为零成本；历史客户列只供管理员分析读取。
 - 超长函数门禁仍为 300 行，`config/architecture-debt.json` 已无豁免。订单写入按输入准备、计价计划与事务持久化组织；页面按读取上下文和业务区块组织，创建表单按状态、本地草稿、上传、提交、编辑与报价职责组织，事务和授权入口保持。
 
@@ -41,11 +41,9 @@ applies_to: repository source at last_verified
 
 生产人、操作人、工资受益人是不同事实。生产归属在排单时确定，协作受益人仅出现在管理员提成核定入口。新旧报工写入口互斥，统一日结/导出读取两种账本；新增事实不伪装成历史报告。管理专用异步 ProductionJobPanel 不传入销售模型，师傅工资按当前会话受益人读取。
 
-## 2026-09-27 录入页恢复边界
+## 原生表单路由组
 
-采购、BOM、供应商、物料及产品结构分类的五个新建页位于 `app/(admin-forms)/owner/`，URL 保持不变。该路由组复用管理端外壳和 OwnerLayout 的服务端授权，分类页继续复用规则工作区布局；不继承管理端 `app/(admin)/loading.tsx`，避免禁用 JavaScript 时流式占位无法切换为可提交表单。其他管理路由保留原加载行为。
-
-`components/business/form-drafts` 与 `lib/form-drafts` 只服务采购/BOM 录入，不替换工单已有草稿。服务器提供 actor 与每次登录独立的 `draftSessionScope`；浏览器按身份和表单类型隔离 sessionStorage，有限时间与容量保存白名单字段。BroadcastChannel 仅用于提示活跃标签页冲突，服务器创建记录承担实际去重保证。认证外壳负责清理非当前用户、过期或失去权限的暂存；登录页和原生登出不依赖草稿清理。
+物料及产品结构分类的两个新建页位于 `app/(admin-forms)/owner/`，URL 与 `(admin)` 分组一致。该路由组复用管理端外壳和 OwnerLayout 的服务端授权，分类页复用规则工作区布局；不继承管理端 `app/(admin)/loading.tsx`，避免禁用 JavaScript 时流式占位无法切换为可提交表单。其他管理路由使用 `(admin)` 的加载行为。
 
 本文描述当前仓库可从代码验证的系统结构。业务规则以
 [SPEC-v1.2.md](./SPEC-v1.2.md) 为准；历史决策及其原因见
@@ -57,7 +55,7 @@ applies_to: repository source at last_verified
 目录、款式字段和选择联动复用建单模块；当前报价 action 接收建单同形单款事实，通过 `calculateCreateOrderQuoteFromCatalogInTx` 投影加工费。加价在浏览器用纯 Decimal 函数计算，不进入订单金额。临时款式带入使用账号隔离的 sessionStorage，建单页重新校验目录并按原流程报价、提交；独立本地草稿键保护已有工单。
 销售知识独立于目录加载，不创建订单或新的价格账本，详见 [销售工作台](./docs/销售工作台.md)。
 
-红包印刷 ERP 是一个 Next.js App Router 应用，覆盖工单、生产、外协、库存、采购、定价、账单、薪资、通知和运维页面。当前运行时由以下部分组成：
+红包印刷 ERP 是一个 Next.js App Router 应用，覆盖工单、生产、外协、物料目录、定价、账单、薪资、通知和运维页面。当前运行时由以下部分组成：
 
 ```text
 浏览器 / 师傅移动端
@@ -83,7 +81,7 @@ Next.js Web（页面、Server Actions、Route Handlers）
 |---|---|---|---|
 | 路由与页面 | [`app/`](./app/) | 路由、取数、权限后的页面组合、Route Handlers | 页面不直接承载核心业务算法 |
 | 交互编排 | [`actions/`](./actions/) | Server Actions、输入校验、权限检查、缓存失效与跳转 | 写操作先授权，再校验，再调用领域层 |
-| 领域与基础设施 | [`lib/`](./lib/) | 状态机、计价、薪资、库存、通知、后台任务、数据库访问 | 业务不变量必须在服务端成立，不能只依赖 UI |
+| 领域与基础设施 | [`lib/`](./lib/) | 状态机、计价、薪资、物料目录、通知、后台任务、数据库访问 | 业务不变量必须在服务端成立，不能只依赖 UI |
 | 领域 UI | [`components/business/`](./components/business/) | 工单、生产、定价等业务组合组件 | 复用共享状态与基础组件 |
 | 共享业务 UI | [`components/ui-business/`](./components/ui-business/) | 页面状态、反馈、业务语义外观 | 使用语义 token，不定义领域规则 |
 | UI 原子件 | [`components/ui/`](./components/ui/) | 无业务语义的控件与布局原子件 | 保持可访问性、主题和键盘契约 |
@@ -170,7 +168,7 @@ HTTP 接口只用于 Auth.js、健康检查、cron、下载、导出和少量查
 
 [`lib/db.ts`](./lib/db.ts) 使用 Prisma 7 driver adapter，并在开发热更新期间复用全局单例，避免重复创建连接池。数据规则详见 [DATABASE.md](./DATABASE.md)。核心约束包括：
 
-- 金额、单价、工时和库存数量使用数据库 `Decimal`，业务计算使用 Decimal 语义，不使用浮点金额。
+- 金额、单价和工时使用数据库 `Decimal`，业务计算使用 Decimal 语义，不使用浮点金额。
 - 工单计价、生产计件和薪资规则保存快照；规则更新不能改变历史记录。
 - 工单主二维码是只读入口，依据当前账号岗位及生产版本定位可报工工序。工序选择不建立整单人员归属；提交报工仍由服务端以会话账号记账，烫金与打包分别计件。订单版本首次扫码记录仅表示首次开工事实，不替代每笔报工的 `reporterId`。
 - 浏览器打印和后台 PDF 共用打印 DTO、模板及字体/图片就绪后的 A4 几何分页函数。主单每页保留一个带版本主码，工序数量与进度以文字表格呈现；无法安全分割的超高内容停止自动打印与 PDF 导出。
@@ -196,7 +194,7 @@ HTTP 接口只用于 Auth.js、健康检查、cron、下载、导出和少量查
 
 - 当前固定技术主线是 Next.js 16、React 19、Prisma 7 和 PostgreSQL。
 - 写 Next.js 代码前先阅读当前安装版本的 `node_modules/next/dist/docs/` 对应章节；不能套用旧版约定。
-- 安全、薪资、定价、库存、账单和状态机变更必须有与风险对应的测试。
+- 安全、薪资、定价、账单和状态机变更必须有与风险对应的测试。
 - UI 规则以 [UI-SYSTEM.md](./UI-SYSTEM.md) 为准。
 - 部署拓扑和运维事实不在本文重复，统一从 [DEPLOYMENT.md](./DEPLOYMENT.md) 进入。
 

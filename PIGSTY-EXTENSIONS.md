@@ -17,8 +17,8 @@
 - PR-4：价格字典数据库约束已开始落地，`PriceTier` 防重叠有效期，`PriceAdjustment.triggerCondition` 在 `pg_jsonschema` 可用时校验为 JSON object。
 - PR-5：商品多级分类底座已开始落地，新增 `ProductCategoryNode`；Prisma 写文本 `path`，PostgreSQL 用生成的 `ltree` 列做树索引。
 - PR-6：拼音搜索底座已开始落地，`Order` / `Product` / `Material` 的 `searchPinyin` 和简拼列在 Pigsty `pg_pinyin` 可用时由数据库生成，并用 `pg_trgm` 索引；非 Pigsty 本地库保留可空列并由 readiness 标记未就绪。
-- PR-7：库存看板聚合底座已开始落地，`pg_ivm` 可用且已 preload 时维护 `material_inventory_*_summary`，本地环境退化为普通 view。
-- PR-7 页面入口：`/foreman/materials` 已落地，按 `material:manage` 鉴权展示库存、安全库存、当日出入库、累计出入库和库存金额，并支持物料 `q` 搜索。
+- PR-7：`material_inventory_*_summary` 汇总视图保留在数据库中，`pg_ivm` 可用且已 preload 时为增量视图，本地环境为普通 view；应用没有读取它们的页面。
+- PR-7 物料搜索：物料目录页 `/owner/materials` 按 `material:manage` 鉴权，支持物料 `q` 搜索。
 - PR-8：分区维护预检已开始落地，`app_ops.partition_readiness` 给出 `pg_partman` 候选表、阻塞项和运维 SQL。
 - PR-9：脱敏与审计预检已开始落地，`app_ops.sensitive_column_*` 和 `app_ops.security_*_readiness` 给出 `anon` / `pgaudit` 策略、阻塞项和运维 SQL。
 - PR-10：调度与观测预检已开始落地，`app_ops.cron_http_job_*` 和 `app_ops.query_observability_*` 给出 `pg_cron` / `pg_net` / `pg_stat_statements` / `auto_explain` / `index_advisor` 的启用状态、阻塞项和运维 SQL。
@@ -49,7 +49,7 @@
 
 - `Order` / `OrderItem`：工单搜索、客户名称/简称、收货信息、快递号。
 - `Product` / `PriceTier` / `PriceAdjustment`：商品搜索、编码、动态属性、价格有效期约束。
-- `Material` / `MaterialTransaction`：物料搜索、库存看板、流水分区。
+- `Material`：物料搜索。
 - `OrderLog` / `NotificationLog` / future `AuditLog`：日志增长后的分区与审计。
 - 运维层：cron、慢 SQL 观测、测试库脱敏。
 
@@ -67,7 +67,7 @@
 | S2 | `btree_gist` | 区间排他约束 | `PriceTier` 有效期、数量档防重叠 | hand-written SQL migration |
 | S2 | `ltree` | 多级分类树 | `ProductCategoryNode` 分类路径 | schema/migration 单独 PR |
 | S2 | `pg_pinyin` | 拼音搜索 | 商品名、物料名、客户名称/简称、收货信息 | generated column + search index |
-| S3 | `pg_ivm` | 增量物化视图 | 库存看板、分类库存金额、今日入库/出库 | Pigsty 配置 + hand-written SQL |
+| S3 | `pg_ivm` | 增量物化视图 | 库存汇总视图（保留对象，应用没有读取入口） | Pigsty 配置 + hand-written SQL |
 | S3 | `pg_partman` | 分区维护 | `MaterialTransaction`、`OrderLog`、`NotificationLog` | Pigsty 配置 + hand-written SQL |
 | S3 | `anon` | 数据脱敏 | 测试库/演示库脱敏手机号、地址、薪资 | Pigsty/ops 脚本 |
 | S3 | `pgaudit` | 数据库审计 | DBA 直连修改账号、薪资、账单、价格 | Pigsty 集群配置 |
@@ -196,26 +196,21 @@ Pigsty 中存在数据库认证、安全或 JWT 相关扩展，但它们不适�
 - 搜索结果按精确命中优先，再按前缀、包含、拼音/简拼相关度排序。
 - 非 Pigsty 本地开发库不会阻断 migration，但 `app_ops.search_index_readiness` 必须把缺失 `pg_pinyin` 报告为 blocker；生产 Pigsty 需安装扩展，且搜索列由扩展自动生成后才算拼音搜索 ready。迁移后才补装扩展时，执行 `SELECT app_ops.ensure_pinyin_search_columns();` 转换。
 
-### PR-7：库存看板（pg_ivm）
+### PR-7：物料搜索与库存汇总视图（pg_ivm）
 
-目标：当 `MaterialTransaction` 流水量增长后，用 `pg_ivm` 做库存聚合增量维护。
+目标：物料目录支持模糊与拼音搜索；`MaterialTransaction` 的汇总视图由 `pg_ivm` 增量维护。库存相关表与视图保留在数据库中，应用没有读取或写入入口。
 
 范围：
 
 - 为 `Material.code`、`Material.name`、`Material.specification`、`Material.unit` 增加 `pg_trgm` 搜索索引，可选 `pg_bigm` 中文短词索引；物料名和规格同步接入 `pg_pinyin` 全拼/简拼列。
-- 先保留 `Material.currentStock` 作为事务内事实字段。
-- 新增 `material_inventory_movement_summary` 汇总累计入库、出库、净变动。
-- 新增 `material_inventory_daily_summary` 按上海日期汇总当日入库、出库、净变动。
-- `lib/material-inventory.ts` 组合 `Material.currentStock`、安全库存、平均成本和汇总视图，形成库存看板数据源。
-- `/foreman/materials` 读取该服务函数，不在请求时重扫全量流水。
+- `material_inventory_movement_summary` 汇总累计入库、出库、净变动。
+- `material_inventory_daily_summary` 按上海日期汇总当日入库、出库、净变动。
 - `app_ops.search_index_readiness` 追加物料搜索面，输出缺失索引和 EXPLAIN SQL。
 
 验收：
 
-- 入库/出库后看板实时变化。
-- 写入成本可接受；如果批量导入变慢，提供禁用/重建视图的运维指引。
-- 未安装或未 preload `pg_ivm` 的本地开发库仍可用普通 view 运行读路径。
-- 管理员从侧边栏“物料”进入 `/foreman/materials`，能按编码、名称、规格、单位、全拼和简拼搜索。
+- 未安装或未 preload `pg_ivm` 的本地开发库中，两个汇总对象为普通 view，迁移链照常通过。
+- 管理员从侧边栏“物料”进入 `/owner/materials`，能按编码、名称、规格、单位、全拼和简拼搜索。
 - `app_ops.search_index_readiness` 能查到物料搜索 readiness 和 EXPLAIN SQL。
 
 ### PR-8：流水与日志分区（pg_partman）

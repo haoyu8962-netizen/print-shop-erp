@@ -86,6 +86,24 @@
       "reason": "清理清单明确标注旧读取模块已移除；有意保留旧组合读取协议的退役记录。"
     },
     {
+      "file": "docs/UI-UX-ADVERSARIAL-REVIEW-2026-08-24.md",
+      "type": "path",
+      "reference": "components/business/bom/BomForm.tsx:148",
+      "reason": "2026-08-24 审查记录中的代码证据；用料清单页面已随 2026-12-30 业主决定删除，引用按文内日期理解。"
+    },
+    {
+      "file": "docs/UI-UX-ADVERSARIAL-REVIEW-2026-08-24.md",
+      "type": "path",
+      "reference": "components/business/material/InventoryCountClient.tsx:421",
+      "reason": "2026-08-24 审查记录中的代码证据；盘点页面已随 2026-12-30 业主决定删除，引用按文内日期理解。"
+    },
+    {
+      "file": "docs/UI-UX-ADVERSARIAL-REVIEW-2026-08-24.md",
+      "type": "path",
+      "reference": "components/business/purchase/PurchaseOrderForm.tsx:81",
+      "reason": "2026-08-24 审查记录中的代码证据；采购页面已随 2026-12-30 业主决定删除，引用按文内日期理解。"
+    },
+    {
       "file": "docs/工单编辑-字段对照表.md",
       "type": "path",
       "reference": "SalesOrderEditWorkspace.tsx",
