@@ -13,7 +13,7 @@ function cell(value: AnalyticsCell): CsvCell {
 function* reportRows(report: AnalyticsReport, filters: AnalyticsFilters, extra: AnalyticsTable[]): Generator<CsvCell[]> {
   yield [ANALYTICS_VIEWS[filters.view]];
   yield ['开始日期', filters.from, '结束日期', filters.to, '时区', 'Asia/Shanghai'];
-  yield ['销售', filters.sales, '客户', filters.customer, '工艺', filters.craft, '纸张', filters.paper, '供应商', filters.supplier, '关键词', filters.q];
+  yield ['销售', filters.sales, '客户', filters.customer, '工艺', filters.craft, '纸张', filters.paper, '关键词', filters.q];
   yield [];
   yield ['指标', '数值', '口径'];
   for (const metric of report.metrics) yield [metric.label, cell(metric), metric.hint ?? ''];

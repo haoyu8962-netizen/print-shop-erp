@@ -39,7 +39,7 @@ postgresDescribe('师傅日薪汇总默认模板升级 · PostgreSQL', () => {
       for (const [id, eventType, template] of [
         ['legacy', 'DAILY_WORKER_SALARY', LEGACY_DEFAULT],
         ['custom', 'DAILY_WORKER_SALARY', CUSTOM],
-        ['other', 'STOCK_ALERT', LEGACY_DEFAULT],
+        ['other', 'OUTSOURCE_OVERDUE', LEGACY_DEFAULT],
       ]) {
         await client.query(
           `INSERT INTO "NotificationRule" VALUES ($1, $2, $3, true, ARRAY['c1'], $4)`,

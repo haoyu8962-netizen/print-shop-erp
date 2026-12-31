@@ -35,7 +35,7 @@ export type AdminMenuGroup = {
 
 const SECTIONS: Record<AdminMenuSection, Omit<AdminMenuGroup, 'items'>> = {
   workflow: { label: '业务模块', collapsible: false },
-  production: { label: '生产与采购', iconName: 'PackageOpen', collapsible: true },
+  production: { label: '生产管理', iconName: 'PackageOpen', collapsible: true },
   finance: { label: '财务结算', iconName: 'Wallet', collapsible: true },
   dictionary: { label: '基础资料', iconName: 'Boxes', collapsible: true },
   rules: { label: '规则', collapsible: false },
@@ -224,8 +224,6 @@ export function getAdminQuickLinks(user: { role: Role }): AdminMenuItem[] {
     [Role.ADMIN]: [
       '/orders',
       '/foreman/outsource',
-      '/owner/purchases',
-      '/owner/warehouses',
     ],
     [Role.SALES]: ['/orders/new', '/orders', '/sales/bills'],
   };

@@ -17,9 +17,6 @@ function paper(
     unit: '张',
     searchPinyin: null,
     searchPinyinInitials: null,
-    currentStock: 0,
-    safetyStock: null,
-    averageCost: null,
     outOfStock: false,
     isActive: true,
     createdAt: new Date('2026-08-01T00:00:00.000Z'),
@@ -29,7 +26,7 @@ function paper(
 }
 
 describe('RulePaperWorkspace', () => {
-  it('用真实纸张字段渲染紧凑主数据行，不再输出旧库存十列表', () => {
+  it('用真实纸张字段渲染紧凑主数据行，不显示库存数量', () => {
     const html = renderToStaticMarkup(
       <RulePaperWorkspace
         papers={[
@@ -38,8 +35,6 @@ describe('RulePaperWorkspace', () => {
             code: 'PAPER-PEARL-160',
             name: '珠光艳闪（烫金!B13）',
             specification: '160g（纸张表!A4:C4）',
-            currentStock: 13222 as never,
-            safetyStock: 11111 as never,
           }),
           paper({
             id: 'touch-200',
@@ -65,11 +60,10 @@ describe('RulePaperWorkspace', () => {
     expect(html).toContain('珠光艳闪');
     expect(html).toContain('PAPER-PEARL-160');
     expect(html).toContain('160g');
-    expect(html).toContain('13222 张');
-    expect(html).toContain('11111 张');
+    expect(html).not.toContain('当前库存');
+    expect(html).not.toContain('安全库存');
     expect(html).toContain('启用');
     expect(html).toContain('停用');
-    expect(html).toContain('未设置');
     expect(html).toContain('href="/owner/rules/papers/pearl-160"');
     expect(html).toContain('aria-label="编辑纸张：珠光艳闪"');
     expect(html).not.toContain('烫金!B13');

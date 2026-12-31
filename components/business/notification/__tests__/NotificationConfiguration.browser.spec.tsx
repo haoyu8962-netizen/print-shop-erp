@@ -81,8 +81,8 @@ for (const theme of ['light', 'dark']) {
       flushSync(() => root.render(
         <main className="admin-viewport mx-auto max-w-3xl space-y-6 p-4">
           <h1>编辑事件规则</h1>
-          <RuleForm eventType="STOCK_ALERT" action={action} payloadFields={['materialName']}
-            initial={{ messageTemplate: '库存预警', channelIds: [], isActive: false, updatedAt: '2026-12-17T00:00:00.000Z' }}
+          <RuleForm eventType="OUTSOURCE_OVERDUE" action={action} payloadFields={['supplierName']}
+            initial={{ messageTemplate: '外协超期', channelIds: [], isActive: false, updatedAt: '2026-12-17T00:00:00.000Z' }}
             channels={keys.map((channelKey, index) => ({
               id: channelKey, channelKey, channelName: 'x'.repeat(64), isActive: index === 0, selectionIssue: index === 0 ? null : 'INACTIVE',
             }))} />

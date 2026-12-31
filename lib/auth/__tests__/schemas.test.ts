@@ -3,7 +3,6 @@ import {
   EmploymentType,
   MachineType,
   OrderCostCategory,
-  PartyType,
   Role,
   WorkerType,
 } from '../../../generated/prisma/enums';
@@ -17,18 +16,8 @@ import {
   updateCraftSchema,
   createProductSchema,
   createProductCategoryNodeSchema,
-  createPartySchema,
-  updatePartySchema,
   createMaterialSchema,
   updateMaterialSchema,
-  createWarehouseSchema,
-  createWarehouseLocationSchema,
-  createStockTransferSchema,
-  postInventoryCountSchema,
-  materialStockTransactionSchema,
-  createPurchaseOrderSchema,
-  createPurchaseReceiptSchema,
-  cancelPurchaseReceiptSchema,
   updateProductSchema,
   createOrderSchema,
   shipOrderSchema,
@@ -1271,110 +1260,6 @@ describe('updateProductSchema', () => {
   });
 });
 
-// ─────────────────────────────────────────────────────────────────────
-// Party master data (A16)
-// ─────────────────────────────────────────────────────────────────────
-
-const validParty = {
-  type: PartyType.CUSTOMER,
-  code: 'CUST_001',
-  name: '苹果福',
-  shortName: '',
-  primaryContactName: '王小姐',
-  primaryContactPhone: '13800000000',
-  primaryContactWechat: '',
-  defaultReceiverName: '王小姐',
-  defaultReceiverPhone: '13800000000',
-  defaultProvince: '广东',
-  defaultCity: '广州',
-  defaultDistrict: '番禺',
-  defaultAddressDetail: '市桥街道 1 号',
-};
-
-describe('createPartySchema', () => {
-  it('normalizes a blank create code to null for automatic generation', () => {
-    const r = createPartySchema.safeParse({ ...validParty, code: '' });
-    expect(r.success).toBe(true);
-    if (r.success) expect(r.data.code).toBeNull();
-  });
-
-  it('accepts a customer party and normalizes blank optional fields to null', () => {
-    const r = createPartySchema.safeParse(validParty);
-    expect(r.success).toBe(true);
-    if (r.success) {
-      expect(r.data.type).toBe(PartyType.CUSTOMER);
-      expect(r.data.shortName).toBeNull();
-      expect(r.data.primaryContactWechat).toBeNull();
-    }
-  });
-
-  it('accepts supplier and both party types', () => {
-    expect(createPartySchema.safeParse({ ...validParty, type: PartyType.SUPPLIER }).success).toBe(true);
-    expect(createPartySchema.safeParse({ ...validParty, type: PartyType.BOTH }).success).toBe(true);
-  });
-
-  it('rejects non-code-safe values', () => {
-    for (const code of ['苹果福', 'CUST 001', 'CUST.001', 'CUST/001']) {
-      const r = createPartySchema.safeParse({ ...validParty, code });
-      expect(r.success, code).toBe(false);
-    }
-  });
-
-  it('rejects an empty name after trim', () => {
-    const r = createPartySchema.safeParse({ ...validParty, name: '   ' });
-    expect(r.success).toBe(false);
-  });
-});
-
-describe('updatePartySchema', () => {
-  it('keeps code required for existing master data', () => {
-    expect(updatePartySchema.safeParse({ ...validParty, code: '' }).success).toBe(
-      false,
-    );
-  });
-});
-
-describe('往来方默认联系人长度', () => {
-  const longName = '长'.repeat(70);
-  const contactIssues = (result: { success: boolean; error?: { issues: { path: PropertyKey[]; message: string }[] } }) =>
-    (result.error?.issues ?? []).filter((issue) => issue.path[0] === 'primaryContactName').map((issue) => issue.message);
-
-  it('名称超过 64 字、联系人留空但填了电话或微信时要求填写联系人', () => {
-    for (const extra of [{ primaryContactPhone: '13800000000' }, { primaryContactPhone: '', primaryContactWechat: 'wx-long' }]) {
-      for (const schema of [createPartySchema, updatePartySchema]) {
-        const r = schema.safeParse({ ...validParty, code: 'LONG-1', name: longName, primaryContactName: '', ...extra });
-        expect(r.success).toBe(false);
-        expect(contactIssues(r)).toEqual(['名称超过 64 个字，不能作为联系人，请填写联系人']);
-      }
-    }
-  });
-
-  it('名称正好 64 字、联系人留空时仍可用名称作联系人', () => {
-    const r = createPartySchema.safeParse({ ...validParty, name: '长'.repeat(64), primaryContactName: '' });
-    expect(r.success).toBe(true);
-  });
-
-  it('名称超过 64 字但没有任何联系方式时不要求联系人', () => {
-    expect(createPartySchema.safeParse({
-      ...validParty, name: longName, primaryContactName: '', primaryContactPhone: '', primaryContactWechat: '',
-    }).success).toBe(true);
-  });
-
-  it('早先把名称写作联系人的单位原样保存可以通过', () => {
-    const r = updatePartySchema.safeParse({
-      ...validParty, code: 'LONG-1', name: longName, primaryContactName: longName, primaryContactPhone: '13800000000',
-    });
-    expect(r.success).toBe(true);
-  });
-
-  it('与名称不同的联系人仍限 64 字', () => {
-    expect(contactIssues(updatePartySchema.safeParse({
-      ...validParty, code: 'LONG-1', name: longName, primaryContactName: '联'.repeat(65),
-    }))).toEqual(['默认联系人过长（最多 64 个字符）']);
-    expect(createPartySchema.safeParse({ ...validParty, primaryContactName: '联'.repeat(64) }).success).toBe(true);
-  });
-});
-
 describe('auto-generated master-data code schemas', () => {
   const material = {
     code: '',
@@ -1382,28 +1267,13 @@ describe('auto-generated master-data code schemas', () => {
     category: 'PAPER',
     specification: '',
     unit: '张',
-    safetyStock: '',
-    averageCost: '',
   };
 
-  it('accepts blank codes on material, warehouse, and location creation', () => {
+  it('accepts a blank code on material creation', () => {
     const materialResult = createMaterialSchema.safeParse(material);
-    const warehouseResult = createWarehouseSchema.safeParse({
-      code: '',
-      name: '一号仓',
-    });
-    const locationResult = createWarehouseLocationSchema.safeParse({
-      warehouseId: 'wh1',
-      code: '',
-      name: 'A01',
-    });
 
     expect(materialResult.success).toBe(true);
-    expect(warehouseResult.success).toBe(true);
-    expect(locationResult.success).toBe(true);
     if (materialResult.success) expect(materialResult.data.code).toBeNull();
-    if (warehouseResult.success) expect(warehouseResult.data.code).toBeNull();
-    if (locationResult.success) expect(locationResult.data.code).toBeNull();
   });
 
   it('keeps material code required on edit', () => {
@@ -1436,183 +1306,6 @@ describe('auto-generated master-data code schemas', () => {
       expect(visibleErrors).not.toContain('INTERNAL_PRODUCT_CATEGORY');
       expect(visibleErrors).not.toContain('INTERNAL_MATERIAL_CATEGORY');
     }
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────
-// Purchase schemas (A17)
-// ─────────────────────────────────────────────────────────────────────
-
-const validPurchaseOrder = {
-  supplierPartyId: 'supplier_1',
-  materialId: 'mat_1',
-  quantity: '10.00',
-  unitCost: '1.2300',
-  expectedDate: '2026-07-01',
-  remark: '',
-};
-
-describe('createPurchaseOrderSchema', () => {
-  it('accepts a valid purchase order and normalizes blank remark', () => {
-    const r = createPurchaseOrderSchema.safeParse(validPurchaseOrder);
-    expect(r.success).toBe(true);
-    if (r.success) {
-      expect(r.data.quantity).toBe('10.00');
-      expect(r.data.unitCost).toBe('1.2300');
-      expect(r.data.remark).toBeNull();
-    }
-  });
-
-  it('accepts a blank expected date as null', () => {
-    const r = createPurchaseOrderSchema.safeParse({
-      ...validPurchaseOrder,
-      expectedDate: '',
-    });
-    expect(r.success).toBe(true);
-    if (r.success) expect(r.data.expectedDate).toBeNull();
-  });
-
-  it('rejects non-positive or malformed quantities', () => {
-    for (const quantity of ['0', '-1', 'abc', '1.234']) {
-      const r = createPurchaseOrderSchema.safeParse({
-        ...validPurchaseOrder,
-        quantity,
-      });
-      expect(r.success, quantity).toBe(false);
-    }
-  });
-});
-
-describe('createPurchaseReceiptSchema', () => {
-  it('accepts a receipt quantity and optional unit cost', () => {
-    const r = createPurchaseReceiptSchema.safeParse({
-      idempotencyKey: '00000000-0000-4000-8000-000000000001',
-      purchaseOrderItemId: 'poi_1',
-      quantity: '3.50',
-      unitCost: '',
-      remark: '到货一部分',
-    });
-    expect(r.success).toBe(true);
-    if (r.success) {
-      expect(r.data.unitCost).toBeNull();
-      expect(r.data.remark).toBe('到货一部分');
-    }
-  });
-});
-
-describe('cancelPurchaseReceiptSchema', () => {
-  it('requires a non-blank reason and trims the accepted value', () => {
-    const blank = cancelPurchaseReceiptSchema.safeParse({ reason: '   ' });
-    expect(blank.success).toBe(false);
-    if (!blank.success) {
-      expect(blank.error.issues[0]?.message).toBe('请填写取消原因');
-    }
-
-    const valid = cancelPurchaseReceiptSchema.safeParse({
-      reason: '  供应商送错物料  ',
-    });
-    expect(valid.success).toBe(true);
-    if (valid.success) expect(valid.data.reason).toBe('供应商送错物料');
-  });
-});
-
-describe('warehouse operation schemas', () => {
-  const idempotencyKey = '00000000-0000-4000-8000-000000000001';
-
-  it('accepts a positive stock transfer and rejects zero quantity', () => {
-    const valid = {
-      idempotencyKey,
-      materialId: 'mat_1',
-      sourceLocationId: 'loc_a',
-      destinationLocationId: 'loc_b',
-      quantity: '1.25',
-      remark: '',
-    };
-    expect(createStockTransferSchema.safeParse(valid).success).toBe(true);
-    expect(
-      createStockTransferSchema.safeParse({ ...valid, quantity: '0' }).success,
-    ).toBe(false);
-  });
-
-  it('accepts zero as a real inventory count and requires at least one item', () => {
-    const valid = {
-      idempotencyKey,
-      remark: '月末例行盘点',
-      items: [
-        {
-          materialId: 'mat_1',
-          locationId: 'loc_a',
-          bookQuantity: '3.00',
-          countedQuantity: '0',
-        },
-      ],
-    };
-    expect(postInventoryCountSchema.safeParse(valid).success).toBe(true);
-    expect(
-      postInventoryCountSchema.safeParse({ ...valid, items: [] }).success,
-    ).toBe(false);
-    expect(
-      postInventoryCountSchema.safeParse({ ...valid, remark: '   ' }).success,
-    ).toBe(false);
-  });
-
-  it('缺账面数快照时 fail closed，且消息是中文', () => {
-    // 旧版页面（部署窗口里还开着的浏览器）提交上来就是这个形状。zod v4 缺字段
-    // 走 invalid_type 分支，.regex() 的消息不触发——所以字段本身带了 error 参数。
-    const result = postInventoryCountSchema.safeParse({
-      idempotencyKey,
-      remark: '复核库存差异',
-      items: [
-        { materialId: 'mat_1', locationId: 'loc_a', countedQuantity: '8.00' },
-      ],
-    });
-    expect(result.success).toBe(false);
-    expect(result.error?.issues[0]?.message).toBe(
-      '缺少账面数快照，请刷新页面后重新盘点',
-    );
-  });
-});
-
-describe('materialStockTransactionSchema', () => {
-  const base = {
-    idempotencyKey: 'afe9e043-d6ed-4fe5-8c0e-138254b8c5d6',
-    materialId: 'mat_1',
-    locationId: '',
-    direction: 'IN',
-    quantity: '1.00',
-    unitCost: '',
-    remark: '',
-  };
-
-  it('rejects purchase and inventory-count reasons on the manual endpoint', () => {
-    for (const reasonType of ['PURCHASE', 'PURCHASE_RECEIPT', 'ADJUSTMENT']) {
-      expect(
-        materialStockTransactionSchema.safeParse({ ...base, reasonType }).success,
-        reasonType,
-      ).toBe(false);
-    }
-  });
-
-  it('enforces the relationship between movement direction and reason', () => {
-    expect(
-      materialStockTransactionSchema.safeParse({
-        ...base,
-        reasonType: 'RETURN',
-      }).success,
-    ).toBe(true);
-    expect(
-      materialStockTransactionSchema.safeParse({
-        ...base,
-        reasonType: 'PRODUCTION_USE',
-      }).success,
-    ).toBe(false);
-    expect(
-      materialStockTransactionSchema.safeParse({
-        ...base,
-        direction: 'OUT',
-        reasonType: 'PRODUCTION_USE',
-      }).success,
-    ).toBe(true);
   });
 });
 

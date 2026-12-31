@@ -30,7 +30,7 @@ export async function createCatalogPaperAction(
   let id: string;
   try {
     const paper = await createMaterial({ code: null, category: 'PAPER', name: `${fact.paperWeightGsm}g${fact.paperType}`,
-      specification: `${fact.paperWeightGsm}g`, unit: '张', safetyStock: null, averageCost: null });
+      specification: `${fact.paperWeightGsm}g`, unit: '张' });
     id = paper.id;
   } catch (error) {
     if (error instanceof MaterialInvariantError) return { status: 'error', message: error.message };
@@ -38,6 +38,6 @@ export async function createCatalogPaperAction(
     if (unique) return unique;
     throw error;
   }
-  revalidatePaths(['/owner/rules/papers', '/owner/materials', '/foreman/materials', '/orders/new', '/workbench']);
+  revalidatePaths(['/owner/rules/papers', '/owner/materials', '/orders/new', '/workbench']);
   redirect(appendReceipt(`/owner/rules/papers/${id}`, { created: '1' }));
 }

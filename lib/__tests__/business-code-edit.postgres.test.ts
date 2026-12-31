@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { MaterialCategory, PartyType } from '@/generated/prisma/enums';
+import { MaterialCategory } from '@/generated/prisma/enums';
 import { db } from '@/lib/db';
 import { createMaterial, updateMaterial } from '@/lib/material';
-import { createParty, updateParty } from '@/lib/party';
 import { createProduct, updateProduct } from '@/lib/product';
 
 vi.mock('server-only', () => ({}));
@@ -14,32 +13,14 @@ const postgres = isolated ? describe : describe.skip;
 const suffix = () => randomUUID().slice(0, 8);
 
 /** 读当前计数，返回下一个自动编码，供编辑时手动占用。 */
-async function upcomingCode(key: 'PARTY' | 'MATERIAL' | 'PRODUCT', prefix: string): Promise<string> {
+async function upcomingCode(key: 'MATERIAL' | 'PRODUCT', prefix: string): Promise<string> {
   const row = await db.businessCodeSequence.findUnique({ where: { key }, select: { value: true } });
   return `${prefix}-${String((row?.value ?? 0) + 1).padStart(6, '0')}`;
 }
 
-const partyInput = <Code extends string | null>(code: Code, name: string) => ({
-  type: PartyType.SUPPLIER, code, name, shortName: null,
-  primaryContactName: null, primaryContactPhone: null, primaryContactWechat: null,
-  defaultReceiverName: null, defaultReceiverPhone: null, defaultProvince: null,
-  defaultCity: null, defaultDistrict: null, defaultAddressDetail: null,
-});
-
 postgres('编辑时手动填写下一个自动编码', () => {
-  it('往来单位改成下一个自动编码后，留空编码新建仍能保存且编码不重复', async () => {
-    const party = await createParty(partyInput(`手编-${suffix()}`, `编码供应商${suffix()}`));
-    const admin = await db.user.findFirstOrThrow({ where: { role: 'ADMIN' }, select: { id: true, username: true, displayName: true } });
-    const taken = await upcomingCode('PARTY', 'PTY');
-    await updateParty(party.id, partyInput(taken, party.name), { ...admin, role: 'ADMIN' });
-
-    const next = await createParty(partyInput(null, `编码供应商${suffix()}`));
-    expect(next.code).not.toBe(taken);
-    expect(next.code > taken).toBe(true);
-  });
-
   it('物料改成下一个自动编码后，留空编码新建仍能保存且编码不重复', async () => {
-    const base = { category: MaterialCategory.BAG, specification: null, unit: '个', safetyStock: null, averageCost: null };
+    const base = { category: MaterialCategory.BAG, specification: null, unit: '个' };
     const material = await createMaterial({ ...base, code: `手编-${suffix()}`, name: `编码袋子${suffix()}` });
     const taken = await upcomingCode('MATERIAL', 'MAT');
     await updateMaterial(material.id, { ...base, code: taken, name: material.name });

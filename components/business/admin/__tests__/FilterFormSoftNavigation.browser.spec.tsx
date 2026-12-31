@@ -68,13 +68,13 @@ const show = (tree: ReactElement) => flushSync(() => root.render(tree));
 function toolbar(q: string, type = '') {
   return (
     <AdminListToolbar
-      action="/owner/parties"
+      action="/owner/materials"
       query={q}
       placeholder="搜索"
-      clearHref="/owner/parties"
+      clearHref="/owner/materials"
       hiddenParams={{ pageSize: 20 }}
       filterValues={{ type }}
-      filters={<NativeSelect aria-label="类型" name="type" defaultValue={type}><option value="">全部</option><option value="CUSTOMER">客户</option></NativeSelect>}
+      filters={<NativeSelect aria-label="类型" name="type" defaultValue={type}><option value="">全部</option><option value="FOIL">烫金纸</option></NativeSelect>}
     />
   );
 }
@@ -83,13 +83,13 @@ it('AdminListToolbar：提交 → 清除筛选 → 字段为空；后退 / 前�
   show(toolbar(''));
   const q = page.getByRole('textbox');
   const type = page.getByRole('combobox', { name: '类型' });
-  await q.fill('旧词'); await type.selectOptions('CUSTOMER');
+  await q.fill('旧词'); await type.selectOptions('FOIL');
   await page.getByRole('button', { name: '搜索', exact: true }).click();
   expect(nav.submits.at(-1)?.get('q')).toBe('旧词');
-  show(toolbar('旧词', 'CUSTOMER'));
+  show(toolbar('旧词', 'FOIL'));
 
   await page.getByRole('link', { name: '清除筛选', exact: true }).click();
-  expect(nav.clicks.at(-1)).toBe('/owner/parties');
+  expect(nav.clicks.at(-1)).toBe('/owner/materials');
   show(toolbar(''));
   await expect.element(q).toHaveValue('');
   await expect.element(type).toHaveValue('');
@@ -99,9 +99,9 @@ it('AdminListToolbar：提交 → 清除筛选 → 字段为空；后退 / 前�
   expect(nav.submits.at(-1)?.get('q')).toBe('');
   expect(nav.submits.at(-1)?.get('type')).toBe('');
 
-  show(toolbar('旧词', 'CUSTOMER')); // 后退
+  show(toolbar('旧词', 'FOIL')); // 后退
   await expect.element(q).toHaveValue('旧词');
-  await expect.element(type).toHaveValue('CUSTOMER');
+  await expect.element(type).toHaveValue('FOIL');
   show(toolbar('')); // 前进
   await expect.element(q).toHaveValue('');
 });

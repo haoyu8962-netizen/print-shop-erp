@@ -9,7 +9,7 @@ export function assertSupplyChainIsolation(): void {
     !process.env.E2E_DATABASE_URL?.trim() ||
     process.env.DATABASE_URL?.trim() !== process.env.E2E_DATABASE_URL.trim()
   ) {
-    throw new Error('采购和外协事务回归必须使用已启用的独立 E2E_DATABASE_URL');
+    throw new Error('外协事务回归必须使用已启用的独立 E2E_DATABASE_URL');
   }
 }
 
@@ -34,48 +34,9 @@ async function seedInTransaction<T>(action: (db: Client) => Promise<T>): Promise
   });
 }
 
-// Only prerequisites are inserted. Purchase, receipt, reversal, outsource,
-// amount confirmation, payments and completion must come from real UI actions.
+// Only prerequisites are inserted. Outsource creation, amount confirmation,
+// payments and completion must come from real UI actions.
 // Keep each run's immutable business records; no cleanup deletes ledgers.
-export async function seedPurchasePrerequisites() {
-  const prefix = `e2e-purchase-${randomBytes(6).toString('hex')}`;
-  const supplierId = `${prefix}-supplier`;
-  const materialId = `${prefix}-material`;
-  const warehouseId = `${prefix}-warehouse`;
-  const locationId = `${prefix}-location`;
-  await seedInTransaction(async (db) => {
-    await db.query(
-      `INSERT INTO "Party" (id,type,code,name,"isActive","createdAt","updatedAt")
-       VALUES ($1::text,'SUPPLIER',$1::text,'采购回归供应商',TRUE,NOW(),NOW())`, [supplierId],
-    );
-    await db.query(
-      `INSERT INTO "Material" (id,code,name,category,unit,"currentStock","isActive","createdAt","updatedAt")
-       VALUES ($1::text,$1::text,'采购回归物料','OTHER','件',0,TRUE,NOW(),NOW())`, [materialId],
-    );
-    await db.query(
-      `INSERT INTO "Warehouse" (id,code,name,"isActive","createdAt","updatedAt")
-       VALUES ($1::text,$1::text,'采购回归仓库',TRUE,NOW(),NOW())`, [warehouseId],
-    );
-    await db.query(
-      `INSERT INTO "WarehouseLocation" (id,"warehouseId",code,name,"isActive","createdAt","updatedAt")
-       VALUES ($1,$2,'E2E','采购回归库位',TRUE,NOW(),NOW())`, [locationId, warehouseId],
-    );
-  });
-  return { supplierId, materialId, warehouseId, locationId };
-}
-
-export async function readPurchaseState(purchaseOrderId: string, materialId: string) {
-  return withSupplyChainDb(async (db) => {
-    const order = await db.query<{ id: string; status: string }>('SELECT id,status::text FROM "PurchaseOrder" WHERE id=$1', [purchaseOrderId]);
-    const items = await db.query<{ quantity: string; receivedQuantity: string }>('SELECT quantity::text,"receivedQuantity"::text FROM "PurchaseOrderItem" WHERE "purchaseOrderId"=$1 ORDER BY id', [purchaseOrderId]);
-    const receipts = await db.query<{ id: string; status: string; cancelReason: string | null }>('SELECT id,status::text,"cancelReason" FROM "PurchaseReceipt" WHERE "purchaseOrderId"=$1 ORDER BY id', [purchaseOrderId]);
-    const material = await db.query<{ currentStock: string }>('SELECT "currentStock"::text FROM "Material" WHERE id=$1', [materialId]);
-    const locationStocks = await db.query<{ locationId: string; currentStock: string }>('SELECT "locationId","currentStock"::text FROM "MaterialLocationStock" WHERE "materialId"=$1 ORDER BY id', [materialId]);
-    const transactions = await db.query<{ id: string; direction: string; quantity: string; reasonType: string; purchaseReceiptItemId: string }>('SELECT id,direction::text,quantity::text,"reasonType","purchaseReceiptItemId" FROM "MaterialTransaction" WHERE "materialId"=$1 ORDER BY "createdAt",id', [materialId]);
-    return { order: order.rows[0], items: items.rows, receipts: receipts.rows, stock: material.rows[0]?.currentStock, locationStocks: locationStocks.rows, transactions: transactions.rows };
-  });
-}
-
 export async function seedOutsourcePrerequisites() {
   const prefix = `e2e-outsource-${randomBytes(6).toString('hex')}`;
   const orderId = `${prefix}-order`;

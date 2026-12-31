@@ -705,8 +705,7 @@ async function prepareNotificationRoute<E extends NotificationEvent>(
     },
   });
   if (!rule || !rule.isActive) {
-    // 没规则 / 关闭了：不写 log。"事件根本没配置"是一种正常状态——
-    // 比如 STOCK_ALERT 在本波 P1 #2 是&ldquo;接口在但没配规则&rdquo;。
+    // 没规则 / 关闭了：不写 log。"事件根本没配置"是一种正常状态。
     return null;
   }
   const managementRoute = await resolveManagementNotificationRoute(event);

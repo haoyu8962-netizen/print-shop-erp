@@ -67,9 +67,7 @@ function fixture(): BackgroundJobHealth {
 
 beforeEach(() => {
   dbMock.$queryRaw.mockReset();
-  // BigInt(0) 而不是 0n —— tsconfig 的 target 是 ES2017，BigInt 字面量会被
-  // tsc 拒绝（TS2737）。仓库既有写法同样是 BigInt(...)，见 lib/order/export.ts:272。
-  dbMock.$queryRaw.mockResolvedValue([{ mismatchCount: BigInt(0) }]);
+  dbMock.$queryRaw.mockResolvedValue([{ '?column?': 1 }]);
   getBackgroundJobHealthMock.mockReset();
   vi.stubEnv('APP_VERSION', VERSION);
 });

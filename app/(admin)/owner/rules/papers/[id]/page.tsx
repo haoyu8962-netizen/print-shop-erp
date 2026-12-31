@@ -3,7 +3,6 @@ import {
   getMaterialCatalogMetadata,
 } from '@/components/business/rules/catalog/MaterialCatalogPages';
 import { MaterialCategory } from '@/generated/prisma/enums';
-import { RULE_CENTER_HREFS } from '@/lib/navigation/rule-center';
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -17,7 +16,6 @@ export function generateMetadata(props: PageProps) {
 export default function EditPaperPage(props: PageProps) {
   return EditMaterialCatalogItem({
     ...props,
-    routeBase: RULE_CENTER_HREFS.papers,
     categoryScope: MaterialCategory.PAPER,
   });
 }

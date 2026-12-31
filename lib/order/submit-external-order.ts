@@ -356,10 +356,7 @@ async function assertSelectedPapersAvailable(
   };
   // The caller holds the shared price-snapshot advisory lock. Every supported
   // PAPER identity writer takes its exclusive counterpart, so this full read
-  // cannot race create/rename/deactivation or gain a phantom alias. Do not add
-  // a Material row lock here: inventory movements lock and update Material
-  // rows without taking that advisory lock, and the two lock domains can form
-  // an ABBA deadlock. Inventory-only fields are not used for identity matching.
+  // cannot race create/rename/deactivation or gain a phantom alias.
   const papers = await tx.$queryRaw<PaperAvailabilityRow[]>`
     SELECT
       material."id",

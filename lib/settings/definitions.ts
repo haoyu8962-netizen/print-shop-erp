@@ -179,8 +179,7 @@ export type SettingValue<K extends SettingKey> =
   (typeof SETTING_DEFINITIONS)[K] extends SettingDefinition<infer T> ? T : never;
 
 // seed 曾经写过、现在不再对应任何行为的 key。留着比删掉更坏：它让翻库的人以为
-// 工单号格式可配，而实际上 SEQ_PAD / MAX_DAILY_SEQUENCE 是代码常量，
-// 而且 PO/PR/ST/IC 四个兄弟单号前缀也都写死在 lib/daily-document-number.ts。
+// 工单号格式可配，而实际上 SEQ_PAD / MAX_DAILY_SEQUENCE 是代码常量。
 // seed 会顺手把这些行删掉，见 prisma/seed.ts。
 // 单条报工的历史倍数保留在数据库，供核对旧生产任务使用。
 export const RETIRED_SETTING_KEYS = ['order_no_prefix'] as const;

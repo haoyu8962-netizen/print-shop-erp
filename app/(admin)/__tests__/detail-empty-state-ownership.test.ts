@@ -56,65 +56,6 @@ describe('detail no-data empty-state ownership', () => {
     expect(region).toContain(`title="${title}"`);
   });
 
-  it.each([
-    {
-      role: 'owner',
-      file: [
-        'components',
-        'business',
-        'rules',
-        'catalog',
-        'MaterialCatalogPages.tsx',
-      ],
-    },
-    {
-      role: 'foreman',
-      file: ['app', '(admin)', 'foreman', 'materials', '[id]', 'page.tsx'],
-    },
-  ])(
-    'keeps one semantic table-row empty state for $role material location stock',
-    ({ file }) => {
-      const region = between(
-        readProjectFile(...file),
-        '库位库存</h2>',
-        '<ToggleMaterialActiveButton',
-      );
-
-      expectSingleSharedEmptyState(region);
-      expect(region).toContain('<tbody>');
-      expect(region).toContain('colSpan={3}');
-      expect(region).toContain('title="暂无库位库存记录"');
-      expect(region).toContain('locationStocks.length === 0');
-    },
-  );
-
-  it('keeps one semantic table-row empty state for BOM material rows', () => {
-    const region = between(
-      readAdminPage('owner', 'boms', '[id]'),
-      '物料清单</h2>',
-      '<ToggleBomActiveButton',
-    );
-
-    expectSingleSharedEmptyState(region);
-    expect(region).toContain('<tbody>');
-    expect(region).toContain('colSpan={3}');
-    expect(region).toContain('title="暂无物料行"');
-    expect(region).toContain('bom.items.length === 0');
-  });
-
-  it('uses one compact empty state for purchase receipt history', () => {
-    const region = between(
-      readAdminPage('owner', 'purchases', '[id]'),
-      '收货记录</h2>',
-      'order.status === PurchaseOrderStatus.ORDERED',
-    );
-
-    expectSingleSharedEmptyState(region);
-    expect(region).toContain('variant="compact"');
-    expect(region).toContain('title="暂无收货记录"');
-    expect(region).toContain('order.receipts.length === 0');
-  });
-
   it('does not misclassify outsource payment blockers as no-data states', () => {
     const source = readAdminPage('foreman', 'outsource', '[id]');
 

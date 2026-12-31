@@ -41,7 +41,6 @@ export async function addBlankPaperAction(
       '/owner/rules/price-versions',
       '/owner/rules/papers',
       '/owner/materials',
-      '/foreman/materials',
       '/orders/new',
       '/workbench',
     ]) {

@@ -180,7 +180,6 @@ describe('listProductsPage', () => {
       {
         productId: 'p1',
         orderCount: 3,
-        bomCount: 2,
         currentExternalPriceRuleCount: 4,
       },
     ]);
@@ -196,7 +195,6 @@ describe('listProductsPage', () => {
     });
     expect(result.rows[0]?.referenceImpact).toEqual({
       orderCount: 3,
-      bomCount: 2,
       currentExternalPriceRuleCount: 4,
     });
   });
@@ -1111,7 +1109,6 @@ describe('getProductReferenceImpact', () => {
       {
         productId: 'p1',
         orderCount: 7,
-        bomCount: 2,
         currentExternalPriceRuleCount: 3,
       },
     ]);
@@ -1120,7 +1117,6 @@ describe('getProductReferenceImpact', () => {
       getProductReferenceImpact('p1', new Date('2026-08-24T00:00:00Z')),
     ).resolves.toEqual({
       orderCount: 7,
-      bomCount: 2,
       currentExternalPriceRuleCount: 3,
     });
     expect(dbMock.$queryRaw).toHaveBeenCalledOnce();
@@ -1213,14 +1209,5 @@ describe('blank products are historical read-only after price-only cutover', () 
       await expect(updateProduct('existing', { ...data, ...changes })).rejects.toThrow('不可修改');
     }
     expect(dbMock.product.update).not.toHaveBeenCalled();
-  });
-  it('protects configured default BOM category against deactivation or reassignment, while display edit remains allowed', async () => {
-    dbMock.productCategoryNode.findUnique.mockResolvedValue(makeCategoryNode({ id: 'stock', legacyCategory: ProductCategory.BLANK_STOCK }));
-    dbMock.setting.findUnique.mockResolvedValue({ value: 'stock' });
-    await expect(setProductCategoryNodeActive('stock', false)).rejects.toThrow('默认用料');
-    await expect(updateProductCategoryNode('stock', { name: '分类', legacyCategory: ProductCategory.COLOR_PRINT, sortOrder: 1 })).rejects.toThrow('默认用料');
-    expect(dbMock.productCategoryNode.update).not.toHaveBeenCalled();
-    await updateProductCategoryNode('stock', { name: '空白封用料', legacyCategory: ProductCategory.BLANK_STOCK, sortOrder: 1 });
-    expect(dbMock.productCategoryNode.update).toHaveBeenCalledOnce();
   });
 });

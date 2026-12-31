@@ -6,7 +6,6 @@ import {
   E2E_USERS,
   login,
 } from '../e2e/_helpers';
-import { seedInventoryLedgerFixture } from '../e2e/release-ledger-fixtures';
 import {
   cleanupWorkerUiFixture,
   seedWorkerUiFixture,
@@ -77,10 +76,7 @@ test.describe('administrator workspace', () => {
 
   test('discoverability entries pass focused light and dark gates', async ({ page }, testInfo) => {
     const routes: AdminRoute[] = [
-      { name: 'discovery-purchase-new', path: '/owner/purchases/new', readyHeading: '新建采购单' },
-      { name: 'discovery-parties', path: '/owner/parties?type=suppliers', readyHeading: '客户/供应商' },
-      { name: 'discovery-boms', path: '/owner/boms', readyHeading: '用料清单' },
-      { name: 'discovery-categories', path: '/owner/rules/product-categories', readyHeading: '产品结构分类 / 用料清单分类' },
+      { name: 'discovery-categories', path: '/owner/rules/product-categories', readyHeading: '产品结构分类' },
       { name: 'discovery-rules', path: '/owner/rules', readyHeading: '规则配置中心' },
       { name: 'discovery-outsource', path: '/foreman/outsource', readyHeading: '外协单' },
     ];
@@ -111,91 +107,17 @@ test.describe('administrator workspace', () => {
     await expect(page).toHaveURL(/\/owner$/);
   });
 
-  test('warehouse maintenance controls pass focused light and dark gates', async ({ page }, testInfo) => {
-    const routes: AdminRoute[] = [{ name: 'warehouse-maintenance', path: '/owner/warehouses', readyHeading: '仓库/库位', prepareGateState: async (page) => {
-      const disclosure = page.locator('#admin-main').getByText('仓库与库位设置', { exact: true });
-      await disclosure.click();
-      const settings = disclosure.locator('xpath=ancestor::details[1]');
-      await settings.getByText('改名', { exact: true }).first().click();
-      await expect(settings.getByRole('button', { name: '保存名称', exact: true }).first()).toBeVisible();
-    } }];
-    await checkRoutes(page, testInfo, routes, 'light');
-    await checkRoutes(page, testInfo, routes, 'dark');
-  });
-
-  test('inventory count rows and confirmation pass light and dark gates', async ({ page }, testInfo) => {
-    const inventory = await seedInventoryLedgerFixture();
-    await page.goto(`/owner/materials/${inventory.materialId}`);
-    // 路由刷新可能暂留隐藏表单，只检查用户可见的结果。
-    const movement = page.locator('#stock-transaction-form:visible');
-    await movement.getByLabel('方向', { exact: true }).selectOption('IN');
-    await movement.getByLabel('库位', { exact: true }).selectOption(inventory.sourceId);
-    await movement.getByLabel('数量（个）', { exact: true }).fill('10');
-    await movement.getByLabel('原因', { exact: true }).selectOption('RETURN');
-    await movement.getByRole('button', { name: '核对并提交出入库', exact: true }).click();
-    await page.getByRole('alertdialog').getByRole('button', { name: '确认提交出入库', exact: true }).click();
-    await expect(movement).toContainText('库存已更新');
-
-    const prepareCount = async (target: Page) => {
-      await target.getByRole('textbox', { name: '搜索盘点物料' }).fill(inventory.materialCode);
-      await target.getByRole('button', { name: '搜索', exact: true }).click();
-      await target.getByRole('textbox', { name: `${inventory.materialName} 实盘数`, exact: true }).fill('12');
-      await expect(target.getByText('+2.00 个', { exact: true })).toBeVisible();
-    };
-    const count: AdminRoute = {
-      name: 'inventory-count', path: '/owner/materials/count', readyHeading: '库存盘点',
-      prepareGateState: prepareCount,
-    };
-    const confirmation: AdminRoute = {
-      ...count,
-      name: 'inventory-count-confirmation',
-      prepareGateState: async target => {
-        await prepareCount(target);
-        await target.getByRole('button', { name: '核对并提交盘点过账（1 条）', exact: true }).click();
-        const dialog = target.getByRole('alertdialog');
-        await expect(dialog.getByRole('button', { name: '确认过账', exact: true })).toBeDisabled();
-        await dialog.getByRole('textbox', { name: '盘点过账原因', exact: true }).fill('仅核对本次隔离盘点数据');
-        await expect(dialog.getByRole('button', { name: '确认过账', exact: true })).toBeEnabled();
-      },
-    };
-    await checkRoutes(page, testInfo, [count, confirmation], 'light');
-    await checkRoutes(page, testInfo, [count, confirmation], 'dark');
-  });
-
-  test('purchase and BOM recovery controls pass focused light and dark gates', async ({ page }, testInfo) => {
-    let draftsPrepared = false;
+  test('material and category creation forms pass focused light and dark gates', async ({ page }, testInfo) => {
     const routes: AdminRoute[] = [
-      { name: 'recovery-purchase', path: '/owner/purchases/new', readyHeading: '新建采购单', prepareGateState: async (page) => {
-        const resume = page.getByRole('button', { name: '继续上次录入', exact: true });
-        if (draftsPrepared) {
-          await resume.click();
-          await expect(page.getByLabel('采购数量', { exact: true })).toHaveValue('123');
-        }
-        await page.getByLabel('采购数量', { exact: true }).fill('123');
-        await page.reload();
-        await expect(page.getByRole('button', { name: '继续上次录入', exact: true })).toBeEnabled();
-      } },
-      { name: 'recovery-bom', path: '/owner/boms/new', readyHeading: '新建用料清单', prepareGateState: async (page) => {
-        const resume = page.getByRole('button', { name: '继续上次录入', exact: true });
-        if (draftsPrepared) {
-          await resume.click();
-          await expect(page.getByLabel('用料清单名称', { exact: true })).toHaveValue('待补物料的用料清单');
-        }
-        await page.getByLabel('用料清单名称', { exact: true }).fill('待补物料的用料清单');
-        await page.reload();
-        await expect(page.getByRole('button', { name: '继续上次录入', exact: true })).toBeEnabled();
-      } },
-      { name: 'recovery-material', path: '/owner/materials/new', readyHeading: '新建物料' },
-      { name: 'recovery-supplier', path: '/owner/parties/new?type=SUPPLIER', readyHeading: '新建客户/供应商' },
-      { name: 'recovery-category', path: '/owner/rules/product-categories/new', readyHeading: '新建产品结构分类' },
+      { name: 'new-material', path: '/owner/materials/new', readyHeading: '新建物料' },
+      { name: 'new-category', path: '/owner/rules/product-categories/new', readyHeading: '新建产品结构分类' },
     ];
     await checkRoutes(page, testInfo, routes, 'light');
-    draftsPrepared = true;
     await checkRoutes(page, testInfo, routes, 'dark');
   });
 
-  test('analytics five views pass light and dark gates', async ({ page, browser }, testInfo) => {
-    const routes: AdminRoute[] = ['overview', 'orders', 'costs', 'structure', 'inventory'].map(view => ({
+  test('analytics four views pass light and dark gates', async ({ page, browser }, testInfo) => {
+    const routes: AdminRoute[] = ['overview', 'orders', 'costs', 'structure'].map(view => ({
       name: `analytics-${view}`, path: `/owner/analytics?view=${view}`, readyHeading: '经营概览',
       prepareGateState: view === 'overview' ? prepareDashboardChartsState : async page => {
         await expect(page.locator('[data-slot="analytics-report"]:visible')).toBeVisible();
@@ -204,7 +126,6 @@ test.describe('administrator workspace', () => {
         await page.evaluate(() => window.scrollTo(0, 0));
       },
     }));
-    routes.push(...(['receipts', 'stock'] as const).map(inventoryKind => ({ name: `analytics-${inventoryKind}`, path: `/owner/analytics?view=inventory&inventoryKind=${inventoryKind}`, readyHeading: '经营概览', prepareGateState: routes[4]!.prepareGateState })));
     await checkRoutes(page, testInfo, routes, 'light');
     await checkRoutes(page, testInfo, routes, 'dark');
     const nativeContext = await browser.newContext({ baseURL: new URL(page.url()).origin, storageState: await page.context().storageState(), javaScriptEnabled: false, viewport: testInfo.project.use.viewport, hasTouch: testInfo.project.use.hasTouch, isMobile: testInfo.project.use.isMobile });
@@ -953,7 +874,6 @@ function ownerRoutes(data: WorkerUiFixture): readonly AdminRoute[] {
       readyHeading: '工时录入',
       prepareGateState: prepareAttendanceState,
     },
-    { name: 'inventory', path: '/foreman/materials', readyHeading: '车间用料' },
     { name: 'outsource', path: '/foreman/outsource', readyHeading: '外协单' },
     // 以下四条此前从未被任何门禁访问过。UI 审查在它们上面实测到 axe
     // label / select-name 违规（筛选栏 <label> 没有 htmlFor），修完补进
@@ -1019,7 +939,7 @@ function ownerRoutes(data: WorkerUiFixture): readonly AdminRoute[] {
     {
       name: 'rule-center-product-categories',
       path: RULE_CENTER_HREFS.productCategories,
-      readyHeading: '产品结构分类 / 用料清单分类',
+      readyHeading: '产品结构分类',
     },
     {
       name: 'rule-center-crafts',
@@ -1063,7 +983,6 @@ function ownerRoutes(data: WorkerUiFixture): readonly AdminRoute[] {
     },
     { name: 'salary', path: '/owner/salary', readyHeading: '薪资总览' },
     { name: 'salary-daily-detail', path: `/owner/salary/daily/${data.salaryId}`, readyHeading: `E2E 开机仔 ${data.salaryDate.replaceAll('-', '/')}` },
-    { name: 'warehouses', path: '/owner/warehouses', readyHeading: '仓库/库位' },
     { name: 'settings', path: '/owner/settings', readyHeading: '系统设置' },
     { name: 'notifications', path: '/owner/notifications', readyHeading: '推送配置', prepareGateState: async (page) => {
       // A table can fit the viewport while squeezing Chinese event names into
@@ -1729,7 +1648,7 @@ async function prepareOrderDetailDesignPreview(
     ['detail-costs', '工厂成本', false],
     ['detail-pricing-tools', '计价与收费维护', false],
     ['detail-delivery-records', '配送与发货记录', true],
-    ['detail-production-records', '生产、用料与计件记录', true],
+    ['detail-production-records', '生产与计件记录', true],
     ['detail-business-records', '生产与业务资料', true],
     ['detail-audit-records', '工单动态', true],
   ] as const;
@@ -1756,7 +1675,6 @@ async function prepareOrderDetailDesignPreview(
   }
   await expect(records.locator('#detail-pricing-tools').getByRole('heading', { name: '工单价格状态', exact: true })).toBeVisible();
   await expect(records.locator('#detail-delivery-records').getByRole('heading', { name: '发货地址（1）', exact: true })).toBeVisible();
-  await expect(records.locator('#detail-production-records').getByRole('heading', { name: '物料用量估算', exact: true })).toBeVisible();
   await expect(records.locator('#detail-business-records').getByRole('region', { name: '生产概况与业务资料', exact: true })).toBeVisible();
   await expect(records.locator('#detail-business-records').getByRole('heading', { name: '生产概况与业务资料', exact: true })).toHaveCount(0);
   await expect(records.locator('#detail-audit-records').getByRole('region', { name: '操作事件', exact: true })).toBeVisible();

@@ -1,31 +1,21 @@
 'use server';
 
-import { authorizedSupplement } from '@/lib/form-drafts/authorized-supplement';
-import { supplementReturnHref } from '@/lib/form-drafts/return-context';
-import { FORM_PATHS } from '@/lib/form-drafts/model';
-
 import { redirect } from 'next/navigation';
 import { appendReceipt } from '@/lib/admin/receipt';
-import { MaterialCategory, TxDirection } from '../generated/prisma/enums';
+import { MaterialCategory } from '../generated/prisma/enums';
 import {
   getFormString,
   getFormStringOr,
   invalidFromIssues,
   mapInvariantError,
   mapPrismaUniqueViolation,
-  mapStockWriteConflict,
   revalidatePaths,
   type UniqueViolationMapping,
 } from '@/lib/admin/action-helpers';
 import { requirePermission } from '@/lib/auth/permissions';
-import {
-  createMaterialSchema,
-  materialStockTransactionSchema,
-  updateMaterialSchema,
-} from '@/lib/auth/schemas';
+import { createMaterialSchema, updateMaterialSchema } from '@/lib/auth/schemas';
 import {
   createMaterial,
-  createMaterialTransaction,
   getMaterialSummary,
   MaterialInvariantError,
   MaterialNameConflictError,
@@ -72,74 +62,23 @@ function normalizeMaterialFormInput(
     category: fixedCategory ?? getFormString(formData, 'category'),
     specification: getFormStringOr(formData, 'specification', ''),
     unit: getFormString(formData, 'unit'),
-    safetyStock: getFormStringOr(formData, 'safetyStock', ''),
-    averageCost: getFormStringOr(formData, 'averageCost', ''),
   };
 }
 
-function requestedRouteBase(
-  formData: FormData,
-): '/owner/materials' | '/foreman/materials' | '/owner/rules/papers' {
-  const requested = getFormString(formData, 'routeBase');
-  if (requested === '/foreman/materials') return '/foreman/materials';
-  if (requested === RULE_CENTER_HREFS.papers) return RULE_CENTER_HREFS.papers;
-  return '/owner/materials';
-}
-
-// 签名适配层：权限闸口在 createMaterialWithScope 的 requirePermission。
-export async function createMaterialAction(
-  _prev: MaterialMutationResult | null,
-  formData: FormData,
-): Promise<MaterialMutationResult> {
-  return createMaterialWithScope(formData, {
-    redirectBase: requestedRouteBase(formData),
-  });
-}
-
-// 签名适配层：权限闸口在 createMaterialWithScope 的 requirePermission。
-export async function createPaperAction(
-  _prev: MaterialMutationResult | null,
-  formData: FormData,
-): Promise<MaterialMutationResult> {
-  return createMaterialWithScope(formData, {
-    fixedCategory: MaterialCategory.PAPER,
-    redirectBase: RULE_CENTER_HREFS.papers,
-  });
-}
-
-// 签名适配层：权限闸口在 createMaterialWithScope 的 requirePermission。
+/** 物料页只新建纸张以外的物料；纸张在规则配置中心新建。 */
 export async function createNonPaperMaterialAction(
   _prev: MaterialMutationResult | null,
   formData: FormData,
 ): Promise<MaterialMutationResult> {
-  return createMaterialWithScope(formData, {
-    excludedCategory: MaterialCategory.PAPER,
-    redirectBase: '/owner/materials',
-  });
-}
-
-async function createMaterialWithScope(
-  formData: FormData,
-  scope: {
-    fixedCategory?: MaterialCategory;
-    excludedCategory?: MaterialCategory;
-    redirectBase: '/owner/materials' | '/foreman/materials' | '/owner/rules/papers';
-  },
-): Promise<MaterialMutationResult> {
   await requirePermission('material:manage');
 
-  const supplement = await authorizedSupplement(formData, 'MATERIAL');
-
   const parsed = createMaterialSchema.safeParse(
-    normalizeMaterialFormInput(formData, scope.fixedCategory),
+    normalizeMaterialFormInput(formData),
   );
   if (!parsed.success) {
     return invalidFromIssues(parsed.error.issues);
   }
-  if (
-    scope.excludedCategory &&
-    parsed.data.category === scope.excludedCategory
-  ) {
+  if (parsed.data.category === MaterialCategory.PAPER) {
     return {
       status: 'invalid',
       fieldErrors: {
@@ -161,10 +100,7 @@ async function createMaterialWithScope(
   }
 
   revalidateMaterialPaths(createdId);
-  if (supplement) revalidatePaths([FORM_PATHS[supplement.origin]]);
-  redirect(
-    appendReceipt(supplement ? supplementReturnHref(supplement, createdId) : `${scope.redirectBase}/${createdId}`, { created: '1' }),
-  );
+  redirect(appendReceipt(`/owner/materials/${createdId}`, { created: '1' }));
 }
 
 // 签名适配层：权限闸口在 updateMaterialWithScope 的 requirePermission。
@@ -277,89 +213,20 @@ export async function setPaperOutOfStockAction(
   }
 
   revalidateMaterialPaths(id);
-  revalidatePaths(['/workbench', '/orders/new']);
   return {
     status: 'success',
     message: outOfStock ? '纸张已标记为缺货' : '纸张已恢复供应',
   };
 }
 
-// 签名适配层：权限闸口在 createMaterialTransactionWithScope 的 requirePermission。
-export async function createMaterialTransactionAction(
-  materialId: string,
-  _prev: MaterialMutationResult | null,
-  formData: FormData,
-): Promise<MaterialMutationResult> {
-  return createMaterialTransactionWithScope(materialId, formData);
-}
-
-// 签名适配层：权限闸口在 createMaterialTransactionWithScope 的 requirePermission。
-export async function createPaperTransactionAction(
-  materialId: string,
-  _prev: MaterialMutationResult | null,
-  formData: FormData,
-): Promise<MaterialMutationResult> {
-  return createMaterialTransactionWithScope(
-    materialId,
-    formData,
-    MaterialCategory.PAPER,
-  );
-}
-
-async function createMaterialTransactionWithScope(
-  materialId: string,
-  formData: FormData,
-  requiredCategory?: MaterialCategory,
-): Promise<MaterialMutationResult> {
-  const actor = await requirePermission('material:manage');
-  if (requiredCategory) {
-    const existing = await getMaterialSummary(materialId);
-    if (!existing || existing.category !== requiredCategory) {
-      return { status: 'error', message: '目标纸张不存在或不属于纸张分类' };
-    }
-  }
-
-  const parsed = materialStockTransactionSchema.safeParse({
-    idempotencyKey: getFormString(formData, 'idempotencyKey'),
-    materialId,
-    locationId: getFormStringOr(formData, 'locationId', ''),
-    direction: getFormString(formData, 'direction'),
-    quantity: getFormString(formData, 'quantity'),
-    reasonType: getFormString(formData, 'reasonType'),
-    unitCost: getFormStringOr(formData, 'unitCost', ''),
-    remark: getFormStringOr(formData, 'remark', ''),
-  });
-  if (!parsed.success) {
-    return invalidFromIssues(parsed.error.issues);
-  }
-
-  try {
-    await createMaterialTransaction({
-      ...parsed.data,
-      direction: parsed.data.direction === 'IN' ? TxDirection.IN : TxDirection.OUT,
-      locationId: parsed.data.locationId,
-      operatorId: actor.id,
-    });
-  } catch (err) {
-    const invariant =
-      mapInvariantError(err, MaterialInvariantError) ?? mapStockWriteConflict(err);
-    if (invariant) return invariant;
-    throw err;
-  }
-
-  revalidateMaterialPaths(materialId);
-  return { status: 'success', message: '库存已更新' };
-}
-
+/** 物料资料会出现在物料页、纸张页、销售工作台和建单页。 */
 function revalidateMaterialPaths(id: string) {
   revalidatePaths([
     '/owner/materials',
     `/owner/materials/${id}`,
-    '/foreman/materials',
-    `/foreman/materials/${id}`,
     RULE_CENTER_HREFS.papers,
     `${RULE_CENTER_HREFS.papers}/${id}`,
-    '/owner/purchases/new',
-    '/owner/boms/new',
+    '/workbench',
+    '/orders/new',
   ]);
 }

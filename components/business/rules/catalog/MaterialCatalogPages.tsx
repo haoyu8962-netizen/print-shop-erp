@@ -1,16 +1,9 @@
-import type { SupplementContext } from '@/lib/form-drafts/model';
-import { supplementReturnHref } from '@/lib/form-drafts/return-context';
-import { SupplementOwnership } from '@/components/business/form-drafts/FormDraftControls';
 import { createCatalogPaperAction } from '@/actions/catalog-paper';
 import { NewCatalogPaperForm } from './NewCatalogPaperForm';
-import { randomUUID } from 'node:crypto';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import {
-  createMaterialAction,
   createNonPaperMaterialAction,
-  createMaterialTransactionAction,
-  createPaperTransactionAction,
   setPaperActiveAction,
   updateMaterialAction,
   updatePaperAction,
@@ -20,15 +13,12 @@ import {
   AdminPagination,
   AdminTableCard,
 } from '@/components/business/admin/AdminDataTable';
-import {
-  MaterialForm,
-  type MaterialRouteBase,
-} from '@/components/business/material/MaterialForm';
+import { MaterialForm } from '@/components/business/material/MaterialForm';
 import { MaterialsTable } from '@/components/business/material/MaterialsTable';
-import { StockTransactionForm } from '@/components/business/material/StockTransactionForm';
 import { ToggleMaterialActiveButton } from '@/components/business/material/ToggleMaterialActiveButton';
-import { TogglePaperOutOfStockButton } from '@/components/business/material/TogglePaperOutOfStockButton';import { buttonVariants } from '@/components/ui/button';
-import { PageHeader, StatusBadge, TableEmptyState, TableScrollArea, ReceiptNotice, FormPageContainer } from '@/components/ui-business';
+import { TogglePaperOutOfStockButton } from '@/components/business/material/TogglePaperOutOfStockButton';
+import { buttonVariants } from '@/components/ui/button';
+import { PageHeader, StatusBadge, ReceiptNotice, FormPageContainer } from '@/components/ui-business';
 import { readReceipt } from '@/lib/admin/receipt';
 import { ActiveStatusBadge } from '@/components/business/master-data/ActiveStatusBadge';
 import { RuleCenterPageHeader } from '@/components/business/rules/RuleCenterPageHeader';
@@ -45,17 +35,14 @@ import { requirePermission } from '@/lib/auth/permissions';
 import { hasPermission } from '@/lib/auth/permissions-dict';
 import { getSession } from '@/lib/auth/session';
 import {
-  getMaterialStockDetail,
   getMaterialSummary,
-  listActiveBomsUsingMaterial,
   listMaterialsPage,
   MATERIAL_LIST_SORT_KEYS,
 } from '@/lib/material';
-import { listActiveWarehouseLocationOptions } from '@/lib/warehouse';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { BreadcrumbEntity } from '@/components/business/admin/breadcrumb-entity';
 
-type MaterialListRouteBase = '/owner/materials' | '/owner/rules/papers';
+type MaterialRouteBase = '/owner/materials' | '/owner/rules/papers';
 
 export type MaterialCatalogListProps = {
   searchParams: Promise<{
@@ -65,7 +52,7 @@ export type MaterialCatalogListProps = {
     sort?: string | string[];
     dir?: string | string[];
   }>;
-  routeBase: MaterialListRouteBase;
+  routeBase: MaterialRouteBase;
   category?: MaterialCategory;
   excludeCategory?: MaterialCategory;
 };
@@ -73,21 +60,10 @@ export type MaterialCatalogListProps = {
 export type MaterialCatalogDetailProps = {
   params: Promise<{ id: string }>;
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
-  routeBase: MaterialRouteBase;
   categoryScope?: MaterialCategory;
   redirectCategory?: MaterialCategory;
   redirectBase?: MaterialRouteBase;
 };
-
-function decimal(value: unknown): string {
-  if (value === null || value === undefined) return '—';
-  return String(value);
-}
-
-function decimalInput(value: unknown): string | null {
-  if (value === null || value === undefined) return null;
-  return String(value);
-}
 
 export async function getMaterialCatalogMetadata({
   params,
@@ -160,17 +136,9 @@ export async function MaterialCatalogList({
         <PageHeader
           title="物料"
           actions={
-          <>
-            <Link
-              href="/owner/materials/count"
-              className={buttonVariants({ variant: 'outline' })}
-            >
-              库存盘点
-            </Link>
             <Link href={`${routeBase}/new`} className={buttonVariants()}>
               新建物料
             </Link>
-          </>
           }
         />
       )}
@@ -239,44 +207,26 @@ export async function MaterialCatalogList({
 }
 
 export async function NewMaterialCatalogItem({
-  routeBase,
-  supplement,
   categoryScope,
   excludedCategories,
-}: Pick<MaterialCatalogDetailProps, 'routeBase' | 'categoryScope'> & {
+}: Pick<MaterialCatalogDetailProps, 'categoryScope'> & {
   excludedCategories?: readonly MaterialCategory[];
-  supplement?: SupplementContext | null;
 }) {
-  const actor = await requirePermission('material:manage');
-  if (supplement) await requirePermission(supplement.origin === 'purchase-new' ? 'purchase:manage' : 'bom:manage');
-  const backHref = supplement ? supplementReturnHref(supplement) : routeBase;
+  await requirePermission('material:manage');
   const paperOnly = categoryScope === MaterialCategory.PAPER;
-  const excludesPaper = excludedCategories?.includes(MaterialCategory.PAPER);
 
   return (
     <FormPageContainer>
-      <SupplementOwnership actorId={actor.id} context={supplement ?? null} />
       {paperOnly ? (
-        <RuleCenterPageHeader
-          title="新建纸张"
-          effect="immediate"
-          back={supplement ? { href: backHref, label: '返回原录入' } : undefined}
-        />
+        <RuleCenterPageHeader title="新建纸张" effect="immediate" />
       ) : (
-        <PageHeader
-          title="新建物料"
-          back={supplement ? { href: backHref, label: '返回原录入' } : undefined}
-        />
+        <PageHeader title="新建物料" />
       )}
 
       <section className="rounded-xl border bg-card p-6 shadow-sm">
         {paperOnly ? <NewCatalogPaperForm action={createCatalogPaperAction} /> : <MaterialForm
           mode="create"
-          supplement={supplement}
-          action={
-            excludesPaper ? createNonPaperMaterialAction : createMaterialAction
-          }
-          routeBase={routeBase}
+          action={createNonPaperMaterialAction}
           categoryScope={categoryScope}
           excludedCategories={excludedCategories}
         />}
@@ -288,7 +238,6 @@ export async function NewMaterialCatalogItem({
 export async function EditMaterialCatalogItem({
   params,
   searchParams,
-  routeBase,
   categoryScope,
   redirectCategory,
   redirectBase,
@@ -296,44 +245,30 @@ export async function EditMaterialCatalogItem({
   await requirePermission('material:manage');
   const { id } = await params;
   const receipt = readReceipt(await searchParams);
-  const summary = await getMaterialSummary(id);
+  const material = await getMaterialSummary(id);
   if (
-    summary &&
+    material &&
     redirectCategory &&
     redirectBase &&
-    summary.category === redirectCategory
+    material.category === redirectCategory
   ) {
     redirect(`${redirectBase}/${id}`);
   }
-  if (!summary || (categoryScope && summary.category !== categoryScope)) {
+  if (!material || (categoryScope && material.category !== categoryScope)) {
     notFound();
   }
-  const [detail, locationOptions, activeBoms] = await Promise.all([
-    getMaterialStockDetail(id),
-    listActiveWarehouseLocationOptions(),
-    listActiveBomsUsingMaterial(id),
-  ]);
-  if (!detail) notFound();
-  const { material, locationStocks } = detail;
 
   const paperOnly = categoryScope === MaterialCategory.PAPER;
   const boundUpdate = (paperOnly ? updatePaperAction : updateMaterialAction).bind(
     null,
     id,
   );
-  const boundTransaction = (
-    paperOnly
-      ? createPaperTransactionAction
-      : createMaterialTransactionAction
-  ).bind(null, id);
   const formInitial = {
     code: material.code,
     name: material.name,
     category: material.category,
     specification: material.specification,
     unit: material.unit,
-    safetyStock: decimalInput(material.safetyStock),
-    averageCost: decimalInput(material.averageCost),
   };
 
   return (
@@ -356,7 +291,6 @@ export async function EditMaterialCatalogItem({
               ) : null}
             </>
           }
-          subtitle={`当前库存 ${decimal(material.currentStock)} ${material.unit}`}
         />
       ) : (
         <PageHeader
@@ -364,7 +298,6 @@ export async function EditMaterialCatalogItem({
             externalPriceBusinessText(material.name) || '未命名物料'
           }`}
           status={<ActiveStatusBadge active={material.isActive} />}
-          subtitle={`当前库存 ${decimal(material.currentStock)} ${material.unit}`}
         />
       )}
 
@@ -375,7 +308,6 @@ export async function EditMaterialCatalogItem({
           mode="edit"
           action={boundUpdate}
           initial={formInitial}
-          routeBase={routeBase}
           categoryScope={categoryScope}
         />
       </section>
@@ -397,53 +329,9 @@ export async function EditMaterialCatalogItem({
         </section>
       ) : null}
 
-      <section className="rounded-xl border bg-card p-6 shadow-sm">
-        <h2 className="mb-4 text-base font-semibold">库存出入库</h2>
-        <StockTransactionForm
-          action={boundTransaction}
-          initialIdempotencyKey={randomUUID()}
-          unit={material.unit}
-          locationOptions={locationOptions}
-        />
-      </section>
-
-      <section className="rounded-xl border bg-card p-6 shadow-sm">
-        <h2 className="mb-4 text-base font-semibold">库位库存</h2>
-        <TableScrollArea label="物料库位库存">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b text-left text-muted-foreground">
-                <th className="px-3 py-2">仓库</th>
-                <th className="px-3 py-2">库位</th>
-                <th className="px-3 py-2 text-right">库存</th>
-              </tr>
-            </thead>
-            <tbody>
-              {locationStocks.length === 0 ? (
-                <TableEmptyState
-                  colSpan={3}
-                  title="暂无库位库存记录"
-                />
-              ) : (
-                locationStocks.map((stock) => (
-                  <tr key={stock.id} className="border-b last:border-0">
-                    <td className="px-3 py-3"><div>{stock.warehouse.name}</div><div className="font-sans tabular-nums text-xs text-muted-foreground">{stock.warehouse.code}</div></td>
-                    <td className="px-3 py-3"><div>{stock.location.name}</div><div className="font-sans tabular-nums text-xs text-muted-foreground">{stock.location.code}</div></td>
-                    <td className="px-3 py-3 text-right font-sans tabular-nums text-xs">
-                      {decimal(stock.currentStock)} {material.unit}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </TableScrollArea>
-      </section>
-
       <ToggleMaterialActiveButton
         materialId={material.id}
         currentlyActive={material.isActive}
-        activeBoms={activeBoms}
         action={paperOnly ? setPaperActiveAction : undefined}
       />
     </FormPageContainer>

@@ -1,8 +1,5 @@
 'use client';
 
-import type { SupplementContext } from '@/lib/form-drafts/model';
-import { SupplementFields } from '@/components/business/form-drafts/FormDraftControls';
-
 import { useActionState } from 'react';
 import { PreservedBusinessTextField } from '@/components/business/form/PreservedBusinessTextField';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
@@ -20,11 +17,6 @@ import type { MaterialMutationResult } from '@/actions/owner-materials.types';
 import type { MaterialSummary } from '@/lib/material';
 import { NativeSelect } from '@/components/ui/native-select';
 
-export type MaterialRouteBase =
-  | '/owner/materials'
-  | '/foreman/materials'
-  | '/owner/rules/papers';
-
 type EditInitial = Pick<
   MaterialSummary,
   | 'code'
@@ -32,13 +24,9 @@ type EditInitial = Pick<
   | 'category'
   | 'specification'
   | 'unit'
-> & {
-  safetyStock: string | null;
-  averageCost: string | null;
-};
+>;
 
 type CommonProps = {
-  supplement?: SupplementContext | null;
   categoryScope?: MaterialSummary['category'];
   excludedCategories?: readonly MaterialSummary['category'][];
 };
@@ -51,7 +39,6 @@ type Props = CommonProps &
         prev: MaterialMutationResult | null,
         fd: FormData,
       ) => Promise<MaterialMutationResult>;
-      routeBase: MaterialRouteBase;
     }
     | {
       mode: 'edit';
@@ -60,7 +47,6 @@ type Props = CommonProps &
         fd: FormData,
       ) => Promise<MaterialMutationResult>;
       initial: EditInitial;
-      routeBase: MaterialRouteBase;
     }
   );
 
@@ -79,8 +65,6 @@ const MATERIAL_FIELD_LABELS: Record<string, string> = {
   category: '分类',
   specification: '规格',
   unit: '单位',
-  safetyStock: '安全库存',
-  averageCost: '参考平均成本',
 };
 
 export function MaterialForm(props: Props) {
@@ -110,9 +94,6 @@ export function MaterialForm(props: Props) {
       className="space-y-5"
       noValidate
     >
-      <SupplementFields context={props.supplement} />
-      <input type="hidden" name="routeBase" value={props.routeBase} />
-
       <FormErrorSummary errors={summaryErrors} />
 
       {isCreate ? (
@@ -246,24 +227,6 @@ export function MaterialForm(props: Props) {
           defaultValue="张"
         />
       )}
-
-      <TextField
-        id="safetyStock"
-        label="安全库存（选填）"
-        hint="低于该值时，库存看板会提醒。"
-        disabled={pending}
-        error={errs.safetyStock?.[0]}
-        defaultValue={initial?.safetyStock != null ? String(initial.safetyStock) : ''}
-      />
-
-      <TextField
-        id="averageCost"
-        label="参考平均成本（手工维护，选填）"
-        hint="用于库存金额估算；采购入库不会自动更新。"
-        disabled={pending}
-        error={errs.averageCost?.[0]}
-        defaultValue={initial?.averageCost != null ? String(initial.averageCost) : ''}
-      />
 
       {generalError ? (
         <ActionNotice

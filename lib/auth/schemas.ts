@@ -4,8 +4,7 @@
 // 这样客户端组件 zodResolver(createOrderSchema) 不会把 Prisma runtime 拖进浏览器包。
 export * from './schemas/account';
 export * from './schemas/catalog';
-export * from './schemas/party';
-export * from './schemas/inventory';
+export * from './schemas/material';
 export * from './schemas/order-create';
 export * from './schemas/order-edit';
 export * from './schemas/production';

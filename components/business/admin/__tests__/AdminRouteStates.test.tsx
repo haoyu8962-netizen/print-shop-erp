@@ -49,13 +49,13 @@ describe('admin route states', () => {
 
   it.each(['detail', 'form'] as const)('%s 变体画页头 + 卡片，不画表格骨架', (variant) => {
     const html = renderToStaticMarkup(
-      <AdminRouteLoading variant={variant} label="正在加载采购单" />,
+      <AdminRouteLoading variant={variant} label="正在加载物料" />,
     );
 
     expect(html).toContain(`data-variant="${variant}"`);
     expect(html).not.toContain('data-variant="table"');
     expect(html).toContain('role="status"');
-    expect(html).toContain('正在加载采购单');
+    expect(html).toContain('正在加载物料');
     expect(html).not.toContain('正在加载正在加载');
     if (variant === 'form') expect(html).toContain('max-w-3xl');
   });
@@ -64,7 +64,7 @@ describe('admin route states', () => {
   // 骨架也不能先画一条返回占位再在内容到达时消失；只有保留页头返回的例外页传 withBack。
   it.each(['detail', 'form'] as const)('%s 骨架默认不画返回占位，withBack 时才画', (variant) => {
     const backPlaceholder = /data-slot="skeleton" class="[^"]*\bh-5 w-24\b/g;
-    const withoutBack = renderToStaticMarkup(<AdminRouteLoading variant={variant} label="正在加载采购单" />);
+    const withoutBack = renderToStaticMarkup(<AdminRouteLoading variant={variant} label="正在加载物料" />);
     const withBack = renderToStaticMarkup(
       <AdminRouteLoading variant={variant} label="正在加载新建工单" withBack />,
     );

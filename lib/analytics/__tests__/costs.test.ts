@@ -3,7 +3,6 @@ vi.mock('server-only', () => ({}));
 vi.mock('@/lib/db', () => ({ db: {} }));
 import Decimal from 'decimal.js';
 import { costReport } from '../costs';
-import { inventoryReport } from '../inventory';
 import { analyticsCsv } from '../export';
 import { parseAnalyticsFilters } from '../filters';
 import type { AnalyticsOrder, AnalyticsTx } from '../queries';
@@ -75,15 +74,5 @@ describe('analytics cost evidence', () => {
   it('prefers frozen settlement amount over current values', async () => {
     const result = await costReport(tx(), [{ ...root, agentMonthlyBillItem: { bill: { id: 'b', status: 'PAID' }, settledFeeSnapshot: new Decimal('80'), settlementDetailSnapshot: null, credits: [] } }], filters);
     expect(result.metrics[2].value).toBe('35.00');
-  });
-});
-describe('inventory evidence and precision', () => {
-  it('keeps 4-digit prices, rounds line amounts, separates stock date scope and missing price', async () => {
-    const purchases = [{ quantity: new Decimal('100'), unitCost: new Decimal('0.1234'), material: { name: '纸', specification: null, unit: '张' }, purchaseOrder: { id: 'p', purchaseNo: 'P', supplierName: 'S', createdAt: new Date() } }, { quantity: new Decimal('10'), unitCost: null, material: { name: '带', specification: null, unit: '米' }, purchaseOrder: { id: 'q', purchaseNo: 'Q', supplierName: 'S', createdAt: new Date() } }];
-    const materialCount = vi.fn().mockResolvedValue(0);
-    const client = { purchaseOrderItem: { count: vi.fn().mockResolvedValue(2), findMany: vi.fn().mockResolvedValue(purchases) }, purchaseReceiptItem: { count: vi.fn().mockResolvedValue(0), findMany: vi.fn().mockResolvedValue([]) }, material: { count: materialCount, findMany: vi.fn().mockResolvedValue([]) } } as unknown as AnalyticsTx;
-    const result = await inventoryReport(client, { ...filters, view: 'inventory', supplier: 'S' });
-    expect(result.metrics[0].value).toBe('12.34'); expect(result.details.rows[0][7]).toMatchObject({ value: '0.1234', format: 'price' });
-    expect(result.details.rows[1][8].value).toBeNull(); expect(materialCount).toHaveBeenCalledWith({ where: {} });
   });
 });

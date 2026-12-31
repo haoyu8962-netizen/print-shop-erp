@@ -13,7 +13,7 @@ const postgres = isolated ? describe : describe.skip;
 
 type MaterialInput = Parameters<typeof createMaterial>[0];
 const paper = (name: string, specification: string, change: Partial<MaterialInput> = {}): MaterialInput => ({
-  code: null, name, category: MaterialCategory.PAPER, specification, unit: '张', safetyStock: null, averageCost: null, ...change,
+  code: null, name, category: MaterialCategory.PAPER, specification, unit: '张', ...change,
 });
 const uniqueName = () => `同名纸a${randomUUID().slice(0, 8)}`;
 

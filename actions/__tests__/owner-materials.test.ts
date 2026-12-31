@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Prisma } from '../../generated/prisma/client';
-import { MaterialCategory, TxDirection } from '../../generated/prisma/enums';
+import { MaterialCategory } from '../../generated/prisma/enums';
 import { UnauthorizedError } from '../../lib/auth/errors';
 
 const {
@@ -18,7 +18,6 @@ const {
     updateMaterial: vi.fn(),
     setMaterialActive: vi.fn(),
     setPaperOutOfStock: vi.fn(),
-    createMaterialTransaction: vi.fn(),
     getMaterialSummary: vi.fn(),
   },
   revalidatePathMock: vi.fn(),
@@ -48,7 +47,6 @@ vi.mock('@/lib/material', () => ({
   updateMaterial: materialMock.updateMaterial,
   setMaterialActive: materialMock.setMaterialActive,
   setPaperOutOfStock: materialMock.setPaperOutOfStock,
-  createMaterialTransaction: materialMock.createMaterialTransaction,
   getMaterialSummary: materialMock.getMaterialSummary,
   MaterialInvariantError: MockMaterialInvariantError,
   MaterialNameConflictError: MockMaterialNameConflictError,
@@ -58,11 +56,7 @@ vi.mock('next/cache', () => ({ revalidatePath: revalidatePathMock }));
 vi.mock('next/navigation', () => ({ redirect: redirectMock }));
 
 import {
-  createMaterialAction,
   createNonPaperMaterialAction,
-  createPaperAction,
-  createPaperTransactionAction,
-  createMaterialTransactionAction,
   setPaperActiveAction,
   setPaperOutOfStockAction,
   setMaterialActiveAction,
@@ -85,8 +79,14 @@ const validMaterial = {
   category: 'PAPER',
   specification: '250g A4',
   unit: '张',
-  safetyStock: '2.00',
-  averageCost: '0.1200',
+};
+
+const validFoil = {
+  code: 'FOIL-GOLD',
+  name: '亮金',
+  category: 'FOIL',
+  specification: '640mm',
+  unit: '卷',
 };
 
 const fd = (data: Record<string, string>) => {
@@ -101,7 +101,6 @@ beforeEach(() => {
   materialMock.updateMaterial.mockReset();
   materialMock.setMaterialActive.mockReset();
   materialMock.setPaperOutOfStock.mockReset();
-  materialMock.createMaterialTransaction.mockReset();
   materialMock.getMaterialSummary.mockReset();
   revalidatePathMock.mockReset();
   redirectMock.mockReset().mockImplementation((path: string) => {
@@ -109,13 +108,13 @@ beforeEach(() => {
   });
 });
 
-describe('createMaterialAction', () => {
+describe('createNonPaperMaterialAction', () => {
   it('passes null to the library when code is left for automatic generation', async () => {
     permissionsMock.requirePermission.mockResolvedValue(ownerActor);
     materialMock.createMaterial.mockResolvedValue({ id: 'mat1' });
 
     await expect(
-      createMaterialAction(null, fd({ ...validMaterial, code: '' })),
+      createNonPaperMaterialAction(null, fd({ ...validFoil, code: '' })),
     ).rejects.toThrow(/NEXT_REDIRECT/);
 
     expect(materialMock.createMaterial).toHaveBeenCalledWith(
@@ -127,97 +126,49 @@ describe('createMaterialAction', () => {
     permissionsMock.requirePermission.mockImplementation(async () => {
       throw new UnauthorizedError('未登录');
     });
-    await expect(createMaterialAction(null, fd(validMaterial))).rejects.toBeInstanceOf(
-      UnauthorizedError,
-    );
+    await expect(
+      createNonPaperMaterialAction(null, fd(validFoil)),
+    ).rejects.toBeInstanceOf(UnauthorizedError);
     expect(permissionsMock.requirePermission).toHaveBeenCalledWith('material:manage');
     expect(materialMock.createMaterial).not.toHaveBeenCalled();
   });
 
   it('returns invalid on schema failure', async () => {
     permissionsMock.requirePermission.mockResolvedValue(ownerActor);
-    const result = await createMaterialAction(
+    const result = await createNonPaperMaterialAction(
       null,
-      fd({ ...validMaterial, name: '' }),
+      fd({ ...validFoil, name: '' }),
     );
     expect(result.status).toBe('invalid');
     expect(materialMock.createMaterial).not.toHaveBeenCalled();
   });
 
-  it('passes parsed material fields to lib.createMaterial', async () => {
+  it('passes only catalog fields to lib.createMaterial and returns to the material page', async () => {
     permissionsMock.requirePermission.mockResolvedValue(ownerActor);
-    materialMock.createMaterial.mockResolvedValue({ id: 'mat1' });
-    await expect(createMaterialAction(null, fd(validMaterial))).rejects.toThrow(
-      /NEXT_REDIRECT/,
-    );
+    materialMock.createMaterial.mockResolvedValue({ id: 'foil-1' });
+
+    await expect(
+      createNonPaperMaterialAction(
+        null,
+        fd({ ...validFoil, safetyStock: '2.00', averageCost: '0.1200', currentStock: '999' }),
+      ),
+    ).rejects.toThrow(/NEXT_REDIRECT/);
+
     expect(materialMock.createMaterial).toHaveBeenCalledWith({
-      code: 'PAPER-A4',
-      name: 'A4 白卡纸',
-      category: MaterialCategory.PAPER,
-      specification: '250g A4',
-      unit: '张',
-      safetyStock: '2.00',
-      averageCost: '0.1200',
+      code: 'FOIL-GOLD',
+      name: '亮金',
+      category: MaterialCategory.FOIL,
+      specification: '640mm',
+      unit: '卷',
     });
+    expect(redirectMock).toHaveBeenCalledWith('/owner/materials/foil-1?created=1');
+    expect(revalidatePathMock).toHaveBeenCalledWith('/owner/materials');
   });
 
-  it('redirects to the foreman route when form routeBase asks for it', async () => {
-    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
-    materialMock.createMaterial.mockResolvedValue({ id: 'mat1' });
-    await expect(
-      createMaterialAction(
-        null,
-        fd({ ...validMaterial, routeBase: '/foreman/materials' }),
-      ),
-    ).rejects.toThrow(/NEXT_REDIRECT/);
-    expect(redirectMock).toHaveBeenCalledWith('/foreman/materials/mat1?created=1');
-  });
-
-  it('keeps paper creation inside the rule center', async () => {
-    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
-    materialMock.createMaterial.mockResolvedValue({ id: 'mat1' });
-
-    await expect(
-      createMaterialAction(
-        null,
-        fd({ ...validMaterial, routeBase: '/owner/rules/papers' }),
-      ),
-    ).rejects.toThrow(/NEXT_REDIRECT/);
-
-    expect(redirectMock).toHaveBeenCalledWith('/owner/rules/papers/mat1?created=1');
-    expect(revalidatePathMock).toHaveBeenCalledWith('/owner/rules/papers');
-  });
-
-  it('纸张专用 action 强制 PAPER 分类与 canonical 返回路径', async () => {
-    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
-    materialMock.createMaterial.mockResolvedValue({ id: 'paper-1' });
-
-    await expect(
-      createPaperAction(
-        null,
-        fd({
-          ...validMaterial,
-          category: MaterialCategory.OTHER,
-          routeBase: '/owner/materials',
-        }),
-      ),
-    ).rejects.toThrow(/NEXT_REDIRECT/);
-
-    expect(materialMock.createMaterial).toHaveBeenCalledWith(
-      expect.objectContaining({ category: MaterialCategory.PAPER }),
-    );
-    expect(redirectMock).toHaveBeenCalledWith(
-      '/owner/rules/papers/paper-1?created=1',
-    );
-  });
-
-  it('通用物料字典的专用 action 拒绝纸张分类', async () => {
+  it('拒绝纸张分类，纸张在规则配置中心维护', async () => {
     permissionsMock.requirePermission.mockResolvedValue(ownerActor);
 
-    const result = await createNonPaperMaterialAction(
-      null,
-      fd({ ...validMaterial, routeBase: '/foreman/materials' }),
-    );
+    const result = await createNonPaperMaterialAction(null, fd(validMaterial));
 
     expect(result).toEqual({
       status: 'invalid',
@@ -229,27 +180,6 @@ describe('createMaterialAction', () => {
     expect(redirectMock).not.toHaveBeenCalled();
   });
 
-  it('通用物料字典的专用 action 将非纸张物料固定返回旧物料详情', async () => {
-    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
-    materialMock.createMaterial.mockResolvedValue({ id: 'foil-1' });
-
-    await expect(
-      createNonPaperMaterialAction(
-        null,
-        fd({
-          ...validMaterial,
-          category: MaterialCategory.FOIL,
-          routeBase: '/foreman/materials',
-        }),
-      ),
-    ).rejects.toThrow(/NEXT_REDIRECT/);
-
-    expect(materialMock.createMaterial).toHaveBeenCalledWith(
-      expect.objectContaining({ category: MaterialCategory.FOIL }),
-    );
-    expect(redirectMock).toHaveBeenCalledWith('/owner/materials/foil-1?created=1');
-  });
-
   it('maps P2002 on material code to invalid.code field error', async () => {
     permissionsMock.requirePermission.mockResolvedValue(ownerActor);
     materialMock.createMaterial.mockRejectedValueOnce(
@@ -259,25 +189,11 @@ describe('createMaterialAction', () => {
         meta: { target: ['code'] },
       }),
     );
-    const result = await createMaterialAction(null, fd(validMaterial));
+    const result = await createNonPaperMaterialAction(null, fd(validFoil));
     expect(result.status).toBe('invalid');
     if (result.status === 'invalid') {
       expect(result.fieldErrors.code).toContain('该物料编码已被占用');
     }
-  });
-
-  it('启用纸张重名时在名称处提示，启用按钮按整体错误提示', async () => {
-    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
-    const driverError = Object.assign(new Error('重复'), {
-      code: 'P2002', meta: { driverAdapterError: { cause: { constraint: { fields: ['lower(btrim(name'] } } } },
-    });
-    const message = '已存在同名的启用纸张，请使用唯一名称或先停用旧记录';
-    materialMock.createMaterial.mockRejectedValueOnce(driverError);
-    expect(await createMaterialAction(null, fd(validMaterial))).toEqual({ status: 'invalid', fieldErrors: { name: [message] } });
-    materialMock.createMaterial.mockRejectedValueOnce(new MockMaterialNameConflictError('与其他纸张重名'));
-    expect(await createMaterialAction(null, fd(validMaterial))).toEqual({ status: 'invalid', fieldErrors: { name: ['与其他纸张重名'] } });
-    materialMock.setMaterialActive.mockRejectedValueOnce(driverError);
-    expect(await setMaterialActiveAction('mat1', true)).toEqual({ status: 'error', message });
   });
 });
 
@@ -351,30 +267,50 @@ describe('updateMaterialAction', () => {
     });
   });
 
-  it('does not forward currentStock or isActive through basic edit', async () => {
+  it('启用纸张重名时在名称处提示，启用按钮按整体错误提示', async () => {
+    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
+    const driverError = Object.assign(new Error('重复'), {
+      code: 'P2002', meta: { driverAdapterError: { cause: { constraint: { fields: ['lower(btrim(name'] } } } },
+    });
+    const message = '已存在同名的启用纸张，请使用唯一名称或先停用旧记录';
+    materialMock.updateMaterial.mockRejectedValueOnce(driverError);
+    expect(await updateMaterialAction('mat1', null, fd(validMaterial))).toEqual({ status: 'invalid', fieldErrors: { name: [message] } });
+    materialMock.updateMaterial.mockRejectedValueOnce(new MockMaterialNameConflictError('与其他纸张重名'));
+    expect(await updateMaterialAction('mat1', null, fd(validMaterial))).toEqual({ status: 'invalid', fieldErrors: { name: ['与其他纸张重名'] } });
+    materialMock.setMaterialActive.mockRejectedValueOnce(driverError);
+    expect(await setMaterialActiveAction('mat1', true)).toEqual({ status: 'error', message });
+  });
+
+  it('forwards only catalog fields through basic edit', async () => {
     permissionsMock.requirePermission.mockResolvedValue(ownerActor);
     materialMock.updateMaterial.mockResolvedValue({ id: 'mat1' });
     await updateMaterialAction(
       'mat1',
       null,
-      fd({ ...validMaterial, currentStock: '999', isActive: 'on' }),
+      fd({ ...validMaterial, currentStock: '999', safetyStock: '2.00', averageCost: '0.1200', isActive: 'on' }),
     );
-    const passed = materialMock.updateMaterial.mock.calls[0][1] as Record<string, unknown>;
-    expect('currentStock' in passed).toBe(false);
-    expect('isActive' in passed).toBe(false);
+    expect(materialMock.updateMaterial).toHaveBeenCalledWith('mat1', {
+      code: 'PAPER-A4',
+      name: 'A4 白卡纸',
+      category: MaterialCategory.PAPER,
+      specification: '250g A4',
+      unit: '张',
+    });
   });
 
-  it('revalidates material pages and required-material pickers on success', async () => {
+  it('revalidates the material pages, paper pages and order entry pickers on success', async () => {
     permissionsMock.requirePermission.mockResolvedValue(ownerActor);
     materialMock.updateMaterial.mockResolvedValue({ id: 'mat1' });
     const result = await updateMaterialAction('mat1', null, fd(validMaterial));
     expect(result.status).toBe('success');
-    expect(revalidatePathMock).toHaveBeenCalledWith('/owner/materials');
-    expect(revalidatePathMock).toHaveBeenCalledWith('/owner/materials/mat1');
-    expect(revalidatePathMock).toHaveBeenCalledWith('/foreman/materials');
-    expect(revalidatePathMock).toHaveBeenCalledWith('/foreman/materials/mat1');
-    expect(revalidatePathMock).toHaveBeenCalledWith('/owner/purchases/new');
-    expect(revalidatePathMock).toHaveBeenCalledWith('/owner/boms/new');
+    expect(revalidatePathMock.mock.calls.map(([path]) => path)).toEqual([
+      '/owner/materials',
+      '/owner/materials/mat1',
+      '/owner/rules/papers',
+      '/owner/rules/papers/mat1',
+      '/workbench',
+      '/orders/new',
+    ]);
   });
 });
 
@@ -465,101 +401,5 @@ describe('setPaperOutOfStockAction', () => {
     materialMock.setPaperOutOfStock.mockRejectedValueOnce(new Error('db down'));
 
     await expect(setPaperOutOfStockAction('paper-1', true)).rejects.toThrow('db down');
-  });
-});
-
-describe('createMaterialTransactionAction', () => {
-  const validTx = {
-    idempotencyKey: 'bd0e055a-ed96-4aeb-93c3-b92b8e0cffed',
-    direction: 'OUT',
-    quantity: '3.50',
-    reasonType: 'PRODUCTION_USE',
-    unitCost: '',
-    remark: '工单消耗',
-  };
-
-  it('requires material:manage and uses actor id as operatorId', async () => {
-    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
-    materialMock.createMaterialTransaction.mockResolvedValue({});
-    const result = await createMaterialTransactionAction(
-      'mat1',
-      null,
-      fd(validTx),
-    );
-    expect(result.status).toBe('success');
-    expect(permissionsMock.requirePermission).toHaveBeenCalledWith('material:manage');
-    expect(materialMock.createMaterialTransaction).toHaveBeenCalledWith({
-      idempotencyKey: validTx.idempotencyKey,
-      materialId: 'mat1',
-      locationId: null,
-      direction: TxDirection.OUT,
-      quantity: '3.50',
-      reasonType: 'PRODUCTION_USE',
-      unitCost: null,
-      remark: '工单消耗',
-      operatorId: 'actor-owner',
-    });
-  });
-
-  it('returns invalid for zero quantity', async () => {
-    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
-    const result = await createMaterialTransactionAction(
-      'mat1',
-      null,
-      fd({ ...validTx, quantity: '0' }),
-    );
-    expect(result.status).toBe('invalid');
-    expect(materialMock.createMaterialTransaction).not.toHaveBeenCalled();
-  });
-
-  it.each(['', 'not-a-request-key'])('rejects a missing or malformed request key before any stock write: %s', async (idempotencyKey) => {
-    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
-    const result = await createMaterialTransactionAction('mat1', null, fd({ ...validTx, idempotencyKey }));
-    expect(result.status).toBe('invalid');
-    expect(materialMock.createMaterialTransaction).not.toHaveBeenCalled();
-  });
-
-  it('maps negative-stock invariant to error status', async () => {
-    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
-    materialMock.createMaterialTransaction.mockRejectedValueOnce(
-      new MockMaterialInvariantError('库存不足，不能出库到负数'),
-    );
-    const result = await createMaterialTransactionAction(
-      'mat1',
-      null,
-      fd(validTx),
-    );
-    expect(result).toEqual({
-      status: 'error',
-      message: '库存不足，不能出库到负数',
-    });
-  });
-
-  it('遇到并发冲突时返回可再次提交的提示', async () => {
-    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
-    materialMock.createMaterialTransaction.mockRejectedValueOnce(
-      Object.assign(new Error('write conflict'), { code: 'P2034' }),
-    );
-    expect(await createMaterialTransactionAction('mat1', null, fd(validTx))).toEqual({
-      status: 'error',
-      message: '其他单据正在更新同一物料的库存，本次没有保存，请再次提交',
-    });
-  });
-
-  it('纸张专用库存 action 拒绝非纸张 ID', async () => {
-    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
-    materialMock.getMaterialSummary.mockResolvedValue({
-      id: 'bag-1',
-      category: MaterialCategory.BAG,
-    });
-
-    const result = await createPaperTransactionAction(
-      'bag-1',
-      null,
-      fd(validTx),
-    );
-
-    expect(result.status).toBe('error');
-    expect(materialMock.createMaterialTransaction).not.toHaveBeenCalled();
   });
 });

@@ -2,9 +2,8 @@ import { createHash } from 'node:crypto';
 import { blankSpecificationKey } from '@/lib/price/blank-paper';
 import { catalogPaperIdentityKeys, findCatalogPaperIdentityMatches } from '@/lib/order/catalog-paper-identity';
 
-export const BLANK_BOM_CATEGORY_SETTING_KEY = 'blank_stock_bom_category_node_id';
-export type MigrationPaper = { id: string; name: string; specification: string | null };
-export type MigrationProduct = {
+type MigrationPaper = { id: string; name: string; specification: string | null };
+type MigrationProduct = {
   id: string; paperMaterialId: string | null; paperType: string | null; weight: number | null;
   specification: string | null; categoryNodeId: string;
 };
@@ -14,7 +13,7 @@ export type MigrationBom = {
   name: string; version: number; baseQuantity: number; isActive: boolean;
   items: Array<{ materialId: string; quantity: string; sortOrder: number; remark: string | null }>;
 };
-export type MigrationNode = { id: string; isActive: boolean; legacyCategory: string | null };
+type MigrationNode = { id: string; isActive: boolean; legacyCategory: string | null };
 export type BlankBomMigrationInput = {
   papers: MigrationPaper[]; products: MigrationProduct[]; boms: MigrationBom[]; nodes: MigrationNode[];
   existingSetting: unknown; selectedDefaultCategoryId?: string;

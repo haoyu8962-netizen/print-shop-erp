@@ -165,7 +165,7 @@ test.describe('ProductionOperation 扫码报工 — 主流程', () => {
         await expect(records).toBeAttached();
         // Wait for streamed content before inspecting its initial open state.
         if (await records.getAttribute('open') === null) {
-          await adminPage.getByText('生产、用料与计件记录', { exact: true }).click();
+          await adminPage.getByText('生产与计件记录', { exact: true }).click();
         }
         const feedback = adminPage.locator(`#report-dispute-${dispute.id}`);
         await expect(feedback).toBeVisible();

@@ -39,15 +39,6 @@ describe('admin business copy contract', () => {
     expect(hourly).not.toContain('重算');
   });
 
-  it('采购取消确认直接陈述业务前置条件', () => {
-    const cancelPurchase = source(
-      'components/business/purchase/CancelPurchaseOrderButton.tsx',
-    );
-
-    expect(cancelPurchase).toContain('已有收货明细时不可取消');
-    expect(cancelPurchase).not.toContain('若服务器发现');
-  });
-
   it('通知页只展示业务事件名和测试后果', () => {
     const page = source('app/(admin)/owner/notifications/page.tsx');
     const testButton = source(

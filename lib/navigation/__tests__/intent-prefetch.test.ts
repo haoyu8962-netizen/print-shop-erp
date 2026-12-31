@@ -43,7 +43,7 @@ describe('IntentPrefetchScheduler', () => {
       pathname: '/owner',
     });
 
-    scheduler.schedule({ href: '/owner/warehouses', pathname: '/owner' });
+    scheduler.schedule({ href: '/owner/materials', pathname: '/owner' });
     scheduler.dispose();
     vi.runAllTimers();
     expect(onReady).toHaveBeenCalledOnce();

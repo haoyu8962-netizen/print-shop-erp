@@ -10,8 +10,6 @@ import {
   OrderExportStatus,
   OrderStatus,
   OutsourceStatus,
-  PurchaseOrderStatus,
-  PurchaseReceiptStatus,
   PieceworkSettlementStatus,
   ProductionOperationStatus,
   ProductionTaskDisputeStatus,
@@ -324,8 +322,8 @@ export function customerChargeDisplayStatus(
 }
 
 /**
- * 主数据的启停两态（`isActive` 布尔列，不是 Prisma 枚举）：账号、客户/供应商、
- * 物料、产品分类共用同一张表。停用是正常的收口动作而不是失败，所以是 neutral
+ * 主数据的启停两态（`isActive` 布尔列，不是 Prisma 枚举）：账号、物料、
+ * 产品分类共用同一张表。停用是正常的收口动作而不是失败，所以是 neutral
  * 而不是 danger。
  */
 export const ACTIVE_DISPLAY_STATUS = {
@@ -551,38 +549,6 @@ export const SHIPMENT_STATUS_REGISTRY: StatusRegistry<ShipmentStatus> = {
   [ShipmentStatus.SHIPPED]: {
     label: '已发货',
     tone: 'success',
-  },
-};
-
-export const PURCHASE_ORDER_STATUS_REGISTRY: StatusRegistry<PurchaseOrderStatus> = {
-  [PurchaseOrderStatus.ORDERED]: {
-    label: '已下单',
-    tone: 'info',
-    dot: true,
-  },
-  [PurchaseOrderStatus.PARTIALLY_RECEIVED]: {
-    label: '部分收货',
-    tone: 'warning',
-    dot: true,
-  },
-  [PurchaseOrderStatus.RECEIVED]: {
-    label: '已收货',
-    tone: 'success',
-  },
-  [PurchaseOrderStatus.CANCELLED]: {
-    label: '已取消',
-    tone: 'danger',
-  },
-};
-
-export const PURCHASE_RECEIPT_STATUS_REGISTRY: StatusRegistry<PurchaseReceiptStatus> = {
-  [PurchaseReceiptStatus.POSTED]: {
-    label: '已收货过账',
-    tone: 'success',
-  },
-  [PurchaseReceiptStatus.CANCELLED]: {
-    label: '已取消',
-    tone: 'danger',
   },
 };
 

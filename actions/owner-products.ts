@@ -216,6 +216,5 @@ function revalidateProductPaths(id: string) {
   revalidatePath(RULE_CENTER_HREFS.productReferences);
   revalidatePath(`${RULE_CENTER_HREFS.productReferences}/${id}`);
   revalidatePath('/orders/new');
-  revalidatePath('/owner/boms/new');
   revalidatePath(RULE_CENTER_HREFS.customerPricing);
 }

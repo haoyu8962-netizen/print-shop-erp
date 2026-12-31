@@ -15,7 +15,7 @@ export function AnalyticsFilters({ filters, sales, crafts, presets }: {
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const applied = Boolean(filters.sales || filters.customer || filters.craft || filters.paper || filters.supplier || filters.q);
+  const applied = Boolean(filters.sales || filters.customer || filters.craft || filters.paper || filters.q);
   const movedSales = sales.filter(sale => !sale.current);
   return <div className="min-w-0 space-y-3">
     <div className="flex flex-wrap gap-2" role="group" aria-label="快捷时间范围">
@@ -28,23 +28,22 @@ export function AnalyticsFilters({ filters, sales, crafts, presets }: {
       startTransition(() => router.push(`/owner/analytics?${params}`));
     }} aria-busy={pending}>
       <input type="hidden" name="view" value={filters.view} />
-      <input type="hidden" name="inventoryKind" value={filters.inventoryKind} />
       <fieldset disabled={pending} className="grid min-w-0 grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <label className="min-w-0 text-xs text-muted-foreground">开始日期<Input type="date" name="from" required defaultValue={filters.from} className="mt-1 min-h-11 w-full min-w-0" /></label>
         <label className="min-w-0 text-xs text-muted-foreground">结束日期<Input type="date" name="to" required defaultValue={filters.to} className="mt-1 min-h-11 w-full min-w-0" /></label>
-        {filters.view !== 'inventory' ? <label className="min-w-0 text-xs text-muted-foreground">销售<NativeSelect name="sales" defaultValue={filters.sales} className="mt-1 w-full min-w-0">
+        <label className="min-w-0 text-xs text-muted-foreground">销售<NativeSelect name="sales" defaultValue={filters.sales} className="mt-1 w-full min-w-0">
           <option value="">全部销售</option>
           {filters.sales && !sales.some(sale => sale.id === filters.sales) ? <option value={filters.sales}>所选销售</option> : null}
           {sales.filter(sale => sale.current).map(sale => <option key={sale.id} value={sale.id}>{sale.displayName}</option>)}
           {movedSales.length ? <optgroup label="已转岗，有历史数据">{movedSales.map(sale => <option key={sale.id} value={sale.id}>{sale.displayName}</option>)}</optgroup> : null}
-        </NativeSelect></label> : <label className="min-w-0 text-xs text-muted-foreground">供应商全称<Input name="supplier" defaultValue={filters.supplier} className="mt-1 min-h-11" /></label>}
-        {filters.view !== 'overview' && filters.view !== 'inventory' ? <>
+        </NativeSelect></label>
+        {filters.view !== 'overview' ? <>
           <label className="min-w-0 text-xs text-muted-foreground">客户全称<Input name="customer" defaultValue={filters.customer} className="mt-1 min-h-11" /></label>
           <label className="min-w-0 text-xs text-muted-foreground">工艺<NativeSelect name="craft" defaultValue={filters.craft} className="mt-1 w-full min-w-0"><option value="">全部工艺</option><option value="PARTIAL">局部烫金</option><option value="FULL">专版烫金</option><option value="PRINT">彩印</option>{filters.craft && !['PARTIAL', 'FULL', 'PRINT'].includes(filters.craft) && !crafts.some(craft => craft.id === filters.craft) ? <option value={filters.craft}>所选历史工艺</option> : null}{crafts.map(craft => <option key={craft.id} value={craft.id}>{craft.name}</option>)}</NativeSelect></label>
           <label className="min-w-0 text-xs text-muted-foreground">纸张全称<Input name="paper" defaultValue={filters.paper} className="mt-1 min-h-11" /></label>
+          <label className="min-w-0 text-xs text-muted-foreground">工单关键词<Input name="q" defaultValue={filters.q} className="mt-1 min-h-11" /></label>
         </> : null}
-        {filters.view !== 'overview' ? <label className="min-w-0 text-xs text-muted-foreground">{filters.view === 'inventory' ? '物料关键词' : '工单关键词'}<Input name="q" defaultValue={filters.q} className="mt-1 min-h-11" /></label> : null}
-        <div className="flex min-w-0 flex-wrap gap-2"><Button type="submit" variant="outline" disabled={pending} className="min-h-11">{pending ? '正在更新…' : '筛选'}</Button>{applied ? <Link href={analyticsUrl(filters, { sales: '', customer: '', craft: '', paper: '', supplier: '', q: '', page: 1 })} prefetch={false} className={buttonVariants({ variant: "ghost", className: "min-h-11" })}>清除筛选</Link> : null}</div>
+        <div className="flex min-w-0 flex-wrap gap-2"><Button type="submit" variant="outline" disabled={pending} className="min-h-11">{pending ? '正在更新…' : '筛选'}</Button>{applied ? <Link href={analyticsUrl(filters, { sales: '', customer: '', craft: '', paper: '', q: '', page: 1 })} prefetch={false} className={buttonVariants({ variant: "ghost", className: "min-h-11" })}>清除筛选</Link> : null}</div>
       </fieldset>
       {pending ? <p role="status" className="mt-2 text-sm text-muted-foreground">正在更新统计，当前仍显示上次结果。</p> : null}
     </form>

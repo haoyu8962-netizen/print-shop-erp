@@ -1,6 +1,5 @@
 import { test, expect } from '@playwright/test';
 import {
-  cleanupAutoCodePartyFixture,
   cleanupSearchSmokeFixtures,
   E2E_PASSWORD,
   E2E_USERS,
@@ -8,7 +7,6 @@ import {
   getUserIdByUsername,
   login,
   seedSearchSmokeFixtures,
-  uniqueSuffix,
 } from './_helpers';
 import {
   RULE_CENTER_HREFS,
@@ -27,7 +25,7 @@ test.describe('automation smoke', () => {
       '/owner/settings',
       RULE_CENTER_HREFS.root,
       '/orders?q=CODX-E2E-ORDER-001',
-      '/foreman/materials?q=CODX-E2E-MAT-001',
+      '/owner/materials?q=CODX-E2E-MAT-001',
     ]) {
       await page.goto(path);
       await expect(page).toHaveURL(/\/login(\?|$)/);
@@ -310,100 +308,9 @@ test.describe('automation smoke', () => {
 
     await page.goto('/owner/product-categories');
     await expect(
-      page.getByRole('heading', { name: '产品结构分类 / 用料清单分类' }),
+      page.getByRole('heading', { name: '产品结构分类', exact: true }),
     ).toBeVisible();
     await expect(page.getByRole('cell', { name: '空白现货' }).first()).toBeVisible();
-    await expectNoNextErrorOverlay(page);
-
-    await page.goto('/owner/boms');
-    await expect(page.getByRole('heading', { name: '用料清单' })).toBeVisible();
-    await expect(page.getByText('Codex E2E 标准 BOM')).toBeVisible();
-    await expectNoNextErrorOverlay(page);
-
-    await page.goto('/owner/boms/new');
-    await expect(page.getByRole('heading', { name: '新建用料清单' })).toBeVisible();
-    await expect(page.getByLabel('用料清单名称')).toBeVisible();
-    await expect(page.getByRole('combobox', { name: '物料', exact: true }).first()).toBeVisible();
-    await expectNoNextErrorOverlay(page);
-
-    await page.goto(`/owner/parties?q=${fixture.partyCode}`);
-    await expect(page.getByRole('heading', { name: '客户/供应商' })).toBeVisible();
-    await expect(page.getByText(fixture.partyCode)).toBeVisible();
-    await expect(page.getByText(fixture.partyName)).toBeVisible();
-    await expectNoNextErrorOverlay(page);
-
-    await page.goto('/owner/parties/new');
-    await expect(page.getByRole('heading', { name: '新建客户/供应商' })).toBeVisible();
-    await expect(
-      page.getByText('自定义客户/供应商编码', { exact: true }),
-    ).toBeVisible();
-    await expectNoNextErrorOverlay(page);
-
-    await page.goto(
-      '/owner/parties/new?type=SUPPLIER&returnTo=%2Fowner%2Fpurchases%2Fnew',
-    );
-    await page
-      .getByText('自定义客户/供应商编码', { exact: true })
-      .click();
-    await page
-      .getByLabel('自定义编码（选填）')
-      .fill(fixture.supplierPartyCode.toLowerCase());
-    await page.getByLabel('名称', { exact: true }).fill('重复供应商回归');
-    await page.getByRole('button', { name: '创建客户/供应商' }).click();
-    await expect(
-      page.getByText('该客户/供应商编码已被占用', { exact: true }),
-    ).toBeVisible();
-    await expect(page).toHaveURL(/\/owner\/parties\/new\?/);
-    await expectNoNextErrorOverlay(page);
-
-    const autoSupplierName = `Codex E2E 自动编码供应商 ${uniqueSuffix()}`;
-    let autoSupplierId: string | null = null;
-    try {
-      await page.goto(
-        '/owner/parties/new?type=SUPPLIER&returnTo=%2Fowner%2Fpurchases%2Fnew',
-      );
-      await page.getByLabel('名称', { exact: true }).fill(autoSupplierName);
-      await page.getByRole('button', { name: '创建客户/供应商' }).click();
-      await page.waitForURL((url) => {
-        autoSupplierId = url.searchParams.get('supplierPartyId');
-        return url.pathname === '/owner/purchases/new' && Boolean(autoSupplierId);
-      });
-
-      // 新建供应商跳回时顶部有「供应商已创建」回执（aria-labelledby），按精确标签取下拉框。
-      const supplierSelect = page.getByLabel('供应商', { exact: true });
-      await expect(supplierSelect.locator('option:checked')).toHaveText(/^PTY-\d{6} · Codex E2E 自动编码供应商 /);
-      await expect(supplierSelect).toHaveValue(autoSupplierId!);
-      await expectNoNextErrorOverlay(page);
-    } finally {
-      if (autoSupplierId) {
-        await cleanupAutoCodePartyFixture({
-          partyId: autoSupplierId,
-          expectedName: autoSupplierName,
-        });
-      }
-    }
-
-    await page.goto('/owner/purchases');
-    await expect(
-      page.getByRole('heading', { name: '采购单', exact: true }),
-    ).toBeVisible();
-    await expectNoNextErrorOverlay(page);
-
-    await page.goto('/owner/purchases/new');
-    await expect(page.getByRole('heading', { name: '新建采购单' })).toBeVisible();
-    const supplierSelect = page.getByRole('combobox', { name: '供应商', exact: true });
-    await expect(supplierSelect).toBeVisible();
-    await expect(supplierSelect).toContainText(fixture.supplierPartyCode);
-    await supplierSelect.selectOption(fixture.supplierPartyId);
-    await expect(supplierSelect).toHaveValue(fixture.supplierPartyId);
-    await expect(page.getByRole('combobox', { name: '物料', exact: true })).toBeVisible();
-    await expectNoNextErrorOverlay(page);
-
-    await page.goto('/owner/warehouses');
-    await expect(page.getByRole('heading', { name: '仓库/库位' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: '采购待收货' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: '最近库存流水' })).toBeVisible();
-    await expect(page.getByText('库存一致性', { exact: true })).toBeVisible();
     await expectNoNextErrorOverlay(page);
 
     await page.goto('/orders/new');
@@ -425,12 +332,12 @@ test.describe('automation smoke', () => {
     // fixture is intentionally a DRAFT, so search it through the explicit
     // all-orders queue rather than weakening the queue boundary.
     await page.goto(`/orders?queue=all&q=${fixture.orderNo}`);
-    const productionGroup = page.locator('[data-sidebar="sidebar"]').getByRole('button', { name: /^生产与采购\s*(展开|收起)$/ });
+    const productionGroup = page.locator('[data-sidebar="sidebar"]').getByRole('button', { name: /^生产管理\s*(展开|收起)$/ });
     if (await productionGroup.getAttribute('aria-expanded') === 'false') await productionGroup.click();
     await expect(
       page
         .locator('[data-sidebar="sidebar"]')
-        .getByRole('link', { name: '采购单' }),
+        .getByRole('link', { name: '外协单' }),
     ).toBeVisible();
     const matchedOrder = page
       .locator(`[data-order-id="${fixture.orderId}"]:visible`)
@@ -450,20 +357,10 @@ test.describe('automation smoke', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expectNoNextErrorOverlay(page);
 
-    await page.goto(`/orders/${fixture.orderId}`);
-    await expect(page.getByRole('heading', { name: '物料用量估算' })).toBeVisible();
-    await expect(page.getByText('Codex E2E 标准 BOM')).toBeVisible();
-    await expect(
-      page.getByText(`${fixture.materialCode} ${fixture.materialName}`, {
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expectNoNextErrorOverlay(page);
-
-    await page.goto(`/foreman/materials?q=${fixture.materialCode}`);
-    // 73e1b5d9（2026-09-13）：库存列表不再展示物料编码，但按编码搜索仍命中目标物料。
-    await expect(page.getByText(fixture.materialName)).toBeVisible();
-    await expect(page.getByText(fixture.materialCode)).toHaveCount(0);
+    // 物料页只列纸张以外的物料，纸张在规则配置中心维护。
+    await page.goto(`/owner/materials?q=${fixture.materialCode}`);
+    await expect(page.getByRole('heading', { name: '物料', exact: true })).toBeVisible();
+    await expect(page.getByText(fixture.materialName)).toHaveCount(0);
     await expectNoNextErrorOverlay(page);
 
     await page.goto(`${RULE_CENTER_HREFS.papers}?q=${fixture.materialCode}`);
@@ -472,22 +369,6 @@ test.describe('automation smoke', () => {
     ).toBeVisible();
     await expect(page.getByText(fixture.materialCode)).toBeVisible();
     await expect(page.getByText(fixture.materialName)).toBeVisible();
-    await expectNoNextErrorOverlay(page);
-
-    await page.goto('/owner/materials/count');
-    await expect(page.getByRole('heading', { name: '库存盘点' })).toBeVisible();
-    await page
-      .getByPlaceholder('搜索物料编码、名称、规格、拼音')
-      .fill(fixture.materialCode);
-    await page.getByRole('button', { name: '搜索' }).click();
-    await expect(page.getByText(fixture.materialCode)).toBeVisible();
-    await page
-      .getByLabel(`${fixture.materialName} 实盘数`)
-      .fill(String(Number(fixture.materialCurrentStock) + 1));
-    await expect(page.getByText('+1.00 张')).toBeVisible();
-    await expectNoNextErrorOverlay(page);
-
-    await page.goto(`${RULE_CENTER_HREFS.papers}?q=${fixture.materialCode}`);
     await page
       .getByRole('link', {
         name: `编辑纸张：${fixture.materialName}`,
@@ -500,8 +381,8 @@ test.describe('automation smoke', () => {
         exact: true,
       }),
     ).toBeVisible();
-    await expect(page.getByText('库存出入库')).toBeVisible();
-    await expect(page.getByRole('heading', { name: '库位库存' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '供应状态', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^(标记缺货|恢复供应)$/ })).toBeVisible();
     await expectNoNextErrorOverlay(page);
 
     await page.goto('/owner/materials/new');

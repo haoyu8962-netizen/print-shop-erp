@@ -120,16 +120,8 @@ describe('high-risk status registry consumers', () => {
     ).not.toContain('statusBadgeClass');
   });
 
-  it('centralizes purchase, shipment, CDR, and export status UI', () => {
+  it('centralizes shipment, CDR, and export status UI', () => {
     const consumers: Array<[string, string]> = [
-      [
-        'components/business/purchase/PurchaseStatusBadge.tsx',
-        'PURCHASE_ORDER_STATUS_REGISTRY',
-      ],
-      [
-        'components/business/purchase/PurchaseStatusBadge.tsx',
-        'PURCHASE_RECEIPT_STATUS_REGISTRY',
-      ],
       [
         'components/business/order/ShipmentStatusBadge.tsx',
         'SHIPMENT_STATUS_REGISTRY',
@@ -148,24 +140,8 @@ describe('high-risk status registry consumers', () => {
       expect(source(file), file).toContain(registry);
     }
 
-    expect(
-      source('components/business/purchase/PurchaseOrdersTable.tsx'),
-    ).toContain('PurchaseOrderStatusBadge');
-    expect(source('app/(admin)/owner/purchases/[id]/page.tsx')).toContain(
-      'PurchaseReceiptStatusBadge',
-    );
-    expect(source('app/(admin)/owner/warehouses/page.tsx')).toContain(
-      'PurchaseOrderStatusBadge',
-    );
     expect(source('app/(admin)/orders/[id]/page.tsx')).toContain(
       'ShipmentStatusBadge',
-    );
-
-    expect(source('lib/purchase.ts')).not.toContain(
-      'PURCHASE_ORDER_STATUS_LABELS',
-    );
-    expect(source('lib/purchase.ts')).not.toContain(
-      'PURCHASE_RECEIPT_STATUS_LABELS',
     );
 
     // Excel 生成是服务端领域输出，不反向依赖 UI 注册表。

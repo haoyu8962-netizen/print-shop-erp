@@ -233,13 +233,13 @@ test('逐一确认两个群未送达后，列表外显示剩余待核对数量�
   const suffix = uniqueSuffix().replace(/-/g, '_');
   const groups = [`核对甲群 ${suffix}`, `核对乙群 ${suffix}`];
   const jobId = `job-${randomUUID()}`;
-  const deliveryKey = `notification:STOCK_ALERT:${randomUUID()}`;
+  const deliveryKey = `notification:OUTSOURCE_OVERDUE:${randomUUID()}`;
   const logIds = groups.map(() => `unknown-${randomUUID()}`);
   await withFixtureDb(async db => {
     await db.query(
       `INSERT INTO "BackgroundJob" (id, type, queue, "dedupeKey", payload, status, attempts, "maxAttempts", "finishedAt", "lastErrorCode", "updatedAt")
        VALUES ($1, 'NOTIFICATION', 'LIGHT', $2, $3::jsonb, 'DEAD', 1, 4, NOW(), 'NotificationDeliveryUnknownError', NOW())`,
-      [jobId, deliveryKey, JSON.stringify({ event: 'STOCK_ALERT', payload: { materialName: '珠光纸', currentStock: '1.50', safetyStock: '5.00' } })],
+      [jobId, deliveryKey, JSON.stringify({ event: 'OUTSOURCE_OVERDUE', payload: { outsourceId: `outsource-${suffix}`, supplierName: '顺达烫金厂', orderNo: `GD-${suffix}`, daysOverdue: 2, expectedDate: '2026/12/01' } })],
     );
     for (const [index, name] of groups.entries()) {
       const channelId = `channel-${randomUUID()}`;
@@ -250,7 +250,7 @@ test('逐一确认两个群未送达后，列表外显示剩余待核对数量�
       );
       await db.query(
         `INSERT INTO "NotificationLog" (id, "eventType", "channelId", "destinationFingerprint", "messageContent", status, "deliveryKey", "deliveryStateVersion", "lastAttemptAt")
-         VALUES ($1, 'STOCK_ALERT', $2, $3, '库存预警 珠光纸', 'UNKNOWN', $4, 3, now() AT TIME ZONE 'UTC')`,
+         VALUES ($1, 'OUTSOURCE_OVERDUE', $2, $3, '外协超期 顺达烫金厂', 'UNKNOWN', $4, 3, now() AT TIME ZONE 'UTC')`,
         [logIds[index], channelId, `fingerprint-${channelId}`, deliveryKey],
       );
     }

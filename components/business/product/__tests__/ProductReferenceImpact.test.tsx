@@ -7,7 +7,6 @@ import {
 
 const impact = {
   orderCount: 8,
-  bomCount: 2,
   currentExternalPriceRuleCount: 3,
 };
 
@@ -17,7 +16,7 @@ describe('ProductReferenceImpact', () => {
       <ProductReferenceImpact impact={impact} />,
     );
     expect(html).toContain('历史/现有工单');
-    expect(html).toContain('用料清单');
+    expect(html).not.toContain('用料清单');
     expect(html).toContain('当前客户计价规则');
     expect(html).not.toContain('内部计价');
     expect(html).not.toContain('费用快照');
@@ -27,7 +26,6 @@ describe('ProductReferenceImpact', () => {
   it('states the historical-retention invariant in the deactivation impact', () => {
     const items = productActiveChangeImpactItems(impact, false);
     expect(items).toContain('8 张已有工单的产品和成交价保留。');
-    expect(items).toContain('2 个用料清单和已有用料记录继续保留。');
     expect(items.join('')).not.toContain('产品选择器');
     expect(items.join('')).not.toContain('内部计价');
   });
@@ -38,7 +36,6 @@ describe('ProductReferenceImpact', () => {
         variant="compact"
         impact={{
           orderCount: 0,
-          bomCount: 0,
           currentExternalPriceRuleCount: 0,
         }}
       />,

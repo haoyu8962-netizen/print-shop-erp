@@ -93,7 +93,7 @@ test('分档工资、多人转人工核定、不可变差额和页面响应式',
     await expect(pendingWages.getByText(/暂计提成：.*24\.00/)).toBeVisible();
     await expect(pendingWages.getByText(/暂计提成：.*14\.00/)).toHaveCount(0);
     await page.goto(`/orders/${f.order}`);
-    const disclosure = page.getByRole('button', { name: /生产、用料与计件记录/ }); if (await disclosure.count()) await disclosure.click();
+    const disclosure = page.getByRole('button', { name: /生产与计件记录/ }); if (await disclosure.count()) await disclosure.click();
     const panel = page.getByRole('region', { name: '工单提成明细', exact: true }); await expect(panel).toBeVisible();
     await expect(panel.getByText('需人工核定', { exact: true })).toBeVisible();
     const inputs = panel.getByRole('textbox', { name: /核定提成/ }); await expect(inputs).toHaveCount(2);
@@ -159,7 +159,7 @@ test('分档工资、多人转人工核定、不可变差额和页面响应式',
     await report(pages[1]!, reversed.op, 800, c);
     await c.query(`INSERT INTO "ProductionReport" (id,"operationId","reporterId","entryType","reversalOfId","reportedCompletedQty","defectQty","reworkQty","chargeableQty",unit,rate,amount,"wageSupplement","priceBookId","priceBookVersion","ruleSetSha256","reportedAt",snapshot,"idempotencyKey") SELECT $1::text,"operationId","reporterId",'REVERSAL',id,-"reportedCompletedQty",-"defectQty",-"reworkQty",-"chargeableQty",unit,rate,-amount,-"wageSupplement","priceBookId","priceBookVersion","ruleSetSha256","reportedAt"+interval '1 day',snapshot,$1::text FROM "ProductionReport" WHERE "operationId"=$2 AND "entryType"='REPORT'`, [randomUUID(), reversed.op]);
     await page.goto(`/orders/${reversed.order}`);
-    const reversalDisclosure = page.getByRole('button', { name: /生产、用料与计件记录/ });
+    const reversalDisclosure = page.getByRole('button', { name: /生产与计件记录/ });
     if (await reversalDisclosure.count()) await reversalDisclosure.click();
     // 被冲正的原报工日整笔作废，同样只读（DECISIONS 2026-09-19）。
     const voided = panel.getByRole('textbox', { name: /核定提成/ }).nth(0);

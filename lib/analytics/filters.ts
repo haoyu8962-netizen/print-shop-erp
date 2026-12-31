@@ -1,4 +1,4 @@
-import { PARTY_NAME_MAX, parseStrictYmd } from '@/lib/auth/schemas';
+import { parseStrictYmd } from '@/lib/auth/schemas';
 import { shanghaiDayBoundary, todayShanghai } from '@/lib/dashboard/shanghai-clock';
 import { paperDisplayLabel } from '@/lib/rules/paper-label';
 
@@ -7,8 +7,7 @@ export { ANALYTICS_VIEWS } from './views';
 export type AnalyticsView = keyof typeof ANALYTICS_VIEWS;
 export type AnalyticsFilters = {
   view: AnalyticsView; from: string; to: string; sales: string; customer: string;
-  craft: string; paper: string; supplier: string; q: string; page: number;
-  inventoryKind: 'purchases' | 'receipts' | 'stock';
+  craft: string; paper: string; q: string; page: number;
 };
 export type AnalyticsParams = Record<string, string | string[] | undefined>;
 export const ANALYTICS_PAGE_SIZE = 25;
@@ -48,16 +47,12 @@ export function parseAnalyticsFilters(params: AnalyticsParams, now = new Date())
   }
   const pageText = value('page', 7) || '1';
   if (!/^[1-9]\d*$/.test(pageText) || Number(pageText) > 200000) throw new AnalyticsInputError('页码无效，请返回第一页。');
-  const inventoryKind = value('inventoryKind') || 'purchases';
-  if (!['purchases', 'receipts', 'stock'].includes(inventoryKind)) throw new AnalyticsInputError('采购库存视图无效。');
   const filters: AnalyticsFilters = {
     view: view as AnalyticsView, from, to, sales: value('sales', 80), customer: value('customer'),
-    craft: value('craft', 80), paper: paperDisplayLabel(value('paper')), supplier: value('supplier', PARTY_NAME_MAX), q: value('q'), page: Number(pageText), inventoryKind: inventoryKind as AnalyticsFilters['inventoryKind'],
+    craft: value('craft', 80), paper: paperDisplayLabel(value('paper')), q: value('q'), page: Number(pageText),
   };
   // Dimensions only apply where the source actually owns that dimension.
-  if (view === 'overview') Object.assign(filters, { customer: '', craft: '', paper: '', supplier: '', q: '' });
-  if (view !== 'inventory') filters.supplier = '';
-  if (view === 'inventory') Object.assign(filters, { sales: '', customer: '', craft: '', paper: '' });
+  if (view === 'overview') Object.assign(filters, { customer: '', craft: '', paper: '', q: '' });
   return filters;
 }
 
@@ -67,7 +62,7 @@ export function analyticsRange(filters: Pick<AnalyticsFilters, 'from' | 'to'>) {
 
 export function analyticsUrl(filters: AnalyticsFilters, changes: Partial<AnalyticsFilters> = {}, path = '/owner/analytics') {
   const next = { ...filters, ...changes };
-  if (changes.view && changes.view !== filters.view) Object.assign(next, { customer: '', craft: '', paper: '', supplier: '', q: '', page: 1 });
+  if (changes.view && changes.view !== filters.view) Object.assign(next, { customer: '', craft: '', paper: '', q: '', page: 1 });
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(next)) if (value !== '' && !(key === 'page' && value === 1)) params.set(key, String(value));
   return `${path}?${params}`;

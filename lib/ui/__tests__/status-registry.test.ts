@@ -10,8 +10,6 @@ import {
   OrderStatus,
   OutsourceStatus,
   ProductionTaskDisputeStatus,
-  PurchaseOrderStatus,
-  PurchaseReceiptStatus,
   ShipmentStatus,
   TaskStatus,
 } from '@/generated/prisma/enums';
@@ -38,8 +36,6 @@ import {
   PRODUCTION_TASK_STATUS_REGISTRY,
   PROMISED_DATE_ALERT_REGISTRY,
   PROMISED_DATE_ALERT_STATUS,
-  PURCHASE_ORDER_STATUS_REGISTRY,
-  PURCHASE_RECEIPT_STATUS_REGISTRY,
   RULE_CENTER_EFFECT_REGISTRY,
   SALARY_FLOOR_DISPLAY_STATUS,
   SALARY_FLOOR_STATUS_REGISTRY,
@@ -133,12 +129,6 @@ describe('status registry', () => {
     );
     expect(Object.keys(SHIPMENT_STATUS_REGISTRY).sort()).toEqual(
       Object.values(ShipmentStatus).sort(),
-    );
-    expect(Object.keys(PURCHASE_ORDER_STATUS_REGISTRY).sort()).toEqual(
-      Object.values(PurchaseOrderStatus).sort(),
-    );
-    expect(Object.keys(PURCHASE_RECEIPT_STATUS_REGISTRY).sort()).toEqual(
-      Object.values(PurchaseReceiptStatus).sort(),
     );
     expect(Object.keys(ORDER_EXPORT_STATUS_REGISTRY).sort()).toEqual(
       Object.values(OrderExportStatus).sort(),
@@ -249,14 +239,6 @@ describe('status registry', () => {
       'warning',
     );
     expect(
-      PURCHASE_ORDER_STATUS_REGISTRY[PurchaseOrderStatus.ORDERED].tone,
-    ).toBe('info');
-    expect(
-      PURCHASE_ORDER_STATUS_REGISTRY[
-        PurchaseOrderStatus.PARTIALLY_RECEIVED
-      ].tone,
-    ).toBe('warning');
-    expect(
       ORDER_EXPORT_STATUS_REGISTRY[OrderExportStatus.PENDING].tone,
     ).toBe('info');
     expect(
@@ -340,12 +322,6 @@ describe('status registry', () => {
       PRODUCTION_TASK_STATUS_REGISTRY[TaskStatus.CANCELLED].tone,
     ).toBe('danger');
     expect(
-      PURCHASE_ORDER_STATUS_REGISTRY[PurchaseOrderStatus.CANCELLED].tone,
-    ).toBe('danger');
-    expect(
-      PURCHASE_RECEIPT_STATUS_REGISTRY[PurchaseReceiptStatus.CANCELLED].tone,
-    ).toBe('danger');
-    expect(
       ORDER_EXPORT_STATUS_REGISTRY[OrderExportStatus.FAILED].tone,
     ).toBe('danger');
     expect(
@@ -380,12 +356,6 @@ describe('status registry', () => {
     expect(SHIPMENT_STATUS_REGISTRY[ShipmentStatus.SHIPPED].tone).toBe(
       'success',
     );
-    expect(
-      PURCHASE_ORDER_STATUS_REGISTRY[PurchaseOrderStatus.RECEIVED].tone,
-    ).toBe('success');
-    expect(
-      PURCHASE_RECEIPT_STATUS_REGISTRY[PurchaseReceiptStatus.POSTED].tone,
-    ).toBe('success');
     expect(
       ORDER_EXPORT_STATUS_REGISTRY[OrderExportStatus.READY].tone,
     ).toBe('success');

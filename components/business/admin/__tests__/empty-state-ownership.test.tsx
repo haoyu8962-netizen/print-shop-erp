@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { AccountsTable } from '@/components/business/account/AccountsTable';
-import { BomsTable } from '@/components/business/bom/BomsTable';
 import { CraftsTable } from '@/components/business/craft/CraftsTable';
 import { ProductsTable } from '@/components/business/product/ProductsTable';
 import { AdminTableCard } from '../AdminDataTable';
@@ -28,7 +27,6 @@ describe('list empty-state ownership', () => {
     for (const html of [
       renderToStaticMarkup(<ProductsTable products={[]} />),
       renderToStaticMarkup(<CraftsTable crafts={[]} />),
-      renderToStaticMarkup(<BomsTable boms={[]} categoryLabelById={{}} />),
     ]) {
       expect(html).toContain('<thead');
       expect(html).not.toMatch(/<tbody[^>]*>[\s\S]*<tr/);

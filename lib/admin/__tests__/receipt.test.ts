@@ -9,8 +9,8 @@ import {
 
 describe('appendReceipt', () => {
   it('adds receipt keys to a bare path', () => {
-    expect(appendReceipt('/owner/boms/bom1', { created: '1' })).toBe(
-      '/owner/boms/bom1?created=1',
+    expect(appendReceipt('/owner/materials/m1', { created: '1' })).toBe(
+      '/owner/materials/m1?created=1',
     );
   });
 

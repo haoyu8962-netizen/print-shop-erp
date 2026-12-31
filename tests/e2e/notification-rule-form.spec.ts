@@ -6,8 +6,8 @@ import { smartBotIdDigest } from '../../lib/notification/smart-bot-identity';
 import { ADMIN_PASSWORD, ADMIN_USERNAME, login, uniqueSuffix, withDb } from './_helpers';
 
 // 通知规则按事件唯一：每个用例先写入自己的规则，结束后恢复原状。
-const EVENT = 'STOCK_ALERT';
-const TEMPLATE = '库存预警 {materialName}';
+const EVENT = 'OUTSOURCE_OVERDUE';
+const TEMPLATE = '外协超期 {supplierName}';
 const RULE_URL = `/owner/notifications/rules/${EVENT}`;
 
 type SavedRule = { channelIds: string[]; messageTemplate: string; isActive: boolean };
@@ -88,7 +88,7 @@ test.afterEach(async () => {
 
 test('两人同时保存同一条规则：先停用的生效，后保存的被提示刷新', async ({ page, browser }) => {
   test.setTimeout(120_000);
-  const group = await createGroup(`旧版库存群 ${uniqueSuffix()}`, true);
+  const group = await createGroup(`旧版外协群 ${uniqueSuffix()}`, true);
   await writeRule({ channelIds: [group.id], messageTemplate: TEMPLATE, isActive: true });
 
   await login(page, { from: RULE_URL, username: ADMIN_USERNAME, password: ADMIN_PASSWORD });

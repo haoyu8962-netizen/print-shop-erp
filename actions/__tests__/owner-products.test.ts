@@ -201,7 +201,6 @@ describe('createQuoteProductAction', () => {
       '/owner/rules/product-categories/items/p1',
     );
     expect(revalidatePathMock).toHaveBeenCalledWith('/orders/new');
-    expect(revalidatePathMock).toHaveBeenCalledWith('/owner/boms/new');
     expect(revalidatePathMock).toHaveBeenCalledWith(
       '/owner/rules/customer-pricing',
     );
@@ -355,7 +354,6 @@ describe('updateQuoteProductAction', () => {
       '/owner/rules/product-categories/items/p1',
     );
     expect(revalidatePathMock).toHaveBeenCalledWith('/orders/new');
-    expect(revalidatePathMock).toHaveBeenCalledWith('/owner/boms/new');
     expect(revalidatePathMock).toHaveBeenCalledWith(
       '/owner/rules/customer-pricing',
     );

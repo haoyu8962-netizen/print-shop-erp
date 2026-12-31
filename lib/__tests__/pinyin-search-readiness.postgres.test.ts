@@ -66,10 +66,10 @@ databaseDescribe('后装拼音扩展 · PostgreSQL', () => {
     vi.resetModules();
     vi.stubEnv('DATABASE_URL', databaseUrl);
     vi.stubGlobal('__prisma', undefined);
-    const { getMaterialInventoryDashboard } = await import('../material-inventory');
+    const { listMaterialsPage } = await import('../material');
     const { db } = await import('../db');
     try {
-      const result = await getMaterialInventoryDashboard(new Date(), { q });
+      const result = await listMaterialsPage({ q, page: 1, pageSize: 50, sort: 'default', direction: 'asc' });
       return result.rows.map((row) => row.name).sort();
     } finally {
       await db.$disconnect();

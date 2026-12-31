@@ -70,18 +70,14 @@ function visibleText(html: string): string {
 
 describe('AdminBreadcrumb SSR', () => {
   it.each([
-    ['/owner/purchases/new', '新建采购单'],
     ['/owner/accounts/new', '新建用户'],
-    ['/owner/boms/new', '新建用料清单'],
     ['/owner/materials/new', '新建物料'],
-    ['/owner/parties/new', '新建客户/供应商'],
     ['/owner/rules/papers/new', '新建纸张'],
     ['/owner/rules/crafts/new', '新建工艺'],
     ['/owner/rules/product-categories/new', '新建产品结构分类'],
     ['/owner/rules/product-categories/items/new', '新建产品资料'],
     ['/orders/new', '新建工单'],
     ['/orders/production', '安排生产师傅'],
-    ['/foreman/materials/new', '新建物料'],
     ['/owner/notifications/channels/new', '新建通知目标'],
   ])('首帧按完整路径显示 %s 的末级标题', (path, label) => {
     usePathnameMock.mockReturnValue(path);
@@ -184,7 +180,7 @@ it.each([
   ['/owner/agent-bills', '/owner/agent-bills?status=OPEN&page=2', '/owner/agent-bills?status=OPEN&page=2'],
   ['/owner/salary/piecework', '/owner/salary/piecework?date=2026-09-30', '/owner/salary/piecework?date=2026-09-30'],
   ['/sales/bills', '/sales/bills?period=2026-08#list', '/sales/bills?period=2026-08#list'],
-  ['/owner/agent-bills', '/owner/purchases?page=2', '/owner/agent-bills'],
+  ['/owner/agent-bills', '/owner/materials?page=2', '/owner/agent-bills'],
   ['/owner/agent-bills', '/owner/agent-bills/x', '/owner/agent-bills'],
   ['/owner/agent-bills', '//evil.example/owner/agent-bills', '/owner/agent-bills'],
   ['/owner/agent-bills', 'https://evil.example/owner/agent-bills', '/owner/agent-bills'],

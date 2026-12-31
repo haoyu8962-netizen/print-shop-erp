@@ -27,10 +27,7 @@ describe('nextBusinessCode', () => {
   it.each([
     ['PRODUCT', 'PRD-000001'],
     ['CRAFT', 'CRF_000001'],
-    ['PARTY', 'PTY-000001'],
     ['MATERIAL', 'MAT-000001'],
-    ['WAREHOUSE', 'WH-000001'],
-    ['LOCATION', 'LOC-000001'],
   ] as const)('formats %s codes', async (kind, expected) => {
     dbMock.businessCodeSequence.upsert.mockResolvedValueOnce({ value: 1 });
 
@@ -70,17 +67,17 @@ describe('resolveBusinessCode', () => {
   });
 
   it('编辑时只为符合自动编码格式的编码推进计数，空编码不处理', async () => {
-    await reserveCustomBusinessCode('PARTY', null);
-    await reserveCustomBusinessCode('PARTY', 'SUP-A');
-    await reserveCustomBusinessCode('PRODUCT', 'PTY-000007');
+    await reserveCustomBusinessCode('MATERIAL', null);
+    await reserveCustomBusinessCode('MATERIAL', 'FOIL-A');
+    await reserveCustomBusinessCode('PRODUCT', 'MAT-000007');
     expect(dbMock.$executeRaw).not.toHaveBeenCalled();
 
-    await reserveCustomBusinessCode('PARTY', ' PTY-000007 ');
-    expect(dbMock.$executeRaw.mock.calls[0]!.slice(1)).toEqual(['PARTY', 7]);
+    await reserveCustomBusinessCode('MATERIAL', ' MAT-000007 ');
+    expect(dbMock.$executeRaw.mock.calls[0]!.slice(1)).toEqual(['MATERIAL', 7]);
   });
 
   it('generates a code when the field is blank', async () => {
     dbMock.businessCodeSequence.upsert.mockResolvedValueOnce({ value: 42 });
-    await expect(resolveBusinessCode('PARTY', '')).resolves.toBe('PTY-000042');
+    await expect(resolveBusinessCode('MATERIAL', '')).resolves.toBe('MAT-000042');
   });
 });
