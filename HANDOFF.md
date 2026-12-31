@@ -2,7 +2,7 @@
 
 ## 2026-12-30 未使用代码与功能清理
 
-`codex/dead-code-cleanup-20261230` 从 `main` 的 `4548586e` 开始，全部提交都在本地，未推送，未部署。范围、保留项和检查结果见[清理记录](docs/audits/2026-12-30-unused-code-cleanup.md)，业主决定见 DECISIONS 2026-12-30。
+`codex/dead-code-cleanup-20261230` 从 `main` 的 `4548586e` 开始，已推送并开 PR #14，未合并，未部署。范围、保留项和检查结果见[清理记录](docs/audits/2026-12-30-unused-code-cleanup.md)，业主决定见 DECISIONS 2026-12-30。
 
 已完成：
 - 删除没有调用方的代码：旧账单的开票与收款、整单发货表单、两个账单读取接口。
@@ -12,8 +12,8 @@
 - 数据库表、字段和已有数据没有改动，没有新增迁移。
 
 下一步：
-1. 由业主决定是否推送分支并开 PR。本机没有 PostgreSQL，数据库用例、覆盖率门禁、端到端测试和九视口门禁只能由 PR 的 CI 运行。
-2. 端到端用例已按现行界面改写，但没有运行过。CI 首次运行时先看 `tests/e2e/paper-material-maintenance.spec.ts`、`tests/e2e/smoke.spec.ts`、`tests/e2e/master-data-flow.spec.ts` 和 `tests/visual/admin-responsive.spec.ts`，其中的按钮文字和提示语取自组件源码。
+1. 核对 PR #14 的 CI 结果。本机没有 PostgreSQL，数据库用例、覆盖率门禁、端到端测试和九视口门禁只由 CI 运行；九视口中的七个只在合并进 `main` 后运行。
+2. 端到端用例已按现行界面改写，但没有在本机运行过。CI 有失败时先看 `tests/e2e/paper-material-maintenance.spec.ts`、`tests/e2e/smoke.spec.ts`、`tests/e2e/master-data-flow.spec.ts` 和 `tests/visual/admin-responsive.spec.ts`，其中的按钮文字和提示语取自组件源码。
 3. 部署需要业主单独授权。部署前生产上的历史财务看板和上述页面照常可用；服务器上历史财务看板的数据目录不在本次改动范围内，是否清理另行决定。
 
 待业主决定：
