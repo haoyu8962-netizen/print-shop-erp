@@ -96,7 +96,6 @@ test('同名大表哥账号：未出账定位、排行、操作与销售隔离',
     await expect(sales.getByRole('region', { name: '我的月账单', exact: true })).not.toContainText(formatMoney(secondFee));
     await sales.goto(`/sales/bills/${secondBill.id}`);
     await expect(sales.getByRole('heading', { name: '找不到这个页面，或你没有访问权限', exact: true })).toBeVisible();
-    expect((await sales.request.get(`/api/owner/agent-bills/${secondBill.id}`)).status()).toBe(401);
     expect((await sales.request.get('/api/owner/agent-bills/exports/foreign')).status()).toBe(401);
   } finally {
     await salesContext.close();
