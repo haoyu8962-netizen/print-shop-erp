@@ -38,7 +38,6 @@ import {
   recordOutsourcePaymentSchema,
   updateEditableOrderSchema,
   setOrderSfCollectSchema,
-  recordBillPaymentSchema,
   createOrderCostEntrySchema,
   createOrderChangeRequestSchema,
   previewOrderChangeRequestPricingSchema,
@@ -2334,38 +2333,6 @@ describe('createOrderCostEntrySchema', () => {
         amount: '0.01',
       }).success,
     ).toBe(true);
-  });
-});
-
-describe('recordBillPaymentSchema', () => {
-  const base = {
-    idempotencyKey: '00000000-0000-4000-8000-000000000004',
-    amount: '1.00',
-    paymentMethod: null,
-    referenceNo: null,
-    remark: null,
-  };
-
-  it('parses a valid datetime-local value as Shanghai wall time', () => {
-    const result = recordBillPaymentSchema.safeParse({
-      ...base,
-      paidAt: '2026-05-01T10:30',
-    });
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.paidAt.toISOString()).toBe(
-        '2026-05-01T02:30:00.000Z',
-      );
-    }
-  });
-
-  it('rejects an impossible Shanghai collection date', () => {
-    expect(
-      recordBillPaymentSchema.safeParse({
-        ...base,
-        paidAt: '2026-02-31T10:30',
-      }).success,
-    ).toBe(false);
   });
 });
 

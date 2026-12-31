@@ -612,7 +612,7 @@ QA 1–10：逐项通过 / 失败 / 阻断 / 不适用（原因）；审查者�
 
 ### A-2 金额格式化（§4.1）
 
-P0-1 已完成，`scripts/ui-tokens/baseline.json` 的 `money` 待迁移条目为 0；费率与阶梯价已于 2026-09-09 改走 `formatRate`。剩余 `permanent` 登记（各带理由）：用户输入回显（`components/business/order/ShipOrderForm.tsx:23`；原 `CsPayrollPaymentForm` 已随客服工资退役，`3bb2e21a`，不再适用）、图表刻度（`components/business/dashboard/SalesRankingChart.tsx`）、Decimal→字符串序列化传子组件校验、非金额（文件大小、百分比、数量）。
+P0-1 已完成，`scripts/ui-tokens/baseline.json` 的 `money` 待迁移条目为 0；费率与阶梯价已于 2026-09-09 改走 `formatRate`。剩余 `permanent` 登记（各带理由）：用户输入回显（原 `ShipOrderForm`（2026-12-30 已删除）；原 `CsPayrollPaymentForm` 已随客服工资退役，`3bb2e21a`，不再适用）、图表刻度（`components/business/dashboard/SalesRankingChart.tsx`）、Decimal→字符串序列化传子组件校验、非金额（文件大小、百分比、数量）。
 
 ### A-3 抽屉内表单（§5.8）
 
@@ -622,11 +622,11 @@ P0-1 已完成，`scripts/ui-tokens/baseline.json` 的 `money` 待迁移条目�
 
 ### A-4 高风险操作停留 L2（§5.3）
 
-`PieceworkSettlementActions.tsx:54,95,140`、`components/business/bill/IssueBillButton.tsx:42`、`components/business/order/AdminOrderBatchActions.tsx:173` → **定案保持 L2**（DECISIONS 2026-09-09）。原 `MarkHourlyPaidForm` 与 `CsPayrollPaymentForm` 已分别随时薪月结写入链路（`d3aa552d`）、客服工资（`3bb2e21a`）退役，不再作为现行站点。
+`PieceworkSettlementActions.tsx:54,95,140`、原 `IssueBillButton`（2026-12-30 已删除）、`components/business/order/AdminOrderBatchActions.tsx:173` → **定案保持 L2**（DECISIONS 2026-09-09）。原 `MarkHourlyPaidForm` 与 `CsPayrollPaymentForm` 已分别随时薪月结写入链路（`d3aa552d`）、客服工资（`3bb2e21a`）退役，不再作为现行站点。
 
 ### A-5 表单提交写法（§5.2）
 
-箭头包裹原 7 处（`components/business/bill/GenerateBillsForm.tsx:22`、`components/business/bill/IssueBillButton.tsx:37`、`components/business/order/OrderCancellationRequestForm.tsx:59`、`components/business/order/SfCollectToggleForm.tsx:61`、`OutsourceActions.tsx:81,135`、原 `StartCsPeriodForm`，已随客服工资退役，`3bb2e21a`）与 `useActionState` 闭包 7 处（`components/business/order/FinishOrderButton.tsx:19`、`components/business/order/ShipOrderForm.tsx:109`、`components/business/bill/IssueBillButton.tsx:29`、`craft/ToggleActiveButton.tsx:22`、`product/ToggleActiveButton.tsx:23`、`components/business/price/ExternalSalesPriceTierGroupEditor.tsx:537`、`account/ToggleActiveButton.tsx:21`） → **接受的现状**（DECISIONS 2026-08-17），不迁移。
+箭头包裹原 7 处（原 `GenerateBillsForm`（2026-12-30 已删除）、原 `IssueBillButton`（2026-12-30 已删除）、`components/business/order/OrderCancellationRequestForm.tsx:59`、`components/business/order/SfCollectToggleForm.tsx:61`、`OutsourceActions.tsx:81,135`、原 `StartCsPeriodForm`，已随客服工资退役，`3bb2e21a`）与 `useActionState` 闭包 7 处（`components/business/order/FinishOrderButton.tsx:19`、原 `ShipOrderForm`（2026-12-30 已删除）、原 `IssueBillButton`（2026-12-30 已删除）、`craft/ToggleActiveButton.tsx:22`、`product/ToggleActiveButton.tsx:23`、`components/business/price/ExternalSalesPriceTierGroupEditor.tsx:537`、`account/ToggleActiveButton.tsx:21`） → **接受的现状**（DECISIONS 2026-08-17），不迁移。
 
 ### A-6 deep import（§3.1）
 

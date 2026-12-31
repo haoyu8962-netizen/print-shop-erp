@@ -27,7 +27,6 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/actions/bill', () => ({
   createOrderCostEntryAction: vi.fn(),
-  generateBillsAction: vi.fn(),
 }));
 
 vi.mock('@/actions/order', () => ({
@@ -42,7 +41,6 @@ vi.mock('@/actions/outsource', () => ({
   createOutsourceAction: vi.fn(),
 }));
 
-import { GenerateBillsForm } from '@/components/business/bill/GenerateBillsForm';
 import { OrderCostEntryForm } from '@/components/business/bill/OrderCostEntryForm';
 import { EditOrderForm } from '@/components/business/order/EditOrderForm';
 import { OrderChangeRequestForm } from '@/components/business/order/OrderChangeRequestForm';
@@ -53,7 +51,6 @@ import { OutsourceAmountForm } from '@/components/business/outsource/OutsourceAm
 
 const IDEMPOTENCY_KEY = '00000000-0000-4000-8000-000000000001';
 const SNAPSHOT_FORM_FILES = [
-  'bill/GenerateBillsForm.tsx',
   'bill/OrderCostEntryForm.tsx',
   'order/EditOrderForm.tsx',
   'order/OrderChangeRequestForm.tsx',
@@ -65,9 +62,6 @@ const SNAPSHOT_FORM_FILES = [
 
 function pendingForms(): Record<string, string> {
   return {
-    GenerateBillsForm: renderToStaticMarkup(
-      <GenerateBillsForm defaultPeriod="2026-08" />,
-    ),
     OrderCostEntryForm: renderToStaticMarkup(
       <OrderCostEntryForm
         orderId="order-1"

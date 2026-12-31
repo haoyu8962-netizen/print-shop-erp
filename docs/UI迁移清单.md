@@ -47,7 +47,7 @@ inventory: UI现状盘点.md
 - 完成记录：`lib/dashboard/format.ts` 新增 `formatMoneyDelta`；`lib/order/sales-list-presentation.ts` 同名异义 `formatMoney` 删除；14 个页面级 money 函数删除；88 处内联格式化与约 45 处 `¥ ${服务端字符串}` 直拼全部改走共享 formatter（含 `agent-bills/page.tsx:81`、`bills/archive/[id]/page.tsx:92` 两处原本渲染成 `¥ ¥ 1.00` 的双前缀缺陷）；`OrderCostEntry.unitPrice`（Decimal 12,4）改 `formatUnitPrice`。门禁 `money` 规则收紧为金额形态并新增拦 `¥ ${…}` 直拼；`scripts/ui-tokens/baseline.json` 的 `money` 待迁移条目清零，非金额命中（文件大小、百分比、数量、图表刻度）与下列遗留登记为 `permanent`（带理由）。约 20 个测试文件断言随 `¥ 1,234.56` 口径更新，无删除。
 - **遗留处置（2026-09-09 定案）**：
   1. 阶梯价与费率：新增 `lib/format/unit-price.ts formatRate`（2–4 位小数去尾零），`ExternalSalesPriceTierGroupEditor` 标签与差额、`visual-fixture` 两文件、计件 / 时薪 / 规则费率 4 处全部改走；对应 permanent 豁免删除；`components/business/price/__tests__/ExternalSalesPriceTierGroupEditor.test.tsx` 11 处断言更新。
-  2. `components/business/order/ShipOrderForm.tsx:23` 用户输入运费回显：保留原样回显，permanent。原 `CsPayrollPaymentForm` 的非数字兜底已随客服工资退役（`3bb2e21a`），不再适用此豁免。
+  2. 原 `ShipOrderForm`（2026-12-30 已删除） 用户输入运费回显：保留原样回显，permanent。原 `CsPayrollPaymentForm` 的非数字兜底已随客服工资退役（`3bb2e21a`），不再适用此豁免。
 
 ## P1
 
@@ -142,7 +142,7 @@ inventory: UI现状盘点.md
 
 ### P2-8 空态措辞与工厂（§5.5） — ✅ 2026-09-09 完成
 
-- 文件：`components/ui-business/empty-state-copy.ts`（删「还没有X」工厂，或改为「暂无X」并接入 `EmptyState` 默认值）、`components/business/admin/AdminDataTable.tsx:77`；内联 `暂无X。`（带句号）10 处（`foreman/outsource/page.tsx:35`、原客服工资明细页（已退役，`3bb2e21a`）、`orders/[id]/page.tsx:1848`、`components/business/production/TaskDisputePanel.tsx:86`、`components/business/production/TaskDisputeAdminPanel.tsx:48`、`components/business/bill/BillCostEntryList.tsx:38` 等）去句号或换 `EmptyState`；三张图表 `暂无数据` 抽公共。「暂无法预测 / 计算」5 处移交文案任务。
+- 文件：`components/ui-business/empty-state-copy.ts`（删「还没有X」工厂，或改为「暂无X」并接入 `EmptyState` 默认值）、`components/business/admin/AdminDataTable.tsx:77`；内联 `暂无X。`（带句号）10 处（`foreman/outsource/page.tsx:35`、原客服工资明细页（已退役，`3bb2e21a`）、`orders/[id]/page.tsx:1848`、`components/business/production/TaskDisputePanel.tsx:86`、`components/business/production/TaskDisputeAdminPanel.tsx:48`、原 `BillCostEntryList`（2026-12-30 已删除） 等）去句号或换 `EmptyState`；三张图表 `暂无数据` 抽公共。「暂无法预测 / 计算」5 处移交文案任务。
 - 验收：`grep -rn "还没有\|暂无.*。" app components` 为 0。
 - 代价：约 15 文件。
 - 完成记录：`components/ui-business/empty-state-copy.ts` 工厂改为「暂无X」/「没有匹配的X」（`EmptyState` 的 no-data / no-result 默认标题随之统一，5 个测试文件断言更新）；8 处纯空态短句去句号（外协单、包装组、工资发放流水、补录成本、异议记录 ×2、暂无修改、已停用记录）。带后续引导的整句（「暂无后台任务。通知……会落在这里。」等 10 处）是空态说明而非标题，保留。「暂无法预测 / 计算」5 处仍移交文案任务。

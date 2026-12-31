@@ -13,12 +13,7 @@ vi.mock('@/lib/db', () => ({
   db: { order: { findMany: legacyOrderFindManyMock } },
 }));
 
-import {
-  generateBillsForPeriod,
-  issueBill,
-  LEGACY_BILL_READ_ONLY_MESSAGE,
-  recordPayment,
-} from '@/lib/bill';
+import { generateBillsForPeriod } from '@/lib/bill';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -75,20 +70,6 @@ describe('legacy generate-bills cron cutover', () => {
       { id: 'admin-1', role: Role.ADMIN },
       { fence: undefined },
     );
-    expect(legacyOrderFindManyMock).not.toHaveBeenCalled();
-  });
-
-  it('fails closed for every exported legacy Bill mutation', async () => {
-    await expect(
-      issueBill('legacy-bill-1', { id: 'admin-1', role: Role.ADMIN }),
-    ).rejects.toThrow(LEGACY_BILL_READ_ONLY_MESSAGE);
-    await expect(
-      recordPayment(
-        'legacy-bill-1',
-        '1.00',
-        { id: 'admin-1', role: Role.ADMIN },
-      ),
-    ).rejects.toThrow(LEGACY_BILL_READ_ONLY_MESSAGE);
     expect(legacyOrderFindManyMock).not.toHaveBeenCalled();
   });
 });

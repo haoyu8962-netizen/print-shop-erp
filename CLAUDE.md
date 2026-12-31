@@ -187,7 +187,7 @@ import type { Prisma } from '../../generated/prisma/client';
 - `lib/salary/piecework-pricing.ts`：工序计件工价
 - `lib/order/admin-create-price.ts`：管理员建单定价
 - `lib/order/shipment-box-pricing.ts`：发货装盒计价
-- `lib/**/status-machine.ts`：现有状态机文件（order / production / bill / outsource）。其中 `TASK_TRANSITIONS` 只覆盖已退役的 `TaskStatus` 历史工单路径；现行 `ProductionOperation` 没有状态机保护，不能把文件覆盖率当作新运行时状态流转覆盖率。
+- `lib/**/status-machine.ts`：现有状态机文件（order / production / outsource）。其中 `TASK_TRANSITIONS` 只覆盖已退役的 `TaskStatus` 历史工单路径；现行 `ProductionOperation` 没有状态机保护，不能把文件覆盖率当作新运行时状态流转覆盖率。
 
 `lib/**` 的其余部分（多为读路径与管理 CRUD）设**当前水位**阈值，只防倒退、不强求 100%。
 水位随实测调整，抬高可以、调低要说明理由。

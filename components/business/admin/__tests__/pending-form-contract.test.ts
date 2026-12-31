@@ -12,7 +12,6 @@ const PENDING_FORM_CONTRACTS: ReadonlyArray<
   ['admin/BackgroundJobActionButton.tsx', 'pending'],
   ['auth/ChangePasswordForm.tsx', 'pending'],
   ['auth/LoginForm.tsx', 'pending'],
-  ['bill/GenerateBillsForm.tsx', 'pending'],
   ['bill/OrderCostEntryForm.tsx', 'pending'],
   ['bom/BomForm.tsx', 'pending'],
   ['craft/CraftForm.tsx', 'pending'],
