@@ -26,6 +26,7 @@ export default async function WorkerAccountPage() {
     catch (e) { if (!(e instanceof PieceworkPricingError)) throw e; error = e.message; }
   }
   const setupUnit = lane === 'FULL' ? '色' : '次';
+  const hasFoilTiers = rate?.rule.smallOrderAmount != null && rate.rule.setupAmount != null;
   return (
     <div className="space-y-6">
       <PageHeader
@@ -39,7 +40,7 @@ export default async function WorkerAccountPage() {
       {lane && (
         <section className="space-y-3 rounded-xl border bg-card p-4">
           <h2 className="font-semibold">当前适用工价</h2>
-          {error ? <p role="status">{error}</p> : rate && (
+          {error ? <p role="status">{error}</p> : rate && (<>
             <WorkerFactList rows={[
               { label: '工价来源', value: `${rate.source === 'PERSONAL' ? '个人工价' : '统一工价'}，第 ${rate.book.version} 版` },
               { label: '计件单价', value: `${formatUnitPrice(rate.rule.amount.toString())}/${UNIT_LABELS[lane]}` },
@@ -48,7 +49,12 @@ export default async function WorkerAccountPage() {
                 { label: '1001 个及以上装版费', value: `${formatUnitPrice(rate.rule.setupAmount.toString())}/${setupUnit}` },
               ] : []),
             ]} />
-          )}
+            {hasFoilTiers ? (
+              <p className="text-sm text-muted-foreground">
+                按整个生产任务的件数分档，不按单次报工数量。1–1000 个的固定工资或 1001 个及以上的装版费只计一次。
+              </p>
+            ) : null}
+          </>)}
         </section>
       )}
       <div className="flex flex-wrap items-center justify-between gap-4">

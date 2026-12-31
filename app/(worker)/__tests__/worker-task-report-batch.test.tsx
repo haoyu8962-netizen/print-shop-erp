@@ -48,6 +48,7 @@ vi.mock('@/components/business/production/WorkerOperationSources', () => ({ Work
 vi.mock('@/components/business/production/TaskDisputePanel', () => ({ TaskDisputePanel: () => null }));
 vi.mock('@/components/business/order/DesignImageGallery', () => ({ DesignImageGallery: () => null }));
 vi.mock('@/lib/oss/read-url', () => ({ signDesignReadUrl: (url: string) => url }));
+import { resolveReporterPieceworkRate } from '@/lib/salary/piecework-rate-selection';
 import Page from '../worker/tasks/[id]/page';
 
 const operationFixture = {
@@ -141,4 +142,21 @@ it('does not derive a batch for a step that no longer accepts reports', async ()
   expect(html).toContain('工序进度');
   expect(mocks.defaultBatch).not.toHaveBeenCalled();
   expect(mocks.operationForm).not.toHaveBeenCalled();
+});
+
+// 分档按本工序各款式的总件数（lib/salary/foil-report-wage.ts），不看本次报工数。只写「1–1000 个」
+// 会让分批报工的师傅按本批数量理解工价。
+it('烫金分档工价说明按总件数分档，没有分档的工价不显示', async () => {
+  mocks.operation.mockResolvedValue(operationFixture);
+  const plain = await render({ reportBatch: '0' }, 'op-1');
+  expect(plain).toContain('本人适用工价');
+  expect(plain).not.toContain('总件数分档');
+  vi.mocked(resolveReporterPieceworkRate).mockResolvedValueOnce({
+    key: 'rate-key', source: 'UNIFORM', book: { version: 3 },
+    rule: { amount: '0.0070', smallOrderAmount: '12.0000', setupAmount: '5.0000' },
+  } as never);
+  const tiered = await render({ reportBatch: '0' }, 'op-1');
+  expect(tiered).toContain('1–1000 个（含装版）');
+  expect(tiered).toContain('按本工序各款式的总件数分档，不按本次报工数量。');
+  expect(tiered).toContain('只在首次报工时计入。');
 });

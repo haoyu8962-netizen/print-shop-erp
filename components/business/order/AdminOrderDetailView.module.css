@@ -32,7 +32,6 @@
 .specs dd { font-size: var(--text-sm); font-weight: 600; overflow-wrap: anywhere; }
 .fileStatus { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
 .fileStatus button { font-size: var(--text-xs); }
-.remark { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; color: var(--muted-foreground); }
 .feeLines { margin-top: 10px; padding-top: 7px; }
 .feeLines > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
 .feeLines dt { color: var(--muted-foreground); overflow-wrap: anywhere; }

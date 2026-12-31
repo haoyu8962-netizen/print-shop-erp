@@ -310,6 +310,14 @@ describe('admin order detail design and interaction gates', () => {
     expect(await commands.checkShellAccessibility('[data-testid="order-detail-fixture"]')).toEqual([]);
   });
 
+  it('labels and highlights the saved style remark, and shows nothing for a style without one', async () => {
+    renderDetail();
+    const first = document.getElementById('order-detail-item-item-1')!;
+    expect(first.textContent).toContain('款式备注：请核对文字方向与烫金位置。');
+    expect(first.querySelector('mark')?.textContent).toBe('请核对文字方向与烫金位置。');
+    expect(document.getElementById('order-detail-item-item-2')!.textContent).not.toContain('款式备注');
+  });
+
   it('keeps long saved identifiers readable and does not offer a lightbox without an image', async () => {
     await page.viewport(375, 667);
     const original = detailModel();

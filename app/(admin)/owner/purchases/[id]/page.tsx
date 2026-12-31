@@ -89,16 +89,12 @@ export default async function OwnerPurchaseDetailPage({ params, searchParams }: 
 
       <section className="rounded-xl border bg-card p-6 shadow-sm">
         <h2 className="mb-4 text-base font-semibold">采购明细</h2>
-        {order.expectedDate || order.remark ? (
-          <dl className="mb-4 grid gap-3 text-sm sm:grid-cols-2">
-            {order.expectedDate ? (
-              <div><dt className="text-muted-foreground">预计到货日</dt><dd>{formatDateShanghai(order.expectedDate)}</dd></div>
-            ) : null}
-            {order.remark ? (
-              <div className="min-w-0"><dt className="text-muted-foreground">采购备注</dt><dd className="whitespace-pre-wrap wrap-anywhere">{order.remark}</dd></div>
-            ) : null}
-          </dl>
-        ) : null}
+        <dl className="mb-4 grid gap-3 text-sm sm:grid-cols-2">
+          <div><dt className="text-muted-foreground">预计到货日</dt><dd>{order.expectedDate ? formatDateShanghai(order.expectedDate) : '未填写'}</dd></div>
+          {order.remark ? (
+            <div className="min-w-0"><dt className="text-muted-foreground">采购备注</dt><dd className="whitespace-pre-wrap wrap-anywhere">{order.remark}</dd></div>
+          ) : null}
+        </dl>
         <TableScrollArea label="采购明细">
           <table className="w-full text-sm">
             <thead>

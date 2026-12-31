@@ -1,6 +1,7 @@
 'use client';
 
 import { OrderPurposeBadge } from './OrderPurposeBadge';
+import { HighlightedRemark } from './HighlightedRemark';
 import { OrderRemark } from './OrderRemark';
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -243,7 +244,7 @@ export function AdminOrderDetailView({ simpleProduction, productionOwners, model
                     <div className={styles.fileStatus}><StatusBadge tone={item.hasCdr ? 'success' : 'warning'}>{item.hasCdr ? 'CDR 已上传' : '未上传 CDR'}</StatusBadge>
                       <Button type="button" variant="ghost" onClick={() => locate(document.getElementById(`detail-design-item-${item.id}`) ? `detail-design-item-${item.id}` : 'detail-design-files')}>查看设计文件</Button></div>
                     {!simpleProduction && item.progress.map((progress) => <Progress key={progress.label} {...progress} />)}
-                    {item.remark ? <p className={styles.remark}>{item.remark}</p> : null}
+                    {item.remark ? <HighlightedRemark className="my-2 whitespace-pre-wrap wrap-anywhere">{item.remark}</HighlightedRemark> : null}
                     <dl className={styles.feeLines}>{item.fees.map((fee) => <div key={fee.id}><dt>{fee.label}</dt><dd>{amount(fee.amount, model.status, fee.estimated)}</dd></div>)}</dl>
                   </div>
                   {itemDetails?.find(detail => detail.itemId === item.id)?.content ? <div className={styles.itemDetails}>{itemDetails.find(detail => detail.itemId === item.id)?.content}</div> : null}

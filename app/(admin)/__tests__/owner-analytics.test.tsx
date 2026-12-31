@@ -22,7 +22,7 @@ describe('analytics page boundaries', () => {
   it('authenticates before data and keeps the breadcrumb return contract', async () => {
     const result = await Page({ searchParams: Promise.resolve({}) });
     expect(mocks.permission).toHaveBeenCalledWith('report:all');
-    expect(find(result, PageHeader)[0]?.props).toMatchObject({ title: '经营概览' });
+    expect(find(result, PageHeader)[0]?.props).toMatchObject({ title: '经营概览', subtitle: '日期按上海时间统计' });
     expect(find(result, PageHeader)[0]?.props.back).toBeUndefined();
     expect(find(result, OwnerAnalytics)).toHaveLength(1);
     expect(mocks.trend).not.toHaveBeenCalled();
