@@ -226,7 +226,7 @@ async function runSmokeWithJobs(input: {
       case '/api/health/jobs':
         writeJson(response, input.statusCode, input.body);
         return;
-      case '/owner/pigsty':
+      case '/owner/settings':
         response.statusCode = 307;
         response.setHeader('location', '/login');
         response.end();

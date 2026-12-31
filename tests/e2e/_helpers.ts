@@ -2019,7 +2019,7 @@ export async function cleanupAutoCodePartyFixture(opts: {
 // ---- Automation smoke fixtures ----
 //
 // The smoke suite is intentionally narrow: it proves that protected routes,
-// owner-only Pigsty readiness, and the three search surfaces render against a
+// an owner-only page, and the search surfaces render against a
 // real dev database. Fixtures are idempotent and use fixed CODX/E2E values so
 // failed runs are easy to inspect manually.
 const SEARCH_SMOKE_PRODUCT_CODE = 'CODX-E2E-PROD-001';

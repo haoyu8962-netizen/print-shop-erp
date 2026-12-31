@@ -11,7 +11,7 @@
 
 - PR-1：扩展决策与运维白名单已落地。
 - PR-2：搜索 V1 已落地，`/orders` 和 `/owner/products` 支持 `q` 查询。
-- PR-2 运维预检：`app_ops.search_index_readiness` 已落地，后台 `/owner/pigsty` 可查看搜索必需扩展、必需索引、可选 `pg_bigm` 增强和上线前 EXPLAIN SQL。
+- PR-2 运维预检：`app_ops.search_index_readiness` 视图列出搜索必需扩展、必需索引、可选 `pg_bigm` 增强和上线前 EXPLAIN SQL。
 - 搜索排序：工单、商品、物料搜索已接入相关度排序，精确命中优先，其次前缀、包含、拼音/简拼命中，原业务排序作为稳定兜底。
 - PR-3：编码规范已开始落地，`User.username`、`Material.code` 改为 `citext`，`Product.code` 作为可选内部编码接入产品字典。
 - PR-4：价格字典数据库约束已开始落地，`PriceTier` 防重叠有效期，`PriceAdjustment.triggerCondition` 在 `pg_jsonschema` 可用时校验为 JSON object。
@@ -22,7 +22,7 @@
 - PR-8：分区维护预检已开始落地，`app_ops.partition_readiness` 给出 `pg_partman` 候选表、阻塞项和运维 SQL。
 - PR-9：脱敏与审计预检已开始落地，`app_ops.sensitive_column_*` 和 `app_ops.security_*_readiness` 给出 `anon` / `pgaudit` 策略、阻塞项和运维 SQL。
 - PR-10：调度与观测预检已开始落地，`app_ops.cron_http_job_*` 和 `app_ops.query_observability_*` 给出 `pg_cron` / `pg_net` / `pg_stat_statements` / `auto_explain` / `index_advisor` 的启用状态、阻塞项和运维 SQL。
-- 后台入口：`/owner/pigsty` 已接入 ADMIN 菜单，集中展示扩展 readiness、推荐步骤、cron SQL、查询诊断 SQL、脱敏审计策略和分区维护 SQL。
+- 读取方式：扩展 readiness、推荐步骤、查询诊断 SQL、脱敏审计策略和分区维护 SQL 都在 `app_ops` 视图中，由运维用 SQL 查询；应用内没有运维页面。
 - A08：生产启用 runbook 已落地到 `docs/pigsty-production-activation-runbook.md`，覆盖扩展安装、preload/restart、readiness SQL、cron 启用和回滚。
 
 本轮实现的目标不是在生产库里自动启用所有扩展。当前代码侧已经固化：
@@ -127,7 +127,7 @@ Pigsty 中存在数据库认证、安全或 JWT 相关扩展，但它们不适�
 - 空查询保留现有列表行为。
 - 不改变现有权限 scope：销售仍只能搜自己的工单（客服角色 2026-09-24 已删除）。
 - 搜索结果按精确命中、前缀命中、包含命中、拼音/简拼命中的顺序优先展示，避免精确订单号/编码被历史排序压到后面。
-- `/owner/pigsty` 能看到工单/商品搜索 readiness；必需扩展或索引缺失时报告 blocker。
+- `app_ops.search_index_readiness` 能查到工单/商品搜索 readiness；必需扩展或索引缺失时报告 blocker。
 - 上线前可直接复制页面里的 EXPLAIN SQL 在生产库检查计划，避免搜索路径退化成全表扫描。
 
 ### PR-3：编码规范（citext）
@@ -194,7 +194,7 @@ Pigsty 中存在数据库认证、安全或 JWT 相关扩展，但它们不适�
 
 - 输入中文、全拼、首字母均能命中目标记录。
 - 搜索结果按精确命中优先，再按前缀、包含、拼音/简拼相关度排序。
-- 非 Pigsty 本地开发库不会阻断 migration，但 `/owner/pigsty` 必须把缺失 `pg_pinyin` 报告为 blocker；生产 Pigsty 需安装扩展，且搜索列由扩展自动生成后才算拼音搜索 ready。迁移后才补装扩展时，执行 `SELECT app_ops.ensure_pinyin_search_columns();` 转换。
+- 非 Pigsty 本地开发库不会阻断 migration，但 `app_ops.search_index_readiness` 必须把缺失 `pg_pinyin` 报告为 blocker；生产 Pigsty 需安装扩展，且搜索列由扩展自动生成后才算拼音搜索 ready。迁移后才补装扩展时，执行 `SELECT app_ops.ensure_pinyin_search_columns();` 转换。
 
 ### PR-7：库存看板（pg_ivm）
 
@@ -216,7 +216,7 @@ Pigsty 中存在数据库认证、安全或 JWT 相关扩展，但它们不适�
 - 写入成本可接受；如果批量导入变慢，提供禁用/重建视图的运维指引。
 - 未安装或未 preload `pg_ivm` 的本地开发库仍可用普通 view 运行读路径。
 - 管理员从侧边栏“物料”进入 `/foreman/materials`，能按编码、名称、规格、单位、全拼和简拼搜索。
-- `/owner/pigsty` 能看到物料搜索 readiness 和 EXPLAIN SQL。
+- `app_ops.search_index_readiness` 能查到物料搜索 readiness 和 EXPLAIN SQL。
 
 ### PR-8：流水与日志分区（pg_partman）
 
@@ -249,7 +249,6 @@ Pigsty 中存在数据库认证、安全或 JWT 相关扩展，但它们不适�
 - 薪资和账单金额先走 `manual_export_redact`，不在 migration 中生成随机金额；这些金额是 finance/payroll-of-record，演示库导出时显式替换，生产库由应用权限和审计保护。
 - 新增 `app_ops.security_audit_table_readiness`，按敏感列汇总出表级 `pgaudit.role` 授权 SQL，便于只审计高敏表，不开启全库 `ALL`。
 - 新增 `app_ops.security_extension_readiness`，检查 `anon` / `pgaudit` 是否可用、是否已安装、是否已 preload，以及当前还有哪些 blocker。
-- 新增 `lib/security-readiness.ts`，让后台或运维页可以读取 readiness，而不是散落手写 SQL。
 - 不执行 `anon.anonymize_database()` / `anon.anonymize_table()`，避免普通业务 migration 破坏生产真实数据。
 - 不在普通 migration 里强行开启 `pgaudit.log`，因为 `pgaudit` 需要 Pigsty 集群层 `shared_preload_libraries` 和日志策略。
 
@@ -273,8 +272,7 @@ Pigsty 中存在数据库认证、安全或 JWT 相关扩展，但它们不适�
 - 调度 SQL 不写死真实域名和 secret；Pigsty/PostgreSQL 侧通过 `app.erp_base_url` 和 `app.cron_secret` 自定义 GUC 注入。
 - 新增 `app_ops.ops_extension_readiness`，检查 `pg_cron`、`pg_net`、`pg_stat_statements`、`auto_explain`、`index_advisor` 的可用性、安装状态、preload 状态和配置项。
 - 新增 `app_ops.query_observation_candidate` / `app_ops.query_observability_readiness`，登记工单搜索、商品搜索、管理员 Dashboard、账单列表、库存看板、薪资汇总的诊断入口。
-- 新增 `lib/ops-readiness.ts`，后台 `/owner/pigsty` 直接读取调度/观测 readiness。
-- 新增 ADMIN-only `/owner/pigsty` 运维页，展示扩展状态、推荐步骤、cron 调度 SQL、取消 SQL、手工 curl 和查询诊断 SQL。
+- 调度/观测 readiness 由运维直接查询上述 `app_ops` 视图读取，应用内没有对应页面。
 - 不在 migration 里直接调用 `cron.schedule`，避免开发库或未配置 secret 的生产库自动开始执行任务。
 
 验收：
@@ -283,8 +281,6 @@ Pigsty 中存在数据库认证、安全或 JWT 相关扩展，但它们不适�
 - `pg_stat_statements` 未 preload、`compute_query_id` 未启用时，查询诊断 readiness 明确报告 blocker。
 - `auto_explain` 只作为诊断窗口使用，建议关闭参数日志或设置 `auto_explain.log_parameter_max_length = 0`，避免薪资/客户信息进入 PG 日志。
 - `index_advisor` 只用于诊断环境输出建议，不直接把建议索引自动写进生产 migration。
-- `/owner/pigsty` 受 `ops:pigsty:view` 权限保护；未登录访问跳转登录，非 ADMIN 不出现在菜单里。
-- readiness 相关 migration 未应用时，页面显示具体错误面板，不应 500。
 
 ## 迁移约束
 

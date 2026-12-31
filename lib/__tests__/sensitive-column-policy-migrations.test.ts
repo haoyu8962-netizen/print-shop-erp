@@ -5,8 +5,7 @@ import { describe, expect, it } from 'vitest';
 // Contract: every row that the migration chain registers in
 // app_ops.sensitive_column_policy must point at a column that still exists in
 // prisma/schema.prisma, or be removed by a later migration. Otherwise the
-// readiness view reports `sensitive_policy_references_missing_columns` and
-// /owner/pigsty can never become ready (2026-09-24 客服 / 厨师删表删列遗漏).
+// readiness view reports `sensitive_policy_references_missing_columns`.
 
 const MIGRATIONS_DIR = path.join(process.cwd(), 'prisma/migrations');
 const PRUNE_MIGRATION = '20260924150000_prune_removed_sensitive_column_policies';

@@ -23,14 +23,6 @@ applies_to: repository source at last_verified
 - `closeProductionWageSupplementAction(previous, form)`（ADMIN，`production:manage`）：表单字段 `supplementId`、`revision`（整数）、`reason`（1–500 字核对依据）。只允许 `DUE → DISMISSED` 一次，并写 `PRODUCTION_WAGE_SUPPLEMENT_CLOSED` 工单日志；版本不符或已关闭返回「待补发记录已变化，请刷新后核对」。页面在确认层核对后果后才提交。
 - `cancelReworkOrderAction(orderId, previous, form)`（`order:change:review`，命令内仅 ADMIN）：字段 `reason`、`expectedRevision`、`expectedEditVersion`、`expectedWorkOrderVersion`、`requestKey`，简化生产再带 `expectedProductionFactsToken`。只允许免费重做单（`REWORK` + `NO_CHARGE`）在任一地址发货前取消；结算 0 元，已产生的工资行与待补发全部保留。预览 `retainedWages` 与日志 `retainedProductionWages` 同时计入 `ProductionWage` 与 `ProductionWageSupplement`，日志另记 `retainedWageSupplements`。成功后刷新工单、排产、师傅任务与两个工资页（`/owner/salary/piecework`、`/worker/salary`）。
 
-## 历史财务看板文件（2026-10-07）
-
-`GET /historical-finance/[file]` 使用 ERP 会话及 `requireSessionPermission('report:all')`，每次核对数据库中的账号状态与角色；只有当前有效管理员可读。入口为 `/owner/historical-finance`，位于财务结算菜单。
-
-HTML、JS、CSS、CSV、Markdown 全部使用同一授权，返回 `Cache-Control: private, no-store`。直接打开 `/historical-finance/index.html` 时，未登录、会话过期或账号已停用/删除者返回 307 至 `/login?from=<原站内路径及查询参数>`，登录成功后返回看板；有效账号没有权限时返回 403，不跳登录，避免循环。JS、CSS、CSV、Markdown 等文件的未授权请求仍返回 401。已授权请求中不存在、不合法路径与符号链接返回 404。仅接受单层小写文件名和上述扩展名。数据库异常或目录配置缺失按服务异常处理，不开放读取。
-
-`HISTORICAL_FINANCE_DIR` 是服务器私有绝对目录，不能放在 `public/`，不能通过 Nginx alias 或对象存储另开公开地址。该接口只读历史快照，不导入 ERP 业务表。数据说明和部署步骤见 [部署指南](docs/部署指南.md#历史财务看板)。
-
 ## 管理员经营分析 CSV（本地候选，2026-10-03）
 
 `GET /api/owner/analytics/export`：会话经 `requireSessionPermission('report:all')` 核对当前账号，仅管理员可导出。

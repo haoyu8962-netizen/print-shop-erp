@@ -23,7 +23,6 @@ export type IconName =
   | 'Stamp'
   | 'Bell'
   | 'FileArchive'
-  | 'Database'
   | 'Settings';
 
 export type AdminModuleStatus = 'implemented' | 'placeholder';
@@ -135,18 +134,6 @@ export const ADMIN_MODULES: readonly AdminModuleMetadata[] = [
     menuSection: 'workflow',
     status: 'implemented',
     menuOrder: 15,
-    menuRoles: [Role.ADMIN],
-    requiredPermission: 'report:all',
-  },
-  {
-    id: 'owner.historicalFinance',
-    label: '历史财务看板',
-    routeBase: '/owner/historical-finance',
-    iconName: 'TrendingUp',
-    breadcrumbLabel: '历史财务看板',
-    menuSection: 'finance',
-    status: 'implemented',
-    menuOrder: 35,
     menuRoles: [Role.ADMIN],
     requiredPermission: 'report:all',
   },
@@ -344,18 +331,6 @@ export const ADMIN_MODULES: readonly AdminModuleMetadata[] = [
     menuOrder: 135,
     menuRoles: [Role.ADMIN],
     requiredPermission: 'setting:manage',
-  },
-  {
-    id: 'owner.pigsty',
-    label: 'Pigsty 运维',
-    routeBase: '/owner/pigsty',
-    iconName: 'Database',
-    breadcrumbLabel: 'Pigsty 运维',
-    menuSection: 'operations',
-    status: 'implemented',
-    menuOrder: 150,
-    menuRoles: [Role.ADMIN],
-    requiredPermission: 'ops:pigsty:view',
   },
   {
     id: 'owner.backgroundJobs',

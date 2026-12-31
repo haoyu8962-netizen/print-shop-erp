@@ -1064,7 +1064,6 @@ function ownerRoutes(data: WorkerUiFixture): readonly AdminRoute[] {
     { name: 'salary', path: '/owner/salary', readyHeading: '薪资总览' },
     { name: 'salary-daily-detail', path: `/owner/salary/daily/${data.salaryId}`, readyHeading: `E2E 开机仔 ${data.salaryDate.replaceAll('-', '/')}` },
     { name: 'warehouses', path: '/owner/warehouses', readyHeading: '仓库/库位' },
-    { name: 'pigsty', path: '/owner/pigsty', readyHeading: 'Pigsty 运维' },
     { name: 'settings', path: '/owner/settings', readyHeading: '系统设置' },
     { name: 'notifications', path: '/owner/notifications', readyHeading: '推送配置', prepareGateState: async (page) => {
       // A table can fit the viewport while squeezing Chinese event names into

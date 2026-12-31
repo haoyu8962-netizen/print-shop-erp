@@ -19,7 +19,6 @@ import {
   ChevronRight,
   ClipboardList,
   Clock,
-  Database,
   FileArchive,
   FileText,
   LayoutDashboard,
@@ -80,7 +79,6 @@ const ICONS: Record<IconName, LucideIcon> = {
   Stamp,
   Bell,
   FileArchive,
-  Database,
   Settings,
 };
 

@@ -28,8 +28,6 @@ import {
   DESIGN_BUNDLE_DISPLAY_STATUS,
   DESIGN_BUNDLE_DISPLAY_STATUS_REGISTRY,
   NOTIFICATION_STATUS_REGISTRY,
-  OPS_READINESS_DISPLAY_STATUS,
-  OPS_READINESS_STATUS_REGISTRY,
   ORDER_CHANGE_REQUEST_STATUS_REGISTRY,
   ORDER_CHANGE_REQUEST_TYPE_REGISTRY,
   ORDER_EXPORT_STATUS_REGISTRY,
@@ -45,16 +43,12 @@ import {
   RULE_CENTER_EFFECT_REGISTRY,
   SALARY_FLOOR_DISPLAY_STATUS,
   SALARY_FLOOR_STATUS_REGISTRY,
-  SENSITIVE_COLUMN_MASKING_STATUS,
-  SENSITIVE_COLUMN_MASKING_STATUS_REGISTRY,
   SHIPMENT_STATUS_REGISTRY,
   activeStatusDefinition,
   notificationStatusDefinition,
-  opsReadinessDefinition,
   paymentStatusDefinition,
   promisedDateAlertDefinition,
   salaryFloorStatusDefinition,
-  sensitiveColumnMaskingDefinition,
   statusFilterLabel,
   type StatusDefinition,
   type StatusTone,
@@ -175,12 +169,6 @@ describe('status registry', () => {
     expect(Object.keys(SALARY_FLOOR_STATUS_REGISTRY).sort()).toEqual(
       Object.values(SALARY_FLOOR_DISPLAY_STATUS).sort(),
     );
-    expect(Object.keys(OPS_READINESS_STATUS_REGISTRY).sort()).toEqual(
-      Object.values(OPS_READINESS_DISPLAY_STATUS).sort(),
-    );
-    expect(
-      Object.keys(SENSITIVE_COLUMN_MASKING_STATUS_REGISTRY).sort(),
-    ).toEqual(Object.values(SENSITIVE_COLUMN_MASKING_STATUS).sort());
     expect(Object.keys(PROMISED_DATE_ALERT_REGISTRY).sort()).toEqual(
       Object.values(PROMISED_DATE_ALERT_STATUS).sort(),
     );
@@ -320,18 +308,6 @@ describe('status registry', () => {
       SALARY_FLOOR_STATUS_REGISTRY[SALARY_FLOOR_DISPLAY_STATUS.AT_FLOOR].tone,
     ).toBe('neutral');
     expect(
-      OPS_READINESS_STATUS_REGISTRY[OPS_READINESS_DISPLAY_STATUS.BLOCKED].tone,
-    ).toBe('warning');
-    expect(
-      OPS_READINESS_STATUS_REGISTRY[OPS_READINESS_DISPLAY_STATUS.NOT_ENABLED]
-        .tone,
-    ).toBe('neutral');
-    expect(
-      SENSITIVE_COLUMN_MASKING_STATUS_REGISTRY[
-        SENSITIVE_COLUMN_MASKING_STATUS.LABEL_PENDING
-      ].tone,
-    ).toBe('warning');
-    expect(
       PROMISED_DATE_ALERT_REGISTRY[PROMISED_DATE_ALERT_STATUS.DUE_SOON].tone,
     ).toBe('warning');
     expect(RULE_CENTER_EFFECT_REGISTRY.mixed.tone).toBe('neutral');
@@ -435,14 +411,6 @@ describe('status registry', () => {
       SALARY_FLOOR_STATUS_REGISTRY[SALARY_FLOOR_DISPLAY_STATUS.ABOVE_FLOOR]
         .tone,
     ).toBe('success');
-    expect(
-      OPS_READINESS_STATUS_REGISTRY[OPS_READINESS_DISPLAY_STATUS.READY].tone,
-    ).toBe('success');
-    expect(
-      SENSITIVE_COLUMN_MASKING_STATUS_REGISTRY[
-        SENSITIVE_COLUMN_MASKING_STATUS.LABEL_APPLIED
-      ].tone,
-    ).toBe('success');
     // 业务状态注册表的约定：圆点标记「在途 / 需要跟进」，落定的 success
     // 终态不带点。RULE_CENTER_EFFECT_REGISTRY 例外——它标的是规则的生效
     // 方式而不是一件事的进度，圆点在那里只用来把三种具体生效方式与
@@ -475,29 +443,6 @@ describe('status registry', () => {
     expect(salaryFloorStatusDefinition(1).label).toBe('计件高于保底');
     expect(salaryFloorStatusDefinition(0).label).toBe('计件等于保底');
     expect(salaryFloorStatusDefinition(-1).label).toBe('按保底补足');
-
-    expect(opsReadinessDefinition(true, [])).toEqual(
-      OPS_READINESS_STATUS_REGISTRY[OPS_READINESS_DISPLAY_STATUS.READY],
-    );
-    expect(opsReadinessDefinition(true, ['ignored'])).toEqual(
-      OPS_READINESS_STATUS_REGISTRY[OPS_READINESS_DISPLAY_STATUS.READY],
-    );
-    expect(opsReadinessDefinition(false, ['pg_cron 未安装'])).toEqual(
-      OPS_READINESS_STATUS_REGISTRY[OPS_READINESS_DISPLAY_STATUS.BLOCKED],
-    );
-    expect(opsReadinessDefinition(false, [])).toEqual(
-      OPS_READINESS_STATUS_REGISTRY[OPS_READINESS_DISPLAY_STATUS.NOT_ENABLED],
-    );
-
-    expect(
-      sensitiveColumnMaskingDefinition('anon_security_label', true).label,
-    ).toBe('标签已应用');
-    expect(
-      sensitiveColumnMaskingDefinition('anon_security_label', false).label,
-    ).toBe('待应用标签');
-    expect(sensitiveColumnMaskingDefinition('export_redaction', false).label).toBe(
-      '需导出流程处理',
-    );
   });
 
   it('renders promised-date alerts with the day count baked into the label', () => {

@@ -88,7 +88,7 @@ inventory: UI现状盘点.md
 
 ### P1-2 裸表补横滚容器（§5.1、§8） — ✅ 2026-09-09 完成
 
-- 文件：`app/(admin)/foreman/materials/page.tsx:96`、`app/(admin)/owner/pigsty/page.tsx`（6 张表）、`app/(admin)/owner/salary/daily/page.tsx`、`owner/salary/hourly/page.tsx`、`owner/salary/piecework/page.tsx`、原客服工资列表页（已退役，`3bb2e21a`）、`app/(admin)/owner/background-jobs/page.tsx`、`app/(admin)/owner/notifications/page.tsx`（4 张表）。
+- 文件：`app/(admin)/foreman/materials/page.tsx:96`、原 Pigsty 运维页（6 张表，2026-12-30 已删除）、`app/(admin)/owner/salary/daily/page.tsx`、`owner/salary/hourly/page.tsx`、`owner/salary/piecework/page.tsx`、原客服工资列表页（已退役，`3bb2e21a`）、`app/(admin)/owner/background-jobs/page.tsx`、`app/(admin)/owner/notifications/page.tsx`（4 张表）。
 - 验收：`admin-responsive` 在 375×667 与 393×852 无 `root-horizontal-overflow` / `viewport-x`；表格容器可键盘聚焦。
 - 代价：8 文件。
 - 完成记录：盘点时这 8 页其实已有手写 `role="region" tabIndex={0} overflow-x-auto` 包裹（无横向溢出风险），缺的是共享语义与滚动提示；17 个包裹全部替换为 `TableScrollArea`（自带 scroll cue，`piecework/page.tsx` 两张表补上了原本缺失的焦点圈）。剩余同形手写包裹 15 处登记为 P2-11。
@@ -226,7 +226,7 @@ inventory: UI现状盘点.md
 
 ### P2-14 启停徽章与运维 tone 的残余站点（§6）
 
-- 文件：`components/business/product/ProductsTable.tsx` 与另一处仍用 shadcn `Badge` 表达启停（P2-1 校验登记在 notDone）；`app/(admin)/owner/pigsty/page.tsx` 5 处 StatCard 仍由 readiness 布尔本地推导 tone 与文案（与新建的 `OpsReadinessBadge` 并存）。
+- 文件：`components/business/product/ProductsTable.tsx` 与另一处仍用 shadcn `Badge` 表达启停（P2-1 校验登记在 notDone）；原 Pigsty 运维页（2026-12-30 已删除）5 处 StatCard 仍由 readiness 布尔本地推导 tone 与文案（与新建的 `OpsReadinessBadge` 并存）。
 - 做法：前者改 `ActiveStatusBadge`；后者把 StatCard 的 tone/文案接 `opsReadinessDefinition`。
 - 代价：3 文件。
 

@@ -58,7 +58,7 @@ describe('getAdminMenuItems', () => {
       '规则',
       '系统管理',
     ]);
-    expect(items).toHaveLength(37);
+    expect(items).toHaveLength(35);
     expect(items.map((i) => i.label)).toEqual([
       '管理工作台',
       '经营概览',
@@ -71,7 +71,6 @@ describe('getAdminMenuItems', () => {
       '车间用料',
       '工时录入',
       '账单',
-      '历史财务看板',
       '薪资总览',
       '工序计件结算',
       '历史日薪档案',
@@ -96,7 +95,6 @@ describe('getAdminMenuItems', () => {
       '系统设置',
       '推送配置',
       '后台任务',
-      'Pigsty 运维',
     ]);
     // P1 #1 Slice A：/owner/page.tsx 已落地，Dashboard href 不再是 `#`
     // placeholder。锁住，防止未来回退时 sidebar 又指 404 路由。
@@ -118,9 +116,6 @@ describe('getAdminMenuItems', () => {
     const notif = items.find((i) => i.label === '推送配置');
     expect(notif?.href).toBe('/owner/notifications');
     expect(notif?.requiredPermission).toBe('notification:config');
-    const pigsty = items.find((i) => i.label === 'Pigsty 运维');
-    expect(pigsty?.href).toBe('/owner/pigsty');
-    expect(pigsty?.requiredPermission).toBe('ops:pigsty:view');
     const backgroundJobs = items.find((i) => i.label === '后台任务');
     expect(backgroundJobs?.href).toBe('/owner/background-jobs');
     expect(backgroundJobs?.requiredPermission).toBe('ops:jobs:manage');
@@ -436,7 +431,7 @@ describe('全局侧栏与模块目录', () => {
     const global = getAdminSidebarGroups(full);
     const rules = full.flatMap((group) => group.items).find((item) => item.href === '/owner/rules');
     expect(rules?.children).toHaveLength(11);
-    expect(flatten(global)).toHaveLength(26);
+    expect(flatten(global)).toHaveLength(24);
     expect(flatten(global).every((item) => !item.children?.length)).toBe(true);
     expect(getActiveAdminMenuHref('/owner/rules/customer-pricing', flatten(global), new URLSearchParams('section=machine'))).toBe('/owner/rules');
     expect(getActiveAdminMenuHref('/owner/rules/customer-pricing', rules!.children!, new URLSearchParams('section=machine'))).toBe('/owner/rules/customer-pricing?section=machine');

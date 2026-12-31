@@ -53,7 +53,6 @@ const SEGMENT_LABELS: Record<string, string> = {
   analytics: '经营概览',
   cdr: 'CDR 汇总下载',
   'order-changes': '工单修改申请',
-  pigsty: 'Pigsty 运维',
   salary: '薪资',
   daily: '历史日薪档案',
   piecework: '工序计件结算',

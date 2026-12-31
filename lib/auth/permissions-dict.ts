@@ -74,7 +74,6 @@ export const PERMISSIONS = {
 
   // 运维
   'setting:manage':             [Role.ADMIN],
-  'ops:pigsty:view':            [Role.ADMIN],
   'ops:jobs:manage':            [Role.ADMIN],
 
   // 账号管理

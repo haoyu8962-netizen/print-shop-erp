@@ -24,7 +24,7 @@ test.describe('automation smoke', () => {
     page,
   }) => {
     for (const path of [
-      '/owner/pigsty',
+      '/owner/settings',
       RULE_CENTER_HREFS.root,
       '/orders?q=CODX-E2E-ORDER-001',
       '/foreman/materials?q=CODX-E2E-MAT-001',
@@ -286,7 +286,7 @@ test.describe('automation smoke', () => {
     await expect(ruleSubmenu.getByRole('link', { name: '价格版本', exact: true })).toHaveAttribute('aria-current', 'page');
   });
 
-  test('ADMIN can open Pigsty readiness and search core ERP surfaces', async ({
+  test('ADMIN can search core ERP surfaces', async ({
     page,
   }) => {
     test.setTimeout(45_000);
@@ -295,14 +295,12 @@ test.describe('automation smoke', () => {
     const fixture = await seedSearchSmokeFixtures({ ownerId });
 
     await login(page, {
-      from: '/owner/pigsty',
+      from: '/owner/settings',
       username: E2E_USERS.owner.username,
       password: E2E_PASSWORD,
     });
 
-    await expect(page.getByRole('heading', { name: 'Pigsty 运维' })).toBeVisible();
-    await expect(page.getByText('搜索索引预检')).toBeVisible();
-    await expect(page.getByText('pg_pinyin').first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: '系统设置' })).toBeVisible();
     await expectNoNextErrorOverlay(page);
 
     await page.goto(`${RULE_CENTER_HREFS.productReferences}?q=${fixture.productCode}`);
