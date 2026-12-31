@@ -29,7 +29,7 @@ vi.mock('@/actions/admin-order-workflow', () => ({
   settleFactoryOrderAction: vi.fn(),
 }));
 vi.mock('@/actions/order', () => ({
-  previewOrderPricingReviewAction: vi.fn(), finalizeOrderPricingAction: vi.fn(), shipOrderAction: vi.fn(),
+  previewOrderPricingReviewAction: vi.fn(), finalizeOrderPricingAction: vi.fn(),
   previewOrderChangeRequestPricingAction: vi.fn(),
   previewOrderCancellationSettlementAction: vi.fn(),
   reviewOrderChangeRequestAction: vi.fn(),

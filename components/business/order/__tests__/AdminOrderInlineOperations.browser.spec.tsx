@@ -6,12 +6,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { commands, page } from 'vitest/browser';
 import type { OrderPricingReviewPreview } from '@/lib/order/pricing-review';
 
-const { previewAction, finalizeAction, shipAction, refresh, completed } = vi.hoisted(() => ({
-  previewAction: vi.fn(), finalizeAction: vi.fn(), shipAction: vi.fn(), refresh: vi.fn(), completed: vi.fn(),
+const { previewAction, finalizeAction, refresh, completed } = vi.hoisted(() => ({
+  previewAction: vi.fn(), finalizeAction: vi.fn(), refresh: vi.fn(), completed: vi.fn(),
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 vi.mock('next/link', () => ({ __esModule: true, default: ({ prefetch, ...props }: ComponentProps<'a'> & { prefetch?: boolean }) => { void prefetch; return <a {...props} />; } }));
-vi.mock('@/actions/order', () => ({ previewOrderPricingReviewAction: previewAction, finalizeOrderPricingAction: finalizeAction, shipOrderAction: shipAction }));
+vi.mock('@/actions/order', () => ({ previewOrderPricingReviewAction: previewAction, finalizeOrderPricingAction: finalizeAction }));
 vi.mock('@/actions/order-fulfillment-pricing', () => ({ previewFulfillmentPricingAction: vi.fn(), finalizeFulfillmentPricingAction: vi.fn() }));
 import { AdminOrderInlineOperations } from '../AdminOrderInlineOperations';
 
@@ -44,7 +44,6 @@ beforeEach(() => {
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
   previewAction.mockResolvedValue({ status: 'success', preview: pricingPreview() });
   finalizeAction.mockResolvedValue({ status: 'error', message: '工单已更新，请重新预览' });
-  shipAction.mockResolvedValue({ status: 'success' });
 });
 afterEach(() => {
   flushSync(() => root.unmount()); host.remove();
@@ -101,15 +100,14 @@ it('pricing links preserve the current detail anchor; confirmation retains error
   await expect.element(page.getByLabelText('确认金额（元）')).toHaveValue('45.50');
 });
 
-it('shipping directs users to the per-address registration without calling the old writer', async () => {
+it('shipping directs users to the per-address registration', async () => {
   await open('shipping');
   await expect.element(page.getByRole('link', { name: '前往登记物流' })).toHaveAttribute('href', '/orders/inline-order#shipment-registration');
-  expect(shipAction).not.toHaveBeenCalled();
 });
 
 it.each(['pricing'] as const)('%s completes and reports once after its pending form is collapsed', async (kind) => {
   let finish!: (result: { status: 'success' }) => void;
-  const action = kind === 'pricing' ? finalizeAction : shipAction;
+  const action = finalizeAction;
   action.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
   await page.viewport(393, 852);
   await open(kind, completed);

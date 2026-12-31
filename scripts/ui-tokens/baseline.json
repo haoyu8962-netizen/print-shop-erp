@@ -166,15 +166,6 @@
     },
     {
       "rule": "money",
-      "file": "components/business/order/ShipOrderForm.tsx",
-      "text": "return normalized ? `¥${normalized}` : '待填写';",
-      "clause": "§4.1",
-      "migration": "P0-1",
-      "count": 1,
-      "reason": "用户输入运费的原样回显，服务端确认后走 formatMoney"
-    },
-    {
-      "rule": "money",
       "file": "app/(admin)/foreman/outsource/[id]/page.tsx",
       "text": "remainingAmount={remainingAmount?.toFixed(2) ?? '0.00'}",
       "clause": "§4.1",

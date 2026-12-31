@@ -135,9 +135,6 @@ vi.mock('@/components/business/order/SubmitOrderButton', () => ({
 vi.mock('@/components/business/order/CancelOrderForm', () => ({
   CancelOrderForm: () => null,
 }));
-vi.mock('@/components/business/order/ShipOrderForm', () => ({
-  ShipOrderForm: () => <div>ship-order-form</div>,
-}));
 vi.mock('@/components/business/order/FinishOrderButton', () => ({
   FinishOrderButton: () => null,
 }));

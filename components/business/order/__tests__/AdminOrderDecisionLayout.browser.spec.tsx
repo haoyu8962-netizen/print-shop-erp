@@ -19,7 +19,7 @@ vi.mock('next/link', () => ({
   },
 }));
 vi.mock('@/actions/order', () => ({
-  previewOrderPricingReviewAction: vi.fn(), finalizeOrderPricingAction: vi.fn(), shipOrderAction: vi.fn(),
+  previewOrderPricingReviewAction: vi.fn(), finalizeOrderPricingAction: vi.fn(),
   previewOrderChangeRequestPricingAction: previewAction,
   previewOrderCancellationSettlementAction: vi.fn(),
   reviewOrderChangeRequestAction: vi.fn(),
