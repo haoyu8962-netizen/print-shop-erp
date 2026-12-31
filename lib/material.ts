@@ -80,6 +80,7 @@ export type MaterialSummary = Pick<
   | 'currentStock'
   | 'safetyStock'
   | 'averageCost'
+  | 'outOfStock'
   | 'isActive'
   | 'createdAt'
   | 'updatedAt'
@@ -167,6 +168,7 @@ const MATERIAL_SELECT = {
   currentStock: true,
   safetyStock: true,
   averageCost: true,
+  outOfStock: true,
   isActive: true,
   createdAt: true,
   updatedAt: true,
@@ -543,6 +545,30 @@ export async function setMaterialActive(
     return tx.material.update({
       where: { id },
       data: { isActive },
+      select: MATERIAL_SELECT,
+    });
+  });
+}
+
+/** 纸张缺货标记。缺货的纸张仍在目录中显示，新工单不能选用，已选用的不能提交。 */
+export async function setPaperOutOfStock(
+  id: string,
+  outOfStock: boolean,
+): Promise<MaterialSummary> {
+  return db.$transaction(async (tx) => {
+    await acquirePriceRuleSnapshotWriteLock(tx);
+    const target = await tx.material.findUnique({
+      where: { id },
+      select: MATERIAL_SELECT,
+    });
+    if (!target || target.category !== MaterialCategory.PAPER) {
+      throw new MaterialInvariantError('目标纸张不存在或不属于纸张分类');
+    }
+    if (target.outOfStock === outOfStock) return target;
+
+    return tx.material.update({
+      where: { id },
+      data: { outOfStock },
       select: MATERIAL_SELECT,
     });
   });

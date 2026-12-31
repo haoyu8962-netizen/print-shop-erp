@@ -131,7 +131,12 @@ export function RulePaperWorkspace({
                     </div>
                   </dl>
 
-                  <div className="flex items-center gap-3 sm:w-32 sm:justify-end">
+                  <div className="flex flex-wrap items-center gap-3 sm:min-w-32 sm:justify-end">
+                    {paper.outOfStock ? (
+                      <StatusBadge tone="warning" dot>
+                        缺货
+                      </StatusBadge>
+                    ) : null}
                     <StatusBadge
                       tone={paper.isActive ? 'success' : 'neutral'}
                       dot={paper.isActive}

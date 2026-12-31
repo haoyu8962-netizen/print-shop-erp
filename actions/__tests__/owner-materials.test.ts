@@ -17,6 +17,7 @@ const {
     createMaterial: vi.fn(),
     updateMaterial: vi.fn(),
     setMaterialActive: vi.fn(),
+    setPaperOutOfStock: vi.fn(),
     createMaterialTransaction: vi.fn(),
     getMaterialSummary: vi.fn(),
   },
@@ -46,6 +47,7 @@ vi.mock('@/lib/material', () => ({
   createMaterial: materialMock.createMaterial,
   updateMaterial: materialMock.updateMaterial,
   setMaterialActive: materialMock.setMaterialActive,
+  setPaperOutOfStock: materialMock.setPaperOutOfStock,
   createMaterialTransaction: materialMock.createMaterialTransaction,
   getMaterialSummary: materialMock.getMaterialSummary,
   MaterialInvariantError: MockMaterialInvariantError,
@@ -62,6 +64,7 @@ import {
   createPaperTransactionAction,
   createMaterialTransactionAction,
   setPaperActiveAction,
+  setPaperOutOfStockAction,
   setMaterialActiveAction,
   updatePaperAction,
   updateMaterialAction,
@@ -97,6 +100,7 @@ beforeEach(() => {
   materialMock.createMaterial.mockReset();
   materialMock.updateMaterial.mockReset();
   materialMock.setMaterialActive.mockReset();
+  materialMock.setPaperOutOfStock.mockReset();
   materialMock.createMaterialTransaction.mockReset();
   materialMock.getMaterialSummary.mockReset();
   revalidatePathMock.mockReset();
@@ -404,6 +408,63 @@ describe('setMaterialActiveAction', () => {
     );
     const result = await setMaterialActiveAction('mat1', false);
     expect(result.status).toBe('error');
+  });
+});
+
+describe('setPaperOutOfStockAction', () => {
+  it('requires material:manage before touching the paper', async () => {
+    permissionsMock.requirePermission.mockImplementation(async () => {
+      throw new UnauthorizedError('未登录');
+    });
+
+    await expect(setPaperOutOfStockAction('paper-1', true)).rejects.toBeInstanceOf(
+      UnauthorizedError,
+    );
+    expect(permissionsMock.requirePermission).toHaveBeenCalledWith('material:manage');
+    expect(materialMock.setPaperOutOfStock).not.toHaveBeenCalled();
+  });
+
+  it('marks the paper out of stock and refreshes the pages that list papers', async () => {
+    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
+    materialMock.setPaperOutOfStock.mockResolvedValue({ id: 'paper-1', outOfStock: true });
+
+    const result = await setPaperOutOfStockAction('paper-1', true);
+
+    expect(result).toEqual({ status: 'success', message: '纸张已标记为缺货' });
+    expect(materialMock.setPaperOutOfStock).toHaveBeenCalledWith('paper-1', true);
+    expect(revalidatePathMock).toHaveBeenCalledWith('/owner/rules/papers');
+    expect(revalidatePathMock).toHaveBeenCalledWith('/owner/rules/papers/paper-1');
+    expect(revalidatePathMock).toHaveBeenCalledWith('/workbench');
+    expect(revalidatePathMock).toHaveBeenCalledWith('/orders/new');
+  });
+
+  it('restores supply', async () => {
+    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
+    materialMock.setPaperOutOfStock.mockResolvedValue({ id: 'paper-1', outOfStock: false });
+
+    const result = await setPaperOutOfStockAction('paper-1', false);
+
+    expect(result).toEqual({ status: 'success', message: '纸张已恢复供应' });
+    expect(materialMock.setPaperOutOfStock).toHaveBeenCalledWith('paper-1', false);
+  });
+
+  it('maps a rejected target to an error without refreshing pages', async () => {
+    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
+    materialMock.setPaperOutOfStock.mockRejectedValueOnce(
+      new MockMaterialInvariantError('目标纸张不存在或不属于纸张分类'),
+    );
+
+    const result = await setPaperOutOfStockAction('foil-1', true);
+
+    expect(result).toEqual({ status: 'error', message: '目标纸张不存在或不属于纸张分类' });
+    expect(revalidatePathMock).not.toHaveBeenCalled();
+  });
+
+  it('rethrows unknown errors', async () => {
+    permissionsMock.requirePermission.mockResolvedValue(ownerActor);
+    materialMock.setPaperOutOfStock.mockRejectedValueOnce(new Error('db down'));
+
+    await expect(setPaperOutOfStockAction('paper-1', true)).rejects.toThrow('db down');
   });
 });
 

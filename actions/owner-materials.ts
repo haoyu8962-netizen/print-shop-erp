@@ -31,6 +31,7 @@ import {
   MaterialNameConflictError,
   MaterialUnitChangeError,
   setMaterialActive,
+  setPaperOutOfStock,
   updateMaterial,
 } from '@/lib/material';
 import { ACTIVE_PAPER_NAME_UNIQUE_TARGETS } from '@/lib/material-paper-identity';
@@ -259,6 +260,28 @@ export async function setPaperActiveAction(
     return { status: 'error', message: '目标纸张不存在或不属于纸张分类' };
   }
   return applyMaterialActive(id, isActive);
+}
+
+/** 纸张缺货开关。`outOfStock` 由页面按当前状态绑定，表单本身没有输入项。 */
+export async function setPaperOutOfStockAction(
+  id: string,
+  outOfStock: boolean,
+): Promise<MaterialMutationResult> {
+  await requirePermission('material:manage');
+  try {
+    await setPaperOutOfStock(id, outOfStock);
+  } catch (err) {
+    const invariant = mapInvariantError(err, MaterialInvariantError);
+    if (invariant) return invariant;
+    throw err;
+  }
+
+  revalidateMaterialPaths(id);
+  revalidatePaths(['/workbench', '/orders/new']);
+  return {
+    status: 'success',
+    message: outOfStock ? '纸张已标记为缺货' : '纸张已恢复供应',
+  };
 }
 
 // 签名适配层：权限闸口在 createMaterialTransactionWithScope 的 requirePermission。

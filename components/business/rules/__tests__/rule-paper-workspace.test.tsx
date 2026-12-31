@@ -20,6 +20,7 @@ function paper(
     currentStock: 0,
     safetyStock: null,
     averageCost: null,
+    outOfStock: false,
     isActive: true,
     createdAt: new Date('2026-08-01T00:00:00.000Z'),
     updatedAt: new Date('2026-08-01T00:00:00.000Z'),
@@ -75,6 +76,31 @@ describe('RulePaperWorkspace', () => {
     expect(html).not.toContain('纸张表!A4:C4');
     expect(html).not.toContain('<table');
     expect(html).not.toContain('参考平均成本');
+    expect(html).not.toContain('缺货');
+  });
+
+  it('只给标记缺货的纸张显示缺货标签', () => {
+    const html = renderToStaticMarkup(
+      <RulePaperWorkspace
+        papers={[
+          paper({ id: 'pearl-160', name: '160g珠光艳闪', outOfStock: true }),
+          paper({ id: 'touch-200', name: '200g触感纸' }),
+        ]}
+        routeBase="/owner/rules/papers"
+        query=""
+        hiddenSearchParams={{ pageSize: 20 }}
+        pagination={{
+          page: 1,
+          pageCount: 1,
+          total: 2,
+          pageSize: 20,
+          queryParams: { page: 1, pageSize: 20 },
+        }}
+      />,
+    );
+
+    expect(html.match(/缺货/g)).toHaveLength(1);
+    expect(html.indexOf('缺货')).toBeLessThan(html.indexOf('200g触感纸'));
   });
 
   it('保留真实搜索条件和服务端分页链接', () => {

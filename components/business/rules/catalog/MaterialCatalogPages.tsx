@@ -27,8 +27,8 @@ import {
 import { MaterialsTable } from '@/components/business/material/MaterialsTable';
 import { StockTransactionForm } from '@/components/business/material/StockTransactionForm';
 import { ToggleMaterialActiveButton } from '@/components/business/material/ToggleMaterialActiveButton';
-import { buttonVariants } from '@/components/ui/button';
-import { PageHeader, TableEmptyState, TableScrollArea, ReceiptNotice, FormPageContainer } from '@/components/ui-business';
+import { TogglePaperOutOfStockButton } from '@/components/business/material/TogglePaperOutOfStockButton';import { buttonVariants } from '@/components/ui/button';
+import { PageHeader, StatusBadge, TableEmptyState, TableScrollArea, ReceiptNotice, FormPageContainer } from '@/components/ui-business';
 import { readReceipt } from '@/lib/admin/receipt';
 import { ActiveStatusBadge } from '@/components/business/master-data/ActiveStatusBadge';
 import { RuleCenterPageHeader } from '@/components/business/rules/RuleCenterPageHeader';
@@ -346,7 +346,16 @@ export async function EditMaterialCatalogItem({
             externalPriceBusinessText(material.name) || '未命名纸张'
           }`}
           effect="immediate"
-          status={<ActiveStatusBadge active={material.isActive} />}
+          status={
+            <>
+              <ActiveStatusBadge active={material.isActive} />
+              {material.outOfStock ? (
+                <StatusBadge tone="warning" dot>
+                  缺货
+                </StatusBadge>
+              ) : null}
+            </>
+          }
           subtitle={`当前库存 ${decimal(material.currentStock)} ${material.unit}`}
         />
       ) : (
@@ -372,6 +381,21 @@ export async function EditMaterialCatalogItem({
       </section>
 
       {paperOnly ? <Link href="/owner/rules/customer-pricing?section=blank" className={buttonVariants({ variant: 'outline' })}>管理空白封单价</Link> : null}
+
+      {paperOnly ? (
+        <section className="rounded-xl border bg-card p-6 shadow-sm">
+          <h2 className="mb-1 text-base font-semibold">供应状态</h2>
+          <p className="mb-4 text-sm text-muted-foreground">
+            {material.outOfStock
+              ? '这种纸张已标记缺货，销售不能选用它建单。'
+              : '这种纸张正常供应，销售可以选用它建单。'}
+          </p>
+          <TogglePaperOutOfStockButton
+            paperId={material.id}
+            outOfStock={material.outOfStock}
+          />
+        </section>
+      ) : null}
 
       <section className="rounded-xl border bg-card p-6 shadow-sm">
         <h2 className="mb-4 text-base font-semibold">库存出入库</h2>

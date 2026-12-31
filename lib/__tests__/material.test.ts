@@ -62,6 +62,7 @@ import {
   MaterialInvariantError,
   MaterialUnitChangeError,
   setMaterialActive,
+  setPaperOutOfStock,
   updateMaterial,
 } from '../material';
 import { RETIRED_PAPER_MESSAGE } from '../rules/paper-availability';
@@ -107,6 +108,7 @@ const makeMaterial = (over = {}) => ({
   currentStock: '10.00',
   safetyStock: '2.00',
   averageCost: '0.1200',
+  outOfStock: false,
   isActive: true,
   createdAt: new Date('2026-06-28T00:00:00Z'),
   updatedAt: new Date('2026-06-28T00:00:00Z'),
@@ -466,6 +468,61 @@ describe('setMaterialActive', () => {
     expect(txMock.material.findUnique.mock.invocationCallOrder[0]).toBeLessThan(
       txMock.material.update.mock.invocationCallOrder[0],
     );
+  });
+});
+
+describe('setPaperOutOfStock', () => {
+  it('marks a paper out of stock under the price rule write lock', async () => {
+    txMock.material.findUnique.mockResolvedValue(makeMaterial({ outOfStock: false }));
+    txMock.material.update.mockResolvedValue(makeMaterial({ outOfStock: true }));
+
+    const result = await setPaperOutOfStock('mat1', true);
+
+    expect(result.outOfStock).toBe(true);
+    expect(txMock.material.update.mock.calls[0][0]).toMatchObject({
+      where: { id: 'mat1' },
+      data: { outOfStock: true },
+    });
+    expect(txMock.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      txMock.material.findUnique.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('restores supply', async () => {
+    txMock.material.findUnique.mockResolvedValue(makeMaterial({ outOfStock: true }));
+    txMock.material.update.mockResolvedValue(makeMaterial({ outOfStock: false }));
+
+    await setPaperOutOfStock('mat1', false);
+
+    expect(txMock.material.update.mock.calls[0][0].data).toEqual({ outOfStock: false });
+  });
+
+  it('no-ops when the flag already matches', async () => {
+    const material = makeMaterial({ outOfStock: true });
+    txMock.material.findUnique.mockResolvedValue(material);
+
+    await expect(setPaperOutOfStock('mat1', true)).resolves.toBe(material);
+    expect(txMock.material.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects a missing material', async () => {
+    txMock.material.findUnique.mockResolvedValue(null);
+
+    await expect(setPaperOutOfStock('missing', true)).rejects.toBeInstanceOf(
+      MaterialInvariantError,
+    );
+    expect(txMock.material.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects a material that is not paper', async () => {
+    txMock.material.findUnique.mockResolvedValue(
+      makeMaterial({ category: MaterialCategory.FOIL }),
+    );
+
+    await expect(setPaperOutOfStock('mat1', true)).rejects.toThrow(
+      '目标纸张不存在或不属于纸张分类',
+    );
+    expect(txMock.material.update).not.toHaveBeenCalled();
   });
 });
 
