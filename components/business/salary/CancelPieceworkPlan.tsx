@@ -17,17 +17,20 @@ export function CancelPieceworkPlan({ workerId, targetId, hasDraft = false, onSu
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, startReview] = useTransition();
-  const [state, action, pending] = useRecoverableActionState(async (_previous: (PieceworkActionResult & { requestId: string }) | null, form: FormData) => {
+  const [state, action, pending] = useRecoverableActionState(async (_previous: PieceworkActionResult | null, form: FormData) => {
     const result = await cancelPieceworkPlanAction(null, form);
     if (result.status === 'success') onSuccess?.(result.message);
-    return { ...result, requestId: String(form.get('clientRequestId')) };
-  }, (message) => ({ ...toStatusError(message), requestId: clientRequestId }));
-  const currentError = state?.status === 'error' && state.requestId === clientRequestId ? state.message : null;
+    return result;
+  }, toStatusError);
+  const [recheckedState, setRecheckedState] = useState(state);
+  const currentError = state?.status === 'error' && state !== recheckedState ? state.message : null;
   function prepare() {
     startReview(async () => {
       const result = await recoverableCall(() => reviewPieceworkCancellationAction(workerId, targetId), toReadError);
       if (result.status === 'error') { setError(result.message); setReview(null); return; }
-      setError(null); setReview(result.review); setClientRequestId(crypto.randomUUID());
+      setError(null); setReview(result.review); setRecheckedState(state);
+      // 计划没有变化时沿用请求编号：上次提交如果已经生效，不会重复取消。
+      if (!clientRequestId || JSON.stringify(result.review) !== JSON.stringify(review)) setClientRequestId(crypto.randomUUID());
     });
   }
   return <div className="mt-4 space-y-3">

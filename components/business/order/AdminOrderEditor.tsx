@@ -205,6 +205,7 @@ export function AdminOrderEditor(props: Props) {
   );
   const [pending, startTransition] = useTransition();
   const saveInFlightRef = useRef(false);
+  const submittedRef = useRef<AdminOrderEditInput | null>(null);
   const [review, setReview] = useState<AdminOrderEditPreview | null>(null);
   const [payload, setPayload] = useState<AdminOrderEditInput | null>(null);
   const [error, setError] = useState('');
@@ -279,10 +280,18 @@ export function AdminOrderEditor(props: Props) {
       JSON.stringify(payload?.pendingChargeResolutions ?? []);
   const confirmOpen =
     review !== null && review.complete && chargesMatchPreview;
+  /** 曾经提交保存的编号只用于同样的收费内容；改了补填金额或依据就换新编号。 */
+  function requestIdFor(requestId: string, resolutions: AdminOrderEditInput['pendingChargeResolutions']) {
+    const submitted = submittedRef.current;
+    return submitted?.requestId === requestId && JSON.stringify(submitted.pendingChargeResolutions) !== JSON.stringify(resolutions)
+      ? crypto.randomUUID()
+      : requestId;
+  }
   function repriceCharges() {
     if (!payload || chargeBuild.missing.length || !matchesCurrentInput(payload)) return;
     const next = {
       ...payload,
+      requestId: requestIdFor(payload.requestId, chargeBuild.resolutions),
       pendingChargeResolutions: chargeBuild.resolutions,
     };
     setError('');
@@ -306,6 +315,7 @@ export function AdminOrderEditor(props: Props) {
     if (saveInFlightRef.current || !payload || !review || !chargesMatchPreview || !matchesCurrentInput(payload)) return;
     // The confirmation's close event can run before pending has rendered.
     saveInFlightRef.current = true;
+    submittedRef.current = payload;
     startTransition(async () => {
       try {
         const result = await saveAdminOrderEditAction(reviewedEditCommand(payload, review));

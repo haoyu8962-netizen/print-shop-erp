@@ -25,6 +25,8 @@ export function BatchPrintControls({ selectedItems, disabled, renderLayout }: {
   const [refreshFeedback, setRefreshFeedback] = useState('');
   const refreshInFlight = useRef(false);
   const inFlight = useRef(false);
+  /** 没有收到结果的请求；对同样的工单重试时沿用编号，不重复生成。 */
+  const unanswered = useRef<{ content: string; requestId: string } | null>(null);
   // 业主 2026-10-02：打开 / 下载打印文件即记已打印。交付（取文件 → 整批记录 → 交付）与其进度、
   // 失败重试放在列表外的 BatchPrintDeliveryProvider，不随选择与队列刷新重建；交付进行中不生成新文件。
   const { busy: delivering, deliver } = useBatchPrintDelivery();
@@ -99,7 +101,11 @@ export function BatchPrintControls({ selectedItems, disabled, renderLayout }: {
     const selectedLabels = selectedItems.map((item) => item.orderNo);
     setLabels(selectedLabels);
     try {
-      const result = await requestBatchPrintAction({ requestId: crypto.randomUUID(), orderIds: selectedItems.map((item) => item.id) });
+      const orderIds = selectedItems.map((item) => item.id);
+      const content = orderIds.join();
+      if (unanswered.current?.content !== content) unanswered.current = { content, requestId: crypto.randomUUID() };
+      const result = await requestBatchPrintAction({ requestId: unanswered.current.requestId, orderIds });
+      unanswered.current = null;
       if (result.status === 'queued') {
         setStatus({ status: 'pending', phase: 'queued', total: selectedLabels.length, completed: 0, issues: [] });
         setTask({ id: result.jobId, labels: selectedLabels, orderIds: selectedItems.map((item) => item.id) });
