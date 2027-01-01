@@ -1,8 +1,9 @@
 'use client';
 
-import { useActionState, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, Save } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { reloginLink, toStatusError, useRecoverableActionState } from '@/components/ui-business';
 import type { CustomerPriceBookMutationResult } from '@/actions/customer-price-books.types';
 import { usePriceWorkspaceUnsavedTierChanges } from '@/components/business/price/PriceWorkspaceNavigationGuard';
 
@@ -35,7 +36,7 @@ function MutationFeedback({ state }: { state: FormState }) {
   if (state.status === 'error') {
     return (
       <p role="alert" className="admin-wrap-anywhere text-sm text-destructive">
-        {state.message}
+        {state.message}{reloginLink(state.message)}
       </p>
     );
   }
@@ -74,9 +75,9 @@ export function CustomerPricingSectionDraftForm({
     },
     [clearUnsavedChanges, draftVersion, saveAction],
   );
-  const [submission, formAction, pending] = useActionState<Submission, FormData>(
+  const [submission, formAction, pending] = useRecoverableActionState<Submission, FormData>(
     submitAction,
-    null,
+    (message) => ({ draftVersion, result: toStatusError(message) }),
   );
   const saved = submission?.result.status === 'success';
 

@@ -1,7 +1,8 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { reloginLink, toNotOk, useRecoverableActionState } from '@/components/ui-business';
 import { useCompletionFeedback } from './WorkerCompletionFeedback';
 import { registerProductionCompletionAction } from '@/actions/production-dispatch';
 
@@ -12,11 +13,11 @@ import { registerProductionCompletionAction } from '@/actions/production-dispatc
  */
 export function WorkerQuickComplete({ job }: { job: { id: string; revision: number; plannedQty: string } }) {
   const feedback = useCompletionFeedback();
-  const [state, action, pending] = useActionState(async (previous: Awaited<ReturnType<typeof registerProductionCompletionAction>> | null, data: FormData) => {
+  const [state, action, pending] = useRecoverableActionState(async (previous: Awaited<ReturnType<typeof registerProductionCompletionAction>> | null, data: FormData) => {
     const result = await registerProductionCompletionAction(previous, data);
     if (result?.ok) feedback?.(result.message);
     return result;
-  }, null);
+  }, toNotOk);
   const [confirming, setConfirming] = useState(false);
   if (state?.ok && feedback) return null;
   if (state?.ok) return <p role="status" className="text-sm text-muted-foreground">{state.message}</p>;
@@ -27,6 +28,6 @@ export function WorkerQuickComplete({ job }: { job: { id: string; revision: numb
       <Button type="submit" className="min-h-11" disabled={pending}>{pending ? '正在登记…' : `确认完成 ${job.plannedQty} 个`}</Button>
       <Button type="button" variant="outline" className="min-h-11" disabled={pending} onClick={() => setConfirming(false)}>取消</Button>
     </form> : <Button type="button" className="min-h-11" onClick={() => setConfirming(true)}>完成生产</Button>}
-    {state && !state.ok && <p role="status" className="text-sm text-destructive">{state.message}</p>}
+    {state && !state.ok && <p role="status" className="text-sm text-destructive">{state.message}{reloginLink(state.message)}</p>}
   </div>;
 }

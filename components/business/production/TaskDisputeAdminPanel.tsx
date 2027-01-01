@@ -1,11 +1,10 @@
 'use client';
 
-import { useActionState } from 'react';
 import { ProductionTaskDisputeStatus } from '@/generated/prisma/enums';
 import { reviewTaskDisputeAction } from '@/actions/task-disputes';
 import type { TaskDisputeMutationResult } from '@/actions/task-disputes.types';
 import { Button } from '@/components/ui/button';
-import { ActionNotice, MetaList } from '@/components/ui-business';
+import { ActionNotice, MetaList, reloginLink, toStatusError, useRecoverableActionState } from '@/components/ui-business';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
 import { TaskDisputeStatusBadge } from './TaskDisputeStatusBadge';
 import { formatMoney } from '@/lib/dashboard/format';
@@ -108,10 +107,10 @@ function TaskDisputeReviewForm({
   open: boolean;
 }) {
   const bound = reviewTaskDisputeAction.bind(null, disputeId);
-  const [state, action, pending] = useActionState<
-    TaskDisputeMutationResult | null,
+  const [state, action, pending] = useRecoverableActionState<
+    TaskDisputeMutationResult,
     FormData
-  >(bound, null);
+  >(bound, toStatusError);
 
   if (state?.status === 'success') {
     return (
@@ -127,7 +126,7 @@ function TaskDisputeReviewForm({
   const decisionError =
     state?.status === 'invalid' ? state.fieldErrors.decision?.[0] : null;
   return (
-    <form action={action} aria-busy={pending} className="mt-3 space-y-2 border-t pt-3">
+    <form action={action} onReset={(event) => event.preventDefault()} aria-busy={pending} className="mt-3 space-y-2 border-t pt-3">
       <label className="block text-xs font-medium">
         处理回复
         <Textarea
@@ -148,7 +147,7 @@ function TaskDisputeReviewForm({
       ) : null}
       {state?.status === 'error' ? (
         <p role="alert" className="text-xs text-destructive">
-          {state.message}
+          {state.message}{reloginLink(state.message)}
         </p>
       ) : null}
       <p className="text-xs text-muted-foreground">本次只保存处理回复，不调整报工和工资。</p>

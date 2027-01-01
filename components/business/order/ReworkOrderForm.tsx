@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  useActionState,
   useEffect,
   useMemo,
   useRef,
@@ -19,7 +18,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { ConfirmActionController, ConfirmActionDialog } from '@/components/ui-business';
+import { ConfirmActionController, ConfirmActionDialog, reloginLink, toStatusError, useRecoverableActionState } from '@/components/ui-business';
 
 type CraftOption = {
   id: string;
@@ -81,8 +80,8 @@ async function pendingRequest(actorId: string, payload: ReworkPayload) {
 export function ReworkOrderForm({ actorId, sourceOrderId, items }: Props) {
   const router = useRouter();
   const submitButtonRef = useRef<HTMLButtonElement>(null);
-  const [state, action] = useActionState<
-    CreateReworkOrderMutationResult | null,
+  const [state, action] = useRecoverableActionState<
+    CreateReworkOrderMutationResult,
     ReworkPayload
   >(async (previous, payload) => {
     let request: Awaited<ReturnType<typeof pendingRequest>>;
@@ -98,7 +97,7 @@ export function ReworkOrderForm({ actorId, sourceOrderId, items }: Props) {
       } catch { /* 浏览器存储暂时不可用时仍可打开已创建的工单。 */ }
     }
     return result;
-  }, null);
+  }, toStatusError);
   const [pending, startTransition] = useTransition();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [cause, setCause] = useState<ReworkCause>(ReworkCause.QUALITY);
@@ -330,7 +329,7 @@ export function ReworkOrderForm({ actorId, sourceOrderId, items }: Props) {
 
       {state?.status === 'error' ? (
         <p role="alert" className="text-sm text-destructive">
-          {state.message}
+          {state.message}{reloginLink(state.message)}
         </p>
       ) : null}
       {state?.status === 'invalid' ? (

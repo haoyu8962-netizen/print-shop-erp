@@ -2,8 +2,9 @@
 
 import Decimal from 'decimal.js';
 import { formatMoney, formatMoneyDelta } from '@/lib/dashboard/format';
-import { useActionState, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { reloginLink, toNotOk, useRecoverableActionState } from '@/components/ui-business';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { allocateProductionWagesAction } from '@/actions/production-dispatch';
@@ -27,7 +28,7 @@ export function ProductionWageForm({ jobId, owner, wages, workers, lockedWorkerI
   const [requestKey] = useState(() => globalThis.crypto.randomUUID());
   const [reviewing, setReviewing] = useState(false);
   const [reason, setReason] = useState('');
-  const [state, action, pending] = useActionState(allocateProductionWagesAction, null);
+  const [state, action, pending] = useRecoverableActionState(allocateProductionWagesAction, toNotOk);
   return <form action={reviewing ? action : undefined} onSubmit={event => { if (!reviewing) { event.preventDefault(); setReviewing(true); } }} onReset={event => event.preventDefault()} aria-busy={pending} className="space-y-3">
     <input type="hidden" name="payload" value={JSON.stringify({ jobId, requestKey, reason, allocations: submitted.map(row => ({ workerId: row.workerId, amount: row.amount, expectedRevision: row.revision, expectedSettledAmount: row.locked ? row.settledAmount : null, ...(row.rejoined ? { rejoined: true } : {}) })) })} />
     <h3 className="font-medium">登记最终提成</h3>
@@ -60,6 +61,6 @@ export function ProductionWageForm({ jobId, owner, wages, workers, lockedWorkerI
       return <p key={row.workerId} className="break-words">{row.name}：{before ? formatMoney(before) : '待补录'} → {formatMoney(row.amount)}（变动 {formatMoney(difference)}）{row.rejoined && '，确认重新参加'}</p>;
     })}<p className="break-words">金额依据：{reason}</p></section>}
     <div className="flex flex-wrap gap-2"><Button type="submit" className="min-h-11" disabled={pending || state?.ok}>{!reviewing ? '核对提成' : pending ? '正在登记…' : '登记提成'}</Button>{reviewing && <Button type="button" variant="outline" className="min-h-11" disabled={pending || state?.ok} onClick={() => setReviewing(false)}>返回修改</Button>}</div>
-    {state && <p role="status" className={state.ok ? 'text-muted-foreground' : 'text-destructive'}>{state.message}</p>}
+    {state && <p role="status" className={state.ok ? 'text-muted-foreground' : 'text-destructive'}>{state.message}{reloginLink(state.message)}</p>}
   </form>;
 }

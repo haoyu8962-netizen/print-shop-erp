@@ -110,6 +110,7 @@ function usesPendingReactHook(source: ts.SourceFile): boolean {
       ts.isCallExpression(node) &&
       ts.isIdentifier(node.expression) &&
       (node.expression.text === 'useActionState' ||
+        node.expression.text === 'useRecoverableActionState' ||
         node.expression.text === 'useTransition')
     ) {
       found = true;

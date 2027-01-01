@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import {
   reportProductionOperationAction,
@@ -13,7 +13,7 @@ import type {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { MetaList } from '@/components/ui-business';
+import { MetaList, reloginLink, toStatusError, useRecoverableActionState } from '@/components/ui-business';
 import { formatMoney } from '@/lib/dashboard/format';
 import type { OperationQuantityUnit } from '@/lib/production/operation-label';
 
@@ -41,10 +41,10 @@ export function OperationReportForm({
   workOrderProgressRemainingQty: string;
 }) {
   const action = reportProductionOperationAction.bind(null, operationId);
-  const [state, formAction, pending] = useActionState<
-    ReportProductionOperationActionResult | null,
+  const [state, formAction, pending] = useRecoverableActionState<
+    ReportProductionOperationActionResult,
     FormData
-  >(action, null);
+  >(action, toStatusError);
 
   return (
     <ReportFields
@@ -81,10 +81,10 @@ export function ProgressReportForm({
   remainingQty: string;
 }) {
   const action = reportProductionProgressAction.bind(null, progressStepId);
-  const [state, formAction, pending] = useActionState<
-    ReportProductionProgressActionResult | null,
+  const [state, formAction, pending] = useRecoverableActionState<
+    ReportProductionProgressActionResult,
     FormData
-  >(action, null);
+  >(action, toStatusError);
 
   return (
     <ReportFields
@@ -153,6 +153,9 @@ function ReportFields({
   return (
     <form
       action={formAction}
+      aria-busy={pending}
+      // 未保存时保留填写的数量，保存后清空。
+      onReset={(event) => { if (state?.status !== 'success') event.preventDefault(); }}
       onChange={() => setReview(null)}
       onSubmit={(event) => {
         if (review) { setReview(null); return; }
@@ -160,7 +163,6 @@ function ReportFields({
         const data = new FormData(event.currentTarget);
         setReview({ completed: String(data.get('completedQty')), progress: workOrderProgressRemainingQty === null ? null : String(data.get('workOrderProgressQuantity')), defect: String(data.get('defectQty')), rework: String(data.get('reworkQty')) });
       }}
-      aria-busy={pending}
       className="space-y-4"
     >
       <fieldset disabled={pending} hidden={Boolean(review)} className="space-y-4 border-0 p-0">
@@ -204,7 +206,7 @@ function ReportFields({
         <p className="text-xs text-muted-foreground">{explanation}</p>
         {state?.status === 'invalid' || state?.status === 'error' ? (
           <p role="alert" className="text-sm text-destructive">
-            {state.message}
+            {state.message}{reloginLink(state.message)}
           </p>
         ) : null}
         {state?.status === 'success' ? (

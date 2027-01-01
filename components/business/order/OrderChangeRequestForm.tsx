@@ -3,7 +3,6 @@
 import { hasSameFoilColors } from '@/lib/order/foil-colors';
 
 import {
-  useActionState,
   useMemo,
   useState,
   useTransition,
@@ -18,6 +17,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import { reloginLink, toStatusError, useRecoverableActionState } from '@/components/ui-business';
 import { resolveOrderItemFoilSides } from '@/lib/order/pricing-route';
 import {
   listOrderChangeSpecificationOptions,
@@ -181,6 +181,7 @@ export function buildOrderChangeRequestPayload({
   orderId,
   expectedRevision,
   expectedWorkOrderVersion,
+  idempotencyKey,
   modifyKind,
   reason,
   items,
@@ -189,6 +190,7 @@ export function buildOrderChangeRequestPayload({
   orderId: string;
   expectedRevision: number;
   expectedWorkOrderVersion: number;
+  idempotencyKey: string;
   modifyKind: ModifyKind;
   reason: string;
   items: OrderItemChangePayload[];
@@ -198,6 +200,7 @@ export function buildOrderChangeRequestPayload({
     orderId,
     expectedRevision,
     expectedWorkOrderVersion,
+    idempotencyKey,
     ...(promisedDate !== undefined ? { promisedDate } : {}),
     type: 'MODIFY' as const,
     modifyKind,
@@ -313,7 +316,7 @@ function StateMessage({
       : Object.values(state.fieldErrors).flat()[0] ?? '请检查申请内容';
   return (
     <p role="alert" className="text-sm text-destructive">
-      {message}
+      {message}{reloginLink(message)}
     </p>
   );
 }
@@ -600,11 +603,12 @@ function OrderChangeRequestDraftForm({
   dueDateOnly = false,
   sampleOrder = false,
 }: Props) {
-  const [state, action] = useActionState<
-    CreateOrderChangeRequestMutationResult | null,
+  const [state, action] = useRecoverableActionState<
+    CreateOrderChangeRequestMutationResult,
     unknown
-  >(createOrderChangeRequestAction, null);
+  >(createOrderChangeRequestAction, toStatusError);
   const [pending, startTransition] = useTransition();
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [reason, setReason] = useState('');
   const hasItems = items.length > 0 && !dueDateOnly;
   const [modifyKind, setModifyKind] = useState<ModifyKind>(hasItems ? 'QTY' : 'DUE_DATE');
@@ -644,6 +648,7 @@ function OrderChangeRequestDraftForm({
         orderId,
         expectedRevision,
         expectedWorkOrderVersion,
+        idempotencyKey,
         modifyKind,
         reason,
         items: selectedChanges,

@@ -4,7 +4,7 @@ import { DAILY_MINIMUM } from '@/lib/salary/daily-minimum';
 
 import Link from 'next/link';
 import { CancelPieceworkPlan } from './CancelPieceworkPlan';
-import { useActionState, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Decimal from 'decimal.js';
 import { formatUnitPrice } from '@/lib/format/unit-price';
 import { mutatePersonalPieceworkAction } from '@/actions/owner-personal-piecework';
@@ -16,7 +16,7 @@ import { formatDateTimeLocalShanghai, formatDateTimeShanghai, formatYmd } from '
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Input } from '@/components/ui/input';
-import { FormMessage, StatusBadge } from '@/components/ui-business';
+import { FormMessage, reloginLink, StatusBadge, toStatusError, useRecoverableActionState } from '@/components/ui-business';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
 import { CUSTOMER_PRICE_BOOK_VERSION_STATUS_REGISTRY, type CustomerPriceBookVersionStatus } from '@/lib/ui/status-registry';
 
@@ -48,7 +48,7 @@ export function PieceworkPriceBookForm({ books, now, personal, cancellationEnabl
   const comparisonAt = draft?.effectiveFrom || now;
   const previous = books.find((book) => book.status === 'PUBLISHED' && book.effectiveFrom <= comparisonAt && (!book.effectiveTo || book.effectiveTo > comparisonAt));
   const template = books.find((book) => book.status === 'PUBLISHED');
-  const [state, action, pending] = useActionState<PieceworkActionResult | null, FormData>(mutate, null);
+  const [state, action, pending] = useRecoverableActionState<PieceworkActionResult, FormData>(mutate, toStatusError);
   const [cancelled, setCancelled] = useState<{ id: string; message: string; previousResult: PieceworkActionResult | null } | null>(null);
   if (cancelled && state !== cancelled.previousResult) setCancelled(null);
   const summaries = useRef(new Map<string, HTMLElement>());
@@ -82,7 +82,7 @@ export function PieceworkPriceBookForm({ books, now, personal, cancellationEnabl
         <p>当天有生产登记或已确认的出勤即可计薪；有出勤但提成为 0 元、半天出勤也发 100 元。无出勤且无生产记录不计薪。统一与个人工价均适用，历史已锁定工资不重算。</p>
       </div>
     </div>
-    {state && !cancelled && <div role={state.status === 'error' ? 'alert' : undefined}><FormMessage fieldId="piecework-result" tone={state.status}>{state.message}</FormMessage></div>}
+    {state && !cancelled && <div role={state.status === 'error' ? 'alert' : undefined}><FormMessage fieldId="piecework-result" tone={state.status}>{state.message}</FormMessage>{reloginLink(state.message)}</div>}
     {cancelled && <FormMessage fieldId="piecework-cancellation-result" tone="success">{cancelled.message}</FormMessage>}
     {!draft && canEdit && template && template.effectiveFrom > now && <p className="text-sm">新草稿将沿用待生效的第 {template.version} 版工价；其计划时间为 {formatDateTimeShanghai(new Date(template.effectiveFrom))}。</p>}
     {!draft && canEdit && <form aria-busy={pending} action={action}><Button type="submit" name="intent" value="create" disabled={pending}>{pending ? '正在创建…' : '新建调价草稿'}</Button></form>}

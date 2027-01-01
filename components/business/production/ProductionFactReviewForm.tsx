@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState } from 'react';
+import { reloginLink, toNotOk, useRecoverableActionState } from '@/components/ui-business';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -11,7 +11,7 @@ export function ProductionFactReviewForm({ jobId, jobRevision, reviewRevision, m
   jobId: string; jobRevision: number; reviewRevision: number; mode: 'UNPRODUCED' | 'OPEN' | 'DISMISS_WAGE' | 'INCLUDED_LATER';
   laterJobs?: Array<{ id: string; label: string }>; quantity?: string; quantityLocked?: boolean; workDate?: string;
 }) {
-  const [state, action, pending] = useActionState(reviewProductionFactAction, null);
+  const [state, action, pending] = useRecoverableActionState(reviewProductionFactAction, toNotOk);
   const prefix = `${jobId}-${mode}`;
   return <form action={action} onReset={event => event.preventDefault()} aria-busy={pending} className="space-y-3 border-t pt-4">
     <input type="hidden" name="jobId" value={jobId} /><input type="hidden" name="jobRevision" value={jobRevision} />
@@ -26,6 +26,6 @@ export function ProductionFactReviewForm({ jobId, jobRevision, reviewRevision, m
     <label className="block space-y-1" htmlFor={`${prefix}-reason`}><span>核对依据</span><Input id={`${prefix}-reason`} name="reason" maxLength={500} required className="min-h-11" /></label>
     {mode === 'UNPRODUCED' && <label className="flex min-h-11 items-start gap-1"><Checkbox className="-ml-3" name="notActuallyProduced" value="on" required /><span className="py-3">已核实该次任务没有实际生产</span></label>}
     <Button type="submit" variant="outline" className="min-h-11" disabled={pending || state?.ok}>{pending ? '正在保存…' : mode === 'UNPRODUCED' ? '记录未生产依据' : mode === 'OPEN' ? '建立历史核对记录' : mode === 'INCLUDED_LATER' ? '确认已计入后续登记' : '据证关闭待补工资'}</Button>
-    {state && <p role="status" className={state.ok ? 'text-muted-foreground' : 'text-destructive'}>{state.message}</p>}
+    {state && <p role="status" className={state.ok ? 'text-muted-foreground' : 'text-destructive'}>{state.message}{reloginLink(state.message)}</p>}
   </form>;
 }

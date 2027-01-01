@@ -68,6 +68,14 @@ export type {
 export { useCopyToClipboard, copyFeedbackMessage } from './useCopyToClipboard';
 export type { CopyFeedback, CopyOptions } from './useCopyToClipboard';
 
+export {
+  reloginLink,
+  toNotOk,
+  toReadError,
+  toStatusError,
+  useRecoverableActionState,
+} from './useRecoverableActionState';
+
 export { TableScrollArea } from './TableScrollArea';
 export type { TableScrollAreaProps } from './TableScrollArea';
 
