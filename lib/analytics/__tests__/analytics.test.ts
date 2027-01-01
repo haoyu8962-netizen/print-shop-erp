@@ -63,8 +63,10 @@ describe('analytics money and reporting', () => {
     expect(report.metrics[1].hint).toBe('含入袋加工费');
   });
   it('de-duplicates orders within categories and keeps cross-category counts explicit', () => {
-    const items: AnalyticsOrder['items'] = [{ product: { category: 'CUSTOM_FLAT_FOIL' } }, { product: { category: 'CUSTOM_FLAT_FOIL' } }];
-    expect(categoryGroups([order({ items })])[0].count).toBe(1);
+    const foil = { pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL', product: { category: 'CUSTOM_FLAT_FOIL' } } as const, stock = { pricingRoute: 'STOCK_BLANK', product: null } as const;
+    expect(categoryGroups([order({ items: [foil, foil] })])).toEqual([{ name: '专版烫金', value: '1', count: 1 }]);
+    expect(categoryGroups([order({ items: [foil, stock] }), order({ items: [stock] })]).map(group => [group.name, group.count]))
+      .toEqual([['局部烫金（通版现货）', 2], ['专版烫金', 1]]);
   });
   it('完整导出十五万行款式，保留引号、公式防护和换行', () => {
     const row = [{ value: '=测试,"名称"' }, { value: '1', format: 'quantity' as const }];

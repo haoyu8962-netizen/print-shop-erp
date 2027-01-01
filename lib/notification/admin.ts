@@ -30,6 +30,12 @@ import {
   type NotificationChannelSelectionIssue,
 } from './channel-selection';
 
+/**
+ * 已从 NOTIFICATION_EVENTS 删除的事件不再发送，数据库里留下的规则行不能编辑，
+ * 因此不列出，也不算作对通知群的引用。推送日志不受此条件限制。
+ */
+const CURRENT_EVENT_RULE = { eventType: { in: Object.values(NOTIFICATION_EVENTS) } };
+
 // 推送配置 / 日志的 admin-side 读写。Prisma 调用集中在这里（CLAUDE.md
 // 三层架构：app → actions → lib → Prisma）。Server Actions 在
 // actions/owner-notifications.ts 里封装权限 + 表单解析，业务在这里。
@@ -130,13 +136,14 @@ function addChannelReferenceCounts(
  *
  * 之前只数 active rule 的引用，导致&ldquo;rule 关掉但
  * channelIds 还指着&rdquo;的情况下能删 channel，留下 stale id。后续 owner
- * 重启 rule 就拿到悬空配置。所以这里数所有 rule，不管 isActive。
+ * 重启 rule 就拿到悬空配置。所以这里数现有事件的所有 rule，不管 isActive。
  */
 export async function listChannelsWithRefCount(): Promise<ChannelSummary[]> {
   const [channels, allRules, routingSetting] = await Promise.all([
     listChannels(),
     db.notificationRule.findMany({
       // 故意不过滤 isActive —— 见函数注释。
+      where: CURRENT_EVENT_RULE,
       select: { channelIds: true },
     }),
     db.setting.findUnique({
@@ -441,6 +448,7 @@ export async function deleteChannel(id: string): Promise<void> {
       tx.notificationRule.findMany({
         where: {
           // 故意不过滤 isActive —— 见函数注释。
+          ...CURRENT_EVENT_RULE,
           channelIds: { has: id },
         },
         select: { eventType: true },
@@ -465,7 +473,7 @@ export async function deleteChannel(id: string): Promise<void> {
 }
 
 // ─────────────────────────────────────────────────────────────────────
-// Rule 列表 / 详情 / 更新（seed 默认 15 条）
+// Rule 列表 / 详情 / 更新（seed 为每个现有事件创建一条）
 // ─────────────────────────────────────────────────────────────────────
 
 export type RuleSummary = {
@@ -477,12 +485,13 @@ export type RuleSummary = {
 };
 
 /**
- * 列出全部 15 条 rule（按 eventType 字母序固定，让 UI 顺序稳定）。
- * 兼容场景：seed.ts 把 15 条 rule 首次创建出来；如果某条因为 schema
+ * 列出现有事件的全部 rule（按 eventType 字母序固定，让 UI 顺序稳定）。
+ * 兼容场景：seed.ts 为每个现有事件首次创建 rule；如果某条因为 schema
  * 飘忽缺失，这里仍然返已有的（UI 显示&ldquo;未配置&rdquo;空槽）。
  */
 export async function listRules(): Promise<RuleSummary[]> {
   const rules = await db.notificationRule.findMany({
+    where: CURRENT_EVENT_RULE,
     orderBy: { eventType: 'asc' },
     select: {
       eventType: true,

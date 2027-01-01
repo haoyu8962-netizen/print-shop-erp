@@ -9,9 +9,10 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }
 vi.mock('@/components/ui-business', async () => ({
   ...(await import('@/components/ui-business/ConfirmActionDialog')),
   ...(await import('@/components/ui-business/ActionNotice')),
+  ...(await import('@/components/ui-business/DisabledReason')),
 }));
 import { ShipmentRegistrationForm, type ShipmentRegistrationProps } from '../ShipmentRegistrationForm';
-const props: ShipmentRegistrationProps = { orderId: 'order', shipmentId: 'shipment', version: 0, revision: 1, editVersion: 1, workOrderVersion: 1, priceRevision: 1, trackingNo: 'ZTO1', carrierCode: 'ZTO', carrierName: null, shipped: false, canConfirm: true, disabledReason: null, lastPending: true, amount: '25.00', labels: [] };
+const props: ShipmentRegistrationProps = { orderId: 'order', shipmentId: 'shipment', version: 0, revision: 1, editVersion: 1, workOrderVersion: 1, priceRevision: 1, trackingNo: 'ZTO1', carrierCode: 'ZTO', carrierName: null, shipped: false, canConfirm: true, disabledReason: null, lastPending: true, amount: '25.00', labels: [], sequence: 1, missingWeightSequences: [], weightHref: null };
 let host: HTMLDivElement; let root: Root;
 beforeEach(() => { vi.resetAllMocks(); host = document.createElement('div'); host.dataset.testid = 'shipment-fixture'; host.className = 'admin-viewport bg-background p-4 text-foreground'; document.body.append(host); root = createRoot(host); });
 afterEach(() => { flushSync(() => root.unmount()); host.remove(); document.documentElement.classList.remove('dark'); });
@@ -69,6 +70,31 @@ it('folds an untouched address form until it can ship, keeping the reason visibl
   expect(details.open).toBe(true);
   await expect.element(page.getByRole('button', { name: '保存物流资料', exact: true })).toBeEnabled();
   await expect.element(page.getByLabelText('选择面单照片')).toBeInTheDocument();
+});
+it('最后一个地址缺计费重量时，不打开确认框，写明地址并链接到物流费用确认', async () => {
+  render({ ...props, sequence: 2, missingWeightSequences: [1, 2], weightHref: '#fulfillment-pricing' });
+  await expect.element(page.getByText('地址 1、2 还没有计费重量，填写后才能确认发货', { exact: true })).toBeVisible();
+  await expect.element(page.getByRole('link', { name: '填写计费重量', exact: true })).toHaveAttribute('href', '#fulfillment-pricing');
+  const confirm = page.getByRole('button', { name: '确认该地址已发货', exact: true });
+  await expect.element(confirm).toBeDisabled();
+  await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument();
+  await expect.element(page.getByRole('button', { name: '保存物流资料', exact: true })).toBeEnabled();
+  expect(await commands.checkShellAccessibility('[data-testid="shipment-fixture"]')).toEqual([]);
+  render({ ...props, sequence: 2 });
+  await expect.element(confirm).toBeEnabled();
+  await expect.element(page.getByText(/计费重量/)).not.toBeInTheDocument();
+});
+it('还有其他待发货地址时，缺重量的地址可以先发货，并提示之后须补齐', async () => {
+  render({ ...props, sequence: 1, lastPending: false, missingWeightSequences: [1, 2], weightHref: '#fulfillment-pricing' });
+  await expect.element(page.getByText('本地址还没有计费重量，可以先发货；最后一个地址确认发货前须补齐。')).toBeVisible();
+  await expect.element(page.getByRole('link', { name: '填写计费重量', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '确认该地址已发货', exact: true }).click();
+  await expect.element(page.getByRole('alertdialog', { name: '确认该地址已发货' })).toBeVisible();
+});
+it('工单还不能发货时，只显示不能发货的原因', async () => {
+  render({ ...props, sequence: 1, canConfirm: false, disabledReason: '完工后才可发货', missingWeightSequences: [1], weightHref: '#fulfillment-pricing' });
+  await expect.element(page.getByText('完工后才可发货', { exact: true })).toBeVisible();
+  await expect.element(page.getByText(/计费重量/)).not.toBeInTheDocument();
 });
 it('explains free-order settlement without claiming a receivable will be created', async () => {
   render({ ...props, chargeable: false });

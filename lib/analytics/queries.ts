@@ -55,7 +55,7 @@ const orderSelect = {
   processingAmount: true, packagingAmount: true, settledFee: true, settledAt: true,
   submitter: { select: { id: true, displayName: true, role: true } },
   sourceOrder: { select: { orderNo: true, submitter: { select: { id: true, displayName: true, role: true } } } },
-  items: { select: { product: { select: { category: true } } } },
+  purpose: true, items: { select: { pricingRoute: true, product: { select: { category: true } } } },
   customerCharges: { select: { amount: true, status: true, category: { select: { name: true } } } },
   agentMonthlyBillItem: { select: { settledFeeSnapshot: true, settlementDetailSnapshot: true, credits: { select: { requestedAmount: true, allocations: { select: { amount: true, bill: { select: { status: true } } } } } }, bill: { select: { id: true, status: true } } } },
 } satisfies Prisma.OrderSelect;

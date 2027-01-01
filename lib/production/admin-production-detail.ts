@@ -60,7 +60,7 @@ export async function getAdminProductionDetail(orderId: string, actor: Productio
 
 /** 业主 2026-12-04 规则 4：本次生产日期上已锁定日结的人，与其已计提成基线。 */
 function settledAllocation(job: { workerId: string; workDate: Date | null; factReview: { status: string; evidence: unknown } | null;
-  wages: Array<{ workerId: string; workDate: Date; amount: { toString(): string } | null; settlementId: string | null }>;
+  wages: Array<{ workerId: string; workDate: Date; amount: { toString(): string } | null; settlementId: string | null; snapshot: unknown }>;
   wageSupplements: Array<{ workerId: string; workDate: Date; commissionAmount: { toString(): string } }> }, settlements: Array<{ reporterId: string; workDate: Date }>) {
   if (!job.workDate) return { lockedWorkerIds: [] as string[], settledBaselines: {} as Record<string, string | null>, ownerBaselineUnknown: false };
   const day = job.workDate.getTime();
@@ -70,7 +70,7 @@ function settledAllocation(job: { workerId: string; workDate: Date | null; factR
   for (const workerId of participants) {
     if (!lockedWorkerIds.includes(workerId)) continue;
     const wage = job.wages.find(row => row.workerId === workerId && row.workDate.getTime() === day);
-    settledBaselines[workerId] = displayBaseline({ wage: wage ? { amount: wage.amount?.toString() ?? null, settlementId: wage.settlementId } : null,
+    settledBaselines[workerId] = displayBaseline({ wage: wage ? { amount: wage.amount?.toString() ?? null, settlementId: wage.settlementId, snapshot: wage.snapshot } : null,
       ownerReview: workerId === job.workerId ? job.factReview : null,
       priorSupplements: job.wageSupplements.filter(row => row.workerId === workerId && row.workDate.getTime() === day).map(row => row.commissionAmount.toString()) });
   }

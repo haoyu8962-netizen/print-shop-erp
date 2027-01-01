@@ -2,6 +2,7 @@ import Decimal from 'decimal.js';
 import type { Prisma } from '../../generated/prisma/client';
 import { xlsxDecimal, type XlsxCellValue } from '../export/xlsx';
 import { formatDateTimeShanghai } from '../format/dates';
+import { lateRegisteredOwnerCommission } from '../salary/settled-day-allocation';
 
 const JOB_STATUS_LABELS: Record<string, string> = {
   PENDING: '待生产',
@@ -19,10 +20,26 @@ function snapshotItemIds(snapshot: Prisma.JsonValue): string[] {
   return items.flatMap((item) => item && typeof item === 'object' && !Array.isArray(item) && typeof item.id === 'string' ? [item.id] : []);
 }
 
-/** 提成全部定价后才有合计；尚未定价或没有提成记录时留空。 */
-function wageTotal(wages: ReadonlyArray<{ amount: Prisma.Decimal | null }>) {
-  if (wages.length === 0 || wages.some((wage) => wage.amount === null)) return null;
-  return xlsxDecimal(wages.reduce((sum, wage) => sum.plus(wage.amount!.toString()), new Decimal(0)).toFixed(2));
+const wageSelect = {
+  workerId: true, workDate: true,
+  wages: { select: { workerId: true, workDate: true, amount: true, snapshot: true } },
+  wageSupplements: { select: { commissionAmount: true } },
+  factReview: { select: { status: true, evidence: true } },
+} satisfies Prisma.ProductionJobSelect;
+
+/**
+ * 与经营分析的人工成本口径一致（业主 2026-12-04 规则 4）：工资行、锁定日上调的提成，
+ * 以及锁定后补登记的负责人提成，补付关闭后仍计入。任何一笔未知或没有提成记录时留空。
+ */
+function wageTotal(job: Prisma.ProductionJobGetPayload<{ select: typeof wageSelect }>) {
+  const late = lateRegisteredOwnerCommission(job.factReview, job);
+  const amounts = [
+    ...job.wages.map((wage) => wage.amount),
+    ...job.wageSupplements.map((row) => row.commissionAmount),
+    ...(late === undefined ? [] : [late]),
+  ];
+  if (amounts.length === 0 || amounts.some((amount) => amount === null)) return null;
+  return xlsxDecimal(amounts.reduce<Decimal>((sum, amount) => sum.plus(amount!.toString()), new Decimal(0)).toFixed(2));
 }
 
 /**
@@ -41,7 +58,7 @@ export async function loadProductionJobCells(
       where: { orderId: { in: [...orderIds] } },
       select: {
         orderId: true, workOrderVersion: true, label: true, workerName: true, status: true, plannedQty: true,
-        completedQty: true, completedAt: true, requestReason: true, snapshot: true, wages: { select: { amount: true } },
+        completedQty: true, completedAt: true, requestReason: true, snapshot: true, ...wageSelect,
       },
       orderBy: [{ workOrderVersion: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
     }),
@@ -68,7 +85,7 @@ export async function loadProductionJobCells(
       job.completedQty === null ? null : xlsxDecimal(job.completedQty.toString()),
       null,
       null,
-      wageTotal(job.wages),
+      wageTotal(job),
       null,
       job.completedAt ? formatDateTimeShanghai(job.completedAt) : null,
       job.requestReason,

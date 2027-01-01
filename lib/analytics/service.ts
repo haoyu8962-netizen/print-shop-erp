@@ -1,5 +1,6 @@
 import 'server-only';
 import { loadUnknownProcessingOrderIds } from '@/lib/order/export-amounts';
+import { PRODUCT_LINE_NOTE } from '@/lib/order/product-line';
 import { analyticsRead, readOrders, type AnalyticsTx, type AnalyticsActor } from './queries';
 import { categoryGroups, orderReport } from './reports';
 import { costReport } from './costs';
@@ -22,7 +23,7 @@ export async function readAnalyticsReport(tx: AnalyticsTx, filters: AnalyticsFil
   if (filters.view === 'overview') report.tables.unshift({
     title: '产品线分布', columns: ['产品线', '工单数'],
     rows: categoryGroups(orders).map(group => [textCell(group.name), quantityCell(String(group.count))]),
-    note: '同一工单可属于多条产品线，各组不可相加。',
+    note: PRODUCT_LINE_NOTE,
   });
   return report;
 }

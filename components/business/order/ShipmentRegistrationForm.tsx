@@ -6,7 +6,8 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
-import { ConfirmActionController, ConfirmActionDialog } from '@/components/ui-business';
+import { ConfirmActionController, ConfirmActionDialog, DisabledReason } from '@/components/ui-business';
+import { shipmentSequencesLabel } from '@/lib/order/shipment-weight';
 import { cn } from '@/lib/utils';
 import { useOrderOperationResult } from './OrderOperationResult';
 
@@ -19,6 +20,11 @@ export type ShipmentRegistrationProps = {
   autoCompletion?: string[] | null;
   chargeable?: boolean;
   lastPending: boolean; amount: string; labels: { id: string; createdAt: string }[];
+  sequence: number;
+  /** 本单缺计费重量的全部地址序号，含已发货地址；见 shipmentsMissingBillableWeight。 */
+  missingWeightSequences: number[];
+  /** 填写计费重量的位置；当前不能更正物流费用时为 null。 */
+  weightHref: string | null;
 };
 
 async function preparePhoto(file: File): Promise<File> {
@@ -88,6 +94,14 @@ export function ShipmentRegistrationForm(props: ShipmentRegistrationProps) {
     });
   }
   const ready = Boolean(tracking.trim() && carrier && (carrier !== 'OTHER' || name.trim()));
+  // 最后一个地址确认发货时结算整单，所有地址都要有计费重量；此前的地址可以先发货。
+  const weightBlocked = !props.shipped && props.lastPending && props.missingWeightSequences.length > 0;
+  const weightReason = !props.canConfirm ? null
+    : weightBlocked ? `${shipmentSequencesLabel(props.missingWeightSequences)} 还没有计费重量，填写后才能确认发货`
+    : !props.missingWeightSequences.includes(props.sequence) ? null
+    : props.shipped ? '本地址还没有计费重量，最后一个地址确认发货前须补齐。'
+    : '本地址还没有计费重量，可以先发货；最后一个地址确认发货前须补齐。';
+  const confirmDisabled = busy || !ready || !props.canConfirm || weightBlocked;
   const imageUrl = preview ?? (props.labels[0] ? `/api/orders/${props.orderId}/shipments/${props.shipmentId}/labels/${props.labels[0].id}` : null);
   // 还不能发货、也没保存过物流资料时默认收起（业主 2026-10-01：先下发生产，生产后才处理物流；
   // 缩短详情页）。收起仍挂载，未提交输入不丢；不能发货的原因留在折叠块外。
@@ -121,8 +135,8 @@ export function ShipmentRegistrationForm(props: ShipmentRegistrationProps) {
     {message ? <p role={failed ? 'alert' : 'status'} className={failed ? 'text-sm text-destructive' : 'text-sm'}>{message}</p> : null}
     <div className="flex flex-col gap-2 @[28rem]/shipment-form:flex-row @[28rem]/shipment-form:flex-wrap">
       <Button type="button" variant="outline" disabled={busy} onClick={() => submit(false)}>{pending ? '正在保存…' : '保存物流资料'}</Button>
-      {!props.shipped ? <ConfirmActionController level="L2" disabled={busy || !ready || !props.canConfirm}
-        trigger={<Button type="button" disabled={busy || !ready || !props.canConfirm}>确认该地址已发货</Button>}
+      {!props.shipped ? <ConfirmActionController level="L2" disabled={confirmDisabled}
+        trigger={<Button type="button" disabled={confirmDisabled}>确认该地址已发货</Button>}
         onConfirm={() => submit(true)}>
         {/* 只列确认前要核对的事实，按重要性排序：结算金额（确认后锁定）、代登记提成（影响
             工资）、运单号。运单号也放进同一列表，改号时不会被「变更」区排到金额前面。 */}
@@ -147,6 +161,7 @@ export function ShipmentRegistrationForm(props: ShipmentRegistrationProps) {
       <DisclosureSummary className="gap-2">登记物流资料<DisclosureIndicator /></DisclosureSummary>
       {fields}
     </Disclosure> : fields}
+    {weightReason ? <DisabledReason cause="prerequisite" reason={weightReason} fixHref={props.weightHref ?? undefined} fixLabel="填写计费重量" /> : null}
     {!props.shipped && !props.canConfirm && props.disabledReason ? <p className="text-xs text-muted-foreground">{props.disabledReason}</p> : null}
     {!props.shipped && props.canConfirm && props.autoCompletion?.length ? <p className="text-xs text-muted-foreground">生产尚未登记完成；确认发货时将按计划数量代师傅登记并计提成。</p> : null}
   </div>;

@@ -725,7 +725,7 @@ def calc_daily_salary(worker, date):
 | ORDER_OVERDUE | 承诺交期已过仍未发货 | 事件规则绑定群 |
 | DAILY_WORKER_SALARY | 师傅日薪结算 | 事件规则绑定的车间共享群 |
 
-上表 12 个事件会预置 `NotificationRule`，但 seed 默认不启用、不猜测真实收件群。生产必须由管理员显式创建智能机器人通知目标，完成群绑定后，按业务启用规则并配置路由。对应师傅的个人或专属群通知目标映射尚未实现，不得宣称已达成原始&ldquo;对应师傅群&rdquo;的路由目标。原 `CS_PERIOD_ENDING` / `CS_PERIOD_SETTLED` 两个客服周期事件（2026-09-24 业主决定删除，见 DECISIONS）。原 `STOCK_ALERT` 库存预警事件（2026-12-30 业主决定删除，见 DECISIONS）。
+上表 12 个事件会预置 `NotificationRule`，但 seed 默认不启用、不猜测真实收件群。生产必须由管理员显式创建智能机器人通知目标，完成群绑定后，按业务启用规则并配置路由。对应师傅的个人或专属群通知目标映射尚未实现，不得宣称已达成原始&ldquo;对应师傅群&rdquo;的路由目标。原 `CS_PERIOD_ENDING` / `CS_PERIOD_SETTLED` 两个客服周期事件（2026-09-24 业主决定删除，见 DECISIONS）。原 `STOCK_ALERT` 库存预警事件（2026-12-30 业主决定删除，见 DECISIONS）。数据库中留下的已删除事件规则不在推送配置中列出，也不阻止删除通知目标；历史推送日志仍可查看，有历史日志的通知目标只能停用。
 
 ### 8.2 消息模板
 

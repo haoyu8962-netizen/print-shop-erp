@@ -74,6 +74,7 @@ import {
   updateRuleWithGuard as updateRuleWithGuardAt,
   updateChannel,
 } from '../admin';
+import { NOTIFICATION_EVENTS } from '../events';
 
 // 本套件的规则记录与提交的更新时间一致；不一致与同时保存由 rule-update.postgres.test.ts 验证。
 const RULE_UPDATED_AT = new Date('2026-09-04T01:00:00.000Z');
@@ -281,7 +282,7 @@ describe('listChannelsWithRefCount', () => {
     expect(r[0]!.referencingConfigurationCount).toBe(1);
     // findMany 不再过滤 isActive
     const args = dbMock.notificationRule.findMany.mock.calls[0][0];
-    expect(args.where).toBeUndefined();
+    expect(args.where).toEqual({ eventType: { in: Object.values(NOTIFICATION_EVENTS) } });
   });
 });
 
@@ -327,6 +328,7 @@ describe('listNotificationConfiguration', () => {
     });
     expect(dbMock.notificationRule.findMany).toHaveBeenCalledTimes(1);
     expect(dbMock.notificationRule.findMany).toHaveBeenCalledWith({
+      where: { eventType: { in: Object.values(NOTIFICATION_EVENTS) } },
       orderBy: { eventType: 'asc' },
       select: {
         eventType: true,
