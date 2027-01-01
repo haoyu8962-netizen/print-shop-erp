@@ -406,6 +406,17 @@ function resolvePaperFacts(args: {
       );
     }
   }
+  if (item.pricingRoute === OrderItemPricingRoute.COLOR_PRINT && !linkedPaper) {
+    // 彩印产品可以不关联纸张目录；目录中有这种纸张且没有一种可供应时，不能报价。
+    const identityMatches = papers.filter((paper) => matchesPaperIdentity(paper, submitted));
+    const outOfStock = identityMatches.find((paper) => paper.outOfStock);
+    if (outOfStock && identityMatches.every((paper) => !paper.isActive || paper.outOfStock)) {
+      return fail(
+        'CATALOG_PAPER_CHANGED',
+        `款式 ${item.itemKey} 的纸张 ${outOfStock.name} 已停用或缺货，请重新选择`,
+      );
+    }
+  }
   const catalogPaper = linkedPaper ?? activeMatchingPapers[0] ?? null;
   const catalogWeightFacts = activeMatchingPapers
     .flatMap(catalogPaperPricingFacts);

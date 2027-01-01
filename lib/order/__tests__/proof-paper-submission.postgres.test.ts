@@ -1,13 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { OrderItemPricingRoute, Role } from '@/generated/prisma/enums';
+import { listActiveCraftOrderOptions } from '@/lib/craft';
 import { db } from '@/lib/db';
 import { setPaperOutOfStock } from '@/lib/material';
-import { OrderInvariantError, submitOrder } from '@/lib/order';
+import { createOrder, OrderInvariantError, submitOrder } from '@/lib/order';
 import { acquirePriceRuleSnapshotWriteLock } from '@/lib/price/rule-snapshot-lock';
+import { calculateWorkbenchItem } from '@/lib/workbench/service';
+import { previewOrderChangeRequestPricing } from '../change-request';
+import { loadExternalCreateOrderBootstrap } from '../create-order-bootstrap';
+import { parseExternalCreateOrderCommand } from '../external-create-order-command';
+import { buildExternalCreateOrderPayload } from '../external-create-order-payload';
+import { normalizeExternalOrderItem } from '../order-item-configuration';
 import { quoteSampleOrder, SampleOrderError } from '../sample-order';
-import { createPricedDraft, pricedOrderInput } from './fixtures/change-request-pricing';
-import { createFixtureUser, disposableDatabase, type FixtureActor } from './fixtures/external-order';
+import { createPricedDraft, pricedOrderInput, requestChange } from './fixtures/change-request-pricing';
+import { addFixtureDesign, createFixtureUser, disposableDatabase, submitWithLatestQuote, type FixtureActor } from './fixtures/external-order';
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/notification/dispatch', () => ({ dispatchNotification: vi.fn(), enqueueNotificationInTransaction: vi.fn() }));
@@ -19,9 +26,11 @@ const PAPER = { paperType: '180g红卡', paperWeightGsm: 180 };
 
 postgres.sequential('打样提交时核对纸张 · 真实数据库', { timeout: 60_000 }, () => {
   let sales: FixtureActor;
+  let admin: FixtureActor;
   let paperId: string;
 
   beforeAll(async () => {
+    admin = await createFixtureUser(`${prefix}_admin`, Role.ADMIN, '打样纸张管理员');
     sales = await createFixtureUser(`${prefix}_sales`, Role.SALES, '打样纸张销售');
     paperId = (await db.material.findFirstOrThrow({ where: { category: 'PAPER', name: PAPER.paperType } })).id;
   });
@@ -62,6 +71,46 @@ postgres.sequential('打样提交时核对纸张 · 真实数据库', { timeout:
     const error = await quoteSampleOrder(input).catch((reason: unknown) => reason);
     expect(error).toBeInstanceOf(SampleOrderError);
     expect((error as Error).message).toBe('第 2 款纸张“180g红卡”已缺货或停用，请重新选择纸张后再提交');
+  });
+
+  it('彩印款式的纸张缺货时，打样报价与提交、建单报价和销售工作台报价都拒绝，已提交的工单仍能改数量', async () => {
+    const paper = { paperType: '160g冰白纸', paperWeightGsm: 160 };
+    const { options } = await loadExternalCreateOrderBootstrap();
+    const colorInput = async (purpose: 'PROOF' | 'STANDARD') => {
+      const input = await pricedOrderInput({ purpose, quantities: [1000], unitsPerBag: 10, packaging: 'EACH' });
+      const item = normalizeExternalOrderItem({ item: { ...input.items[0]!, pricingRoute: 'COLOR_PRINT', foilColors: [], frontFoilColors: [], backFoilColors: [], foilTechnique: 'NONE' },
+        crafts: await listActiveCraftOrderOptions(), products: options.products, paperMaterials: options.papers, resetPaper: true, resetSpecification: true });
+      return { ...input, items: [{ ...item, ...paper, fig: 1 }] } as typeof input;
+    };
+    const save = async (purpose: 'PROOF' | 'STANDARD') => {
+      const command = parseExternalCreateOrderCommand(buildExternalCreateOrderPayload(await colorInput(purpose)));
+      if (!command.success) throw new Error(JSON.stringify(command));
+      const created = await createOrder(command.data, sales);
+      for (const itemId of created.itemIds) await addFixtureDesign(itemId, sales.id);
+      return created.id;
+    };
+    const input = await colorInput('PROOF');
+    const item = input.items[0]!;
+    // 建单报价与销售工作台报价使用同一计价函数。
+    const catalogQuote = () => calculateWorkbenchItem(item as Parameters<typeof calculateWorkbenchItem>[0], 0);
+    const [proof, submitted] = [await save('PROOF'), await save('STANDARD')];
+    await submitWithLatestQuote(submitted, sales);
+    await expect(quoteSampleOrder(input)).resolves.toMatchObject({ errors: [] });
+    await expect(catalogQuote()).resolves.toBeTruthy();
+
+    const material = await db.material.findFirstOrThrow({ where: { category: 'PAPER', name: paper.paperType } });
+    await setPaperOutOfStock(material.id, true);
+    try {
+      const message = '第 1 款纸张“160g冰白纸”已缺货或停用，请重新选择纸张后再提交';
+      await expect(quoteSampleOrder(input)).rejects.toThrow(message);
+      expect((await submitError(proof)).message).toBe(message);
+      expect((await db.order.findUniqueOrThrow({ where: { id: proof } })).status).toBe('DRAFT');
+      await expect(catalogQuote()).rejects.toThrow('已停用或缺货');
+      const request = await requestChange(submitted, sales, [{ index: 0, quantity: 800 }]);
+      await expect(previewOrderChangeRequestPricing(request.id, admin)).resolves.toMatchObject({ priceRevision: expect.any(Number) });
+    } finally {
+      await setPaperOutOfStock(material.id, false);
+    }
   });
 
   it.each(['PROOF', 'STANDARD'] as const)('标记缺货的事务先开始时，同时提交的 %s 工单等它完成后再核对纸张', async (purpose) => {
