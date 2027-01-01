@@ -469,7 +469,8 @@ async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, 
       // Recovery reuses the actual fee recorded by the proven SF correction;
       // it must not silently replace a carrier/manual amount with a formula.
       plan.amount = money(previous.amount, '已记录快递费');
-      plan.reason ??= previous.overrideReason;
+      // 沿用原金额时也沿用原依据；没有填写金额的调整说明不能替换它。
+      plan.reason = previous.overrideReason ?? plan.reason;
       plan.suggestedAmount = previous.suggestedAmount?.toFixed(2) ?? null;
       plan.pricingSnapshot = previous.pricingSnapshot as Prisma.InputJsonValue;
     } else if (!previous.priceBookId) {

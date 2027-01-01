@@ -3372,7 +3372,7 @@ async function calculateProjectedOrderQuote(input: {
   } catch (error) {
     if (error instanceof Error) {
       throw new OrderChangeRequestError(
-        `修改后整单无法自动核价：${error.message}；请先在工厂确认环节完成核价`,
+        `修改后整单无法自动核价：${error.message}${error.message.endsWith('请重新选择') ? '' : '；请先在工厂确认环节完成核价'}`,
       );
     }
     throw error;

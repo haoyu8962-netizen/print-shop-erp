@@ -121,7 +121,7 @@ postgres.sequential('打样提交时核对纸张 · 真实数据库', { timeout:
       await expect(quoteSampleOrder(input)).rejects.toThrow(message);
       expect((await submitError(proof)).message).toBe(message);
       expect((await db.order.findUniqueOrThrow({ where: { id: proof } })).status).toBe('DRAFT');
-      await expect(catalogQuote()).rejects.toThrow('已停用或缺货');
+      await expect(catalogQuote()).rejects.toThrow('第 1 款纸张 160g冰白纸 已停用或缺货，请重新选择');
       const request = await requestChange(submitted, sales, [{ index: 0, quantity: 800 }]);
       await expect(previewOrderChangeRequestPricing(request.id, admin)).resolves.toMatchObject({ priceRevision: expect.any(Number) });
     } finally {
