@@ -79,10 +79,21 @@ postgres.sequential('纸张缺货后的已提交工单 · 真实数据库', { ti
       items: [{ operation: 'UPDATE', itemId: order.items[0]!.id, targetProductId: target.id, specification: target.specification! }] }, sales)).rejects.toThrow('缺货');
   });
 
-  it('纸张停用后仍然拒绝改数量', async () => {
-    const orderId = await createSubmittedOrder(sales, ORDER);
-    await db.material.update({ where: { id: paperId }, data: { isActive: false, outOfStock: true } });
-    await expect(requestChange(orderId, sales, [{ index: 0, quantity: 900 }])).rejects.toThrow('已停用');
+  it.each([false, true])('纸张停用后（同时缺货：%s）仍可改数量和取消结算，金额与启用时一致', async (outOfStock) => {
+    const [active, disabled] = [await createSubmittedOrder(sales, ORDER), await createSubmittedOrder(sales, ORDER)];
+    const expected = await previewOrderChangeRequestPricing((await requestChange(active, sales, [{ index: 0, quantity: 900 }])).id, admin);
+    await db.material.update({ where: { id: paperId }, data: { isActive: false, outOfStock } });
+    const { preview, reviewed } = await previewAndApprove((await requestChange(disabled, sales, [{ index: 0, quantity: 900 }])).id, admin);
+    expect([reviewed.status, preview.newTotal]).toEqual(['APPROVED', expected.newTotal]);
+    const cancellation = await previewOrderCancellationSettlement({ requestId: (await requestCancellation(disabled)).id, producedQty: 500 }, admin);
+    expect(cancellation.referenceSettleFee).not.toBeNull();
+  });
+
+  it('草稿和被驳回的工单不能使用停用纸张改数量', async () => {
+    const [draft, rejected] = [await createPricedDraft(sales, ORDER), await createSubmittedOrder(sales, ORDER)];
+    await db.order.update({ where: { id: rejected }, data: { status: 'REJECTED' } });
+    await db.material.update({ where: { id: paperId }, data: { isActive: false } });
+    for (const orderId of [draft, rejected]) await expect(requestChange(orderId, sales, [{ index: 0, quantity: 900 }])).rejects.toThrow('已停用');
   });
 
   it('草稿和被驳回的工单仍不能使用缺货纸张改数量或提交', async () => {

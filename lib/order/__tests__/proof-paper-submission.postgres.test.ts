@@ -63,6 +63,20 @@ postgres.sequential('打样提交时核对纸张 · 真实数据库', { timeout:
     expect((await db.order.findUniqueOrThrow({ where: { id: proof } })).status).toBe('DRAFT');
   });
 
+  it('带配置外说明的款式填写目录纸张时核对缺货，填写目录外纸张时不受影响', async () => {
+    const [proof, standard, outside] = [await draft('PROOF', 'CUSTOM'), await draft('STANDARD', 'CUSTOM'), await draft('STANDARD', 'CUSTOM')];
+    const second = async (orderId: string, data: { paperType?: string }) => db.orderItem.update({
+      where: { id: (await db.orderItem.findFirstOrThrow({ where: { orderId, sequence: 2 } })).id }, data: { ...data, manualQuoteReason: '客户指定工艺' } });
+    await second(proof, {});
+    await second(standard, {});
+    await second(outside, { paperType: '客户自带特种纸' });
+    await setPaperOutOfStock(paperId, true);
+    for (const orderId of [proof, standard]) {
+      expect((await submitError(orderId)).message).toBe('第 2 款纸张“180g红卡”已缺货或停用，请重新选择纸张后再提交');
+    }
+    expect((await submitError(outside)).message).not.toContain('缺货');
+  });
+
   it.each(['CUSTOM', 'BLANK'] as const)('%s 款式的纸张缺货时，打样报价给出与提交相同的提示', async (route) => {
     const input = await pricedOrderInput({ purpose: 'PROOF', quantities: [500, 500], unitsPerBag: 10, packaging: 'EACH', customPaper: route === 'CUSTOM' ? PAPER : undefined });
     input.items = input.items.map((item, index) => ({ ...item, ...(index === 1 ? PAPER : { paperType: '160g珠光艳闪', paperWeightGsm: 160 }) }));

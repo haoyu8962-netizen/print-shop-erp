@@ -38,7 +38,7 @@ import {
   resolveOrderItemFoilSides,
   type NewOrderPricingRoute,
 } from './pricing-route';
-import { catalogPaperPricingFacts, isManualCatalogPaperWeight } from './catalog-paper-identity';
+import { catalogPaperPricingFacts, isManualCatalogPaperWeight, outOfStockCatalogPaper } from './catalog-paper-identity';
 
 export { catalogPaperPricingFacts } from './catalog-paper-identity';
 
@@ -408,9 +408,8 @@ function resolvePaperFacts(args: {
   }
   if (item.pricingRoute === OrderItemPricingRoute.COLOR_PRINT && !linkedPaper) {
     // 彩印产品可以不关联纸张目录；目录中有这种纸张且没有一种可供应时，不能报价。
-    const identityMatches = papers.filter((paper) => matchesPaperIdentity(paper, submitted));
-    const outOfStock = identityMatches.find((paper) => paper.outOfStock);
-    if (outOfStock && identityMatches.every((paper) => !paper.isActive || paper.outOfStock)) {
+    const outOfStock = outOfStockCatalogPaper(papers, item);
+    if (outOfStock) {
       return fail(
         'CATALOG_PAPER_CHANGED',
         `款式 ${item.itemKey} 的纸张 ${outOfStock.name} 已停用或缺货，请重新选择`,
@@ -644,7 +643,7 @@ export async function buildCreateOrderQuoteInputFromCatalog(
   input: CreateOrderQuoteFactsAdapterInput,
   options: {
     historicalBlankItemKeys?: ReadonlySet<string>;
-    /** 已提交工单中纸张没有改动的原款式：纸张缺货仍可计价，停用仍然拒绝。 */
+    /** 已提交工单中纸张没有改动的原款式：纸张之后缺货或停用仍可计价。 */
     submittedPaperItemKeys?: ReadonlySet<string>;
   } = {},
 ): Promise<CreateOrderQuoteInput> {
@@ -705,7 +704,7 @@ export async function buildCreateOrderQuoteInputFromCatalog(
           where: { id: { in: craftIds } },
           select: { id: true, code: true, isActive: true },
         }),
-    automaticallyPricedItems.length === 0
+    input.items.every((item) => item.manualQuoteReason?.trim() && !item.paperType?.trim())
       ? Promise.resolve([])
       : client.material.findMany({
           where: { category: MaterialCategory.PAPER },
@@ -721,7 +720,8 @@ export async function buildCreateOrderQuoteInputFromCatalog(
   const productRows = products as CatalogProduct[];
   const craftRows = crafts as CatalogCraft[];
   const paperRows = papers as CatalogPaper[];
-  const paperRowsIgnoringStock = paperRows.map((paper) => ({ ...paper, outOfStock: false }));
+  const submittedPaperRows = paperRows.map((paper) => ({ ...paper, isActive: true, outOfStock: false }));
+  const papersFor = (itemKey: string) => options.submittedPaperItemKeys?.has(itemKey) ? submittedPaperRows : paperRows;
   const productById = new Map(
     productRows.map((product) => [product.id, product]),
   );
@@ -747,6 +747,10 @@ export async function buildCreateOrderQuoteInputFromCatalog(
     (item) => {
       const manualPricingReason = item.manualQuoteReason?.trim();
       if (manualPricingReason) {
+        const outOfStock = outOfStockCatalogPaper(papersFor(item.itemKey), item);
+        if (outOfStock) {
+          return fail('CATALOG_PAPER_CHANGED', `款式 ${item.itemKey} 的纸张 ${outOfStock.name} 已缺货，请重新选择`);
+        }
         const foilSides = resolveOrderItemFoilSides(item);
         return {
           itemKey: item.itemKey.trim(),
@@ -787,7 +791,7 @@ export async function buildCreateOrderQuoteInputFromCatalog(
       }
       const foilSides = resolveOrderItemFoilSides(item);
       const paper = resolvePaperFacts({ item, product,
-        papers: options.submittedPaperItemKeys?.has(item.itemKey) ? paperRowsIgnoringStock : paperRows,
+        papers: papersFor(item.itemKey),
         historicalBlank: options.historicalBlankItemKeys?.has(item.itemKey) === true });
       const specification = resolveSpecificationFacts({ item, product });
       const craft = routeCraft(item.pricingRoute);
