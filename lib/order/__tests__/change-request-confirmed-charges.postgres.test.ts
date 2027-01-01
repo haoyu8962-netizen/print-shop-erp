@@ -159,11 +159,11 @@ postgres.sequential('修改数量后的核定物流收费 · 真实数据库', {
     expect(again.pendingCharges.map((row) => [row.businessKey, row.previousAmount])).toEqual([[SHIPPING_1, '5.80'], [CARTON_1, '5.00']]);
   });
 
-  it('只更正其他地址的重量时，恰好等于建议的议定运费仍按议定金额处理', async () => {
+  it.each(['CHANGED', 'ALL'] as const)('只更正其他地址的重量时，恰好等于建议的议定运费仍按议定金额处理（提交范围 %s）', async (scope) => {
     const orderId = await createSubmittedOrder(sales, { quantities: [1000], secondShipment: [500], unitsPerBag: 10, packaging: 'SINGLE_STYLE' });
     await agreePrices(orderId, admin, { shipping: { 0: '10.30' } });
     await previewAndApprove((await requestChange(orderId, sales, [{ index: 0, quantity: 1500 }])).id, admin);
-    await registerWeights(orderId, admin, [null, '4']);
+    await registerWeights(orderId, admin, [null, '4'], scope);
     const first = await previewOrderChangeRequestPricing((await requestChange(orderId, sales, [{ index: 0, quantity: 1000 }])).id, admin);
     expect(first.pendingCharges.map((row) => [row.businessKey, row.previousAmount])).toEqual([[SHIPPING_1, '10.30']]);
   });

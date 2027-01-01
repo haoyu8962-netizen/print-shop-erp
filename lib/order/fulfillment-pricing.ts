@@ -338,6 +338,8 @@ type PlannedShipping = {
   reason: string | null;
   sourceRuleId: string | null;
   pricingSnapshot: Prisma.InputJsonValue | null;
+  /** 省份和重量与已保存的相同；页面提交全部地址，没有更正的地址也在其中。 */
+  factsUnchanged: boolean;
   prepaidEvidence: JsonRecord | null;
   issue: string | null;
 };
@@ -359,6 +361,11 @@ function billingFacts(shipment: FulfillmentOrder['shipments'][number], correctio
     destinationProvince: correction?.destinationProvince ?? shipment.destinationProvince,
     weightKg: correction?.weightKg ?? shipment.weightKg?.toString() ?? null,
   };
+}
+
+function isSameBilling(left: ReturnType<typeof billingFacts>, right: ReturnType<typeof billingFacts>): boolean {
+  return left.destinationProvince === right.destinationProvince &&
+    (left.weightKg === null || right.weightKg === null ? left.weightKg === right.weightKg : new Decimal(left.weightKg).equals(right.weightKg));
 }
 
 /**
@@ -400,9 +407,10 @@ async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, 
   for (const shipment of order.shipments) {
     const previous = byShipment.get(shipment.id)!;
     const correction = corrections.get(shipment.id);
+    const facts = billingFacts(shipment, correction);
     const plan: PlannedShipping = {
       previous, shipmentId: shipment.id, sequence: shipment.sequence,
-      ...billingFacts(shipment, correction),
+      ...facts, factsUnchanged: isSameBilling(facts, billingFacts(shipment, undefined)),
       amount: input.isSfCollect ? '0.00' : correction?.shippingFee ?? null,
       suggestedAmount: input.isSfCollect ? '0.00' : null,
       reason: correction?.customerChargeOverrideReason ?? null,
@@ -518,6 +526,13 @@ async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, 
 
 type Plan = Awaited<ReturnType<typeof buildPlan>>;
 
+/** 沿用原快递费，或没有更正且重算后金额不变的地址，保持原来的议定标记。 */
+function keepsAgreedAmount({ pricingSnapshot, previous, amount, factsUnchanged }: PlannedShipping): boolean {
+  return isAgreedAmountSnapshot(pricingSnapshot) ||
+    (factsUnchanged && amount !== null && previous.amount !== null && new Decimal(amount).equals(previous.amount.toString()) &&
+      isAgreedAmountSnapshot(previous.pricingSnapshot));
+}
+
 /** 还有快递费待填写时先提示补齐金额，填完后再核对减免。 */
 function assertReductionCovered(plan: Plan): void {
   if (plan.preview.canConfirm && plan.reductionLimit) throw new FulfillmentPricingError(plan.reductionLimit);
@@ -550,8 +565,7 @@ async function persistPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder
       ? buildTrustedAdminChargePricingSnapshot({
           previous: row.pricingSnapshot ?? row.previous.pricingSnapshot,
           now, actorId: actor.id, previousPriceRevision: order.priceRevision,
-          // 沿用原快递费的地址保持议定标记；重新计算的快照没有这一标记。
-          agreedAmount: isAgreedAmountSnapshot(row.pricingSnapshot),
+          agreedAmount: keepsAgreedAmount(row),
           charge: { ...row.previous, categoryCode: row.previous.category.code, status, sourceRuleId: row.sourceRuleId,
             quantity: row.weightKg, unit: 'kg', suggestedAmount: row.suggestedAmount, amount, overrideReason: reason },
         })
