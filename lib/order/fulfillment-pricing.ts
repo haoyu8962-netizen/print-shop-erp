@@ -19,6 +19,7 @@ import {
 } from '../price/order-charge-service';
 import {
   buildTrustedAdminChargePricingSnapshot,
+  isAgreedAmountSnapshot,
   isTrustedAdminChargePricingSnapshot,
   isTrustedAdminPricingSnapshot,
 } from './admin-pricing-snapshot';
@@ -549,6 +550,8 @@ async function persistPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder
       ? buildTrustedAdminChargePricingSnapshot({
           previous: row.pricingSnapshot ?? row.previous.pricingSnapshot,
           now, actorId: actor.id, previousPriceRevision: order.priceRevision,
+          // 沿用原快递费的地址保持议定标记；重新计算的快照没有这一标记。
+          agreedAmount: isAgreedAmountSnapshot(row.pricingSnapshot),
           charge: { ...row.previous, categoryCode: row.previous.category.code, status, sourceRuleId: row.sourceRuleId,
             quantity: row.weightKg, unit: 'kg', suggestedAmount: row.suggestedAmount, amount, overrideReason: reason },
         })
