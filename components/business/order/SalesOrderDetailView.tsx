@@ -17,25 +17,20 @@ import { orderAmountPresentation } from '@/lib/order/amount-presentation';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import type { OrderChangeCatalogProduct } from '@/lib/order/change-request-catalog-identity';
-import {
-  resolveOrderChangeRequestOptions,
-  type OrderChangeRequestOptions,
-} from '@/lib/order/change-request-options';
+import { resolveOrderChangeRequestOptions } from '@/lib/order/change-request-options';
 import { ORDER_CHANGE_REQUEST_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 import { buttonVariants } from '@/components/ui/button';
 import { MetaList, PageHeader, StatusBadge as UiStatusBadge } from '@/components/ui-business';
 import { BreadcrumbEntity } from '@/components/business/admin/breadcrumb-entity';
 import { DesignUploadPanel } from './DesignUploadPanel';
 import { HighlightedRemark } from './HighlightedRemark';
-import { OrderChangeRequestForm } from './OrderChangeRequestForm';
-import { OrderCancellationRequestForm } from './OrderCancellationRequestForm';
 import { OrderChangeWithdrawButton } from './OrderChangeWithdrawButton';
 import { PromisedDateBadge } from './PromisedDateBadge';
 import { SfCollectToggleForm } from './SfCollectToggleForm';
 import { SalesOrderFeeBreakdown } from './SalesOrderFeeBreakdown';
 import { SalesOrderStatusBadge } from './SalesOrderStatusBadge';
 import { ShipmentStatusBadge } from './ShipmentStatusBadge';
-import { isSampleOrder } from '@/lib/order/purpose';
+import { SalesOrderChangeRequestSection } from './SalesOrderChangeRequestSection';
 import { SalesTextEditForm } from './SalesTextEditForm';
 import { UrgentBadge } from './UrgentBadge';
 import { CancelOrderForm } from './CancelOrderForm';
@@ -43,71 +38,6 @@ import { SubmitOrderButton } from './SubmitOrderButton';
 import { UrgentToggleForm } from './UrgentToggleForm';
 import { OrderRemark } from './OrderRemark';
 import { SalesOrderRefreshButton } from './SalesOrderRefreshButton';
-
-function SalesOrderChangeRequestSection({
-  catalogProducts,
-  foilColorNames,
-  options,
-  order,
-}: {
-  catalogProducts: OrderChangeCatalogProduct[];
-  foilColorNames?: readonly string[];
-  options: OrderChangeRequestOptions;
-  order: SalesOrderDetail;
-}) {
-  return (
-    <section
-      id="change-request"
-      className="scroll-mt-24 space-y-4 rounded-xl border bg-card p-4 shadow-sm sm:p-6"
-    >
-      <div>
-        <h2 className="text-base font-semibold">申请修改工单</h2>
-        {options.shipped ? (
-          <p className="mt-1 text-xs text-muted-foreground">
-            工单已有地址发货，按正常收费，不能取消或修改款式数量，只能申请修改交期。
-          </p>
-        ) : null}
-      </div>
-      <OrderChangeRequestForm
-        dueDateOnly={!options.allowItemChanges}
-        sampleOrder={isSampleOrder(order.purpose)}
-        foilColorNames={foilColorNames}
-        promisedDate={order.promisedDate?.slice(0, 10) ?? null}
-        orderId={order.id}
-        expectedRevision={order.revision}
-        expectedWorkOrderVersion={order.workOrderVersion}
-        catalogProducts={catalogProducts}
-        items={order.items.map((item) => ({
-          id: item.id,
-          sequence: item.sequence,
-          name: item.name,
-          quantity: item.quantity,
-          pack: item.pack,
-          packagingEditable: item.packagingEditable,
-          productId: item.productId,
-          pricingRoute: item.pricingRoute,
-          specification: item.specification,
-          paperType: item.paperType,
-          paperWeightGsm: item.paperWeightGsm,
-          frontFoilColors: item.frontFoilColors,
-          backFoilColors: item.backFoilColors,
-          foilColors: item.foilColors,
-          isDoubleSided: item.isDoubleSided,
-        }))}
-      />
-      {options.canRequestCancellation ? (
-        <div className="border-t pt-4">
-          <h3 className="mb-2 text-sm font-semibold">申请取消</h3>
-          <OrderCancellationRequestForm
-            orderId={order.id}
-            expectedRevision={order.revision}
-            expectedWorkOrderVersion={order.workOrderVersion}
-          />
-        </div>
-      ) : null}
-    </section>
-  );
-}
 
 function SalesOrderDetailHeader({ order, canEdit, editForm, canToggleUrgent, canToggleSfCollect, pendingChangeRequest }: {
   order: SalesOrderDetail;

@@ -59,6 +59,8 @@ vi.mock('@/components/business/order/AdminOrderInlineOperations', () => ({ Admin
 import { OrderCancellationRequestForm } from '../OrderCancellationRequestForm';
 import { OrderChangeRequestForm } from '../OrderChangeRequestForm';
 import { OrderChangeReviewForm } from '../OrderChangeReviewForm';
+import { SalesOrderChangeRequestSection } from '../SalesOrderChangeRequestSection';
+import type { SalesOrderDetail } from '@/lib/order/sales-detail-query';
 import { AdminOrderDecisionPanel } from '../AdminOrderDecisionPanel';
 import { AdminOrderDetailDecision } from '../AdminOrderDetailDecision';
 
@@ -885,4 +887,45 @@ it.each(['修改', '取消'])('%s申请没有收到结果时，原页重试沿�
   expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
   expect(keys[1]).toBe(keys[0]);
   expect(keys[2]).not.toBe(keys[0]);
+});
+
+it('申请被驳回后刷新工单详情，表单清空并使用新的申请标识；仍待审核时保留填写内容', async () => {
+  const keys: string[] = [];
+  createActionMock.mockReset();
+  createActionMock.mockImplementation(async (_previous, payload: { idempotencyKey: string }) => {
+    keys.push(payload.idempotencyKey);
+    throw new TypeError('Failed to fetch');
+  });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const show = (changeRequests: { id: string; status: string }[]) => flushSync(() => root.render(
+    <SalesOrderChangeRequestSection catalogProducts={[]}
+      options={{ canRequestModify: true, allowItemChanges: false, canRequestCancellation: true, shipped: false }}
+      order={{ id: 'order-1', purpose: 'STANDARD', promisedDate: null, revision: 4, workOrderVersion: 2, items: [], changeRequests } as unknown as SalesOrderDetail} />));
+  const cancelForm = () => [...host.querySelectorAll('form')].at(-1)!;
+  const submit = async () => {
+    setValue(cancelForm().querySelector('textarea')!, '客户取消');
+    await settleEffects();
+    const before = keys.length;
+    await expect.poll(() => cancelForm().querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(false);
+    cancelForm().querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    await expect.poll(() => keys.length).toBe(before + 1);
+    await expect.poll(() => cancelForm().querySelector('[role="alert"]') !== null).toBe(true);
+  };
+  try {
+    show([]);
+    await submit();
+    show([{ id: 'request-1', status: 'PENDING' }]);
+    expect(cancelForm().querySelector('textarea')!.value).toBe('客户取消');
+    await submit();
+    show([{ id: 'request-1', status: 'DENIED' }]);
+    expect(cancelForm().querySelector('textarea')!.value).toBe('');
+    await submit();
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  } finally {
+    flushSync(() => root.unmount());
+    host.remove();
+  }
 });

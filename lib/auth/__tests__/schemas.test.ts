@@ -99,6 +99,12 @@ describe('production task dispute schemas', () => {
 });
 
 describe('order change request schemas', () => {
+  it('申请标识不区分大小写，统一保存为小写', () => {
+    const parsed = createOrderChangeRequestSchema.parse({ idempotencyKey: '0B9F6A52-3C1E-4F0A-9D0E-6F7F0A5B1C11', orderId: 'order-1',
+      expectedRevision: 2, expectedWorkOrderVersion: 1, type: 'CANCEL', reason: '客户取消', items: [] });
+    expect(parsed.idempotencyKey).toBe('0b9f6a52-3c1e-4f0a-9d0e-6f7f0a5b1c11');
+  });
+
   it('接收正反面烫金明细且不要求旧聚合字段', () => {
     const result = createOrderChangeRequestSchema.safeParse({
       idempotencyKey: '0b9f6a52-3c1e-4f0a-9d0e-6f7f0a5b1c11',
