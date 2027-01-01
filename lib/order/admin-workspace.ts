@@ -1,6 +1,6 @@
 import { orderShippingAvailability, orderShippingRecoveryHref } from './shipping-availability';
 import { readProductionRouting, type ProductionRouting } from '../production/routing';
-import { orderItemFigure } from './item-figure';
+import { orderItemFigureLabels } from './item-figure';
 import { inspectOrderProductionReadinessInTx } from './production-readiness';
 import 'server-only';
 import { adminOrderCraftTags, type AdminOrderCraftTag } from './admin-list-presentation';
@@ -1067,6 +1067,7 @@ export function summarizeAdminOrderChange(
   const parsed = orderChangeRequestItemsSchema.safeParse(proposedChanges.items);
   if (!parsed.success) return null;
   const facts: string[] = [];
+  const figureLabels = orderItemFigureLabels(items);
   if ('promisedDate' in proposedChanges && (proposedChanges.promisedDate === null || typeof proposedChanges.promisedDate === 'string')) facts.push(`交期调整为 ${formatYmd(proposedChanges.promisedDate, '未设置')}`);
   for (const change of parsed.data) {
     if (change.operation === 'ADD') {
@@ -1075,7 +1076,7 @@ export function summarizeAdminOrderChange(
     }
     const current = items.find((item) => item.id === change.itemId);
     if (!current) return null;
-    const label = `第 ${orderItemFigure(current)} 款`;
+    const label = `第 ${figureLabels.get(current.id)} 款`;
     if (change.quantity !== undefined && change.quantity !== current.quantity) {
       facts.push(`${label}数量 ${current.quantity.toLocaleString('zh-CN')} → ${change.quantity.toLocaleString('zh-CN')}`);
     }

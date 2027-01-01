@@ -1,7 +1,7 @@
 import { groupPackagingChangeTexts, orderChangeDisplayFields, proposedPackText, readPackagingChanges } from '@/lib/order/change-request-display';
 import { foilColorLabel } from '@/lib/order/foil-colors';
 import { paperDisplayLabel, paperNameIncludesWeight } from '@/lib/rules/paper-label';
-import { orderItemFigure, snapshotItemFigure } from '@/lib/order/item-figure';
+import { orderItemFigure, snapshotItemFigureLabels } from '@/lib/order/item-figure';
 import { packagingModeLabel, packagingUnit } from '@/lib/order/packaging-mode';
 import Decimal from 'decimal.js';
 import { adminOrderCraftTags, adminOrderDueHint } from '@/lib/order/admin-list-presentation';
@@ -140,6 +140,7 @@ function changeDiffs(request: Order['changeRequests'][number], currentItemIds: S
   const proposal = record(request.proposedChanges);
   const beforeItems = new Map(records(before.items).flatMap((item) =>
     typeof item.id === 'string' ? [[item.id, item] as const] : []));
+  const figureLabels = snapshotItemFigureLabels([...beforeItems.values()]);
   const rows: DetailDiff[] = [];
   if ('promisedDate' in proposal && proposal.promisedDate !== before.promisedDate) {
     rows.push({ id: `${request.id}-due`, label: '承诺交期', before: displayYmd(before.promisedDate), after: displayYmd(proposal.promisedDate), targetItemId: null, targetSection: 'overview' });
@@ -149,7 +150,7 @@ function changeDiffs(request: Order['changeRequests'][number], currentItemIds: S
     const itemId = typeof change.itemId === 'string' ? change.itemId : null;
     const source = itemId ? beforeItems.get(itemId) : undefined;
     if (change.operation !== 'ADD' && (change.operation !== 'UPDATE' || !source)) continue;
-    const prefix = source ? `第 ${snapshotItemFigure(source) ?? '—'} 款` : '添加款式的';
+    const prefix = source ? `第 ${figureLabels.get(itemId)} 款` : '添加款式的';
     for (const [field, label] of DIFF_FIELDS) {
       if (!(field in change)) continue;
       if (source && JSON.stringify(source[field] ?? null) === JSON.stringify(change[field] ?? null)) continue;
