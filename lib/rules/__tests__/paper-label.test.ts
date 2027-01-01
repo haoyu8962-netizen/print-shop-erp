@@ -27,6 +27,21 @@ describe('paperDisplayLabel', () => {
     expect(orderItemPaperLabel(null, 160)).toBeNull();
   });
 
+  it.each([
+    ['160克冰白纸', 160, '160克冰白珠光纸'],
+    ['珠光艳闪 160gsm', 160, '艳红珠光纸 160gsm'],
+    ['180.00GSM金葱', 180, '180.00GSM金葱纸'],
+    ['红卡180.0克', 180, '红卡纸180.0克'],
+    ['200 G金葱', 200, '200 G金葱纸'],
+    ['200gCOATED', 200, '200gCOATED'],
+    ['200克TBZ', 200, '200克TBZ'],
+    ['160克冰白纸', 60, '160克冰白珠光纸 60g'],
+    ['1600克红卡', 160, '1600克红卡纸 160g'],
+    ['160.5g珠光艳闪', 160, '160.5g艳红珠光纸 160g'],
+  ])('克重写成 g、gsm 或克都算同一克重：%s / %s', (name, weight, label) => {
+    expect(orderItemPaperLabel(name, weight)).toBe(label);
+  });
+
   it('is idempotent and leaves other papers and box names untouched', () => {
     for (const current of ['艳红珠光纸', '暗红珠光纸', '金葱纸', '红卡纸', '冰白珠光纸', '杂色珠光纸']) {
       expect(paperDisplayLabel(current)).toBe(current);

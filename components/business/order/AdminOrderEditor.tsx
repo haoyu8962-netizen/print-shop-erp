@@ -68,7 +68,7 @@ import {
 } from '@/lib/order/change-request-catalog-identity';
 import { amountChangeValues, clearedWeightText, pendingChargeNoun, replacedConfirmedAmountTexts } from '@/lib/order/change-request-display';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
-import { paperDisplayLabel } from '@/lib/rules/paper-label';
+import { paperDisplayLabel, paperNameIncludesWeight } from '@/lib/rules/paper-label';
 import {
   previewAdminOrderEditAction,
   saveAdminOrderEditAction,
@@ -1146,7 +1146,7 @@ function DraftItemSection({
           <div className="flex min-h-11 items-center text-sm">
             {source.paperType ? paperDisplayLabel(externalPriceBusinessText(source.paperType)) : '未记录'}{' '}
             {source.paperWeightGsm &&
-            !new RegExp(`${source.paperWeightGsm}\\s*g`, 'i').test(source.paperType ?? '')
+            !paperNameIncludesWeight(source.paperType ?? '', source.paperWeightGsm)
               ? `${source.paperWeightGsm}g`
               : ''}
           </div>

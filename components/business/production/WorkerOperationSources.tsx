@@ -3,9 +3,8 @@ import type { OperationQuantityUnit } from '@/lib/production/operation-label';
 import { DesignImageGallery } from '@/components/business/order/DesignImageGallery';
 import { HighlightedRemark } from '@/components/business/order/HighlightedRemark';
 import { signDesignReadUrl } from '@/lib/oss/read-url';
-import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { formatFoilColors } from '@/lib/order/foil-colors';
-import { paperDisplayLabel } from '@/lib/rules/paper-label';
+import { workerItemPaperLabel, workerItemSpecificationLabel } from '@/lib/production/worker-item-facts';
 import { WorkerFactList } from './WorkerFactList';
 
 export function WorkerOperationSources({ sources, packageUnit }: { sources: ReporterOperationDetail['sources']; packageUnit: OperationQuantityUnit }) {
@@ -20,8 +19,8 @@ export function WorkerOperationSources({ sources, packageUnit }: { sources: Repo
                 #{source.item.sequence} {source.item.name}
               </h3>
               <WorkerFactList rows={[
-                { label: '规格', value: source.item.specification ? externalPriceBusinessText(source.item.specification) : '未填' },
-                { label: '纸张', value: source.item.paperType ? paperDisplayLabel(externalPriceBusinessText(source.item.paperType)) : '未填' },
+                { label: '规格', value: workerItemSpecificationLabel(source.item) ?? '未填' },
+                { label: '纸张', value: workerItemPaperLabel(source.item) ?? '未填' },
                 { label: '款式数量', value: `${source.item.quantity} 个` },
                 { label: '正面', value: formatFoilColors(source.item.frontFoilColors) },
                 source.item.backFoilColors.length ? { label: '反面', value: formatFoilColors(source.item.backFoilColors) } : null,
