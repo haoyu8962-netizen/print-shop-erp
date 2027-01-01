@@ -69,6 +69,16 @@ describe('collectOrderFormGaps', () => {
     expect(gaps[0]?.fieldId).toBe('items.0.name');
   });
 
+  it('图号不连续时缺项按图号指出款式，输入框位置不变', () => {
+    const [complete] = input().items;
+    expect(collectOrderFormGaps(input({ items: [
+      { ...complete!, fig: 1 },
+      { ...complete!, fig: 3, name: '', productId: null, paperType: null, quantity: 0, crafts: [], quoteStatus: 'missing' },
+    ] })).map(({ label, fieldId }) => [label.split(' ')[1], fieldId.split('.')[1]])).toEqual(
+      Array.from({ length: 6 }, () => ['#3', '1']),
+    );
+  });
+
   it('returns nothing for a complete item', () => {
     expect(collectOrderFormGaps(input())).toEqual([]);
   });

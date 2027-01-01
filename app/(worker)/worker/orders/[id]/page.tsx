@@ -16,6 +16,7 @@ import { signDesignReadUrl } from '@/lib/oss/read-url';
 import { HighlightedRemark } from '@/components/business/order/HighlightedRemark';
 import { UrgentBadge } from '@/components/business/order/UrgentBadge';
 import { formatFoilColors } from '@/lib/order/foil-colors';
+import { orderItemFigure } from '@/lib/order/item-figure';
 import { workerItemPaperLabel, workerItemSpecificationLabel } from '@/lib/production/worker-item-facts';
 import { formatMoney } from '@/lib/dashboard/format';
 import { WorkerOrderTaskList } from '@/components/business/production/WorkerOrderTaskList';
@@ -113,12 +114,12 @@ export default async function WorkerOrderDetailPage({ params, searchParams }: Pa
             sources: operation.sources.flatMap((source) => {
               if (source.packagingGroup) {
                 return source.packagingGroup.lines.map((line) => ({
-                  name: `#${line.orderItem.sequence} ${line.orderItem.name}`,
+                  name: `#${orderItemFigure(line.orderItem)} ${line.orderItem.name}`,
                   perPackage: `每${unit} ${line.unitsPerBag} 个`,
                 }));
               }
               return source.orderItem
-                ? [{ name: `#${source.orderItem.sequence} ${source.orderItem.name}` }]
+                ? [{ name: `#${orderItemFigure(source.orderItem)} ${source.orderItem.name}` }]
                 : [];
             }),
             status: operation.status,
@@ -137,7 +138,7 @@ export default async function WorkerOrderDetailPage({ params, searchParams }: Pa
           return {
             id: step.id,
             title: step.craftName,
-            sources: [{ name: `#${step.orderItem.sequence} ${step.orderItem.name}` }],
+            sources: [{ name: `#${orderItemFigure(step.orderItem)} ${step.orderItem.name}` }],
             status: step.status,
             planned: step.plannedQty.toString(),
             completed: completed.toString(),
@@ -157,7 +158,7 @@ export default async function WorkerOrderDetailPage({ params, searchParams }: Pa
             className="min-w-0 space-y-3 py-5"
           >
             <h2 className="worker-wrap-anywhere font-semibold">
-              #{item.sequence} {item.name}
+              #{orderItemFigure(item)} {item.name}
             </h2>
             <WorkerFactList rows={[
               { label: '规格', value: workerItemSpecificationLabel(item) ?? '未填' },

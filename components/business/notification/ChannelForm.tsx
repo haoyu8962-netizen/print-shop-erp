@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useActionState, useState } from 'react';
+import { useState } from 'react';
 import { buttonVariants } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -10,6 +10,9 @@ import {
   FormMessage,
   formMessageA11yProps,
   PendingButton,
+  useRecoverableActionState,
+  toStatusError,
+  reloginLink,
 } from '@/components/ui-business';
 import type { NotificationMutationResult } from '@/actions/owner-notifications.types';
 
@@ -41,10 +44,10 @@ type Props =
     };
 
 export function ChannelForm(props: Props) {
-  const [state, formAction, pending] = useActionState<
-    NotificationMutationResult | null,
+  const [state, formAction, pending] = useRecoverableActionState<
+    NotificationMutationResult,
     FormData
-  >(props.action, null);
+  >(props.action, toStatusError);
 
   const isCreate = props.mode === 'create';
   const initial = props.mode === 'edit' ? props.initial : undefined;
@@ -156,7 +159,7 @@ export function ChannelForm(props: Props) {
 
       {state?.status === 'error' ? (
         <p role="alert" className="text-sm text-destructive">
-          {state.message}
+          {state.message}{reloginLink(state.message)}
         </p>
       ) : null}
 

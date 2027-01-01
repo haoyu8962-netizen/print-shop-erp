@@ -1,11 +1,11 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { DisabledReason } from '@/components/ui-business';
+import { DisabledReason, useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 import { updateSettingsAction } from '@/actions/owner-settings';
 import type { SettingsMutationResult } from '@/actions/owner-settings.types';
 import {
@@ -40,11 +40,17 @@ export function SettingsForm({
   notificationChannels = [],
 }: Props) {
   // 表单直接提交到 Server Action，服务端返回校验结果及本次填写的内容。
-  const [state, formAction, pending] = useActionState<
-    SettingsMutationResult | null,
+  const [state, formAction, pending] = useRecoverableActionState<
+    SettingsMutationResult,
     FormData
-  >(updateSettingsAction, null);
-  const draft = state?.status === 'invalid' ? state.draft : undefined;
+  >(updateSettingsAction, toStatusError);
+  // 控件以上次校验未通过时填写的内容为初值；之后提交失败也沿用，避免控件重建后丢失修改。
+  const [draft, setDraft] = useState<Extract<SettingsMutationResult, { status: 'invalid' }>['draft']>();
+  const [seenState, setSeenState] = useState(state);
+  if (state !== seenState) {
+    setSeenState(state);
+    if (state?.status !== 'error') setDraft(state?.status === 'invalid' ? state.draft : undefined);
+  }
   const renderField = (key: SettingKey) => {
     const value = draft?.attempted[key] ?? initialValues[key];
     return <SettingField
@@ -57,7 +63,7 @@ export function SettingsForm({
   };
 
   return (
-    <form action={formAction} aria-busy={pending}>
+    <form action={formAction} onReset={(event) => { if (state?.status !== 'success') event.preventDefault(); }} aria-busy={pending}>
       {SETTING_KEYS.map((key) => <input key={key} type="hidden" name={`original.${key}`} value={draft ? draft.originals[key] ?? '' : initialValues[key]} />)}
       <fieldset disabled={pending} className="min-w-0 space-y-6 border-0 p-0">
         <div className="space-y-5 rounded-xl border bg-card p-6 shadow-sm">
@@ -69,7 +75,7 @@ export function SettingsForm({
 
         {state?.status === 'error' ? (
           <p role="alert" className="text-sm text-destructive">
-            {state.message}
+            {state.message}{reloginLink(state.message)}
           </p>
         ) : null}
 

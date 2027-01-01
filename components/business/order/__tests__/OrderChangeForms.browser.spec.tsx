@@ -67,6 +67,7 @@ import { AdminOrderDetailDecision } from '../AdminOrderDetailDecision';
 const requestItem = {
   id: 'item-1',
   sequence: 1,
+  fig: 1,
   name: '珠光红包',
   quantity: 1_000,
   productId: 'product-1',
@@ -254,7 +255,7 @@ it('冲突后刷新成功会移除旧审批错误并恢复批准', async () => {
         <OrderChangeReviewForm
           requestId="request-1"
           currentItems={[
-            { id: 'item-1', sequence: 1, name: '珠光红包', quantity: 1_000 },
+            { id: 'item-1', sequence: 1, fig: 1, name: '珠光红包', quantity: 1_000 },
           ]}
         />,
       ),

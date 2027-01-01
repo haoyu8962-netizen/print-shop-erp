@@ -1,5 +1,6 @@
 import Decimal from 'decimal.js';
 import type { FinalizeOrderPricingCommand, OrderPricingReviewPreview } from '@/lib/order/pricing-review';
+import { orderItemFigure } from '@/lib/order/item-figure';
 import { packagingUnit } from '@/lib/order/packaging-mode';
 import { reductionLimitMessage, sumReductions } from '@/lib/order/receivable-total';
 
@@ -9,7 +10,7 @@ export function adminFeeRows(preview: OrderPricingReviewPreview): FeeRow[] {
   const standard = !['PROOF', 'SAMPLE_SHIPMENT'].includes(preview.purpose ?? 'STANDARD');
   return [
     ...(standard ? preview.items.map((item) => ({
-      key: item.itemId, label: `第 ${item.sequence} 款 · ${item.name}`, quantity: item.quantity, amount: item.currentSubtotal, pending: !item.complete, processing: true,
+      key: item.itemId, label: `第 ${orderItemFigure(item)} 款 · ${item.name}`, quantity: item.quantity, amount: item.currentSubtotal, pending: !item.complete, processing: true,
       fields: [
         { key: `${item.itemId}:unit`, label: '加工单价', value: item.currentUnitPrice, reference: item.suggestedUnitPrice, scale: 4 },
         { key: `${item.itemId}:fixed`, label: '一次性费用', value: item.currentFixedFee, reference: item.suggestedFixedFee, scale: 2 },

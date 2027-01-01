@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  useActionState,
   useCallback,
   useId,
   useMemo,
@@ -11,18 +10,20 @@ import {
 } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { DisabledReason, MetaList, PendingLink } from '@/components/ui-business';
+import { DisabledReason, MetaList, PendingLink, useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { createOutsourceAction } from '@/actions/outsource';
 import type { OutsourceMutationResult } from '@/actions/outsource.types';
+import { orderItemFigure } from '@/lib/order/item-figure';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { nextOutsourceIdempotencyKey } from './idempotency';
 
 export type OutsourceFormItem = {
   id: string;
   sequence: number;
+  fig: number | null;
   name: string;
   quantity: number;
 };
@@ -75,9 +76,9 @@ export function CreateOutsourceForm({
     },
     [router],
   );
-  const [state, action] = useActionState<OutsourceMutationResult | null, unknown>(
+  const [state, action] = useRecoverableActionState<OutsourceMutationResult, unknown>(
     submitOutsource,
-    null,
+    toStatusError,
   );
   const [pending, startTransition] = useTransition();
 
@@ -141,7 +142,7 @@ export function CreateOutsourceForm({
                   id={`item-${it.id}`}
                   checked={!!selected[it.id]}
                   disabled={pending}
-                  aria-label={`#${it.sequence} ${externalPriceBusinessText(it.name)}，数量 ${it.quantity.toLocaleString()}`}
+                  aria-label={`#${orderItemFigure(it)} ${externalPriceBusinessText(it.name)}，数量 ${it.quantity.toLocaleString()}`}
                   onCheckedChange={(checked) =>
                     setSelected((prev) => ({
                       ...prev,
@@ -151,7 +152,7 @@ export function CreateOutsourceForm({
                 />
                 <Label htmlFor={`item-${it.id}`} className="block min-w-0 flex-1 pt-3 leading-5">
                   <MetaList>
-                    {`#${it.sequence} ${externalPriceBusinessText(it.name)}`}
+                    {`#${orderItemFigure(it)} ${externalPriceBusinessText(it.name)}`}
                     {`数量 ${it.quantity.toLocaleString()}`}
                   </MetaList>
                 </Label>
@@ -234,11 +235,12 @@ export function CreateOutsourceForm({
       {state?.status === 'error' ? (
         <div role="alert" className="space-y-1 text-sm text-destructive" aria-live="polite">
           <p>{state.message}</p>
+          {reloginLink(state.message)}
           {state.quantityChanges ? (
             <ul className="list-disc space-y-1 pl-5 tabular-nums">
               {state.quantityChanges.map((change) => (
                 <li key={change.orderItemId}>
-                  {`#${change.sequence} ${externalPriceBusinessText(change.name)}：原为 ${change.expected.toLocaleString()} 个，现为 ${change.current.toLocaleString()} 个`}
+                  {`#${orderItemFigure(change)} ${externalPriceBusinessText(change.name)}：原为 ${change.expected.toLocaleString()} 个，现为 ${change.current.toLocaleString()} 个`}
                 </li>
               ))}
             </ul>

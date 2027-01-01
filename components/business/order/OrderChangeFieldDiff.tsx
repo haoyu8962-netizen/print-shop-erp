@@ -1,13 +1,14 @@
 import { foilColorLabel } from '@/lib/order/foil-colors';
 import { groupPackagingChangeTexts, orderChangeDisplayFields, proposedPackText, readPackagingChanges } from '@/lib/order/change-request-display';
 import { TableScrollArea } from '@/components/ui-business';
+import { snapshotItemFigure } from '@/lib/order/item-figure';
 import { resolveOrderItemFoilSides } from '@/lib/order/pricing-route';
 import { formatYmd } from '@/lib/format/dates';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 
 type SnapshotItem = {
   id: string;
-  sequence: number | null;
+  figure: number | null;
   name: string;
   quantity: number | null;
   pack: unknown;
@@ -73,10 +74,7 @@ function readSnapshotItems(value: unknown): SnapshotItem[] {
     return [
       {
         id: item.id,
-        sequence:
-          typeof item.sequence === 'number' && Number.isFinite(item.sequence)
-            ? item.sequence
-            : null,
+        figure: snapshotItemFigure(item),
         name: typeof item.name === 'string' ? item.name : '未命名款式',
         quantity:
           typeof item.quantity === 'number' && Number.isFinite(item.quantity)
@@ -221,11 +219,11 @@ function buildDiffGroups(
       if (pack) rows.push({ key: `${changeIndex}-pack`, field: pack.label, before: pack.before, after: pack.after });
 
       if (rows.length === 0) return [];
-      const sequence = before.sequence === null ? '' : `#${before.sequence} `;
+      const figure = before.figure === null ? '' : `#${before.figure} `;
       return [
         {
           key: `update-${changeIndex}`,
-          title: `${sequence}${externalPriceBusinessText(before.name)}`,
+          title: `${figure}${externalPriceBusinessText(before.name)}`,
           rows,
         },
       ];
@@ -252,7 +250,7 @@ function buildDiffGroups(
         ];
       });
       const templateLabel = template
-        ? `参考 #${template.sequence ?? '—'} ${externalPriceBusinessText(template.name)}`
+        ? `参考 #${template.figure ?? '—'} ${externalPriceBusinessText(template.name)}`
         : '参考款式无法识别';
       return [
         {

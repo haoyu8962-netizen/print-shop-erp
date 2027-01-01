@@ -5,7 +5,7 @@ import { isTrustedAdminItemPricingSnapshot, type AdminItemPricingSnapshotFacts }
 import { OrderChangeRequestError } from './change-request-error';
 import { orderItemMessageLabel, orderItemRowLabel } from './item-label';
 
-type StoredItem = AdminItemPricingSnapshotFacts & { sequence: number; name: string; pricingSnapshot: unknown };
+type StoredItem = AdminItemPricingSnapshotFacts & { fig: number | null; sequence: number; name: string; pricingSnapshot: unknown };
 type Repriced = { name: string; quantity: number };
 
 /** 修改了计价内容的改尺寸款，须由审核人填写新单价；尚未填写时单价、固定费用和依据为空。 */
@@ -60,14 +60,14 @@ export function planCustomSizePrices(input: {
     const resolution = submitted.get(item.id);
     submitted.delete(item.id);
     if (resolution && resolution.expectedQuantity !== change.quantity) {
-      throw new OrderChangeRequestError(`${orderItemMessageLabel({ sequence: item.sequence, name: change.name })}的数量已变化，请刷新计价预览后重新填写单价`);
+      throw new OrderChangeRequestError(`${orderItemMessageLabel({ ...item, name: change.name })}的数量已变化，请刷新计价预览后重新填写单价`);
     }
     const price = resolution ? { unitPrice: resolution.unitPrice, fixedFee: resolution.fixedFee, reason: resolution.reason } : null;
     if (price) resolved.set(item.id, price);
     else missingIds.add(item.id);
     confirmedPrices.set(item.id, price ?? { unitPrice: '0', fixedFee: '0', reason: null });
     pendingItemPrices.push({
-      itemId: item.id, label: orderItemRowLabel({ sequence: item.sequence, name: change.name }),
+      itemId: item.id, label: orderItemRowLabel({ ...item, name: change.name }),
       previousQuantity: item.quantity, quantity: change.quantity,
       previousUnitPrice: previous.unitPrice, previousFixedFee: previous.fixedFee, previousSubtotal: new Decimal(item.subtotal.toString()).toFixed(2), previousReason: previous.reason,
       unitPrice: price?.unitPrice ?? null, fixedFee: price?.fixedFee ?? null, reason: price?.reason ?? null,

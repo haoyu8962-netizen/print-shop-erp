@@ -192,7 +192,7 @@ describe('OrderChangePricingPreviewPanel', () => {
           })
         }
         currentItems={[
-          { id: 'item-1', sequence: 1, name: '红包 A', quantity: 1000 },
+          { id: 'item-1', sequence: 1, fig: 1, name: '红包 A', quantity: 1000 },
         ]}
       />,
     );

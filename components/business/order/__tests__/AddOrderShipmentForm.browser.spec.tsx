@@ -29,8 +29,8 @@ const props = {
       receiverAddress: '广东省佛山市南海区测试路 1 号',
       // 同一设计款的两个规格行共用款名：标签必须靠序号与规格区分。
       lines: [
-        { orderItemId: 'item', sequence: 1, name: '花好月圆红包', specification: '大号封', quantity: 1000 },
-        { orderItemId: 'item-2', sequence: 2, name: '花好月圆红包', specification: '中号封', quantity: 500 },
+        { orderItemId: 'item', sequence: 1, fig: 1, name: '花好月圆红包', specification: '大号封', quantity: 1000 },
+        { orderItemId: 'item-2', sequence: 2, fig: 2, name: '花好月圆红包', specification: '中号封', quantity: 500 },
       ],
     },
   ],

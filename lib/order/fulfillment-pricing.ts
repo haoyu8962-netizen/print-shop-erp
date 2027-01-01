@@ -25,6 +25,7 @@ import {
 } from './admin-pricing-snapshot';
 import { finalizedChargeSnapshot } from './confirmed-shipment-charges';
 import { isFulfillmentPricingStatus, SF_COLLECT_PENDING_SOURCE } from './fulfillment-pricing-policy';
+import { describeWeightIssue, orderItemFigureLabels } from './item-figure';
 import { orderCascadeLockKey } from './locks';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
 import { reconcileSampleWeightBasis } from './sample-weight-basis';
@@ -522,6 +523,8 @@ async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, 
       shippingFee: plan.amount, reason: plan.reason, requiresManual: plan.issue !== null })),
   };
   preview.previewToken = `fulfillment-pricing-v1:${fingerprint({ input, baseline, preview, evidence: plans.map((plan) => ({ priceBookId: plan.previous.priceBookId, sourceRuleId: plan.sourceRuleId, suggestedAmount: plan.suggestedAmount })) })}`;
+  const itemLabels = orderItemFigureLabels(order.items);
+  preview.issues = preview.issues.map((issue) => describeWeightIssue(issue, itemLabels));
   return { preview, plans, baseline, provisionalTotal: total.toFixed(2), reductionLimit };
 }
 

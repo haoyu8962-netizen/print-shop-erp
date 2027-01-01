@@ -4,6 +4,7 @@ import { DesignImageGallery } from '@/components/business/order/DesignImageGalle
 import { HighlightedRemark } from '@/components/business/order/HighlightedRemark';
 import { signDesignReadUrl } from '@/lib/oss/read-url';
 import { formatFoilColors } from '@/lib/order/foil-colors';
+import { orderItemFigure } from '@/lib/order/item-figure';
 import { workerItemPaperLabel, workerItemSpecificationLabel } from '@/lib/production/worker-item-facts';
 import { WorkerFactList } from './WorkerFactList';
 
@@ -16,7 +17,7 @@ export function WorkerOperationSources({ sources, packageUnit }: { sources: Repo
           if (source.item) return (
             <article key={source.item.id} className="space-y-3 py-3">
               <h3 className="worker-wrap-anywhere min-w-0 font-medium">
-                #{source.item.sequence} {source.item.name}
+                #{orderItemFigure(source.item)} {source.item.name}
               </h3>
               <WorkerFactList rows={[
                 { label: '规格', value: workerItemSpecificationLabel(source.item) ?? '未填' },
@@ -48,7 +49,7 @@ export function WorkerOperationSources({ sources, packageUnit }: { sources: Repo
               <ul className="space-y-1">
                 {source.packagingGroup.lines.map((line) => (
                   <li key={line.orderItem.sequence} className="flex items-baseline justify-between gap-4">
-                    <span className="worker-wrap-anywhere min-w-0">#{line.orderItem.sequence} {line.orderItem.name}</span>
+                    <span className="worker-wrap-anywhere min-w-0">#{orderItemFigure(line.orderItem)} {line.orderItem.name}</span>
                     <span className="shrink-0 tabular-nums">每{packageUnit} {line.unitsPerBag} 个</span>
                   </li>
                 ))}

@@ -6,6 +6,7 @@ import { OrderQuotedFeeCompleteness } from '../../generated/prisma/enums';
 import { createOrderSchema, type CreateOrderInput } from '../auth/schemas';
 import { calculateExternalOrderCharges, getZtoTariff } from '../price/external-order-charges';
 import { acquirePriceRuleSnapshotReadLock } from '../price/rule-snapshot-lock';
+import { orderItemFigure } from './item-figure';
 import { readPublishedCreateOrderPriceSnapshot } from './create-order-published-rule-adapter';
 import { createExternalOrderQuoteToken } from './create-order-quote-token';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
@@ -284,7 +285,7 @@ export async function finalizeSampleOrderInTx(
     if (hasRetiredPaperItem(order.items)) throw new SampleOrderError(RETIRED_PAPER_MESSAGE);
     await assertProofItemsInTx(tx, {
       isSfCollect: order.isSfCollect,
-      items: order.items.map((item) => ({ ...item, fig: item.fig ?? item.sequence })),
+      items: order.items.map((item) => ({ ...item, fig: orderItemFigure(item) })),
       shipments: order.shipments.map((shipment) => ({
         shipmentKey: String(shipment.sequence),
         province: shipment.destinationProvince,

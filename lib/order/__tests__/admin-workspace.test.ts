@@ -77,11 +77,17 @@ import { FULFILLMENT_PRICING_STATUSES } from '../fulfillment-pricing-policy';
 const actor = { id: 'admin-1', role: Role.ADMIN };
 
 describe('admin change-request summary', () => {
-  const items = [{ id: 'item-1', sequence: 2, quantity: 1000, name: '原款式', specification: '中号封' }];
+  const items = [{ id: 'item-1', sequence: 1, fig: 2, quantity: 1000, name: '原款式', specification: '中号封' }];
 
   it('summarizes validated quantity and specification changes without leaking internal fields', () => {
     expect(summarizeAdminOrderChange({ items: [{ operation: 'UPDATE', itemId: 'item-1', quantity: 2000, targetProductId: 'product-secret-1' }] }, items))
       .toBe('第 2 款数量 1,000 → 2,000；第 2 款调整规格');
+  });
+
+  it('历史工单款号重复时加上款名', () => {
+    const repeated = [{ ...items[0]!, fig: null, name: '甲' }, { ...items[0]!, id: 'item-2', sequence: 2, fig: 1, name: '乙' }, { ...items[0]!, id: 'item-3', sequence: 3, fig: 9, name: '丙' }];
+    const summary = (itemId: string) => summarizeAdminOrderChange({ items: [{ operation: 'UPDATE', itemId, quantity: 900 }] }, repeated);
+    expect(['item-1', 'item-2', 'item-3'].map(summary)).toEqual(['第 1（甲） 款数量 1,000 → 900', '第 1（乙） 款数量 1,000 → 900', '第 9 款数量 1,000 → 900']);
   });
 
   it('limits long requests and reports additions without depending on current quantities', () => {

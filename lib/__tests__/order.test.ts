@@ -825,6 +825,21 @@ describe('createOrder', () => {
     expect(dbMock.$transaction).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [[[1, 0]], '款式 3 未加入包装组，无法计算入袋费'],
+    [[[1, 0], [0, 1], [0, 1]], '款式 3 同时属于多个包装组，不能重复计算入袋费'],
+  ])('图号不连续时按图号指出包装资料有误的款式：%j', async (groups, message) => {
+    await expect(createOrder({
+      customerRef: null, receiverName: null, receiverPhone: null, receiverAddress: '广东佛山测试收货地址',
+      expressCode: null, packageRequirement: null, remark: null, promisedDate: null, isUrgent: false, isSfCollect: false,
+      packagingGroups: groups.map((itemUnitsPerBag) => ({
+        name: null, mode: OrderPackagingMode.SINGLE_STYLE, actualBagCount: 10, itemUnitsPerBag,
+      })),
+      items: [baseItem({ fig: 1 }), baseItem({ fig: 3, name: '烫金款 C' })],
+    }, salesActor)).rejects.toThrow(message);
+    expect(dbMock.$transaction).not.toHaveBeenCalled();
+  });
+
   it('在服务边界拒绝外部销售款式重复归入多个包装组', async () => {
     await expect(
       createOrder(
@@ -2162,7 +2177,7 @@ describe('submitOrder', () => {
         designs: { none: { fileType: DesignFileType.IMAGE } },
       },
       orderBy: { sequence: 'asc' },
-      select: { sequence: true },
+      select: { sequence: true, fig: true },
     });
   });
 
@@ -4181,7 +4196,7 @@ describe('getOrderDetail — scope filter application', () => {
             id: true,
             unitsPerBag: true,
             orderItem: {
-              select: { id: true, sequence: true, name: true },
+              select: { id: true, sequence: true, fig: true, name: true },
             },
           },
         },
@@ -4310,7 +4325,7 @@ describe('getOrderDetail — scope filter application', () => {
           id: true,
           unitsPerBag: true,
           orderItem: {
-            select: { id: true, sequence: true, name: true },
+            select: { id: true, sequence: true, fig: true, name: true },
           },
         },
       },

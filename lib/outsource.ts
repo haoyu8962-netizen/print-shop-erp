@@ -187,8 +187,8 @@ type OutsourceTxClient = {
   orderItem: {
     findMany: (args: {
       where: { id: { in: string[] } };
-      select: { id: true; orderId: true; sequence: true; name: true; quantity: true };
-    }) => Promise<Array<{ id: string; orderId: string; sequence: number; name: string; quantity: number }>>;
+      select: { id: true; orderId: true; sequence: true; fig: true; name: true; quantity: true };
+    }) => Promise<Array<{ id: string; orderId: string; sequence: number; fig: number | null; name: string; quantity: number }>>;
   };
   outsourceOrder: {
     findUnique: (args: {
@@ -313,7 +313,7 @@ export async function createOutsourceOrder(
 
     const selectedItems = await txClient.orderItem.findMany({
       where: { id: { in: orderItemIds } },
-      select: { id: true, orderId: true, sequence: true, name: true, quantity: true },
+      select: { id: true, orderId: true, sequence: true, fig: true, name: true, quantity: true },
     });
     const selectedById = new Map(selectedItems.map((item) => [item.id, item]));
     const missingItemIds = orderItemIds.filter((id) => !selectedById.has(id));
@@ -705,6 +705,7 @@ export type OutsourceMutationResult = {
   pendingOutsourceItems?: Array<{
     id: string;
     sequence: number;
+    fig: number | null;
     name: string;
   }>;
 };
@@ -918,6 +919,7 @@ export async function getOrderForOutsourceForm(orderId: string) {
         select: {
           id: true,
           sequence: true,
+          fig: true,
           name: true,
           quantity: true,
         },

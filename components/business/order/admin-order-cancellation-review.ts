@@ -19,7 +19,7 @@ export function initialSettlementFee(preview: CancellationSettlementReference): 
 /** 逐款填写的已产数量，键为款式编号；没有逐款填写时为 null，由系统按合计推算。 */
 export type ProducedItemDraft = Record<string, string> | null;
 
-type ReviewItem = Pick<AdminOrderWorkspaceRow['items'][number], 'id' | 'sequence' | 'name' | 'specification' | 'quantity'>;
+type ReviewItem = Pick<AdminOrderWorkspaceRow['items'][number], 'id' | 'sequence' | 'fig' | 'name' | 'specification' | 'quantity'>;
 
 /** 逐款数量都有效且合计一致时返回提交内容，否则返回要补正的问题。 */
 export function reviewProducedItems(

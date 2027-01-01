@@ -1,6 +1,7 @@
 "use client";
 import { ProductionReadinessWarning } from './ProductionReadinessWarning';
 import { packagingUnit, PACKAGING_MODE_LABELS } from '@/lib/order/packaging-mode';
+import { orderItemFigure } from '@/lib/order/item-figure';
 import { draftPackagingGroupSubtotal } from '@/lib/order/packaging-subtotal';
 
 import {
@@ -410,7 +411,7 @@ function useOrderPricingReview({ orderId, variant = 'page', onSuccess }: Props) 
           .filter((item) => !item.complete)
           .map((item) => ({
             href: `#pricing-review-item-${item.itemId}`,
-            label: `款式 #${item.sequence} ${externalPriceBusinessText(item.name)}`,
+            label: `款式 #${orderItemFigure(item)} ${externalPriceBusinessText(item.name)}`,
           })),
         ...preview.packagingGroups
           .filter((group) => !group.complete)
@@ -441,7 +442,7 @@ function useOrderPricingReview({ orderId, variant = 'page', onSuccess }: Props) 
         ...preview.items.flatMap((item) => {
           if (item.complete) return [];
           const draft = itemDrafts[item.itemId];
-          const label = `款式 #${item.sequence}`;
+          const label = `款式 #${orderItemFigure(item)}`;
           return [
             ...(!hasValue(draft?.unitPrice ?? item.currentUnitPrice)
               ? [`${label} 客户单价`]
@@ -574,7 +575,7 @@ function PricingReviewItemAndPackagingFields({ model }: { model: ReturnType<type
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <p className="font-medium">
                   <MetaList>
-                    {`#${item.sequence} ${externalPriceBusinessText(item.name)}`}
+                    {`#${orderItemFigure(item)} ${externalPriceBusinessText(item.name)}`}
                     {`${item.quantity.toLocaleString("zh-CN")} 个`}
                   </MetaList>
                 </p>

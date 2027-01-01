@@ -1063,6 +1063,7 @@ function DecisionPanelSection({
               currentItems={order.items.map((item) => ({
                 id: item.id,
                 sequence: item.sequence,
+                fig: item.fig,
                 name: item.name,
                 quantity: item.quantity,
               }))}

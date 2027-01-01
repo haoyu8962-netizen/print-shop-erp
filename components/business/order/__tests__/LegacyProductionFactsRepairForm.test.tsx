@@ -6,7 +6,7 @@ vi.mock('@/actions/order-production-facts', () => ({ repairLegacyProductionFacts
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), useActionState: () => [hooks.state, () => {}, hooks.pending] }));
 import { LegacyProductionFactsRepairForm } from '../LegacyProductionFactsRepairForm';
 const facts = { orderId: 'order-1', expectedOrderRevision: 2, needsPackaging: true, packagingMode: undefined, hasPendingRequest: false,
-  items: [{ id: 'item-1', name: '红包', sequence: 1, quantity: 751, craft: null, pack: null }, { id: 'item-2', name: '旧款', sequence: 2, quantity: 100, craft: 'FULL' as const, pack: 10 }] };
+  items: [{ id: 'item-1', name: '红包', sequence: 1, fig: null, quantity: 751, craft: null, pack: null }, { id: 'item-2', name: '旧款', sequence: 2, fig: null, quantity: 100, craft: 'FULL' as const, pack: 10 }] };
 beforeEach(() => { hooks.state = null; hooks.pending = false; });
 describe('LegacyProductionFactsRepairForm SSR', () => {
   it('只为缺失工艺和 pack 提供非受控字段，已有 pack 只读展示', () => {

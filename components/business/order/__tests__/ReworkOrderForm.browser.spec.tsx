@@ -15,7 +15,7 @@ let host: HTMLDivElement;
 let root: Root;
 function mountForm() {
   root = createRoot(host);
-  flushSync(() => root.render(<ReworkOrderForm actorId="admin" sourceOrderId="order-1" items={[{ id: 'item-1', sequence: 1, name: '红包', quantity: 500, crafts: [] }]} />));
+  flushSync(() => root.render(<ReworkOrderForm actorId="admin" sourceOrderId="order-1" items={[{ id: 'item-1', sequence: 1, fig: 1, name: '红包', quantity: 500, crafts: [] }]} />));
 }
 beforeEach(() => {
   vi.resetAllMocks();

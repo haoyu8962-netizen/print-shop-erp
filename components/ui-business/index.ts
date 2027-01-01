@@ -69,12 +69,18 @@ export { useCopyToClipboard, copyFeedbackMessage } from './useCopyToClipboard';
 export type { CopyFeedback, CopyOptions } from './useCopyToClipboard';
 
 export {
+  SESSION_EXPIRED_MESSAGE,
+  failureTitle,
+  isSessionExpired,
+  recoverableCall,
   reloginLink,
   toNotOk,
   toReadError,
   toStatusError,
   useRecoverableActionState,
 } from './useRecoverableActionState';
+
+export { useKeptReason } from './useKeptReason';
 
 export { TableScrollArea } from './TableScrollArea';
 export type { TableScrollAreaProps } from './TableScrollArea';

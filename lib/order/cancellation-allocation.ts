@@ -1,13 +1,13 @@
 import Decimal from 'decimal.js';
 import { OrderChangeRequestError } from './change-request-error';
-import { orderItemMessageLabel } from './item-label';
+import { orderItemMessageLabel, type OrderItemIdentity } from './item-label';
 
 export type ProducedItem = { orderItemId: string; producedQty: number };
 
 /** 逐款已产数量的来源：生产登记、管理员清点，或只有合计时按计划数量推算。 */
 export type ProducedAllocationBasis = 'RECORDED' | 'COUNTED' | 'ESTIMATED';
 
-type AllocationItem = { id: string; sequence: number; name: string; specification?: string | null; quantity: number };
+type AllocationItem = OrderItemIdentity & { id: string; quantity: number };
 
 /** Deterministic largest-remainder allocation for the aggregate producedQty. */
 export function allocateCancellationProducedQuantity(

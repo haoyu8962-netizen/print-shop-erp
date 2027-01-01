@@ -1182,6 +1182,7 @@ function salesDetailFixture() {
       {
         id: 'item-1',
         sequence: 1,
+        fig: 1,
         name: '礼盒款',
         quantity: 1000,
         specification: '大号',
@@ -1203,7 +1204,7 @@ function salesDetailFixture() {
     ],
     packagingGroups: [{
       id: 'packing-1', sequence: 1, name: '礼盒包装', mode: 'SINGLE_STYLE', actualBagCount: 100,
-      lines: [{ itemSequence: 1, itemName: '礼盒款', unitsPerBag: 10 }],
+      lines: [{ itemFigure: 1, itemName: '礼盒款', unitsPerBag: 10 }],
     }],
     shipments: [
       {
@@ -1223,6 +1224,7 @@ function salesDetailFixture() {
           {
             id: 'shipment-line-1',
             itemSequence: 1,
+            itemFigure: 1,
             itemName: '礼盒款',
             quantity: 1000,
           },

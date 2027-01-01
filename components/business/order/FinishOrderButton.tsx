@@ -1,9 +1,9 @@
 'use client';
 
-import { useActionState, useRef, useState, useTransition } from 'react';
+import { useRef, useState, useTransition } from 'react';
 import type { FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
-import { ConfirmActionController, ConfirmActionDialog } from '@/components/ui-business';
+import { ConfirmActionController, ConfirmActionDialog, useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 import { finishOrderAction } from '@/actions/order';
 import type { OrderMutationResult } from '@/actions/order.types';
 
@@ -15,9 +15,9 @@ export const finishOrderImpactItems = [
 
 // SHIPPED → FINISHED 终态收尾。无额外字段。
 export function FinishOrderButton({ orderId }: { orderId: string }) {
-  const [state, action] = useActionState<OrderMutationResult | null, void>(
+  const [state, action] = useRecoverableActionState<OrderMutationResult, void>(
     async () => finishOrderAction(orderId),
-    null,
+    toStatusError,
   );
   const [pending, startTransition] = useTransition();
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -56,7 +56,7 @@ export function FinishOrderButton({ orderId }: { orderId: string }) {
       </ConfirmActionController>
       {visibleState?.status === 'error' ? (
         <p role="alert" className="text-xs text-destructive">
-          {visibleState.message}
+          {visibleState.message}{reloginLink(visibleState.message)}
         </p>
       ) : null}
     </form>

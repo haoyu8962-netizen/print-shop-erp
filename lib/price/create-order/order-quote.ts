@@ -16,6 +16,8 @@ export const CREATE_ORDER_PLATE_DEFAULT_POLICY = 'DEFAULT_ZERO_ADMIN_OPTIONAL' a
 export const CREATE_ORDER_PLATE_PENDING_REASON =
   '制烫金版费金额待管理员人工核价' as const;
 
+type ItemLabel = (item: { itemKey: string; fig: number }) => string;
+
 export function createOrderHasIndependentPlateFeeFacts(
   input: CreateOrderQuoteInput,
 ): boolean {
@@ -26,7 +28,7 @@ export function createOrderHasIndependentPlateFeeFacts(
   );
 }
 
-function validateOrderInput(input: CreateOrderQuoteInput): string[] {
+function validateOrderInput(input: CreateOrderQuoteInput, labelOf: ItemLabel): string[] {
   const errors: string[] = [];
   if (input.items.length === 0) errors.push('至少需要一个款式');
   if (input.shipments.length === 0) errors.push('至少需要一个发货地址');
@@ -69,22 +71,22 @@ function validateOrderInput(input: CreateOrderQuoteInput): string[] {
   const multiplyPackagedItemKeys = packagedItemKeys.filter(
     (key, index) => packagedItemKeys.indexOf(key) !== index,
   );
+  const labelByItemKey = new Map(input.items.map((item) => [item.itemKey, labelOf(item)]));
   if (multiplyPackagedItemKeys.length > 0) {
     errors.push(
       `款式只能归入一个包装组：${[
         ...new Set(multiplyPackagedItemKeys),
-      ].join('、')}`,
+      ].map((itemKey) => labelByItemKey.get(itemKey) ?? itemKey).join('、')}`,
     );
   }
 
-  const knownItemKeys = new Set(itemKeys);
   for (const shipment of input.shipments) {
     for (const [itemKey, quantity] of Object.entries(shipment.itemQuantities)) {
-      if (!knownItemKeys.has(itemKey) && quantity !== 0) {
+      if (!labelByItemKey.has(itemKey) && quantity !== 0) {
         errors.push(`发货记录 ${shipment.shipmentKey} 引用了未知款式 ${itemKey}`);
       }
       if (!Number.isSafeInteger(quantity) || quantity < 0) {
-        errors.push(`发货记录 ${shipment.shipmentKey} 的 ${itemKey} 数量无效`);
+        errors.push(`发货记录 ${shipment.shipmentKey} 的款式 ${labelByItemKey.get(itemKey) ?? itemKey} 数量无效`);
       }
     }
   }
@@ -105,10 +107,10 @@ function validateOrderInput(input: CreateOrderQuoteInput): string[] {
       allocated = nextAllocated;
     }
     if (!allocationIsSafe) {
-      errors.push(`款式 ${item.itemKey} 分配数量合计超出安全整数`);
+      errors.push(`款式 ${labelOf(item)} 分配数量合计超出安全整数`);
     } else if (allocated !== item.quantity) {
       errors.push(
-        `款式 ${item.itemKey} 分配数量 ${allocated} 与款式数量 ${item.quantity} 不一致`,
+        `款式 ${labelOf(item)} 分配数量 ${allocated} 与款式数量 ${item.quantity} 不一致`,
       );
     }
   }
@@ -216,8 +218,11 @@ function quoteOrderLayer(
 export function calculateCreateOrderQuote(
   input: CreateOrderQuoteInput,
   snapshot: CreateOrderPriceSnapshot,
+  /** 错误说明中使用的款号；未提供时用 fig。 */
+  itemLabels?: ReadonlyMap<string, string>,
 ): CreateOrderQuoteResult {
-  const orderInputErrors = validateOrderInput(input);
+  const labelOf: ItemLabel = (item) => itemLabels?.get(item.itemKey) ?? String(item.fig);
+  const orderInputErrors = validateOrderInput(input, labelOf);
   const items = input.items.map((item) => quoteCreateOrderItem(item, snapshot));
   const manualItemKeySet = new Set(
     items
@@ -230,9 +235,10 @@ export function calculateCreateOrderQuote(
     manualItemKeys: manualItemKeySet,
     shipments: input.shipments,
     snapshot,
+    labelOf,
   });
   const invalidItemErrors = items.flatMap((item) =>
-    item.errors.map((error) => `款式 ${item.itemKey}：${error}`),
+    item.errors.map((error) => `款式 ${labelOf(item)}：${error}`),
   );
   const invalidPackagingErrors = packagingGroups.flatMap((group) =>
     group.errors.map((error) => `包装组 ${group.groupKey}：${error}`),

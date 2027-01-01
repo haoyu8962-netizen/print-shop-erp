@@ -1,12 +1,12 @@
 'use client';
 
-import { useActionState, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { FileSpreadsheet, X } from 'lucide-react';
 import { requestOrderExportAction, type OrderExportActionResult } from '@/actions/order-export';
 import { OrderExportStatus } from '@/generated/prisma/enums';
 import { Button } from '@/components/ui/button';
-import { MetaList, StatusBadge } from '@/components/ui-business';
+import { MetaList, StatusBadge, useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 import {
   Sheet,
   SheetClose,
@@ -242,10 +242,10 @@ function ExportRequestForm({
   label: string;
   variant?: 'default' | 'outline';
 }) {
-  const [state, formAction, pending] = useActionState<
-    OrderExportActionResult | null,
+  const [state, formAction, pending] = useRecoverableActionState<
+    OrderExportActionResult,
     FormData
-  >(requestOrderExportAction, null);
+  >(requestOrderExportAction, toStatusError);
   return (
     <div className="min-w-0 space-y-1">
       <form action={formAction} aria-busy={pending}>
@@ -273,7 +273,7 @@ function ActionFeedback({ state }: { state: OrderExportActionResult }) {
   if (state.status === 'success') {
     return <p role="status" className="text-xs text-success-foreground">导出已生成。</p>;
   }
-  return <p role="alert" className="text-xs text-destructive">{state.message}</p>;
+  return <p role="alert" className="text-xs text-destructive">{state.message}{reloginLink(state.message)}</p>;
 }
 
 function ExportStatusText({ item }: { item: OrderExportView }) {

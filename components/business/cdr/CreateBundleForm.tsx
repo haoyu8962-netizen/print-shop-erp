@@ -1,12 +1,12 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { createBundleAction } from '@/actions/foreman-cdr';
 import type { CreateBundleResult } from '@/actions/foreman-cdr.types';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { ActionNotice, DisabledReason, EmptyState, PendingButton, TableScrollArea } from '@/components/ui-business';
+import { ActionNotice, DisabledReason, EmptyState, PendingButton, TableScrollArea, useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 import { formatDateTimeShanghai, formatYmd } from '@/lib/format/dates';
 import { CreateBundleReceipt, type RecentBundleSnapshot } from './CreateBundleReceipt';
 
@@ -32,10 +32,10 @@ export function CreateBundleForm({
   eligible: readonly EligibleOrder[];
   recentBundles: Promise<RecentBundleSnapshot>;
 }) {
-  const [state, formAction, isPending] = useActionState<
-    CreateBundleResult | null,
+  const [state, formAction, isPending] = useRecoverableActionState<
+    CreateBundleResult,
     FormData
-  >(createBundleAction, null);
+  >(createBundleAction, toStatusError);
 
   // 初始全选；日期窗口变化由页面用 key 重挂表单。生成后候选工单会刷新，
   // 勾选、数量和提交内容都只取仍在候选中的已选工单；同时记下工单号，
@@ -187,7 +187,7 @@ export function CreateBundleForm({
           </PendingButton>
         )}
         {state?.status === 'error' ? (
-          <p role="alert" className="text-sm text-destructive">{state.message}</p>
+          <p role="alert" className="text-sm text-destructive">{state.message}{reloginLink(state.message)}</p>
         ) : null}
         {state?.status === 'invalid' ? (
           <p role="alert" className="text-sm text-destructive">
