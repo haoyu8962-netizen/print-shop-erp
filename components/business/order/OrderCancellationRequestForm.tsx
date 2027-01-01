@@ -17,9 +17,11 @@ export function buildOrderCancellationRequestPayload({
   orderId,
   expectedRevision,
   expectedWorkOrderVersion,
+  idempotencyKey,
   reason,
-}: Props & { reason: string }) {
+}: Props & { idempotencyKey: string; reason: string }) {
   return {
+    idempotencyKey,
     orderId,
     expectedRevision,
     expectedWorkOrderVersion,
@@ -35,6 +37,7 @@ export function OrderCancellationRequestForm({
   expectedWorkOrderVersion,
 }: Props) {
   const [reason, setReason] = useState('');
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [state, action, pending] = useRecoverableActionState<
     CreateOrderChangeRequestMutationResult,
     unknown
@@ -66,6 +69,7 @@ export function OrderCancellationRequestForm({
           orderId,
           expectedRevision,
           expectedWorkOrderVersion,
+          idempotencyKey,
           reason,
         }))
       }

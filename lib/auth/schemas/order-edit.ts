@@ -314,10 +314,14 @@ const orderChangePendingChargeResolutionsSchema = z
     });
   });
 
+/** 同一页面的重试沿用同一个编号，用于识别已经提交过的申请。 */
+const changeRequestIdempotencyKey = z.string().uuid('申请标识格式非法，请刷新页面后重试');
+
 const modifyOrderChangeRequestSchema = z
   .object({
     orderId: orderChangeId,
     expectedRevision: shipOrderVersionField('工单修订号', 1),
+    idempotencyKey: changeRequestIdempotencyKey,
     expectedWorkOrderVersion: shipOrderVersionField('纸质工单版本', 1),
     type: z.literal('MODIFY'),
     modifyKind: z.enum(['QTY', 'DUE_DATE', 'ADDRESS', 'CRAFT_PAPER', 'OTHER']),
@@ -355,6 +359,7 @@ const modifyOrderChangeRequestSchema = z
 const cancelOrderChangeRequestSchema = z.object({
   orderId: orderChangeId,
   expectedRevision: shipOrderVersionField('工单修订号', 1),
+  idempotencyKey: changeRequestIdempotencyKey,
   expectedWorkOrderVersion: shipOrderVersionField('纸质工单版本', 1),
   type: z.literal('CANCEL'),
   reason: orderChangeReason,

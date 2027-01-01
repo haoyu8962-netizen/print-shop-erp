@@ -181,6 +181,7 @@ export function buildOrderChangeRequestPayload({
   orderId,
   expectedRevision,
   expectedWorkOrderVersion,
+  idempotencyKey,
   modifyKind,
   reason,
   items,
@@ -189,6 +190,7 @@ export function buildOrderChangeRequestPayload({
   orderId: string;
   expectedRevision: number;
   expectedWorkOrderVersion: number;
+  idempotencyKey: string;
   modifyKind: ModifyKind;
   reason: string;
   items: OrderItemChangePayload[];
@@ -198,6 +200,7 @@ export function buildOrderChangeRequestPayload({
     orderId,
     expectedRevision,
     expectedWorkOrderVersion,
+    idempotencyKey,
     ...(promisedDate !== undefined ? { promisedDate } : {}),
     type: 'MODIFY' as const,
     modifyKind,
@@ -605,6 +608,7 @@ function OrderChangeRequestDraftForm({
     unknown
   >(createOrderChangeRequestAction, toStatusError);
   const [pending, startTransition] = useTransition();
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [reason, setReason] = useState('');
   const hasItems = items.length > 0 && !dueDateOnly;
   const [modifyKind, setModifyKind] = useState<ModifyKind>(hasItems ? 'QTY' : 'DUE_DATE');
@@ -644,6 +648,7 @@ function OrderChangeRequestDraftForm({
         orderId,
         expectedRevision,
         expectedWorkOrderVersion,
+        idempotencyKey,
         modifyKind,
         reason,
         items: selectedChanges,

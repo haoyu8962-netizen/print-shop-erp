@@ -63,6 +63,7 @@ describe('OrderChangeRequestForm 业务语言投影', () => {
       expect(items[0]).not.toHaveProperty('frontFoilColors');
       expect(items[0]).not.toHaveProperty('backFoilColors');
       expect(createOrderChangeRequestSchema.safeParse({
+        idempotencyKey: '0b9f6a52-3c1e-4f0a-9d0e-6f7f0a5b1c11',
         orderId: 'order-1', expectedRevision: 2, expectedWorkOrderVersion: 1,
         type: 'MODIFY', modifyKind: 'OTHER', reason: '核对名称', items,
       }).success).toBe(true);
@@ -227,6 +228,7 @@ describe('OrderChangeRequestForm 业务语言投影', () => {
         orderId: 'order-1',
         expectedRevision: 4,
         expectedWorkOrderVersion: 2,
+        idempotencyKey: 'request-key',
         modifyKind: 'QTY',
         reason: '客户调整数量',
         items,
@@ -235,6 +237,7 @@ describe('OrderChangeRequestForm 业务语言投影', () => {
       orderId: 'order-1',
       expectedRevision: 4,
       expectedWorkOrderVersion: 2,
+      idempotencyKey: 'request-key',
       type: 'MODIFY',
       modifyKind: 'QTY',
       reason: '客户调整数量',

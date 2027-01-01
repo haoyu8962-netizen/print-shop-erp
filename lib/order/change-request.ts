@@ -350,12 +350,43 @@ type ModifyChangeRequestInput = Extract<
   CreateOrderChangeRequestInput,
   { type: 'MODIFY' }
 >;
-type CreateOrderChangeRequestCommand =
-  | CreateOrderChangeRequestInput
-  | (Omit<ModifyChangeRequestInput, 'type' | 'modifyKind'> & {
+type CreateOrderChangeRequestCommand = { idempotencyKey?: string } & (
+  | Omit<ModifyChangeRequestInput, 'idempotencyKey'>
+  | Omit<Extract<CreateOrderChangeRequestInput, { type: 'CANCEL' }>, 'idempotencyKey'>
+  | (Omit<ModifyChangeRequestInput, 'type' | 'modifyKind' | 'idempotencyKey'> & {
       type?: 'MODIFY';
       modifyKind?: ModifyChangeRequestInput['modifyKind'];
-    });
+    })
+);
+
+/** 申请已经保存但页面没有收到结果时，原页再次提交不能生成第二条申请。 */
+async function assertNotSubmittedBefore(
+  tx: Prisma.TransactionClient,
+  id: string,
+  orderId: string,
+  actorId: string,
+): Promise<void> {
+  const existing = await tx.orderChangeRequest.findUnique({
+    where: { id },
+    select: { orderId: true, requesterId: true, status: true, denyReason: true },
+  });
+  if (!existing) return;
+  if (existing.orderId !== orderId || existing.requesterId !== actorId) {
+    throw new OrderChangeRequestError('申请标识已失效，请刷新页面后重新填写');
+  }
+  switch (existing.status) {
+    case OrderChangeRequestStatus.PENDING:
+      throw new OrderChangeRequestError('该申请已经提交，请等待管理员处理');
+    case OrderChangeRequestStatus.DENIED:
+      throw new OrderChangeRequestError(
+        `该申请已经提交，并已被驳回${existing.denyReason ? `（${existing.denyReason}）` : ''}。仍需申请时，请刷新页面后重新填写`,
+      );
+    case OrderChangeRequestStatus.WITHDRAWN:
+      throw new OrderChangeRequestError('该申请已经提交，并已撤回。仍需申请时，请刷新页面后重新填写');
+    default:
+      throw new OrderChangeRequestError('该申请已经提交并处理，请刷新页面查看结果');
+  }
+}
 
 function assertCanRequest(
   actor: { id: string; role: Role },
@@ -578,6 +609,7 @@ export async function createOrderChangeRequest(
       )}))`;
 
       const order = await readChangeRequestOrderInTx(tx, input.orderId);
+      if (input.idempotencyKey) await assertNotSubmittedBefore(tx, input.idempotencyKey, input.orderId, actor.id);
       assertCanRequest(actor, order, input.type !== 'CANCEL');
       assertExpectedOrderVersions(input, order);
       if (order.purpose && order.purpose !== 'STANDARD' && input.items.length) throw new OrderChangeRequestError('样品工单的款式需重新建单，请保留原单记录后创建新工单');
@@ -688,7 +720,7 @@ export async function createOrderChangeRequest(
 
       const created = await tx.orderChangeRequest.create({
         data: {
-          ...(context?.requestId ? { id: context.requestId } : {}),
+          id: context?.requestId ?? input.idempotencyKey,
           orderId: order.id,
           requesterId: actor.id,
           baseRevision: order.revision,

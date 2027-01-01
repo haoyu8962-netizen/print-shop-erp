@@ -1085,6 +1085,7 @@ describe('createOrderChangeRequest', () => {
     const oldDate = new Date('2026-09-10T00:00:00Z');
     mocks.db.order.findUnique.mockResolvedValue(createRequestOrder({ promisedDate: oldDate }));
     const payload = createOrderChangeRequestSchema.parse({
+    idempotencyKey: '0b9f6a52-3c1e-4f0a-9d0e-6f7f0a5b1c11',
       orderId: 'order-1', expectedRevision: 2, expectedWorkOrderVersion: 1,
       type: 'MODIFY', modifyKind: 'DUE_DATE', reason: '客户确认延期', items: [], promisedDate: '2026-09-12',
     });
@@ -1669,6 +1670,7 @@ describe('createOrderChangeRequest', () => {
       mocks.db.order.findUnique.mockResolvedValue(packingOrder());
       mocks.db.orderChangeRequest.create.mockResolvedValue({ id: 'due-date-request' });
       await expect(createOrderChangeRequest(createOrderChangeRequestSchema.parse({
+    idempotencyKey: '0b9f6a52-3c1e-4f0a-9d0e-6f7f0a5b1c11',
         orderId: 'order-1', expectedRevision: 2, expectedWorkOrderVersion: 1,
         type: 'MODIFY', modifyKind: 'DUE_DATE', reason: '剩余地址延期', items: [], promisedDate: '2026-09-12',
       }), sales)).resolves.toEqual({ id: 'due-date-request' });
@@ -6276,6 +6278,7 @@ describe('historical foil alias compatibility', () => {
     });
   }
   const payload = () => createOrderChangeRequestSchema.parse({
+    idempotencyKey: '0b9f6a52-3c1e-4f0a-9d0e-6f7f0a5b1c11',
     orderId: 'order-1', expectedRevision: 2, expectedWorkOrderVersion: 1,
     type: 'MODIFY', modifyKind: 'OTHER', reason: '核对名称',
     items: [{ operation: 'UPDATE', itemId: 'item-1', name: '修正款式名称' }],

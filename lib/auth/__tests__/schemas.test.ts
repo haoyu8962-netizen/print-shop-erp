@@ -101,6 +101,7 @@ describe('production task dispute schemas', () => {
 describe('order change request schemas', () => {
   it('接收正反面烫金明细且不要求旧聚合字段', () => {
     const result = createOrderChangeRequestSchema.safeParse({
+      idempotencyKey: '0b9f6a52-3c1e-4f0a-9d0e-6f7f0a5b1c11',
       orderId: 'order-1',
       expectedRevision: 2,
       expectedWorkOrderVersion: 1,
@@ -127,6 +128,7 @@ describe('order change request schemas', () => {
 
   it('仅为历史客户端保留聚合烫金颜色入参', () => {
     const result = createOrderChangeRequestSchema.safeParse({
+      idempotencyKey: '0b9f6a52-3c1e-4f0a-9d0e-6f7f0a5b1c11',
       orderId: 'order-1',
       expectedRevision: 2,
       expectedWorkOrderVersion: 1,
@@ -150,6 +152,7 @@ describe('order change request schemas', () => {
 
   it('规格修改必须携带成对的目标产品和目录规格', () => {
     const valid = createOrderChangeRequestSchema.safeParse({
+      idempotencyKey: '0b9f6a52-3c1e-4f0a-9d0e-6f7f0a5b1c11',
       orderId: 'order-1',
       expectedRevision: 2,
       expectedWorkOrderVersion: 1,
@@ -178,6 +181,7 @@ describe('order change request schemas', () => {
       },
     ]) {
       const result = createOrderChangeRequestSchema.safeParse({
+      idempotencyKey: '0b9f6a52-3c1e-4f0a-9d0e-6f7f0a5b1c11',
         orderId: 'order-1',
         expectedRevision: 2,
         expectedWorkOrderVersion: 1,
@@ -200,6 +204,7 @@ describe('order change request schemas', () => {
 
   it('rejects duplicate UPDATE entries for one item to avoid approval-order ambiguity', () => {
     const result = createOrderChangeRequestSchema.safeParse({
+      idempotencyKey: '0b9f6a52-3c1e-4f0a-9d0e-6f7f0a5b1c11',
       orderId: 'order-1',
       expectedRevision: 2,
       expectedWorkOrderVersion: 1,
@@ -232,6 +237,7 @@ describe('order change request schemas', () => {
     { type: 'CANCEL', items: [] },
   ])('修改与取消申请都必须携带两类工单版本', (command) => {
     const result = createOrderChangeRequestSchema.safeParse({
+      idempotencyKey: '0b9f6a52-3c1e-4f0a-9d0e-6f7f0a5b1c11',
       orderId: 'order-1',
       reason: '客户确认调整',
       ...command,
@@ -250,6 +256,7 @@ describe('order change request schemas', () => {
 
   it('标准化表单中的双版本整数', () => {
     const result = createOrderChangeRequestSchema.safeParse({
+      idempotencyKey: '0b9f6a52-3c1e-4f0a-9d0e-6f7f0a5b1c11',
       orderId: 'order-1',
       expectedRevision: ' 3 ',
       expectedWorkOrderVersion: '2',
