@@ -13,7 +13,7 @@ export type StoredCharge = Omit<Parameters<typeof isTrustedAdminChargePricingSna
 type Shipment = { id: string; sequence: number };
 
 /** 须由审核人填写金额和依据的物流收费。 */
-export type LogisticsChargeReview = {
+type LogisticsChargeReview = {
   businessKey: string;
   categoryCode: LogisticsChargeCategory;
   shipmentId: string;

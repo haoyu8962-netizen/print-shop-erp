@@ -1723,7 +1723,7 @@ function projectShipmentFacts(input: {
   };
 }
 
-export type OrderChangeClearedWeight = { shipmentId: string; shipmentSequence: number; weightKg: string };
+type OrderChangeClearedWeight = { shipmentId: string; shipmentSequence: number; weightKg: string };
 
 /** 批准后须清空登记重量的地址；发货前重新登记。 */
 function clearedShipmentWeights(
