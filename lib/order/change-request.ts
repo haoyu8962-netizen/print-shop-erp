@@ -4783,7 +4783,9 @@ export async function previewFactoryConfirmationPriceDiff(
 export type CancellationSettlementReference = {
   referenceSettleFee: string;
   calculation: 'CURRENT_PUBLISHED_ENGINE_V1' | 'PERSISTED_ITEM_FORMULA_V1' | 'ZERO_PRODUCTION'
-    | 'PROOF_ORDER_TOTAL_V1' | 'PROOF_PARTIAL_MANUAL_V1' | 'MIXED_PACKAGING_MANUAL_V1';
+    | 'PROOF_ORDER_TOTAL_V1' | 'PROOF_PARTIAL_MANUAL_V1' | 'MIXED_PACKAGING_MANUAL_V1'
+    /** 减免大于已产费用，分项合计为负，没有可采用的参考价。 */
+    | 'REDUCTION_EXCEEDS_MANUAL_V1';
   components: {
     itemProcessing: string;
     bagging: string;
@@ -4869,13 +4871,15 @@ export function cancellationReferenceFromCalculation(input: {
     .plus(carton)
     .plus(preservedManualCharges)
     .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
-  if (!total.isFinite() || total.isNegative() || total.gt(DECIMAL_12_2_MAX)) {
+  if (!total.isFinite() || total.abs().gt(DECIMAL_12_2_MAX)) {
     throw new OrderChangeRequestError('取消结算参考金额超出系统允许范围');
   }
+  // 减免按整单商定，只完成部分数量时可能超过已产费用；结算不能为负，由管理员核定金额。
+  const reductionExceeds = total.isNegative() && !total.isZero();
   const versions = input.calculation.quote.priceVersion;
   return {
-    referenceSettleFee: total.toFixed(2),
-    calculation: 'CURRENT_PUBLISHED_ENGINE_V1',
+    referenceSettleFee: reductionExceeds ? '0.00' : total.toFixed(2),
+    calculation: reductionExceeds ? 'REDUCTION_EXCEEDS_MANUAL_V1' : 'CURRENT_PUBLISHED_ENGINE_V1',
     components: {
       itemProcessing: itemProcessing.toFixed(2),
       bagging: bagging.toFixed(2),
@@ -5284,6 +5288,9 @@ async function reviewOrderCancellationRequest(
     }
     if (reference.calculation === 'MIXED_PACKAGING_MANUAL_V1' && (input.settleFee == null || !adjustmentReason)) {
       throw new OrderChangeRequestError('混装各款已产数量不能换算包装数量，请清点已装数量，核定最终结算金额并填写依据');
+    }
+    if (reference.calculation === 'REDUCTION_EXCEEDS_MANUAL_V1' && (input.settleFee == null || !adjustmentReason)) {
+      throw new OrderChangeRequestError('减免大于已产费用，请核定最终结算金额并填写依据');
     }
     if (!settlementDelta.isZero() && !adjustmentReason) {
       throw new OrderChangeRequestError('调整参考结算金额必须填写原因');

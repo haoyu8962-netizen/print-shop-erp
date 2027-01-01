@@ -44,6 +44,13 @@ describe('cancellation review before confirmation', () => {
     expect(cancellationReviewIssue({ ...ready, preview: mixed })).toContain('核定依据');
     expect(cancellationReviewIssue({ ...ready, preview: mixed, adjustmentReason: '现场清点' })).toBeNull();
   });
+  it('减免大于已产费用时不预填金额，必须填写金额和依据', () => {
+    const negative: CancellationSettlementReference = { ...preview, referenceSettleFee: '0.00', calculation: 'REDUCTION_EXCEEDS_MANUAL_V1' };
+    expect(initialSettlementFee(negative)).toBe('');
+    expect(cancellationReviewIssue({ ...ready, preview: negative, finalFee: '' })).toContain('减免大于已产费用，请核定最终结算金额');
+    expect(cancellationReviewIssue({ ...ready, preview: negative, finalFee: '0.00' })).toContain('核定依据');
+    expect(cancellationReviewIssue({ ...ready, preview: negative, finalFee: '0.00', adjustmentReason: '与客户核定' })).toBeNull();
+  });
   it('逐款数量须为计划以内的整数且合计一致，批准时须写明清点依据', () => {
     const items = [
       { id: 'a', sequence: 1, name: '福字', specification: null, quantity: 500 },

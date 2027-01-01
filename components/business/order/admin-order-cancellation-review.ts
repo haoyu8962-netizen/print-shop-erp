@@ -7,6 +7,7 @@ import { orderItemRowLabel } from '@/lib/order/item-label';
 export function manualSettlementCause(preview: CancellationSettlementReference): string | null {
   if (preview.calculation === 'PROOF_PARTIAL_MANUAL_V1') return '打样只完成部分数量';
   if (preview.calculation === 'MIXED_PACKAGING_MANUAL_V1') return '混装各款已产数量不能换算包装数量';
+  if (preview.calculation === 'REDUCTION_EXCEEDS_MANUAL_V1') return '减免大于已产费用';
   return null;
 }
 

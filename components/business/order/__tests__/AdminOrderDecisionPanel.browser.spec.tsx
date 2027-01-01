@@ -201,6 +201,24 @@ describe('admin order decisions require review before mutation', () => {
     await expect.element(submit).toBeEnabled();
   });
 
+  it('减免大于已产费用时列出各项费用，不预填金额，填写金额和依据后才能批准取消', async () => {
+    actions.preview.mockResolvedValueOnce({ status: 'success', preview: { ...reference, referenceSettleFee: '0.00', calculation: 'REDUCTION_EXCEEDS_MANUAL_V1',
+      components: { itemProcessing: '60.00', bagging: '5.00', carton: '3.80', preservedManualCharges: '-100.00', shipping: '0.00' } } });
+    renderOrder();
+    await page.getByRole('button', { name: '批准取消', exact: true }).click();
+    await page.getByRole('spinbutton', { name: '已产数量', exact: true }).fill('100');
+    await page.getByRole('button', { name: '计算参考价', exact: true }).click();
+    await expect.element(page.getByText('没有可采用的参考价', { exact: true })).toBeVisible();
+    for (const text of ['款式加工 ¥ 60.00', '入袋 ¥ 5.00', '纸箱 ¥ 3.80', '其他收费与减免 -¥ 100.00', '减免大于已产费用，各项合计为负。']) expect(host.textContent).toContain(text);
+    const amount = page.getByRole('textbox', { name: '最终结算金额', exact: true });
+    const submit = page.getByRole('button', { name: '确认取消并结算工单', exact: true });
+    await expect.element(amount).toHaveValue('');
+    await amount.fill('0');
+    await expect.element(submit).toBeDisabled();
+    await page.getByRole('textbox', { name: '结算调整原因' }).fill('与客户核定不收费');
+    await expect.element(submit).toBeEnabled();
+  });
+
   it('多款工单按清点结果逐款填写已产数量，合计一致并写明依据后才能批准取消', async () => {
     const order = cancellationOrder();
     const item: AdminOrderWorkspaceRow['items'][number] = {
