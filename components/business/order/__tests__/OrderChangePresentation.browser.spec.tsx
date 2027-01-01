@@ -61,6 +61,7 @@ function preview(
     ],
     pendingCharges: [],
     clearedWeights: [],
+    amountChanges: [],
     totalExcludesPendingPlateFee: false,
     ...overrides,
   };

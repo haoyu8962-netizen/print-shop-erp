@@ -66,7 +66,7 @@ import {
   type OrderChangeSpecificationOption,
   type OrderChangeCatalogProduct,
 } from '@/lib/order/change-request-catalog-identity';
-import { clearedWeightText, pendingChargeNoun } from '@/lib/order/change-request-display';
+import { amountChangeValues, clearedWeightText, pendingChargeNoun, replacedConfirmedAmountTexts } from '@/lib/order/change-request-display';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { paperDisplayLabel } from '@/lib/rules/paper-label';
 import {
@@ -558,6 +558,7 @@ function EditorConfirmationSection({
             old: diff.before || '未填写',
             new: diff.after || '未填写',
           })),
+          ...(review?.amountChanges ?? []).map(amountChangeValues),
           ...(review
             ? [
                 {
@@ -582,6 +583,7 @@ function EditorConfirmationSection({
                 ]
               : ['保留当前纸质工单版本。']
             : ['仅修改资料，保留当前工单版本与费用。']),
+          ...replacedConfirmedAmountTexts(review?.amountChanges ?? [], '保存'),
           ...(review?.clearedWeights ?? []).map(clearedWeightText),
         ]}
         confirmText="保存修改"

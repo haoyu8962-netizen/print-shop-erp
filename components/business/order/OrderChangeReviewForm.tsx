@@ -26,7 +26,10 @@ import type {
   OrderChangePendingChargePreview,
   OrderChangePricingPreview,
 } from '@/lib/order/change-request';
-import { clearedWeightText, groupPackagingChangeTexts, itemPackagingChangeText, pendingChargeLabel, pendingChargeNoun } from '@/lib/order/change-request-display';
+import {
+  amountChangeValues, clearedWeightText, groupPackagingChangeTexts, itemPackagingChangeText, pendingChargeLabel, pendingChargeNoun,
+  replacedConfirmedAmountTexts,
+} from '@/lib/order/change-request-display';
 import { Button } from '@/components/ui/button';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
 import { ConfirmActionController, ConfirmActionDialog, MetaList } from '@/components/ui-business';
@@ -211,6 +214,10 @@ export function orderChangeApprovalConfirmation(
   for (const group of groupPackagingChangeTexts(preview.packaging)) {
     changes.push({ label: group.label, old: group.before, new: group.after });
   }
+  const listedItemIds = new Set(preview.items.map((item) => item.sourceItemId));
+  for (const row of preview.amountChanges) {
+    if (row.kind !== 'ITEM' || !listedItemIds.has(row.key)) changes.push(amountChangeValues(row));
+  }
   if (preview.promisedDateChange) {
     changes.push({ label: '承诺交期', old: formatYmd(preview.promisedDateChange.before, '待定'), new: formatYmd(preview.promisedDateChange.after, '待定') });
   }
@@ -220,6 +227,7 @@ export function orderChangeApprovalConfirmation(
   } else if (preview.items.length > 0) {
     changes.push({ label: `工单金额${preview.delta === null ? '' : `（差额 ${formatMoneyDelta(preview.delta)}）`}`, old: formatMoney(preview.oldTotal), new: preview.newTotal === null ? '待核价' : formatMoney(preview.newTotal) });
   }
+  consequences.push(...replacedConfirmedAmountTexts(preview.amountChanges, '批准'));
   consequences.push(...preview.clearedWeights.map(clearedWeightText));
   if (preview.items.length > 0) consequences.push('待开工任务将采用本次款式和数量。');
   return { changes, consequences };
@@ -377,6 +385,24 @@ export function OrderChangePricingPreviewPanel({
         </p>
       ) : null}
 
+      <ReplacedConfirmedAmounts changes={preview.amountChanges} />
+      {preview.amountChanges.length > 0 ? (
+        <div className="space-y-1 text-xs">
+          <h4 className="font-semibold">金额变化明细</h4>
+          <dl data-slot="order-change-amount-changes" className="space-y-1">
+            {preview.amountChanges.map((row) => {
+              const values = amountChangeValues(row);
+              return (
+                <div key={`${row.kind}:${row.key}`} className="flex justify-between gap-3">
+                  <dt className="admin-wrap-anywhere min-w-0">{externalPriceBusinessText(values.label)}</dt>
+                  <dd className="shrink-0 tabular-nums">{values.old} → {values.new}</dd>
+                </div>
+              );
+            })}
+          </dl>
+        </div>
+      ) : null}
+
       <h4 className="text-xs font-semibold">拟变更款式与计价差异</h4>
 
       <ul className="divide-y">
@@ -526,6 +552,16 @@ export function OrderChangePricingPreviewPanel({
   );
 }
 
+function ReplacedConfirmedAmounts({ changes }: { changes: OrderChangePricingPreview['amountChanges'] }) {
+  const texts = replacedConfirmedAmountTexts(changes, '批准');
+  if (texts.length === 0) return null;
+  return (
+    <ul className="admin-wrap-anywhere space-y-1 text-xs text-warning-foreground">
+      {texts.map((text) => <li key={text}>{text}</li>)}
+    </ul>
+  );
+}
+
 export function OrderChangeCompactPreview({ preview, currentItems }: {
   preview: OrderChangePricingPreviewWithCharges;
   currentItems: CurrentOrderItem[];
@@ -558,6 +594,7 @@ export function OrderChangeCompactPreview({ preview, currentItems }: {
         <div className="flex justify-between gap-3"><dt>{preview.totalExcludesPendingPlateFee ? '修改后已知费用（不含版费）' : '修改后金额'}</dt><dd className="font-semibold">{preview.newTotal === null ? '待核定' : formatMoney(preview.newTotal)}</dd></div>
         {!preview.totalExcludesPendingPlateFee && preview.delta !== null && <div className="flex justify-between gap-3"><dt>差额</dt><dd>{formatMoneyDelta(preview.delta)}</dd></div>}
       </dl>
+      <ReplacedConfirmedAmounts changes={preview.amountChanges} />
       {preview.totalExcludesPendingPlateFee && <p className="text-xs text-warning-foreground">版费待核定，暂不计算整单差额；批准后仍需补核版费。</p>}
       {!preview.complete && <p role="status" className="text-xs text-warning-foreground">费用未完整确定，请补齐下方{pendingChargeNoun(preview.pendingCharges)}或处理计价问题后重新预览。</p>}
       <Disclosure className="border-t">

@@ -42,6 +42,7 @@ export type AdminOrderEditPreview = {
   blockers: string[];
   pendingCharges?: import('./change-request').OrderChangePendingChargePreview[];
   clearedWeights?: import('./change-request').OrderChangeClearedWeight[];
+  amountChanges?: import('./change-request-amounts').OrderChangeAmountChange[];
 };
 export type AdminOrderEditResult =
   | { status: 'preview'; preview: AdminOrderEditPreview }

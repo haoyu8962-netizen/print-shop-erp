@@ -113,6 +113,10 @@ import {
   type LogisticsChargeCategory, type LogisticsChargeDecisions,
 } from './change-request-logistics';
 import {
+  collectAmountChanges, retainConfirmedPrices, retainedAmountEvidence,
+  type OrderChangeAmountChange, type RetainedPrices,
+} from './change-request-amounts';
+import {
   OrderChangeCatalogIdentityError,
   resolveOrderChangeCatalogIdentity,
   resolveOrderChangeBlankIdentity,
@@ -1414,7 +1418,8 @@ function packagingRepriceFromPureCalculation(input: {
   reviewedAt: Date;
   storedTotal: Prisma.Decimal | string | number;
   groups: readonly PackagingProjectionGroup[];
-  preserveAdminConfirmed?: boolean;
+  /** 沿用已存包装价、不重新报价的包装组。 */
+  isRetained: (group: PackagingProjectionGroup) => boolean;
 }): PackagingRepriceResult {
   if (input.groups.length === 0) {
     if (!new Decimal(input.storedTotal).isZero()) {
@@ -1436,10 +1441,7 @@ function packagingRepriceFromPureCalculation(input: {
   );
   let total = new Decimal(0);
   const plans = input.groups.flatMap((group) => {
-    if (
-      input.preserveAdminConfirmed &&
-      isTrustedAdminPackagingPricingSnapshot(group.pricingSnapshot, group)
-    ) {
+    if (input.isRetained(group)) {
       total = total.plus(group.subtotal);
       return [];
     }
@@ -1950,6 +1952,51 @@ function resolveModificationLogistics(input: {
       requireComplete: input.requireComplete,
     }),
   };
+}
+
+type ModificationAmounts = {
+  retained: RetainedPrices;
+  /** 批准后的加工费，预览与写入都以此为准。 */
+  processingAmount: string;
+  approvalToken: string;
+};
+
+/** 预览和批准共用：决定沿用哪些核定单价和包装价，并生成绑定这些金额的审批凭证。 */
+function planModificationAmounts(input: {
+  projected: ProjectedOrderQuote;
+  request: Pick<ModificationReviewRequest, 'id' | 'baseRevision' | 'order'>;
+  changes: readonly ResolvedProposedItemChange[];
+  itemById: ReadonlyMap<string, ModificationReviewRequest['order']['items'][number]>;
+  logistics: ReturnType<typeof resolveModificationLogistics>;
+}): ModificationAmounts {
+  const { request, projected: { calculation, projectedItems } } = input;
+  const { items, customerCharges, packagingGroups = [] } = request.order;
+  type UpdateChange = Extract<ResolvedProposedItemChange, { operation: 'UPDATE' }>;
+  const changedItemIds = (matches: (change: UpdateChange, item: ModificationReviewRequest['order']['items'][number]) => boolean) =>
+    new Set(input.changes.flatMap((change) => {
+      if (change.operation !== 'UPDATE') return [];
+      const item = input.itemById.get(change.itemId);
+      return item && matches(change, item) ? [item.id] : [];
+    }));
+  const retained = retainConfirmedPrices({
+    calculation, projectedItemKeys: projectedItems.map((item) => item.itemKey), items, packagingGroups,
+    repricedItemIds: changedItemIds(changeAffectsPricing),
+    repackedItemIds: changedItemIds((change, item) =>
+      (change.quantity !== undefined && change.quantity !== item.quantity) || (change.pack !== undefined && change.pack !== item.pack)),
+  });
+  const processingAmount = [...calculation.quote.items, ...calculation.quote.packagingGroups].reduce((sum, row) => {
+    if (row.amount === null) throw new OrderChangeRequestError('款式或包装组的自动报价金额待定，禁止批准修改');
+    return sum.plus(row.amount);
+  }, new Decimal(retained.difference)).toFixed(2);
+  const approvalToken = createOrderChangeApprovalToken({
+    requestId: request.id,
+    baseRevision: request.baseRevision,
+    priceRevision: request.order.priceRevision,
+    pureQuoteToken: calculation.quoteToken,
+    pendingChargeResolutions: [...input.logistics.resolutionsByBusinessKey.values()],
+    retainedAmounts: retainedAmountEvidence({ retained, decisions: input.logistics.decisions, items, packagingGroups, customerCharges }),
+  });
+  return { retained, processingAmount, approvalToken };
 }
 
 function refreshedChargeSnapshot(
@@ -3895,6 +3942,8 @@ export type OrderChangePricingPreview = {
   pendingCharges: OrderChangePendingChargePreview[];
   /** 分货变化后不再沿用的登记重量。 */
   clearedWeights: OrderChangeClearedWeight[];
+  /** 批准后金额会变化的全部款式、包装组和收费。 */
+  amountChanges: OrderChangeAmountChange[];
 };
 
 async function readReviewableChangeRequestInTx(
@@ -4036,6 +4085,7 @@ function buildUnchangedPricingPreview(
     items,
     pendingCharges: [],
     clearedWeights: [],
+    amountChanges: [],
     promisedDateChange: dueDateChangePreview(request.proposedChanges, request.order.promisedDate),
   };
 }
@@ -4154,12 +4204,8 @@ export async function previewOrderChangeRequestPricing(
       resolutions: options.pendingChargeResolutions ?? [],
       requireComplete: false,
     });
-    const quoteByItemKey = new Map(
-      projected.calculation.processing.items.map((quote, index) => [
-        projected.projectedItems[index]?.itemKey,
-        quote,
-      ]),
-    );
+    const amounts = planModificationAmounts({ projected, request, changes, itemById, logistics: pendingResolutionState });
+    const { pricingByItemKey } = buildModificationItemPricing(projected, request.id, quotedAt);
     const projectedByChangeIndex = new Map(
       projected.projectedItems.flatMap((item) =>
         item.changeIndex === null ? [] : [[item.changeIndex, item] as const],
@@ -4168,19 +4214,15 @@ export async function previewOrderChangeRequestPricing(
     const items: OrderChangePricingPreviewItem[] = changes.map(
       (change, changeIndex) => {
         const item = projectedByChangeIndex.get(changeIndex);
-        const quote = item ? quoteByItemKey.get(item.itemKey) : null;
-        if (!item || !quote) {
+        const quoted = item ? pricingByItemKey.get(item.itemKey) : null;
+        if (!item || !quoted) {
           throw new OrderChangeRequestError('纯引擎的款式投影结果缺失');
         }
-        const pricing = resolvePureChangeRequestPricing({
-          quote,
-          quantity: item.quantity,
-          itemName: item.itemName,
-          itemKey: item.itemKey,
-          requestId: request.id,
-          quotedAt,
-        });
         const source = itemById.get(item.sourceItemId);
+        const isRetained = source !== undefined && amounts.retained.itemIds.has(source.id);
+        const pricing = isRetained
+          ? { subtotal: source.subtotal.toFixed(2), unitPrice: null, fixedFee: null }
+          : quoted;
         const sourceFoilFacts = source
           ? deriveLegacyOrderItemFoilFacts(source)
           : null;
@@ -4209,7 +4251,7 @@ export async function previewOrderChangeRequestPricing(
               ? (sourceFoilFacts?.backFoilColors ?? [])
               : null,
           backFoilColors: [...item.facts.backFoilColors],
-          priceImpact: 'QUOTED',
+          priceImpact: isRetained ? 'UNCHANGED' : 'QUOTED',
           oldSubtotal: item.oldSubtotal,
           newSubtotal: pricing.subtotal,
           suggestedUnitPrice: pricing.unitPrice,
@@ -4219,16 +4261,13 @@ export async function previewOrderChangeRequestPricing(
       },
     );
 
+    const resetsPlateCharge = !quoteHasDefaultZeroPlateCharge(projected.calculation.quote) &&
+      shouldSyncPlateCharge(request.order.status, request.order.settlementType);
     const recalculatedChargeCodes = new Set([
       ...(requotesLogistics
         ? ['SHIPPING_FEE', 'PACKING_MATERIAL']
         : []),
-      ...(!quoteHasDefaultZeroPlateCharge(projected.calculation.quote) && shouldSyncPlateCharge(
-        request.order.status,
-        request.order.settlementType,
-      )
-        ? ['PLATE_MAKING_FEE']
-        : []),
+      ...(resetsPlateCharge ? ['PLATE_MAKING_FEE'] : []),
     ]);
     const currentRecalculatedCharges = request.order.customerCharges
       .filter((charge) =>
@@ -4247,34 +4286,25 @@ export async function previewOrderChangeRequestPricing(
         pendingResolutionState.decisions,
         pendingResolutionState.resolutionsByBusinessKey,
       ))
+      .plus(amounts.retained.difference)
       .plus(preservedCharges);
     const complete = unresolvedPendingCharges.length === 0;
     if (complete) {
       assertReductionsCovered({
-        processingAmount: [...projected.calculation.quote.items, ...projected.calculation.quote.packagingGroups]
-          .reduce((sum, row) => sum.plus(row.amount ?? 0), new Decimal(0)),
+        processingAmount: amounts.processingAmount,
         totalAmount: projectedTotal,
         customerCharges: request.order.customerCharges,
       });
     }
     const checkedProjectedTotal = checkedOrderTotal(projectedTotal);
     const newTotal = complete ? checkedProjectedTotal : null;
-    const approvalToken = createOrderChangeApprovalToken({
-      requestId: request.id,
-      baseRevision: request.baseRevision,
-      priceRevision: request.order.priceRevision,
-      pureQuoteToken: projected.calculation.quoteToken,
-      pendingChargeResolutions: [
-        ...pendingResolutionState.resolutionsByBusinessKey.values(),
-      ],
-    });
 
     return {
       requestId: request.id,
       orderId: request.orderId,
       baseRevision: request.baseRevision,
       priceRevision: request.order.priceRevision,
-      quoteToken: approvalToken,
+      quoteToken: amounts.approvalToken,
       productionFactsToken: factsToken,
       quotedAt: quotedAt.toISOString(),
       promisedDateChange: dueDateChangePreview(request.proposedChanges, request.order.promisedDate),
@@ -4294,6 +4324,20 @@ export async function previewOrderChangeRequestPricing(
       items,
       pendingCharges: pendingResolutionState.pendingCharges,
       clearedWeights: clearedShipmentWeights(request.order.shipments, projected.changedShipmentIds),
+      amountChanges: collectAmountChanges({
+        calculation: projected.calculation,
+        projectedItemKeys: projected.projectedItems.map((item) => item.itemKey),
+        items: request.order.items,
+        packagingGroups: request.order.packagingGroups ?? [],
+        retained: amounts.retained,
+        itemNames: new Map(projected.projectedItems.map((item) => [item.itemKey, item.itemName])),
+        shipments: request.order.shipments,
+        customerCharges: request.order.customerCharges,
+        logistics: requotesLogistics
+          ? { decisions: pendingResolutionState.decisions, resolutions: pendingResolutionState.resolutionsByBusinessKey }
+          : null,
+        plateReset: resetsPlateCharge ? { pending: quoteHasPendingPlateCharge(projected.calculation.quote) } : null,
+      }),
     };
   });
 }
@@ -4487,7 +4531,7 @@ export async function confirmOrderPricingAtCurrentPublishedVersionInTx(
     reviewedAt: input.now,
     storedTotal: order.packagingAmount,
     groups: order.packagingGroups,
-    preserveAdminConfirmed: true,
+    isRetained: (group) => isTrustedAdminPackagingPricingSnapshot(group.pricingSnapshot, group),
   });
   // Complete every deterministic pricing/trust/version validation before the
   // first mutation. Transaction rollback remains a last resort, not the
@@ -5366,6 +5410,7 @@ async function persistApprovedModificationPricingInTx(input: {
   packagingReprice: PackagingRepriceResult | null;
   pricingChargeSyncPlan: PricingChargeSyncPlan | null;
   projected: ProjectedOrderQuote | null;
+  amounts: ModificationAmounts | null;
   logisticsDecisions: LogisticsChargeDecisions | null;
   pendingChargeResolutions: ReadonlyMap<
     string,
@@ -5382,6 +5427,7 @@ async function persistApprovedModificationPricingInTx(input: {
     packagingReprice,
     pricingChargeSyncPlan,
     projected,
+    amounts,
     logisticsDecisions,
     pendingChargeResolutions,
     request,
@@ -5422,23 +5468,8 @@ async function persistApprovedModificationPricingInTx(input: {
       select: { subtotal: true },
     });
     nextProcessingAmount = orderTotal(refreshedItems, nextPackagingAmount);
-    const pureProcessingAmount = projected.calculation.quote.items
-      .reduce((sum, item) => {
-        if (item.amount === null) {
-          throw new OrderChangeRequestError('纯引擎款式金额待定，禁止批准修改');
-        }
-        return sum.plus(item.amount);
-      }, new Decimal(0))
-      .plus(
-        projected.calculation.quote.packagingGroups.reduce((sum, group) => {
-          if (group.amount === null) {
-            throw new OrderChangeRequestError('纯引擎入袋金额待定，禁止批准修改');
-          }
-          return sum.plus(group.amount);
-        }, new Decimal(0)),
-      );
-    if (!pureProcessingAmount.equals(nextProcessingAmount)) {
-      throw new OrderChangeRequestError('持久化加工费与纯引擎输出不一致');
+    if (!amounts || !new Decimal(amounts.processingAmount).equals(nextProcessingAmount)) {
+      throw new OrderChangeRequestError('保存后的加工费与预览金额不一致，请刷新计价预览后重试');
     }
     nextTotal = await checkedReceivableTotalInTx(tx, request.order.id, nextProcessingAmount);
   }
@@ -5492,7 +5523,8 @@ async function persistApprovedModificationPricingInTx(input: {
     request.order.customerCharges.some((charge) => charge.category.code === 'PLATE_MAKING_FEE' &&
       charge.status !== OrderCustomerChargeStatus.PENDING_AMOUNT && charge.amount !== null && new Decimal(charge.amount).isPositive());
   const hasAdministratorResolvedCharges = pendingChargeResolutions.size > 0 || preservesManualPlateFee ||
-    Boolean(logisticsDecisions && logisticsDecisions.preservedKeys.size > 0);
+    Boolean(logisticsDecisions && logisticsDecisions.preservedKeys.size > 0) ||
+    Boolean(amounts && amounts.retained.itemIds.size + amounts.retained.groupIds.size > 0);
   const locksAdministratorConfirmedFee =
     preservesProductionPlateCharges ||
     (nonVersionedAutoConfirmed && hasAdministratorResolvedCharges);
@@ -5873,8 +5905,8 @@ async function prepareModificationQuoteInTx(
       customerCharges: request.order.customerCharges,
     });
   }
-  const pendingResolutionState=validateModificationQuoteApproval(input,projected,request);
-  return { projected, requotesLogistics, pendingResolutionState };
+  const { amounts, ...pendingResolutionState } = validateModificationQuoteApproval(input, projected, request, changes, itemById);
+  return { projected, requotesLogistics, pendingResolutionState, amounts };
 }
 
 /**
@@ -6040,10 +6072,10 @@ export async function reviewOrderChangeRequest(
       );
     }
 
-    const { projected, requotesLogistics, pendingResolutionState } =
+    const { projected, requotesLogistics, pendingResolutionState, amounts } =
       await prepareModificationQuoteInTx(tx, request, changes, itemById, primaryShipment, reviewedAt, input);
-    const { projectedByItemKey, pricingByItemKey } = buildModificationItemPricing(
-      projected, request.id, reviewedAt,
+    const { pricingByItemKey, unchangedItemPricingPlans } = planItemPricingWrites(
+      projected, request, changes, amounts?.retained.itemIds ?? new Set(), reviewedAt,
     );
     const packagingReprice = projected
       ? packagingRepriceFromPureCalculation({
@@ -6052,43 +6084,10 @@ export async function reviewOrderChangeRequest(
           reviewedAt,
           storedTotal: request.order.packagingAmount,
           groups: request.order.packagingGroups ?? [],
+          isRetained: (group) => amounts?.retained.groupIds.has(group.id) ?? false,
         })
       : null;
 
-    // Materialize all item/package/charge decisions before the first ORM
-    // mutation. In particular, unchanged item coverage and logistics/plate
-    // resolver failures must not be discovered after shipment or item writes.
-    for (const [changeIndex, change] of changes.entries()) {
-      const itemKey =
-        change.operation === 'UPDATE'
-          ? change.itemId
-          : addedItemKey(changeIndex);
-      if (projected && !pricingByItemKey.has(itemKey)) {
-        throw new OrderChangeRequestError(
-          change.operation === 'UPDATE'
-            ? '整单重算缺少变更款式结果'
-            : '新增款式缺少报价结果，无法批准修改',
-        );
-      }
-    }
-    const changedExistingIds = new Set(
-      changes.flatMap((change) =>
-        change.operation === 'UPDATE' ? [change.itemId] : [],
-      ),
-    );
-    const unchangedItemPricingPlans = projected
-      ? request.order.items
-          .filter((item) => !changedExistingIds.has(item.id))
-          .map((item) => {
-            const pricing = pricingByItemKey.get(item.id);
-            if (!pricing || !projectedByItemKey.has(item.id)) {
-              throw new OrderChangeRequestError(
-                '整单重算缺少存量款式结果',
-              );
-            }
-            return { itemId: item.id, pricing };
-          })
-      : [];
     const pricingChargeSyncPlan = projected
       ? await preparePricingChargeSync({
           client: tx,
@@ -6123,6 +6122,7 @@ export async function reviewOrderChangeRequest(
       packagingReprice,
       pricingChargeSyncPlan,
       projected,
+      amounts,
       logisticsDecisions: pendingResolutionState.decisions,
       pendingChargeResolutions:
         pendingResolutionState.resolutionsByBusinessKey,
@@ -6176,26 +6176,28 @@ export async function reviewOrderChangeRequest(
 
 function validateModificationQuoteApproval(
   input: ReviewOrderChangeRequestInput,
-  projected: {
-    calculation: CatalogCreateOrderQuoteCalculation;
-    projectedItems: ProjectedQuoteItem[];
-    changedShipmentIds: ReadonlySet<string>;
-  } | null,
+  projected: ProjectedOrderQuote | null,
   request: ModificationReviewRequest,
+  changes: readonly ResolvedProposedItemChange[],
+  itemById: ReadonlyMap<string, ModificationReviewRequest['order']['items'][number]>,
 ) {
   const submittedPendingChargeResolutions = input.pendingChargeResolutions ?? [];
-  const pendingResolutionState = projected
+  const logistics = projected
     ? resolveModificationLogistics({
         projected,
         order: request.order,
         resolutions: submittedPendingChargeResolutions,
         requireComplete: true,
       })
-    : {
-        decisions: null,
-        pendingCharges: [] as OrderChangePendingChargePreview[],
-        resolutionsByBusinessKey: new Map<string, ValidatedPendingChargeResolution>(),
-      };
+    : null;
+  const amounts = projected && logistics
+    ? planModificationAmounts({ projected, request, changes, itemById, logistics })
+    : null;
+  const pendingResolutionState = logistics ?? {
+    decisions: null,
+    pendingCharges: [] as OrderChangePendingChargePreview[],
+    resolutionsByBusinessKey: new Map<string, ValidatedPendingChargeResolution>(),
+  };
   if (!projected && submittedPendingChargeResolutions.length > 0) {
     throw new OrderChangeRequestError('本次修改没有待核物流费，不能提交人工收费');
   }
@@ -6205,15 +6207,8 @@ function validateModificationQuoteApproval(
   ) {
     throw new OrderChangeRequestError('批准待核物流费前必须先刷新并确认最新价格预览');
   }
-  if (projected) {
-    const approvalToken = createOrderChangeApprovalToken({
-      requestId: request.id,
-      baseRevision: request.baseRevision,
-      priceRevision: request.order.priceRevision,
-      pureQuoteToken: projected.calculation.quoteToken,
-      pendingChargeResolutions: [...pendingResolutionState.resolutionsByBusinessKey.values()],
-    });
-    if (input.expectedQuoteToken === undefined || input.expectedQuoteToken !== approvalToken) {
+  if (amounts) {
+    if (input.expectedQuoteToken === undefined || input.expectedQuoteToken !== amounts.approvalToken) {
       throw new OrderChangeRequestError(
         '价格规则、计价结果或人工物流核价内容已变化，请刷新计价预览后重试',
       );
@@ -6221,7 +6216,7 @@ function validateModificationQuoteApproval(
   } else if (input.expectedQuoteToken !== undefined) {
     throw new OrderChangeRequestError('本次修改无需重新计价，请刷新计价预览后重试');
   }
-  return pendingResolutionState;
+  return { ...pendingResolutionState, amounts };
 }
 
 type ApplyApprovedItemChangesInTxOptions = {
@@ -6433,9 +6428,6 @@ function buildModificationItemPricing(
       quote,
     ]) ?? [],
   );
-  const projectedByItemKey = new Map(
-    projected?.projectedItems.map((item) => [item.itemKey, item]) ?? [],
-  );
   const pricingByItemKey = new Map<string, ReturnType<typeof resolvePureChangeRequestPricing>>();
   for (const item of projected?.projectedItems ?? []) {
     const quote = quoteByItemKey.get(item.itemKey);
@@ -6452,7 +6444,39 @@ function buildModificationItemPricing(
       }),
     );
   }
-  return { projectedByItemKey, pricingByItemKey };
+  return { pricingByItemKey };
+}
+
+/**
+ * 在第一次写入前备齐各款新单价；沿用核定单价的款式不写价格。缺少报价结果的款式
+ * 不能等到已经写入分货或款式后才发现。
+ */
+function planItemPricingWrites(
+  projected: ProjectedOrderQuote | null,
+  request: ModificationReviewRequest,
+  changes: readonly ResolvedProposedItemChange[],
+  retainedItemIds: ReadonlySet<string>,
+  reviewedAt: Date,
+) {
+  const { pricingByItemKey } = buildModificationItemPricing(projected, request.id, reviewedAt);
+  if (!projected) return { pricingByItemKey, unchangedItemPricingPlans: [] };
+  for (const [changeIndex, change] of changes.entries()) {
+    if (!pricingByItemKey.has(change.operation === 'UPDATE' ? change.itemId : addedItemKey(changeIndex))) {
+      throw new OrderChangeRequestError(
+        change.operation === 'UPDATE' ? '整单重算缺少变更款式结果' : '新增款式缺少报价结果，无法批准修改',
+      );
+    }
+  }
+  const changedItemIds = new Set(changes.flatMap((change) => change.operation === 'UPDATE' ? [change.itemId] : []));
+  const unchangedItemPricingPlans = request.order.items
+    .filter((item) => !changedItemIds.has(item.id) && !retainedItemIds.has(item.id))
+    .map((item) => {
+      const pricing = pricingByItemKey.get(item.id);
+      if (!pricing) throw new OrderChangeRequestError('整单重算缺少存量款式结果');
+      return { itemId: item.id, pricing };
+    });
+  for (const itemId of retainedItemIds) pricingByItemKey.delete(itemId);
+  return { pricingByItemKey, unchangedItemPricingPlans };
 }
 
 async function recheckClosedChangeInTx<T extends { orderId: string }>(

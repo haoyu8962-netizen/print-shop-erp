@@ -90,6 +90,7 @@ function preview(
     ],
     pendingCharges: [],
     clearedWeights: [],
+    amountChanges: [],
     totalExcludesPendingPlateFee: false,
     ...overrides,
   };
@@ -256,6 +257,26 @@ describe('OrderChangePricingPreviewPanel', () => {
     expect(renderToStaticMarkup(<OrderChangeCompactPreview preview={cleared} currentItems={[]} />)).toContain(message);
     expect(renderToStaticMarkup(<OrderChangePricingPreviewPanel preview={cleared} />)).toContain(message);
     expect(orderChangeApprovalConfirmation(cleared).consequences).toContain(message);
+  });
+
+  it('列出没有直接修改但金额会变化的项目，并说明被替换的核定金额', () => {
+    const changed = preview({ amountChanges: [
+      { kind: 'ITEM', key: 'item-9', label: '#2 红包 B', before: '100.00', after: '170.00', confirmed: true, reason: '客户协议价' },
+      { kind: 'PACKAGING', key: 'group-1', label: '包装组 1', before: '5.00', after: '6.00', confirmed: false, reason: null },
+      { kind: 'CHARGE', key: 'SHIPMENT:1:SHIPPING_FEE', label: '第 1 票运费', before: '8.00', after: null, confirmed: false, reason: null },
+    ] });
+    const replaced = '#2 红包 B原为人工核定 ¥ 100.00（客户协议价），批准后改为 ¥ 170.00。';
+    const text = (element: React.ReactElement) => renderToStaticMarkup(element).replaceAll('<!-- -->', '');
+    expect(text(<OrderChangeCompactPreview preview={changed} currentItems={[]} />)).toContain(replaced);
+    const panel = text(<OrderChangePricingPreviewPanel preview={changed} />);
+    expect(panel).toContain(replaced);
+    expect(panel).toContain('¥ 5.00 → ¥ 6.00');
+    expect(panel).toContain('¥ 8.00 → 待核定');
+    const confirmation = orderChangeApprovalConfirmation(changed);
+    expect(confirmation.consequences).toContain(replaced);
+    expect(confirmation.changes).toEqual(expect.arrayContaining([
+      { label: '#2 红包 B', old: '¥ 100.00', new: '¥ 170.00' }, { label: '包装组 1', old: '¥ 5.00', new: '¥ 6.00' },
+    ]));
   });
 
   it('须重新填写的核定收费列出原金额、原依据和新建议，不预填金额', () => {

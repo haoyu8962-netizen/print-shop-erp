@@ -6,7 +6,7 @@ import { isTrustedAdminChargePricingSnapshot } from './admin-pricing-snapshot';
 export const LOGISTICS_CHARGE_CATEGORIES = ['SHIPPING_FEE', 'PACKING_MATERIAL'] as const;
 export type LogisticsChargeCategory = (typeof LOGISTICS_CHARGE_CATEGORIES)[number];
 
-type StoredCharge = Omit<Parameters<typeof isTrustedAdminChargePricingSnapshot>[1], 'amount'> & {
+export type StoredCharge = Omit<Parameters<typeof isTrustedAdminChargePricingSnapshot>[1], 'amount'> & {
   amount: { toString(): string } | null;
   pricingSnapshot: unknown;
 };
@@ -47,12 +47,12 @@ export function isAdminConfirmedCharge<T extends StoredCharge>(charge: T): charg
     isTrustedAdminChargePricingSnapshot(charge.pricingSnapshot, { ...charge, amount: charge.amount });
 }
 
-function sameMoney(left: { toString(): string } | null, right: { toString(): string } | null): boolean {
+export function sameMoney(left: { toString(): string } | null, right: { toString(): string } | null): boolean {
   return left !== null && right !== null && new Decimal(left.toString()).equals(right.toString());
 }
 
 /** 各收费按修改后内容的自动建议；整单纸箱费记在第 1 个地址，其余地址为 0。 */
-function suggestedCharges(calculation: CatalogCreateOrderQuoteCalculation, shipments: readonly Shipment[]) {
+export function suggestedCharges(calculation: CatalogCreateOrderQuoteCalculation, shipments: readonly Shipment[]) {
   const lineByCode = new Map(calculation.quote.order.lines.map((line) => [line.code as string, line]));
   type Suggestion = { amount: string | null; pending: boolean; label: string; errors: string[] };
   return new Map(shipments.flatMap((shipment): [string, Suggestion][] => {

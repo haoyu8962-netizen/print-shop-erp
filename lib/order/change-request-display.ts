@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { OrderPackagingMode } from '@/generated/prisma/enums';
+import { formatMoney } from '@/lib/dashboard/format';
 import { packagingUnit } from './packaging-mode';
 
 /** Project both stored change protocols without mutating audit JSON. */
@@ -115,4 +116,20 @@ export function pendingChargeLabel(charge: PendingChargeIdentity): string {
 /** 一组待填写收费的统称：全部是快递费时称运费，否则称收费。 */
 export function pendingChargeNoun(charges: readonly Pick<PendingChargeIdentity, 'categoryCode'>[]): string {
   return charges.every((charge) => charge.categoryCode === 'SHIPPING_FEE') ? '运费' : '收费';
+}
+
+type AmountChange = { label: string; before: string | null; after: string | null; confirmed: boolean; reason: string | null };
+
+/** 一项金额变化的前后金额；没有金额时写待核定。 */
+export function amountChangeValues(change: AmountChange): { label: string; old: string; new: string } {
+  const text = (amount: string | null) => amount === null ? '待核定' : formatMoney(amount);
+  return { label: change.label, old: text(change.before), new: text(change.after) };
+}
+
+/** 不再沿用的管理员核定金额，逐项说明原金额、依据和新金额。 */
+export function replacedConfirmedAmountTexts(changes: readonly AmountChange[], action: '批准' | '保存'): string[] {
+  return changes.filter((change) => change.confirmed).map((change) => {
+    const values = amountChangeValues(change);
+    return `${values.label}原为人工核定 ${values.old}${change.reason ? `（${change.reason}）` : ''}，${action}后改为 ${values.new}。`;
+  });
 }

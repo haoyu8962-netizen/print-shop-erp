@@ -124,6 +124,7 @@ export async function editAdminOrder(
             ...(await previewOrderChangeWorkOrderImpactInTx(tx, before)),
             pendingCharges: quoted.pendingCharges,
             clearedWeights: quoted.clearedWeights,
+            amountChanges: quoted.amountChanges,
             blockers: quoted.pendingCharges.some((charge) => charge.amount === null)
               ? ['请补齐本次待核收费并重新预览']
               : [],

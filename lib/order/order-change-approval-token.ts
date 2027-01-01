@@ -20,6 +20,8 @@ export type OrderChangeApprovalTokenEvidence = {
   priceRevision: number;
   pureQuoteToken: string;
   pendingChargeResolutions: readonly OrderChangeApprovalResolutionEvidence[];
+  /** 不按自动报价、沿用管理员核定金额的款式、包装组和收费；没有沿用时省略。 */
+  retainedAmounts?: readonly { key: string; amount: string }[];
 };
 
 function canonicalResolution(
@@ -58,6 +60,9 @@ export function createOrderChangeApprovalToken(
         compareCanonicalText(left.businessKey, right.businessKey) ||
         compareCanonicalText(left.shipmentId, right.shipmentId),
     );
+  const retainedAmounts = (evidence.retainedAmounts ?? [])
+    .map(({ key, amount }) => ({ key, amount: new Decimal(amount).toFixed(2) }))
+    .sort((left, right) => compareCanonicalText(left.key, right.key));
   const digest = createHash('sha256')
     .update(
       JSON.stringify({
@@ -66,6 +71,7 @@ export function createOrderChangeApprovalToken(
         priceRevision: evidence.priceRevision,
         pureQuoteToken: evidence.pureQuoteToken,
         pendingChargeResolutions,
+        ...(retainedAmounts.length > 0 ? { retainedAmounts } : {}),
       }),
     )
     .digest('hex');
