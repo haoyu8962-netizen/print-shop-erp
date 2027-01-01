@@ -105,7 +105,6 @@ import {
   isTrustedAdminItemPricingSnapshot,
   isTrustedAdminPackagingPricingSnapshot,
   isTrustedAdminPricingSnapshot,
-  withAgreedAmount,
 } from './admin-pricing-snapshot';
 import { hasExclusiveTrustedStructuredPlateCoverage } from './plate-charge-integrity';
 import { createOrderChangeApprovalToken } from './order-change-approval-token';
@@ -2357,10 +2356,7 @@ async function prepareExternalLogisticsChargeRefresh(input: {
         '人工物流费缺少管理员或价格版本审计信息',
       );
     }
-    const administratorReason =
-      submitted?.reason ?? preserved?.overrideReason ?? null;
-    const markAgreed = (snapshot: Prisma.InputJsonObject) =>
-      submitted || isAgreedCharge(existing) ? withAgreedAmount(snapshot) : snapshot;
+    const administratorReason = submitted?.reason ?? preserved?.overrideReason ?? null;
     const finalizesCharge =
       charge.status === OrderCustomerChargeStatus.FINAL ||
       charge.status === OrderCustomerChargeStatus.WAIVED;
@@ -2386,7 +2382,8 @@ async function prepareExternalLogisticsChargeRefresh(input: {
           input.calculation.input.isSfCollect,
           existing.pricingSnapshot,
           administratorConfirmed
-            ? markAgreed(buildTrustedAdminChargePricingSnapshot({
+            ? buildTrustedAdminChargePricingSnapshot({
+                agreedAmount: submitted !== undefined || isAgreedCharge(existing),
                 previous: refreshedChargeSnapshot(
                   charge.pricingSnapshot,
                   {
@@ -2416,7 +2413,7 @@ async function prepareExternalLogisticsChargeRefresh(input: {
                   approvalReference: existing.approvalReference,
                   overrideReason: administratorReason,
                 },
-              }))
+              })
             : refreshedChargeSnapshot(
                 charge.pricingSnapshot,
                 {

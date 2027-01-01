@@ -40,7 +40,7 @@ export function logisticsBusinessKey(shipmentKey: string | number, category: Log
 }
 
 /** 已由管理员核定、快照与收费行一致且金额有效的收费。 */
-export function isAdminConfirmedCharge<T extends StoredCharge>(charge: T): charge is T & { amount: NonNullable<T['amount']> } {
+function isAdminConfirmedCharge<T extends StoredCharge>(charge: T): charge is T & { amount: NonNullable<T['amount']> } {
   return charge.amount !== null &&
     charge.status !== OrderCustomerChargeStatus.PENDING_AMOUNT &&
     charge.status !== OrderCustomerChargeStatus.WAIVED &&
