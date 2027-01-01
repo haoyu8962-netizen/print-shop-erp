@@ -27,6 +27,8 @@ test('analytics filters, detail links, four read-only views and CSV exports work
     await expectNoNextErrorOverlay(page);
   }
   await page.getByRole('link', { name: '订单与收费', exact: true }).click();
+  // “工艺与纸张”视图也有工单关键词，须等地址切换后再填写，否则填写的是即将被替换的表单。
+  await expect(page).toHaveURL(/view=orders/);
   await page.getByLabel('工单关键词', { exact: true }).fill('NO-SUCH-ANALYTICS-ORDER');
   await page.getByRole('button', { name: '筛选', exact: true }).click();
   await expect(page).toHaveURL(/q=NO-SUCH-ANALYTICS-ORDER/);

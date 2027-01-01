@@ -83,7 +83,7 @@ test('新建、改名或启用与启用纸张重名时，提示原因并保留�
   await loginAsAdmin(page, `${papers}/new`);
 
   await createPaper(page, paperType, '160');
-  await expect(page.getByText(message)).toBeVisible();
+  await expect(page.getByText('同名同克重纸张已存在，请在纸张管理中使用或检查原记录')).toBeVisible();
   await expect(page.getByLabel('纸张名称', { exact: true })).toHaveValue(paperType);
   await expect(page.getByLabel('克重（g）', { exact: true })).toHaveValue('160');
   expect(await papersNamed(name)).toEqual([{ specification: '160g', isActive: true, outOfStock: false }]);
