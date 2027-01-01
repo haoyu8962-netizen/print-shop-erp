@@ -10,8 +10,8 @@ import { addFixtureDesign, submitWithLatestQuote, type FixtureActor } from './ex
 
 export type FoilStyle = { route: 'CUSTOM_SINGLE_FLAT_FOIL' | 'COLOR_PRINT'; colors: string[]; technique?: 'FLAT' | 'RELIEF' };
 
-/** 已提交的专版烫金或彩印工单，每款 2,000 个、每袋 10 个，单独包装；寄往香港的运费待核定，工单停在待工厂确认。 */
-export async function createSubmittedFoilOrder(sales: FixtureActor, styles: FoilStyle[]): Promise<string> {
+/** 已提交的专版烫金或彩印工单，每款 2,000 个、每袋 10 个，单独包装；寄往香港的运费待核定，工单停在待工厂确认；寄往广东的费用全部自动算出，工单直接为已接单。 */
+export async function createSubmittedFoilOrder(sales: FixtureActor, styles: FoilStyle[], province = '香港'): Promise<string> {
   const quantity = 2000;
   const { options } = await loadExternalCreateOrderBootstrap();
   const crafts = await listActiveCraftOrderOptions();
@@ -28,7 +28,7 @@ export async function createSubmittedFoilOrder(sales: FixtureActor, styles: Foil
   }));
   const input = createOrderSchema.parse({
     purpose: 'STANDARD', customName: '改颜色测试', clientSubmissionId: randomUUID(), customerRef: null,
-    receiverName: '测试收件人', receiverPhone: '13800000000', receiverAddress: '香港测试路1号', destinationProvince: '香港',
+    receiverName: '测试收件人', receiverPhone: '13800000000', receiverAddress: `${province}测试路1号`, destinationProvince: province,
     expressCode: null, packageRequirement: null, remark: null, isUrgent: false, isSfCollect: false, items, additionalShipments: [],
     packagingGroups: items.map((_, index) => ({ name: null, mode: 'SINGLE_STYLE', actualBagCount: quantity / 10, itemUnitsPerBag: items.map((__, item) => item === index ? 10 : null) })),
   });

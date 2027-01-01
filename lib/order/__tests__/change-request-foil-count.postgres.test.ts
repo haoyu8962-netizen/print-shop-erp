@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Role } from '@/generated/prisma/enums';
 import { db } from '@/lib/db';
+import { currentDispatchTargets } from '@/lib/production/dispatch-targets';
 import { editAdminOrder } from '../admin-edit';
 import { adminOrderEditSchema } from '../admin-edit-schema';
 import { createOrderChangeRequest, previewOrderChangeRequestPricing, reviewOrderChangeRequest } from '../change-request';
@@ -139,11 +140,43 @@ postgres.sequential('改单增减烫金颜色数量 · 真实数据库', { timeo
     expect(amountDifferences(after)).toEqual(NO_DIFFERENCE);
   });
 
-  it('已有制版的工单仍不能改变颜色', async () => {
-    const orderId = await createSubmittedFoilOrder(sales, [{ route: FLAT, colors: [GOLD] }]);
+  it('已接单但没有下发和版费时，可以改颜色数量并升级工单版本，排单采用新工艺', async () => {
+    const orderId = await createSubmittedFoilOrder(sales, [{ route: FLAT, colors: [GOLD] }], '广东');
+    const before = await readPricedOrder(orderId);
+    expect(before.status).toBe('CONFIRMED');
+    const { preview } = await previewAndApprove((await requestColors(orderId, [GOLD, RED])).id, admin);
+    const after = await readPricedOrder(orderId);
+
+    expect(await craftCodes(after.items[0]!.crafts)).toEqual(['FLAT_FOIL_DOUBLE']);
+    expect(after).toMatchObject({ status: 'CONFIRMED', workOrderVersion: before.workOrderVersion + 1 });
+    expect(after.totalAmount.minus(before.totalAmount).toFixed(2)).toBe('180.00');
+    expect(after.totalAmount.toFixed(2)).toBe(preview.newTotal);
+    expect(amountDifferences(after)).toEqual(NO_DIFFERENCE);
+    const { targets } = await db.$transaction((tx) => currentDispatchTargets(tx, orderId));
+    expect(targets.length).toBeGreaterThan(0);
+  });
+
+  it('浮雕在同样条件下也可以换颜色', async () => {
+    const orderId = await createSubmittedFoilOrder(sales, [{ route: FLAT, colors: [GOLD], technique: 'RELIEF' }], '广东');
+    await previewAndApprove((await requestColors(orderId, [RED])).id, admin);
+    expect((await readPricedOrder(orderId)).items[0]!.frontFoilColors).toEqual([RED]);
+  });
+
+  it.each(['已下发', '已有独立制版费', '独立制版费待定'])('%s的工单不能改变颜色，批准时再次核对', async (condition) => {
+    const orderId = await createSubmittedFoilOrder(sales, [{ route: FLAT, colors: [GOLD] }], '广东');
     const request = await requestColors(orderId, [GOLD, RED]);
-    await db.order.update({ where: { id: orderId }, data: { status: 'CONFIRMED' } });
-    await expect(previewOrderChangeRequestPricing(request.id, admin)).rejects.toThrow('请新建工单并由管理员人工确认制版费');
+    const preview = await previewOrderChangeRequestPricing(request.id, admin);
+    if (condition === '已下发') {
+      await db.order.update({ where: { id: orderId }, data: { status: 'RELEASED' } });
+    } else {
+      const category = await db.customerChargeCategory.findUniqueOrThrow({ where: { code: 'PLATE_MAKING_FEE' } });
+      const amount = condition === '已有独立制版费' ? { status: 'FINAL' as const, amount: '60.00', finalizedById: admin.id, finalizedAt: new Date(), overrideReason: '客户确认版费' } : { status: 'PENDING_AMOUNT' as const };
+      await db.orderCustomerCharge.create({ data: { orderId, categoryId: category.id, businessKey: 'ORDER:PLATE_MAKING_FEE:PENDING', description: '制版费', createdById: admin.id, ...amount } });
+    }
+    const refusal = '请新建工单并由管理员人工确认制版费';
+    await expect(previewOrderChangeRequestPricing(request.id, admin)).rejects.toThrow(refusal);
+    await expect(reviewOrderChangeRequest({ requestId: request.id, decision: 'APPROVE', reviewRemark: null, expectedPriceRevision: preview.priceRevision,
+      expectedQuoteToken: preview.quoteToken ?? undefined, expectedProductionFactsToken: preview.productionFactsToken, pendingChargeResolutions: [] }, admin)).rejects.toThrow(refusal);
   });
 
   it('浮雕工艺不随颜色数量变化', async () => {

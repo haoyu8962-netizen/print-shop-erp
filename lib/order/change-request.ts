@@ -2927,8 +2927,30 @@ function assertLegacyInProductionPricingChangeSupported(
   );
 }
 
+/** 已接单但还没有生产记录，也没有收过或待定的独立制版费：改颜色时没有需要沿用的制版事实。 */
+async function hasNoPlateFactsToPreserve(
+  tx: Prisma.TransactionClient,
+  order: {
+    id: string;
+    status: OrderStatus;
+    customerCharges: readonly { amount: Prisma.Decimal | null; category: { code: string } }[];
+  },
+): Promise<boolean> {
+  if (order.status !== OrderStatus.CONFIRMED) return false;
+  const hasPlateCharge = order.customerCharges.some(
+    (charge) => charge.category.code === 'PLATE_MAKING_FEE' && !charge.amount?.isZero(),
+  );
+  if (hasPlateCharge) return false;
+  const where = { orderId: order.id };
+  const select = { id: true } as const;
+  return !(await tx.productionJob.findFirst({ where, select })) &&
+    !(await tx.productionOperation.findFirst({ where, select })) &&
+    !(await tx.productionProgressStep.findFirst({ where, select }));
+}
+
 function assertProductionPlateFactsRemainScoped(input: {
   status: OrderStatus;
+  foilColorsReplaceable: boolean;
   changes: readonly ResolvedProposedItemChange[];
   itemById: ReadonlyMap<string, PricingProjectionItem>;
 }): void {
@@ -2972,7 +2994,7 @@ function assertProductionPlateFactsRemainScoped(input: {
     if (change.operation === 'ADD') return afterHasFoil;
     return (
       (beforeHasFoil || afterHasFoil) &&
-      (foilFactsChanged || plateIdentityChanged)
+      ((foilFactsChanged && !input.foilColorsReplaceable) || plateIdentityChanged)
     );
   });
   if (!unsafePlateFactChange) return;
@@ -4210,6 +4232,7 @@ export async function previewOrderChangeRequestPricing(
     const pricingChanged = hasPricingFactChanges(changes, itemById);
     assertProductionPlateFactsRemainScoped({
       status: request.order.status,
+      foilColorsReplaceable: await hasNoPlateFactsToPreserve(tx, request.order),
       changes,
       itemById,
     });
@@ -5923,6 +5946,7 @@ async function prepareModificationQuoteInTx(
   const pricingChanged = hasPricingFactChanges(changes, itemById);
   assertProductionPlateFactsRemainScoped({
     status: request.order.status,
+    foilColorsReplaceable: await hasNoPlateFactsToPreserve(tx, request.order),
     changes,
     itemById,
   });
