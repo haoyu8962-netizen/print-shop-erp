@@ -4,6 +4,7 @@ import { Role } from '@/generated/prisma/enums';
 import { editAdminOrder } from '../admin-edit';
 import { adminOrderEditSchema } from '../admin-edit-schema';
 import { previewOrderChangeRequestPricing } from '../change-request';
+import { saveOrderManualCharge } from '../commercial-details';
 import {
   AGREED_REASON, agreePrices, amountDifferences, chargeOf, createSubmittedOrder, NO_DIFFERENCE, previewAndApprove, readPricedOrder,
   registerWeights, requestChange, resolvePendingCharges,
@@ -66,6 +67,45 @@ postgres.sequential('修改数量后的核定物流收费 · 真实数据库', {
       .toEqual([['30.00', '承运商报价'], ['9.50', '加固纸箱']]);
     expect(order.totalAmount.toFixed(2)).toBe(preview.newTotal);
     expect(amountDifferences(order)).toEqual(NO_DIFFERENCE);
+  });
+
+  /** 1,000 个，运费核定 300 元，已减免 280 元。 */
+  async function reducedOrder() {
+    const orderId = await createSubmittedOrder(sales, { quantities: [1000], unitsPerBag: 10, packaging: 'SINGLE_STYLE' });
+    await agreePrices(orderId, admin, { shipping: { 0: '300.00' } });
+    const { priceRevision } = await readPricedOrder(orderId);
+    await saveOrderManualCharge({ orderId, chargeId: null, expectedPriceRevision: priceRevision, categoryCode: 'APPROVED_ADJUSTMENT', description: '售后折让',
+      amount: '-280.00', reason: '客户协商', approvalReference: '审批单 1' }, admin);
+    return orderId;
+  }
+
+  it('减免大于未核定运费时的临时合计，仍先列出待填写运费，填写后再核对合计', async () => {
+    const orderId = await reducedOrder();
+    const request = await requestChange(orderId, sales, [{ index: 0, quantity: 500 }]);
+    const first = await previewOrderChangeRequestPricing(request.id, admin);
+    expect(first).toMatchObject({ complete: false, newTotal: null, delta: null, pendingCharges: [{ businessKey: SHIPPING_1, previousAmount: '300.00' }] });
+    await expect(previewOrderChangeRequestPricing(request.id, admin, { pendingChargeResolutions: resolvePendingCharges(first, { [SHIPPING_1]: '10.00' }) }))
+      .rejects.toThrow('减免会使工单合计低于加工费');
+
+    const { preview } = await previewAndApprove(request.id, admin, resolvePendingCharges(first, { [SHIPPING_1]: '300.00' }));
+    const order = await readPricedOrder(orderId);
+    expect(order.totalAmount.toFixed(2)).toBe(preview.newTotal);
+    expect(amountDifferences(order)).toEqual(NO_DIFFERENCE);
+  });
+
+  it('管理员直接编辑有减免的工单时，同样先取得待填写运费再保存', async () => {
+    const orderId = await reducedOrder();
+    const order = await readPricedOrder(orderId);
+    const command = adminOrderEditSchema.parse({
+      orderId, requestId: randomUUID(), expectedRevision: order.revision, expectedWorkOrderVersion: order.workOrderVersion,
+      fields: { expectedEditVersion: String(order.editVersion) }, items: [{ operation: 'UPDATE', itemId: order.items[0]!.id, quantity: 500 }], pendingChargeResolutions: [],
+    });
+    const first = (await editAdminOrder(command, admin, 'preview'))!;
+    expect(first).toMatchObject({ complete: false, newTotal: null, pendingCharges: [{ businessKey: SHIPPING_1 }] });
+    const filled = { ...command, pendingChargeResolutions: resolvePendingCharges({ pendingCharges: first.pendingCharges! }, { [SHIPPING_1]: '300.00' }) };
+    const preview = (await editAdminOrder(filled, admin, 'preview'))!;
+    await editAdminOrder({ ...filled, expectedQuoteToken: preview.quoteToken, expectedPriceRevision: preview.priceRevision, expectedProductionFactsToken: preview.productionFactsToken }, admin, 'save');
+    expect((await readPricedOrder(orderId)).totalAmount.toFixed(2)).toBe(preview.newTotal);
   });
 
   it('整单超过自动运费上限时，分货没有变化的地址仍保留核定运费', async () => {

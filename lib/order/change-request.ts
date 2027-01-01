@@ -4296,8 +4296,8 @@ export async function previewOrderChangeRequestPricing(
         customerCharges: request.order.customerCharges,
       });
     }
-    const checkedProjectedTotal = checkedOrderTotal(projectedTotal);
-    const newTotal = complete ? checkedProjectedTotal : null;
+    // 收费尚未填完时，合计不含待填写金额，不能据此判断是否超出范围。
+    const newTotal = complete ? checkedOrderTotal(projectedTotal) : null;
 
     return {
       requestId: request.id,
