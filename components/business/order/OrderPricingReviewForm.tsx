@@ -1,7 +1,7 @@
 "use client";
 import { ProductionReadinessWarning } from './ProductionReadinessWarning';
 import { packagingUnit, PACKAGING_MODE_LABELS } from '@/lib/order/packaging-mode';
-import { orderItemFigure } from '@/lib/order/item-figure';
+import { orderItemFigure, orderItemFigureLabels } from '@/lib/order/item-figure';
 import { draftPackagingGroupSubtotal } from '@/lib/order/packaging-subtotal';
 
 import {
@@ -437,12 +437,15 @@ function useOrderPricingReview({ orderId, variant = 'page', onSuccess }: Props) 
           })),
       ]
     : [];
+  const itemFigureLabels = orderItemFigureLabels(
+    (preview?.items ?? []).map((item) => ({ ...item, id: item.itemId, name: externalPriceBusinessText(item.name) })),
+  );
   const missingRequirements = preview
     ? [
         ...preview.items.flatMap((item) => {
           if (item.complete) return [];
           const draft = itemDrafts[item.itemId];
-          const label = `款式 #${orderItemFigure(item)}`;
+          const label = `款式 #${itemFigureLabels.get(item.itemId)}`;
           return [
             ...(!hasValue(draft?.unitPrice ?? item.currentUnitPrice)
               ? [`${label} 客户单价`]

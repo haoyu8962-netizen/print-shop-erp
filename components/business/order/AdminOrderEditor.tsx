@@ -428,7 +428,7 @@ export function AdminOrderEditor(props: Props) {
         save, differences, review, props,
       }} />
       <EditorFilesSection {...{
-        fileItem, fileBusy, setFilesFor, fileButtonRef,
+        fileItem, figureLabel: fileItem && orderItemFigureLabels(props.items).get(fileItem.id), fileBusy, setFilesFor, fileButtonRef,
         dirty, auxiliary, props, pending,
         setFileBusy,
       }} />
@@ -440,7 +440,7 @@ export function AdminOrderEditor(props: Props) {
       >
         <DialogContent finalFocus={detailsButtonRef}>
           <DialogHeader>
-            <DialogTitle>第 {detailItem && orderItemFigure(detailItem)} 款生产信息</DialogTitle>
+            <DialogTitle>第 {detailItem && orderItemFigureLabels(props.items).get(detailItem.id)} 款生产信息</DialogTitle>
             <DialogDescription>工艺与生产资料</DialogDescription>
           </DialogHeader>
           {detailItem?.details}
@@ -863,6 +863,7 @@ function buildEditorChanges(
 
 type RenderEditorFilesOptions = {
   fileItem: AdminEditorItem | undefined;
+  figureLabel: string | undefined;
   fileBusy: boolean;
   setFilesFor: React.Dispatch<React.SetStateAction<string | null>>;
   fileButtonRef: React.RefObject<HTMLButtonElement | null>;
@@ -875,6 +876,7 @@ type RenderEditorFilesOptions = {
 
 function EditorFilesSection({
   fileItem,
+  figureLabel,
   fileBusy,
   setFilesFor,
   fileButtonRef,
@@ -893,7 +895,7 @@ function EditorFilesSection({
     >
       <DialogContent finalFocus={fileButtonRef} showCloseButton={!fileBusy}>
         <DialogHeader>
-          <DialogTitle>第 {fileItem && orderItemFigure(fileItem)} 款设计文件</DialogTitle>
+          <DialogTitle>第 {fileItem && figureLabel} 款设计文件</DialogTitle>
           <DialogDescription>
             {dirty || auxiliary.dirty
               ? '请先保存或还原当前修改，再上传或删除文件。'

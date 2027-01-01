@@ -11,7 +11,7 @@ import { CommercialFeesAfterSubmitNotice } from '@/components/business/order/Com
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { ChevronDown } from 'lucide-react';
 import { AdminOrderEditor } from '@/components/business/order/AdminOrderEditor';
-import { orderItemFigure } from '@/lib/order/item-figure';
+import { orderItemFigureLabels } from '@/lib/order/item-figure';
 import { deriveLegacyOrderItemFoilFacts } from '@/lib/order/pricing-route';
 import { signDesignReadUrl } from '@/lib/oss/read-url';
 import Link from 'next/link';
@@ -375,7 +375,7 @@ function AdministratorOrderEdit({order, external, pending, pricingPending, canPr
             <section key="item-remarks" aria-label="款式备注" className="space-y-4">
               {order.items.map((item) => (
                 <OrderItemRemarkForm key={`${item.id}:${order.editVersion}`} orderId={order.id}
-                  itemId={item.id} figure={orderItemFigure(item)} version={order.editVersion} initial={item.remark} />
+                  itemId={item.id} figure={orderItemFigureLabels(order.items).get(item.id)!} version={order.editVersion} initial={item.remark} />
               ))}
             </section>
           ) : null}

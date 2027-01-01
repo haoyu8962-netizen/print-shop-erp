@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { tx, authorize } = vi.hoisted(() => ({
   authorize: vi.fn(),
-  tx: { productionOperation: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn() }, orderLog: { create: vi.fn() }, $executeRaw: vi.fn(), $transaction: vi.fn() },
+  tx: { productionOperation: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn() }, orderItem: { findMany: vi.fn() }, orderLog: { create: vi.fn() }, $executeRaw: vi.fn(), $transaction: vi.fn() },
 }));
 vi.mock('@/lib/db', () => ({ db: tx }));
 vi.mock('@/lib/salary/piecework-price-book-admin', () => ({ assertActivePieceworkAdmin: authorize }));
@@ -10,20 +10,21 @@ const actor = { id: 'admin', role: 'ADMIN' as const, username: 'admin', displayN
 const input = { operationId: 'op', expectedRevision: 0, passCount: 3, reason: '实际三次' };
 function operation(extra = {}) {
   return { id: 'op', orderId: 'order', operationType: 'PARTIAL', workOrderVersion: 1, status: 'PENDING', payrollRevision: 0, payrollPassCount: null,
-    order: { workOrderVersion: 1, status: 'RELEASED' }, sources: [{ orderItem: { sequence: 1, frontFoilColors: ['金'], backFoilColors: ['红'] } }], ...extra };
+    order: { workOrderVersion: 1, status: 'RELEASED' }, sources: [{ orderItem: { id: 'item-1', fig: null, sequence: 1, frontFoilColors: ['金'], backFoilColors: ['红'] } }], ...extra };
 }
 beforeEach(() => {
   vi.resetAllMocks();
   tx.$transaction.mockImplementation((fn) => fn(tx)); authorize.mockResolvedValue(actor);
   tx.productionOperation.findUnique.mockResolvedValue({ orderId: 'order' });
   tx.productionOperation.findUniqueOrThrow.mockResolvedValue(operation());
+  tx.orderItem.findMany.mockResolvedValue([{ id: 'item-1', name: '甲款', fig: null, sequence: 1 }, { id: 'item-2', name: '乙款', fig: 1, sequence: 2 }]);
 });
 describe('管理员调整计薪次数', () => {
   it('同事务锁定并修改当前工序、记录前后数值与原因', async () => {
     await updatePayrollPassCount(input, actor);
     expect(tx.$executeRaw).toHaveBeenCalledTimes(2);
     expect(tx.productionOperation.update).toHaveBeenCalledWith({ where: { id: 'op' }, data: { payrollPassCount: 3, payrollRevision: { increment: 1 } } });
-    expect(tx.orderLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ operatorId: 'admin', changedFields: expect.objectContaining({ payrollPassCount: { before: 2, after: 3 } }) }) }));
+    expect(tx.orderLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ operatorId: 'admin', changedFields: expect.objectContaining({ payrollPassCount: { before: 2, after: 3 } }), remark: expect.stringContaining('款式 1（甲款）') }) }));
   });
   it('重复保存相同数值不新增记录', async () => {
     await updatePayrollPassCount({ ...input, passCount: 2 }, actor);

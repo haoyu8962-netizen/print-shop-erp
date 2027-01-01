@@ -10,7 +10,7 @@ import { FormMessage, formMessageId, useRecoverableActionState, toStatusError, r
 import { useOrderEditorAuxiliary } from './use-order-editor-auxiliary';
 
 export function OrderItemRemarkForm({ orderId, itemId, figure, version, initial }: {
-  orderId: string; itemId: string; figure: number; version: number; initial: string | null;
+  orderId: string; itemId: string; figure: string; version: number; initial: string | null;
 }) {
   const id = useId();
   const [value, setValue] = useState(initial ?? '');
