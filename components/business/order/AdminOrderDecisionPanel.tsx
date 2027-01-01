@@ -228,7 +228,7 @@ function AdminDecisionActions({
 }
 
 function SettlementReferenceSummary({ preview }: { preview: CancellationSettlementPreview }) {
-  const { calculation, components, referenceSettleFee } = preview;
+  const { calculation, components, referenceSettleFee, uncountedPackaging } = preview;
   if (calculation === 'PROOF_ORDER_TOTAL_V1' || calculation === 'PROOF_PARTIAL_MANUAL_V1') {
     return (
       <div className="text-xs">
@@ -258,6 +258,9 @@ function SettlementReferenceSummary({ preview }: { preview: CancellationSettleme
       </p>
       {reductionExceeds ? (
         <p className="mt-1">减免大于已产费用，各项合计为负。请核定最终结算金额并填写依据。</p>
+      ) : null}
+      {uncountedPackaging ? (
+        <p className="mt-1">混装各款已产数量不能换算包装数量，以上费用未计入这部分包装费。请先清点已装数量。</p>
       ) : null}
       {calculation === 'MIXED_PACKAGING_MANUAL_V1' ? (
         <p className="mt-1">

@@ -23,8 +23,9 @@ postgres.sequential('有减免的工单取消结算 · 真实数据库', { timeo
   });
 
   /** 运费核定 300 元，再减免指定金额，然后申请取消。 */
-  async function reducedOrder(reduction: string) {
-    const orderId = await createSubmittedOrder(sales, { quantities: [1000], unitsPerBag: 10, packaging: 'SINGLE_STYLE' });
+  async function reducedOrder(reduction: string, mixed = false) {
+    const orderId = await createSubmittedOrder(sales, mixed
+      ? { quantities: [1000, 1000], unitsPerBag: 1, packaging: 'MIXED_STYLE' } : { quantities: [1000], unitsPerBag: 10, packaging: 'SINGLE_STYLE' });
     await agreePrices(orderId, admin, { shipping: { 0: '300.00' } });
     const { priceRevision } = await readPricedOrder(orderId);
     await saveOrderManualCharge({ orderId, chargeId: null, expectedPriceRevision: priceRevision, categoryCode: 'APPROVED_ADJUSTMENT', description: '售后折让',
@@ -50,6 +51,14 @@ postgres.sequential('有减免的工单取消结算 · 真实数据库', { timeo
     expect([order.status, order.settledFee?.toFixed(2)]).toEqual(['CANCELLED', '20.00']);
     const log = await db.orderLog.findFirstOrThrow({ where: { orderId, action: 'CHANGE_REQUEST_CANCEL_APPROVED' } });
     expect(log.changedFields).toMatchObject({ calculation: { after: 'REDUCTION_EXCEEDS_MANUAL_V1' }, settlementAdjustmentReason: { after: '与客户核定' } });
+  });
+
+  it('混装数量不能换算且合计为负时，同样没有参考价，并说明包装费未计入', async () => {
+    const { orderId, requestId } = await reducedOrder('-300.00', true);
+    const { items } = await readPricedOrder(orderId);
+    const producedItems = items.map((item, index) => ({ orderItemId: item.id, producedQty: index === 0 ? 10 : 0 }));
+    const preview = await previewOrderCancellationSettlement({ requestId, producedQty: 10, producedItems }, admin);
+    expect(preview).toMatchObject({ calculation: 'REDUCTION_EXCEEDS_MANUAL_V1', uncountedPackaging: true, components: { preservedManualCharges: '-300.00' } });
   });
 
   it('合计不为负时参考价照常为各项之和', async () => {

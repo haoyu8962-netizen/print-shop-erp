@@ -4786,6 +4786,8 @@ export type CancellationSettlementReference = {
     | 'PROOF_ORDER_TOTAL_V1' | 'PROOF_PARTIAL_MANUAL_V1' | 'MIXED_PACKAGING_MANUAL_V1'
     /** 减免大于已产费用，分项合计为负，没有可采用的参考价。 */
     | 'REDUCTION_EXCEEDS_MANUAL_V1';
+  /** 合计为负时，混装各款已产数量也不能换算包装数量，各项费用未计入这部分包装费。 */
+  uncountedPackaging?: true;
   components: {
     itemProcessing: string;
     bagging: string;
@@ -5108,7 +5110,10 @@ async function cancellationSettlementReferenceInTx(
     preservedManualCharges,
     allocation,
   });
-  return packaging.requiresManualCount ? { ...reference, calculation: 'MIXED_PACKAGING_MANUAL_V1' } : reference;
+  if (!packaging.requiresManualCount) return reference;
+  return reference.calculation === 'REDUCTION_EXCEEDS_MANUAL_V1'
+    ? { ...reference, uncountedPackaging: true }
+    : { ...reference, calculation: 'MIXED_PACKAGING_MANUAL_V1' };
 }
 
 export async function previewOrderCancellationSettlement(
