@@ -1,9 +1,8 @@
 'use client';
 
-import { useActionState } from 'react';
 import { createBundleAction } from '@/actions/foreman-cdr';
 import type { CreateBundleResult } from '@/actions/foreman-cdr.types';
-import { PendingButton } from '@/components/ui-business';
+import { PendingButton, useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 
 type RegenerateBundleFormProps = {
   bundleId: string;
@@ -24,10 +23,10 @@ export function RegenerateBundleForm({
   to,
   orderIds,
 }: RegenerateBundleFormProps) {
-  const [state, formAction, pending] = useActionState<
-    CreateBundleResult | null,
+  const [state, formAction, pending] = useRecoverableActionState<
+    CreateBundleResult,
     FormData
-  >(createBundleAction, null);
+  >(createBundleAction, toStatusError);
 
   // createBundleAction revalidates /foreman/cdr on both success and queued;
   // the action response already carries the new bundle row, and the queued
@@ -60,7 +59,7 @@ export function RegenerateBundleForm({
       </PendingButton>
       {error ? (
         <p role="alert" className="max-w-xs text-xs text-destructive">
-          {error}
+          {error}{reloginLink(error)}
         </p>
       ) : null}
       {state?.status === 'queued' ? (

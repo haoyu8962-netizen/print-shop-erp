@@ -1,9 +1,9 @@
 'use client';
 
-import { useActionState } from 'react';
 import { Button } from '@/components/ui/button';
 import { setOrderUrgentAction } from '@/actions/order';
 import type { OrderMutationResult } from '@/actions/order.types';
+import { useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 
 // Inline "set / unset urgent" toggle for the detail page. Posts
 // isUrgent directly rather than flipping client-side so the server is
@@ -16,10 +16,10 @@ type Props = {
 
 export function UrgentToggleForm({ orderId, currentValue }: Props) {
   const bound = setOrderUrgentAction.bind(null, orderId);
-  const [state, action, pending] = useActionState<
-    OrderMutationResult | null,
+  const [state, action, pending] = useRecoverableActionState<
+    OrderMutationResult,
     FormData
-  >(bound, null);
+  >(bound, toStatusError);
   const target = !currentValue;
 
   return (
@@ -43,7 +43,7 @@ export function UrgentToggleForm({ orderId, currentValue }: Props) {
             : '标记为急单'}
       </Button>
       {state?.status === 'error' && (
-        <span role="alert" className="text-xs text-destructive">{state.message}</span>
+        <span role="alert" className="text-xs text-destructive">{state.message}{reloginLink(state.message)}</span>
       )}
     </form>
   );

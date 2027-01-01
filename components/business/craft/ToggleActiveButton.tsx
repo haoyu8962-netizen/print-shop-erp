@@ -1,8 +1,8 @@
 'use client';
 
-import { useActionState, useId } from 'react';
+import { useId } from 'react';
 import { withAppliedActive, type AppliedActiveState } from '@/components/business/master-data/applied-active-state';
-import { ActionNotice } from '@/components/ui-business';
+import { ActionNotice, useRecoverableActionState, toStatusError, reloginLink, failureTitle } from '@/components/ui-business';
 import { ActiveStateConfirmButton } from '@/components/business/master-data/ActiveStateConfirmButton';
 import { setCraftActiveAction } from '@/actions/owner-crafts';
 import type { CraftMutationResult } from '@/actions/owner-crafts.types';
@@ -19,9 +19,9 @@ export function ToggleActiveButton({
 }) {
   const formId = useId();
   const nextActive = !currentlyActive;
-  const [state, formAction, pending] = useActionState<AppliedActiveState<CraftMutationResult> | null, FormData>(
+  const [state, formAction, pending] = useRecoverableActionState<AppliedActiveState<CraftMutationResult>, FormData>(
     async () => withAppliedActive(await setCraftActiveAction(craftId, nextActive), nextActive),
-    null,
+    (message) => withAppliedActive(toStatusError(message), nextActive),
   );
 
   const visibleState = pending ? null : state;
@@ -42,7 +42,7 @@ export function ToggleActiveButton({
         ]}
       />
       {error ? (
-        <ActionNotice tone="error" title="工艺状态更新失败" description={error} />
+        <ActionNotice tone="error" title={failureTitle('工艺状态更新失败', error)} description={error} action={reloginLink(error)} />
       ) : null}
       {success ? (
         <ActionNotice

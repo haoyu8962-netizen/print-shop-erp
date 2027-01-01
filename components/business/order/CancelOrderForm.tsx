@@ -1,15 +1,21 @@
 'use client';
 
-import { useActionState, useId } from 'react';
+import { useId } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { cancelOrderAction } from '@/actions/order';
 import type { OrderMutationResult } from '@/actions/order.types';
 import { Button } from '@/components/ui/button';
 import {
   ActionNotice,
-  ConfirmActionController, ConfirmActionDialog,
+  ConfirmActionController,
+  ConfirmActionDialog,
   FormErrorSummary,
   type FormErrorSummaryItem,
+  useRecoverableActionState,
+  toStatusError,
+  reloginLink,
+  failureTitle,
+  useKeptReason,
 } from '@/components/ui-business';
 import { cn } from '@/lib/utils';
 
@@ -61,10 +67,11 @@ export function CancelOrderForm({
 }) {
   const copy = COPY[variant];
   const bound = action ?? cancelOrderAction.bind(null, orderId);
-  const [state, formAction, pending] = useActionState<
-    OrderMutationResult | null,
+  const [state, formAction, pending] = useRecoverableActionState<
+    OrderMutationResult,
     FormData
-  >(bound, null);
+  >(bound, toStatusError);
+  const keptReason = useKeptReason(state);
   const id = useId();
   const formId = `${id}-cancel-form`;
   const triggerId = `${id}-cancel-trigger`;
@@ -115,6 +122,7 @@ export function CancelOrderForm({
         }
         cancelLabel={copy.keep}
         reasonLabel="取消原因"
+        {...keptReason}
         reasonPlaceholder={copy.placeholder}>
         <ConfirmActionDialog action={copy.title(orderNo)} changes={[]} consequences={impactItems} confirmText={copy.trigger} danger />
       </ConfirmActionController>
@@ -144,8 +152,9 @@ export function CancelOrderForm({
       {feedbackVisible && state?.status === 'error' ? (
         <ActionNotice
           tone="error"
-          title={copy.failed}
+          title={failureTitle(copy.failed, state.message)}
           description={state.message}
+          action={reloginLink(state.message)}
           className="mt-2 max-w-sm"
         />
       ) : null}

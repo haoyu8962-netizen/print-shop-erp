@@ -22,6 +22,7 @@ import {
   toStatusError,
   useRecoverableActionState,
   type FormErrorSummaryItem,
+  failureTitle,
 } from '@/components/ui-business';
 import type { AccountMutationResult } from '@/actions/owner-accounts.types';
 import {
@@ -342,7 +343,7 @@ export function AccountForm(props: Props) {
       {generalError ? (
         <ActionNotice
           tone="error"
-          title="账号保存失败"
+          title={failureTitle('账号保存失败', generalError)}
           description={generalError}
           action={reloginLink(generalError)}
         />

@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useId } from 'react';
+import { useId } from 'react';
 import { setPaperOutOfStockAction } from '@/actions/owner-materials';
 import type { MaterialMutationResult } from '@/actions/owner-materials.types';
 import { Button } from '@/components/ui/button';
@@ -8,6 +8,10 @@ import {
   ActionNotice,
   ConfirmActionController,
   ConfirmActionDialog,
+  useRecoverableActionState,
+  toStatusError,
+  reloginLink,
+  failureTitle,
 } from '@/components/ui-business';
 
 const IN_STOCK_LABEL = '正常供应';
@@ -21,10 +25,10 @@ export function TogglePaperOutOfStockButton({
   outOfStock: boolean;
 }) {
   const formId = useId();
-  const [state, formAction, pending] = useActionState<
-    MaterialMutationResult | null,
+  const [state, formAction, pending] = useRecoverableActionState<
+    MaterialMutationResult,
     FormData
-  >(setPaperOutOfStockAction.bind(null, paperId, !outOfStock), null);
+  >(setPaperOutOfStockAction.bind(null, paperId, !outOfStock), toStatusError);
 
   const visibleState = pending ? null : state;
   const actionLabel = outOfStock ? '恢复供应' : '标记缺货';
@@ -72,8 +76,9 @@ export function TogglePaperOutOfStockButton({
       {visibleState?.status === 'error' ? (
         <ActionNotice
           tone="error"
-          title="供应状态没有保存"
+          title={failureTitle('供应状态没有保存', visibleState.message)}
           description={visibleState.message}
+          action={reloginLink(visibleState.message)}
         />
       ) : null}
       {visibleState?.status === 'success' && visibleState.message ? (

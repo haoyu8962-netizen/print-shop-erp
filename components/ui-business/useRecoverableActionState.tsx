@@ -64,8 +64,16 @@ export function recoverableAction<State, Payload>(
   };
 }
 
+/** 在 `startTransition` 中直接调用 Server Action 时使用，失败处理与表单相同。 */
+export function recoverableCall<State>(
+  call: () => Promise<State>,
+  toFailure: (message: string) => State,
+): Promise<State> {
+  return recoverableAction<State, void>(call, toFailure)(null, undefined);
+}
+
 /**
- * 有填写内容的表单用它代替 `useActionState`：没有收到处理结果时留在原页并保留内容。
+ * 业务表单和操作按钮用它代替 `useActionState`：没有收到处理结果时留在原页并保留内容。
  * 服务端渲染直接使用原 action，脚本就绪前仍可按原生表单提交。
  */
 export function useRecoverableActionState<State, Payload>(
@@ -76,6 +84,11 @@ export function useRecoverableActionState<State, Payload>(
     typeof window === 'undefined' ? action : recoverableAction(action, toFailure),
     null,
   );
+}
+
+/** 没有收到处理结果时操作可能已经完成，不能使用“未保存”一类标题。 */
+export function failureTitle(title: string, message: string): string {
+  return message === RESULT_UNKNOWN_MESSAGE ? '没有收到处理结果' : title;
 }
 
 /** 提交失败提示旁的登录入口；其他错误不显示。 */

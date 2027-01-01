@@ -1,12 +1,17 @@
 'use client';
 
-import { useActionState, useId } from 'react';
+import { useId } from 'react';
 import { closeUndeliveredNotificationAction } from '@/actions/owner-notifications';
 import type { NotificationResolutionResult } from '@/actions/owner-notifications.types';
 import { Button } from '@/components/ui/button';
 import {
   ActionNotice,
-  ConfirmActionController, ConfirmActionDialog,
+  ConfirmActionController,
+  ConfirmActionDialog,
+  useRecoverableActionState,
+  toStatusError,
+  reloginLink,
+  useKeptReason,
 } from '@/components/ui-business';
 import { notificationTargetFacts } from './notification-target-facts';
 import { useReportedResolutionAction } from './NotificationResolutionReceipt';
@@ -24,10 +29,11 @@ export function CloseUndeliveredNotificationAction({
   groupName: string | null;
 }) {
   const formId = useId();
-  const [state, formAction, pending] = useActionState<
-    NotificationResolutionResult | null,
+  const [state, formAction, pending] = useRecoverableActionState<
+    NotificationResolutionResult,
     FormData
-  >(useReportedResolutionAction(closeUndeliveredNotificationAction, groupName), null);
+  >(useReportedResolutionAction(closeUndeliveredNotificationAction, groupName), toStatusError);
+  const keptReason = useKeptReason(state);
 
   return (
     <div className="flex flex-col items-end gap-2">
@@ -44,6 +50,7 @@ export function CloseUndeliveredNotificationAction({
           </Button>
         }
         reasonLabel="不再补发的理由"
+        {...keptReason}
         reasonPlaceholder="例如：已通过电话通知对方">
         <ConfirmActionDialog action="不再补发该消息" changes={[]} consequences={[
           ...notificationTargetFacts(message, groupName),
@@ -55,6 +62,7 @@ export function CloseUndeliveredNotificationAction({
         <ActionNotice
           tone="error"
           title={state.message}
+          action={reloginLink(state.message)}
           className="max-w-96 p-2 text-left [&_[data-slot=action-notice-title]]:text-xs"
         />
       ) : null}

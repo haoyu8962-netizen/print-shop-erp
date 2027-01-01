@@ -1,12 +1,11 @@
 'use client';
 
-import { useActionState } from 'react';
 import { OrderCraft, OrderPackagingMode } from '@/generated/prisma/enums';
 import { repairLegacyProductionFactsAction } from '@/actions/order-production-facts';
 import { adminOrderCraftTags } from '@/lib/order/admin-list-presentation';
 import { PACKAGING_MODE_LABELS } from '@/lib/order/packaging-mode';
 import { isValidPackagingUnitsPerBag } from '@/lib/order/packaging-units';
-import { ActionNotice, PendingButton } from '@/components/ui-business';
+import { ActionNotice, PendingButton, useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import type { getLegacyProductionFactsRepair } from '@/lib/order/legacy-production-facts-presentation';
@@ -16,14 +15,14 @@ import { useOrderOperationResult } from './OrderOperationResult';
 type Props = { canRepair: boolean; facts: NonNullable<Awaited<ReturnType<typeof getLegacyProductionFactsRepair>>> };
 export function LegacyProductionFactsRepairForm({ facts, canRepair }: Props) {
   const operationResult = useOrderOperationResult();
-  const [state, action, pending] = useActionState<Awaited<ReturnType<typeof repairLegacyProductionFactsAction>> | null, FormData>(async (previous, formData) => {
+  const [state, action, pending] = useRecoverableActionState<Awaited<ReturnType<typeof repairLegacyProductionFactsAction>>, FormData>(async (previous, formData) => {
     operationResult?.clear();
     const next = await repairLegacyProductionFactsAction(previous, formData);
     // 保存后表单随新版本重建，资料补齐时整块移除，结果交给外层保留。
     if (next?.status === 'success') operationResult?.report({ title: '生产资料已保存',
       description: next.result.ready ? undefined : <ProductionReadinessWarning readiness={next.result} title="工单仍需补齐以下资料：" /> });
     return next;
-  }, null);
+  }, toStatusError);
   if (!canRepair) return null;
   if (facts.hasPendingRequest) return <ActionNotice tone="warning" title="暂不能补录生产资料"
     description="工单有待审核申请，补录后原申请不能再批准。请先批准或拒绝申请，再补录。" />;
@@ -57,7 +56,7 @@ export function LegacyProductionFactsRepairForm({ facts, canRepair }: Props) {
       </label> : null}
       <PendingButton pending={pending} pendingLabel="正在保存…">保存生产资料</PendingButton>
     </fieldset>
-    {state?.status === 'error' ? <p role="alert" className="text-sm text-destructive">{state.message}</p> : null}
+    {state?.status === 'error' ? <p role="alert" className="text-sm text-destructive">{state.message}{reloginLink(state.message)}</p> : null}
     {state?.status === 'invalid' ? <p role="alert" className="text-sm text-destructive">{Object.values(errors).flat().join('；')}</p> : null}
     {state?.status === 'success' && !operationResult ? <><p role="status" className="text-sm">生产资料已保存</p><ProductionReadinessWarning readiness={state.result} title="工单仍需补齐以下资料：" /></> : null}
   </form>;

@@ -228,8 +228,8 @@ gates:
 
 ### 5.2 表单提交
 
-- 默认 `<form action={formAction}>` + `useActionState` + 非受控控件；pending 取 `useActionState` 第三个返回值。
-- 需要填写内容的表单改用 `components/ui-business` 的 `useRecoverableActionState`：断网、网关错误或登录过期时返回该表单的错误结果，页面和已填内容保留。错误提示后接 `reloginLink(message)`，在新标签页打开登录页。非受控控件在未成功时用 `onReset` 阻止清空；重试沿用同一个请求编号，不在失败后生成新编号。只读预览使用 `toReadError`。登录、登出、改密码仍直接使用 `useActionState`。
+- 默认 `<form action={formAction}>` + `useRecoverableActionState` + 非受控控件；pending 取它的第三个返回值。
+- 业务表单和操作按钮使用 `components/ui-business` 的 `useRecoverableActionState`，在 `startTransition` 中直接调用 action 时使用 `recoverableCall`：断网、网关错误或登录过期时返回该表单的错误结果，页面和已填内容保留。错误提示后接 `reloginLink(message)`，在新标签页打开登录页；错误标题使用 `failureTitle(title, message)`，没有收到结果时不断言未保存。确认框中填写的理由用 `useKeptReason` 保留到提交成功。非受控控件在未成功时用 `onReset` 阻止清空；重试沿用同一个请求编号，不在失败后生成新编号。只读预览使用 `toReadError`。登录和改密码直接使用 `useActionState`；允许直接使用的组件列在 `components/business/admin/__tests__/pending-form-contract.test.ts`。
 - 登录、登出、改密码必须支持零 JS（`tests/e2e/no-js.spec.ts`）。附录 A-5 登记的表单允许使用箭头函数与闭包（`DECISIONS.md` 2026-08-17）。
 - react-hook-form 只用于 `OrderForm`（多款动态数组）。
 

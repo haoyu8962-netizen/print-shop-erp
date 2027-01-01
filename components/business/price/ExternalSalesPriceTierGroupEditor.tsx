@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Decimal from 'decimal.js';
 import {
@@ -23,6 +23,7 @@ import type {
 } from '@/actions/customer-price-books.types';
 import { usePriceWorkspaceUnsavedTierChanges } from './PriceWorkspaceNavigationGuard';
 import { formatRate } from '@/lib/format/unit-price';
+import { reloginLink, useRecoverableActionState, toStatusError } from '@/components/ui-business';
 
 export type ExternalSalesPriceTier = {
   ruleId: string;
@@ -460,7 +461,7 @@ function TierMutationFeedback({
           role="alert"
           className="admin-wrap-anywhere text-sm text-destructive"
         >
-          {state.message}
+          {state.message}{reloginLink(state.message)}
         </p>
         {state.message.includes('刷新') ? (
           <Button
@@ -537,7 +538,7 @@ function usePriceTierGroupEditor({
     setDraftState(cloneTierDraftState(nextState));
   }
 
-  const [state, formAction, pending] = useActionState<FormState, FormData>(
+  const [state, formAction, pending] = useRecoverableActionState<ExternalSalesPriceTierSaveResult, FormData>(
     async (_previousState, formData) => {
       const parsed = externalSalesPriceTierSaveInputFromFormData(
         priceBookId,
@@ -550,7 +551,7 @@ function usePriceTierGroupEditor({
       lastSubmittedDraftState.current = cloneTierDraftState(draftState);
       return saveAction(parsed.input);
     },
-    null,
+    toStatusError,
   );
 
   useEffect(() => {
@@ -783,6 +784,7 @@ export function ExternalSalesPriceTierGroupEditor(props: Parameters<typeof usePr
     <form
       ref={formRef}
       action={formAction}
+      onReset={(event) => event.preventDefault()}
       aria-labelledby={headingId}
       aria-busy={pending}
       className="@container min-w-0 overflow-hidden border-t"

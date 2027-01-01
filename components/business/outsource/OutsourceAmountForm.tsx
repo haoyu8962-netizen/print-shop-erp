@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useCallback, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { confirmOutsourceAmountAction } from '@/actions/outsource';
 import type { OutsourceAmountMutationResult } from '@/actions/outsource.types';
 import { Button } from '@/components/ui/button';
@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { nextOutsourceIdempotencyKey } from './idempotency';
 import { formatMoney } from '@/lib/dashboard/format';
+import { useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 
 export function OutsourceAmountForm({
   id,
@@ -44,14 +45,14 @@ export function OutsourceAmountForm({
     },
     [id],
   );
-  const [state, action, pending] = useActionState<
-    OutsourceAmountMutationResult | null,
+  const [state, action, pending] = useRecoverableActionState<
+    OutsourceAmountMutationResult,
     FormData
-  >(submitAmount, null);
+  >(submitAmount, toStatusError);
   const errors = state?.status === 'invalid' ? state.fieldErrors : {};
 
   return (
-    <form action={action} aria-busy={pending} className="space-y-3">
+    <form action={action} onReset={(event) => { if (state?.status !== 'success') event.preventDefault(); }} aria-busy={pending} className="space-y-3">
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
       <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,180px)_minmax(0,1fr)_auto] sm:items-end">
         <div className="space-y-1">
@@ -99,7 +100,7 @@ export function OutsourceAmountForm({
       ) : null}
       {state?.status === 'error' ? (
         <p role="alert" className="text-xs text-destructive" aria-live="polite">
-          {state.message}
+          {state.message}{reloginLink(state.message)}
         </p>
       ) : null}
       {state?.status === 'success' ? (

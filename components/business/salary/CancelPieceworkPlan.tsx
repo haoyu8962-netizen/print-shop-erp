@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useId, useState, useTransition } from 'react';
+import { useId, useState, useTransition } from 'react';
 import { cancelPieceworkPlanAction, reviewPieceworkCancellationAction } from '@/actions/owner-piecework-cancellation';
 import type { PieceworkCancellationReview } from '@/lib/salary/piecework-cancellation-input';
 import type { PieceworkActionResult } from '@/actions/owner-piecework-rules.types';
@@ -8,7 +8,7 @@ import { formatDateTimeShanghai } from '@/lib/format/dates';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { ActionNotice, DisabledReason, PendingButton } from '@/components/ui-business';
+import { ActionNotice, DisabledReason, PendingButton, useRecoverableActionState, toStatusError, reloginLink, failureTitle, recoverableCall, toReadError } from '@/components/ui-business';
 
 export function CancelPieceworkPlan({ workerId, targetId, hasDraft = false, onSuccess }: { workerId: string | null; targetId: string; hasDraft?: boolean; onSuccess?: (message: string) => void }) {
   const id = useId();
@@ -17,15 +17,15 @@ export function CancelPieceworkPlan({ workerId, targetId, hasDraft = false, onSu
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, startReview] = useTransition();
-  const [state, action, pending] = useActionState(async (_previous: (PieceworkActionResult & { requestId: string }) | null, form: FormData) => {
+  const [state, action, pending] = useRecoverableActionState(async (_previous: (PieceworkActionResult & { requestId: string }) | null, form: FormData) => {
     const result = await cancelPieceworkPlanAction(null, form);
     if (result.status === 'success') onSuccess?.(result.message);
     return { ...result, requestId: String(form.get('clientRequestId')) };
-  }, null);
+  }, (message) => ({ ...toStatusError(message), requestId: clientRequestId }));
   const currentError = state?.status === 'error' && state.requestId === clientRequestId ? state.message : null;
   function prepare() {
     startReview(async () => {
-      const result = await reviewPieceworkCancellationAction(workerId, targetId);
+      const result = await recoverableCall(() => reviewPieceworkCancellationAction(workerId, targetId), toReadError);
       if (result.status === 'error') { setError(result.message); setReview(null); return; }
       setError(null); setReview(result.review); setClientRequestId(crypto.randomUUID());
     });
@@ -42,7 +42,7 @@ export function CancelPieceworkPlan({ workerId, targetId, hasDraft = false, onSu
       <input type="hidden" name="clientRequestId" value={clientRequestId} />
       <Label htmlFor={`${id}-reason`}>取消原因（2 至 500 字）</Label>
       <Textarea id={`${id}-reason`} name="reason" value={reason} onChange={(event) => setReason(event.target.value)} minLength={2} maxLength={500} required disabled={pending} />
-      {currentError ? <ActionNotice tone="error" title="取消未完成" description={currentError} /> : null}
+      {currentError ? <ActionNotice tone="error" title={failureTitle('取消未完成', currentError)} description={currentError} action={reloginLink(currentError)} /> : null}
       <div className="flex flex-wrap gap-3">
         {reason.trim().length < 2 && !pending ? <DisabledReason cause="prerequisite" reason="取消原因至少 2 个字。"><PendingButton pending={false} variant="destructive" disabled>取消调价计划</PendingButton></DisabledReason>
           : <PendingButton pending={pending} pendingLabel="正在取消调价计划…" variant="destructive">取消调价计划</PendingButton>}
@@ -50,6 +50,6 @@ export function CancelPieceworkPlan({ workerId, targetId, hasDraft = false, onSu
         {currentError ? <Button type="button" variant="outline" disabled={pending || loading} onClick={prepare}>重新核对计划</Button> : null}
       </div>
     </form>}
-    {error ? <ActionNotice tone="error" title="无法取消此计划" description={error} /> : null}
+    {error ? <ActionNotice tone="error" title={failureTitle('无法取消此计划', error)} description={error} action={reloginLink(error)} /> : null}
   </div>;
 }

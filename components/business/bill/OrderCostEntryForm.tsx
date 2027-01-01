@@ -1,12 +1,13 @@
 'use client';
 
-import { useActionState, useCallback, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { createOrderCostEntryAction } from '@/actions/bill';
 import type { OrderCostMutationResult } from '@/actions/bill.types';
 import { OrderCostCategory } from '@/generated/prisma/enums';
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Input } from '@/components/ui/input';
+import { useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 
 const MANUAL_CATEGORY_OPTIONS = [
   { value: OrderCostCategory.MATERIAL, label: '材料' },
@@ -43,10 +44,10 @@ export function OrderCostEntryForm({
     },
     [],
   );
-  const [state, action, pending] = useActionState<
-    OrderCostMutationResult | null,
+  const [state, action, pending] = useRecoverableActionState<
+    OrderCostMutationResult,
     FormData
-  >(submitCost, null);
+  >(submitCost, toStatusError);
   const categoryOptions = isSfCollect
     ? MANUAL_CATEGORY_OPTIONS.filter(
         (option) => option.value !== OrderCostCategory.SHIPPING,
@@ -162,7 +163,7 @@ export function OrderCostEntryForm({
       ) : null}
       {state?.status === 'error' ? (
         <p role="alert" className="text-sm text-destructive">
-          {state.message}
+          {state.message}{reloginLink(state.message)}
         </p>
       ) : null}
       {state?.status === 'invalid' ? (

@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Download, FolderDown } from 'lucide-react';
@@ -15,7 +15,7 @@ import type { OrderStatus } from '@/generated/prisma/enums';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
-import { ActionNotice, EmptyState, EnvNotice, LongTaskReceipt, MetaList, PendingButton, StatusBadge, useCopyToClipboard } from '@/components/ui-business';
+import { ActionNotice, EmptyState, EnvNotice, LongTaskReceipt, MetaList, PendingButton, StatusBadge, useCopyToClipboard, useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 import { OrderStatusBadge } from '@/components/business/order/OrderStatusBadge';
 import { RevokeBundleForm } from './RevokeBundleForm';
 
@@ -24,7 +24,7 @@ export function CdrWorkbench({ scope, orders, bundles, mock, now }: {
 }) {
   const router = useRouter();
   const [clientNow, setClientNow] = useState(now);
-  const [state, action, pending] = useActionState<CreateBundleResult | null, FormData>(createWorkbenchBundleAction, null);
+  const [state, action, pending] = useRecoverableActionState<CreateBundleResult, FormData>(createWorkbenchBundleAction, toStatusError);
   const [selected, setSelected] = useState<string[]>([]);
   const attempted = useRef<string | null>(null);
   const available = orders.filter((o) => !o.issue);
@@ -100,7 +100,7 @@ export function CdrWorkbench({ scope, orders, bundles, mock, now }: {
   }
   return <div className="min-w-0 space-y-4">
     {mock && <EnvNotice>文件存储尚未启用，当前可查看工单和生成记录，暂不能下载文件。</EnvNotice>}
-    <form action={action} aria-busy={pending} className="space-y-3">
+    <form action={action} onReset={(event) => event.preventDefault()} aria-busy={pending} className="space-y-3">
       <input type="hidden" name="scope" value={scope} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <label className="flex min-h-11 items-center gap-2 text-sm">
@@ -144,7 +144,7 @@ export function CdrWorkbench({ scope, orders, bundles, mock, now }: {
           </div>
         </Disclosure>
       </div>)}</div>}
-      {state?.status === 'error' && <ActionNotice tone="error" title={state.message} action={<Button type="button" variant="outline" onClick={() => router.refresh()}>刷新工单</Button>} />}
+      {state?.status === 'error' && <ActionNotice tone="error" title={state.message} action={reloginLink(state.message) ?? <Button type="button" variant="outline" onClick={() => router.refresh()}>刷新工单</Button>} />}
       {pollMessage && <ActionNotice tone="warning" title={pollMessage} />}
       {bundleId && <LongTaskReceipt className="rounded-md border-0 bg-muted shadow-none" taskId={bundleId} status={current?.status === 'FAILED' ? 'failed' : url ? 'ready' : 'accepted'}
         title={current?.status === 'FAILED' ? '文件打包失败' : url ? '下载包已就绪' : state?.status === 'success' || current?.status === 'READY' ? '打包记录已生成' : '正在生成下载包'}

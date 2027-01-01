@@ -1,9 +1,9 @@
 'use client';
 
-import { useActionState, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ConfirmActionController, ConfirmActionDialog } from '@/components/ui-business';
+import { ConfirmActionController, ConfirmActionDialog, useRecoverableActionState, toNotOk, reloginLink } from '@/components/ui-business';
 import { closeProductionWageSupplementAction } from '@/actions/production-dispatch';
 import { formatMoney, formatMoneyDelta } from '@/lib/dashboard/format';
 import { formatYmd } from '@/lib/format/dates';
@@ -15,7 +15,7 @@ import { formatYmd } from '@/lib/format/dates';
 export function WageSupplementCloseForm({ supplementId, revision, workerName, workDate, commissionAmount, expectedAmount }: {
   supplementId: string; revision: number; workerName: string; workDate: string; commissionAmount: string; expectedAmount: string | null;
 }) {
-  const [state, action, pending] = useActionState(closeProductionWageSupplementAction, null);
+  const [state, action, pending] = useRecoverableActionState(closeProductionWageSupplementAction, toNotOk);
   // 受控输入：提交失败后核对依据保留，可直接重试。
   const [reason, setReason] = useState('');
   const [confirming, setConfirming] = useState(false);
@@ -26,7 +26,7 @@ export function WageSupplementCloseForm({ supplementId, revision, workerName, wo
   const disabled = pending || !!state?.ok;
   const openConfirmation = () => { if (formRef.current?.reportValidity()) setConfirming(true); };
   // 只有确认层里的「确认关闭待补工资」能提交；回车隐式提交（没有 submitter）改为打开确认层。
-  return <form id={formId} ref={formRef} action={action} aria-busy={pending} className="space-y-3"
+  return <form id={formId} ref={formRef} action={action} onReset={(event) => event.preventDefault()} aria-busy={pending} className="space-y-3"
     onSubmit={event => { if (!(event.nativeEvent as SubmitEvent).submitter) { event.preventDefault(); if (!disabled) openConfirmation(); } }}>
     <input type="hidden" name="supplementId" value={supplementId} /><input type="hidden" name="revision" value={revision} />
     <p className="text-sm">仅在已线下补付、或有证据证明无需补发时关闭；补发记录和原结算继续保留。</p>
@@ -43,6 +43,6 @@ export function WageSupplementCloseForm({ supplementId, revision, workerName, wo
         ]}
         confirmText="确认关闭待补工资" />
     </ConfirmActionController>
-    {state && <p role="status" className={state.ok ? 'text-muted-foreground' : 'text-destructive'}>{state.message}</p>}
+    {state && <p role="status" className={state.ok ? 'text-muted-foreground' : 'text-destructive'}>{state.message}{reloginLink(state.message)}</p>}
   </form>;
 }
