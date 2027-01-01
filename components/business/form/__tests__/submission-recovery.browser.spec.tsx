@@ -230,7 +230,7 @@ const scenarios: Scenario[] = [
     enter: async () => { await fill('通知目标标识', 'owner_group'); await fill('通知目标名称', '管理群'); },
     send: () => page.elementLocator(host.querySelector('button[type=submit]')!).click() },
   settings,
-  { name: '款式备注', form: () => <OrderItemRemarkForm orderId="order-1" itemId="item" sequence={1} version={1} initial="原备注" />,
+  { name: '款式备注', form: () => <OrderItemRemarkForm orderId="order-1" itemId="item" figure={1} version={1} initial="原备注" />,
     enter: () => fill('第 1 款备注', '改后备注'), send: () => click('保存款式备注') },
   { name: '销售修改文字', form: () => <SalesTextEditForm orderId="order-1" targetId="item" field="itemName" version={1} value="原名称" label="款式名称" />,
     enter: () => page.getByRole('textbox', { name: '款式名称' }).fill('新名称'), send: () => click('保存款式名称') },
