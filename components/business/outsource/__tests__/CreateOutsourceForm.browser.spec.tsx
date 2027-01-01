@@ -27,13 +27,13 @@ afterEach(() => {
 it('款式数量变化时列出差异，只取消变化款式的勾选，并按重新勾选的数量提交', async () => {
   mocked.create.mockReset().mockResolvedValueOnce({
     status: 'error', message: '款式数量已变化，本次没有创建外协单。',
-    quantityChanges: [{ orderItemId: 'a', sequence: 1, name: '甲款', expected: 500, current: 1000 }],
+    quantityChanges: [{ orderItemId: 'a', sequence: 1, fig: 1, name: '甲款', expected: 500, current: 1000 }],
   }).mockResolvedValueOnce({ status: 'error', message: '本次未保存，请重试' });
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
   const render = (firstQuantity: number) => flushSync(() => root.render(<CreateOutsourceForm orderId="order" orderNo="GD-TEST"
-    items={[{ id: 'a', sequence: 1, name: '甲款', quantity: firstQuantity }, { id: 'b', sequence: 2, name: '乙款', quantity: 800 }]}
+    items={[{ id: 'a', sequence: 1, fig: 1, name: '甲款', quantity: firstQuantity }, { id: 'b', sequence: 2, fig: 2, name: '乙款', quantity: 800 }]}
     initialIdempotencyKey="outsource-test" />));
   render(500);
   const first = page.getByRole('checkbox', { name: /甲款/ });
@@ -61,7 +61,7 @@ it('blocks the return link while creating, restores it on failure and keeps the 
   document.body.appendChild(host);
   root = createRoot(host);
   flushSync(() => root.render(<CreateOutsourceForm orderId="order" orderNo="GD-TEST"
-    items={[{ id: 'item', sequence: 1, name: '测试款', quantity: 100 }]}
+    items={[{ id: 'item', sequence: 1, fig: 1, name: '测试款', quantity: 100 }]}
     initialIdempotencyKey="outsource-test" />));
   await page.getByRole('checkbox').click();
   await page.getByLabelText('外协厂名 *', { exact: true }).fill('测试外协厂');

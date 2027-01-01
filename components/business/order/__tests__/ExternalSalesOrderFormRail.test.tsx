@@ -309,6 +309,17 @@ describe('OrderFormBRail', () => {
     expect(html).not.toContain('>人工价<');
   });
 
+  it('费用提示按款式图号指出待核价的款式', () => {
+    const html = renderToStaticMarkup(<OrderFormBRail itemCount={2}
+      quoteItems={[1, 3].map((fig) => ({ ...quoteItems[0]!, key: `style-${fig}`, fig, status: 'incomplete' as const, amount: null, message: '需核价' }))}
+      packaging={{ status: 'complete', amount: '10' }}
+      logistics={null} usesExternalSalesPricing settlementLabel="外部销售"
+      gaps={[]} busy={false} onAttemptSubmit={vi.fn()} />);
+    expect(html).toContain('第 1 款：需核价');
+    expect(html).toContain('第 3 款：需核价');
+    expect(html).not.toContain('第 2 款');
+  });
+
   it('adds decimal amounts without floating-point drift', () => {
     expect(
       externalSalesOrderFormTotal({

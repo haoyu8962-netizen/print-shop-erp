@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  useActionState,
   useRef,
   useState,
   useTransition,
@@ -23,7 +22,7 @@ import type { AdminOrderWorkspaceRow } from '@/lib/order/admin-workspace';
 import type { OrderListSelectionItem } from './OrderListBatchSelection';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { ConfirmActionController, ConfirmActionDialog } from '@/components/ui-business';
+import { ConfirmActionController, ConfirmActionDialog, useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 import { useAdminOrderBatchResult } from './AdminOrderBatchResultProvider';
 import {
   BATCH_COMMAND_CONFIG,
@@ -53,10 +52,10 @@ export function AdminOrderBatchActions({
   } | null>(null);
   const focusReturnRef = useRef<HTMLButtonElement | null>(null);
   const moreTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const [exportState, exportAction, exportPending] = useActionState<
-    OrderExportActionResult | null,
+  const [exportState, exportAction, exportPending] = useRecoverableActionState<
+    OrderExportActionResult,
     FormData
-  >(requestOrderExportAction, null);
+  >(requestOrderExportAction, toStatusError);
   const busy = pending || batchResult.pending || exportPending;
   const hasAssignableSelection = selectedItems.some(item => { const order = orders.find(order => order.id === item.id); return !order || order.canAssignProduction; });
   const assignmentBlocker = selectedItems.length > 20 ? '每批最多安排 20 张工单'
@@ -219,6 +218,7 @@ export function AdminOrderBatchActions({
           className="basis-full text-xs text-background/80"
         >
           {exportResultMessage(exportState)}
+          {exportState.status === 'error' ? reloginLink(exportState.message) : null}
         </p>
       ) : null}
     </>

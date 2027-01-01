@@ -1,6 +1,5 @@
 'use client';
 
-import { useActionState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -9,6 +8,10 @@ import {
   FormMessage,
   PendingButton,
   formMessageA11yProps,
+  useRecoverableActionState,
+  toStatusError,
+  reloginLink,
+  failureTitle,
 } from '@/components/ui-business';
 import { resetUserPasswordAction } from '@/actions/owner-accounts';
 import type { AccountMutationResult } from '@/actions/owner-accounts.types';
@@ -17,9 +20,9 @@ export function ResetPasswordForm({ userId }: { userId: string }) {
   // Bind the user id so the action's signature matches useActionState's
   // (prev, formData) → result contract.
   const boundAction = resetUserPasswordAction.bind(null, userId);
-  const [state, formAction, pending] = useActionState<AccountMutationResult | null, FormData>(
+  const [state, formAction, pending] = useRecoverableActionState<AccountMutationResult, FormData>(
     boundAction,
-    null,
+    toStatusError,
   );
 
   const visibleState = pending ? null : state;
@@ -33,6 +36,7 @@ export function ResetPasswordForm({ userId }: { userId: string }) {
 
   return (
     <form
+      onReset={(event) => { if (state?.status !== 'success') event.preventDefault(); }}
       action={formAction}
       aria-busy={pending}
       className="space-y-3"
@@ -76,8 +80,9 @@ export function ResetPasswordForm({ userId }: { userId: string }) {
       {generalError ? (
         <ActionNotice
           tone="error"
-          title="密码重置失败"
+          title={failureTitle('密码重置失败', generalError)}
           description={generalError}
+          action={reloginLink(generalError)}
         />
       ) : null}
       {success ? (

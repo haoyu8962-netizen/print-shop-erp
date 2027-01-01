@@ -2,7 +2,7 @@ import { Component, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { commands, page } from 'vitest/browser';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Button } from '@/components/ui/button';
 import '@/app/globals.css';
 
@@ -17,6 +17,7 @@ vi.mock('@/components/ui-business', async () => ({
   ...await import('@/components/ui-business/ConfirmActionDialog'),
   ...await import('@/components/ui-business/ActionNotice'),
   ...await import('@/components/ui-business/MetaList'),
+  ...await import('@/components/ui-business/useRecoverableActionState'),
 }));
 import { OrderCommercialDetailsManager } from '../OrderCommercialDetailsManager';
 import { OrderEditorAuxiliaryContext, useOrderEditorAuxiliaryController } from '../use-order-editor-auxiliary';
@@ -49,7 +50,7 @@ function render(existing = false, managed = false) {
   const manager = <OrderCommercialDetailsManager orderId="order-1" priceRevision={7} allowPlateDetailMaintenance
     manualCharges={existing ? [{ id: 'charge-1', status: 'FINAL', description: '原打样费', amount: '25.00', overrideReason: '原依据', approvalReference: null,
       category: { code: 'SAMPLE_FEE', name: '打样费' }, finalizedBy: null, finalizedAt: null }] : []}
-    items={[{ id: 'item-1', sequence: 1, name: '测试款', independentPlateEligible: true,
+    items={[{ id: 'item-1', sequence: 1, fig: 1, name: '测试款', independentPlateEligible: true,
       plateDetails: existing ? [{ id: 'plate-1', sequence: 1, name: '原制版', plateGroupId: null, specification: null, quantity: 1, unitPrice: '10.00', amount: '10.00', remark: '', isActive: true }] : [] }]} />;
   flushSync(() => root.render(<Boundary>{managed ? <Harness>{manager}</Harness> : manager}</Boundary>));
   // 2026-10-01 起「添加整单费用 / 添加制版明细」默认收起（仍挂载）；恢复逻辑针对展开后的表单验证。
@@ -143,11 +144,105 @@ it('also keeps Safari connection failures local', async () => {
   expect(document.activeElement?.getAttribute('aria-label')).toBe('费用处理结果待核对');
 });
 
+describe('服务器没有返回可识别的结果', () => {
+  const sessionResponse = vi.fn<() => Response>();
+  beforeEach(() => {
+    for (const action of Object.values(actions)) {
+      action.mockRejectedValue(new Error('An unexpected response was received from the server.'));
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => sessionResponse()));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('网关错误时保留费用输入，核对前不能再次提交', async () => {
+    sessionResponse.mockReturnValue(Response.json({ user: { id: 'owner' } }));
+    render(); await submitManual(); await expectRecovery();
+    await expect.element(page.getByRole('textbox', { name: '收费说明', exact: true })).toHaveValue('保留打样输入');
+    await expect.element(page.getByRole('button', { name: '添加费用', exact: true })).toBeDisabled();
+  });
+
+  it('登录过期时保留费用输入，重新登录后可在原页提交', async () => {
+    sessionResponse.mockReturnValue(Response.json(null));
+    render(); await submitManual();
+    await expect.element(page.getByRole('alert')).toHaveTextContent('登录已过期，内容已保留');
+    await expect.element(page.getByRole('link', { name: '在新标签页打开登录页', exact: true })).toBeVisible();
+    await expect.element(page.getByRole('textbox', { name: '收费说明', exact: true })).toHaveValue('保留打样输入');
+    actions.save.mockResolvedValue({ status: 'success', entityId: 'charge-1', priceRevision: 8, totalAmount: '25.00' });
+    await page.getByRole('button', { name: '添加费用', exact: true }).click();
+    await expect.element(page.getByRole('status')).toHaveTextContent('已保存，工单总额更新为 25.00 元');
+    expect(actions.save).toHaveBeenCalledTimes(2);
+    expect(caught).not.toHaveBeenCalled();
+  });
+
+  it('断网时即使登录也已过期，核对前仍不能再次提交', async () => {
+    sessionResponse.mockReturnValue(Response.json(null));
+    actions.save.mockRejectedValue(new TypeError('Failed to fetch'));
+    render(); await submitManual(); await expectRecovery();
+    await expect.element(page.getByRole('button', { name: '添加费用', exact: true })).toBeDisabled();
+  });
+
+  it('网关返回纯文本时同样保留费用输入', async () => {
+    sessionResponse.mockReturnValue(Response.json({ user: { id: 'owner' } }));
+    for (const body of ['502 Bad Gateway: upstream connection refused', 'no healthy upstream', '']) {
+      actions.save.mockRejectedValue(new Error(body));
+      flushSync(() => root.unmount());
+      root = createRoot(host, { onCaughtError: caught });
+      render(); await submitManual(); await expectRecovery();
+    }
+  });
+
+  it('移除因登录过期失败后改为保存同一行，只显示保存结果', async () => {
+    sessionResponse.mockReturnValue(Response.json(null));
+    actions.save.mockResolvedValue({ status: 'success', entityId: 'charge-1', priceRevision: 8, totalAmount: '25.00' });
+    render(true);
+    const charge = page.getByRole('group').filter({ hasText: '打样费' }).first();
+    await charge.getByRole('textbox', { name: '移除原因', exact: true }).fill('客户取消此项');
+    await charge.getByRole('button', { name: '移除并保留历史', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '移除对客费用', exact: true }).click();
+    await expect.element(charge.getByRole('alert')).toHaveTextContent('登录已过期');
+    await charge.getByRole('button', { name: '保存修改', exact: true }).click();
+    await expect.element(charge.getByRole('status')).toHaveTextContent('已保存');
+    await expect.element(charge.getByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('登录过期时保留制版明细和移除原因', async () => {
+    sessionResponse.mockReturnValue(Response.json(null));
+    render(true);
+    const plate = page.getByRole('group').filter({ hasText: '制版明细 #1' }).first();
+    await plate.getByRole('textbox', { name: '移除原因', exact: true }).fill('客户取消此项');
+    await plate.getByRole('button', { name: '移除并保留历史', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '移除制版明细', exact: true }).click();
+    await expect.element(page.getByText('登录已过期，内容已保留', { exact: false })).toBeVisible();
+    await expect.element(plate.getByRole('textbox', { name: '移除原因', exact: true })).toHaveValue('客户取消此项');
+    expect(caught).not.toHaveBeenCalled();
+  });
+});
+
 it('does not mask unexpected programming errors as a connection problem', async () => {
-  actions.save.mockRejectedValue(new Error('unexpected invariant failure'));
+  // Server Action 抛出的错误由 Next 附加 digest。
+  actions.save.mockRejectedValue(Object.assign(new Error('unexpected invariant failure'), { digest: '1369472600' }));
   render(); await submitManual();
   await expect.element(page.getByRole('alert')).toHaveTextContent('整页错误边界');
   expect(caught).toHaveBeenCalledTimes(1);
+});
+
+it('浏览器端程序错误仍进入错误页，不提示核对费用', async () => {
+  for (const error of [new TypeError("Cannot read properties of undefined (reading 'id')"), new ReferenceError('x is not defined'), new RangeError('Invalid array length'), new SyntaxError('Unexpected token')]) {
+    actions.save.mockRejectedValue(error);
+    flushSync(() => root.unmount());
+    root = createRoot(host, { onCaughtError: caught });
+    render(); await submitManual();
+    await expect.element(page.getByRole('alert')).toHaveTextContent('整页错误边界');
+  }
+});
+
+it('响应传到一半中断时按没有收到结果处理', async () => {
+  for (const error of [new TypeError('network error'), new TypeError('Error in input stream'), new Error('Connection closed.')]) {
+    actions.save.mockRejectedValue(error);
+    flushSync(() => root.unmount());
+    root = createRoot(host, { onCaughtError: caught });
+    render(); await submitManual(); await expectRecovery();
+  }
 });
 
 for (const [width, height] of [[375, 667], [393, 852], [768, 1024], [1024, 768], [1280, 800], [1920, 1080]]) {

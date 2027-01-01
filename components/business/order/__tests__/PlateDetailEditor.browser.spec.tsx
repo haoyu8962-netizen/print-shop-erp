@@ -15,6 +15,7 @@ vi.mock('@/components/ui-business', async () => ({
   ...await import('@/components/ui-business/ConfirmActionDialog'),
   ...await import('@/components/ui-business/ActionNotice'),
   ...await import('@/components/ui-business/MetaList'),
+  ...await import('@/components/ui-business/useRecoverableActionState'),
 }));
 import { OrderCommercialDetailsManager } from '../OrderCommercialDetailsManager';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
@@ -40,9 +41,9 @@ function render(existing = false, embedded = false, multiple = false) {
   const manager = <OrderCommercialDetailsManager orderId="order-1" priceRevision={7} embedded={embedded}
     manualCharges={multiple ? [charge, { ...charge, id: 'charge-removed', status: 'WAIVED', description: '历史费用'.repeat(12) }] : []}
     allowPlateDetailMaintenance items={[{
-      id: 'item-1', sequence: 1, name: '测试款式', independentPlateEligible: true,
+      id: 'item-1', sequence: 1, fig: 1, name: '测试款式', independentPlateEligible: true,
       plateDetails: existing ? [plate, ...(multiple ? [{ ...plate, id: 'plate-removed', sequence: 2, isActive: false }] : [])] : [],
-    }, ...(multiple ? [{ id: 'item-2', sequence: 2, name: '长款式名称ABCDEFGHIJKLMNOPQRSTUVWXYZ'.repeat(3),
+    }, ...(multiple ? [{ id: 'item-2', sequence: 2, fig: 2, name: '长款式名称ABCDEFGHIJKLMNOPQRSTUVWXYZ'.repeat(3),
       independentPlateEligible: true, plateDetails: [] }] : [])]} />;
   flushSync(() => root.render(embedded ? <Disclosure open className="rounded-xl border bg-card">
     <DisclosureSummary className="px-4 py-4"><h2>版费与其他费用</h2></DisclosureSummary>

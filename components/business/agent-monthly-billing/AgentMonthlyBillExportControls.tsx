@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { RefreshCw } from 'lucide-react';
 import {
@@ -13,7 +13,7 @@ import {
 } from '@/generated/prisma/enums';
 import { Button } from '@/components/ui/button';
 import { SalesBillExportButton } from '@/components/business/billing/SalesBillExportButton';
-import { MetaList, StatusBadge } from '@/components/ui-business';
+import { MetaList, StatusBadge, useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
 import { AGENT_MONTHLY_BILL_EXPORT_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 
@@ -47,10 +47,10 @@ export function AgentMonthlyBillExportControls({
   recent: readonly AgentMonthlyBillExportView[];
 }) {
   const router = useRouter();
-  const [state, action, pending] = useActionState<
-    AgentMonthlyBillExportActionResult | null,
+  const [state, action, pending] = useRecoverableActionState<
+    AgentMonthlyBillExportActionResult,
     FormData
-  >(requestAgentMonthlyBillExportAction, null);
+  >(requestAgentMonthlyBillExportAction, toStatusError);
   const pendingIds = recent
     .filter((item) => item.status === AgentMonthlyBillExportStatus.PENDING)
     .map((item) => item.id)
@@ -267,7 +267,7 @@ function ActionFeedback({
   }
   return (
     <p role="alert" className="text-xs text-destructive">
-      {state.message}
+      {state.message}{reloginLink(state.message)}
     </p>
   );
 }

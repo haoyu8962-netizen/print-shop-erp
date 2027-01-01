@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { orderItemFigure } from '@/lib/order/item-figure';
 import type { SalesOrderListQuery, SalesOrderListRow } from '@/lib/order/sales-list-query';
 import { formatDateShanghai } from '@/lib/format/dates';
 import {
@@ -526,7 +527,7 @@ function OrderThumbnail({ order }: { order: SalesOrderListRow }) {
       ? [
           {
             id: item.id,
-            sequence: item.sequence,
+            figure: orderItemFigure(item),
             name: item.name,
             url: item.thumbnail.url,
             previewUrl: item.thumbnail.previewUrl,
@@ -580,7 +581,7 @@ function OrderThumbnail({ order }: { order: SalesOrderListRow }) {
                     <div className="flex h-[min(56dvh,32rem)] items-center justify-center overflow-hidden bg-muted/40 p-2">
                       <img
                         src={photo.previewUrl}
-                        alt={`第 ${photo.sequence} 款 ${photo.name} 的款式照片`}
+                        alt={`第 ${photo.figure} 款 ${photo.name} 的款式照片`}
                         decoding="async"
                         draggable={false}
                         data-sales-order-preview-image=""
@@ -588,7 +589,7 @@ function OrderThumbnail({ order }: { order: SalesOrderListRow }) {
                       />
                     </div>
                     <figcaption className="admin-wrap-anywhere border-t px-3 py-2 text-xs">
-                      <span className="font-semibold">第 {photo.sequence} 款</span>
+                      <span className="font-semibold">第 {photo.figure} 款</span>
                       <span className="ml-2 text-muted-foreground">{photo.name}</span>
                     </figcaption>
                   </figure>
@@ -717,7 +718,7 @@ function SalesOrderDrawer({
             {order.items.map((item) => (
               <li key={item.id} className="flex min-w-0 items-center gap-3 py-2.5">
                 <span className="w-6 shrink-0 text-sm tabular-nums text-muted-foreground">
-                  #{item.sequence}
+                  #{orderItemFigure(item)}
                 </span>
                 <div className="h-12 w-9 shrink-0 overflow-hidden rounded-md bg-muted">
                   {item.thumbnail ? (

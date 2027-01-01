@@ -1,23 +1,23 @@
 'use client';
 import Decimal from 'decimal.js';
-import { useActionState, useState } from 'react';
+import { useState } from 'react';
 import { reviewOrderWagesAction } from '@/actions/order-wage-review';
 import type { PieceworkActionResult } from '@/actions/owner-piecework-rules.types';
 import type { listOrderWages } from '@/lib/salary/order-wage-review';
 import { formatMoney, formatMoneyDelta } from '@/lib/dashboard/format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { FormMessage, MetaList, StatusBadge } from '@/components/ui-business';
+import { FormMessage, MetaList, StatusBadge, useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 import { formatYmd } from '@/lib/format/dates';
 
 type Wage = Awaited<ReturnType<typeof listOrderWages>>[number];
 const names = { PARTIAL: '局部烫金', FULL: '专版烫金', PACKING: '包装' };
 export function OrderWageReviewForm({ wage }: { wage: Wage }) {
-  const [state, action, pending] = useActionState<PieceworkActionResult | null, FormData>(reviewOrderWagesAction, null);
+  const [state, action, pending] = useRecoverableActionState<PieceworkActionResult, FormData>(reviewOrderWagesAction, toStatusError);
   const [amounts, setAmounts] = useState(wage.groups.map((g) => g.amount));
   const [reason, setReason] = useState(''); const [review, setReview] = useState(false);
   const valid = amounts.every((a, i) => wage.groups[i]!.editable ? /^\d{1,12}(\.\d{1,2})?$/.test(a) : a === wage.groups[i]!.amount) && reason.trim().length >= 2;
-  return <form action={action} aria-label={`${names[wage.type]}提成核定`} aria-busy={pending} className="space-y-3 py-4">
+  return <form action={action} onReset={(event) => { if (state?.status !== 'success') event.preventDefault(); }} aria-label={`${names[wage.type]}提成核定`} aria-busy={pending} className="space-y-3 py-4">
     <div className="flex flex-wrap items-center gap-2"><h3 className="font-medium">{names[wage.type]}</h3>{wage.reviewRequired && <StatusBadge tone="warning">需人工核定</StatusBadge>}</div>
     {wage.reviewRequired && <p className="text-sm text-muted-foreground">多人接手或计薪条件有变化，请核对各师傅提成。</p>}
     <input type="hidden" name="operationId" value={wage.id} /><input type="hidden" name="revision" value={wage.revision} />
@@ -33,6 +33,6 @@ export function OrderWageReviewForm({ wage }: { wage: Wage }) {
       const delta = group.voided ? new Decimal(group.voidedAdjustmentDelta) : new Decimal(amounts[i]!).minus(group.amount);
       return <p key={group.anchorId}>{group.name} {formatYmd(group.date)}：{formatMoney(group.amount)} → {formatMoney(new Decimal(group.amount).plus(delta))}（差额 {formatMoneyDelta(delta)}）{group.voided && !delta.isZero() ? '，抵消已作废报工的人工调整' : ''}</p>;
     })}<p>核定金额计入对应师傅的工资，已有报工记录保留。</p><div className="flex flex-wrap gap-2"><Button type="submit" disabled={pending}>保存核定</Button><Button type="button" variant="outline" disabled={pending} onClick={() => setReview(false)}>返回修改</Button></div></div> : <Button type="button" variant="outline" disabled={pending || !valid} onClick={() => setReview(true)}>核对提成</Button>}
-    {state && <div role={state.status === 'error' ? 'alert' : 'status'}><FormMessage fieldId={`wage-result-${wage.id}`} tone={state.status}>{state.message}</FormMessage></div>}
+    {state && <div role={state.status === 'error' ? 'alert' : 'status'}><FormMessage fieldId={`wage-result-${wage.id}`} tone={state.status}>{state.message}{reloginLink(state.message)}</FormMessage></div>}
   </form>;
 }

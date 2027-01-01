@@ -64,6 +64,7 @@ import {
 } from '../price/order-charge-service';
 import { calculateExternalOrderCharges } from '../price/external-order-charges';
 import { maybeCompleteProductionOrder, dispatchProductionCompletionNotification, type ProductionCompletionNotification, type ProductionCompletionTx } from '../production-completion';
+import { describeWeightIssue, orderItemFigureLabels } from './item-figure';
 import { MAX_ORDER_ITEMS_PER_ORDER } from './limits';
 import { REPRINT_CHANGE_STATUSES, VERSIONED_CHANGE_STATUSES, resolveOrderChangeStageInTx } from './change-stage';
 import { proposedDueDateText, readProposedDueDate, dueDateChangePreview } from './change-due-date';
@@ -2672,7 +2673,8 @@ async function applyPricingChargeSync(input: {
 type PricingProjectionItem = {
   id: string;
   orderId: string;
-  fig?: number | null;
+  fig: number | null;
+  sequence: number;
   name: string;
   productId: string | null;
   pricingRoute: import('../../generated/prisma/client').OrderItemPricingRoute;
@@ -3340,10 +3342,12 @@ async function calculateProjectedOrderQuote(input: {
     primaryShipmentId: input.primaryShipmentId,
     isSfCollect: input.isSfCollect,
   });
+  const itemLabels = orderItemFigureLabels(input.items);
   let calculation: CatalogCreateOrderQuoteCalculation;
   try {
     calculation = await calculateCreateOrderQuoteFromCatalogInTx(input.client, {
       now: input.now,
+      itemLabels,
       historicalBlankItems: canConfirmHistoricalBlankPrice(input.orderStatus) ? input.items : undefined,
       facts: {
         items: projectedItems.map((item) => item.facts),
@@ -3401,7 +3405,7 @@ async function calculateProjectedOrderQuote(input: {
       ...calculation.quote.pendingReasons
         .filter((reason) => reason.code !== 'PLATE_AMOUNT_PENDING')
         .map((reason) => reason.message),
-      ...calculation.quote.errors,
+      ...calculation.quote.errors.map((error) => describeWeightIssue(error, itemLabels)),
     ];
     throw new OrderChangeRequestError(
       `修改后整单需要人工核价${reasons.length ? `：${reasons.join('；')}` : ''}；请先在工厂确认环节完成核价`,
@@ -5145,6 +5149,7 @@ async function cancellationSettlementReferenceInTx(
   try {
     calculation = await calculateCreateOrderQuoteFromCatalogInTx(tx, {
       now,
+      itemLabels: orderItemFigureLabels(request.order.items),
       historicalBlankItems: request.order.items,
       facts: {
         items: active.map((item) => ({

@@ -12,6 +12,7 @@ import { hasRetiredPaperItem, RETIRED_PAPER_MESSAGE } from './rules/paper-availa
 import { finalizeSampleOrderInTx, SampleOrderError, SampleQuoteChangedError } from './order/sample-order';
 import { createOrderSchema } from './auth/schemas';
 import { isSampleOrder } from './order/purpose';
+import { orderItemFigure } from './order/item-figure';
 import { orderItemMessageLabel, type OrderItemIdentity } from './order/item-label';
 import { duplicateDesignNameMessage, findDuplicateDesignNames } from './order/design-groups';
 import { planOrderShipmentEdits, OrderShipmentEditError, type EditableShipment } from './order/edit-shipment-fields';
@@ -198,13 +199,14 @@ function sumTotals(subtotals: string[]): string {
 
 function assertExternalSalesPackagingCoverage(
   settlementType: OrderSettlementType,
-  itemCount: number,
+  itemFigures: readonly number[],
   packagingGroups: readonly {
     itemUnitsPerBag: readonly number[];
   }[],
 ): void {
   if (settlementType !== OrderSettlementType.EXTERNAL_SALES) return;
 
+  const itemCount = itemFigures.length;
   if (packagingGroups.length === 0) {
     throw new OrderInvariantError(
       '外部销售工单必须为每个款式设置一个包装组',
@@ -235,12 +237,12 @@ function assertExternalSalesPackagingCoverage(
   membershipCountByItem.forEach((membershipCount, itemIndex) => {
     if (membershipCount === 0) {
       throw new OrderInvariantError(
-        `款式 ${itemIndex + 1} 未加入包装组，无法计算入袋费`,
+        `款式 ${itemFigures[itemIndex]} 未加入包装组，无法计算入袋费`,
       );
     }
     if (membershipCount > 1) {
       throw new OrderInvariantError(
-        `款式 ${itemIndex + 1} 同时属于多个包装组，不能重复计算入袋费`,
+        `款式 ${itemFigures[itemIndex]} 同时属于多个包装组，不能重复计算入袋费`,
       );
     }
   });
@@ -636,13 +638,13 @@ function prepareCreateOrderInput(input: CreateOrderCommand, actor: { id: string;
       `请填写额外地址 ${missingAdditionalAddress + 1} 的收货地址`,
     );
   }
-  if (!sampleShipment) assertExternalSalesPackagingCoverage(
-    settlementType,
-    input.items.length,
-    packagingGroupInputs,
-  );
   const resolvedItemFigs = input.items.map(
     (item, index) => item.fig ?? index + 1,
+  );
+  if (!sampleShipment) assertExternalSalesPackagingCoverage(
+    settlementType,
+    resolvedItemFigs,
+    packagingGroupInputs,
   );
   if (new Set(resolvedItemFigs).size !== resolvedItemFigs.length) {
     throw new OrderInvariantError('款式编号不能重复');
@@ -690,6 +692,7 @@ async function prepareCreateOrderFactsInTx(
     const count = calculateCreateOrderBagCount({
       mode: group.mode,
       itemQuantities: items.map((item) => item.quantity),
+      itemFigures: items.map((item, itemIndex) => item.fig ?? itemIndex + 1),
       itemUnitsPerBag: group.itemUnitsPerBag,
       shipmentQuantities: [items.map((item, itemIndex) => item.quantity - additionalShipments.reduce((sum, shipment) => sum + (shipment.itemQuantities[itemIndex] ?? 0), 0)), ...additionalShipments.map((shipment) => shipment.itemQuantities)],
     });
@@ -706,7 +709,7 @@ async function prepareCreateOrderFactsInTx(
   // persisted facts, locks price versions and creates revision 1 atomically.
   // Internal settlement keeps its existing create-time quote behavior.
   for (const [index, item] of items.entries()) {
-    assertOrderQuantity({ ...item, sequence: index + 1 });
+    assertOrderQuantity({ ...item, fig: item.fig ?? null, sequence: index + 1 });
   }
   // 客户名称/简称与关联客户已退役（业主 2026-09-27）：命令里即便带着
   // customerRef / customerPartyId 也不校验、不写库，新工单的客户字段恒为空；
@@ -1027,7 +1030,7 @@ export async function createOrder(
         const orderItemId = itemBySequence.get(itemIndex + 1);
         if (!orderItemId) {
           throw new OrderInvariantError(
-            `创建包装组时找不到款式 ${itemIndex + 1}`,
+            `创建包装组时找不到款式 ${resolvedItemFigs[itemIndex]}`,
           );
         }
         return [{
@@ -1069,7 +1072,7 @@ export async function createOrder(
         const orderItemId = itemBySequence.get(itemIndex + 1);
         if (!orderItemId) {
           throw new OrderInvariantError(
-            `创建发货分配时找不到款式 ${itemIndex + 1}`,
+            `创建发货分配时找不到款式 ${resolvedItemFigs[itemIndex]}`,
           );
         }
         return [{ shipmentId: createdShipment.id, orderItemId, quantity }];
@@ -1613,11 +1616,11 @@ export async function submitOrder(
               designs: { none: { fileType: DesignFileType.IMAGE } },
             },
             orderBy: { sequence: 'asc' },
-            select: { sequence: true },
+            select: { sequence: true, fig: true },
           });
           if (itemWithoutImage) {
             throw new OrderInvariantError(
-              `第 ${itemWithoutImage.sequence} 款缺少设计图片，请上传后再提交`,
+              `第 ${orderItemFigure(itemWithoutImage)} 款缺少设计图片，请上传后再提交`,
             );
           }
           finalizedExternalQuote.current = await finalizeSubmittedOrderQuoteInTx(
@@ -2143,7 +2146,7 @@ export async function assertShipOrderReadinessInTx(
     throw new OrderInvariantError('该工单含外协工艺但尚无外协单，外协收货后才能发货');
   }
   if (outsourceBlocker?.blockedBy === 'OUTSOURCE_COVERAGE') {
-    const names = outsourceBlocker.uncoveredItems.map((item) => `款式 ${item.sequence}「${item.name}」`).join('、');
+    const names = outsourceBlocker.uncoveredItems.map((item) => `款式 ${orderItemFigure(item)}「${item.name}」`).join('、');
     throw new OrderInvariantError(`${names} 的外协数量未覆盖工单数量，补齐外协并收货后才能发货`);
   }
   if (outsourceBlocker) {
@@ -3954,7 +3957,7 @@ export async function getOrderDetail(id: string, user: { id: string; role: Role 
               id: true,
               unitsPerBag: true,
               orderItem: {
-                select: { id: true, sequence: true, name: true },
+                select: { id: true, sequence: true, fig: true, name: true },
               },
             },
           },
@@ -3997,7 +4000,7 @@ export async function getOrderDetail(id: string, user: { id: string; role: Role 
           lines: {
             orderBy: { orderItem: { sequence: 'asc' } },
             include: {
-              orderItem: { select: { id: true, sequence: true, name: true, specification: true } },
+              orderItem: { select: { id: true, sequence: true, fig: true, name: true, specification: true } },
             },
           },
         },
@@ -4092,6 +4095,7 @@ export async function getOrderDetail(id: string, user: { id: string; role: Role 
   let uncoveredOutsourceItems: Array<{
     id: string;
     sequence: number;
+    fig: number | null;
     name: string;
   }> = [];
   if (craftIds.length > 0) {
@@ -4110,6 +4114,7 @@ export async function getOrderDetail(id: string, user: { id: string; role: Role 
         order.items.map((item) => ({
           id: item.id,
           sequence: item.sequence,
+          fig: item.fig,
           name: item.name,
           quantity: item.quantity,
           crafts: item.crafts,
@@ -4119,11 +4124,12 @@ export async function getOrderDetail(id: string, user: { id: string; role: Role 
           (row) => row.status !== OutsourceStatus.CANCELLED,
         ),
       )
-        // 只投出横幅要用的三个字段：crafts 留在返回值里会让这个对外形状
+        // 只投出横幅要用的字段：crafts 留在返回值里会让这个对外形状
         // 白白多背一个数组，且与闸口 uncoveredItems 的形状不一致。
         .map((item) => ({
           id: item.id,
           sequence: item.sequence,
+          fig: item.fig,
           name: item.name,
         }));
     }

@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  useActionState,
   useCallback,
   useId,
   useRef,
@@ -18,9 +17,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   ActionNotice,
-  ConfirmActionController, ConfirmActionDialog,
+  ConfirmActionController,
+  ConfirmActionDialog,
   FormErrorSummary,
   type FormErrorSummaryItem,
+  useRecoverableActionState,
+  toStatusError,
+  reloginLink,
+  failureTitle,
 } from '@/components/ui-business';
 import { nextOutsourceIdempotencyKey } from './idempotency';
 
@@ -82,6 +86,7 @@ export function OutsourcePaymentForm({
       previous: OutsourcePaymentMutationResult | null,
       formData: FormData,
     ) => {
+      allowResetRef.current = false;
       const result = await recordOutsourcePaymentAction(id, previous, formData);
       setIdempotencyKey((current) =>
         nextOutsourceIdempotencyKey(
@@ -99,10 +104,10 @@ export function OutsourcePaymentForm({
     },
     [id],
   );
-  const [state, action, pending] = useActionState<
-    OutsourcePaymentMutationResult | null,
+  const [state, action, pending] = useRecoverableActionState<
+    OutsourcePaymentMutationResult,
     FormData
-  >(submitPayment, null);
+  >(submitPayment, toStatusError);
   const errors = state?.status === 'invalid' ? state.fieldErrors : {};
   const inputIds = {
     amount: 'outsource-payment-amount',
@@ -277,8 +282,9 @@ export function OutsourcePaymentForm({
       {visibleState?.status === 'error' ? (
         <ActionNotice
           tone="error"
-          title="外协付款未记入"
+          title={failureTitle('外协付款未记入', visibleState.message)}
           description={visibleState.message}
+          action={reloginLink(visibleState.message)}
         />
       ) : null}
       {visibleState?.status === 'invalid' ? (

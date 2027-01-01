@@ -38,7 +38,7 @@ export function orderCreateFeeSummary(input: SummaryInput) {
         ? [
             {
               key: `item:${item.key}`,
-              message: `第 ${index + 1} 款：${item.message || '请核对款式价格'}`,
+              message: `第 ${item.fig ?? index + 1} 款：${item.message || '请核对款式价格'}`,
             },
           ]
         : [],

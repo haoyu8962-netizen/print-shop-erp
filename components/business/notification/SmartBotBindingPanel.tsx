@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { createSmartBotBindingCodeAction } from '@/actions/owner-notifications';
 import { Button } from '@/components/ui/button';
-import { ActionNotice, MetaList, PendingButton, useCopyToClipboard } from '@/components/ui-business';
+import { ActionNotice, MetaList, PendingButton, useCopyToClipboard, failureTitle, recoverableCall, reloginLink, toStatusError } from '@/components/ui-business';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
 
 type BindingCodeReceipt = {
@@ -35,7 +35,7 @@ export function SmartBotBindingPanel({
     setError(null);
     resetCopyStatus();
     startTransition(async () => {
-      const result = await createSmartBotBindingCodeAction(channelId);
+      const result = await recoverableCall(() => createSmartBotBindingCodeAction(channelId), toStatusError);
       if (result.status === 'success') {
         setReceipt({
           bindingCode: result.bindingCode,
@@ -126,7 +126,7 @@ export function SmartBotBindingPanel({
       ) : null}
 
       {error ? (
-        <ActionNotice tone="error" title="绑定码生成失败" description={error} />
+        <ActionNotice tone="error" title={failureTitle('绑定码生成失败', error)} description={error} action={reloginLink(error)} />
       ) : null}
 
       <div className="flex flex-wrap items-center gap-2">

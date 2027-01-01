@@ -1,5 +1,5 @@
 import type { OutsourceMutationResult } from '@/actions/outsource.types';
-import { ActionNotice } from '@/components/ui-business';
+import { ActionNotice, reloginLink, failureTitle } from '@/components/ui-business';
 
 export function OutsourceReceiveFeedback({
   state,
@@ -27,8 +27,9 @@ export function OutsourceReceiveFeedback({
     return (
       <ActionNotice
         tone="error"
-        title="外协单未标记回货"
+        title={failureTitle('外协单未标记回货', state.message)}
         description={state.message}
+        action={reloginLink(state.message)}
       />
     );
   }

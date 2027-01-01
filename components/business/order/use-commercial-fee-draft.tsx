@@ -20,6 +20,7 @@ export function useCommercialFeeDraft<Values extends Record<string, string>>(
   recovery: CommercialFeeRecovery,
 ) {
   const [draft, setDraft] = useState<Draft<Values> | null>(null);
+  const [latestAction, setLatestAction] = useState<Action | null>(null);
   const isOutdated = draft !== null && draft.priceRevision !== priceRevision;
 
   function change<Key extends keyof Values>(key: Key, value: Values[Key]) {
@@ -30,6 +31,7 @@ export function useCommercialFeeDraft<Values extends Record<string, string>>(
   }
 
   async function submit(action: Action, previous: Result, input: unknown): Promise<Result> {
+    setLatestAction(() => action);
     const result = await recovery.run(action, previous, input);
     if (result !== previous && result?.status === 'success') startTransition(() => setDraft(null));
     return result;
@@ -46,6 +48,8 @@ export function useCommercialFeeDraft<Values extends Record<string, string>>(
     expectedPriceRevision: draft?.priceRevision ?? priceRevision,
     change,
     submit,
+    /** 保存和移除各有结果，只显示最近一次操作的。 */
+    isLatest: (action: Action) => latestAction === action,
     discard: () => setDraft(null),
     /** 核对后继续：改过的字段保留输入，其余字段采用最新内容。 */
     keepEdits: () =>

@@ -230,7 +230,7 @@ export function AdminOrderDetailView({ simpleProduction, productionOwners, model
               {model.items.length === 0 ? <TableEmptyState variant="compact" title="未记录款式" description="请在编辑页核对款式资料。" /> : model.items.map((item) => {
                 const id = `order-detail-item-${item.id}`;
                 return <article key={item.id} id={id} tabIndex={-1} className={cn(styles.item, highlighted === id && styles.highlight)}>
-                  {item.images.length ? <Button type="button" variant="ghost" className={cn(styles.thumbnail, 'p-0')} aria-label={`查看第 ${item.sequence} 款设计图`}
+                  {item.images.length ? <Button type="button" variant="ghost" className={cn(styles.thumbnail, 'p-0')} aria-label={`查看第 ${item.fig} 款设计图`}
                     onClick={(event) => { imageTrigger.current = event.currentTarget; setPreview(images.findIndex((image) => image.item.id === item.id)); }}>
                     {/* Private design URLs are signed on the server and kept out of image optimization caches. */}
                     {/* eslint-disable-next-line @next/next/no-img-element */}

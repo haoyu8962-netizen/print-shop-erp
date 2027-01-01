@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import {
   confirmUnknownNotificationDeliveredAction,
   ignoreUnknownNotificationAction,
@@ -10,8 +10,13 @@ import type { NotificationResolutionResult } from '@/actions/owner-notifications
 import { Button } from '@/components/ui/button';
 import {
   ActionNotice,
-  ConfirmActionController, ConfirmActionDialog,
+  ConfirmActionController,
+  ConfirmActionDialog,
   DisabledReason,
+  useRecoverableActionState,
+  toStatusError,
+  reloginLink,
+  useKeptReason,
 } from '@/components/ui-business';
 import { notificationTargetFacts } from './notification-target-facts';
 import { useReportedResolutionAction } from './NotificationResolutionReceipt';
@@ -37,18 +42,19 @@ export function UnknownNotificationActions({
   const [activeDecision, setActiveDecision] = useState<ActiveDecision | null>(
     null,
   );
-  const [deliveredState, deliveredAction, deliveredPending] = useActionState<
-    NotificationResolutionResult | null,
+  const [deliveredState, deliveredAction, deliveredPending] = useRecoverableActionState<
+    NotificationResolutionResult,
     FormData
-  >(useReportedResolutionAction(confirmUnknownNotificationDeliveredAction, groupName), null);
-  const [retryState, retryAction, retryPending] = useActionState<
-    NotificationResolutionResult | null,
+  >(useReportedResolutionAction(confirmUnknownNotificationDeliveredAction, groupName), toStatusError);
+  const [retryState, retryAction, retryPending] = useRecoverableActionState<
+    NotificationResolutionResult,
     FormData
-  >(useReportedResolutionAction(retryUnknownNotificationAction, groupName), null);
-  const [ignoredState, ignoredAction, ignoredPending] = useActionState<
-    NotificationResolutionResult | null,
+  >(useReportedResolutionAction(retryUnknownNotificationAction, groupName), toStatusError);
+  const [ignoredState, ignoredAction, ignoredPending] = useRecoverableActionState<
+    NotificationResolutionResult,
     FormData
-  >(useReportedResolutionAction(ignoreUnknownNotificationAction, groupName), null);
+  >(useReportedResolutionAction(ignoreUnknownNotificationAction, groupName), toStatusError);
+  const keptReason = useKeptReason(ignoredState);
   const pending = deliveredPending || retryPending || ignoredPending;
   const deliveredFormId = `${formIdPrefix}-delivered`;
   const retryFormId = `${formIdPrefix}-retry`;
@@ -127,6 +133,7 @@ export function UnknownNotificationActions({
             </Button>
           }
           reasonLabel="忽略理由"
+          {...keptReason}
           reasonPlaceholder="例如：业务已通过电话确认，无需再补发"
           onConfirm={() => setActiveDecision('ignored')}>
           <ConfirmActionDialog action="忽略该条结果不明的消息" changes={[]} consequences={[
@@ -140,6 +147,7 @@ export function UnknownNotificationActions({
         <ActionNotice
           tone="error"
           title={state.message}
+          action={reloginLink(state.message)}
           className="max-w-96 p-2 text-left [&_[data-slot=action-notice-title]]:text-xs"
         />
       ) : null}

@@ -53,8 +53,8 @@ describe('cancellation review before confirmation', () => {
   });
   it('逐款数量须为计划以内的整数且合计一致，批准时须写明清点依据', () => {
     const items = [
-      { id: 'a', sequence: 1, name: '福字', specification: null, quantity: 500 },
-      { id: 'b', sequence: 2, name: '喜字', specification: null, quantity: 496 },
+      { id: 'a', sequence: 1, fig: null, name: '福字', specification: null, quantity: 500 },
+      { id: 'b', sequence: 2, fig: null, name: '喜字', specification: null, quantity: 496 },
     ];
     for (const value of ['', '-1', '1.5', '497']) {
       expect(reviewProducedItems(items, { a: '245', b: value }, 490).issue, value).toBe('请填写 #2 喜字 的已产数量，0–496 之间的整数。');

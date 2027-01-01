@@ -1,6 +1,7 @@
 import { WorkerCompletionDetail } from '@/components/business/production/WorkerCompletionDetail';
 import { WorkerOperationSources } from '@/components/business/production/WorkerOperationSources';
 import { formatFoilColors } from '@/lib/order/foil-colors';
+import { orderItemFigure } from '@/lib/order/item-figure';
 import { resolveReporterPieceworkRate } from '@/lib/salary/piecework-rate-selection';
 import { PieceworkPricingError } from '@/lib/salary/piecework-pricing';
 import { db } from '@/lib/db';
@@ -202,7 +203,7 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
           status={<>{progress.isUrgent ? <UrgentBadge /> : null}<OperationStatusBadge status={progress.status} /><StatusBadge tone="neutral">不计薪</StatusBadge></>}
           title={progress.craftName}
           subtitle={<>
-            <span className="block text-foreground">#{progress.orderItemSequence} {progress.orderItemName}</span>
+            <span className="block text-foreground">#{progress.orderItemFigure} {progress.orderItemName}</span>
             <span className="block">
               <MetaList>
                 {`计划 ${progress.plannedQty} 个`}
@@ -238,7 +239,7 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
 
         <article className="min-w-0 space-y-3">
           <h2 className="worker-wrap-anywhere min-w-0 font-semibold">
-            #{progress.item.sequence} {progress.item.name}
+            #{progress.orderItemFigure} {progress.item.name}
           </h2>
           <WorkerFactList rows={[
             { label: '规格', value: workerItemSpecificationLabel(progress.item) ?? '未填' },
@@ -337,7 +338,7 @@ function LegacyTaskDetail({
         back={{ href: '/worker/salary?view=history-daily', label: '返回历史日薪档案' }}
         eyebrow={<span className="font-sans tabular-nums">{task.orderItem.order.orderNo}</span>}
         status={<>{task.orderItem.order.isUrgent ? <UrgentBadge /> : null}<StatusBadge tone="neutral">历史任务</StatusBadge></>}
-        title={`#${task.orderItem.sequence} ${task.orderItem.name}`}
+        title={`#${orderItemFigure(task.orderItem)} ${task.orderItem.name}`}
         subtitle={task.craft.name}
       />
       <section>

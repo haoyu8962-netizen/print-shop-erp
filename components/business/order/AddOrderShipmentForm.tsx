@@ -38,6 +38,7 @@ type Props = Pick<
     lines: {
       orderItemId: string;
       sequence: number;
+      fig: number | null;
       name: string;
       specification: string | null;
       quantity: number;

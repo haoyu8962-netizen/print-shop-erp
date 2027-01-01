@@ -16,11 +16,11 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.transaction.mockImplementation((work) => work(mocks.tx));
   mocks.tx.order.findUnique.mockResolvedValue({ submitterId: 'cs', status: 'DRAFT', editVersion: 3, _count: { changeRequests: 0 } });
-  mocks.tx.orderItem.findFirst.mockResolvedValue({ remark: '旧备注', sequence: 2 });
+  mocks.tx.orderItem.findFirst.mockResolvedValue({ remark: '旧备注', sequence: 1, fig: 2 });
 });
 it('saves only the remark and audits as ADMIN', async () => {
   expect(await editItemRemark(input, actor)).toBe(true);
-  expect(mocks.tx.orderItem.findFirst).toHaveBeenCalledWith({ where: { id: 'item', orderId: 'order' }, select: { remark: true, sequence: true } });
+  expect(mocks.tx.orderItem.findFirst).toHaveBeenCalledWith({ where: { id: 'item', orderId: 'order' }, select: { remark: true, sequence: true, fig: true } });
   expect(mocks.tx.orderItem.update).toHaveBeenCalledWith({ where: { id: 'item' }, data: { remark: '新备注' } });
   expect(mocks.tx.order.update).toHaveBeenCalledWith({ where: { id: 'order' }, data: { revision: { increment: 1 }, editVersion: { increment: 1 } } });
   expect(mocks.tx.orderLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({

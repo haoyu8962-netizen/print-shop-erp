@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useRef, useTransition } from 'react';
+import { useRef, useTransition } from 'react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -12,6 +12,7 @@ import { OrderStatus } from '@/generated/prisma/enums';
 import { ZTO_PROVINCE_OPTIONS } from '@/lib/price/external-order-charges';
 import { isFulfillmentPricingStatus } from '@/lib/order/fulfillment-pricing-policy';
 import { RequiredMark } from '@/components/business/form/RequiredMark';
+import { useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 
 type Props = {
   orderId: string;
@@ -46,9 +47,9 @@ export function SfCollectToggleForm({
   shipments,
 }: Props) {
   const bound = setOrderSfCollectAction.bind(null, orderId);
-  const [state, action] = useActionState<OrderMutationResult | null, FormData>(
+  const [state, action] = useRecoverableActionState<OrderMutationResult, FormData>(
     bound,
-    null,
+    toStatusError,
   );
   const [pending, startTransition] = useTransition();
   const idempotencyKey = useRef<string | null>(null);
@@ -75,6 +76,7 @@ export function SfCollectToggleForm({
         }
         startTransition(() => action(formData));
       }}
+      onReset={(event) => { if (state?.status !== 'success') event.preventDefault(); }}
       aria-busy={pending}
       className={
         requiresShippedChargeCorrection
@@ -257,7 +259,7 @@ export function SfCollectToggleForm({
       ) : null}
       {state?.status === 'error' ? (
         <span role="alert" className="text-xs text-destructive">
-          {state.message}
+          {state.message}{reloginLink(state.message)}
         </span>
       ) : null}
       {state?.status === 'invalid' ? (

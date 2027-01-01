@@ -9,6 +9,7 @@ import {
   Role,
 } from '../../generated/prisma/enums';
 import { db } from '../db';
+import { orderItemFigure } from '../order/item-figure';
 import {
   OperationReportingError,
 } from './operation-reporting';
@@ -59,6 +60,7 @@ export type ReporterOperationDetail = ReporterOperationListItem & {
     item: null | {
       id: string;
       sequence: number;
+      fig: number | null;
       name: string;
       quantity: number;
       frontFoilColors: string[];
@@ -77,7 +79,7 @@ export type ReporterOperationDetail = ReporterOperationListItem & {
       actualBagCount: number;
       lines: Array<{
         unitsPerBag: number;
-        orderItem: { sequence: number; name: string };
+        orderItem: { sequence: number; fig: number | null; name: string };
       }>;
     };
   }>;
@@ -97,7 +99,7 @@ export type ReporterProgressListItem = {
   completedQty: string;
   defectQty: string;
   reworkQty: string;
-  orderItemSequence: number;
+  orderItemFigure: number;
   orderItemName: string;
 };
 
@@ -452,6 +454,7 @@ export async function getProductionOperationForReporter(
             select: {
               id: true,
               sequence: true,
+              fig: true,
               name: true,
               ...WORKER_ITEM_SPECIFICATION_SELECT,
               ...WORKER_ITEM_PAPER_SELECT,
@@ -476,7 +479,7 @@ export async function getProductionOperationForReporter(
                 orderBy: { orderItem: { sequence: 'asc' } },
                 select: {
                   unitsPerBag: true,
-                  orderItem: { select: { sequence: true, name: true } },
+                  orderItem: { select: { sequence: true, fig: true, name: true } },
                 },
               },
             },
@@ -591,7 +594,7 @@ export async function listProductionProgressForReporter(
           workOrderVersion: true,
         },
       },
-      orderItem: { select: { sequence: true, name: true } },
+      orderItem: { select: { sequence: true, fig: true, name: true } },
       reports: {
         select: { completedQty: true, defectQty: true, reworkQty: true },
       },
@@ -617,7 +620,7 @@ export async function listProductionProgressForReporter(
     status: step.status,
     plannedQty: step.plannedQty.toString(),
     ...progressTotals(step.reports, step.carriedCompletedQty),
-    orderItemSequence: step.orderItem.sequence,
+    orderItemFigure: orderItemFigure(step.orderItem),
     orderItemName: step.orderItem.name,
   }));
 }
@@ -655,6 +658,7 @@ export async function getProductionProgressForReporter(
         select: {
           id: true,
           sequence: true,
+          fig: true,
           name: true,
           ...WORKER_ITEM_SPECIFICATION_SELECT,
           ...WORKER_ITEM_PAPER_SELECT,
@@ -688,7 +692,7 @@ export async function getProductionProgressForReporter(
     status: step.status,
     plannedQty: step.plannedQty.toString(),
     ...progressTotals(step.reports, step.carriedCompletedQty),
-    orderItemSequence: step.orderItem.sequence,
+    orderItemFigure: orderItemFigure(step.orderItem),
     orderItemName: step.orderItem.name,
     orderStatus: step.order.status,
     packageRequirement: step.order.packageRequirement,

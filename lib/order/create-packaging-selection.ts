@@ -158,11 +158,13 @@ type CreatePackagingRow = {
 export function createPackagingRows(input: {
   groups: readonly Group[];
   itemQuantities: readonly number[];
+  itemFigures?: readonly number[];
   shipmentQuantities?: readonly (readonly number[])[];
 }): CreatePackagingRow[] {
   const results = input.groups.map((group) => calculateCreateOrderBagCount({
     mode: group.mode,
     itemQuantities: input.itemQuantities,
+    itemFigures: input.itemFigures,
     itemUnitsPerBag: group.itemUnitsPerBag,
     shipmentQuantities: input.shipmentQuantities,
   }));

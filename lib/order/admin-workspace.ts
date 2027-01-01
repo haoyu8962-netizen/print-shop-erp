@@ -1,5 +1,6 @@
 import { orderShippingAvailability, orderShippingRecoveryHref } from './shipping-availability';
 import { readProductionRouting, type ProductionRouting } from '../production/routing';
+import { orderItemFigure } from './item-figure';
 import { inspectOrderProductionReadinessInTx } from './production-readiness';
 import 'server-only';
 import { adminOrderCraftTags, type AdminOrderCraftTag } from './admin-list-presentation';
@@ -1060,7 +1061,7 @@ function proposedItemChangeCount(proposedChanges: unknown): number {
 
 export function summarizeAdminOrderChange(
   proposedChanges: unknown,
-  items: readonly Pick<AdminOrderWorkspaceRow['items'][number], 'id' | 'sequence' | 'quantity' | 'name' | 'specification'>[],
+  items: readonly Pick<AdminOrderWorkspaceRow['items'][number], 'id' | 'sequence' | 'fig' | 'quantity' | 'name' | 'specification'>[],
 ): string | null {
   if (!proposedChanges || typeof proposedChanges !== 'object' || !('items' in proposedChanges)) return null;
   const parsed = orderChangeRequestItemsSchema.safeParse(proposedChanges.items);
@@ -1074,7 +1075,7 @@ export function summarizeAdminOrderChange(
     }
     const current = items.find((item) => item.id === change.itemId);
     if (!current) return null;
-    const label = `第 ${current.sequence} 款`;
+    const label = `第 ${orderItemFigure(current)} 款`;
     if (change.quantity !== undefined && change.quantity !== current.quantity) {
       facts.push(`${label}数量 ${current.quantity.toLocaleString('zh-CN')} → ${change.quantity.toLocaleString('zh-CN')}`);
     }

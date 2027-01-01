@@ -1,6 +1,7 @@
 import { groupPackagingChangeTexts, orderChangeDisplayFields, proposedPackText, readPackagingChanges } from '@/lib/order/change-request-display';
 import { foilColorLabel } from '@/lib/order/foil-colors';
 import { paperDisplayLabel, paperNameIncludesWeight } from '@/lib/rules/paper-label';
+import { orderItemFigure, snapshotItemFigure } from '@/lib/order/item-figure';
 import { packagingModeLabel, packagingUnit } from '@/lib/order/packaging-mode';
 import Decimal from 'decimal.js';
 import { adminOrderCraftTags, adminOrderDueHint } from '@/lib/order/admin-list-presentation';
@@ -148,7 +149,7 @@ function changeDiffs(request: Order['changeRequests'][number], currentItemIds: S
     const itemId = typeof change.itemId === 'string' ? change.itemId : null;
     const source = itemId ? beforeItems.get(itemId) : undefined;
     if (change.operation !== 'ADD' && (change.operation !== 'UPDATE' || !source)) continue;
-    const prefix = source ? `第 ${source.sequence ?? '—'} 款` : '添加款式的';
+    const prefix = source ? `第 ${snapshotItemFigure(source) ?? '—'} 款` : '添加款式的';
     for (const [field, label] of DIFF_FIELDS) {
       if (!(field in change)) continue;
       if (source && JSON.stringify(source[field] ?? null) === JSON.stringify(change[field] ?? null)) continue;
@@ -217,7 +218,7 @@ export function buildAdminOrderDetailModel(input: AdminOrderDetailInput): AdminO
       }
     }
     return {
-      id: item.id, fig: item.fig ?? item.sequence, sequence: item.sequence,
+      id: item.id, fig: orderItemFigure(item), sequence: item.sequence,
       name: externalPriceBusinessText(item.name), qty: item.quantity,
       pack: packaging.length ? packaging.join('；') : item.pack == null ? null : `${item.pack} 个/袋（历史记录）`,
       specs: [
@@ -289,7 +290,7 @@ export function buildAdminOrderDetailModel(input: AdminOrderDetailInput): AdminO
     shipments: order.shipments.map((shipment) => ({
       id: shipment.id, sequence: shipment.sequence, name: shipment.receiverName, phone: shipment.receiverPhone,
       address: shipment.receiverAddress, trackingNo: shipment.trackingNo, carrier: shipment.carrierCode,
-      items: shipment.lines.map((line) => `第 ${line.orderItem.sequence} 款 ${line.orderItem.name} × ${line.quantity.toLocaleString('zh-CN')}`),
+      items: shipment.lines.map((line) => `第 ${orderItemFigure(line.orderItem)} 款 ${line.orderItem.name} × ${line.quantity.toLocaleString('zh-CN')}`),
     })),
     progress: { ...workspace.progress },
   };

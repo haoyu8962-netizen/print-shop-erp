@@ -326,6 +326,23 @@ it('opening a server draft after an upload failure checks all queued files', asy
   expect(mocks.navigations).toEqual([]);
 });
 
+it('删除首款后上传失败，提示用剩余款式的图号', async () => {
+  vi.mocked(quoteExternalCreateOrderAction).mockImplementation(async (input) => successfulQuote(input as CreateOrderQuoteActionInput));
+  mount(true);
+  await expect.element(orderName()).toBeEnabled();
+  await orderName().fill('图号不连续');
+  await page.getByRole('combobox', { name: '关联外部销售', exact: true }).selectOptions('sales-1');
+  await page.getByRole('textbox', { name: '收货地址', exact: true }).fill('张先生 13800138000 广东省佛山市南海区测试路1号');
+  await page.getByRole('button', { name: '＋ 添加设计款', exact: true }).click();
+  await page.getByRole('textbox', { name: '设计款名称', exact: true }).fill('乙款');
+  await page.getByRole('tab', { name: /^设计款 1/ }).click();
+  await page.getByRole('button', { name: '删除设计款', exact: true }).click();
+  selectCdr('乙款.cdr');
+  mocks.upload.mockResolvedValue({ ok: false, message: '上传失败' });
+  await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+  await expect.element(page.getByText(/款式 2，乙款\.cdr：上传失败/).first()).toBeVisible();
+});
+
 function successfulQuote(input: CreateOrderQuoteActionInput): CreateOrderQuoteMutationResult {
   const zero = { complete: true, suggestedShippingTotal: '0.00', suggestedPackagingTotal: '0.00', suggestedTotal: '0.00', components: [], errors: [] };
   const version = { id: 'test', code: 'test', version: 1, sourceSha256: 'test' };
