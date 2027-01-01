@@ -70,13 +70,13 @@ postgres.sequential('纸张缺货后的已提交工单 · 真实数据库', { ti
     expect(reviewed.status).toBe('APPROVED');
   });
 
-  it('改选规格的款式按重新选用处理，缺货时拒绝', async () => {
-    const orderId = await createSubmittedOrder(sales, ORDER);
+  it('改选规格的款式按重新选用处理，缺货时拒绝并写明第几款和纸张', async () => {
+    const orderId = await createSubmittedOrder(sales, { ...ORDER, quantities: [500, 500], packaging: 'EACH' });
     const order = await readPricedOrder(orderId);
-    const target = await db.product.findFirstOrThrow({ where: { category: 'CUSTOM_FLAT_FOIL', isActive: true, id: { not: order.items[0]!.productId! } } });
+    const target = await db.product.findFirstOrThrow({ where: { category: 'CUSTOM_FLAT_FOIL', isActive: true, id: { not: order.items[1]!.productId! } } });
     await setPaperOutOfStock(paperId, true);
     await expect(createOrderChangeRequest({ orderId, expectedRevision: order.revision, expectedWorkOrderVersion: order.workOrderVersion, type: 'MODIFY', modifyKind: 'OTHER', reason: '客户改规格',
-      items: [{ operation: 'UPDATE', itemId: order.items[0]!.id, targetProductId: target.id, specification: target.specification! }] }, sales)).rejects.toThrow('缺货');
+      items: [{ operation: 'UPDATE', itemId: order.items[1]!.id, targetProductId: target.id, specification: target.specification! }] }, sales)).rejects.toThrow('修改后整单无法自动核价：第 2 款纸张 200g触感纸 已停用或缺货，请重新选择');
   });
 
   it.each([false, true])('纸张停用后（同时缺货：%s）仍可改数量和取消结算，金额与启用时一致', async (outOfStock) => {

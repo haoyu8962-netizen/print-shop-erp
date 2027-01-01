@@ -158,6 +158,11 @@ function fail(
   throw new CreateOrderQuoteFactsAdapterError(code, message);
 }
 
+/** 纸张不可供应的提示，写明第几款和纸张名称，不显示内部编号。 */
+function failUnavailablePaper(item: LegacyCreateOrderQuoteItemFacts, paperName: string): never {
+  return fail('CATALOG_PAPER_CHANGED', `第 ${item.fig} 款纸张 ${paperName} 已停用或缺货，请重新选择`);
+}
+
 function uniqueNonEmpty(values: readonly (string | null)[]): string[] {
   return [...new Set(values.flatMap((value) => (value?.trim() ? [value] : [])))];
 }
@@ -308,8 +313,11 @@ function resolvePaperFacts(args: {
   if (item.pricingRoute === OrderItemPricingRoute.STOCK_BLANK) {
     if (!args.historicalBlank) {
       const matches = papers.filter((paper) => matchesPaperIdentity(paper, submitted));
-      if (matches.length !== 1 || !matches[0]!.isActive || matches[0]!.outOfStock) {
-        return fail('CATALOG_PAPER_CHANGED', `款式 ${item.itemKey} 的纸张资料不唯一、已停用或缺货`);
+      if (matches.length === 1 && (!matches[0]!.isActive || matches[0]!.outOfStock)) {
+        return failUnavailablePaper(item, matches[0]!.name);
+      }
+      if (matches.length !== 1) {
+        return fail('CATALOG_PAPER_CHANGED', `款式 ${item.itemKey} 的纸张资料不存在或不唯一`);
       }
     }
     return { paper: submitted, configuration: { paper: 'CATALOG', paperWeight: 'CATALOG' } };
@@ -353,7 +361,7 @@ function resolvePaperFacts(args: {
   if (linkedPaper && (!linkedPaper.isActive || linkedPaper.outOfStock)) {
     return fail(
       'CATALOG_PAPER_CHANGED',
-      `建单产品 ${product?.code ?? product?.id} 关联的纸张已停用或缺货`,
+      `第 ${item.fig} 款关联的纸张已停用或缺货（${linkedPaper.name}），请重新选择`,
     );
   }
   if (linkedPaper && !matchesPaperFamily(linkedPaper, submitted)) {
@@ -400,20 +408,14 @@ function resolvePaperFacts(args: {
     }
     const identityPaper = identityMatches[0];
     if (identityPaper && (!identityPaper.isActive || identityPaper.outOfStock)) {
-      return fail(
-        'CATALOG_PAPER_CHANGED',
-        `款式 ${item.itemKey} 的纸张 ${identityPaper.name} 已停用或缺货，请重新选择`,
-      );
+      return failUnavailablePaper(item, identityPaper.name);
     }
   }
   if (item.pricingRoute === OrderItemPricingRoute.COLOR_PRINT && !linkedPaper) {
     // 彩印产品可以不关联纸张目录；目录中有这种纸张且没有一种可供应时，不能报价。
     const unavailable = unavailableCatalogPaper(papers, item);
     if (unavailable) {
-      return fail(
-        'CATALOG_PAPER_CHANGED',
-        `款式 ${item.itemKey} 的纸张 ${unavailable.name} 已停用或缺货，请重新选择`,
-      );
+      return failUnavailablePaper(item, unavailable.name);
     }
   }
   const catalogPaper = linkedPaper ?? activeMatchingPapers[0] ?? null;
@@ -749,7 +751,7 @@ export async function buildCreateOrderQuoteInputFromCatalog(
       if (manualPricingReason) {
         const unavailable = unavailableCatalogPaper(papersFor(item.itemKey), item);
         if (unavailable) {
-          return fail('CATALOG_PAPER_CHANGED', `款式 ${item.itemKey} 的纸张 ${unavailable.name} 已停用或缺货，请重新选择`);
+          return failUnavailablePaper(item, unavailable.name);
         }
         const foilSides = resolveOrderItemFoilSides(item);
         return {
