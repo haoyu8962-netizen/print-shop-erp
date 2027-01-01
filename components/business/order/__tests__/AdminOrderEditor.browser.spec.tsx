@@ -666,7 +666,13 @@ describe('administrator edit design', () => {
     expect(second).toEqual(first);
     expect(second.pendingChargeResolutions).toMatchObject([{ amount: '45.67', reason: '物流商报价单' }]);
 
-    // 提交过的编号不用于改过的收费内容。
+    // 提交过的编号不用于改过的收费内容；金额只是写法不同时继续沿用。
+    await page.getByRole('button', { name: '保存修改…', exact: true }).click();
+    await page.getByRole('textbox', { name: '第 1 票运费金额' }).fill('045.67');
+    await page.getByRole('button', { name: '补齐运费并重新核价' }).click();
+    await expect.element(page.getByRole('button', { name: '保存修改', exact: true })).toBeVisible();
+    expect(mocks.preview.mock.lastCall![0]).toMatchObject({ requestId: first.requestId, pendingChargeResolutions: first.pendingChargeResolutions });
+    await page.getByRole('button', { name: '再改改' }).click();
     await page.getByRole('button', { name: '保存修改…', exact: true }).click();
     await page.getByRole('textbox', { name: '第 1 票运费金额' }).fill('46.00');
     await page.getByRole('button', { name: '补齐运费并重新核价' }).click();

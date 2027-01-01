@@ -31,6 +31,8 @@ import {
   ConfirmActionDialog,
   DisabledReason,
   MetaList,
+  callFailureMessage,
+  reloginLink,
 } from '@/components/ui-business';
 import { OrderChangeReviewForm } from './OrderChangeReviewForm';
 import { orderItemRowLabel } from '@/lib/order/item-label';
@@ -777,7 +779,7 @@ function AdminOrderDecisionPanelContent({ order, compact, hideHeading, onComplet
       try {
         finish(await task());
       } catch {
-        setMessage('操作未完成，请刷新工单后重试。');
+        setMessage(await callFailureMessage());
       } finally {
         inFlightRef.current = false;
       }
@@ -831,7 +833,7 @@ function AdminOrderDecisionPanelContent({ order, compact, hideHeading, onComplet
         }
         onCompleted('已创建当前版本的打印任务。');
       } catch {
-        setMessage('打印操作未完成，请刷新工单后重试。');
+        setMessage(await callFailureMessage());
       } finally {
         inFlightRef.current = false;
       }
@@ -887,7 +889,7 @@ function AdminOrderDecisionPanelContent({ order, compact, hideHeading, onComplet
         }
         setMessage(result.message);
       } catch {
-        setMessage('参考结算价计算失败，请稍后重试。');
+        setMessage(await callFailureMessage('参考结算价计算失败，请稍后重试。'));
       } finally {
         inFlightRef.current = false;
       }
@@ -1143,6 +1145,7 @@ function DecisionPanelSection({
             }
           >
             {pending ? '正在处理，请稍候…' : message}
+            {pending ? null : reloginLink(message)}
           </p>
         ) : null}
       </div>

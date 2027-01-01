@@ -1,7 +1,7 @@
 import { packagingModeLabel, packagingUnit } from '@/lib/order/packaging-mode';
 import Decimal from 'decimal.js';
 import { formatFoilColors } from '@/lib/order/foil-colors';
-import { orderItemFigure } from '@/lib/order/item-figure';
+import { orderItemFigure, orderItemFigureLabels } from '@/lib/order/item-figure';
 import { paperDisplayLabel } from '@/lib/rules/paper-label';
 import type { ReactNode } from 'react';
 import type { getOrderDetail } from '@/lib/order';
@@ -397,6 +397,7 @@ export function OrderSavedItemDetails({
 
 /** Saved allocations and bag quantities remain read-only during basic edits. */
 export function OrderSavedPackaging({ order }: { order: Order }) {
+  const figureLabels = orderItemFigureLabels(order.items.map((item) => ({ ...item, name: readable(item.name) })));
   return (
     <div className="divide-y">
         {order.shipments.map((shipment) => (
@@ -445,7 +446,7 @@ export function OrderSavedPackaging({ order }: { order: Order }) {
             {group.lines
               .map(
                 (line) =>
-                  group.mode === 'UNPACKED' ? `#${orderItemFigure(line.orderItem)}` : `#${orderItemFigure(line.orderItem)} 每${packagingUnit(group.mode)} ${qty(line.unitsPerBag)} 个`,
+                  group.mode === 'UNPACKED' ? `#${figureLabels.get(line.orderItem.id)}` : `#${figureLabels.get(line.orderItem.id)} 每${packagingUnit(group.mode)} ${qty(line.unitsPerBag)} 个`,
               )
               .join('；') || '未记录包装组成'}
           </p>

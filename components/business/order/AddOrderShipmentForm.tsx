@@ -15,7 +15,7 @@ import { checkBillingProvince } from '@/lib/order/receiver-address-paste';
 import { orderItemRowLabel } from '@/lib/order/item-label';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { Label } from '@/components/ui/label';
-import { ActionNotice } from '@/components/ui-business';
+import { ActionNotice, callFailureMessage, reloginLink } from '@/components/ui-business';
 import { formatMoney } from '@/lib/dashboard/format';
 import { cn } from '@/lib/utils';
 import { useOrderEditorAuxiliary } from './use-order-editor-auxiliary';
@@ -118,7 +118,7 @@ export function AddOrderShipmentForm({
           });
         }
       } catch {
-        setError('添加地址未完成，请刷新工单核对后重试');
+        setError(await callFailureMessage());
         setPreview(null);
       }
     });
@@ -149,7 +149,7 @@ export function AddOrderShipmentForm({
           <h2 className="mb-4 text-sm font-semibold">
             添加地址 {nextSequence}
           </h2>
-          {error ? <ActionNotice tone="error" title={error} /> : null}
+          {error ? <ActionNotice tone="error" title={error} action={reloginLink(error)} /> : null}
           <fieldset
             disabled={blocked || Boolean(preview)}
             className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2"

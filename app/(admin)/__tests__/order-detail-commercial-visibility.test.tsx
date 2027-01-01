@@ -662,7 +662,7 @@ describe('order detail commercial visibility', () => {
       items: base.items.map(item => ({ ...item, tasks: [] })) });
     productionProgressStepsMock.mockResolvedValue([{ id: 'progress-only', craftCode: 'GLUING', craftName: '粘封',
       status: ProductionOperationStatus.IN_PROGRESS, plannedQty: '100', orderItemId: 'item-1',
-      orderItem: { sequence: 1, name: '礼盒款' }, reports: [] }]);
+      orderItem: { id: 'item-1', sequence: 1, name: '礼盒款' }, reports: [] }]);
     const html = renderToStaticMarkup(await OrderDetailPage({ params: Promise.resolve({ id: 'order-1' }) }));
     expect(html).toContain('id="ship-order"');
     expect(html).toContain('生产工序尚未完成');

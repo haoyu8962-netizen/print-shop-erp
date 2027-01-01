@@ -180,6 +180,22 @@ describe('saved order facts in editor', () => {
     expect(html).not.toContain('private-cdr-object');
     expect(html).toContain('data-editable="false"');
   });
+  it('款号重复的历史工单，包装组成加上款名', () => {
+    const order = savedOrder();
+    const items = [
+      { ...order.items[0], id: 'a', sequence: 1, fig: null, name: '甲款' },
+      { ...order.items[0], id: 'b', sequence: 2, fig: 1, name: '乙款' },
+      { ...order.items[0], id: 'c', sequence: 3, fig: 9, name: '丙款' },
+    ];
+    const lines = items.map((orderItem, index) => ({ orderItem, unitsPerBag: index + 2 }));
+    const html = renderToStaticMarkup(
+      <OrderSavedPackaging order={{ ...order, items, packagingGroups: [{ ...order.packagingGroups[0], lines }] } as unknown as ComponentProps<typeof OrderSavedPackaging>['order']} />,
+    );
+    expect(html).toContain('#1（甲款） 每');
+    expect(html).toContain('#1（乙款） 每');
+    expect(html).toContain('#9 每');
+  });
+
   it('makes missing historical data explicit without inventing default items or amounts', () => {
     const order = {
       ...savedOrder(),
