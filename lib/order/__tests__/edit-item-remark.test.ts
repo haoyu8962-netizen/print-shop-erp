@@ -5,7 +5,7 @@ vi.mock('server-only', () => ({}));
 const mocks = vi.hoisted(() => ({
   transaction: vi.fn(),
   tx: { $executeRaw: vi.fn(), order: { findUnique: vi.fn(), update: vi.fn() },
-    orderItem: { findFirst: vi.fn(), update: vi.fn() }, orderLog: { create: vi.fn() } },
+    orderItem: { findMany: vi.fn(), update: vi.fn() }, orderLog: { create: vi.fn() } },
 }));
 vi.mock('@/lib/db', () => ({ db: { $transaction: mocks.transaction } }));
 import { editItemRemark } from '../edit-item-remark';
@@ -16,14 +16,15 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.transaction.mockImplementation((work) => work(mocks.tx));
   mocks.tx.order.findUnique.mockResolvedValue({ submitterId: 'cs', status: 'DRAFT', editVersion: 3, _count: { changeRequests: 0 } });
-  mocks.tx.orderItem.findFirst.mockResolvedValue({ remark: '旧备注', sequence: 1, fig: 2 });
+  mocks.tx.orderItem.findMany.mockResolvedValue([{ id: 'item', name: '福字', remark: '旧备注', sequence: 1, fig: 2 }, { id: 'other', name: '喜字', remark: null, sequence: 2, fig: null }]);
 });
 it('saves only the remark and audits as ADMIN', async () => {
   expect(await editItemRemark(input, actor)).toBe(true);
-  expect(mocks.tx.orderItem.findFirst).toHaveBeenCalledWith({ where: { id: 'item', orderId: 'order' }, select: { remark: true, sequence: true, fig: true } });
+  expect(mocks.tx.orderItem.findMany).toHaveBeenCalledWith({ where: { orderId: 'order' }, select: { id: true, name: true, remark: true, sequence: true, fig: true } });
   expect(mocks.tx.orderItem.update).toHaveBeenCalledWith({ where: { id: 'item' }, data: { remark: '新备注' } });
   expect(mocks.tx.order.update).toHaveBeenCalledWith({ where: { id: 'order' }, data: { revision: { increment: 1 }, editVersion: { increment: 1 } } });
   expect(mocks.tx.orderLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+    remark: '修改第 2（福字） 款备注：旧备注 → 新备注',
     changedFields: { itemRemark: { itemId: 'item', before: '旧备注', after: '新备注' } },
   }) });
 });
@@ -45,7 +46,7 @@ it.each([{ status: 'SETTLED' }, { status: 'SHIPPED' }, { editVersion: 4 }, { _co
   expect(mocks.tx.orderItem.update).not.toHaveBeenCalled();
 });
 it('rejects another order item', async () => {
-  mocks.tx.orderItem.findFirst.mockResolvedValue(null);
+  mocks.tx.orderItem.findMany.mockResolvedValue([]);
   await expect(editItemRemark(input, actor)).rejects.toThrow('不属于');
   expect(mocks.tx.orderItem.update).not.toHaveBeenCalled();
 });

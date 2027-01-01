@@ -34,7 +34,7 @@ import {
 } from './use-order-editor-auxiliary';
 import { isPlainColorPrint, OrderItemFoilSidePicker } from './OrderFoilColorPicker';
 import { formatFoilColors, hasSameFoilColors } from '@/lib/order/foil-colors';
-import { orderItemFigure } from '@/lib/order/item-figure';
+import { orderItemFigure, orderItemFigureLabels } from '@/lib/order/item-figure';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -795,10 +795,11 @@ function buildEditorChanges(
 ) {
   const itemChanges: AdminOrderEditInput['items'] = [];
   const differences: Difference[] = [...metadataChanges];
+  const figureLabels = orderItemFigureLabels(props.items);
   for (const draft of drafts) {
     const source = props.items.find((item) => item.id === draft.id)!;
     const original = initialDraft(source);
-    const label = `第 ${orderItemFigure(source)} 款`;
+    const label = `第 ${figureLabels.get(source.id)} 款`;
     const change: AdminOrderEditInput['items'][number] = {
       operation: 'UPDATE',
       itemId: source.id,

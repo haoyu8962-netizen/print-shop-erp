@@ -84,6 +84,12 @@ describe('admin change-request summary', () => {
       .toBe('第 2 款数量 1,000 → 2,000；第 2 款调整规格');
   });
 
+  it('历史工单款号重复时加上款名', () => {
+    const repeated = [{ ...items[0]!, fig: null, name: '甲' }, { ...items[0]!, id: 'item-2', sequence: 2, fig: 1, name: '乙' }, { ...items[0]!, id: 'item-3', sequence: 3, fig: 9, name: '丙' }];
+    const summary = (itemId: string) => summarizeAdminOrderChange({ items: [{ operation: 'UPDATE', itemId, quantity: 900 }] }, repeated);
+    expect(['item-1', 'item-2', 'item-3'].map(summary)).toEqual(['第 1（甲） 款数量 1,000 → 900', '第 1（乙） 款数量 1,000 → 900', '第 9 款数量 1,000 → 900']);
+  });
+
   it('limits long requests and reports additions without depending on current quantities', () => {
     const summary = summarizeAdminOrderChange({ items: [{ operation: 'UPDATE', itemId: 'item-1', quantity: 2000, specification: '大号封', name: '新款式' }, { operation: 'ADD', templateItemId: 'item-1', name: '新增款式', quantity: 500 }] }, items);
     expect(summary).toBe('第 2 款数量 1,000 → 2,000；第 2 款调整规格；另 2 项变更');
