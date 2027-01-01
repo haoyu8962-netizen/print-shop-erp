@@ -4,13 +4,11 @@ import { Role } from '@/generated/prisma/enums';
 const {
   getSessionMock,
   getProductSummaryMock,
-  getBomDetailMock,
   getUserSummaryMock,
 } = vi.hoisted(
   () => ({
     getSessionMock: vi.fn(),
     getProductSummaryMock: vi.fn(),
-    getBomDetailMock: vi.fn(),
     getUserSummaryMock: vi.fn(),
   }),
 );
@@ -27,10 +25,6 @@ vi.mock('@/lib/product', () => ({
   getProductSummary: getProductSummaryMock,
   listProductCategoryOptions: vi.fn(),
   listProductCategoryNodes: vi.fn(),
-  categoryChainLabelMap: vi.fn(() => new Map()),
-}));
-vi.mock('@/lib/bom', () => ({
-  getBomDetail: getBomDetailMock,
 }));
 vi.mock('@/lib/account', () => ({
   getUserSummary: getUserSummaryMock,
@@ -45,9 +39,6 @@ vi.mock('@/components/business/product/ProductForm', () => ({
 }));
 vi.mock('@/components/business/product/ToggleActiveButton', () => ({
   ToggleActiveButton: () => null,
-}));
-vi.mock('@/components/business/bom/ToggleBomActiveButton', () => ({
-  ToggleBomActiveButton: () => null,
 }));
 vi.mock('@/actions/owner-accounts', () => ({
   updateUserAction: vi.fn(),
@@ -72,7 +63,6 @@ vi.mock('next/navigation', () => ({
 }));
 
 import { generateMetadata as generateProductMetadata } from '@/app/(admin)/owner/rules/product-categories/items/[id]/page';
-import { generateMetadata as generateBomMetadata } from '@/app/(admin)/owner/boms/[id]/page';
 import { generateMetadata as generateAccountMetadata } from '@/app/(admin)/owner/accounts/[id]/page';
 
 function session(role: Role) {
@@ -87,7 +77,6 @@ function session(role: Role) {
 beforeEach(() => {
   getSessionMock.mockReset();
   getProductSummaryMock.mockReset();
-  getBomDetailMock.mockReset();
   getUserSummaryMock.mockReset();
 });
 
@@ -101,16 +90,12 @@ describe('owner 详情页 metadata 权限边界', () => {
       }),
     ).resolves.toEqual({ title: '产品资料' });
     await expect(
-      generateBomMetadata({ params: Promise.resolve({ id: 'bom-private' }) }),
-    ).resolves.toEqual({ title: '用料清单' });
-    await expect(
       generateAccountMetadata({
         params: Promise.resolve({ id: 'account-private' }),
       }),
     ).resolves.toEqual({ title: '用户管理' });
 
     expect(getProductSummaryMock).not.toHaveBeenCalled();
-    expect(getBomDetailMock).not.toHaveBeenCalled();
     expect(getUserSummaryMock).not.toHaveBeenCalled();
   });
 
@@ -123,16 +108,12 @@ describe('owner 详情页 metadata 权限边界', () => {
       }),
     ).resolves.toEqual({ title: '产品资料' });
     await expect(
-      generateBomMetadata({ params: Promise.resolve({ id: 'bom-private' }) }),
-    ).resolves.toEqual({ title: '用料清单' });
-    await expect(
       generateAccountMetadata({
         params: Promise.resolve({ id: 'account-private' }),
       }),
     ).resolves.toEqual({ title: '用户管理' });
 
     expect(getProductSummaryMock).not.toHaveBeenCalled();
-    expect(getBomDetailMock).not.toHaveBeenCalled();
     expect(getUserSummaryMock).not.toHaveBeenCalled();
   });
 
@@ -145,17 +126,6 @@ describe('owner 详情页 metadata 权限边界', () => {
     ).resolves.toEqual({ title: '编辑 烫金红包 · 产品资料' });
     expect(getProductSummaryMock).toHaveBeenCalledOnce();
     expect(getProductSummaryMock).toHaveBeenCalledWith('product-1');
-  });
-
-  it('有权限时才读 BOM 名生成标题', async () => {
-    getSessionMock.mockResolvedValue(session(Role.ADMIN));
-    getBomDetailMock.mockResolvedValue({ name: '通用红包用料 v2' });
-
-    await expect(
-      generateBomMetadata({ params: Promise.resolve({ id: 'bom-1' }) }),
-    ).resolves.toEqual({ title: '通用红包用料 v2 · 用料清单' });
-    expect(getBomDetailMock).toHaveBeenCalledOnce();
-    expect(getBomDetailMock).toHaveBeenCalledWith('bom-1');
   });
 
   it('有权限时才读用户姓名生成账号标题', async () => {

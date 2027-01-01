@@ -25,7 +25,6 @@ import { ToggleActiveButton } from '../ToggleActiveButton';
 
 const impact = {
   orderCount: 3,
-  bomCount: 2,
   currentExternalPriceRuleCount: 4,
 };
 

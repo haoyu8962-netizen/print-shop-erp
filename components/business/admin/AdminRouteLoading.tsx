@@ -8,7 +8,7 @@ type AdminRouteLoadingVariant = 'list' | 'detail' | 'form';
  * 管理端路由级 loading。骨架形状必须和目标页一致（审查 #26，CLS）：
  * - list：列表页，表格骨架；
  * - detail：详情页，页头（标题 + 状态）+ 卡片区，不画表格；
- * - form：新建 / 编辑 / 盘点等表单页，页头 + FormPage 宽度（max-w-3xl）的字段卡片。
+ * - form：新建 / 编辑等表单页，页头 + FormPage 宽度（max-w-3xl）的字段卡片。
  * 二级页的返回入口是顶栏面包屑父级（ui-规范 §8.3），骨架默认不画返回占位；只有页头
  * 仍保留返回的例外页（离开保护、回到别的页面）传 `withBack`。
  *

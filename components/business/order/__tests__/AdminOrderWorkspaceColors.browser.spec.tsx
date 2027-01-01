@@ -27,7 +27,7 @@ vi.mock('@/actions/admin-order-workflow', () => ({
 }));
 vi.mock('@/actions/order', () => ({
   previewOrderPricingReviewAction: vi.fn(), finalizeOrderPricingAction: vi.fn(),
-  shipOrderAction: vi.fn(), previewOrderChangeRequestPricingAction: vi.fn(),
+  previewOrderChangeRequestPricingAction: vi.fn(),
   previewOrderCancellationSettlementAction: vi.fn(), reviewOrderChangeRequestAction: vi.fn(),
 }));
 vi.mock('@/generated/prisma/client', async () => ({

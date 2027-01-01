@@ -50,7 +50,6 @@ describe('规则中心目录业务语言投影', () => {
         },
         referenceImpact: {
           orderCount: 0,
-          bomCount: 0,
           currentExternalPriceRuleCount: 0,
         },
       },
@@ -89,7 +88,6 @@ describe('规则中心目录业务语言投影', () => {
         },
         referenceImpact: {
           orderCount: 0,
-          bomCount: 0,
           currentExternalPriceRuleCount: 0,
         },
       },
@@ -124,7 +122,6 @@ describe('规则中心目录业务语言投影', () => {
       },
       referenceImpact: {
         orderCount: 0,
-        bomCount: 0,
         currentExternalPriceRuleCount: 0,
       },
     } as unknown as ProductListRow;
@@ -160,7 +157,6 @@ describe('规则中心目录业务语言投影', () => {
       },
       referenceImpact: {
         orderCount: 1,
-        bomCount: 0,
         currentExternalPriceRuleCount: 0,
       },
     } as unknown as ProductListRow;
@@ -180,9 +176,6 @@ describe('规则中心目录业务语言投影', () => {
         category: MaterialCategory.PAPER,
         specification: '160g（纸张表!A4:C4）',
         unit: '张',
-        currentStock: 0,
-        safetyStock: null,
-        averageCost: null,
         isActive: true,
       },
     ] as unknown as MaterialSummary[];

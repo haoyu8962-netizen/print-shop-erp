@@ -126,18 +126,6 @@ describe('rule-center feature routing', () => {
     expect(specWorkspace).not.toContain('ProductsTable');
   });
 
-  it('BOM creates products and categories through canonical rule-center editors', () => {
-    const bomForm = readFileSync(
-      join(ROOT, 'components/business/bom/BomForm.tsx'),
-      'utf8',
-    );
-
-    expect(bomForm).not.toContain('RULE_CENTER_HREFS.stockSkus');
-    expect(bomForm).toContain('RULE_CENTER_HREFS.productCategories');
-    expect(bomForm).not.toContain('/owner/products/new');
-    expect(bomForm).not.toContain('/owner/product-categories/new');
-  });
-
   it('旧物料字典排除纸张，工作台移除低频规则配置入口', () => {
     const materialsPage = readFileSync(
       join(ROOT, 'app/(admin)/owner/materials/page.tsx'),

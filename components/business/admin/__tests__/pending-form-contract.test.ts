@@ -12,9 +12,7 @@ const PENDING_FORM_CONTRACTS: ReadonlyArray<
   ['admin/BackgroundJobActionButton.tsx', 'pending'],
   ['auth/ChangePasswordForm.tsx', 'pending'],
   ['auth/LoginForm.tsx', 'pending'],
-  ['bill/GenerateBillsForm.tsx', 'pending'],
   ['bill/OrderCostEntryForm.tsx', 'pending'],
-  ['bom/BomForm.tsx', 'pending'],
   ['craft/CraftForm.tsx', 'pending'],
   ['order/EditOrderForm.tsx', 'pending'],
   ['order/OrderChangeRequestForm.tsx', 'pending'],
@@ -28,7 +26,6 @@ const PENDING_FORM_CONTRACTS: ReadonlyArray<
   ['outsource/OutsourceAmountForm.tsx', 'pending'],
   ['product-category/ProductCategoryForm.tsx', 'pending'],
   ['production/OperationReportForm.tsx', 'pending'],
-  ['purchase/PurchaseOrderForm.tsx', 'pending'],
   ['salary/SalaryRuleSettingsForm.tsx', 'pending'],
   ['setting/SettingsForm.tsx', 'pending'],
 ];

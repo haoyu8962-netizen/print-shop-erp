@@ -15,12 +15,6 @@ export function productReferenceImpactItems(
       unit: '张',
     },
     {
-      key: 'boms',
-      label: '用料清单',
-      count: impact.bomCount,
-      unit: '个',
-    },
-    {
       key: 'external-rules',
       label: '当前客户计价规则',
       count: impact.currentExternalPriceRuleCount,
@@ -37,7 +31,7 @@ export function productActiveChangeImpactItems(
     return [
       '该产品会重新参与新建工单的产品结构、纸张与规格匹配。',
       `当前绑定 ${impact.currentExternalPriceRuleCount} 条客户计价规则；重新启用不会改写已发布价格。`,
-      `${impact.orderCount} 张已有工单与 ${impact.bomCount} 个用料清单不会被改写。`,
+      `${impact.orderCount} 张已有工单不会被改写。`,
     ];
   }
 
@@ -45,7 +39,6 @@ export function productActiveChangeImpactItems(
     '该产品将退出新建工单的产品结构、纸张与规格匹配。',
     `${impact.currentExternalPriceRuleCount} 条当前客户计价规则保留且不被改写。`,
     `${impact.orderCount} 张已有工单的产品和成交价保留。`,
-    `${impact.bomCount} 个用料清单和已有用料记录继续保留。`,
   ];
 }
 

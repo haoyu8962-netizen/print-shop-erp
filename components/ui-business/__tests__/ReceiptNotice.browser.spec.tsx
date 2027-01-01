@@ -28,16 +28,16 @@ function receiptFromLocation() {
 }
 
 it('shows the receipt and strips only the receipt keys from the address bar', async () => {
-  window.history.replaceState(null, '', '/owner/boms/bom1?created=1&page=2#items');
+  window.history.replaceState(null, '', '/owner/materials/m1?created=1&page=2#items');
   const replaceState = vi.spyOn(window.history, 'replaceState');
 
   flushSync(() =>
-    root.render(<ReceiptNotice receipt={receiptFromLocation()} noun="BOM" />),
+    root.render(<ReceiptNotice receipt={receiptFromLocation()} noun="物料" />),
   );
 
-  await expect.element(page.getByRole('status')).toHaveTextContent('BOM已创建');
+  await expect.element(page.getByRole('status')).toHaveTextContent('物料已创建');
   await expect.poll(() => window.location.search).toBe('?page=2');
-  expect(window.location.pathname).toBe('/owner/boms/bom1');
+  expect(window.location.pathname).toBe('/owner/materials/m1');
   expect(window.location.hash).toBe('#items');
   // Next 的 history 包装层只在 state 不带 __NA 时才同步 canonical URL，
   // 所以这里必须是 null，让 Next 自己补内部字段。

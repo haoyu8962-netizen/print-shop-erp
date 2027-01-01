@@ -29,7 +29,6 @@ vi.mock('@/actions/order', () => ({
   reviewOrderChangeRequestAction: vi.fn(),
   finalizeOrderPricingAction: vi.fn(),
   previewOrderPricingReviewAction: vi.fn(),
-  shipOrderAction: vi.fn(),
 }));
 vi.mock('@/actions/order-fulfillment-pricing', () => ({
   finalizeFulfillmentPricingAction: vi.fn(),
@@ -37,7 +36,6 @@ vi.mock('@/actions/order-fulfillment-pricing', () => ({
 }));
 vi.mock('../OrderPricingReviewForm', () => ({ OrderPricingReviewForm: () => null }));
 vi.mock('../FulfillmentPricingReviewForm', () => ({ FulfillmentPricingReviewForm: () => null }));
-vi.mock('../ShipOrderForm', () => ({ ShipOrderForm: () => null }));
 
 import { AdminOrderWorkspaceList } from '../AdminOrderWorkspaceList';
 import {

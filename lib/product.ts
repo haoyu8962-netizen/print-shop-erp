@@ -70,7 +70,6 @@ export const QUOTE_PRODUCT_CATEGORIES = [
 export type ProductReferenceImpact = {
   /** Distinct orders, not order-item rows. */
   orderCount: number;
-  bomCount: number;
   /** Enabled rules belonging to a currently effective, enabled price book. */
   currentExternalPriceRuleCount: number;
 };
@@ -175,7 +174,6 @@ const CATEGORY_NODE_SUMMARY_SELECT = {
 type ProductReferenceImpactRaw = {
   productId: string;
   orderCount: bigint | number;
-  bomCount: bigint | number;
   currentExternalPriceRuleCount: bigint | number;
 };
 
@@ -187,7 +185,6 @@ type ProductReferenceReadClient = Pick<
 function emptyProductReferenceImpact(): ProductReferenceImpact {
   return {
     orderCount: 0,
-    bomCount: 0,
     currentExternalPriceRuleCount: 0,
   };
 }
@@ -224,11 +221,6 @@ async function readProductReferenceImpacts(
       ) AS "orderCount",
       (
         SELECT COUNT(*)
-        FROM "BillOfMaterial" AS bom
-        WHERE bom."productId" = product."id"
-      ) AS "bomCount",
-      (
-        SELECT COUNT(*)
         FROM "CustomerPriceRule" AS rule
         INNER JOIN "CustomerPriceBook" AS book
           ON book."id" = rule."priceBookId"
@@ -247,7 +239,6 @@ async function readProductReferenceImpacts(
   for (const row of rows) {
     impacts.set(row.productId, {
       orderCount: referenceCount(row.orderCount),
-      bomCount: referenceCount(row.bomCount),
       currentExternalPriceRuleCount: referenceCount(
         row.currentExternalPriceRuleCount,
       ),
@@ -450,27 +441,6 @@ export function orderCategoryNodesAsTree<
   return out;
 }
 
-// 分类的用户可读层级标签（如"定制 / 平面烫金"）——分类名允许跨父级
-// 重名，非树形展示的场景（BOM 目标标签等）用名称链消歧，取代内部
-// ltree 路径。祖先名缺失（脏数据/未加载）时退回自身名。
-export function categoryChainLabelMap(
-  nodes: ReadonlyArray<{ id: string; path: string; name: string }>,
-): Map<string, string> {
-  const nameByPath = new Map(nodes.map((n) => [n.path, n.name]));
-  const labels = new Map<string, string>();
-  for (const n of nodes) {
-    const segments = n.path.split('.');
-    const names: string[] = [];
-    for (let depth = 2; depth <= segments.length; depth++) {
-      const ancestorPath = segments.slice(0, depth).join('.');
-      const name = nameByPath.get(ancestorPath);
-      if (name) names.push(name);
-    }
-    labels.set(n.id, names.length > 0 ? names.join(' / ') : n.name);
-  }
-  return labels;
-}
-
 export async function listProductCategoryNodes(): Promise<
   ProductCategoryNodeSummary[]
 > {
@@ -586,9 +556,6 @@ export async function updateProductCategoryNode(
     throw new ProductInvariantError('不能将现行产品分类改为已退役分类');
   }
 
-  if (data.legacyCategory !== ProductCategory.BLANK_STOCK) {
-    await assertNotBlankBomDefault(id);
-  }
   return db.$transaction(async (tx) => {
     // 与新建、修改产品使用同一把锁，核对后不会再有产品按旧类别加入本分类。
     await acquirePriceRuleSnapshotWriteLock(tx);
@@ -657,7 +624,6 @@ export async function setProductCategoryNodeActive(
     throw new ProductInvariantError('历史产品分类已退役，不能重新启用');
   }
   if (target.isActive === isActive) return target;
-  if (!isActive) await assertNotBlankBomDefault(id);
 
   return db.productCategoryNode.update({
     where: { id },
@@ -879,9 +845,4 @@ export async function setProductActive(
     await acquirePriceRuleSnapshotWriteLock(tx);
     return setProductActiveInTx(tx, id, isActive, context);
   });
-}
-
-async function assertNotBlankBomDefault(id: string): Promise<void> {
-  const configured = await db.setting.findUnique({ where: { key: 'blank_stock_bom_category_node_id' } });
-  if (configured?.value === id) throw new ProductInvariantError('该分类用于空白封默认用料，请先调整默认用料分类');
 }

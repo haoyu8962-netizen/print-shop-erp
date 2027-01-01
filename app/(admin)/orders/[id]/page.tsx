@@ -86,8 +86,6 @@ import { isFreightOnlyPricingPending } from '@/lib/order/fulfillment-pricing-pol
 import { adminOrderFeeEntries } from '@/lib/order/admin-fee-entries';
 import { DesignUploadPanel } from '@/components/business/order/DesignUploadPanel';
 import { signDesignReadUrl } from '@/lib/oss/read-url';
-import { OrderMaterialUsageEstimate } from '@/components/business/bom/OrderMaterialUsageEstimate';
-import { estimateMaterialUsageForOrderItems } from '@/lib/bom';
 import {
   formatDateTimeShanghai,
 } from '@/lib/format/dates';
@@ -173,14 +171,12 @@ async function readAdminDetailContext(
     order.kind !== OrderKind.REWORK &&
     canCreateReworkFromStatus(order.status);
   const [
-    materialEstimate,
     pieceworkSummary,
     taskDisputes,
     reworkCraftOptions,
     productionOperations,
     productionProgressSteps,
   ] = await Promise.all([
-    estimateMaterialUsageForOrderItems(order.items),
     getOrderPieceworkSummary(order.id),
     listOrderTaskDisputes(order.id, { id: user.id, role: user.role }),
     canCreateRework
@@ -275,7 +271,6 @@ async function readAdminDetailContext(
   // 设计图增删仅 DRAFT（提交后的增删属于 A05，等业主拍板）；所有权
   // 与编辑一致。lib/order-design.ts 是真闸口，这里 UI-only。
   const canEditDesigns = order.status === OrderStatus.DRAFT && canEdit;
-  const canManageBom = hasPermission('bom:manage', user.role);
   const canManageOutsource = hasPermission('outsource:manage', user.role);
   const canCreateOutsource = canManageOutsource && !outsourceUnavailableReason(order);
   const assignedWorkerNames = [
@@ -392,7 +387,6 @@ async function readAdminDetailContext(
     historicalBlankPrices,
     canViewCommercialAmounts,
     canCreateRework,
-    materialEstimate,
     pieceworkSummary,
     taskDisputes,
     reworkCraftOptions,
@@ -426,7 +420,6 @@ async function readAdminDetailContext(
     manualFreightToWaive,
     canToggleSfCollect,
     canEditDesigns,
-    canManageBom,
     canManageOutsource,
     canCreateOutsource,
     assignedWorkerNames,
@@ -1348,12 +1341,9 @@ function renderAdminDetailCosts(context: AdminDetailContext) {
   const {
     order,
     user,
-    materialEstimate,
     pieceworkSummary,
-    canManageBom,
   } = context;
   return {
-    material: (<Fragment key="material"><OrderMaterialUsageEstimate headingLevel={3} estimate={materialEstimate} canManageBom={canManageBom} /></Fragment>),
     piecework: (<Fragment key="piecework"><OrderWagePanel headingLevel={3} orderId={order.id} actor={user} />{pieceworkSummary && (!order.simpleProduction || pieceworkSummary.items.length > 0) ? (
         <section className="space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1627,7 +1617,7 @@ export default async function OrderDetailPage({ params, searchParams }: PageProp
       supplementary={[
         ...(hasPricingDetails ? [{ id: 'detail-pricing-tools', title: '计价与收费维护', collapsed: !pricingNeedsAttention, content: <>{detailSections.pricing}{detailSections.commercial}{detailSections.customerCharges}</> }] : []),
         { id: 'detail-delivery-records', title: '配送与发货记录', content: <>{detailSections.shipments}{detailSections.shippingForm}{detailSections.shippingBlock}{detailSections.settlementBlock}</> },
-        { id: 'detail-production-records', title: '生产、用料与计件记录', content: <><ProductionJobPanel key="production-jobs" orderId={order.id} />{detailSections.readiness}{detailSections.payrollPass}{detailSections.material}{detailSections.piecework}{detailSections.disputes}{detailSections.completionBlock}</> },
+        { id: 'detail-production-records', title: '生产与计件记录', content: <><ProductionJobPanel key="production-jobs" orderId={order.id} />{detailSections.readiness}{detailSections.payrollPass}{detailSections.piecework}{detailSections.disputes}{detailSections.completionBlock}</> },
         { id: 'detail-business-records', title: '生产与业务资料', content: detailSections.basics },
         { id: 'detail-costs', title: '工厂成本', collapsed: true, content: detailSections.costs },
         ...(canCreateRework || order.sourceOrder || order.reworkOrders.length > 0 ? [{ id: 'detail-after-sales', title: '售后与重做', content: <>{detailSections.rework}{detailSections.reworkForm}</> }] : []),

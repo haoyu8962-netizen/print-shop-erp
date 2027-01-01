@@ -44,12 +44,6 @@ export const PERMISSIONS = {
   // 物料
   'material:manage':            [Role.ADMIN],
 
-  // 采购
-  'purchase:manage':            [Role.ADMIN],
-
-  // 仓库 / 库位
-  'warehouse:manage':           [Role.ADMIN],
-
   // 账单
   'bill:manage':                [Role.ADMIN],
   'bill:view:all':              [Role.ADMIN],
@@ -63,18 +57,15 @@ export const PERMISSIONS = {
   'salary:rule:manage':         [Role.ADMIN],
 
   // 字典管理
-  'party:manage':               [Role.ADMIN],
   'dict:product:manage':        [Role.ADMIN],
   'dict:craft:manage':          [Role.ADMIN],
   'dict:price:manage':          [Role.ADMIN],
-  'bom:manage':                 [Role.ADMIN],
 
   // 推送
   'notification:config':        [Role.ADMIN],
 
   // 运维
   'setting:manage':             [Role.ADMIN],
-  'ops:pigsty:view':            [Role.ADMIN],
   'ops:jobs:manage':            [Role.ADMIN],
 
   // 账号管理

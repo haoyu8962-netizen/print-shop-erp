@@ -320,10 +320,6 @@ async function seedNotificationEvents() {
       messageTemplate: '🚚 **交期逾期**\n工单：{orderNo}\n外部销售：{externalSalesName}\n承诺交期：{promisedDate}\n已逾期：{daysOverdue} 天\n当前状态：{status}',
     },
     {
-      eventType: 'STOCK_ALERT',
-      messageTemplate: '📦 **库存告警**\n物料：{materialName}\n当前库存：{currentStock}\n安全库存：{safetyStock}',
-    },
-    {
       eventType: 'DAILY_WORKER_SALARY',
       messageTemplate: '**师傅日薪结算完成**\n工作日期：{date}\n师傅数：{workerCount}\n总金额：¥{totalAmount}',
     },

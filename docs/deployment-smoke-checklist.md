@@ -218,7 +218,7 @@ Do not add pgBackRest credentials to `.env`, CI variables for this app, or git.
 
 ## App Readiness SQL
 
-Open `/owner/pigsty` after deploy or run:
+Run after deploy:
 
 ```sql
 SELECT surface_key, ready_for_search, blockers

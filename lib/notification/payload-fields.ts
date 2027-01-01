@@ -43,7 +43,6 @@ export const NOTIFICATION_PAYLOAD_FIELDS = {
     'daysOverdue',
     'status',
   ],
-  STOCK_ALERT: ['materialName', 'currentStock', 'safetyStock'],
   DAILY_WORKER_SALARY: ['date', 'workerCount', 'totalAmount'],
 } as const satisfies Record<NotificationEvent, readonly string[]>;
 

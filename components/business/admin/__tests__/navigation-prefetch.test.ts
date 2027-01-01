@@ -7,13 +7,10 @@ const ROOT = process.cwd();
 const DENSE_LINK_FILES = [
   'components/business/account/AccountsTable.tsx',
   'components/business/admin/AdminDataTable.tsx',
-  'components/business/bom/BomsTable.tsx',
   'components/business/craft/CraftsTable.tsx',
   'components/business/material/MaterialsTable.tsx',
-  'components/business/party/PartiesTable.tsx',
   'components/business/product/ProductsTable.tsx',
   'components/business/product-category/ProductCategoryNodesTable.tsx',
-  'components/business/purchase/PurchaseOrdersTable.tsx',
 ] as const;
 
 describe('admin navigation prefetch policy', () => {

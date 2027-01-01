@@ -30,11 +30,6 @@ function displayText(value: string | null, fallback: string): string {
   return externalPriceBusinessText(value ?? '') || fallback;
 }
 
-function decimal(value: unknown): string {
-  if (value === null || value === undefined) return '未设置';
-  return String(value);
-}
-
 export function RulePaperWorkspace({
   papers,
   routeBase,
@@ -114,24 +109,12 @@ export function RulePaperWorkspace({
                     </MetaList>
                   </div>
 
-                  <dl className="grid min-w-0 flex-1 basis-56 grid-cols-2 gap-4 text-sm">
-                    <div className="min-w-0">
-                      <dt className="text-xs text-muted-foreground">当前库存</dt>
-                      <dd className="admin-wrap-anywhere tabular-nums">
-                        {`${decimal(paper.currentStock)} ${paper.unit}`}
-                      </dd>
-                    </div>
-                    <div className="min-w-0">
-                      <dt className="text-xs text-muted-foreground">安全库存</dt>
-                      <dd className="admin-wrap-anywhere tabular-nums">
-                        {paper.safetyStock === null
-                          ? '未设置'
-                          : `${decimal(paper.safetyStock)} ${paper.unit}`}
-                      </dd>
-                    </div>
-                  </dl>
-
-                  <div className="flex items-center gap-3 sm:w-32 sm:justify-end">
+                  <div className="flex flex-wrap items-center gap-3 sm:min-w-32 sm:justify-end">
+                    {paper.outOfStock ? (
+                      <StatusBadge tone="warning" dot>
+                        缺货
+                      </StatusBadge>
+                    ) : null}
                     <StatusBadge
                       tone={paper.isActive ? 'success' : 'neutral'}
                       dot={paper.isActive}

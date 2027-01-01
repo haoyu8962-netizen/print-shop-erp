@@ -27,18 +27,8 @@ export async function GET(): Promise<Response> {
   const version = process.env.APP_VERSION ?? 'dev';
   const fallbackTime = new Date().toISOString();
   try {
-    const [, integrityRows, jobs] = await Promise.all([
+    const [, jobs] = await Promise.all([
       db.$queryRaw`SELECT 1`,
-      db.$queryRaw<{ mismatchCount: bigint }[]>`
-        SELECT COUNT(*)::bigint AS "mismatchCount"
-          FROM "Material" m
-          LEFT JOIN (
-            SELECT "materialId", COALESCE(SUM("currentStock"), 0) AS total
-              FROM "MaterialLocationStock"
-             GROUP BY "materialId"
-          ) s ON s."materialId" = m.id
-         WHERE m."currentStock" <> COALESCE(s.total, 0)
-      `,
       getBackgroundJobHealth(),
     ]);
     const expectedBotDigest = configuredSmartBotIdDigest();
@@ -54,11 +44,7 @@ export async function GET(): Promise<Response> {
       expectedVersion: version,
       expectedBotDigest,
     });
-    const inventoryMismatchCount = Number(
-      integrityRows[0]?.mismatchCount ?? 0,
-    );
-    const warnings = [...assessment.warnings];
-    if (inventoryMismatchCount > 0) warnings.push('inventory-summary-mismatch');
+    const warnings = assessment.warnings;
     return NextResponse.json(
       {
         status:
@@ -67,10 +53,6 @@ export async function GET(): Promise<Response> {
             : assessment.status,
         db: 'ok',
         time: jobs.observedAt.toISOString(),
-        inventory: {
-          status: inventoryMismatchCount === 0 ? 'ok' : 'mismatch',
-          mismatchCount: inventoryMismatchCount,
-        },
         // 计数随 body 给出，方便监控做 body 匹配；状态码仍只看
         // assessment.available（原因见文件顶部注释）。
         jobs: {

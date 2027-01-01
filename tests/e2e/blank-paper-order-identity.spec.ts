@@ -148,7 +148,7 @@ test.describe('空白封纸张从录价到建单', () => {
       await page.goto(`/owner/rules/papers/${paper.id}`);
       await page.getByLabel('物料名称', { exact: true }).fill(paper.name.replace(from, to));
       await page.getByRole('button', { name: '保存修改', exact: true }).click();
-      await expect(page.getByText(/^纸张身份仍被产品、价格、用料或历史订单引用/)).toBeVisible();
+      await expect(page.getByText(/^纸张身份仍被产品、价格或历史订单引用/)).toBeVisible();
       expect(await stored()).toEqual(paper);
     }
 

@@ -76,8 +76,7 @@ export function TaskDisputeAdminPanel({
                 </div>
               </dl>
               {/* 审核表单在异议处理后仍保持挂载：revalidate 之后 status 变成终态，
-                  若按 status 卸载，useActionState 里的成功回执会跟着一起丢掉
-                  （同 foreman/materials 页 StockTransactionForm 的注释）。 */}
+                  若按 status 卸载，useActionState 里的成功回执会跟着一起丢掉。 */}
               <TaskDisputeReviewForm
                 disputeId={dispute.id}
                 open={dispute.status === ProductionTaskDisputeStatus.PENDING}

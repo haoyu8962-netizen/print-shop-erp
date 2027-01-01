@@ -25,7 +25,6 @@ const products = [
     },
     referenceImpact: {
       orderCount: 0,
-      bomCount: 0,
       currentExternalPriceRuleCount: 0,
     },
   },
@@ -49,7 +48,6 @@ const products = [
     },
     referenceImpact: {
       orderCount: 0,
-      bomCount: 0,
       currentExternalPriceRuleCount: 0,
     },
   },

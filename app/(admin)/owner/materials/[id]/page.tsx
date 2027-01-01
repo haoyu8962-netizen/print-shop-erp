@@ -15,7 +15,6 @@ export function generateMetadata(props: PageProps) {
 export default function EditOwnerMaterialPage(props: PageProps) {
   return EditMaterialCatalogItem({
     ...props,
-    routeBase: '/owner/materials',
     redirectCategory: MaterialCategory.PAPER,
     redirectBase: RULE_CENTER_HREFS.papers,
   });

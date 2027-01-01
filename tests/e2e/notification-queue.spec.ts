@@ -92,16 +92,16 @@ test('同一分钟发到同一群的同类通知可以按工单号或内容区�
     { eventType: 'ORDER_OVERDUE', messageContent: `🚚 **交期逾期**\n工单：${firstNo}\n已逾期：2 天`, orderId: await createOrder(firstNo), lastAttemptAt: sentAt },
     // 管理员自定义的模板可以不写工单号，页面仍要能对应到工单。
     { eventType: 'ORDER_OVERDUE', messageContent: '工单已逾期，请尽快安排', orderId: await createOrder(secondNo), lastAttemptAt: sentAt },
-    { eventType: 'STOCK_ALERT', messageContent: `📦 **库存告警**\n物料：珠光纸 ${suffix}\n当前库存：1.50`, lastAttemptAt: sentAt },
-    { eventType: 'STOCK_ALERT', messageContent: `📦 **库存告警**\n物料：哑金箔 ${suffix}\n当前库存：2.00`, lastAttemptAt: sentAt, stopped: true },
+    { eventType: 'OUTSOURCE_OVERDUE', messageContent: `⚠️ **外协超期**\n供应商：顺达烫金厂 ${suffix}\n预计回货日：2026/12/01`, lastAttemptAt: sentAt },
+    { eventType: 'OUTSOURCE_OVERDUE', messageContent: `⚠️ **外协超期**\n供应商：永兴覆膜厂 ${suffix}\n预计回货日：2026/12/02`, lastAttemptAt: sentAt, stopped: true },
   ]);
 
   await login(page, { from: '/owner/notifications', username: ADMIN_USERNAME, password: ADMIN_PASSWORD });
   for (const list of [queue(page), history(page)]) {
     await expect(list.locator('tr', { hasText: firstNo })).toHaveCount(1);
     await expect(list.locator('tr', { hasText: secondNo })).toHaveCount(1);
-    await expect(list.locator('tr', { hasText: `珠光纸 ${suffix}` })).toHaveCount(1);
-    await expect(list.locator('tr', { hasText: `哑金箔 ${suffix}` })).toHaveCount(1);
+    await expect(list.locator('tr', { hasText: `顺达烫金厂 ${suffix}` })).toHaveCount(1);
+    await expect(list.locator('tr', { hasText: `永兴覆膜厂 ${suffix}` })).toHaveCount(1);
   }
 
   const dialog = page.getByRole('alertdialog');
@@ -118,11 +118,11 @@ test('同一分钟发到同一群的同类通知可以按工单号或内容区�
   await expect(secondRow).toHaveCount(0);
   expect([await logStatus(first!), await logStatus(second!)]).toEqual(['UNKNOWN', 'SUCCESS']);
 
-  const stoppedRow = queue(page).locator('tr', { hasText: `哑金箔 ${suffix}` });
+  const stoppedRow = queue(page).locator('tr', { hasText: `永兴覆膜厂 ${suffix}` });
   await stoppedRow.getByRole('button', { name: '不再补发', exact: true }).click();
-  await expect(dialog).toContainText(`物料：哑金箔 ${suffix}`);
+  await expect(dialog).toContainText(`供应商：永兴覆膜厂 ${suffix}`);
   await expect(dialog).toContainText(group);
-  await dialog.getByRole('textbox', { name: /不再补发的理由/ }).fill('已电话通知仓库');
+  await dialog.getByRole('textbox', { name: /不再补发的理由/ }).fill('已电话通知外协厂');
   await dialog.getByRole('button', { name: '确认不再补发', exact: true }).click();
   await expect(stoppedRow).toHaveCount(0);
   expect(await logStatus(stopped!)).toBe('FAILED');
@@ -134,12 +134,12 @@ test('处理完末页最后一条后显示剩余的待处理消息，过大的�
   // 补到刚好多出一条，让最早的一条单独占最后一页。
   const existing = await pendingCount();
   const fullPages = Math.max(1, Math.ceil(existing / 25));
-  const oldest = `最早的库存告警 ${suffix}`;
+  const oldest = `最早的外协超期 ${suffix}`;
   await createPendingLogs(channelId, [
     ...Array.from({ length: fullPages * 25 - existing }, (_, index) => ({
-      eventType: 'STOCK_ALERT', messageContent: `库存告警 ${suffix} ${index}`,
+      eventType: 'OUTSOURCE_OVERDUE', messageContent: `外协超期 ${suffix} ${index}`,
     })),
-    { eventType: 'STOCK_ALERT', messageContent: oldest, lastAttemptAt: new Date('2001-01-01T00:00:00Z') },
+    { eventType: 'OUTSOURCE_OVERDUE', messageContent: oldest, lastAttemptAt: new Date('2001-01-01T00:00:00Z') },
   ]);
   expect(await pendingCount()).toBe(fullPages * 25 + 1);
 

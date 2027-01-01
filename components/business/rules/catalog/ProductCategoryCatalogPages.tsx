@@ -1,6 +1,3 @@
-import type { SupplementContext } from '@/lib/form-drafts/model';
-import { supplementReturnHref } from '@/lib/form-drafts/return-context';
-import { SupplementOwnership } from '@/components/business/form-drafts/FormDraftControls';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import {
@@ -59,19 +56,16 @@ export async function ProductCategoryCatalogList({
 }: {
   routeBase: ProductCategoryRouteBase;
 }) {
-  const user = await requirePermission('dict:product:manage');
+  await requirePermission('dict:product:manage');
   const nodes = await listProductCategoryNodes();
 
   return (
     <div className="space-y-6">
       <RuleCenterPageHeader
-        title="产品结构分类 / 用料清单分类"
+        title="产品结构分类"
         effect="immediate"
         actions={
           <>
-          {hasPermission('bom:manage', user.role) ? (
-            <Link href="/owner/boms" className={buttonVariants({ variant: 'outline' })}>用料清单</Link>
-          ) : null}
           <Link href="/owner/rules/product-categories/items" className={buttonVariants({ variant: 'outline' })}>产品资料</Link>
           <Link href={`${routeBase}/new`} className={buttonVariants()}>
             新建产品结构分类
@@ -92,14 +86,10 @@ export async function ProductCategoryCatalogList({
 
 export async function NewProductCategoryCatalogItem({
   routeBase,
-  supplement,
 }: {
   routeBase: ProductCategoryRouteBase;
-  supplement?: SupplementContext | null;
 }) {
-  const actor = await requirePermission('dict:product:manage');
-  if (supplement) await requirePermission(supplement.origin === 'purchase-new' ? 'purchase:manage' : 'bom:manage');
-  const backHref = supplement ? supplementReturnHref(supplement) : routeBase;
+  await requirePermission('dict:product:manage');
   const nodes = await listProductCategoryNodes();
   const parentOptions = nodes
     .filter((node) => node.isActive && !isRetiredProductCategory(node))
@@ -110,18 +100,15 @@ export async function NewProductCategoryCatalogItem({
   return (
     <FormPendingScope>
     <FormPageContainer>
-      <SupplementOwnership actorId={actor.id} context={supplement ?? null} />
       <RuleCenterPageHeader
         lockBackWhilePending
         title="新建产品结构分类"
         effect="immediate"
-        back={supplement ? { href: backHref, label: '返回原录入' } : undefined}
       />
 
       <section className="rounded-xl border bg-card p-6 shadow-sm">
         <ProductCategoryForm
           mode="create"
-          supplement={supplement}
           action={createRuleCenterProductCategoryNodeAction}
           parentOptions={parentOptions}
           routeBase={routeBase}

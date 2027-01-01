@@ -18,7 +18,7 @@ const validSession = { user: { id: 'actor' }, expires: '2099-01-01T00:00:00.000Z
 function request(path: string, auth: unknown = null) {
   return Object.assign(new NextRequest(`https://erp.example${path}`), { auth }) as NextAuthRequest;
 }
-it.each(['/api/orders/order-1/pdf', '/api/salary/piecework-settlements/export', '/api/admin/inventory-count/materials'])('keeps %s protected with JSON 401 rather than login HTML', async (path) => {
+it.each(['/api/orders/order-1/pdf', '/api/salary/piecework-settlements/export', '/api/owner/analytics/export'])('keeps %s protected with JSON 401 rather than login HTML', async (path) => {
   expect(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url: path })).toBe(true);
   const response = await invoke(request(path));
   expect(response.status).toBe(401);

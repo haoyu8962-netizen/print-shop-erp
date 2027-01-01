@@ -152,7 +152,7 @@ it('carries list context onto the breadcrumb parent only for the same parent pat
 
   render('/owner/agent-bills?period=2026-08&status=OPEN&page=2');
   await vi.waitFor(() => expect(parentHref()).toBe('/owner/agent-bills?period=2026-08&status=OPEN&page=2'));
-  render('/owner/purchases?page=2');
+  render('/owner/materials?page=2');
   await vi.waitFor(() => expect(parentHref()).toBe('/owner/agent-bills'));
   render(null);
   await vi.waitFor(() => expect(parentHref()).toBe('/owner/agent-bills'));

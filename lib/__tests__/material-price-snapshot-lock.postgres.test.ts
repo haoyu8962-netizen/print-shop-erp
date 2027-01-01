@@ -1,11 +1,7 @@
-import { acquireWarehouseStockLock } from '@/lib/warehouse-coordination';
 import 'dotenv/config';
 
 import { Client } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
-import { TxDirection } from '../../generated/prisma/enums';
-import { db } from '../db';
-import { applyMaterialStockMovement } from '../material';
 import { PRICE_RULE_SNAPSHOT_LOCK_KEY } from '../price/rule-snapshot-lock';
 
 vi.mock('server-only', () => ({}));
@@ -106,78 +102,4 @@ postgresDescribe.sequential('material price-snapshot lock · PostgreSQL', () => 
       await Promise.all([reader.end(), writer.end()]);
     }
   });
-
-  it('报价持有共享快照锁时，真实库存移动不等待 Material 行锁', async () => {
-    if (!databaseUrl) return;
-    const [paper, location, operator] = await Promise.all([
-      db.material.findFirst({
-        where: { category: 'PAPER', isActive: true },
-        select: { id: true },
-        orderBy: { id: 'asc' },
-      }),
-      db.warehouseLocation.findFirst({
-        where: { isActive: true, warehouse: { isActive: true } },
-        select: { id: true },
-        orderBy: { id: 'asc' },
-      }),
-      db.user.findFirst({
-        where: { isActive: true },
-        select: { id: true },
-        orderBy: { id: 'asc' },
-      }),
-    ]);
-    if (!paper || !location || !operator) {
-      throw new Error('并发回归测试需要 seed 后的在用纸张、库位和账号');
-    }
-
-    const reader = new Client({ connectionString: databaseUrl });
-    await reader.connect();
-    try {
-      await reader.query('BEGIN');
-      await reader.query(
-        'SELECT pg_advisory_xact_lock_shared(hashtext($1))',
-        [PRICE_RULE_SNAPSHOT_LOCK_KEY],
-      );
-      await reader.query('SELECT "id" FROM "Material" WHERE "id" = $1', [
-        paper.id,
-      ]);
-
-      class RollbackMovement extends Error {}
-      const movement = db
-        .$transaction(
-          async (tx) => {
-            await acquireWarehouseStockLock(tx);
-            await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
-            await applyMaterialStockMovement(tx, {
-              materialId: paper.id,
-              locationId: location.id,
-              direction: TxDirection.IN,
-              quantity: '1',
-              reasonType: 'QUOTE_LOCK_REGRESSION',
-              unitCost: null,
-              remark: '测试事务必须回滚',
-              operatorId: operator.id,
-            });
-            throw new RollbackMovement();
-          },
-          { maxWait: 5_000, timeout: 5_000 },
-        )
-        .catch((error: unknown) => {
-          if (!(error instanceof RollbackMovement)) throw error;
-        });
-
-      const observed = await Promise.race([
-        movement.then(() => 'completed' as const),
-        new Promise<'timeout'>((resolve) =>
-          setTimeout(() => resolve('timeout'), 1_000),
-        ),
-      ]);
-      await reader.query('ROLLBACK');
-      await movement;
-      expect(observed).toBe('completed');
-    } finally {
-      await reader.query('ROLLBACK').catch(() => undefined);
-      await reader.end();
-    }
-  }, 10_000);
 });

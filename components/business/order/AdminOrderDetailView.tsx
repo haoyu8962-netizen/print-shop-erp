@@ -272,8 +272,8 @@ export function AdminOrderDetailView({ simpleProduction, productionOwners, model
             <p>{model.shipments.length > 1 ? `第 ${shipment.sequence} 票：` : ''}{shipment.name} {shipment.phone}</p><strong>{shipment.address || '未填写收货地址'}</strong>
             {shipment.trackingNo ? <p>{shipment.carrier} {shipment.trackingNo}</p> : null}<small>{shipment.items.join('、')}</small>
           </li>)}</ol> : <p className={styles.emptyHint}>未填写收货地址{canEdit ? <>，<Link href={`/orders/${model.id}/edit`}>去编辑页补充</Link></> : null}</p>}</section> : null}
-          {/* 原先这里单独有一个 h2「生产记录」，紧跟着同级标题「生产、用料与计件记录」（审查 D-12）。
-              锚点改由包住生产各区块的分组承担，页内导航「生产记录」仍定位到这里。 */}
+          {/* 锚点由包住生产各区块的分组承担，页内导航「生产记录」定位到这里；
+              分组内的「生产与计件记录」是唯一的同级标题。 */}
           <section id="order-production-records" tabIndex={-1} aria-label="生产记录" className={styles.historyGroup}>
           {renderSections(['detail-production-records', 'detail-business-records'])}
           {(!simpleProduction || model.works.length > 0) && <section className={styles.ledger} aria-label="报工流水">

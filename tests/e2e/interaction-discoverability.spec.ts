@@ -27,30 +27,17 @@ test('从外协列表选择工单后真实创建外协', async ({ page }) => {
   await expect(page.getByRole('row').filter({ hasText: supplierName })).toBeVisible();
 });
 
-for (const width of [375, 1280]) test(`管理员 ${width}px 从导航找到用料和供应商，采购管理链接保留输入`, async ({ page }) => {
+for (const width of [375, 1280]) test(`管理员 ${width}px 从导航的基础资料找到物料`, async ({ page }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width, height: 852 });
   await login(page, { username: E2E_USERS.owner!.username, password: E2E_PASSWORD, from: '/owner' });
   if (width === 375) await page.getByRole('button', { name: '打开/关闭侧边栏菜单', exact: true }).click();
   const dictionary = page.getByRole('button', { name: /^基础资料\s*(展开|收起)$/ });
   if (await dictionary.getAttribute('aria-expanded') !== 'true') await dictionary.click();
-  await page.getByRole('link', { name: '用料清单', exact: true }).click();
-  await expect(page).toHaveURL(/\/owner\/boms$/);
-  if (width === 375) await page.getByRole('button', { name: '打开/关闭侧边栏菜单', exact: true }).click();
-  await page.getByRole('link', { name: '客户/供应商', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '客户/供应商', exact: true })).toBeVisible();
-  await page.goto('/owner/purchases/new');
-  await page.getByLabel('采购数量', { exact: true }).fill('123');
-  await page.getByLabel('单位成本（选填）', { exact: true }).fill('2.5');
-  await page.getByLabel('备注（选填）', { exact: true }).fill('保留采购录入');
-  await expect(page.getByLabel('采购数量', { exact: true })).toHaveValue('123');
-  await expect(page.getByLabel('单位成本（选填）', { exact: true })).toHaveValue('2.5');
-  await page.getByRole('link', { name: '管理供应商', exact: true }).click();
-  await expect(page.getByRole('combobox', { name: '类型', exact: true })).toHaveValue('suppliers');
-  await page.getByRole('link', { name: '返回原录入', exact: true }).click();
-  await expect(page.getByLabel('采购数量', { exact: true })).toHaveValue('123');
-  await expect(page.getByLabel('单位成本（选填）', { exact: true })).toHaveValue('2.5');
-  await expect(page.getByLabel('备注（选填）', { exact: true })).toHaveValue('保留采购录入');
+  await page.getByRole('link', { name: '物料', exact: true }).click();
+  await expect(page).toHaveURL(/\/owner\/materials$/);
+  await expect(page.getByRole('heading', { name: '物料', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: '新建物料', exact: true })).toBeVisible();
 });
 
 test('外协列表引导到工单列表，规则中心只有一个薪酬入口', async ({ page }) => {
@@ -69,9 +56,8 @@ test('外协列表引导到工单列表，规则中心只有一个薪酬入口',
 for (const role of ['sales', 'workerHandPress'] as const) {
   test(`${role} 无字典管理入口且深链接拒绝`, async ({ page }) => {
     await login(page, { username: E2E_USERS[role]!.username, password: E2E_PASSWORD });
-    await expect(page.getByRole('link', { name: '用料清单', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: '客户/供应商', exact: true })).toHaveCount(0);
-    for (const path of ['/owner/boms', '/owner/parties', '/foreman/outsource/new']) {
+    await expect(page.getByRole('link', { name: '物料', exact: true })).toHaveCount(0);
+    for (const path of ['/owner/materials', '/owner/rules/papers', '/foreman/outsource/new']) {
       await page.goto(path);
       await expect(page).not.toHaveURL(new RegExp(path));
     }

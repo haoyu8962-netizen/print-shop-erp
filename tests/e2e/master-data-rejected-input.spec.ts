@@ -4,7 +4,7 @@ import { ADMIN_PASSWORD, ADMIN_USERNAME, login, uniqueSuffix, withDb } from './_
 
 // 账号、产品、通知目标和通知规则保存未通过时，页面上其他已填内容保持不变，改正提示项即可保存。
 
-const RULE_EVENT = 'STOCK_ALERT';
+const RULE_EVENT = 'OUTSOURCE_OVERDUE';
 
 async function signIn(page: Page, from: string) {
   await login(page, { from, username: ADMIN_USERNAME, password: ADMIN_PASSWORD });
@@ -110,26 +110,26 @@ test.describe('通知规则', () => {
   });
 
   test('启用规则但没有选群时，已改的模板和启用状态保持页面内容', async ({ page }) => {
-    await writeRule({ channelIds: [], messageTemplate: '库存预警 {materialName}', isActive: false });
+    await writeRule({ channelIds: [], messageTemplate: '外协超期 {supplierName}', isActive: false });
     await signIn(page, `/owner/notifications/rules/${RULE_EVENT}`);
     const enabled = page.getByRole('checkbox', { name: '启用此规则' });
     // 复选框的名称由页面脚本关联；关联完成说明页面已可操作。
     await expect(enabled).toHaveAttribute('aria-labelledby', /.+/);
     const template = page.getByRole('textbox', { name: '消息模板（Markdown）' });
-    await template.fill('库存不足：{materialName}，请尽快补货');
+    await template.fill('外协超期：{supplierName}，请尽快催货');
     await enabled.setChecked(true);
     await page.getByRole('button', { name: '保存修改', exact: true }).click();
 
     await expect(page.locator('form')).toContainText('启用规则时必须至少选择 1 个群');
-    await expect(template).toHaveValue('库存不足：{materialName}，请尽快补货');
+    await expect(template).toHaveValue('外协超期：{supplierName}，请尽快催货');
     await expect(enabled).toBeChecked();
-    expect(await readRule()).toEqual({ channelIds: [], messageTemplate: '库存预警 {materialName}', isActive: false });
+    expect(await readRule()).toEqual({ channelIds: [], messageTemplate: '外协超期 {supplierName}', isActive: false });
 
     await enabled.setChecked(false);
     await page.getByRole('button', { name: '保存修改', exact: true }).click();
     await expect(page).toHaveURL(/\/owner\/notifications($|\?)/);
     expect(await readRule()).toEqual({
-      channelIds: [], messageTemplate: '库存不足：{materialName}，请尽快补货', isActive: false,
+      channelIds: [], messageTemplate: '外协超期：{supplierName}，请尽快催货', isActive: false,
     });
   });
 });

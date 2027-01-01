@@ -7,7 +7,7 @@ import {
   ScopedPageHeader,
 } from '@/components/business/form/FormPendingScope';
 
-const back = { href: '/owner/boms', label: '返回用料清单' };
+const back = { href: '/owner/rules/papers', label: '返回纸张' };
 
 function backTag(html: string) {
   return html.match(/<a[^>]*data-slot="page-header-back"[^>]*>/)?.[0] ?? '';
@@ -16,7 +16,7 @@ function backTag(html: string) {
 describe('PageHeader back pending', () => {
   it('locks the back link while pending, like PendingLink', () => {
     const tag = backTag(renderToStaticMarkup(<PageHeader title="新建" back={{ ...back, pending: true }} />));
-    expect(tag).toContain('href="/owner/boms"');
+    expect(tag).toContain('href="/owner/rules/papers"');
     expect(tag).toContain('aria-disabled="true"');
     expect(tag).toContain('tabindex="-1"');
     expect(tag).toContain('pointer-events-none');
@@ -32,7 +32,7 @@ describe('PageHeader back pending', () => {
   it('leaves idle and pending-less back links navigable', () => {
     for (const b of [{ ...back, pending: false }, back]) {
       const tag = backTag(renderToStaticMarkup(<PageHeader title="新建" back={b} />));
-      expect(tag).toContain('href="/owner/boms"');
+      expect(tag).toContain('href="/owner/rules/papers"');
       expect(tag).not.toContain('aria-disabled');
       expect(tag).not.toContain('tabindex');
     }
@@ -46,7 +46,7 @@ describe('PageHeader back pending', () => {
         </FormPendingScope>,
       ),
     );
-    expect(tag).toContain('href="/owner/boms"');
+    expect(tag).toContain('href="/owner/rules/papers"');
     expect(tag).not.toContain('aria-disabled');
   });
 });

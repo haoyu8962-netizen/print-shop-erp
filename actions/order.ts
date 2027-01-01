@@ -11,7 +11,6 @@ import {
   createReworkOrderSchema,
   cancelOrderSchema,
   cancelReworkOrderSchema,
-  shipOrderSchema,
   updateEditableOrderSchema,
   setOrderUrgentSchema,
   setOrderSfCollectSchema,
@@ -32,7 +31,6 @@ import {
   createOrder,
   submitOrder,
   cancelOrder,
-  shipOrder,
   finishOrder,
   updateOrderFields,
   setOrderUrgent,
@@ -344,102 +342,6 @@ export async function cancelReworkOrderAction(
   // 保留的提成与待补发仍计入工资页，与 actions/production-dispatch.ts 一致。
   revalidatePath('/owner/salary/piecework');
   revalidatePath('/worker/salary');
-  return { status: 'success' };
-}
-
-// COMPLETED → SHIPPED. ADMIN per `order:ship` permission.
-// FormData carries optional trackingNo (运单号).
-export async function shipOrderAction(
-  orderId: string,
-  _prev: OrderMutationResult | null,
-  formData: FormData,
-): Promise<OrderMutationResult> {
-  const actor = await requirePermission('order:ship');
-
-  const shipmentIds = formData.getAll('shipmentId');
-  const shipmentTrackingNos = formData.getAll('shipmentTrackingNo');
-  const shipmentWeights = formData.getAll('shipmentWeightKg');
-  const shipmentProvinces = formData.getAll('shipmentDestinationProvince');
-  const shipmentShippingFees = formData.getAll('shipmentShippingFee');
-  const shipmentPackingFees = formData.getAll('shipmentPackingMaterialFee');
-  const shipmentChargeReasons = formData.getAll('shipmentChargeOverrideReason');
-  const hasMatchingOptionalShape = (values: FormDataEntryValue[]) =>
-    values.length === 0 || values.length === shipmentIds.length;
-  const hasValidWeightShape =
-    shipmentWeights.length === 0 || shipmentWeights.length === shipmentIds.length;
-  const shipments =
-    shipmentIds.length === shipmentTrackingNos.length &&
-    hasValidWeightShape &&
-    hasMatchingOptionalShape(shipmentProvinces) &&
-    hasMatchingOptionalShape(shipmentShippingFees) &&
-    hasMatchingOptionalShape(shipmentPackingFees) &&
-    hasMatchingOptionalShape(shipmentChargeReasons)
-      ? shipmentIds.map((shipmentId, index) => ({
-          shipmentId,
-          trackingNo: shipmentTrackingNos[index],
-          ...(shipmentWeights.length > 0
-            ? { weightKg: shipmentWeights[index] }
-            : {}),
-          ...(shipmentProvinces.length > 0
-            ? { destinationProvince: shipmentProvinces[index] }
-            : {}),
-          ...(shipmentShippingFees.length > 0
-            ? { shippingFee: shipmentShippingFees[index] }
-            : {}),
-          ...(shipmentPackingFees.length > 0
-            ? { packingMaterialFee: shipmentPackingFees[index] }
-            : {}),
-          ...(shipmentChargeReasons.length > 0
-            ? {
-                customerChargeOverrideReason:
-                  shipmentChargeReasons[index],
-              }
-            : {}),
-        }))
-      : [
-          {
-            shipmentId: null,
-            trackingNo: null,
-            weightKg: null,
-            destinationProvince: null,
-            shippingFee: null,
-            packingMaterialFee: null,
-            customerChargeOverrideReason: null,
-          },
-        ];
-  const parsed = shipOrderSchema.safeParse({
-    expectedRevision: formData.get('expectedRevision'),
-    expectedEditVersion: formData.get('expectedEditVersion'),
-    expectedWorkOrderVersion: formData.get('expectedWorkOrderVersion'),
-    expectedPriceRevision: formData.get('expectedPriceRevision'),
-    idempotencyKey: formData.get('idempotencyKey'),
-    trackingNo: formData.get('trackingNo'),
-    shipments,
-  });
-  if (!parsed.success) {
-    return { status: 'invalid', fieldErrors: collectFieldErrorsDeep(parsed.error.issues) };
-  }
-
-  try {
-    await shipOrder(
-      orderId,
-      actor,
-      parsed.data,
-    );
-  } catch (err) {
-    if (err instanceof OrderInvariantError) {
-      return { status: 'error', message: err.message };
-    }
-    if (err instanceof InvalidOrderTransitionError) {
-      return { status: 'error', message: err.message };
-    }
-    throw err;
-  }
-
-  revalidatePath('/orders');
-  revalidatePath(`/orders/${orderId}`);
-  for (const path of ['/orders/production', '/worker/tasks', '/worker/orders', '/worker/salary', '/owner/salary/piecework']) revalidatePath(path);
-  revalidatePath(`/worker/orders/${orderId}`);
   return { status: 'success' };
 }
 

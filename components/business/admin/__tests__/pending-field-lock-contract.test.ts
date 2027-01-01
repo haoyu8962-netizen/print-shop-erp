@@ -9,10 +9,8 @@ const LOCKED_FORM_FILES = [
   'setting/SettingsForm.tsx',
 ] as const;
 const LOCKED_NAVIGATION_FORM_FILES = [
-  'bom/BomForm.tsx',
   'craft/CraftForm.tsx',
   'product-category/ProductCategoryForm.tsx',
-  'purchase/PurchaseOrderForm.tsx',
 ] as const;
 
 describe('pending mutation field locks', () => {

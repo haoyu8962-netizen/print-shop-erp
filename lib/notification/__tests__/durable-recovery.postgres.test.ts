@@ -26,7 +26,7 @@ vi.mock('../webhook', async (importActual) => ({
 
 const postgres = disposableDatabase ? describe : describe.skip;
 const prefix = `recovery_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
-const stock = { materialName: '珠光纸', currentStock: '1.50', safetyStock: '5.00' };
+const overdue = { outsourceId: 'outsource-recovery', supplierName: '顺达烫金厂', orderNo: 'GD-RECOVERY', daysOverdue: 2, expectedDate: '2026/12/01' };
 const ok: WebhookResult = { ok: true, retries: 0 };
 const unknown: WebhookResult = { ok: false, retries: 0, unknown: true, errorMessage: 'response lost after send' };
 const limited: WebhookResult = { ok: false, retries: 0, retryable: true, errorMessage: 'http 429' };
@@ -38,12 +38,12 @@ let round = 0;
 /** 已发出的「群地址 → 内容」，按发送先后排列。 */
 const sent = () => transport.send.mock.calls.map(([url, content]) => ({ url, content }));
 
-async function twoGroups(template = '库存预警 {materialName}') {
+async function twoGroups(template = '外协超期 {supplierName}') {
   round += 1;
   const first = await createGroup(prefix, `first_${round}`);
   const second = await createGroup(prefix, `second_${round}`);
-  restoreRule = await replaceRule('STOCK_ALERT', [first.id, second.id], template);
-  const job = await createNotificationJob('STOCK_ALERT', stock);
+  restoreRule = await replaceRule('OUTSOURCE_OVERDUE', [first.id, second.id], template);
+  const job = await createNotificationJob('OUTSOURCE_OVERDUE', overdue);
   return { first, second, job };
 }
 
@@ -80,16 +80,16 @@ postgres('通知投递中断后的恢复', () => {
       expect(interrupted).toMatchObject({ status: BackgroundJobStatus.DEAD, lastErrorCode: 'NotificationDeliveryUnknownError' });
       expect(await deliveryLogs(job.dedupeKey)).toHaveLength(2);
       expect(await deliveryLog(job.dedupeKey, second.id)).toMatchObject({
-        status: NotificationStatus.RETRYING, errorMessage: 'delivery not started', messageContent: '库存预警 珠光纸' });
+        status: NotificationStatus.RETRYING, errorMessage: 'delivery not started', messageContent: '外协超期 顺达烫金厂' });
 
       // 核对期间改了模板和收件群，未发送的群仍按原目标、原内容补发。
-      await db.notificationRule.update({ where: { eventType: 'STOCK_ALERT' }, data: { messageTemplate: '新模板', channelIds: [first.id] } });
+      await db.notificationRule.update({ where: { eventType: 'OUTSOURCE_OVERDUE' }, data: { messageTemplate: '新模板', channelIds: [first.id] } });
       expect(await resolve(job.dedupeKey, first.id, resolution)).toMatchObject({ rearmed: true, completed: false });
       expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
 
       expect(sent()).toEqual([
-        { url: first.webhookUrl, content: '库存预警 珠光纸' },
-        { url: second.webhookUrl, content: '库存预警 珠光纸' },
+        { url: first.webhookUrl, content: '外协超期 顺达烫金厂' },
+        { url: second.webhookUrl, content: '外协超期 顺达烫金厂' },
       ]);
       expect(await deliveryLog(job.dedupeKey, second.id)).toMatchObject({ status: NotificationStatus.SUCCESS, errorMessage: null });
     });
@@ -113,7 +113,7 @@ postgres('通知投递中断后的恢复', () => {
       transport.send.mockResolvedValueOnce(ok).mockResolvedValueOnce(limited);
       expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.PENDING });
 
-      await db.notificationRule.update({ where: { eventType: 'STOCK_ALERT' }, data: change({ first }) });
+      await db.notificationRule.update({ where: { eventType: 'OUTSOURCE_OVERDUE' }, data: change({ first }) });
       expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
 
       expect(sent()).toHaveLength(2);
@@ -157,7 +157,7 @@ postgres('通知投递中断后的恢复', () => {
 
     it('停用规则后重新领取，任务仍停在待人工核对', async () => {
       const { first, job } = await interruptedAfterUnknown(4);
-      await db.notificationRule.update({ where: { eventType: 'STOCK_ALERT' }, data: { isActive: false } });
+      await db.notificationRule.update({ where: { eventType: 'OUTSOURCE_OVERDUE' }, data: { isActive: false } });
 
       await runJobOnce(job.id);
 
@@ -314,7 +314,7 @@ postgres('通知投递中断后的恢复', () => {
       ['原群停用', async (channelId: string) => { await db.notificationChannel.update({ where: { id: channelId }, data: { isActive: false } }); }],
     ])('%s：保留人工指定的群和内容，不发给新规则中的群', async (_name, block) => {
       const { first, second, job } = await twoGroups();
-      await db.notificationRule.update({ where: { eventType: 'STOCK_ALERT' }, data: { channelIds: [first.id] } });
+      await db.notificationRule.update({ where: { eventType: 'OUTSOURCE_OVERDUE' }, data: { channelIds: [first.id] } });
       transport.send.mockResolvedValueOnce(unknown);
       await runJobOnce(job.id);
       await resolve(job.dedupeKey, first.id, 'NOT_DELIVERED_RETRY');
@@ -323,8 +323,8 @@ postgres('通知投递中断后的恢复', () => {
       while (exhausted.status === BackgroundJobStatus.PENDING) exhausted = await runJobOnce(job.id);
       expect(exhausted.status).toBe(BackgroundJobStatus.DEAD);
 
-      await db.notificationRule.update({ where: { eventType: 'STOCK_ALERT' }, data: { channelIds: [second.id], messageTemplate: '新模板' } });
-      const repeated = await enqueueNotificationJob('STOCK_ALERT', stock, { dedupeKey: job.dedupeKey });
+      await db.notificationRule.update({ where: { eventType: 'OUTSOURCE_OVERDUE' }, data: { channelIds: [second.id], messageTemplate: '新模板' } });
+      const repeated = await enqueueNotificationJob('OUTSOURCE_OVERDUE', overdue, { dedupeKey: job.dedupeKey });
 
       expect(repeated).toEqual({ jobId: job.id, created: false, requeued: false });
       expect(await db.backgroundJob.findUniqueOrThrow({ where: { id: job.id } })).toEqual(exhausted);
@@ -334,7 +334,7 @@ postgres('通知投递中断后的恢复', () => {
       await db.notificationChannel.update({ where: { id: first.id }, data: { isActive: true } });
       expect(await retryDeadBackgroundJob(job.id)).toBe(true);
       expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
-      expect(sent()).toEqual([{ url: first.webhookUrl, content: '库存预警 珠光纸' }]);
+      expect(sent()).toEqual([{ url: first.webhookUrl, content: '外协超期 顺达烫金厂' }]);
       expect(await deliveryLogs(job.dedupeKey)).toMatchObject([{ channelId: first.id, status: NotificationStatus.SUCCESS }]);
     });
   });
@@ -458,7 +458,7 @@ postgres('通知投递中断后的恢复', () => {
       transport.send.mockResolvedValue(limited);
       expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.PENDING });
 
-      await db.notificationRule.update({ where: { eventType: 'STOCK_ALERT' }, data: { isActive: false } });
+      await db.notificationRule.update({ where: { eventType: 'OUTSOURCE_OVERDUE' }, data: { isActive: false } });
       expect(await runJobOnce(job.id)).toMatchObject({ status: BackgroundJobStatus.SUCCEEDED });
 
       expect(sent()).toHaveLength(2);

@@ -39,7 +39,7 @@ inventory: UI现状盘点.md
 - 唯一口径：`lib/dashboard/format.ts` `formatMoney`（`¥ 1,234.56`）/ `formatMoneyPlain`；4 位单价 `formatUnitPrice`。
 - 步骤：
   1. `lib/order/sales-list-presentation.ts:98 formatMoney` 改名 `formatSalesAmountPlain` 并委托 `formatMoneyPlain`；调用点（`components/business/order/SalesOrdersList.tsx`、`components/business/order/SalesOrderDetailView.tsx`）改为 `formatMoney`。
-  2. 删除 14 个私有函数：`components/business/order/AdminOrderDecisionPanel.tsx:946`、`components/business/order/AdminOrderWorkspace.tsx:489`、`components/business/order/AdminOrderWorkspaceList.tsx:428`、`components/business/order/SubmitOrderButton.tsx:8`、`components/business/order/AdminOrderEditor.tsx:132`、`components/business/order/OrderSavedConfiguration.tsx:21`、`OrderChangeReviewForm.tsx:107,111`、`components/business/order/OrderForm.tsx:627`、`components/business/order/ExternalSalesOrderFormRail.tsx:61`、原 `CsPayrollPaymentForm`（客服工资已退役，`3bb2e21a`）、`components/business/price/ExternalSalesPriceTierGroupEditor.tsx:354`、`app/(admin)/foreman/materials/page.tsx:36`；图表轴 `SalesRankingChart.tsx:141,151` 保留但改为包 `formatMoneyPlain`。
+  2. 删除 14 个私有函数：`components/business/order/AdminOrderDecisionPanel.tsx:946`、`components/business/order/AdminOrderWorkspace.tsx:489`、`components/business/order/AdminOrderWorkspaceList.tsx:428`、`components/business/order/SubmitOrderButton.tsx:8`、`components/business/order/AdminOrderEditor.tsx:132`、`components/business/order/OrderSavedConfiguration.tsx:21`、`OrderChangeReviewForm.tsx:107,111`、`components/business/order/OrderForm.tsx:627`、`components/business/order/ExternalSalesOrderFormRail.tsx:61`、原 `CsPayrollPaymentForm`（客服工资已退役，`3bb2e21a`）、`components/business/price/ExternalSalesPriceTierGroupEditor.tsx:354`、原车间用料页（2026-12-30 已删除）；图表轴 `SalesRankingChart.tsx:141,151` 保留但改为包 `formatMoneyPlain`。
   3. 88 处内联 `toFixed` / `Intl.NumberFormat` / 带小数位 `toLocaleString` 逐处替换（清单 = `scripts/ui-tokens/baseline.json` 中 `rule: "money"` 的 51 文件；最重：原客服工资明细页 13 处（已退役，`3bb2e21a`）、`components/business/order/AdminOrderWorkspace.tsx` 10、`components/business/order/OrderForm.tsx` 8、`foreman/outsource/[id]/page.tsx` 7、`components/business/order/OrderChangeReviewForm.tsx` 7）。
   4. 差额显示（`deltaMoney`、带符号金额）统一进 `lib/dashboard/format.ts` 新增 `formatMoneyDelta`。
 - 验收：`scripts/ui-tokens/baseline.json` 中 `money` 条目清零；全仓 `¥` 后统一一个空格（`grep -rn "¥{" app components` 为 0）；`lib/dashboard/__tests__` 覆盖 delta、null、负数；`SalesOrdersList` / `OrdersTable` 快照测试更新说明写进 commit。
@@ -47,7 +47,7 @@ inventory: UI现状盘点.md
 - 完成记录：`lib/dashboard/format.ts` 新增 `formatMoneyDelta`；`lib/order/sales-list-presentation.ts` 同名异义 `formatMoney` 删除；14 个页面级 money 函数删除；88 处内联格式化与约 45 处 `¥ ${服务端字符串}` 直拼全部改走共享 formatter（含 `agent-bills/page.tsx:81`、`bills/archive/[id]/page.tsx:92` 两处原本渲染成 `¥ ¥ 1.00` 的双前缀缺陷）；`OrderCostEntry.unitPrice`（Decimal 12,4）改 `formatUnitPrice`。门禁 `money` 规则收紧为金额形态并新增拦 `¥ ${…}` 直拼；`scripts/ui-tokens/baseline.json` 的 `money` 待迁移条目清零，非金额命中（文件大小、百分比、数量、图表刻度）与下列遗留登记为 `permanent`（带理由）。约 20 个测试文件断言随 `¥ 1,234.56` 口径更新，无删除。
 - **遗留处置（2026-09-09 定案）**：
   1. 阶梯价与费率：新增 `lib/format/unit-price.ts formatRate`（2–4 位小数去尾零），`ExternalSalesPriceTierGroupEditor` 标签与差额、`visual-fixture` 两文件、计件 / 时薪 / 规则费率 4 处全部改走；对应 permanent 豁免删除；`components/business/price/__tests__/ExternalSalesPriceTierGroupEditor.test.tsx` 11 处断言更新。
-  2. `components/business/order/ShipOrderForm.tsx:23` 用户输入运费回显：保留原样回显，permanent。原 `CsPayrollPaymentForm` 的非数字兜底已随客服工资退役（`3bb2e21a`），不再适用此豁免。
+  2. 原 `ShipOrderForm`（2026-12-30 已删除） 用户输入运费回显：保留原样回显，permanent。原 `CsPayrollPaymentForm` 的非数字兜底已随客服工资退役（`3bb2e21a`），不再适用此豁免。
 
 ## P1
 
@@ -88,7 +88,7 @@ inventory: UI现状盘点.md
 
 ### P1-2 裸表补横滚容器（§5.1、§8） — ✅ 2026-09-09 完成
 
-- 文件：`app/(admin)/foreman/materials/page.tsx:96`、`app/(admin)/owner/pigsty/page.tsx`（6 张表）、`app/(admin)/owner/salary/daily/page.tsx`、`owner/salary/hourly/page.tsx`、`owner/salary/piecework/page.tsx`、原客服工资列表页（已退役，`3bb2e21a`）、`app/(admin)/owner/background-jobs/page.tsx`、`app/(admin)/owner/notifications/page.tsx`（4 张表）。
+- 文件：原车间用料页（2026-12-30 已删除）、原 Pigsty 运维页（6 张表，2026-12-30 已删除）、`app/(admin)/owner/salary/daily/page.tsx`、`owner/salary/hourly/page.tsx`、`owner/salary/piecework/page.tsx`、原客服工资列表页（已退役，`3bb2e21a`）、`app/(admin)/owner/background-jobs/page.tsx`、`app/(admin)/owner/notifications/page.tsx`（4 张表）。
 - 验收：`admin-responsive` 在 375×667 与 393×852 无 `root-horizontal-overflow` / `viewport-x`；表格容器可键盘聚焦。
 - 代价：8 文件。
 - 完成记录：盘点时这 8 页其实已有手写 `role="region" tabIndex={0} overflow-x-auto` 包裹（无横向溢出风险），缺的是共享语义与滚动提示；17 个包裹全部替换为 `TableScrollArea`（自带 scroll cue，`piecework/page.tsx` 两张表补上了原本缺失的焦点圈）。剩余同形手写包裹 15 处登记为 P2-11。
@@ -142,7 +142,7 @@ inventory: UI现状盘点.md
 
 ### P2-8 空态措辞与工厂（§5.5） — ✅ 2026-09-09 完成
 
-- 文件：`components/ui-business/empty-state-copy.ts`（删「还没有X」工厂，或改为「暂无X」并接入 `EmptyState` 默认值）、`components/business/admin/AdminDataTable.tsx:77`；内联 `暂无X。`（带句号）10 处（`foreman/outsource/page.tsx:35`、原客服工资明细页（已退役，`3bb2e21a`）、`orders/[id]/page.tsx:1848`、`components/business/production/TaskDisputePanel.tsx:86`、`components/business/production/TaskDisputeAdminPanel.tsx:48`、`components/business/bill/BillCostEntryList.tsx:38` 等）去句号或换 `EmptyState`；三张图表 `暂无数据` 抽公共。「暂无法预测 / 计算」5 处移交文案任务。
+- 文件：`components/ui-business/empty-state-copy.ts`（删「还没有X」工厂，或改为「暂无X」并接入 `EmptyState` 默认值）、`components/business/admin/AdminDataTable.tsx:77`；内联 `暂无X。`（带句号）10 处（`foreman/outsource/page.tsx:35`、原客服工资明细页（已退役，`3bb2e21a`）、`orders/[id]/page.tsx:1848`、`components/business/production/TaskDisputePanel.tsx:86`、`components/business/production/TaskDisputeAdminPanel.tsx:48`、原 `BillCostEntryList`（2026-12-30 已删除） 等）去句号或换 `EmptyState`；三张图表 `暂无数据` 抽公共。「暂无法预测 / 计算」5 处移交文案任务。
 - 验收：`grep -rn "还没有\|暂无.*。" app components` 为 0。
 - 代价：约 15 文件。
 - 完成记录：`components/ui-business/empty-state-copy.ts` 工厂改为「暂无X」/「没有匹配的X」（`EmptyState` 的 no-data / no-result 默认标题随之统一，5 个测试文件断言更新）；8 处纯空态短句去句号（外协单、包装组、工资发放流水、补录成本、异议记录 ×2、暂无修改、已停用记录）。带后续引导的整句（「暂无后台任务。通知……会落在这里。」等 10 处）是空态说明而非标题，保留。「暂无法预测 / 计算」5 处仍移交文案任务。
@@ -194,13 +194,13 @@ inventory: UI现状盘点.md
 
 > **状态（2026-09-29）：已完成。** 73 处 `<select`、全部原生 `<textarea` 与 14 处可见原生 `<input` 已迁到 `NativeSelect` / `Textarea` / `Input`（同一规格 `components/ui/field-styles.ts`），eslint 在业务范围禁止三者复发。记录见 [`audits/2026-09-29-ui-remediation-plan.md`](audits/2026-09-29-ui-remediation-plan.md)。以下为当初的任务描述，保留作追溯。
 
-- 新增 `components/ui/native-select.tsx`（原生 `<select>` 包装：`Input` 同款高度 `h-9` / 触控 `min-h-11`、`rounded-md`、`border-input`、`focus-visible:ring-3 ring-ring/50`、`aria-invalid` 样式、`data-slot="native-select"`）；删除 8 份 `selectClass`（原 `OrderListFilterFields`（旧筛选界面已退役，`5fd22ee1`）、`components/business/bom/BomForm.tsx:42`、`components/business/product-category/ProductCategoryForm.tsx:48`、`components/business/purchase/PurchaseReceiptForm.tsx:53`、`components/business/order/OrderForm.tsx:4158`、`components/business/order/SfCollectToggleForm.tsx:264`、`components/business/price/ExternalSalesPriceBookDraftForms.tsx:57`、`components/business/price/RulePriceWorkbench.tsx:123`）；替换 68 处 `<select`（39 文件，页面层：`owner/salary/{hourly,daily,piecework}`、`owner/agent-bills`、`sales/bills`、`owner/parties`、`foreman/attendance`）。同批把 17 处原生 `<textarea` 换 `Textarea`，30 处可见原生 `<input` 换 `Input`。
+- 新增 `components/ui/native-select.tsx`（原生 `<select>` 包装：`Input` 同款高度 `h-9` / 触控 `min-h-11`、`rounded-md`、`border-input`、`focus-visible:ring-3 ring-ring/50`、`aria-invalid` 样式、`data-slot="native-select"`）；删除 8 份 `selectClass`（原 `OrderListFilterFields`（旧筛选界面已退役，`5fd22ee1`）、原 `BomForm`（2026-12-30 已删除）、`components/business/product-category/ProductCategoryForm.tsx:48`、原 `PurchaseReceiptForm`（2026-12-30 已删除）、`components/business/order/OrderForm.tsx:4158`、`components/business/order/SfCollectToggleForm.tsx:264`、`components/business/price/ExternalSalesPriceBookDraftForms.tsx:57`、`components/business/price/RulePriceWorkbench.tsx:123`）；替换 68 处 `<select`（39 文件，页面层：`owner/salary/{hourly,daily,piecework}`、`owner/agent-bills`、`sales/bills`、`owner/parties`、`foreman/attendance`）。同批把 17 处原生 `<textarea` 换 `Textarea`，30 处可见原生 `<input` 换 `Input`。
 - 验收：`grep -rn "<select\b\|<textarea\b" app components/business` 为 0；eslint 加 `no-restricted-syntax` 拦原生 select/textarea（与现有 checkbox 规则同形）；六视口触控门禁通过。
 - 代价：39 + 15 + 19 文件，分三批。
 
 ### P2-11 其余手写横滚包裹换 TableScrollArea（§3.3） — ✅ 2026-09-09 完成
 
-- 文件（15）：`app/(admin)/owner/purchases/[id]/page.tsx`、`owner/salary/{piecework,cs,daily}/[id]/page.tsx`、`sales/bills/[id]/page.tsx`、`owner/boms/[id]/page.tsx`、`foreman/materials/[id]/page.tsx`、`foreman/cdr/page.tsx`、`orders/[id]/page.tsx`；`components/business/bom/OrderMaterialUsageEstimate.tsx`、`price/RulePriceWorkbench.tsx`（2）、`cdr/CreateBundleForm.tsx`、`price/ExternalSalesPriceBookVersionPanel.tsx`、`rules/catalog/MaterialCatalogPages.tsx`、`material/InventoryCountClient.tsx`。
+- 文件（15）：原采购单详情页（2026-12-30 已删除）、`owner/salary/{piecework,cs,daily}/[id]/page.tsx`、`sales/bills/[id]/page.tsx`、`owner/boms/[id]/page.tsx`、`foreman/materials/[id]/page.tsx`、`foreman/cdr/page.tsx`、`orders/[id]/page.tsx`；原 `OrderMaterialUsageEstimate`（2026-12-30 已删除）、`price/RulePriceWorkbench.tsx`（2）、`cdr/CreateBundleForm.tsx`、`price/ExternalSalesPriceBookVersionPanel.tsx`、`rules/catalog/MaterialCatalogPages.tsx`、`material/InventoryCountClient.tsx`。
 - 做法：与 P1-2 同一变换（保留 label 与卡面 class，去掉 `overflow-x-auto` 与 `focus-visible:*`）。组件类有浏览器 spec（`CreateBundleForm`、`InventoryCountClient`、`RulePriceWorkbench`），逐个单跑。
 - 验收：`grep -rn 'overflow-x-auto' app components/business` 只剩非表格滚动容器。
 - 代价：15 文件。
@@ -226,7 +226,7 @@ inventory: UI现状盘点.md
 
 ### P2-14 启停徽章与运维 tone 的残余站点（§6）
 
-- 文件：`components/business/product/ProductsTable.tsx` 与另一处仍用 shadcn `Badge` 表达启停（P2-1 校验登记在 notDone）；`app/(admin)/owner/pigsty/page.tsx` 5 处 StatCard 仍由 readiness 布尔本地推导 tone 与文案（与新建的 `OpsReadinessBadge` 并存）。
+- 文件：`components/business/product/ProductsTable.tsx` 与另一处仍用 shadcn `Badge` 表达启停（P2-1 校验登记在 notDone）；原 Pigsty 运维页（2026-12-30 已删除）5 处 StatCard 仍由 readiness 布尔本地推导 tone 与文案（与新建的 `OpsReadinessBadge` 并存）。
 - 做法：前者改 `ActiveStatusBadge`；后者把 StatCard 的 tone/文案接 `opsReadinessDefinition`。
 - 代价：3 文件。
 

@@ -8,13 +8,7 @@ import { trustedOrderSubmittedSummary } from './order-submitted-summary';
 // const，没用 PG enum，所以这里改名要小心（要写 migration 改 historic
 // log 行）。
 //
-// 当前 registry 有 15 个事件：SPEC §8.1 的原始 10 个，加上
-// ORDER_CHANGE_REQUESTED / PRODUCTION_PROGRESS_ANOMALY /
-// PRODUCTION_STAGNANT / PENDING_FACTORY_BACKLOG / ORDER_OVERDUE。
-// STOCK_ALERT 的 wire 点在 lib/material.ts createMaterialTransaction、
-// lib/purchase.ts cancelPurchaseReceipt 与 lib/inventory-count-posting.ts
-// postInventoryCount（跨越检测：全局库存从 >=安全库存 跌破的那一次
-// 变动才触发，持续低位不重复；同次盘点按物料汇总全部有效库位差额）。
+// 当前 registry 有 12 个事件，以下方 NOTIFICATION_EVENTS 为准。
 //
 // ORDER_SCHEDULED 保留历史 eventType，canonical 触发边界是管理员将
 // CONFIRMED 工单下发为 RELEASED；taskCount 是当前 work-order generation
@@ -38,7 +32,6 @@ export const NOTIFICATION_EVENTS = {
   ORDER_SHIPPED: 'ORDER_SHIPPED',
   OUTSOURCE_OVERDUE: 'OUTSOURCE_OVERDUE',
   ORDER_OVERDUE: 'ORDER_OVERDUE',
-  STOCK_ALERT: 'STOCK_ALERT',
   DAILY_WORKER_SALARY: 'DAILY_WORKER_SALARY',
 } as const;
 
@@ -204,11 +197,6 @@ export type NotificationPayloads = {
     promisedDate: string; // YYYY/MM/DD（已 zh-CN format）
     daysOverdue: number;
     status: string; // 中文状态标签（调用方用 orderStatusZh 映射）
-  };
-  STOCK_ALERT: {
-    materialName: string;
-    currentStock: string; // 已 toFixed(2)，如 '1.50'——number 会丢尾零（1.50 → '1.5'）
-    safetyStock: string; // 同上
   };
   DAILY_WORKER_SALARY: {
     date: string; // YYYY-MM-DD

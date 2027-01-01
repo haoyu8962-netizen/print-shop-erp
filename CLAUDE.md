@@ -76,28 +76,30 @@ PDF生成：Puppeteer（headless Chrome 渲染打印视图；生产用系统 Chr
 
 ```
 print-shop-erp/
-├── app/                          # Next.js App Router（页面层，119 个 page/route）
+├── app/                          # Next.js App Router（页面层，108 个 page/route）
 │   ├── (auth)/login/             # 登录
 │   ├── (admin)/                  # 后台工作台外壳（侧边栏/面包屑/header）
 │   │   ├── owner/                # ADMIN only（字典、价格、薪资、运维…）
-│   │   ├── foreman/              # ADMIN only（排产、外协、考勤、CDR、领料）
+│   │   ├── foreman/              # ADMIN only（外协、考勤、CDR）
 │   │   ├── orders/               # ADMIN + SALES
 │   │   └── sales/                # 外部 SALES only（应收、报价）
+│   ├── (admin-forms)/owner/      # 新建物料、新建产品分类：复用 (admin) 鉴权与外壳，同样不走
+│   │                             #   streaming loading 边界；URL 不变
 │   ├── (billing)/owner/          # 账单 / 代理商账单页：复用 (admin) 鉴权与外壳，但不走它的
 │   │                             #   streaming loading 边界，保证原生财务表单零 JS 可提交；URL 不变
 │   ├── (worker)/worker/          # 师傅端 H5（WORKER only，独立外壳）
 │   ├── account/password/         # 自助改密（§4.6 例外 2）
 │   ├── wo/[orderNo]/             # 工单二维码落地页
-│   ├── api/                      # cron(7) / orders / owner / health / salary / admin / cdr / auth
+│   ├── api/                      # cron(7) / orders / owner / sales / health / salary / cdr / auth
 │   ├── print/orders/[id]/        # 打印视图（Puppeteer 渲染源）
 │   └── dev/showcase/             # 设计系统演示页（非业务）
-├── actions/                      # Server Actions（业务编排层，78 个 .ts 含 28 个 *.types.ts / 143 个 action）
+├── actions/                      # Server Actions（业务编排层，75 个 .ts 含 25 个 *.types.ts / 143 个 action）
 │   ├── order.ts                  # 'use server'，只能导出 async 函数
 │   └── order.types.ts            # 配套返回类型（'use server' 不能导出类型）
 ├── components/
 │   ├── ui/                       # shadcn 原子件（唯一允许 Tailwind 调色板字面量的目录）
 │   ├── ui-business/              # 跨领域业务原子件（PageHeader/StatCard/StatusBadge…）
-│   └── business/<领域>/          # 业务组件（order 最重，127 个文件；其余 ≤ 22）
+│   └── business/<领域>/          # 业务组件（order 最重，目录首层 135 个文件；其余 ≤ 27）
 ├── hooks/                        # 客户端通用 hook（目前只有 use-mobile）
 ├── lib/                          # 核心业务逻辑层（Prisma 调用集中于此）
 │   ├── db.ts                     # Prisma client 单例（唯一的 Prisma 入口）
@@ -107,7 +109,7 @@ print-shop-erp/
 │   ├── background-jobs/          # 持久化任务账本 + worker + handler registry
 │   ├── cron/  notification/  oss/  pdf/  cdr/  export/  dashboard/  navigation/  settings/
 │   ├── format/  page-title/  ui/ # 展示层纯函数（金额/日期格式、页标题、状态注册表）
-│   ├── <域>.ts                   # 尚未归目录的域根模块（lib/*.ts 共 40 个，含 db.ts；bill/bom/craft/material*/purchase*/…）
+│   ├── <域>.ts                   # 尚未归目录的域根模块（lib/*.ts 共 25 个，含 db.ts；bill/craft/material*/order/outsource/product/…）
 │   └── __tests__/                # 领域根模块（lib/order.ts 等）的测试
 ├── config/                       # architecture-debt.json（架构门禁债务表）、价目簿发布清单
 ├── generated/prisma/             # Prisma 7 生成产物（已 gitignore，勿手改）
@@ -187,7 +189,7 @@ import type { Prisma } from '../../generated/prisma/client';
 - `lib/salary/piecework-pricing.ts`：工序计件工价
 - `lib/order/admin-create-price.ts`：管理员建单定价
 - `lib/order/shipment-box-pricing.ts`：发货装盒计价
-- `lib/**/status-machine.ts`：现有状态机文件（order / production / bill / outsource）。其中 `TASK_TRANSITIONS` 只覆盖已退役的 `TaskStatus` 历史工单路径；现行 `ProductionOperation` 没有状态机保护，不能把文件覆盖率当作新运行时状态流转覆盖率。
+- `lib/**/status-machine.ts`：现有状态机文件（order / production / outsource）。其中 `TASK_TRANSITIONS` 只覆盖已退役的 `TaskStatus` 历史工单路径；现行 `ProductionOperation` 没有状态机保护，不能把文件覆盖率当作新运行时状态流转覆盖率。
 
 `lib/**` 的其余部分（多为读路径与管理 CRUD）设**当前水位**阈值，只防倒退、不强求 100%。
 水位随实测调整，抬高可以、调低要说明理由。
@@ -288,7 +290,7 @@ export async function createOrder(data: OrderInput) {
 2. **自助操作**：`actions/account.ts` 的 `changeMyPassword` / `signOutAction` —— 只作用于调用者
    自己，用 `lib/auth/session.ts` 的 `requireSession()` 而不是权限字典。权限字典里没有也不该有
    `account:self` 这类 key（这三条正是 §15.8 单列的零 JS 硬约束路径）。
-3. **纯签名适配层**：已核对 9 处：`actions/admin-order-edit.ts` 的 2 个入口委托 `runEdit`；`actions/owner-materials.ts` 的 7 个入口委托相应 `*WithScope`。权限在被调方 `requirePermission`，各适配入口必须注明闸口。
+3. **纯签名适配层**：已核对 4 处：`actions/admin-order-edit.ts` 的 2 个入口（`previewAdminOrderEditAction`、`saveAdminOrderEditAction`）委托 `runEdit`；`actions/owner-materials.ts` 的 2 个入口（`updateMaterialAction`、`updatePaperAction`）委托 `updateMaterialWithScope`。权限在被调方 `requirePermission`，各适配入口必须注明闸口。
 4. **actions 目录外的软授权读取**：`components/business/rules/RuleCenterPriceWorkspaceData.ts` 为 `'use server'` 模块，以 `hasPermission` 返回 `hidden`；审计必须覆盖该模块，不能只搜索 actions/。
 
 ### 4.7 金额处理
@@ -373,7 +375,7 @@ types: `feat`、`fix`、`refactor`、`test`、`docs`、`chore`
 
 - 每完成一个小任务就commit，禁止大块commit
 - 每次 commit 前按 [CONTRIBUTING.md「测试要求」](./CONTRIBUTING.md#测试要求) 的改动类型表，对完整变更批次选择最小但充分的验证，不为每个 commit 固定追加全量测试（单次 Vitest 命令写法见 §14）
-- **高风险改动（状态机、薪资、定价、库存、账单、权限、迁移）不能只跑目标测试**；必须完整执行该表适用的全量 Vitest、相关 E2E、越权失败用例、fresh DB 完整迁移链等要求，覆盖率及业务/安全门禁不得降低
+- **高风险改动（状态机、薪资、定价、账单、权限、迁移）不能只跑目标测试**；必须完整执行该表适用的全量 Vitest、相关 E2E、越权失败用例、fresh DB 完整迁移链等要求，覆盖率及业务/安全门禁不得降低
 - push 前建议本地先过 [CI static 作业](./.github/workflows/quality.yml) 的 `Static quality gates` 步骤同一组命令：`pnpm check:architecture`、`pnpm check:docs`、`pnpm test:backup`、`pnpm lint`、`pnpm typecheck`；其余 CI 检查见 [DEVELOPMENT.md「当前 CI 与发布验证缺口」](./DEVELOPMENT.md#当前-ci-与发布验证缺口)
 - 不允许commit `console.log`（除日志工具内）
 
@@ -570,7 +572,7 @@ describe('calcMachinePiecework', () => {
 提交前，逐项检查：
 
 - [ ] 已按 [CONTRIBUTING.md「测试要求」](./CONTRIBUTING.md#测试要求) 的改动类型表完成本批次适用验证，并如实记录结果与未验证范围
-- [ ] 高风险改动（状态机、薪资、定价、库存、账单、权限、迁移）已满足该表对应的全量 Vitest 等要求，未仅用目标测试替代，未降低覆盖率及业务/安全门禁
+- [ ] 高风险改动（状态机、薪资、定价、账单、权限、迁移）已满足该表对应的全量 Vitest 等要求，未仅用目标测试替代，未降低覆盖率及业务/安全门禁
 - [ ] 没有`console.log`泄漏
 - [ ] 没有硬编码的业务常量（应从SalaryRule/Setting读取）
 - [ ] Server Action有权限检查
@@ -779,8 +781,8 @@ export async function createProductAction(
   （含数组、嵌套，路径展平成 `items.0.quantity`）、`mapPrismaUniqueViolation`、`revalidatePaths`。
   两个 collect 家族**不可互换**：给嵌套表单用 shallow 会丢掉行级定位。
 - Zod schema 统一从 `lib/auth/schemas.ts` import；实现按域拆在 `lib/auth/schemas/`
-  （account / catalog / party / inventory / order-create / order-edit / production / outsource /
-  salary / finance / notification，跨域字段 helper 在 `lib/auth/schemas/shared.ts`）。新增 schema 放进对应域文件，
+  （account / catalog / material / order-create / order-edit / production / outsource /
+  salary / finance / notification / cdr-workbench / design-upload，跨域字段 helper 在 `lib/auth/schemas/shared.ts`）。新增 schema 放进对应域文件，
   入口文件只做 re-export；`lib/order/__tests__/edit-field-inventory.test.ts` 会遍历整个目录。
 - 列表页分页/排序/筛选用 `lib/admin/table.ts` 的解析器，不要各页自己 parse searchParams。
 - 成功后 `redirect()` 的 action **必须**用 `lib/admin/receipt.ts` 的 `appendReceipt` 带回执，目标页
@@ -797,7 +799,7 @@ export async function createProductAction(
   未配置 secret → 503（部署漏配时快速失败）。响应形状对外部调度器是契约，不要改。
 - handler 抛未知异常时必须**携带部分进度重抛**，让 durable job 重试，绝不把漏算的批次标成成功。
 - 已删除功能的任务类型（`CRON_HOURLY_PAYROLL` / `CRON_CS_SETTLE` / `CRON_CS_PERIOD_ENDING`）与已删除
-  通知事件（`CS_PERIOD_ENDING` / `CS_PERIOD_SETTLED`）的历史行保留为运行记录，但不能重试 / 重发：
+  通知事件（`CS_PERIOD_ENDING` / `CS_PERIOD_SETTLED` / `STOCK_ALERT`）的历史行保留为运行记录，但不能重试 / 重发：
   `retryDeadBackgroundJob` 以 `isRegisteredBackgroundJobType` 判定并抛 `RetiredBackgroundJobTypeError`，
   `resolveUnknownNotification` 对不在 `NOTIFICATION_EVENTS` 的事件拒绝 `NOT_DELIVERED_RETRY`
   （`RETIRED_EVENT`），界面同步不给按钮。以后删除任务类型或事件时沿用这一做法。
@@ -862,11 +864,13 @@ const [state, formAction, pending] = useActionState(action.bind(null, id), null)
 
 ---
 
-**本文档版本**：1.6（2026-10-04：修正 §4.6 权限定义位置与新增权限流程，同步 §15.2；§6.3 / §10 提交前验证统一引用 CONTRIBUTING.md「测试要求」，保留高风险门禁）。
+**本文档版本**：1.7（2026-12-30 按业主删除库存 / 采购 / 盘点 / 调拨 / 仓库 / BOM / 往来单位的决定同步：
+§3 目录注释与计数、§4.6 例外 3 的入口清单、§6.3 / §10 高风险范围、§15.3 schema 域清单、§15.4 `STOCK_ALERT` 不可重发）。
+1.6（2026-10-04：修正 §4.6 权限定义位置与新增权限流程，同步 §15.2；§6.3 / §10 提交前验证统一引用 CONTRIBUTING.md「测试要求」，保留高风险门禁）。
 1.5（2026-09-25 按 HEAD 复核：§2 测试数量、§3 目录计数与 `db` 直连清单、§8.2 计数、
 §15.4 已删除任务 / 通知不可重试、§15.8 表单计数）。1.4（2026-09-24 按业主删除客服 / 内部与工厂直单结算 / 清废与厨师的决定同步：
 §3 目录注释与 cron 数、§4.3 覆盖清单与边界 case、§5.3 术语表、§8.3 E2E 关键路径、§15.1 角色、
 §15.4 cron 数量、§15.5 去掉 fallback-to-0 例外。1.3 为 2026-09-14 结构体检；
 未动 §4.5 / §15.7 等待业主落笔的条款，见 HANDOFF「CLAUDE.md 待业主落笔」）
-**最后更新**：2026-10-04
+**最后更新**：2026-12-30
 **维护者**：业主 + Claude Code / Codex

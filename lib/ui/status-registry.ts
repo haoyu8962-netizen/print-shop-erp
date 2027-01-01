@@ -10,8 +10,6 @@ import {
   OrderExportStatus,
   OrderStatus,
   OutsourceStatus,
-  PurchaseOrderStatus,
-  PurchaseReceiptStatus,
   PieceworkSettlementStatus,
   ProductionOperationStatus,
   ProductionTaskDisputeStatus,
@@ -324,8 +322,8 @@ export function customerChargeDisplayStatus(
 }
 
 /**
- * 主数据的启停两态（`isActive` 布尔列，不是 Prisma 枚举）：账号、客户/供应商、
- * 物料、产品分类共用同一张表。停用是正常的收口动作而不是失败，所以是 neutral
+ * 主数据的启停两态（`isActive` 布尔列，不是 Prisma 枚举）：账号、物料、
+ * 产品分类共用同一张表。停用是正常的收口动作而不是失败，所以是 neutral
  * 而不是 danger。
  */
 export const ACTIVE_DISPLAY_STATUS = {
@@ -554,38 +552,6 @@ export const SHIPMENT_STATUS_REGISTRY: StatusRegistry<ShipmentStatus> = {
   },
 };
 
-export const PURCHASE_ORDER_STATUS_REGISTRY: StatusRegistry<PurchaseOrderStatus> = {
-  [PurchaseOrderStatus.ORDERED]: {
-    label: '已下单',
-    tone: 'info',
-    dot: true,
-  },
-  [PurchaseOrderStatus.PARTIALLY_RECEIVED]: {
-    label: '部分收货',
-    tone: 'warning',
-    dot: true,
-  },
-  [PurchaseOrderStatus.RECEIVED]: {
-    label: '已收货',
-    tone: 'success',
-  },
-  [PurchaseOrderStatus.CANCELLED]: {
-    label: '已取消',
-    tone: 'danger',
-  },
-};
-
-export const PURCHASE_RECEIPT_STATUS_REGISTRY: StatusRegistry<PurchaseReceiptStatus> = {
-  [PurchaseReceiptStatus.POSTED]: {
-    label: '已收货过账',
-    tone: 'success',
-  },
-  [PurchaseReceiptStatus.CANCELLED]: {
-    label: '已取消',
-    tone: 'danger',
-  },
-};
-
 export const ORDER_EXPORT_STATUS_REGISTRY: StatusRegistry<OrderExportStatus> = {
   [OrderExportStatus.PENDING]: {
     label: '生成中',
@@ -723,97 +689,6 @@ export const RULE_CENTER_EFFECT_REGISTRY: StatusRegistry<RuleCenterEffect> = {
     dot: true,
   },
 };
-
-/**
- * Pigsty 运维页的就绪态由 (ready, blockers) 派生，不是持久化枚举。
- * 放进 registry 让六张就绪表共用同一套文案与色档，页面不再自带 tone 函数。
- *
- * dot 挂在「有阻塞」而不是「就绪」：业务状态注册表里的圆点一律标「在途 /
- * 需要跟进」，没有一个落定的 success 终态带点；把它扣在唯一不需要注意的
- * 那一档上是反的。
- */
-export const OPS_READINESS_DISPLAY_STATUS = {
-  READY: 'READY',
-  BLOCKED: 'BLOCKED',
-  NOT_ENABLED: 'NOT_ENABLED',
-} as const;
-
-export type OpsReadinessDisplayStatus =
-  (typeof OPS_READINESS_DISPLAY_STATUS)[keyof typeof OPS_READINESS_DISPLAY_STATUS];
-
-export const OPS_READINESS_STATUS_REGISTRY: StatusRegistry<OpsReadinessDisplayStatus> = {
-  [OPS_READINESS_DISPLAY_STATUS.READY]: { label: '就绪', tone: 'success' },
-  [OPS_READINESS_DISPLAY_STATUS.BLOCKED]: {
-    label: '有阻塞',
-    tone: 'warning',
-    dot: true,
-  },
-  [OPS_READINESS_DISPLAY_STATUS.NOT_ENABLED]: {
-    label: '未启用',
-    tone: 'neutral',
-  },
-};
-
-export function opsReadinessDefinition(
-  ready: boolean,
-  blockers: readonly string[],
-): StatusDefinition {
-  if (ready) {
-    return OPS_READINESS_STATUS_REGISTRY[OPS_READINESS_DISPLAY_STATUS.READY];
-  }
-  return OPS_READINESS_STATUS_REGISTRY[
-    blockers.length > 0
-      ? OPS_READINESS_DISPLAY_STATUS.BLOCKED
-      : OPS_READINESS_DISPLAY_STATUS.NOT_ENABLED
-  ];
-}
-
-/**
- * 敏感列脱敏就绪态：同为 Pigsty 运维页的派生展示态。
- * 非 anon_security_label 策略沿用 success —— 那类列由导出流程兜住，
- * 不是缺陷，只是换了条处理路径。
- */
-export const SENSITIVE_COLUMN_MASKING_STATUS = {
-  LABEL_APPLIED: 'LABEL_APPLIED',
-  LABEL_PENDING: 'LABEL_PENDING',
-  EXPORT_HANDLED: 'EXPORT_HANDLED',
-} as const;
-
-export type SensitiveColumnMaskingStatus =
-  (typeof SENSITIVE_COLUMN_MASKING_STATUS)[keyof typeof SENSITIVE_COLUMN_MASKING_STATUS];
-
-export const SENSITIVE_COLUMN_MASKING_STATUS_REGISTRY: StatusRegistry<SensitiveColumnMaskingStatus> = {
-  [SENSITIVE_COLUMN_MASKING_STATUS.LABEL_APPLIED]: {
-    label: '标签已应用',
-    tone: 'success',
-  },
-  [SENSITIVE_COLUMN_MASKING_STATUS.LABEL_PENDING]: {
-    label: '待应用标签',
-    tone: 'warning',
-    dot: true,
-  },
-  [SENSITIVE_COLUMN_MASKING_STATUS.EXPORT_HANDLED]: {
-    label: '需导出流程处理',
-    tone: 'success',
-  },
-};
-
-export function sensitiveColumnMaskingDefinition(
-  maskingStrategy: string,
-  anonLabelApplied: boolean,
-): StatusDefinition {
-  if (maskingStrategy !== 'anon_security_label') {
-    return SENSITIVE_COLUMN_MASKING_STATUS_REGISTRY[
-      SENSITIVE_COLUMN_MASKING_STATUS.EXPORT_HANDLED
-    ];
-  }
-  return SENSITIVE_COLUMN_MASKING_STATUS_REGISTRY[
-    anonLabelApplied
-      ? SENSITIVE_COLUMN_MASKING_STATUS.LABEL_APPLIED
-      : SENSITIVE_COLUMN_MASKING_STATUS.LABEL_PENDING
-  ];
-}
-
 
 export const CDR_FILE_PACKAGE_STATUS_REGISTRY: StatusRegistry<'new' | 'updated' | 'unchanged' | 'unknown'> = {
   new: { label: '尚未打包', tone: 'neutral' },

@@ -234,7 +234,6 @@ describe('updateProductCategoryNodeAction', () => {
     expect(revalidatePathMock).toHaveBeenCalledWith(
       '/owner/rules/product-categories/items/new',
     );
-    expect(revalidatePathMock).toHaveBeenCalledWith('/owner/boms/new');
   });
 });
 

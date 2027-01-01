@@ -25,24 +25,20 @@ vi.mock('react', async (importOriginal) => {
 });
 
 vi.mock('@/actions/owner-accounts', () => ({ setUserActiveAction: vi.fn(actions.ok) }));
-vi.mock('@/actions/owner-boms', () => ({ setBomActiveAction: vi.fn(actions.ok) }));
 vi.mock('@/actions/owner-crafts', () => ({ setCraftActiveAction: vi.fn(actions.ok) }));
 vi.mock('@/actions/owner-materials', () => ({ setMaterialActiveAction: vi.fn(actions.ok) }));
-vi.mock('@/actions/owner-parties', () => ({ setPartyActiveAction: vi.fn(actions.ok) }));
 vi.mock('@/actions/owner-product-categories', () => ({
   setProductCategoryNodeActiveAction: vi.fn(actions.ok),
 }));
 vi.mock('@/actions/owner-products', () => ({ setQuoteProductActiveAction: vi.fn(actions.ok) }));
 
 import { ToggleActiveButton as AccountToggle } from '@/components/business/account/ToggleActiveButton';
-import { ToggleBomActiveButton } from '@/components/business/bom/ToggleBomActiveButton';
 import { ToggleActiveButton as CraftToggle } from '@/components/business/craft/ToggleActiveButton';
 import { ToggleMaterialActiveButton } from '@/components/business/material/ToggleMaterialActiveButton';
-import { TogglePartyActiveButton } from '@/components/business/party/TogglePartyActiveButton';
 import { ToggleProductCategoryActiveButton } from '@/components/business/product-category/ToggleProductCategoryActiveButton';
 import { ToggleActiveButton as ProductToggle } from '@/components/business/product/ToggleActiveButton';
 
-const impact = { orderCount: 0, bomCount: 0, currentExternalPriceRuleCount: 0 };
+const impact = { orderCount: 0, currentExternalPriceRuleCount: 0 };
 
 const CASES: {
   name: string;
@@ -51,10 +47,8 @@ const CASES: {
   activated: string;
 }[] = [
   { name: 'account', render: (a) => <AccountToggle userId="u" currentlyActive={a} />, deactivated: '账号已停用', activated: '账号已激活' },
-  { name: 'bom', render: (a) => <ToggleBomActiveButton bomId="b" currentlyActive={a} />, deactivated: '用料清单已停用', activated: '用料清单已启用' },
   { name: 'craft', render: (a) => <CraftToggle craftId="c" currentlyActive={a} />, deactivated: '工艺已停用', activated: '工艺已启用' },
   { name: 'material', render: (a) => <ToggleMaterialActiveButton materialId="m" currentlyActive={a} />, deactivated: '物料已停用', activated: '物料已启用' },
-  { name: 'party', render: (a) => <TogglePartyActiveButton partyId="p" currentlyActive={a} />, deactivated: '客户/供应商已停用', activated: '客户/供应商已启用' },
   { name: 'category', render: (a) => <ToggleProductCategoryActiveButton nodeId="n" currentlyActive={a} />, deactivated: '分类已停用', activated: '分类已启用' },
   { name: 'product', render: (a) => <ProductToggle productId="x" currentlyActive={a} impact={impact} />, deactivated: '产品已停用', activated: '产品已启用' },
 ];

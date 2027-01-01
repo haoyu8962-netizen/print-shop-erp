@@ -273,7 +273,7 @@ async function verifyHistoricalCancellation(browser: Browser, owner: Page, order
   });
 }
 
-test('单价直接启用：真实建单用料、停售重试、历史材料核价和旧入口跳转', async ({ page, browser }) => {
+test('单价直接启用：真实建单、停售重试、历史材料核价和旧入口跳转', async ({ page, browser }) => {
   test.setTimeout(300_000);
   assertActivatedE2eDatabase();
   page.setDefaultTimeout(20_000);
@@ -308,23 +308,6 @@ test('单价直接启用：真实建单用料、停售重试、历史材料核�
     await publish(page, draft.id);
     expect(await inspect()).toEqual({ productCount: 0, available: 1 });
 
-    // BOM has an independent production target, selected without a Product.
-    await page.goto('/owner/boms/new');
-    await page.getByLabel('适用对象', { exact: true }).selectOption('BLANK');
-    await page.getByLabel('用料清单名称', { exact: true }).fill(`纸张用料${suffix}`);
-    await page.getByLabel('纸张', { exact: true }).selectOption(paper.id);
-    await page.getByLabel('规格', { exact: true }).selectOption('mid');
-    await page.getByLabel('基准产量', { exact: true }).fill('1000');
-    await page.getByRole('combobox', { name: '物料', exact: true }).selectOption(paper.id);
-    await page.getByLabel('用量', { exact: true }).fill('500.1250');
-    await page.getByRole('button', { name: '创建用料清单', exact: true }).click();
-    await expect(page).toHaveURL((url) => /^\/owner\/boms\/(?!new$)[^/]+$/.test(url.pathname));
-    await expect(page.getByRole('heading', { name: `纸张用料${suffix}`, exact: true })).toBeVisible();
-    const bom = await fixture<{ productId: string | null; blankPaperMaterialId: string; blankSpecificationKey: string }>(`
-      return db.billOfMaterial.findFirstOrThrow({where:{blankPaperMaterialId:${JSON.stringify(paper.id)}},select:{productId:true,blankPaperMaterialId:true,blankSpecificationKey:true}});
-    `);
-    expect(bom).toEqual({ productId: null, blankPaperMaterialId: paper.id, blankSpecificationKey: 'mid' });
-
     const orderId = await createAndSubmitSalesOrder(browser, paperName, `单价工单${suffix}`, errors);
     const history = () => fixture<string>(`
       return JSON.stringify({items:await db.orderItem.findMany({where:{orderId:${JSON.stringify(orderId)}},orderBy:{sequence:'asc'},
@@ -337,13 +320,6 @@ test('单价直接启用：真实建单用料、停售重试、历史材料核�
     expect(saved.items[0]).toMatchObject({ productId: null, pricingRoute: 'STOCK_BLANK' });
     expect(before).toContain('0.3251');
     expect(before).toContain('325.10');
-    const usage = await fixture<{ items: Array<{ source: string; materials: Array<{ quantity: string }> }> }>(`
-      const items=await db.orderItem.findMany({where:{orderId:${JSON.stringify(orderId)}}});
-      return require('./lib/bom.ts').estimateMaterialUsageForOrderItems(items);
-    `);
-    expect(usage.items[0]).toMatchObject({ source: 'BLANK', materials: [{ quantity: '500.1250' }] });
-    await page.goto(`/orders/${orderId}`);
-    await expect(page.getByText('纸张规格物料清单', { exact: true })).toBeVisible();
 
     const stopped = await createDraft(); draftIds.push(stopped.id);
     await page.goto('/owner/rules/customer-pricing?section=blank');

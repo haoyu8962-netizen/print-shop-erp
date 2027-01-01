@@ -1,44 +1,8 @@
-// 应收账单生成 / 收款与工单成本录入
+// 工单成本录入
 // 由 lib/auth/schemas.ts 按域拆出（2026-09-14）；对外仍通过 lib/auth/schemas.ts 统一导出。
 import { z } from 'zod';
 import { OrderCostCategory } from '../../../generated/prisma/enums';
-import { decimalStringToScaledInteger, optionalTrimmedText, shanghaiDateTimeField, ymField } from './shared';
-
-export const generateBillsSchema = z.object({
-  period: ymField('月份'),
-});
-
-export type GenerateBillsInput = z.infer<typeof generateBillsSchema>;
-
-// Money input: accepts number or string; required > 0 for payments.
-const billPaymentField = z.preprocess(
-  (v) => {
-    if (v === null || v === undefined || v === '') return Number.NaN;
-    if (typeof v === 'number') return v;
-    if (typeof v === 'string') {
-      const t = v.trim();
-      if (t === '') return Number.NaN;
-      if (!/^\d{1,10}(\.\d{1,2})?$/.test(t)) return Number.NaN;
-      return t;
-    }
-    return Number.NaN;
-  },
-  z
-    .union([z.string(), z.number()])
-    .transform((v) => String(v))
-    .refine((v) => Number.parseFloat(v) > 0, '付款金额必须大于 0'),
-);
-
-export const recordBillPaymentSchema = z.object({
-  idempotencyKey: z.string().uuid('付款请求标识格式非法'),
-  amount: billPaymentField,
-  paidAt: shanghaiDateTimeField('收款时间'),
-  paymentMethod: optionalTrimmedText('收款方式', 32),
-  referenceNo: optionalTrimmedText('流水号', 64),
-  remark: optionalTrimmedText('付款备注', 200),
-});
-
-export type RecordBillPaymentInput = z.infer<typeof recordBillPaymentSchema>;
+import { decimalStringToScaledInteger, optionalTrimmedText } from './shared';
 
 const optionalCostNumber = (
   label: string,

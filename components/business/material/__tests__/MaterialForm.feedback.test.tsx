@@ -22,7 +22,7 @@ import { MaterialForm } from '../MaterialForm';
 
 function render() {
   return renderToStaticMarkup(
-    <MaterialForm mode="create" action={vi.fn()} routeBase="/owner/materials" />,
+    <MaterialForm mode="create" action={vi.fn()} />,
   );
 }
 
@@ -37,7 +37,6 @@ describe('MaterialForm structured feedback contract', () => {
       <MaterialForm
         mode="edit"
         action={vi.fn()}
-        routeBase="/owner/rules/papers"
         categoryScope={MaterialCategory.PAPER}
         initial={{
           code: 'MAT-1',
@@ -45,8 +44,6 @@ describe('MaterialForm structured feedback contract', () => {
           category: MaterialCategory.PAPER,
           specification: '160g（纸张表!A4:C4）',
           unit: '张',
-          safetyStock: null,
-          averageCost: null,
         }}
       />,
     );
@@ -77,7 +74,6 @@ describe('MaterialForm structured feedback contract', () => {
       <MaterialForm
         mode="edit"
         action={vi.fn()}
-        routeBase="/owner/rules/papers"
         categoryScope={MaterialCategory.PAPER}
         initial={{
           code: 'MAT-2',
@@ -85,8 +81,6 @@ describe('MaterialForm structured feedback contract', () => {
           category: MaterialCategory.PAPER,
           specification: null,
           unit: '张',
-          safetyStock: null,
-          averageCost: null,
         }}
       />,
     );
@@ -105,15 +99,12 @@ describe('MaterialForm structured feedback contract', () => {
       <MaterialForm
         mode="edit"
         action={vi.fn()}
-        routeBase="/owner/materials"
         initial={{
           code: 'INK-1',
           name: '专色油墨',
           category: MaterialCategory.OTHER,
           specification: null,
           unit: 'kg',
-          safetyStock: null,
-          averageCost: null,
         }}
       />,
     );
@@ -140,14 +131,14 @@ describe('MaterialForm structured feedback contract', () => {
       status: 'invalid',
       fieldErrors: {
         category: ['请选择有效分类'],
-        safetyStock: ['数量格式错误'],
+        unit: ['请填写计量单位'],
       },
     };
 
     const html = render();
 
     expect(html).toContain('href="#category"');
-    expect(html).toContain('href="#safetyStock"');
+    expect(html).toContain('href="#unit"');
     expect(html).toMatch(
       /id="category"[^>]*aria-errormessage="category-message"/,
     );
@@ -191,12 +182,11 @@ describe('MaterialForm structured feedback contract', () => {
     expect(html).toContain('物料已保存');
   });
 
-  it('用业务后果说明库存阈值和参考成本', () => {
+  it('物料表单只维护目录资料', () => {
     const html = render();
 
-    expect(html).toContain('低于该值时，库存看板会提醒。');
-    expect(html).toContain('采购入库不会自动更新。');
-    expect(html).not.toContain('Decimal(');
+    expect(html).not.toContain('name="safetyStock"');
+    expect(html).not.toContain('name="averageCost"');
   });
 
   it('通用物料新建表单可排除已归入规则中心的纸张分类', () => {
@@ -204,7 +194,6 @@ describe('MaterialForm structured feedback contract', () => {
       <MaterialForm
         mode="create"
         action={vi.fn()}
-        routeBase="/owner/materials"
         excludedCategories={[MaterialCategory.PAPER]}
       />,
     );

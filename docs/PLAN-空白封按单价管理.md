@@ -48,7 +48,7 @@
 | 多条无 Product 的 BASE 规则会被误判重叠 | [草稿校验](../lib/price/customer-price-book-draft-validation.ts)（1005–1017）；空白封改按规范化三元键查重，其他路线保留原校验 |
 | Prisma 外键可空，但 SQL 仍要求 BASE 绑定产品 | [现有 CHECK](../prisma/migrations/20260830170000_external_processing_print_null_sentinel/migration.sql)（77–80）、[早期区间排斥约束](../prisma/migrations/20260807185000_external_sales_price_book/migration.sql)；新增前向迁移，只窄化空白封约束 |
 | 不传 Product 不能直接得到标准规格报价 | [事实适配器](../lib/order/create-order-quote-facts-adapter.ts)（445–513、668–725）；必须按服务端标准规格生成 CATALOG 事实，不能落入改尺寸/人工分支 |
-| BOM 确实经产品或产品分类估算用料 | [BOM](../lib/bom.ts)（303–356）、[工单详情](<../app/(admin)/orders/[id]/page.tsx>)；新明细直接置空 Product 会丢用料结果，须先迁移解析方式 |
+| BOM 确实经产品或产品分类估算用料 | 原 BOM 用料估算模块（2026-12-30 已删除）、[工单详情](<../app/(admin)/orders/[id]/page.tsx>)；新明细直接置空 Product 会丢用料结果，须先迁移解析方式 |
 | Product 被多类记录关联 | [Schema](../prisma/schema.prisma)：OrderItem（557/599）、PriceTier（1664/1671）、CustomerPriceRule（1784/1810）、BillOfMaterial（1877/1886）；BOM/阶梯有级联删除风险 |
 | 物流按明细事实计重，无需产品记录 | [物流规则](../lib/price/external-order-charges.ts)（19–25、388–411）；保持纸张克重、产品结构、数量及现有重量缺失处理 |
 | 历史改单、取消结算会使用当前发布价 | [改单](../lib/order/change-request.ts)（2957、4671）；必须处理停售后的历史重算，不能自动取 0，也不能一律阻断 |

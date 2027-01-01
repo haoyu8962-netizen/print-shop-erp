@@ -1,6 +1,5 @@
 import { test, expect } from '@playwright/test';
 import { Client } from 'pg';
-import AxeBuilder from '@axe-core/playwright';
 import { assertActivatedE2eDatabase } from '../../scripts/lib/e2e-environment';
 import {
   E2E_PASSWORD,
@@ -419,75 +418,6 @@ test.describe('创建工单 — golden path', () => {
     expect((submitted.facts as DraftFacts).items[0]).toMatchObject({ specification: '中号封80×115', quantity: 1200 });
     await expectNoNextErrorOverlay(page);
   });
-});
-
-test('纸张身份冲突只标记未估算，工单详情仍可读取', async ({ page, browser }) => {
-  test.setTimeout(120_000);
-  assertActivatedE2eDatabase();
-  const salesUserId = await getUserIdByUsername(E2E_USERS.sales.username);
-  const { urgentOrderId: orderId } = await seedDashboardSnapshot({ salesUserId });
-  const db = new Client({ connectionString: process.env.DATABASE_URL });
-  const duplicateId = `e2e-bom-conflict-${uniqueSuffix()}`;
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  await db.connect();
-  try {
-    await db.query(`INSERT INTO "OrderItem" (id,"orderId",sequence,name,"pricingRoute",craft,"productStructure",
-      specification,"actualWidthMm","actualHeightMm","paperType","paperWeightGsm",quantity,crafts,
-      "foilColors","frontFoilColors","backFoilColors","foilTechnique","hasLocalFoil","updatedAt")
-      VALUES ($1,$2,1,'用料冲突款','STOCK_BLANK','PARTIAL','STANDARD_ENVELOPE','中号封80×115',80,115,'160g珠光艳闪',160,1000,
-      ARRAY[(SELECT id FROM "Craft" WHERE code='FLAT_FOIL_PARTIAL')],ARRAY['哑金'],ARRAY['哑金'],ARRAY[]::text[],'FLAT',true,NOW())`,
-      [`${orderId}-bom-item`, orderId]);
-    await db.query(`INSERT INTO "Material" (id,code,name,category,specification,unit,"isActive","updatedAt")
-      VALUES ($1::text,$1::text,'160g珠光艳闪','PAPER','160g','张',false,NOW())`, [duplicateId]);
-    await login(page, { from: `/orders/${orderId}`, username: owner.username, password: E2E_PASSWORD });
-    const storageState = await page.context().storageState();
-    for (const [width, height] of [[375, 667], [393, 852], [768, 1024], [1024, 768], [1280, 800], [1920, 1080]]) {
-      const context = await browser.newContext({ storageState, viewport: { width, height }, hasTouch: width <= 768 });
-      const ui = await context.newPage();
-      ui.on('pageerror', (error) => errors.push(error.message));
-      try {
-        const response = await ui.goto(`/orders/${orderId}`);
-        expect(response?.status()).toBe(200);
-        const details = ui.locator('#admin-main #detail-production-records');
-        const disclosure = details.locator(':scope > summary');
-        await expect(disclosure.getByRole('heading', { name: '生产、用料与计件记录', exact: true })).toBeVisible();
-        await expect(details).toHaveAttribute('open', '');
-        if (width <= 768) {
-          const box = await disclosure.boundingBox();
-          expect(box?.width).toBeGreaterThanOrEqual(44);
-          expect(box?.height).toBeGreaterThanOrEqual(44);
-          await disclosure.tap();
-          await expect(details).not.toHaveAttribute('open');
-          await disclosure.tap();
-        } else {
-          await disclosure.focus();
-          await disclosure.press('Enter');
-          await expect(details).not.toHaveAttribute('open');
-          await disclosure.press('Enter');
-        }
-        await expect(details).toHaveAttribute('open', '');
-        const estimate = ui.locator('section:visible').filter({ has: ui.getByRole('heading', { name: '物料用量估算', exact: true }) }).last();
-        await expect(estimate.getByText('空白封用料纸张身份重复，请先检查纸张资料', { exact: true }).first()).toBeVisible();
-        await expect(estimate.getByText('未估算', { exact: true }).first()).toBeVisible();
-        await expect(estimate.getByText('0 张', { exact: true })).toHaveCount(0);
-        await estimate.evaluate((element) => element.setAttribute('data-e2e-bom-diagnostic', ''));
-        for (const theme of ['light', 'dark']) {
-          await ui.evaluate((value) => {
-            document.documentElement.dataset.theme = value;
-            document.documentElement.classList.toggle('dark', value === 'dark');
-          }, theme);
-          expect(await ui.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
-          expect((await new AxeBuilder({ page: ui }).include('[data-e2e-bom-diagnostic]').analyze()).violations).toEqual([]);
-          await estimate.screenshot({ path: test.info().outputPath(`bom-diagnostic-${width}-${theme}.png`) });
-        }
-      } finally { await context.close(); }
-    }
-    expect(errors).toEqual([]);
-  } finally {
-    await db.query('DELETE FROM "Material" WHERE id = $1', [duplicateId]);
-    await db.end();
-  }
 });
 
 test('没有包装组的旧草稿不提供增加款式，改空白封规格缺分袋资料仍拒绝写入', async ({ page }) => {

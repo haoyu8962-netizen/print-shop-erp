@@ -3,7 +3,6 @@ import { loadUnknownProcessingOrderIds } from '@/lib/order/export-amounts';
 import { analyticsRead, readOrders, type AnalyticsTx, type AnalyticsActor } from './queries';
 import { categoryGroups, orderReport } from './reports';
 import { costReport } from './costs';
-import { inventoryReport } from './inventory';
 import { readStructureReport } from './structure';
 import { quantityCell, textCell } from './types';
 import type { AnalyticsFilters } from './filters';
@@ -14,7 +13,6 @@ export async function getAnalyticsReport(actor: AnalyticsActor, filters: Analyti
 }
 
 export async function readAnalyticsReport(tx: AnalyticsTx, filters: AnalyticsFilters, all = false) {
-  if (filters.view === 'inventory') return inventoryReport(tx, filters, all);
   if (filters.view === 'structure') return readStructureReport(tx, filters, all);
   const orders = await readOrders(tx, filters, filters.view === 'costs');
   if (filters.view === 'costs') return costReport(tx, orders, filters, all);

@@ -23,7 +23,6 @@ export type IconName =
   | 'Stamp'
   | 'Bell'
   | 'FileArchive'
-  | 'Database'
   | 'Settings';
 
 export type AdminModuleStatus = 'implemented' | 'placeholder';
@@ -139,18 +138,6 @@ export const ADMIN_MODULES: readonly AdminModuleMetadata[] = [
     requiredPermission: 'report:all',
   },
   {
-    id: 'owner.historicalFinance',
-    label: '历史财务看板',
-    routeBase: '/owner/historical-finance',
-    iconName: 'TrendingUp',
-    breadcrumbLabel: '历史财务看板',
-    menuSection: 'finance',
-    status: 'implemented',
-    menuOrder: 35,
-    menuRoles: [Role.ADMIN],
-    requiredPermission: 'report:all',
-  },
-  {
     id: 'owner.orders',
     label: '工单列表',
     routeBase: '/orders',
@@ -175,18 +162,6 @@ export const ADMIN_MODULES: readonly AdminModuleMetadata[] = [
     menuOrder: 21,
     menuRoles: [Role.ADMIN],
     requiredPermission: 'order:create',
-  },
-  {
-    id: 'owner.purchases',
-    label: '采购单',
-    routeBase: '/owner/purchases',
-    iconName: 'ClipboardList',
-    breadcrumbLabel: '采购单',
-    menuSection: 'production',
-    status: 'implemented',
-    menuOrder: 25,
-    menuRoles: [Role.ADMIN],
-    requiredPermission: 'purchase:manage',
   },
   {
     id: 'owner.orderChanges',
@@ -274,42 +249,6 @@ export const ADMIN_MODULES: readonly AdminModuleMetadata[] = [
     requiredPermission: 'material:manage',
   },
   {
-    id: 'owner.warehouses',
-    label: '仓库/库位',
-    routeBase: '/owner/warehouses',
-    iconName: 'Boxes',
-    breadcrumbLabel: '仓库/库位',
-    menuSection: 'dictionary',
-    status: 'implemented',
-    menuOrder: 125,
-    menuRoles: [Role.ADMIN],
-    requiredPermission: 'warehouse:manage',
-  },
-  {
-    id: 'owner.boms',
-    label: '用料清单',
-    routeBase: '/owner/boms',
-    iconName: 'ClipboardList',
-    breadcrumbLabel: '用料清单',
-    menuSection: 'dictionary',
-    status: 'implemented',
-    menuOrder: 126,
-    menuRoles: [Role.ADMIN],
-    requiredPermission: 'bom:manage',
-  },
-  {
-    id: 'owner.parties',
-    label: '客户/供应商',
-    routeBase: '/owner/parties',
-    iconName: 'Users',
-    breadcrumbLabel: '客户/供应商',
-    menuSection: 'dictionary',
-    status: 'implemented',
-    menuOrder: 127,
-    menuRoles: [Role.ADMIN],
-    requiredPermission: 'party:manage',
-  },
-  {
     id: 'owner.accounts',
     label: '用户管理',
     routeBase: '/owner/accounts',
@@ -346,18 +285,6 @@ export const ADMIN_MODULES: readonly AdminModuleMetadata[] = [
     requiredPermission: 'setting:manage',
   },
   {
-    id: 'owner.pigsty',
-    label: 'Pigsty 运维',
-    routeBase: '/owner/pigsty',
-    iconName: 'Database',
-    breadcrumbLabel: 'Pigsty 运维',
-    menuSection: 'operations',
-    status: 'implemented',
-    menuOrder: 150,
-    menuRoles: [Role.ADMIN],
-    requiredPermission: 'ops:pigsty:view',
-  },
-  {
     id: 'owner.backgroundJobs',
     label: '后台任务',
     routeBase: '/owner/background-jobs',
@@ -380,18 +307,6 @@ export const ADMIN_MODULES: readonly AdminModuleMetadata[] = [
     menuOrder: 40,
     menuRoles: [Role.ADMIN],
     requiredPermission: 'outsource:manage',
-  },
-  {
-    id: 'foreman.materials',
-    label: '车间用料',
-    routeBase: '/foreman/materials',
-    iconName: 'Boxes',
-    breadcrumbLabel: '车间用料',
-    menuSection: 'production',
-    status: 'implemented',
-    menuOrder: 45,
-    menuRoles: [Role.ADMIN],
-    requiredPermission: 'material:manage',
   },
   {
     id: 'foreman.attendance',

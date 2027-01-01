@@ -4,10 +4,7 @@ import { db } from './db';
 export type BusinessCodeKind =
   | 'PRODUCT'
   | 'CRAFT'
-  | 'PARTY'
-  | 'MATERIAL'
-  | 'WAREHOUSE'
-  | 'LOCATION';
+  | 'MATERIAL';
 
 type CodeSpec = {
   prefix: string;
@@ -18,10 +15,7 @@ type CodeSpec = {
 const CODE_SPECS: Record<BusinessCodeKind, CodeSpec> = {
   PRODUCT: { prefix: 'PRD', separator: '-', width: 6 },
   CRAFT: { prefix: 'CRF', separator: '_', width: 6 },
-  PARTY: { prefix: 'PTY', separator: '-', width: 6 },
   MATERIAL: { prefix: 'MAT', separator: '-', width: 6 },
-  WAREHOUSE: { prefix: 'WH', separator: '-', width: 6 },
-  LOCATION: { prefix: 'LOC', separator: '-', width: 6 },
 };
 
 export class BusinessCodeExhaustedError extends Error {

@@ -752,7 +752,7 @@ describe('owner notification visibility', () => {
       { ...retryingLog, id: 'with-order', channel },
       { ...retryingLog, id: 'same-order', channel },
       { ...retryingLog, id: 'deleted-order', relatedOrderId: 'order-deleted', channel },
-      { ...retryingLog, id: 'stock', eventType: 'STOCK_ALERT', relatedOrderId: null, channel },
+      { ...retryingLog, id: 'salary', eventType: 'DAILY_WORKER_SALARY', relatedOrderId: null, channel },
     ]);
     dbMock.order.findMany.mockResolvedValue([{ id: 'order-1', orderNo: 'GD-1' }]);
 
@@ -761,7 +761,7 @@ describe('owner notification visibility', () => {
       ['with-order', 'GD-1'],
       ['same-order', 'GD-1'],
       ['deleted-order', null],
-      ['stock', null],
+      ['salary', null],
     ]);
     expect(dbMock.order.findMany).toHaveBeenCalledExactlyOnceWith({
       where: { id: { in: ['order-1', 'order-deleted'] } },

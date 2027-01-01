@@ -52,13 +52,13 @@ describe('getAdminMenuItems', () => {
     const items = flatten(groups);
     expect(groups.map((g) => g.label)).toEqual([
       '业务模块',
-      '生产与采购',
+      '生产管理',
       '财务结算',
       '基础资料',
       '规则',
       '系统管理',
     ]);
-    expect(items).toHaveLength(37);
+    expect(items).toHaveLength(30);
     expect(items.map((i) => i.label)).toEqual([
       '管理工作台',
       '经营概览',
@@ -66,20 +66,14 @@ describe('getAdminMenuItems', () => {
       '工单列表',
       '新建工单',
       '工单修改申请',
-      '采购单',
       '外协单',
-      '车间用料',
       '工时录入',
       '账单',
-      '历史财务看板',
       '薪资总览',
       '工序计件结算',
       '历史日薪档案',
       '历史时薪档案',
       '物料',
-      '仓库/库位',
-      '用料清单',
-      '客户/供应商',
       '规则配置中心',
       '空白封单价',
       '局部烫金机烫费',
@@ -96,7 +90,6 @@ describe('getAdminMenuItems', () => {
       '系统设置',
       '推送配置',
       '后台任务',
-      'Pigsty 运维',
     ]);
     // P1 #1 Slice A：/owner/page.tsx 已落地，Dashboard href 不再是 `#`
     // placeholder。锁住，防止未来回退时 sidebar 又指 404 路由。
@@ -106,30 +99,28 @@ describe('getAdminMenuItems', () => {
     expect(analytics?.href).toBe('/owner/analytics');
     expect(analytics?.requiredPermission).toBe('report:all');
     expect(analytics?.breadcrumbLabel).toBe('经营概览');
-    const purchases = items.find((i) => i.label === '采购单');
-    expect(purchases?.href).toBe('/owner/purchases');
-    expect(purchases?.requiredPermission).toBe('purchase:manage');
     const orderChanges = items.find((i) => i.label === '工单修改申请');
     expect(orderChanges?.href).toBe('/owner/order-changes');
     expect(orderChanges?.requiredPermission).toBe('order:change:review');
-    expect(items.find((item) => item.href === '/owner/parties')?.requiredPermission).toBe('party:manage');
-    expect(items.find((item) => item.href === '/owner/boms')?.requiredPermission).toBe('bom:manage');
+    expect(items.map((item) => item.href)).not.toEqual(
+      expect.arrayContaining([
+        '/owner/purchases',
+        '/owner/warehouses',
+        '/owner/boms',
+        '/owner/parties',
+        '/foreman/materials',
+      ]),
+    );
     // P1 #2 Slice B：推送配置走 /owner/notifications，权限 notification:config
     const notif = items.find((i) => i.label === '推送配置');
     expect(notif?.href).toBe('/owner/notifications');
     expect(notif?.requiredPermission).toBe('notification:config');
-    const pigsty = items.find((i) => i.label === 'Pigsty 运维');
-    expect(pigsty?.href).toBe('/owner/pigsty');
-    expect(pigsty?.requiredPermission).toBe('ops:pigsty:view');
     const backgroundJobs = items.find((i) => i.label === '后台任务');
     expect(backgroundJobs?.href).toBe('/owner/background-jobs');
     expect(backgroundJobs?.requiredPermission).toBe('ops:jobs:manage');
     const materials = items.find((i) => i.label === '物料');
     expect(materials?.href).toBe('/owner/materials');
     expect(materials?.requiredPermission).toBe('material:manage');
-    const warehouses = items.find((i) => i.label === '仓库/库位');
-    expect(warehouses?.href).toBe('/owner/warehouses');
-    expect(warehouses?.requiredPermission).toBe('warehouse:manage');
     const rules = items.find((i) => i.label === '规则配置中心');
     expect(rules?.href).toBe('/owner/rules');
     expect(rules?.activeRouteBase).toBe('/owner/rules');
@@ -265,13 +256,8 @@ describe('getAdminMenuItems', () => {
     expect(labels).not.toContain('排产');
     expect(labels).toContain('外协单');
     expect(labels).toContain('物料');
-    expect(labels).toContain('车间用料');
+    expect(labels).not.toContain('车间用料');
     expect(labels).toContain('工时录入');
-    const workshopMaterials = flatten(getAdminMenuItems({ role: Role.ADMIN })).find(
-      (i) => i.label === '车间用料',
-    );
-    expect(workshopMaterials?.href).toBe('/foreman/materials');
-    expect(workshopMaterials?.requiredPermission).toBe('material:manage');
     const attendance = flatten(getAdminMenuItems({ role: Role.ADMIN })).find(
       (i) => i.label === '工时录入',
     );
@@ -290,8 +276,7 @@ describe('getAdminMenuItems', () => {
     );
 
     const expectations = [
-      ['/owner/boms/new', '', '/owner/boms'],
-      ['/owner/parties/new', '', '/owner/parties'],
+      ['/owner/materials/new', '', '/owner/materials'],
       ['/owner/rules', '', '/owner/rules'],
       ['/owner/rules/papers', '', '/owner/rules/papers'],
       ['/owner/rules/papers/new', '', '/owner/rules/papers'],
@@ -436,7 +421,7 @@ describe('全局侧栏与模块目录', () => {
     const global = getAdminSidebarGroups(full);
     const rules = full.flatMap((group) => group.items).find((item) => item.href === '/owner/rules');
     expect(rules?.children).toHaveLength(11);
-    expect(flatten(global)).toHaveLength(26);
+    expect(flatten(global)).toHaveLength(19);
     expect(flatten(global).every((item) => !item.children?.length)).toBe(true);
     expect(getActiveAdminMenuHref('/owner/rules/customer-pricing', flatten(global), new URLSearchParams('section=machine'))).toBe('/owner/rules');
     expect(getActiveAdminMenuHref('/owner/rules/customer-pricing', rules!.children!, new URLSearchParams('section=machine'))).toBe('/owner/rules/customer-pricing?section=machine');

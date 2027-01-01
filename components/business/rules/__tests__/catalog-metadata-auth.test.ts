@@ -9,8 +9,6 @@ const {
   getCraftSummaryMock,
   getProductCategoryNodeSummaryMock,
   requirePermissionMock,
-  getMaterialStockDetailMock,
-  listActiveWarehouseLocationOptionsMock,
   redirectMock,
 } = vi.hoisted(() => ({
   getSessionMock: vi.fn(),
@@ -18,8 +16,6 @@ const {
   getCraftSummaryMock: vi.fn(),
   getProductCategoryNodeSummaryMock: vi.fn(),
   requirePermissionMock: vi.fn(),
-  getMaterialStockDetailMock: vi.fn(),
-  listActiveWarehouseLocationOptionsMock: vi.fn(),
   redirectMock: vi.fn((path: string) => {
     throw new Error(`NEXT_REDIRECT:${path}`);
   }),
@@ -33,8 +29,6 @@ vi.mock('@/lib/auth/permissions', () => ({
 }));
 vi.mock('@/lib/material', () => ({
   getMaterialSummary: getMaterialSummaryMock,
-  getMaterialStockDetail: getMaterialStockDetailMock,
-  listActiveBomsUsingMaterial: vi.fn().mockResolvedValue([]),
   listMaterialsPage: vi.fn(),
   MATERIAL_CATEGORY_LABELS: {},
   MATERIAL_LIST_SORT_KEYS: [],
@@ -67,9 +61,6 @@ vi.mock('@/actions/owner-product-categories', () => ({
   createRuleCenterProductCategoryNodeAction: vi.fn(),
   updateProductCategoryNodeAction: vi.fn(),
 }));
-vi.mock('@/lib/warehouse', () => ({
-  listActiveWarehouseLocationOptions: listActiveWarehouseLocationOptionsMock,
-}));
 vi.mock('next/navigation', () => ({
   notFound: vi.fn(),
   redirect: redirectMock,
@@ -92,8 +83,6 @@ beforeEach(() => {
   getCraftSummaryMock.mockReset();
   getProductCategoryNodeSummaryMock.mockReset();
   requirePermissionMock.mockReset().mockResolvedValue({ id: 'admin-1' });
-  getMaterialStockDetailMock.mockReset();
-  listActiveWarehouseLocationOptionsMock.mockReset();
   redirectMock.mockReset().mockImplementation((path: string) => {
     throw new Error(`NEXT_REDIRECT:${path}`);
   });
@@ -158,7 +147,7 @@ describe('rule catalog metadata authorization', () => {
     expect(getCraftSummaryMock).toHaveBeenCalledWith('craft-1');
   });
 
-  it('旧物料详情命中纸张时在读库存前安全跳到规则中心', async () => {
+  it('物料详情命中纸张时跳到规则中心的纸张页', async () => {
     getMaterialSummaryMock.mockResolvedValue({
       id: 'paper-1',
       category: MaterialCategory.PAPER,
@@ -167,15 +156,12 @@ describe('rule catalog metadata authorization', () => {
     await expect(
       EditMaterialCatalogItem({
         params: Promise.resolve({ id: 'paper-1' }),
-        routeBase: '/owner/materials',
         redirectCategory: MaterialCategory.PAPER,
         redirectBase: '/owner/rules/papers',
       }),
     ).rejects.toThrow('NEXT_REDIRECT:/owner/rules/papers/paper-1');
 
     expect(requirePermissionMock).toHaveBeenCalledWith('material:manage');
-    expect(listActiveWarehouseLocationOptionsMock).not.toHaveBeenCalled();
-    expect(getMaterialStockDetailMock).not.toHaveBeenCalled();
   });
 
   it('编辑页把已有单位作为不可变初始值传给表单', async () => {
@@ -186,19 +172,13 @@ describe('rule catalog metadata authorization', () => {
       category: MaterialCategory.FOIL,
       specification: null,
       unit: '卷',
-      currentStock: '0.00',
-      safetyStock: null,
-      averageCost: null,
       isActive: true,
       updatedAt: new Date('2026-08-30T00:00:00.000Z'),
     };
     getMaterialSummaryMock.mockResolvedValue(material);
-    getMaterialStockDetailMock.mockResolvedValue({ material, locationStocks: [] });
-    listActiveWarehouseLocationOptionsMock.mockResolvedValue([]);
 
     const tree = await EditMaterialCatalogItem({
       params: Promise.resolve({ id: 'foil-1' }),
-      routeBase: '/owner/materials',
     });
     const materialForm = findElement(tree, MaterialForm);
 

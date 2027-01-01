@@ -19,7 +19,6 @@ import {
   ChevronRight,
   ClipboardList,
   Clock,
-  Database,
   FileArchive,
   FileText,
   LayoutDashboard,
@@ -80,7 +79,6 @@ const ICONS: Record<IconName, LucideIcon> = {
   Stamp,
   Bell,
   FileArchive,
-  Database,
   Settings,
 };
 
@@ -153,7 +151,7 @@ const PINNED_HREFS = [
   '/owner/analytics',
 ] as const;
 const LEGACY_GROUP_LABELS: Record<string, string> = {
-  生产与采购: '业务',
+  生产管理: '生产与采购',
   财务结算: '财务',
   基础资料: '字典',
   系统管理: '运维',

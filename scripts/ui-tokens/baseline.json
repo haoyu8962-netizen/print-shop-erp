@@ -40,15 +40,6 @@
     },
     {
       "rule": "money",
-      "file": "components/business/material/InventoryCountClient.tsx",
-      "text": "{diff > 0 ? '+' : ''}{diff.toFixed(2)} {row.unit}",
-      "clause": "§4.1",
-      "migration": "P0-1",
-      "count": 1,
-      "reason": "盘点数量差（带单位），非金额"
-    },
-    {
-      "rule": "money",
       "file": "components/business/order/AdminOrderProgress.tsx",
       "text": "? parsed.toLocaleString('zh-CN', { maximumFractionDigits: 3 })",
       "clause": "§4.1",
@@ -163,15 +154,6 @@
       "migration": "P0-1",
       "count": 1,
       "reason": "推送模板占位符说明文案，非金额渲染"
-    },
-    {
-      "rule": "money",
-      "file": "components/business/order/ShipOrderForm.tsx",
-      "text": "return normalized ? `¥${normalized}` : '待填写';",
-      "clause": "§4.1",
-      "migration": "P0-1",
-      "count": 1,
-      "reason": "用户输入运费的原样回显，服务端确认后走 formatMoney"
     },
     {
       "rule": "money",

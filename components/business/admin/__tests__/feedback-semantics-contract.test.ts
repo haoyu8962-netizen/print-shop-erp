@@ -5,18 +5,6 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = process.cwd();
 
-const STATIC_PREREQUISITES: ReadonlyArray<
-  readonly [relativePath: string, copy: string]
-> = [
-  ['bom/BomForm.tsx', '暂无可用产品。'],
-  ['bom/BomForm.tsx', '暂无可用物料，请先创建并启用至少一种物料。'],
-  [
-    'purchase/PurchaseOrderForm.tsx',
-    '只有启用的“供应商”或“客户/供应商”主数据可用于采购。',
-  ],
-  ['purchase/PurchaseOrderForm.tsx', '请先创建并启用至少一种物料。'],
-];
-
 const SUCCESS_FEEDBACK: ReadonlyArray<
   readonly [relativePath: string, copy: string]
 > = [
@@ -24,18 +12,6 @@ const SUCCESS_FEEDBACK: ReadonlyArray<
 ];
 
 describe('business feedback semantics', () => {
-  it.each(STATIC_PREREQUISITES)(
-    '%s does not assertively announce the static prerequisite “%s”',
-    (relativePath, copy) => {
-      const { source, opening } = findFeedbackContainer(relativePath, copy);
-
-      expect(
-        jsxAttribute(opening, 'role'),
-        `${relativePath}:${lineOf(source, opening)} is present on initial render`,
-      ).not.toBe('alert');
-    },
-  );
-
   it.each(SUCCESS_FEEDBACK)(
     '%s exposes “%s” through a polite live region',
     (relativePath, copy) => {

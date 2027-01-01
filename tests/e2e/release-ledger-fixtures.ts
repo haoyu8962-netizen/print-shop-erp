@@ -29,49 +29,6 @@ async function createAccount(db: Client, prefix: string, worker: boolean, startD
   return account;
 }
 
-export async function seedInventoryLedgerFixture() {
-  return withLedgerDb(async (db) => {
-    const suffix = randomUUID().slice(0, 8);
-    const fixture = {
-      materialId: `e2e-inventory-material-${suffix}`, materialCode: `E2E-LEDGER-${suffix}`,
-      materialName: `库存验收物料${suffix}`, warehouseId: `e2e-ledger-warehouse-${suffix}`,
-      warehouseCode: `E2E-${suffix}`, warehouseName: `验收仓${suffix}`, sourceId: `e2e-ledger-source-${suffix}`,
-      destinationId: `e2e-ledger-destination-${suffix}`,
-    };
-    await db.query('BEGIN');
-    try {
-      const admin = await createAccount(db, 'inventory', false, `${currentShanghaiMonth()}-01`);
-      await db.query(`INSERT INTO "Material" (id,code,name,category,unit,"currentStock","updatedAt")
-        VALUES ($1,$2,$3,'OTHER','个',0,NOW())`, [fixture.materialId, fixture.materialCode, fixture.materialName]);
-      await db.query(`INSERT INTO "Warehouse" (id,code,name,"updatedAt") VALUES ($1,$2,$3,NOW())`,
-        [fixture.warehouseId, fixture.warehouseCode, fixture.warehouseName]);
-      for (const [id, code, name] of [[fixture.sourceId, 'SOURCE', '来源'], [fixture.destinationId, 'DEST', '目标']]) {
-        await db.query(`INSERT INTO "WarehouseLocation" (id,"warehouseId",code,name,"updatedAt") VALUES ($1,$2,$3,$4,NOW())`,
-          [id, fixture.warehouseId, code, name]);
-      }
-      await db.query('COMMIT');
-      return { ...fixture, admin };
-    } catch (error) { await db.query('ROLLBACK'); throw error; }
-  });
-}
-
-export async function inventoryLedger(materialId: string) {
-  return withLedgerDb(async (db) => {
-    const material = await db.query<{ currentStock: string }>('SELECT "currentStock"::text AS "currentStock" FROM "Material" WHERE id=$1', [materialId]);
-    const stocks = await db.query<{ locationId: string; quantity: string }>(
-      'SELECT "locationId", "currentStock"::text AS quantity FROM "MaterialLocationStock" WHERE "materialId"=$1 ORDER BY "locationId"', [materialId]);
-    const transactions = await db.query<{ id: string; direction: string; quantity: string; reasonType: string; stockTransferId: string | null; inventoryCountItemId: string | null }>(
-      `SELECT id,direction::text,quantity::text,"reasonType","stockTransferId","inventoryCountItemId"
-       FROM "MaterialTransaction" WHERE "materialId"=$1 ORDER BY "occurredAt",id`, [materialId]);
-    const transfers = await db.query('SELECT id,"idempotencyKey",quantity::text FROM "StockTransfer" WHERE "materialId"=$1', [materialId]);
-    const counts = await db.query(`SELECT item.id,item."bookQuantity"::text,item."countedQuantity"::text,item.difference::text,
-      count."idempotencyKey" FROM "InventoryCountItem" item JOIN "InventoryCount" count ON count.id=item."inventoryCountId"
-      WHERE item."materialId"=$1`, [materialId]);
-    return { total: material.rows[0]?.currentStock, stocks: stocks.rows, transactions: transactions.rows,
-      transfers: transfers.rows, counts: counts.rows };
-  });
-}
-
 export async function seedSalaryLedgerFixture() {
   const [year, month] = currentShanghaiMonth().split('-').map(Number);
   const previous = new Date(Date.UTC(year!, month! - 2, 1));

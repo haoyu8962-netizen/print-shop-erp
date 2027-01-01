@@ -218,7 +218,7 @@ gates:
 
 | 族 | 适用 | 组件 |
 |---|---|---|
-| A 主数据 CRUD | 字典、账号、采购、BOM、变更审批 | `AdminListToolbar` + `Table` + `AdminSortLink` + `AdminTableCard` + `AdminPagination` |
+| A 主数据 CRUD | 字典、账号、物料、变更审批 | `AdminListToolbar` + `Table` + `AdminSortLink` + `AdminTableCard` + `AdminPagination` |
 | B 报表 / 账单 / 薪资裸表 | 列固定、含合计行 | 裸 `<table>` 必须包 `TableScrollArea`；分页用 `AdminPagination`（同页多表用 `pageParam`；例外见 A-8） |
 | C 卡片列表 | 师傅端、工单工作台、销售列表 | 管理端用 `<ul>` 行卡，桌面可扩展为 Table + 卡片双形态；师傅端用一张卡面加分隔线 |
 
@@ -358,8 +358,6 @@ gates:
 
 计价分区页头只保留名称、计价单位和操作入口。空白封的“0 元与无报价”解释、彩印的取档机制及固定缺价示例不作为常驻说明；单元格保留实际价格和转人工状态，真实校验失败仍显示原因和恢复入口。单色烫金套餐以“含制版费”标识收费内容，不展示内部计价术语。
 
-物料库存列表以名称、分类、规格和单位识别物料，不在名称下常驻展示物料编码。编码保留在维护表单与检索中，数据库标识及库存关联不受展示精简影响。
-
 员工工资规则与账号工价页面明确显示适用对象、个人工价优先关系及计费数量。烫金字段、工价版本与发布核对直接使用“1–1000 个工资（含装版）”“1001 个及以上装版费”，不以“小单／大单”代替数量条件；说明登记完成与扫码分批报工的数量来源。包装账号只显示袋数和盒数的计费说明。该说明不改变后台实际金额算法。
 
 **界面精简（2026-12-29，`deslop-ui`）**
@@ -424,7 +422,7 @@ gates:
 ### 8.2 选中态、按钮顺序与动词（2026-09-29，业主确认）
 
 - 选中态只有一种：`Button variant="selected"`（primary 描边 + 淡底 + primary 字），标签条、分段按钮、筛选胶囊、单选胶囊通用；`EditorTabs` 与之一致。禁止用 className 把 Button 覆写成 `bg-foreground` / `bg-primary` / `bg-destructive`。
-- 红色只表达危险或失败：确认层红色由 `danger` 决定，与 L2 / L3 级别无关；「取消X」类确认层的取消按钮不得叫「取消」（默认「暂不取消」，或写具体对象如「保留采购单」）。
+- 红色只表达危险或失败：确认层红色由 `danger` 决定，与 L2 / L3 级别无关；「取消X」类确认层的取消按钮不得叫「取消」（默认「暂不取消」，或写具体对象如「保留外协单」）。
 - 按钮顺序：弹窗与确认层「取消在左、主操作在右」；页内表单与核对步骤主操作在左。
 - 动词口径：页头入口「新建X」，表单提交「创建X」，表单内加一行「添加X」，不用「新增」；删除 = 永久删除记录，移除 = 从当前单据拿掉；清空条件统一「清除筛选」；提交中统一「正在X…」；离开拦截统一「放弃修改并离开」。
 - 下载文件的链接用原生 `<a href download>`，不用 `next/link`（生产环境视口预取会请求导出接口）。
@@ -437,8 +435,8 @@ gates:
 ### 8.3 页面外壳与命名（2026-09-29，返回入口 2026-10-02 业主确认）
 
 - 所有页面标题经 `PageHeader`（含规则中心）。
-- 二级页（详情、新建、编辑、盘点、归档及其子页）统一由顶栏面包屑父级负责返回：吸顶、按角色命名、九个视口可见、44px 点击区。表单操作区保留取消按钮。列表上下文（筛选、页码、`returnTo`、结算日期）由页面渲染 `BreadcrumbParent href` 交给父级，只接受与父级同路径、多出查询串 / hash 的地址；表单提交中锁定由 `FormPendingScope` 交给父级（`aria-disabled`、移出 Tab、阻止点击）。二者与 `BreadcrumbEntity` 一样 hydrate 后生效，无 JS 时父级返回不带上下文的列表。
-- 页头 `back` 只在面包屑父级无法完成对应操作时保留，每处须注明原因：① 离开保护（新建工单的「放弃修改并离开 / 保存草稿并离开」，`onNavigate` + `pending`）；② 返回其他来源页面（返回原录入、返回新建采购单、库存盘点回仓库/库位、规格目录回纸张、外协单不可新建时回工单详情）；③ 父级为不可点击的分组（新建纸张与规格价格回客户计价规则的空白封分区）；④ 外壳没有面包屑（师傅端）。表单自带「提交中锁定」的返回（`PendingLink`，如新建外协单、安排生产师傅）留在表单操作区。路由骨架仅在保留 `back` 的页面通过 `AdminRouteLoading withBack` 提供返回占位。
+- 二级页（详情、新建、编辑、归档及其子页）统一由顶栏面包屑父级负责返回：吸顶、按角色命名、九个视口可见、44px 点击区。表单操作区保留取消按钮。列表上下文（筛选、页码、`returnTo`、结算日期）由页面渲染 `BreadcrumbParent href` 交给父级，只接受与父级同路径、多出查询串 / hash 的地址；表单提交中锁定由 `FormPendingScope` 交给父级（`aria-disabled`、移出 Tab、阻止点击）。二者与 `BreadcrumbEntity` 一样 hydrate 后生效，无 JS 时父级返回不带上下文的列表。
+- 页头 `back` 只在面包屑父级无法完成对应操作时保留，每处须注明原因：① 离开保护（新建工单的「放弃修改并离开 / 保存草稿并离开」，`onNavigate` + `pending`）；② 返回其他来源页面（规格目录回纸张、外协单不可新建时回工单详情）；③ 父级为不可点击的分组（新建纸张与规格价格回客户计价规则的空白封分区）；④ 外壳没有面包屑（师傅端）。表单自带「提交中锁定」的返回（`PendingLink`，如新建外协单、安排生产师傅）留在表单操作区。路由骨架仅在保留 `back` 的页面通过 `AdminRouteLoading withBack` 提供返回占位。
 - `back` 支持 `pending`（提交 / 上传中锁定，语义同 `PendingLink`）与 `onNavigate`（站内离开前判定；有会丢失的内容时取消导航并弹出统一的「放弃修改并离开 / 保存草稿并离开」确认层，草稿保存失败则不离开）。新建工单的离开保护由批量工作台统一管理（`components/business/order/order-creation-leave.tsx`）；独立表单使用同一守卫。页内返回、面包屑、侧栏、账号菜单里的链接和浏览器后退走同一确认（后退需要浏览器支持在地址变化前取消）；提交或上传期间点击这些链接时说明原因，完成后才能离开。普通单、打样和寄样品按各自实际保存成功的内容判断未保存状态，隐藏、移除或撤销恢复不等于已保存。切换或移除前保存失败则停留；所有链接和完成后的程序化跳转检查整批未上传文件与未保存内容。提交或上传结束前不得卸载表单，保存失败提示中的离开操作同样受忙碌锁约束。部分失败只列实际未保存的内容，后续保存成功后清除对应失败提示；关闭提示返回来源入口，来源消失时返回当前可见编辑位置。
 - 状态经 `PageHeader` 的 `status` 槽用 `StatusBadge` 表达，不写在副标题文字里。
 - 同一页面在侧栏、面包屑、H1、`<title>` 的名称同源；面包屑窄屏保留父级，不出现无意义占位。
@@ -612,7 +610,7 @@ QA 1–10：逐项通过 / 失败 / 阻断 / 不适用（原因）；审查者�
 
 ### A-2 金额格式化（§4.1）
 
-P0-1 已完成，`scripts/ui-tokens/baseline.json` 的 `money` 待迁移条目为 0；费率与阶梯价已于 2026-09-09 改走 `formatRate`。剩余 `permanent` 登记（各带理由）：用户输入回显（`components/business/order/ShipOrderForm.tsx:23`；原 `CsPayrollPaymentForm` 已随客服工资退役，`3bb2e21a`，不再适用）、图表刻度（`components/business/dashboard/SalesRankingChart.tsx`）、Decimal→字符串序列化传子组件校验、非金额（文件大小、百分比、数量）。
+P0-1 已完成，`scripts/ui-tokens/baseline.json` 的 `money` 待迁移条目为 0；费率与阶梯价已于 2026-09-09 改走 `formatRate`。剩余 `permanent` 登记（各带理由）：用户输入回显（原 `ShipOrderForm`（2026-12-30 已删除）；原 `CsPayrollPaymentForm` 已随客服工资退役，`3bb2e21a`，不再适用）、图表刻度（`components/business/dashboard/SalesRankingChart.tsx`）、Decimal→字符串序列化传子组件校验、非金额（文件大小、百分比、数量）。
 
 ### A-3 抽屉内表单（§5.8）
 
@@ -622,11 +620,11 @@ P0-1 已完成，`scripts/ui-tokens/baseline.json` 的 `money` 待迁移条目�
 
 ### A-4 高风险操作停留 L2（§5.3）
 
-`PieceworkSettlementActions.tsx:54,95,140`、`components/business/bill/IssueBillButton.tsx:42`、`components/business/order/AdminOrderBatchActions.tsx:173` → **定案保持 L2**（DECISIONS 2026-09-09）。原 `MarkHourlyPaidForm` 与 `CsPayrollPaymentForm` 已分别随时薪月结写入链路（`d3aa552d`）、客服工资（`3bb2e21a`）退役，不再作为现行站点。
+`PieceworkSettlementActions.tsx:54,95,140`、原 `IssueBillButton`（2026-12-30 已删除）、`components/business/order/AdminOrderBatchActions.tsx:173` → **定案保持 L2**（DECISIONS 2026-09-09）。原 `MarkHourlyPaidForm` 与 `CsPayrollPaymentForm` 已分别随时薪月结写入链路（`d3aa552d`）、客服工资（`3bb2e21a`）退役，不再作为现行站点。
 
 ### A-5 表单提交写法（§5.2）
 
-箭头包裹原 7 处（`components/business/bill/GenerateBillsForm.tsx:22`、`components/business/bill/IssueBillButton.tsx:37`、`components/business/order/OrderCancellationRequestForm.tsx:59`、`components/business/order/SfCollectToggleForm.tsx:61`、`OutsourceActions.tsx:81,135`、原 `StartCsPeriodForm`，已随客服工资退役，`3bb2e21a`）与 `useActionState` 闭包 7 处（`components/business/order/FinishOrderButton.tsx:19`、`components/business/order/ShipOrderForm.tsx:109`、`components/business/bill/IssueBillButton.tsx:29`、`craft/ToggleActiveButton.tsx:22`、`product/ToggleActiveButton.tsx:23`、`components/business/price/ExternalSalesPriceTierGroupEditor.tsx:537`、`account/ToggleActiveButton.tsx:21`） → **接受的现状**（DECISIONS 2026-08-17），不迁移。
+箭头包裹原 7 处（原 `GenerateBillsForm`（2026-12-30 已删除）、原 `IssueBillButton`（2026-12-30 已删除）、`components/business/order/OrderCancellationRequestForm.tsx:59`、`components/business/order/SfCollectToggleForm.tsx:61`、`OutsourceActions.tsx:81,135`、原 `StartCsPeriodForm`，已随客服工资退役，`3bb2e21a`）与 `useActionState` 闭包 7 处（`components/business/order/FinishOrderButton.tsx:19`、原 `ShipOrderForm`（2026-12-30 已删除）、原 `IssueBillButton`（2026-12-30 已删除）、`craft/ToggleActiveButton.tsx:22`、`product/ToggleActiveButton.tsx:23`、`components/business/price/ExternalSalesPriceTierGroupEditor.tsx:537`、`account/ToggleActiveButton.tsx:21`） → **接受的现状**（DECISIONS 2026-08-17），不迁移。
 
 ### A-6 deep import（§3.1）
 
@@ -663,7 +661,6 @@ P0-1 已完成，`scripts/ui-tokens/baseline.json` 的 `money` 待迁移条目�
 
 工单列表、建单/编辑、详情及其弹窗新增文案前，先判断其是否属于：业务事实、填写条件、阻塞原因与恢复操作、提交结果、必要的操作后果。不能归入这些类别的常驻介绍不进入界面。标题、输入提示、空状态、确认层不重复解释同一件事。
 
-- 物料区只显示估算结果、物料清单及缺失状态，不介绍 BOM 或库存实现机制；空状态必须来自实际数据，不能将无款式一律解释成未关联产品。
 - 工资统计口径用“已生成计件工资”表达；无记录只显示空状态，不预告“生成后显示在这里”。
 - 费用区显示实际金额和修改结果，不常驻“自动重算”“版费默认 0”等说明；成本补录保留防止重复记账的必要提示。
 - 导出保留文件格式和有效期，禁止展示 SSR、独立重任务、进程等内部术语。

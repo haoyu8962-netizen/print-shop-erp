@@ -148,14 +148,14 @@ async function checkRoutes() {
     );
   }
 
-  const protectedRoute = await request('/owner/pigsty');
+  const protectedRoute = await request('/owner/settings');
   const location = protectedRoute.headers.get('location') ?? '';
   if (
     ![302, 303, 307, 308].includes(protectedRoute.status) ||
     !location.includes('/login')
   ) {
     fail(
-      `/owner/pigsty expected redirect to /login, got ${protectedRoute.status} ${location}`,
+      `/owner/settings expected redirect to /login, got ${protectedRoute.status} ${location}`,
     );
   }
 
