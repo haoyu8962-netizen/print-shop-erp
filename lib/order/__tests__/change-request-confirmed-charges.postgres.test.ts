@@ -168,6 +168,19 @@ postgres.sequential('修改数量后的核定物流收费 · 真实数据库', {
     expect(first.pendingCharges.map((row) => [row.businessKey, row.previousAmount])).toEqual([[SHIPPING_1, '10.30']]);
   });
 
+  it.each(['CHANGED', 'ALL'] as const)('只更正其他地址时，与建议不同的核定运费保留金额和依据，以后改数量仍须核定（提交范围 %s）', async (scope) => {
+    const orderId = await createSubmittedOrder(sales, { quantities: [1500], secondShipment: [500], unitsPerBag: 10, packaging: 'SINGLE_STYLE' });
+    await registerWeights(orderId, admin, ['12', null]);
+    await agreePrices(orderId, admin, { shipping: { 0: '22.00' } });
+    const before = chargeOf(await readPricedOrder(orderId), 1, 'SHIPPING_FEE');
+    await registerWeights(orderId, admin, [null, '4'], scope);
+    const after = chargeOf(await readPricedOrder(orderId), 1, 'SHIPPING_FEE');
+    expect([after.amount?.toFixed(2), after.suggestedAmount?.toFixed(2), after.overrideReason]).toEqual(['22.00', before.suggestedAmount?.toFixed(2), AGREED_REASON]);
+
+    const next = await previewOrderChangeRequestPricing((await requestChange(orderId, sales, [{ index: 0, quantity: 1000 }])).id, admin);
+    expect(next.pendingCharges.map((row) => [row.businessKey, row.previousAmount, row.previousReason])).toEqual([[SHIPPING_1, '22.00', AGREED_REASON]]);
+  });
+
   it('更正重量后重新计算的运费不再按议定金额处理', async () => {
     const orderId = await createSubmittedOrder(sales, { quantities: [1000], unitsPerBag: 10, packaging: 'SINGLE_STYLE' });
     await agreePrices(orderId, admin, { shipping: { 0: '19.30' } });

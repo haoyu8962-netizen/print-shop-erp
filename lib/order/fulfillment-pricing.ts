@@ -338,8 +338,6 @@ type PlannedShipping = {
   reason: string | null;
   sourceRuleId: string | null;
   pricingSnapshot: Prisma.InputJsonValue | null;
-  /** 省份和重量与已保存的相同；页面提交全部地址，没有更正的地址也在其中。 */
-  factsUnchanged: boolean;
   prepaidEvidence: JsonRecord | null;
   issue: string | null;
 };
@@ -408,9 +406,11 @@ async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, 
     const previous = byShipment.get(shipment.id)!;
     const correction = corrections.get(shipment.id);
     const facts = billingFacts(shipment, correction);
+    // 页面提交全部地址。省份和重量都没有改动、也没有填写运费的地址，不算更正。
+    const corrected = correction !== undefined && (correction.shippingFee !== null || !isSameBilling(facts, billingFacts(shipment, undefined)));
     const plan: PlannedShipping = {
       previous, shipmentId: shipment.id, sequence: shipment.sequence,
-      ...facts, factsUnchanged: isSameBilling(facts, billingFacts(shipment, undefined)),
+      ...facts,
       amount: input.isSfCollect ? '0.00' : correction?.shippingFee ?? null,
       suggestedAmount: input.isSfCollect ? '0.00' : null,
       reason: correction?.customerChargeOverrideReason ?? null,
@@ -445,7 +445,7 @@ async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, 
       };
     }
     const actual = record(record(previous.pricingSnapshot).actual);
-    const preserveRecordedShipping = !input.isSfCollect && !order.isSfCollect && !correction &&
+    const preserveRecordedShipping = !input.isSfCollect && !order.isSfCollect && !corrected &&
       previous.amount !== null && previous.status !== OrderCustomerChargeStatus.PENDING_AMOUNT &&
       previous.status !== OrderCustomerChargeStatus.WAIVED &&
       actual.requiresAdminConfirmation === false && actual.provisional === false;
@@ -469,7 +469,7 @@ async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, 
       // Recovery reuses the actual fee recorded by the proven SF correction;
       // it must not silently replace a carrier/manual amount with a formula.
       plan.amount = money(previous.amount, '已记录快递费');
-      plan.reason = previous.overrideReason;
+      plan.reason ??= previous.overrideReason;
       plan.suggestedAmount = previous.suggestedAmount?.toFixed(2) ?? null;
       plan.pricingSnapshot = previous.pricingSnapshot as Prisma.InputJsonValue;
     } else if (!previous.priceBookId) {
@@ -526,13 +526,6 @@ async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, 
 
 type Plan = Awaited<ReturnType<typeof buildPlan>>;
 
-/** 沿用原快递费，或没有更正且重算后金额不变的地址，保持原来的议定标记。 */
-function keepsAgreedAmount({ pricingSnapshot, previous, amount, factsUnchanged }: PlannedShipping): boolean {
-  return isAgreedAmountSnapshot(pricingSnapshot) ||
-    (factsUnchanged && amount !== null && previous.amount !== null && new Decimal(amount).equals(previous.amount.toString()) &&
-      isAgreedAmountSnapshot(previous.pricingSnapshot));
-}
-
 /** 还有快递费待填写时先提示补齐金额，填完后再核对减免。 */
 function assertReductionCovered(plan: Plan): void {
   if (plan.preview.canConfirm && plan.reductionLimit) throw new FulfillmentPricingError(plan.reductionLimit);
@@ -565,7 +558,7 @@ async function persistPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder
       ? buildTrustedAdminChargePricingSnapshot({
           previous: row.pricingSnapshot ?? row.previous.pricingSnapshot,
           now, actorId: actor.id, previousPriceRevision: order.priceRevision,
-          agreedAmount: keepsAgreedAmount(row),
+          agreedAmount: isAgreedAmountSnapshot(row.pricingSnapshot),
           charge: { ...row.previous, categoryCode: row.previous.category.code, status, sourceRuleId: row.sourceRuleId,
             quantity: row.weightKg, unit: 'kg', suggestedAmount: row.suggestedAmount, amount, overrideReason: reason },
         })
