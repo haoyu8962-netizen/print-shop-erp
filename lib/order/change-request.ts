@@ -388,9 +388,9 @@ async function assertNotSubmittedBefore(
   }
 }
 
-function assertCanRequest(
+function assertCanAccessForRequest(
   actor: { id: string; role: Role },
-  order: { submitterId: string; status: OrderStatus },
+  order: { submitterId: string },
   isModification: boolean,
 ): void {
   if (
@@ -402,7 +402,10 @@ function assertCanRequest(
   if (actor.role !== Role.ADMIN && order.submitterId !== actor.id) {
     throw new OrderChangeRequestError('只能修改自己提交的工单');
   }
-  if (!CHANGEABLE_ORDER_STATUSES.includes(order.status)) {
+}
+
+function assertRequestableStatus(status: OrderStatus): void {
+  if (!CHANGEABLE_ORDER_STATUSES.includes(status)) {
     throw new OrderChangeRequestError('工单已完工，不能再提交修改申请');
   }
 }
@@ -609,8 +612,10 @@ export async function createOrderChangeRequest(
       )}))`;
 
       const order = await readChangeRequestOrderInTx(tx, input.orderId);
+      // 先核对权限和所属销售，再提示原申请的状态；工单已完工时仍先写明原申请的结果。
+      assertCanAccessForRequest(actor, order, input.type !== 'CANCEL');
       if (input.idempotencyKey) await assertNotSubmittedBefore(tx, input.idempotencyKey, input.orderId, actor.id);
-      assertCanRequest(actor, order, input.type !== 'CANCEL');
+      assertRequestableStatus(order.status);
       assertExpectedOrderVersions(input, order);
       if (order.purpose && order.purpose !== 'STANDARD' && input.items.length) throw new OrderChangeRequestError('样品工单的款式需重新建单，请保留原单记录后创建新工单');
       if (
@@ -805,6 +810,10 @@ export async function createOrderChangeRequest(
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === 'P2002'
     ) {
+      // 同一工单的申请依次执行；编号仍然重复时，是其他工单同时使用了同一编号。
+      if (input.idempotencyKey && await db.orderChangeRequest.findUnique({ where: { id: input.idempotencyKey }, select: { id: true } })) {
+        throw new OrderChangeRequestError('申请标识已失效，请刷新页面后重新填写');
+      }
       throw new OrderChangeRequestError('该工单已有待审核申请，请勿重复提交');
     }
     throw error;

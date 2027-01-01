@@ -63,6 +63,24 @@ postgres.sequential('申请没有收到结果后从原页再次提交 · 真实�
     expect(await statuses(orderId)).toEqual(['PENDING']);
   });
 
+  it('工单改由其他销售负责后，原销售再次提交不能看到驳回原因', async () => {
+    const orderId = await newOrder();
+    const first = await command(orderId, 'MODIFY', randomUUID());
+    const request = await createOrderChangeRequest(first, sales);
+    await reviewOrderChangeRequest({ requestId: request.id, decision: 'DENY', reviewRemark: '内部原因', pendingChargeResolutions: [] }, admin);
+    await db.order.update({ where: { id: orderId }, data: { submitterId: otherSales.id } });
+    await expect(createOrderChangeRequest(first, sales)).rejects.toThrow('只能修改自己提交的工单');
+  });
+
+  it('不同工单同时使用同一标识时，只保存一条，另一方提示标识失效', async () => {
+    const id = randomUUID();
+    const commands = [await command(await newOrder(), 'MODIFY', id), await command(await newOrder(otherSales), 'MODIFY', id)] as const;
+    const results = await Promise.allSettled([createOrderChangeRequest(commands[0], sales), createOrderChangeRequest(commands[1], otherSales)]);
+    const failed = results.filter((row) => row.status === 'rejected');
+    expect(failed).toHaveLength(1);
+    expect(failed[0]!.reason.message).toBe('申请标识已失效，请刷新页面后重新填写');
+  });
+
   it('使用其他销售的申请标识时拒绝，不透露原申请内容', async () => {
     const first = await command(await newOrder(), 'MODIFY', randomUUID());
     await createOrderChangeRequest(first, sales);
