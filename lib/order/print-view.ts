@@ -9,6 +9,7 @@ import {
   Role,
 } from '../../generated/prisma/enums';
 import { ORDER_EXTERNAL_SALES_SELECT, orderExternalSalesName } from './external-sales-name';
+import { orderItemFigure } from './item-figure';
 import { getOrderPrintScope } from './print-access';
 import { getAssignedLabel } from './print-production-scope';
 import { productionOperationPassCount } from '../production/operation-quantity';
@@ -39,7 +40,7 @@ type PrintOperationRow = {
   sources: Array<{
     orderItem: null | {
       sequence: number;
-      fig?: number | null;
+      fig: number | null;
       name: string;
       frontFoilColors: string[];
       backFoilColors: string[];
@@ -47,7 +48,7 @@ type PrintOperationRow = {
     packagingGroup?: null | {
       sequence: number;
       name: string | null;
-      lines: Array<{ orderItem: { sequence: number; fig?: number | null } }>;
+      lines: Array<{ orderItem: { sequence: number; fig: number | null } }>;
     };
   }>;
   reports: Array<{
@@ -107,7 +108,7 @@ function buildCurrentProductionSteps(input: {
       const scopes = operation.sources.flatMap((source) => {
         if (source.packagingGroup) {
           const group = source.packagingGroup;
-          const items = [...new Set(group.lines.map((line) => line.orderItem.fig ?? line.orderItem.sequence))];
+          const items = [...new Set(group.lines.map((line) => orderItemFigure(line.orderItem)))];
           return [
             `包装组 ${group.sequence}${group.name ? ` · ${group.name}` : ''}${items.length ? ` · 图 ${items.join('、')}` : ''}`,
           ];
@@ -121,7 +122,7 @@ function buildCurrentProductionSteps(input: {
         const figures = [...new Set(operation.sources.flatMap((source) =>
           !source.packagingGroup && source.orderItem ? [source.orderItem] : [],
         ).sort((left, right) => left.sequence - right.sequence)
-          .map((item) => item.fig ?? item.sequence))];
+          .map(orderItemFigure))];
         if (figures.length > 0) scopes.push(`图 ${figures.join('、')}`);
       }
       return {

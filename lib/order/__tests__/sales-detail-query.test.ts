@@ -101,7 +101,7 @@ describe('sales order detail query boundary', () => {
     const result = await getSalesOrderDetailById(actor, 'order-1');
     expect(result?.packagingGroups).toEqual([{
       id: 'pack-1', sequence: 1, name: '礼盒混装', mode: 'MIXED_STYLE', actualBagCount: 200,
-      lines: [{ itemSequence: 1, itemName: '款式甲', unitsPerBag: 5 }],
+      lines: [{ itemFigure: 1, itemName: '款式甲', unitsPerBag: 5 }],
     }]);
 
 

@@ -30,7 +30,7 @@ function displayLaterRequest(...args: Parameters<typeof findLaterQuantityRequest
 export async function getAdminProductionDetail(orderId: string, actor: ProductionActor) {
   return db.$transaction(async tx => {
     await assertProductionAdmin(tx, actor);
-    const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true, workOrderVersion: true, simpleProduction: true, items: { select: { id: true, sequence: true } } } });
+    const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true, workOrderVersion: true, simpleProduction: true, items: { select: { id: true, sequence: true, fig: true } } } });
     const jobs = await tx.productionJob.findMany({ where: { orderId }, orderBy: [{ workOrderVersion: 'desc' }, { createdAt: 'asc' }],
       include: { factReview: true, wages: { include: { worker: { select: { displayName: true } } } },
         wageSupplements: { orderBy: { createdAt: 'asc' }, include: { worker: { select: { displayName: true } } } } } });

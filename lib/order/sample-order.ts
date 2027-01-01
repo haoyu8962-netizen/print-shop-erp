@@ -5,6 +5,7 @@ import type { Prisma } from '../../generated/prisma/client';
 import { OrderQuotedFeeCompleteness } from '../../generated/prisma/enums';
 import { createOrderSchema, type CreateOrderInput } from '../auth/schemas';
 import { calculateExternalOrderCharges, getZtoTariff } from '../price/external-order-charges';
+import { orderItemFigure } from './item-figure';
 import { readPublishedCreateOrderPriceSnapshot } from './create-order-published-rule-adapter';
 import { createExternalOrderQuoteToken } from './create-order-quote-token';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
@@ -220,7 +221,7 @@ export async function finalizeSampleOrderInTx(
     // Drafts saved before the retirement must not submit 120g as new business.
     if (hasRetiredPaperItem(order.items)) throw new SampleOrderError(RETIRED_PAPER_MESSAGE);
     await assertProofFoilColorsAvailable(tx,
-      order.items.map((item) => ({ ...item, fig: item.fig ?? item.sequence })));
+      order.items.map((item) => ({ ...item, fig: orderItemFigure(item) })));
     try { await assertBlankPriceAdmissionInTx(tx, order.items, now); }
     catch (error) { if (error instanceof BlankPriceAdmissionError) throw new SampleOrderError(error.message); throw error; }
     await buildCreateOrderQuoteInputFromCatalog(tx, {
@@ -239,7 +240,7 @@ export async function finalizeSampleOrderInTx(
         return {
           ...item,
           itemKey: item.id,
-          fig: item.fig ?? item.sequence,
+          fig: orderItemFigure(item),
           pricingRoute: item.pricingRoute,
         };
       }),

@@ -1,5 +1,6 @@
 import { foilColorLabel } from '@/lib/order/foil-colors';
 import { paperDisplayLabel, paperNameIncludesWeight } from '@/lib/rules/paper-label';
+import { orderItemFigure } from './item-figure';
 import { packagingType, packagingModeLabel } from './packaging-mode';
 import type { CSSProperties, ReactNode } from 'react';
 import { printFontCss } from './print-fonts';
@@ -928,7 +929,7 @@ function formatShipmentAllocation(shipment: PrintShipment): string | null {
     .sort((left, right) => left.orderItemSequence - right.orderItemSequence);
   if (lines.length === 0) return null;
   return lines
-    .map((line) => `图 ${line.orderItemFig ?? line.orderItemSequence} · ${formatNumber(line.quantity)} 个`)
+    .map((line) => `图 ${itemFigure({ fig: line.orderItemFig, sequence: line.orderItemSequence })} · ${formatNumber(line.quantity)} 个`)
     .join('、');
 }
 
@@ -1205,7 +1206,7 @@ function declaredCraftNames(item: PrintOrderItem): string[] {
 
 // 与详情一致的图号；历史款式没有保存图号时用序号。
 function itemFigure(item: Pick<PrintOrderItem, 'fig' | 'sequence'>): number {
-  return item.fig ?? item.sequence;
+  return orderItemFigure({ fig: item.fig ?? null, sequence: item.sequence });
 }
 
 function formatFlowItemLabel(row: FlowRow): string | null {

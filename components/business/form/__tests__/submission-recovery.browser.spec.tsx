@@ -133,7 +133,7 @@ const change: Scenario = {
 const adminDispute: Scenario = {
   name: '任务异议回复',
   form: () => <TaskDisputeAdminPanel disputes={[{ id: 'dispute', status: 'PENDING', reason: '计件金额需要核对', resolution: null, resolvedAt: null, createdAt: new Date('2026-12-30T02:00:00Z'),
-    workerName: '王师傅', resolvedByName: null, task: { id: 'task', itemSequence: 1, itemName: '礼盒', craftName: '烫金', plannedQty: 50, completedQty: 22, pieceworkAmount: '1.23' } }]} />,
+    workerName: '王师傅', resolvedByName: null, task: { id: 'task', itemFigure: 1, itemName: '礼盒', craftName: '烫金', plannedQty: 50, completedQty: 22, pieceworkAmount: '1.23' } }]} />,
   enter: () => fill('处理回复', '按工序数量复核'), send: () => click('驳回异议'),
 };
 const scenarios: Scenario[] = [
@@ -150,7 +150,7 @@ const scenarios: Scenario[] = [
   { name: '任务异议', form: () => <TaskDisputePanel taskId="task" disputes={[]} />, enter: () => fill('异议原因', '计件金额需要核对'), send: () => click('提交异议') },
   { name: '取消申请', form: () => <OrderCancellationRequestForm orderId="order-1" expectedRevision={1} expectedWorkOrderVersion={1} />,
     enter: () => fill('取消原因', '客户取消'), send: () => click('提交取消申请') },
-  { name: '重做单', form: () => <ReworkOrderForm actorId="admin" sourceOrderId="order-1" items={[{ id: 'item', sequence: 1, name: '红包', quantity: 500, crafts: [] }]} />,
+  { name: '重做单', form: () => <ReworkOrderForm actorId="admin" sourceOrderId="order-1" items={[{ id: 'item', sequence: 1, fig: 1, name: '红包', quantity: 500, crafts: [] }]} />,
     enter: async () => { await fill('详细原因', '运输受潮'); await page.getByRole('checkbox', { name: /选择重做款式 1/ }).click(); },
     send: async () => { await click('创建重做单（1 款）'); await click('创建重做单'); } },
   { name: '编辑工单', form: () => <EditOrderForm orderId="order-1" expectedEditVersion={4} fieldset="FULL" initial={{ customName: '礼盒', receiverAddress: '佛山市测试路 1 号', expressCode: null,
@@ -208,10 +208,10 @@ const scenarios: Scenario[] = [
       await pick('参与师傅 3', 'helper'); await fill('李师傅最终提成（元）', '20'); await fill('金额依据', '协商'); await click('核对提成');
     }, send: () => click('登记提成') },
   { name: '改单的款式和类别', form: () => <OrderChangeRequestForm orderId="order-1" expectedRevision={1} expectedWorkOrderVersion={1} catalogProducts={[]} promisedDate="2026-12-31"
-    items={[{ id: 'item', sequence: 1, name: '红包', quantity: 500, productId: null, pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL', specification: null, paperType: null, paperWeightGsm: null, foilColors: [] }]} />,
+    items={[{ id: 'item', sequence: 1, fig: 1, name: '红包', quantity: 500, productId: null, pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL', specification: null, paperType: null, paperWeightGsm: null, foilColors: [] }]} />,
     enter: async () => { await page.getByRole('checkbox', { name: /选择款式 1/ }).click(); await page.getByRole('spinbutton', { name: '数量' }).fill('800'); await pick('修改类别', 'OTHER'); await fill('修改原因', '客户加单'); },
     send: () => click('提交修改申请（1 款）') },
-  { name: '重做单的原因类型和工艺', form: () => <ReworkOrderForm actorId="admin" sourceOrderId="order-1" items={[{ id: 'item', sequence: 1, name: '红包', quantity: 500, crafts: [{ id: 'foil', name: '烫金', isOutsource: false }] }]} />,
+  { name: '重做单的原因类型和工艺', form: () => <ReworkOrderForm actorId="admin" sourceOrderId="order-1" items={[{ id: 'item', sequence: 1, fig: 1, name: '红包', quantity: 500, crafts: [{ id: 'foil', name: '烫金', isOutsource: false }] }]} />,
     enter: async () => { await pick('重做原因类型', 'LOGISTICS_DAMAGE'); await fill('详细原因', '运输受潮'); await page.getByRole('checkbox', { name: /选择重做款式 1/ }).click();
       await fill(/重做数量/, '300'); await page.getByRole('checkbox', { name: '重做工艺：烫金' }).click(); },
     send: async () => { await click('创建重做单（1 款）'); await click('创建重做单'); } },

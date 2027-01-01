@@ -26,6 +26,7 @@ import {
   type ProductionCompletionTx,
 } from '../production-completion';
 import { finalizeEstimatedChargesInTx } from './confirmed-shipment-charges';
+import { orderItemFigure } from './item-figure';
 import { orderCascadeLockKey } from './locks';
 import { createOrderPrintRequestInTx } from './print-jobs';
 import { transitionOrder } from './status-machine';
@@ -186,7 +187,7 @@ function assertFigsBelongToOrder(
   order: WorkflowOrder,
   affectedFigs: readonly number[],
 ): void {
-  const orderFigs = new Set(order.items.flatMap((item) => item.fig ?? []));
+  const orderFigs = new Set(order.items.map(orderItemFigure));
   const missing = affectedFigs.filter((fig) => !orderFigs.has(fig));
   if (missing.length > 0) {
     throw new AdminOrderWorkflowError(

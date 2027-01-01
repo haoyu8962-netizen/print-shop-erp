@@ -24,7 +24,7 @@ export async function listOrderProductionOperations(orderId: string) {
       carriedCompletedQty: true,
       sources: {
         select: {
-          orderItem: { select: { sequence: true, frontFoilColors: true, backFoilColors: true } },
+          orderItem: { select: { sequence: true, fig: true, frontFoilColors: true, backFoilColors: true } },
           orderItemId: true,
           packagingGroupId: true,
           sourceQty: true,
@@ -53,7 +53,7 @@ export async function listOrderProductionProgressSteps(orderId: string) {
       plannedQty: true,
       carriedCompletedQty: true,
       orderItemId: true,
-      orderItem: { select: { sequence: true, name: true } },
+      orderItem: { select: { sequence: true, fig: true, name: true } },
       reports: {
         select: {
           completedQty: true,

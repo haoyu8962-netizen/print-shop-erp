@@ -206,6 +206,32 @@ for (const actor of ['admin', 'external-sales'] as const) {
   }
 }
 
+it('删除中间一款后，待办、地址分配和覆膜提示都用剩余款式的图号', async () => {
+  await ready('admin');
+  const snapshot = editor!.capture();
+  const item = snapshot.values.items[0];
+  snapshot.values.items = [1, 3].map((fig) => ({
+    ...item, name: `款名 ${fig}`, designGroupKey: `design-${fig}`, fig,
+    adminPrice: { factsKey: adminCreatePriceFactsKey({ ...item, manualQuoteReason: null }), amount: '', reason: '' },
+  }));
+  snapshot.values.packagingGroups = [[10, 0], [0, 10]].map((itemUnitsPerBag) => ({
+    name: null, mode: 'SINGLE_STYLE' as const, actualBagCount: 100, itemUnitsPerBag,
+  }));
+  snapshot.values.additionalShipments = [{
+    receiverName: '测试收件人', receiverPhone: '13800138000', receiverAddress: '广东省佛山市测试地址',
+    expressCode: null, destinationProvince: '广东', quotedWeightKg: null, shippingFee: null,
+    packingMaterialFee: null, customerChargeOverrideReason: null, itemQuantities: [5, 5],
+  }];
+  remount('admin', snapshot);
+  await expect.element(page.getByRole('spinbutton', { name: '#3 款名 3', exact: true })).toBeInTheDocument();
+  await expect.element(page.getByText(/款式 #3：/).first()).toBeInTheDocument();
+  expect(host.textContent).not.toMatch(/款式 #2|#2 款名|第 2 款/);
+
+  Object.assign(snapshot.values.items[1], { pricingRoute: 'COLOR_PRINT', paperType: '铜版纸', lamination: undefined });
+  remount('admin', snapshot);
+  await expect.element(page.getByText('第 3 款覆膜资料缺失，请重新选择覆膜', { exact: true })).toBeVisible();
+});
+
 function successfulQuote(input: CreateOrderQuoteActionInput, amount: string): CreateOrderQuoteMutationResult {
   const zero = { complete: true, suggestedShippingTotal: '0.00', suggestedPackagingTotal: '0.00', suggestedTotal: '0.00', components: [], errors: [] };
   const version = { id: 'test', code: 'test', version: 1, sourceSha256: 'test' };

@@ -24,6 +24,7 @@ import type {
   OutsourcePaymentMutationResult,
 } from './outsource.types';
 import { collectFieldErrorsDeep } from '@/lib/admin/action-helpers';
+import { orderItemFigure } from '@/lib/order/item-figure';
 
 function mapOutsourceError(
   err: unknown,
@@ -161,7 +162,7 @@ export async function markOutsourceReceivedAction(
     const pending = result.pendingOutsourceItems ?? [];
     if (pending.length > 0) {
       notice = `工单尚未完工：${pending
-        .map((item) => `款式 ${item.sequence}「${item.name}」`)
+        .map((item) => `款式 ${orderItemFigure(item)}「${item.name}」`)
         .join('、')}的外协履约数量不足或还没有对应外协单，补单并收货后工单才会自动完工。`;
     }
   } catch (err) {

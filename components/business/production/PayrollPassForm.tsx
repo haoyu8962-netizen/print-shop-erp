@@ -8,8 +8,8 @@ import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { DisabledReason, FormMessage, useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 
-export function PayrollPassForm({ operationId, revision, passCount, sequences }: {
-  operationId: string; revision: number; passCount: number; sequences: number[];
+export function PayrollPassForm({ operationId, revision, passCount, figures }: {
+  operationId: string; revision: number; passCount: number; figures: number[];
 }) {
   const operationResult = useOrderOperationResult();
   const [state, action, pending] = useRecoverableActionState<Awaited<ReturnType<typeof updatePayrollPassAction>>, FormData>(async (previous, formData) => {
@@ -23,8 +23,8 @@ export function PayrollPassForm({ operationId, revision, passCount, sequences }:
   const [count, setCount] = useState(String(passCount));
   const [reason, setReason] = useState('');
   const [review, setReview] = useState(false);
-  return <form action={action} onReset={(event) => { if (state?.status !== 'success') event.preventDefault(); }} aria-busy={pending} className="space-y-3" aria-label={`款式 ${sequences.join('、')} 计薪次数`}>
-    <p className="text-sm font-medium">局部烫金（款式 {sequences.join('、')}）</p>
+  return <form action={action} onReset={(event) => { if (state?.status !== 'success') event.preventDefault(); }} aria-busy={pending} className="space-y-3" aria-label={`款式 ${figures.join('、')} 计薪次数`}>
+    <p className="text-sm font-medium">局部烫金（款式 {figures.join('、')}）</p>
     <input type="hidden" name="operationId" value={operationId} />
     <input type="hidden" name="expectedRevision" value={revision} />
     <fieldset disabled={pending} className="space-y-3">

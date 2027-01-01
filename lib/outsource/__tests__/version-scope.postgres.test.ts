@@ -117,7 +117,7 @@ pg.sequential('工单版本固定外协范围 · PostgreSQL', { timeout: 30_000 
     await setOutsource(ice, false);
 
     const received = await markOutsourceReceived(first.id, { actualDate: null }, admin);
-    expect(received.pendingOutsourceItems).toEqual([{ id: order.items[1].id, sequence: 2, name: '范围款2' }]);
+    expect(received.pendingOutsourceItems).toEqual([{ id: order.items[1].id, sequence: 2, fig: null, name: '范围款2' }]);
     expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ status: 'RELEASED', completedAt: null });
     expect((await getOrderDetail(order.id, admin))?.uncoveredOutsourceItems.map((item) => item.sequence)).toEqual([2]);
     expect((await getAdminOrderByOrderNo(admin, order.orderNo))?.shipDisabledReason).toContain('外协');

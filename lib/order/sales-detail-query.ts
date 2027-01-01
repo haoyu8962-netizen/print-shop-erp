@@ -3,6 +3,7 @@ import { orderItemPaperLabel } from '@/lib/rules/paper-label';
 import 'server-only';
 
 import { canChangeOrderPackaging } from './editable-fields';
+import { orderItemFigure } from './item-figure';
 
 import {
   DesignFileType,
@@ -55,6 +56,7 @@ export type SalesOrderDetail = {
   items: Array<{
     id: string;
     sequence: number;
+    fig: number | null;
     name: string;
     quantity: number;
     pack?: number | null;
@@ -86,7 +88,7 @@ export type SalesOrderDetail = {
     mode: OrderPackagingMode;
     actualBagCount: number;
     lines: Array<{
-      itemSequence: number;
+      itemFigure: number;
       itemName: string;
       unitsPerBag: number;
     }>;
@@ -108,6 +110,7 @@ export type SalesOrderDetail = {
     lines: Array<{
       id: string;
       itemSequence: number;
+      itemFigure: number;
       itemName: string;
       quantity: number;
     }>;
@@ -166,6 +169,7 @@ export const salesOrderDetailSelect = {
     select: {
       id: true,
       sequence: true,
+      fig: true,
       name: true,
       quantity: true,
       productId: true,
@@ -213,7 +217,7 @@ export const salesOrderDetailSelect = {
         orderBy: { orderItem: { sequence: 'asc' } },
         select: {
           unitsPerBag: true,
-          orderItem: { select: { sequence: true, name: true } },
+          orderItem: { select: { sequence: true, fig: true, name: true } },
         },
       },
     },
@@ -240,7 +244,7 @@ export const salesOrderDetailSelect = {
         select: {
           id: true,
           quantity: true,
-          orderItem: { select: { sequence: true, name: true } },
+          orderItem: { select: { sequence: true, fig: true, name: true } },
         },
       },
     },
@@ -342,6 +346,7 @@ function mapSalesOrderDetail(
     items: row.items.map((item) => ({
       id: item.id,
       sequence: item.sequence,
+      fig: item.fig,
       name: item.name,
       quantity: item.quantity,
       pack: row.packagingGroups.flatMap((group) => group.lines)
@@ -378,7 +383,7 @@ function mapSalesOrderDetail(
       mode: group.mode,
       actualBagCount: group.actualBagCount,
       lines: group.lines.map((line) => ({
-        itemSequence: line.orderItem.sequence,
+        itemFigure: orderItemFigure(line.orderItem),
         itemName: line.orderItem.name,
         unitsPerBag: line.unitsPerBag,
       })),
@@ -400,6 +405,7 @@ function mapSalesOrderDetail(
       lines: shipment.lines.map((line) => ({
         id: line.id,
         itemSequence: line.orderItem.sequence,
+        itemFigure: orderItemFigure(line.orderItem),
         itemName: line.orderItem.name,
         quantity: line.quantity,
       })),

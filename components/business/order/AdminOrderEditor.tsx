@@ -34,6 +34,7 @@ import {
 } from './use-order-editor-auxiliary';
 import { isPlainColorPrint, OrderItemFoilSidePicker } from './OrderFoilColorPicker';
 import { formatFoilColors, hasSameFoilColors } from '@/lib/order/foil-colors';
+import { orderItemFigure } from '@/lib/order/item-figure';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -90,6 +91,7 @@ function reviewedEditCommand(payload: AdminOrderEditInput, review: AdminOrderEdi
 export type AdminEditorItem = {
   id: string;
   sequence: number;
+  fig: number | null;
   name: string;
   quantity: number;
   pack: number | null;
@@ -426,7 +428,7 @@ export function AdminOrderEditor(props: Props) {
       >
         <DialogContent finalFocus={detailsButtonRef}>
           <DialogHeader>
-            <DialogTitle>第 {detailItem?.sequence} 款生产信息</DialogTitle>
+            <DialogTitle>第 {detailItem && orderItemFigure(detailItem)} 款生产信息</DialogTitle>
             <DialogDescription>工艺与生产资料</DialogDescription>
           </DialogHeader>
           {detailItem?.details}
@@ -786,7 +788,7 @@ function buildEditorChanges(
   for (const draft of drafts) {
     const source = props.items.find((item) => item.id === draft.id)!;
     const original = initialDraft(source);
-    const label = `第 ${source.sequence} 款`;
+    const label = `第 ${orderItemFigure(source)} 款`;
     const change: AdminOrderEditInput['items'][number] = {
       operation: 'UPDATE',
       itemId: source.id,
@@ -878,7 +880,7 @@ function EditorFilesSection({
     >
       <DialogContent finalFocus={fileButtonRef} showCloseButton={!fileBusy}>
         <DialogHeader>
-          <DialogTitle>第 {fileItem?.sequence} 款设计文件</DialogTitle>
+          <DialogTitle>第 {fileItem && orderItemFigure(fileItem)} 款设计文件</DialogTitle>
           <DialogDescription>
             {dirty || auxiliary.dirty
               ? '请先保存或还原当前修改，再上传或删除文件。'
@@ -1064,7 +1066,7 @@ function DraftItemsSection({
             description="这张历史工单缺少创建时的款式和分袋记录，无法还原生产报价。请核对原始资料后新建完整工单。"
           />
         ) : null}
-        {drafts.map((draft, index) => {
+        {drafts.map((draft) => {
           const source = props.items.find((item) => item.id === draft.id)!;
           const stylesLocked = locked || !props.canModify || props.productionLocked || Boolean(props.sampleOrder);
           const factsLocked = stylesLocked || source.pricingRoute === 'MANUAL_QUOTE';
@@ -1075,7 +1077,7 @@ function DraftItemsSection({
             products: props.products,
           });
           return <DraftItemSection key={draft.id} {...{
-            draft, index, stylesLocked, updateDraft,
+            draft, figure: orderItemFigure(source), stylesLocked, updateDraft,
             changed, locked, original,
             source, options, factsLocked,
             props, fileButtonRef, setFilesFor, detailsButtonRef,
@@ -1105,7 +1107,7 @@ function DraftItemsSection({
 
 type RenderDraftItemOptions = {
   draft: DraftItem;
-  index: number;
+  figure: number;
   stylesLocked: boolean;
   updateDraft: (id: string, changes: Partial<DraftItem>) => void;
   changed: boolean;
@@ -1123,7 +1125,7 @@ type RenderDraftItemOptions = {
 
 function DraftItemSection({
   draft,
-  index,
+  figure,
   stylesLocked,
   updateDraft,
   changed,
@@ -1144,9 +1146,9 @@ function DraftItemSection({
     catalog: props.foilColors ?? [], disabled: factsLocked,
   };
   return (
-    <section key={draft.id} className={styles.item} aria-label={`第 ${index + 1} 款`}>
+    <section key={draft.id} className={styles.item} aria-label={`第 ${figure} 款`}>
       <DraftItemHeaderSection {...{
-        index, draft, stylesLocked, updateDraft,
+        figure, draft, stylesLocked, updateDraft,
         changed, locked, original,
       }} />
       <div className={styles.fields}>
@@ -1246,7 +1248,7 @@ function DraftItemSection({
           <OrderItemFoilSidePicker
             {...foilPicker}
             side="front"
-            label={`第 ${index + 1} 款正面烫金`}
+            label={`第 ${figure} 款正面烫金`}
             onChange={(front) => updateDraft(draft.id, { front })}
           />
         </EditorField>
@@ -1254,7 +1256,7 @@ function DraftItemSection({
           <OrderItemFoilSidePicker
             {...foilPicker}
             side="back"
-            label={`第 ${index + 1} 款反面烫金`}
+            label={`第 ${figure} 款反面烫金`}
             onChange={(back) => updateDraft(draft.id, { back })}
           />
         </EditorField>
@@ -1330,7 +1332,7 @@ function DraftItemSection({
 }
 
 type RenderDraftItemHeaderOptions = {
-  index: number;
+  figure: number;
   draft: DraftItem;
   stylesLocked: boolean;
   updateDraft: (id: string, changes: Partial<DraftItem>) => void;
@@ -1340,7 +1342,7 @@ type RenderDraftItemHeaderOptions = {
 };
 
 function DraftItemHeaderSection({
-  index,
+  figure,
   draft,
   stylesLocked,
   updateDraft,
@@ -1351,10 +1353,10 @@ function DraftItemHeaderSection({
   return (
     <div className={styles.itemHeader}>
       <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
-        {index + 1}
+        {figure}
       </span>
       <Input
-        aria-label={`第 ${index + 1} 款名称`}
+        aria-label={`第 ${figure} 款名称`}
         value={draft.name}
         maxLength={64}
         disabled={stylesLocked}
@@ -1373,7 +1375,7 @@ function DraftItemHeaderSection({
           size="icon"
           className="size-11 shrink-0"
           disabled={locked}
-          aria-label={`还原第 ${index + 1} 款`}
+          aria-label={`还原第 ${figure} 款`}
           onClick={() => updateDraft(draft.id, original)}
         >
           <RotateCcw className="size-4" />

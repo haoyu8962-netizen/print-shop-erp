@@ -7,7 +7,7 @@ function specs(quantity = 100, second = false) {
   const plan = deriveProductionOperationPlan({
     orderId: 'order',
     items: (second ? ['a', 'b'] : ['a']).map((id, index) => ({
-      id, sequence: index + 1, craft: OrderCraft.PARTIAL, quantity,
+      id, sequence: index + 1, fig: index + 1, craft: OrderCraft.PARTIAL, quantity,
       frontFoilColors: ['gold', 'red'], backFoilColors: [], hasLocalFoil: false,
     })),
     packagingGroups: [{ id: 'bag', sequence: 1, actualBagCount: quantity / 10,

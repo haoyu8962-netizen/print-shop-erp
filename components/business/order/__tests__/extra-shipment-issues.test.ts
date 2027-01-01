@@ -28,6 +28,14 @@ describe('额外地址校验结果', () => {
     ]);
   });
 
+  it('图号不连续时按图号指出款式，输入框位置不变', () => {
+    const quantities: unknown[] = [];
+    quantities[1] = error('分配数量必须是非负整数');
+    expect(extraShipmentIssues([{ itemQuantities: quantities }] as unknown as Errors, 1, [{ fig: 1 }, { fig: 3 }])).toEqual([
+      { fieldId: 'additionalShipments.0.itemQuantities.1', message: '款式 #3 的分配数量必须是非负整数', summary: '地址 2：款式 #3 的分配数量必须是非负整数' },
+    ]);
+  });
+
   it('针对整个地址或全部地址的错误指向首个分配数量', () => {
     const first = Object.assign([], { root: error('额外地址至少要分配一个款式的数量') });
     const errors = Object.assign([{ itemQuantities: first }], { root: error('主地址至少要保留一个款式的发货数量') });

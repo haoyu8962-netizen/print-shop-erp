@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { db } from '../db';
+import { orderItemFigure } from '../order/item-figure';
 import { orderCascadeLockKey } from '../order/locks';
 import { operationLockKey } from './operation-reporting';
 import { assertActivePieceworkAdmin } from '../salary/piecework-price-book-admin';
@@ -42,7 +43,7 @@ export async function updatePayrollPassCount(raw: z.infer<typeof payrollPassSche
     await tx.orderLog.create({ data: {
       orderId: operation.orderId, operatorId: activeActor.id, action: 'PAYROLL_PASS_CHANGE',
       changedFields: { payrollPassCount: { before: previous, after: input.passCount }, remark: { before: null, after: input.reason } },
-      remark: `局部烫金计薪次数：${previous} → ${input.passCount}；款式 ${operation.sources.map((s) => s.orderItem?.sequence).join('、')}；${input.reason}`,
+      remark: `局部烫金计薪次数：${previous} → ${input.passCount}；款式 ${operation.sources.map((s) => s.orderItem && orderItemFigure(s.orderItem)).join('、')}；${input.reason}`,
     } });
     return { orderId: operation.orderId };
   });

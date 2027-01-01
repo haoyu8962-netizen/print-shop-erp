@@ -2,6 +2,7 @@
 
 import { useActionState, useContext, useTransition } from 'react';
 import { formatMoneyPlain } from '@/lib/dashboard/format';
+import { orderItemFigure } from '@/lib/order/item-figure';
 import {
   deleteOrderManualChargeAction,
   deleteOrderPlateDetailAction,
@@ -53,6 +54,7 @@ type PlateDetail = {
 type ItemWithPlateDetails = {
   id: string;
   sequence: number;
+  fig: number | null;
   name: string;
   independentPlateEligible: boolean;
   plateDetails: PlateDetail[];
@@ -577,7 +579,7 @@ export function OrderCommercialDetailsManager({
             {plateItems.map((item) => (
               <li key={item.id} className="min-w-0 space-y-4 py-6 first:pt-0 last:pb-0">
                 <ItemHeading className="break-words text-sm font-medium [overflow-wrap:anywhere]">
-                  #{item.sequence} {item.name}
+                  #{orderItemFigure(item)} {item.name}
                 </ItemHeading>
                 <div className="min-w-0 divide-y">
                   {item.plateDetails.map((detail) => (

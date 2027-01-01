@@ -103,6 +103,7 @@ export type SalesOrderListRow = {
   items: Array<{
     id: string;
     sequence: number;
+    fig: number | null;
     name: string;
     quantity: number;
     specification: string | null;
@@ -205,6 +206,7 @@ const salesOrderSelect = {
     select: {
       id: true,
       sequence: true,
+      fig: true,
       name: true,
       quantity: true,
       specification: true,
@@ -547,6 +549,7 @@ function mapSalesOrderRow(
     return {
       id: item.id,
       sequence: item.sequence,
+      fig: item.fig,
       name: item.name,
       quantity: item.quantity,
       specification: item.specification,

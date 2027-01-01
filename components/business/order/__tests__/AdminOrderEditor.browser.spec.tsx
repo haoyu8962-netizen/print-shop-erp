@@ -45,6 +45,7 @@ let root: Root;
 const item = {
   id: 'item-1',
   sequence: 1,
+  fig: 1,
   name: '迎春红包',
   quantity: 1000,
   pack: 10,

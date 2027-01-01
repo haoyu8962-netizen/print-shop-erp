@@ -27,7 +27,7 @@ describe('administrator fee draft', () => {
 
 it('preserves an unchanged stored subtotal instead of recomputing historical rounding', () => {
   const data = preview(); data.purpose = 'STANDARD'; data.orderCharges = []; data.currentTotalAmount = '0.01';
-  data.items = [{ itemId: 'item', sequence: 1, name: '历史款', quantity: 3, complete: true, errors: [], manualQuoteReason: null, currentUnitPrice: '0.0050', currentFixedFee: '0', currentSubtotal: '0.01', suggestedUnitPrice: null, suggestedFixedFee: null, suggestedSubtotal: null, currentReason: null }];
+  data.items = [{ itemId: 'item', sequence: 1, fig: 1, name: '历史款', quantity: 3, complete: true, errors: [], manualQuoteReason: null, currentUnitPrice: '0.0050', currentFixedFee: '0', currentSubtotal: '0.01', suggestedUnitPrice: null, suggestedFixedFee: null, suggestedSubtotal: null, currentReason: null }];
   expect(feeEditorTotal(data, adminFeeRows(data), {})).toBe('0.01');
   expect(feeEditorTotal(data, adminFeeRows(data), { 'item:unit': '0.005' })).toBe('0.01');
   expect(feeEditorTotal(data, adminFeeRows(data), { 'item:unit': '0.01' })).toBe('0.03');

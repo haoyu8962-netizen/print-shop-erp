@@ -19,7 +19,7 @@ export function legacyPackagingMode(requirement: string | null): OrderPackagingM
 
 export function getLegacyProductionFactsRepair(order: {
   id: string; purpose: string; revision: number; status: OrderStatus; packageRequirement: string | null;
-  items: Array<{ id: string; sequence: number; name: string; craft: import('@/generated/prisma/enums').OrderCraft | null; pack: number | null; quantity: number }>;
+  items: Array<{ id: string; sequence: number; fig: number | null; name: string; craft: import('@/generated/prisma/enums').OrderCraft | null; pack: number | null; quantity: number }>;
   packagingGroups: Array<{ id: string }>;
   changeRequests: Array<{ status: OrderChangeRequestStatus }>;
 }) {
@@ -28,6 +28,6 @@ export function getLegacyProductionFactsRepair(order: {
   if (!needsPackaging && order.items.every((item) => item.craft !== null)) return null;
   return { orderId: order.id, expectedOrderRevision: order.revision, needsPackaging,
     hasPendingRequest: order.changeRequests.some((request) => request.status === OrderChangeRequestStatus.PENDING),
-    packagingMode: legacyPackagingMode(order.packageRequirement), items: order.items.map(({ id, sequence, name, craft, pack, quantity }) => ({ id, sequence, name, craft, pack, quantity })) };
+    packagingMode: legacyPackagingMode(order.packageRequirement), items: order.items.map(({ id, sequence, fig, name, craft, pack, quantity }) => ({ id, sequence, fig, name, craft, pack, quantity })) };
 }
 

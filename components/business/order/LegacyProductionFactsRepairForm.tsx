@@ -3,6 +3,7 @@
 import { OrderCraft, OrderPackagingMode } from '@/generated/prisma/enums';
 import { repairLegacyProductionFactsAction } from '@/actions/order-production-facts';
 import { adminOrderCraftTags } from '@/lib/order/admin-list-presentation';
+import { orderItemFigure } from '@/lib/order/item-figure';
 import { PACKAGING_MODE_LABELS } from '@/lib/order/packaging-mode';
 import { isValidPackagingUnitsPerBag } from '@/lib/order/packaging-units';
 import { ActionNotice, PendingButton, useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
@@ -35,7 +36,7 @@ export function LegacyProductionFactsRepairForm({ facts, canRepair }: Props) {
     <input type="hidden" name="expectedOrderRevision" value={facts.expectedOrderRevision} />
     <fieldset disabled={pending} className="space-y-4">
       {facts.items.map((item, index) => <div key={item.id} className="space-y-2">
-        <p className="text-sm font-medium">款式 #{item.sequence} {item.name}</p>
+        <p className="text-sm font-medium">款式 #{orderItemFigure(item)} {item.name}</p>
         <input type="hidden" name={`items.${index}.itemId`} value={item.id} />
         {item.craft === null ? <label className="block space-y-1 text-sm">工艺
           <NativeSelect className="w-full" name={`items.${index}.craft`} required defaultValue="" aria-invalid={!!errors[`items.${index}.craft`]} aria-describedby={errors[`items.${index}.craft`]?.length ? `${facts.orderId}-items.${index}.craft-error` : undefined}>

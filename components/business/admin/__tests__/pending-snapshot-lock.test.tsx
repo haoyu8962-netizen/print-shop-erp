@@ -94,6 +94,7 @@ function pendingForms(): Record<string, string> {
           {
             id: 'item-1',
             sequence: 1,
+            fig: 1,
             name: '纸盒',
             quantity: 100,
             productId: null,
@@ -115,6 +116,7 @@ function pendingForms(): Record<string, string> {
           {
             id: 'item-1',
             sequence: 1,
+            fig: 1,
             name: '纸盒',
             quantity: 100,
             crafts: [
@@ -146,7 +148,7 @@ function pendingForms(): Record<string, string> {
       <CreateOutsourceForm
         orderId="order-1"
         orderNo="PS-20260825-001"
-        items={[{ id: 'item-1', sequence: 1, name: '纸盒', quantity: 100 }]}
+        items={[{ id: 'item-1', sequence: 1, fig: 1, name: '纸盒', quantity: 100 }]}
         initialIdempotencyKey={IDEMPOTENCY_KEY}
       />,
     ),

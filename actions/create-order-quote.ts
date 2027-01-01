@@ -87,6 +87,7 @@ export async function quoteExternalCreateOrderAction(
   const authoritativeChargeItems = items.success
     ? items.data.items.map((item, index) => ({
         itemKey: String(index + 1),
+        fig: item.fig,
         quantity: item.quantity,
         paperWeightGsm: item.paperWeightGsm,
         paperType: item.paperType,

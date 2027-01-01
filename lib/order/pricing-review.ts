@@ -38,6 +38,7 @@ import { appendOrderPricingRevisionInTx } from "./pricing-revision";
 import { inspectOrderProductionReadinessInTx, prepareOrderForProductionInTx } from "./production-readiness";
 import { dispatchProductionCompletionNotification, type ProductionCompletionNotification } from '../production-completion';
 import { dispatchPreparedProduction, type PreparedProductionNotification } from '../production/preparation-notification';
+import { describeWeightIssue, orderItemFigureLabels } from "./item-figure";
 import { orderItemMessageLabel } from "./item-label";
 import { reductionLimitMessage, sumReductions } from './receivable-total';
 
@@ -124,6 +125,7 @@ export type OrderPricingReviewPreview = {
   items: Array<{
     itemId: string;
     sequence: number;
+    fig: number | null;
     name: string;
     quantity: number;
     complete: boolean;
@@ -178,6 +180,7 @@ type PricingItem = {
   id: string;
   orderId: string;
   sequence: number;
+  fig: number | null;
   name: string;
   manualQuoteReason: string | null;
   quantity: number;
@@ -308,6 +311,7 @@ const pricingOrderSelect = {
       id: true,
       orderId: true,
       sequence: true,
+      fig: true,
       name: true,
       manualQuoteReason: true,
       quantity: true,
@@ -791,10 +795,13 @@ function snapshotBillableWeightKg(
   return null;
 }
 
-function previewCharge(charge: PricingCustomerCharge | undefined): ChargePreview {
+function previewCharge(
+  charge: PricingCustomerCharge | undefined,
+  itemLabels: ReadonlyMap<string, string>,
+): ChargePreview {
   const requiresManual = chargeRequiresManual(charge);
   const errors = charge
-    ? snapshotErrors(charge.pricingSnapshot)
+    ? snapshotErrors(charge.pricingSnapshot).map((error) => describeWeightIssue(error, itemLabels))
     : ["工单未保存该收费快照，需工厂人工核价"];
   if (requiresManual && errors.length === 0) {
     errors.push("收费快照标记为待人工确认");
@@ -915,6 +922,7 @@ export async function previewOrderPricingReview(
         return {
           itemId: item.id,
           sequence: item.sequence,
+          fig: item.fig,
           name: item.name,
           quantity: item.quantity,
           complete,
@@ -1023,8 +1031,8 @@ export async function previewOrderPricingReview(
                 (sum, line) => sum + line.quantity,
                 0,
               ),
-              shipping: previewCharge(shipping),
-              packaging: previewCharge(packaging),
+              shipping: previewCharge(shipping, orderItemFigureLabels(order.items)),
+              packaging: previewCharge(packaging, orderItemFigureLabels(order.items)),
               currentReason:
                 packaging?.overrideReason ?? shipping?.overrideReason ?? null,
             };

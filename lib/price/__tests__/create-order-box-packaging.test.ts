@@ -137,6 +137,7 @@ describe('explicit packaging types', () => {
     const item = {
       id: 'i',
       sequence: 1,
+      fig: 1,
       craft: 'FULL' as const,
       quantity: 10,
       frontFoilColors: [],

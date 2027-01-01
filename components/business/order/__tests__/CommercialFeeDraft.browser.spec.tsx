@@ -46,7 +46,7 @@ function render(priceRevision: number, charge: Partial<typeof CHARGE> = {}, plat
   flushSync(() => root.render(
     <OrderCommercialDetailsManager orderId="order-1" priceRevision={priceRevision} allowPlateDetailMaintenance
       manualCharges={[{ ...CHARGE, ...charge }]}
-      items={[{ id: 'item-1', sequence: 1, name: '测试款', independentPlateEligible: true, plateDetails: [{ ...PLATE, ...plate }] }]} />,
+      items={[{ id: 'item-1', sequence: 1, fig: 1, name: '测试款', independentPlateEligible: true, plateDetails: [{ ...PLATE, ...plate }] }]} />,
   ));
 }
 const row = (text: string) => page.getByRole('group').filter({ hasText: text }).first();
