@@ -8,10 +8,11 @@ import { calculateExternalOrderCharges, getZtoTariff } from '../price/external-o
 import { readPublishedCreateOrderPriceSnapshot } from './create-order-published-rule-adapter';
 import { createExternalOrderQuoteToken } from './create-order-quote-token';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
-import { buildCreateOrderQuoteInputFromCatalog } from './create-order-quote-facts-adapter';
+import { buildCreateOrderQuoteInputFromCatalog, CreateOrderQuoteFactsAdapterError } from './create-order-quote-facts-adapter';
 import { findUnavailableFoilColorSummary } from './foil-color-availability';
 import { isNewOrderPricingRoute } from './pricing-route';
 import { isSampleOrder } from './purpose';
+import { selectedPaperIssueInTx, type SelectedPaperItem } from './selected-paper-availability';
 import { hasRetiredPaperItem, RETIRED_PAPER_MESSAGE } from '../rules/paper-availability';
 import { sampleFirstWeightDefaultMarker } from './sample-weight-basis';
 
@@ -194,6 +195,20 @@ export async function quoteSampleOrder(raw: unknown) {
   });
 }
 
+/** 打样款式资料不能用于生产时，指明第几款和纸张名称；目录内部编号不显示给销售。 */
+async function proofItemsIssueInTx(
+  tx: Prisma.TransactionClient,
+  items: readonly (SelectedPaperItem & { id: string; productId: string | null })[],
+  error: BlankPriceAdmissionError | CreateOrderQuoteFactsAdapterError,
+): Promise<string> {
+  const paperIssue = await selectedPaperIssueInTx(tx, items);
+  if (paperIssue) return paperIssue;
+  if (error instanceof BlankPriceAdmissionError) return error.message;
+  const item = items.find((candidate) => error.message.includes(candidate.id)) ??
+    items.find((candidate) => candidate.productId && error.message.includes(candidate.productId));
+  return `${item ? `第 ${item.fig} 款` : '打样款式'}的产品、规格或工艺资料不完整或已变化，请重新选择后再提交`;
+}
+
 /** Used inside the existing submit transaction, under its ownership gate. */
 export async function finalizeSampleOrderInTx(
   tx: Prisma.TransactionClient,
@@ -205,7 +220,7 @@ export async function finalizeSampleOrderInTx(
   const order = await tx.order.findUniqueOrThrow({
     where: { id: orderId },
     include: {
-      items: true,
+      items: { include: { product: { select: { paperMaterialId: true } } } },
       packagingGroups: true,
       shipments: { include: { lines: true }, orderBy: { sequence: 'asc' } },
     },
@@ -219,31 +234,32 @@ export async function finalizeSampleOrderInTx(
   if (order.purpose === 'PROOF') {
     // Drafts saved before the retirement must not submit 120g as new business.
     if (hasRetiredPaperItem(order.items)) throw new SampleOrderError(RETIRED_PAPER_MESSAGE);
-    await assertProofFoilColorsAvailable(tx,
-      order.items.map((item) => ({ ...item, fig: item.fig ?? item.sequence })));
-    try { await assertBlankPriceAdmissionInTx(tx, order.items, now); }
-    catch (error) { if (error instanceof BlankPriceAdmissionError) throw new SampleOrderError(error.message); throw error; }
-    await buildCreateOrderQuoteInputFromCatalog(tx, {
-      isSfCollect: order.isSfCollect,
-      packagingGroups: [],
-      shipments: order.shipments.map((shipment) => ({
-        shipmentKey: String(shipment.sequence),
-        province: shipment.destinationProvince,
-        itemQuantities: Object.fromEntries(
-          shipment.lines.map((line) => [line.orderItemId, line.quantity]),
-        ),
-      })),
-      items: order.items.map((item) => {
-        if (!isNewOrderPricingRoute(item.pricingRoute))
-          throw new SampleOrderError('打样请选择有效生产工艺');
-        return {
-          ...item,
-          itemKey: item.id,
-          fig: item.fig ?? item.sequence,
-          pricingRoute: item.pricingRoute,
-        };
-      }),
-    });
+    const proofItems = order.items.map((item) => ({ ...item, fig: item.fig ?? item.sequence }));
+    await assertProofFoilColorsAvailable(tx, proofItems);
+    try {
+      await assertBlankPriceAdmissionInTx(tx, proofItems, now);
+      await buildCreateOrderQuoteInputFromCatalog(tx, {
+        isSfCollect: order.isSfCollect,
+        packagingGroups: [],
+        shipments: order.shipments.map((shipment) => ({
+          shipmentKey: String(shipment.sequence),
+          province: shipment.destinationProvince,
+          itemQuantities: Object.fromEntries(
+            shipment.lines.map((line) => [line.orderItemId, line.quantity]),
+          ),
+        })),
+        items: proofItems.map((item) => {
+          if (!isNewOrderPricingRoute(item.pricingRoute))
+            throw new SampleOrderError('打样请选择有效生产工艺');
+          return { ...item, itemKey: item.id, pricingRoute: item.pricingRoute };
+        }),
+      });
+    } catch (error) {
+      if (error instanceof BlankPriceAdmissionError || error instanceof CreateOrderQuoteFactsAdapterError) {
+        throw new SampleOrderError(await proofItemsIssueInTx(tx, proofItems, error));
+      }
+      throw error;
+    }
     const missing = await tx.orderItem.findFirst({
       where: { orderId, designs: { none: { fileType: 'IMAGE' } } },
       select: { id: true },

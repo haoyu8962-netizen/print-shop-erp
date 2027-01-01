@@ -15,6 +15,7 @@ import { addFixtureDesign, submitWithLatestQuote, type FixtureActor } from './ex
 type PackagingMode = CreateOrderInput['packagingGroups'][number]['mode'];
 
 export type SubmittedOrderSpec = {
+  purpose?: CreateOrderInput['purpose'];
   /** 每款总数。 */
   quantities: number[];
   /** 第二个地址（浙江）分到的各款数量。 */
@@ -50,7 +51,7 @@ export async function createPricedDraft(sales: FixtureActor, spec: SubmittedOrde
   const group = (mode: PackagingMode, itemUnitsPerBag: (number | null)[], quantity: number) =>
     ({ name: null, mode, actualBagCount: Math.ceil(quantity / spec.unitsPerBag), itemUnitsPerBag });
   const input = createOrderSchema.parse({
-    purpose: 'STANDARD', customName: '改单计价测试', clientSubmissionId: randomUUID(), customerRef: null,
+    purpose: spec.purpose ?? 'STANDARD', customName: '改单计价测试', clientSubmissionId: randomUUID(), customerRef: null,
     receiverName: '收件人一', receiverPhone: '13800000000', receiverAddress: `${PROVINCES[0]}省测试路1号`, destinationProvince: PROVINCES[0],
     expressCode: null, packageRequirement: null, remark: null, isUrgent: false, isSfCollect: false, items,
     additionalShipments: spec.secondShipment ? [{
