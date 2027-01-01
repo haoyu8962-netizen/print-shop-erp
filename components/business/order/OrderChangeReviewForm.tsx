@@ -26,7 +26,7 @@ import type {
   OrderChangePendingChargePreview,
   OrderChangePricingPreview,
 } from '@/lib/order/change-request';
-import { groupPackagingChangeTexts, itemPackagingChangeText } from '@/lib/order/change-request-display';
+import { clearedWeightText, groupPackagingChangeTexts, itemPackagingChangeText } from '@/lib/order/change-request-display';
 import { Button } from '@/components/ui/button';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
 import { ConfirmActionController, ConfirmActionDialog, MetaList } from '@/components/ui-business';
@@ -215,6 +215,7 @@ export function orderChangeApprovalConfirmation(
   } else if (preview.items.length > 0) {
     changes.push({ label: `工单金额${preview.delta === null ? '' : `（差额 ${formatMoneyDelta(preview.delta)}）`}`, old: formatMoney(preview.oldTotal), new: preview.newTotal === null ? '待核价' : formatMoney(preview.newTotal) });
   }
+  consequences.push(...preview.clearedWeights.map(clearedWeightText));
   if (preview.items.length > 0) consequences.push('待开工任务将采用本次款式和数量。');
   return { changes, consequences };
 }
@@ -309,6 +310,9 @@ export function OrderChangePricingPreviewPanel({
       ) : null}
       {groupPackagingChangeTexts(preview.packaging).map((group) => (
         <p key={group.groupId} className="text-sm">{group.label}：{group.before} → {group.after}</p>
+      ))}
+      {preview.clearedWeights.map((row) => (
+        <p key={row.shipmentId} className="text-sm">{clearedWeightText(row)}</p>
       ))}
       <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
         <div>

@@ -1536,6 +1536,7 @@ type LogisticsProjectionItem = {
   paperWeightGsm: number | null;
   paperType: string | null;
   productStructure: import('../../generated/prisma/client').OrderProductStructure;
+  specification: string | null;
   shipmentLines: Array<{
     quantity: number;
     shipment: { id: string; sequence: number };
@@ -1585,6 +1586,10 @@ function addedItemKey(changeIndex: number): string {
   return `ADD:${changeIndex + 1}`;
 }
 
+/**
+ * 投影修改后的各地址分货。登记重量只代表称重时的那票货：地址内任一款的数量、纸张、
+ * 结构或规格变化后，该地址按没有登记重量报价，并列入 changedShipmentIds。
+ */
 function projectShipmentFacts(input: {
   shipments: LogisticsProjectionShipment[];
   items: LogisticsProjectionItem[];
@@ -1610,7 +1615,16 @@ function projectShipmentFacts(input: {
     paperWeightGsm: item.paperWeightGsm,
     paperType: item.paperType,
     productStructure: item.productStructure,
+    specification: item.specification,
   }));
+  const goodsByShipment = () => new Map(input.shipments.map((shipment) => [
+    shipment.id,
+    JSON.stringify(projectedItems.flatMap((item) => {
+      const quantity = allocationByItemKey.get(item.itemKey)?.get(shipment.id) ?? 0;
+      return quantity === 0 ? [] : [{ ...item, quantity }];
+    })),
+  ]));
+  const goodsBefore = goodsByShipment();
 
   for (const [changeIndex, change] of input.changes.entries()) {
     if (change.operation === 'ADD') {
@@ -1626,6 +1640,8 @@ function projectShipmentFacts(input: {
         paperType: template.paperType,
         productStructure:
           change.catalogIdentity?.productStructure ?? template.productStructure,
+        specification:
+          change.catalogIdentity?.specification ?? template.specification,
       });
       allocationByItemKey.set(
         itemKey,
@@ -1640,6 +1656,7 @@ function projectShipmentFacts(input: {
     )!;
     if (change.catalogIdentity) {
       projected.productStructure = change.catalogIdentity.productStructure;
+      projected.specification = change.catalogIdentity.specification;
     }
     if (change.quantity !== undefined) {
       const allocation = allocationByItemKey.get(item.id)!;
@@ -1670,18 +1687,43 @@ function projectShipmentFacts(input: {
     }
   }
 
-  return input.shipments.map((shipment) => ({
+  const goodsAfter = goodsByShipment();
+  const changedShipmentIds = new Set(
+    input.shipments.flatMap((shipment) =>
+      goodsBefore.get(shipment.id) === goodsAfter.get(shipment.id) ? [] : [shipment.id],
+    ),
+  );
+  return {
+    changedShipmentIds,
+    shipmentFacts: input.shipments.map((shipment) => ({
       shipmentKey: String(shipment.sequence),
       province: shipment.destinationProvince,
       browserBillableWeightKg: null,
-      trustedFulfilmentWeightKg: shipment.weightKg?.toString() ?? null,
+      trustedFulfilmentWeightKg: changedShipmentIds.has(shipment.id)
+        ? null
+        : (shipment.weightKg?.toString() ?? null),
       itemQuantities: Object.fromEntries(
         projectedItems.map((item) => [
           item.itemKey,
           allocationByItemKey.get(item.itemKey)?.get(shipment.id) ?? 0,
         ]),
       ),
-    }));
+    })),
+  };
+}
+
+export type OrderChangeClearedWeight = { shipmentId: string; shipmentSequence: number; weightKg: string };
+
+/** 批准后须清空登记重量的地址；发货前重新登记。 */
+function clearedShipmentWeights(
+  shipments: readonly LogisticsProjectionShipment[],
+  changedShipmentIds: ReadonlySet<string>,
+): OrderChangeClearedWeight[] {
+  return shipments.flatMap((shipment) =>
+    shipment.weightKg !== null && changedShipmentIds.has(shipment.id)
+      ? [{ shipmentId: shipment.id, shipmentSequence: shipment.sequence, weightKg: shipment.weightKg.toString() }]
+      : [],
+  );
 }
 
 function pendingShippingLineKeys(
@@ -3124,13 +3166,14 @@ async function calculateProjectedOrderQuote(input: {
 }): Promise<{
   calculation: CatalogCreateOrderQuoteCalculation;
   projectedItems: ProjectedQuoteItem[];
+  changedShipmentIds: ReadonlySet<string>;
 }> {
   const projectedItems = projectedQuoteItems({
     changes: input.changes,
     items: input.items,
     preserveAdminConfirmedManual: input.preserveAdminConfirmedManual,
   });
-  const shipmentFacts = projectShipmentFacts({
+  const { shipmentFacts, changedShipmentIds } = projectShipmentFacts({
     shipments: input.shipments,
     items: [...input.logisticsItems],
     changes: input.changes,
@@ -3204,7 +3247,7 @@ async function calculateProjectedOrderQuote(input: {
       `修改后整单需要人工核价${reasons.length ? `：${reasons.join('；')}` : ''}；请先在工厂确认环节完成核价`,
     );
   }
-  return { calculation, projectedItems };
+  return { calculation, projectedItems, changedShipmentIds };
 }
 
 /**
@@ -3813,6 +3856,8 @@ export type OrderChangePricingPreview = {
   delta: string | null;
   items: OrderChangePricingPreviewItem[];
   pendingCharges: OrderChangePendingChargePreview[];
+  /** 分货变化后不再沿用的登记重量。 */
+  clearedWeights: OrderChangeClearedWeight[];
 };
 
 async function readReviewableChangeRequestInTx(
@@ -3953,6 +3998,7 @@ function buildUnchangedPricingPreview(
     delta: '0.00',
     items,
     pendingCharges: [],
+    clearedWeights: [],
     promisedDateChange: dueDateChangePreview(request.proposedChanges, request.order.promisedDate),
   };
 }
@@ -4210,6 +4256,7 @@ export async function previewOrderChangeRequestPricing(
         : null,
       items,
       pendingCharges: pendingResolutionState.pendingCharges,
+      clearedWeights: clearedShipmentWeights(request.order.shipments, projected.changedShipmentIds),
     };
   });
 }
@@ -5546,6 +5593,7 @@ async function finalizeApprovedModificationInTx(input: {
     ValidatedPendingChargeResolution
   >;
   pricing: ApprovedModificationPricing;
+  clearedWeights: readonly OrderChangeClearedWeight[];
   request: ModificationReviewRequest;
   reviewedAt: Date;
   reviewRemark: string | null;
@@ -5674,6 +5722,16 @@ async function finalizeApprovedModificationInTx(input: {
                 before: request.order.priceRevision,
                 after: pricingRevision.priceRevision,
               },
+            }
+          : {}),
+        ...(input.clearedWeights.length > 0
+          ? {
+              shipments: input.clearedWeights.map((cleared) => ({
+                shipmentId: cleared.shipmentId,
+                sequence: cleared.shipmentSequence,
+                before: { weightKg: cleared.weightKg },
+                after: { weightKg: null },
+              })),
             }
           : {}),
         ...(pendingChargeResolutions.size > 0
@@ -6021,7 +6079,8 @@ export async function reviewOrderChangeRequest(
         })
       : null;
 
-    await applyApprovedItemChangesInTx({ request, changes, itemById, tx, primaryShipment, pricingByItemKey, projected, unchangedItemPricingPlans, packagingReprice });
+    const clearedWeights = projected ? clearedShipmentWeights(request.order.shipments, projected.changedShipmentIds) : [];
+    await applyApprovedItemChangesInTx({ request, changes, itemById, tx, primaryShipment, pricingByItemKey, projected, unchangedItemPricingPlans, packagingReprice, clearedWeights });
 
     const pricing = await persistApprovedModificationPricingInTx({
       actor,
@@ -6044,6 +6103,7 @@ export async function reviewOrderChangeRequest(
       pendingChargeResolutions:
         pendingResolutionState.resolutionsByBusinessKey,
       pricing,
+      clearedWeights,
       request,
       reviewedAt,
       reviewRemark,
@@ -6163,6 +6223,7 @@ type ApplyApprovedItemChangesInTxOptions = {
     };
   }[];
   packagingReprice: PackagingRepriceResult | null;
+  clearedWeights: readonly OrderChangeClearedWeight[];
 };
 
 async function applyApprovedItemChangesInTx({
@@ -6175,6 +6236,7 @@ async function applyApprovedItemChangesInTx({
   projected,
   unchangedItemPricingPlans,
   packagingReprice,
+  clearedWeights,
 }: ApplyApprovedItemChangesInTxOptions) {
   let nextSequence = Math.max(0, ...request.order.items.map((item) => item.sequence)) + 1;
   for (const [changeIndex, change] of changes.entries()) {
@@ -6311,6 +6373,14 @@ async function applyApprovedItemChangesInTx({
 
   if (packagingReprice) {
     await applyPackagingRepricePlans(tx, packagingReprice);
+  }
+
+  for (const { shipmentId } of clearedWeights) {
+    await tx.orderShipment.update({
+      where: { id: shipmentId },
+      data: { weightKg: null },
+      select: { id: true },
+    });
   }
 }
 

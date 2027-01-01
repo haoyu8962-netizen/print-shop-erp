@@ -178,6 +178,7 @@ function pricingPreview(itemCount = 2): OrderChangePricingPreview {
       suggestedFixedFee: '0.00',
       errors: [],
     })),
+    clearedWeights: [],
     pendingCharges: [{
       businessKey: 'shipping:shipment-1',
       categoryCode: 'SHIPPING_FEE',

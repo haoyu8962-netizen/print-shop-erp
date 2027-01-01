@@ -60,6 +60,7 @@ function preview(
       },
     ],
     pendingCharges: [],
+    clearedWeights: [],
     totalExcludesPendingPlateFee: false,
     ...overrides,
   };

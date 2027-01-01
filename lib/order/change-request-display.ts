@@ -99,3 +99,8 @@ export function proposedPackText(proposedChanges: unknown, change: Record<string
     after: `${change.pack.toLocaleString('zh-CN')} 个`,
   };
 }
+
+/** 分货变化的地址不再沿用登记重量，批准和保存前都要说明。 */
+export function clearedWeightText(row: { shipmentSequence: number; weightKg: string }): string {
+  return `地址 ${row.shipmentSequence} 的分货有变化，原登记重量 ${row.weightKg} kg 不再使用，发货前须重新登记。`;
+}

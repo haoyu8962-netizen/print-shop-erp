@@ -89,6 +89,7 @@ function preview(
       },
     ],
     pendingCharges: [],
+    clearedWeights: [],
     totalExcludesPendingPlateFee: false,
     ...overrides,
   };
@@ -244,6 +245,14 @@ describe('OrderChangePricingPreviewPanel', () => {
       { label: '红包 A：每袋数量', old: '10 个', new: '5 个' },
       { label: '袋数', old: '100 袋', new: '200 袋' },
     ]));
+  });
+
+  it('分货变化后不再沿用的登记重量，在摘要、明细和确认框都有说明', () => {
+    const cleared = preview({ clearedWeights: [{ shipmentId: 'shipment-1', shipmentSequence: 1, weightKg: '3.5' }] });
+    const message = '地址 1 的分货有变化，原登记重量 3.5 kg 不再使用，发货前须重新登记。';
+    expect(renderToStaticMarkup(<OrderChangeCompactPreview preview={cleared} currentItems={[]} />)).toContain(message);
+    expect(renderToStaticMarkup(<OrderChangePricingPreviewPanel preview={cleared} />)).toContain(message);
+    expect(orderChangeApprovalConfirmation(cleared).consequences).toContain(message);
   });
 
   it('maps each validated shipping draft to the server resolution guard fields', () => {

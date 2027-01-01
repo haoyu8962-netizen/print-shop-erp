@@ -41,6 +41,7 @@ export type AdminOrderEditPreview = {
   reprintsPaper: boolean;
   blockers: string[];
   pendingCharges?: import('./change-request').OrderChangePendingChargePreview[];
+  clearedWeights?: import('./change-request').OrderChangeClearedWeight[];
 };
 export type AdminOrderEditResult =
   | { status: 'preview'; preview: AdminOrderEditPreview }

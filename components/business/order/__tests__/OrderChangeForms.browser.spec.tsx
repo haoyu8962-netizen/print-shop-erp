@@ -116,6 +116,7 @@ function pricingPreview(
       },
     ],
     pendingCharges: [],
+    clearedWeights: [],
     ...overrides,
   };
 }
