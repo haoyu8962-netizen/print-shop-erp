@@ -4,6 +4,7 @@ import { getAnalyticsFinance, getAnalyticsTrend, type AnalyticsActor } from '@/l
 import { getAnalyticsOverview } from '@/lib/analytics/overview';
 import { getAnalyticsReport } from '@/lib/analytics/service';
 import { AnalyticsInputError, type AnalyticsFilters } from '@/lib/analytics/filters';
+import { PRODUCT_LINE_NOTE } from '@/lib/order/product-line';
 import { AnalyticsBars, AnalyticsMetrics, AnalyticsReportContent } from '@/components/business/analytics/AnalyticsPresentation';
 import { AnalyticsTrend } from '@/components/business/analytics/AnalyticsTrend';
 
@@ -42,5 +43,5 @@ export async function SalesRankingChartSection({ actor, filters }: Props) {
   return <div data-slot="dashboard-chart-deferred"><AnalyticsBars title="销售加工费前 10 名" groups={groups.slice(0, 10)} money slot="dashboard-chart-ranking-card" note="仅计正加工费。" /></div>;
 }
 export async function CategoryDistributionChartSection({ actor, filters }: Props) {
-  return <div data-slot="dashboard-chart-deferred"><AnalyticsBars title="产品线分布" groups={(await getAnalyticsOverview(actor, filters)).distribution} slot="dashboard-chart-category-card" note="同一工单可属于多条产品线，各组不可相加。" /></div>;
+  return <div data-slot="dashboard-chart-deferred"><AnalyticsBars title="产品线分布" groups={(await getAnalyticsOverview(actor, filters)).distribution} slot="dashboard-chart-category-card" note={PRODUCT_LINE_NOTE} /></div>;
 }

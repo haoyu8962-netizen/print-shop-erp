@@ -216,50 +216,38 @@ describe('getCategoryDistribution', () => {
     expect(r).toEqual([]);
   });
 
-  it('分桶数据按 order_count desc 透传', async () => {
+  const line = (count: number, pricingRoute: string, category: string | null = null, purpose = 'STANDARD') =>
+    ({ purpose, items: [{ pricingRoute, category }], count: BigInt(count) });
+
+  it('同名产品线合并，按工单数从多到少排列，数量转为 number', async () => {
     dbMock.$queryRaw.mockResolvedValue([
-      { category: 'BLANK_STOCK', order_count: BigInt(5) },
-      { category: 'CUSTOM_FLAT_FOIL', order_count: BigInt(3) },
-      { category: 'UNCATEGORIZED', order_count: BigInt(1) },
+      line(1, 'MANUAL_QUOTE'),
+      line(2, 'COLOR_PRINT', 'COLOR_PRINT'),
+      line(5, 'STOCK_BLANK'),
+      line(1, 'MANUAL_QUOTE', 'COLOR_PRINT'),
     ]);
-    const r = await getCategoryDistribution(new Date('2026-04-25T08:00:00Z'));
-    expect(r).toEqual([
-      { category: 'BLANK_STOCK', orderCount: 5 },
-      { category: 'CUSTOM_FLAT_FOIL', orderCount: 3 },
-      { category: 'UNCATEGORIZED', orderCount: 1 },
+    expect(await getCategoryDistribution(new Date('2026-04-25T08:00:00Z'))).toEqual([
+      { category: '局部烫金（通版现货）', orderCount: 5 },
+      { category: '彩印', orderCount: 3 },
+      { category: '未分类', orderCount: 1 },
     ]);
   });
 
-  it('SQL 含 COALESCE → UNCATEGORIZED + count distinct orderId + 当月窗口', async () => {
+  it('工单数相同时按名称排列，与数据库返回顺序无关', async () => {
+    const rows = [line(2, 'COLOR_PRINT'), line(2, 'CUSTOM_SINGLE_FLAT_FOIL'), line(2, 'MANUAL_QUOTE', null, 'SAMPLE_SHIPMENT')];
+    dbMock.$queryRaw.mockResolvedValueOnce(rows).mockResolvedValueOnce([...rows].reverse());
+    const now = new Date('2026-04-25T08:00:00Z');
+    const first = await getCategoryDistribution(now);
+    expect(first.map((row) => row.category).sort()).toEqual(['寄样品', '专版烫金', '彩印'].sort());
+    expect(await getCategoryDistribution(now)).toEqual(first);
+  });
+
+  it('只统计当月提交且未取消的工单', async () => {
     dbMock.$queryRaw.mockResolvedValue([]);
     await getCategoryDistribution(new Date('2026-04-25T08:00:00Z'));
-    const call = dbMock.$queryRaw.mock.calls[0];
-    const strings = call[0] as TemplateStringsArray;
-    const sql = Array.from(strings).join(' ');
-    expect(sql).toContain("COALESCE(p.category::text, 'UNCATEGORIZED')");
-    expect(sql).toContain('count(distinct oi."orderId")');
-    expect(sql).toContain("o.status != 'CANCELLED'");
-    // 月窗口 = monthStart + monthEnd 两个 Date 参数；values[0]/values[1]
-    const values = call.slice(1) as Date[];
-    expect(values[0]?.toISOString()).toBe('2026-03-31T16:00:00.000Z');
-    expect(values[1]?.toISOString()).toBe('2026-04-30T16:00:00.000Z');
-  });
-
-  it('ORDER BY count DESC + category ASC（同 count 按 category 字典序，防 pie 抖动）', async () => {
-    dbMock.$queryRaw.mockResolvedValue([]);
-    await getCategoryDistribution(new Date('2026-04-25T08:00:00Z'));
-    const call = dbMock.$queryRaw.mock.calls[0];
-    const strings = call[0] as TemplateStringsArray;
-    const sql = Array.from(strings).join(' ');
-    expect(sql).toContain('ORDER BY order_count DESC, category ASC');
-  });
-
-  it('count: bigint → number 转换（递归 sanity check）', async () => {
-    dbMock.$queryRaw.mockResolvedValue([
-      { category: 'COLOR_PRINT', order_count: BigInt(99) },
-    ]);
-    const r = await getCategoryDistribution(new Date('2026-04-25T08:00:00Z'));
-    expect(r[0]!.orderCount).toBe(99);
-    expect(typeof r[0]!.orderCount).toBe('number');
+    const where = dbMock.$queryRaw.mock.calls[0]![1] as { sql: string; values: Date[] };
+    expect(where.sql).toContain("o.status != 'CANCELLED'");
+    expect(where.sql).toContain('o."submittedAt" >=');
+    expect(where.values.map((value) => value.toISOString())).toEqual(['2026-03-31T16:00:00.000Z', '2026-04-30T16:00:00.000Z']);
   });
 });

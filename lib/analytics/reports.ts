@@ -1,9 +1,8 @@
 import Decimal from 'decimal.js';
-import { productCategoryLabel } from '@/lib/auth/role-labels';
-import type { ProductCategory } from '@/generated/prisma/enums';
 import { ORDER_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 import { readBillSettlementDetail } from '@/lib/agent-monthly-billing/settlement-detail';
 import { orderExternalSalesName } from '@/lib/order/external-sales-name';
+import { orderProductLine, sumProductLines } from '@/lib/order/product-line';
 import { todayShanghai } from '@/lib/dashboard/shanghai-clock';
 import { ANALYTICS_PAGE_SIZE, analyticsUrl, type AnalyticsFilters } from './filters';
 import type { AnalyticsOrder } from './queries';
@@ -30,12 +29,9 @@ function salesGroups(orders: AnalyticsOrder[], filters: AnalyticsFilters): Analy
 }
 
 export function categoryGroups(orders: AnalyticsOrder[]): AnalyticsGroup[] {
-  const groups = new Map<string, Set<string>>();
-  for (const order of orders) for (const item of order.items) {
-    const category = item.product?.category ?? 'UNCATEGORIZED';
-    const ids = groups.get(category) ?? new Set(); ids.add(order.id); groups.set(category, ids);
-  }
-  return [...groups].map(([key, orders]) => ({ name: key === 'UNCATEGORIZED' ? '未分类' : productCategoryLabel(key as ProductCategory), value: String(orders.size), count: orders.size })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  return sumProductLines(orders.map(order => ({
+    name: orderProductLine(order.purpose, order.items.map(item => ({ pricingRoute: item.pricingRoute, category: item.product?.category ?? null }))), count: 1,
+  }))).map(row => ({ ...row, value: String(row.count) }));
 }
 
 export function adjustmentTotals(order: AnalyticsOrder) {

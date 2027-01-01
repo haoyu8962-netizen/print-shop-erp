@@ -13,8 +13,8 @@ import {
 } from '@/lib/auth/role-labels';
 import type { ProductCategory } from '@/generated/prisma/enums';
 
-// 本月产品线分布饼图。lib 喂的是字符串（ProductCategory enum value
-// 或 'UNCATEGORIZED'），客户端再 map 成中文标签。
+// 本月产品线分布饼图。category 为产品线名称；传入 ProductCategory 枚举值
+// 或 'UNCATEGORIZED' 时转成中文标签。
 
 type CategoryDistributionChartProps = {
   data: ReadonlyArray<{ category: string; orderCount: number }>;
@@ -32,6 +32,13 @@ const CATEGORY_COLOR_MAP: Record<string, string> = {
   // 之前和 BYO_MATERIAL 同为 chart-6，饼图里两个扇区完全同色，只能
   // 靠图例文字区分。新增的 --chart-7 是 Okabe–Ito 里还没用掉的黄。
   UNCATEGORIZED: 'var(--chart-7)',
+  // lib/order/product-line.ts 的产品线名称；与同义的产品分类同色。
+  寄样品: 'var(--chart-1)',
+  '局部烫金（通版现货）': 'var(--chart-2)',
+  专版烫金: 'var(--chart-3)',
+  彩印: 'var(--chart-4)',
+  多种产品线: 'var(--chart-5)',
+  未分类: 'var(--chart-7)',
 };
 
 function labelFor(category: string): string {
