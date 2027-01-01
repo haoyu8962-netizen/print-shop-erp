@@ -38,7 +38,7 @@ function quoteFailureMessage(error: unknown): string {
         error.message.includes('未启用，请先发布大于 0 的空白封单价')) {
       return '所选空白封规格未启用，请选择其他规格或联系管理员填写正价并发布';
     }
-    const blankPaper = /^(.+)资料不唯一、已停用或缺货，请检查纸张资料$/.exec(error.message)?.[1];
+    const blankPaper = /^(?:第 1 款的)?(.+)资料不唯一、已停用或缺货，请检查纸张资料$/.exec(error.message)?.[1];
     if (blankPaper) return `所选纸张 ${blankPaper} 已变更、停用或缺货，请重新选择`;
     // 工作台一次只报一款，去掉固定为 1 的款号。
     const unavailablePaper = /^第 1 款(.*已停用或缺货.*请重新选择)$/.exec(error.message)?.[1];

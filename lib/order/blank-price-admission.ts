@@ -10,6 +10,9 @@ import { parseCatalogDimensions } from './catalog-pricing-facts';
 import { readPublishedCreateOrderPriceSnapshot } from './create-order-published-rule-adapter';
 
 export type BlankAdmissionItem = {
+  /** 第几款，只用于提示。 */
+  fig?: number | null;
+  sequence?: number;
   pricingRoute: string;
   paperType?: string | null;
   paperWeightGsm?: number | null;
@@ -70,7 +73,8 @@ export async function assertBlankPriceAdmissionInTx(
     const matches = papers.filter((paper) => catalogPaperPricingFacts(paper).some((fact) =>
       fact.paperType === identity.paperType && fact.paperWeightGsm === identity.paperWeightGsm));
     if (matches.length !== 1 || !matches[0]!.isActive || matches[0]!.outOfStock) {
-      throw new BlankPriceAdmissionError(`${identity.paperLabel}资料不唯一、已停用或缺货，请检查纸张资料`);
+      const styleNo = item.fig ?? item.sequence;
+      throw new BlankPriceAdmissionError(`${styleNo ? `第 ${styleNo} 款的` : ''}${identity.paperLabel}资料不唯一、已停用或缺货，请检查纸张资料`);
     }
   }
 }
