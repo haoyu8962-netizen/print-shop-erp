@@ -38,7 +38,7 @@ import {
   resolveOrderItemFoilSides,
   type NewOrderPricingRoute,
 } from './pricing-route';
-import { catalogPaperPricingFacts, isManualCatalogPaperWeight, outOfStockCatalogPaper } from './catalog-paper-identity';
+import { catalogPaperPricingFacts, isManualCatalogPaperWeight, unavailableCatalogPaper } from './catalog-paper-identity';
 
 export { catalogPaperPricingFacts } from './catalog-paper-identity';
 
@@ -408,11 +408,11 @@ function resolvePaperFacts(args: {
   }
   if (item.pricingRoute === OrderItemPricingRoute.COLOR_PRINT && !linkedPaper) {
     // 彩印产品可以不关联纸张目录；目录中有这种纸张且没有一种可供应时，不能报价。
-    const outOfStock = outOfStockCatalogPaper(papers, item);
-    if (outOfStock) {
+    const unavailable = unavailableCatalogPaper(papers, item);
+    if (unavailable) {
       return fail(
         'CATALOG_PAPER_CHANGED',
-        `款式 ${item.itemKey} 的纸张 ${outOfStock.name} 已停用或缺货，请重新选择`,
+        `款式 ${item.itemKey} 的纸张 ${unavailable.name} 已停用或缺货，请重新选择`,
       );
     }
   }
@@ -747,9 +747,9 @@ export async function buildCreateOrderQuoteInputFromCatalog(
     (item) => {
       const manualPricingReason = item.manualQuoteReason?.trim();
       if (manualPricingReason) {
-        const outOfStock = outOfStockCatalogPaper(papersFor(item.itemKey), item);
-        if (outOfStock) {
-          return fail('CATALOG_PAPER_CHANGED', `款式 ${item.itemKey} 的纸张 ${outOfStock.name} 已缺货，请重新选择`);
+        const unavailable = unavailableCatalogPaper(papersFor(item.itemKey), item);
+        if (unavailable) {
+          return fail('CATALOG_PAPER_CHANGED', `款式 ${item.itemKey} 的纸张 ${unavailable.name} 已停用或缺货，请重新选择`);
         }
         const foilSides = resolveOrderItemFoilSides(item);
         return {

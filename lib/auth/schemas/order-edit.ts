@@ -332,7 +332,7 @@ const orderChangeItemPriceResolutionsSchema = z
   .refine((rows) => new Set(rows.map((row) => row.itemId)).size === rows.length, '同一款式不能重复填写单价');
 
 /** 同一页面的重试沿用同一个编号，用于识别已经提交过的申请。 */
-const changeRequestIdempotencyKey = z.string().uuid('申请标识格式非法，请刷新页面后重试');
+const changeRequestIdempotencyKey = z.string().uuid('申请标识格式非法，请刷新页面后重试').toLowerCase();
 
 const modifyOrderChangeRequestSchema = z
   .object({
