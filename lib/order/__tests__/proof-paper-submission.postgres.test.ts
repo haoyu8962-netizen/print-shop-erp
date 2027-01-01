@@ -4,6 +4,7 @@ import { OrderItemPricingRoute, Role } from '@/generated/prisma/enums';
 import { db } from '@/lib/db';
 import { setPaperOutOfStock } from '@/lib/material';
 import { OrderInvariantError, submitOrder } from '@/lib/order';
+import { acquirePriceRuleSnapshotWriteLock } from '@/lib/price/rule-snapshot-lock';
 import { quoteSampleOrder, SampleOrderError } from '../sample-order';
 import { createPricedDraft, pricedOrderInput } from './fixtures/change-request-pricing';
 import { createFixtureUser, disposableDatabase, type FixtureActor } from './fixtures/external-order';
@@ -61,6 +62,28 @@ postgres.sequential('打样提交时核对纸张 · 真实数据库', { timeout:
     const error = await quoteSampleOrder(input).catch((reason: unknown) => reason);
     expect(error).toBeInstanceOf(SampleOrderError);
     expect((error as Error).message).toBe('第 2 款纸张“180g红卡”已缺货或停用，请重新选择纸张后再提交');
+  });
+
+  it.each(['PROOF', 'STANDARD'] as const)('标记缺货的事务先开始时，同时提交的 %s 工单等它完成后再核对纸张', async (purpose) => {
+    // 空白封会因读取价目而取得共享锁，这里只用专版款式。
+    const orderId = await createPricedDraft(sales, { purpose, quantities: [500], unitsPerBag: 10, packaging: 'EACH', customPaper: PAPER });
+    let submitting!: Promise<Error>;
+    let settled = false;
+    await db.$transaction(async (tx) => {
+      await acquirePriceRuleSnapshotWriteLock(tx);
+      submitting = submitError(orderId).finally(() => { settled = true; });
+      for (let waited = 0; waited < 100; waited += 1) {
+        const [row] = await tx.$queryRaw<{ count: number }[]>`SELECT count(*)::int AS count FROM pg_locks AS waiting JOIN pg_locks AS held
+          ON held.locktype = 'advisory' AND held.pid = pg_backend_pid() AND held.classid = waiting.classid AND held.objid = waiting.objid AND held.database = waiting.database
+          WHERE waiting.locktype = 'advisory' AND NOT waiting.granted`;
+        if (settled || row!.count > 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      // 提交已在等待共享锁；此时写入缺货，提交必须读到它。
+      await tx.material.update({ where: { id: paperId }, data: { outOfStock: true } });
+    }, { timeout: 15_000 });
+    expect((await submitting).message).toBe('第 1 款纸张“180g红卡”已缺货或停用，请重新选择纸张后再提交');
+    expect((await db.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe('DRAFT');
   });
 
   it('其他报价资料有变化时提示核对款式资料，不显示内部编号', async () => {

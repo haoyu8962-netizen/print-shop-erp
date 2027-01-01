@@ -18,6 +18,7 @@ vi.mock('../pricing-revision', () => ({ appendOrderPricingRevisionInTx: mocks.re
 import { finalizeSampleOrderInTx, SampleOrderError, SampleQuoteChangedError } from '../sample-order';
 
 const tx = {
+  $executeRaw: vi.fn(),
   order: { findUniqueOrThrow: mocks.findUniqueOrThrow, update: mocks.orderUpdate },
   material: { findMany: mocks.foils },
   orderItem: { updateMany: vi.fn() },

@@ -5,6 +5,7 @@ import type { Prisma } from '../../generated/prisma/client';
 import { OrderQuotedFeeCompleteness } from '../../generated/prisma/enums';
 import { createOrderSchema, type CreateOrderInput } from '../auth/schemas';
 import { calculateExternalOrderCharges, getZtoTariff } from '../price/external-order-charges';
+import { acquirePriceRuleSnapshotReadLock } from '../price/rule-snapshot-lock';
 import { readPublishedCreateOrderPriceSnapshot } from './create-order-published-rule-adapter';
 import { createExternalOrderQuoteToken } from './create-order-quote-token';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
@@ -262,6 +263,8 @@ export async function finalizeSampleOrderInTx(
   now: Date,
   expectedQuoteToken: string | null,
 ) {
+  // 标记缺货、停用和改价持有独占锁；先取得共享锁，核对的纸张与价目在提交完成前不会变化。
+  await acquirePriceRuleSnapshotReadLock(tx);
   const order = await tx.order.findUniqueOrThrow({
     where: { id: orderId },
     include: {
