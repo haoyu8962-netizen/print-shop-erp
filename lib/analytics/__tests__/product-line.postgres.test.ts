@@ -19,13 +19,13 @@ const submittedAt = new Date('2026-02-10T04:00:00Z');
 postgres.sequential('产品线分布 · 真实数据库', () => {
   let admin: { id: string; role: 'ADMIN' };
   let sales: FixtureActor;
+  /** 含局部烫金和彩印两种款式的工单，在两条产品线各计 1。 */
   const expected = [
-    { name: '局部烫金（通版现货）', count: 3 },
-    { name: '彩印', count: 2 },
+    { name: '局部烫金（通版现货）', count: 4 },
+    { name: '彩印', count: 3 },
     { name: '专版烫金', count: 1 },
     { name: '寄样品', count: 1 },
     { name: '未分类', count: 1 },
-    { name: '多种产品线', count: 1 },
   ];
   const byName = (rows: ReadonlyArray<{ name: string; count: number }>) => Object.fromEntries(rows.map((row) => [row.name, row.count]));
 
@@ -55,12 +55,11 @@ postgres.sequential('产品线分布 · 真实数据库', () => {
     await submitted([['STOCK_BLANK']], 'STANDARD', 'CANCELLED');
   });
 
-  it('页面、总览导出和 CSV 按款式类型归类，寄样单独列出，合计等于提交工单数', async () => {
+  it('页面和 CSV 按款式类型归类，寄样单独列出，含两种产品线的工单分别计入', async () => {
     const filters = parseAnalyticsFilters({ view: 'overview', from: '2026-02-01', to: '2026-02-28', sales: sales.id });
     const overview = await getAnalyticsOverview(admin, filters);
     expect(overview.metrics[0]!.value).toBe('9');
     expect(byName(overview.distribution)).toEqual(byName(expected));
-    expect(overview.distribution.reduce((sum, row) => sum + row.count, 0)).toBe(9);
 
     const report = await getAnalyticsReport(admin, filters, true);
     const table = report.tables.find((row) => row.title === '产品线分布')!;
@@ -68,13 +67,15 @@ postgres.sequential('产品线分布 · 真实数据库', () => {
     expect(table.rows.map((row) => [row[0]!.value, Number(row[1]!.value)])).toEqual(overview.distribution.map((row) => [row.name, row.count]));
     const csv = analyticsCsv(report, filters);
     for (const row of expected) expect(csv).toContain(`"${row.name}","${row.count}"`);
+    expect(table.note).toBe('同一工单可属于多条产品线，各组不可相加。');
   });
 
-  it('按月汇总的产品线分布使用同一分类', async () => {
-    const rows = await getCategoryDistribution(new Date('2026-02-20T04:00:00Z'));
-    const counts = Object.fromEntries(rows.map((row) => [row.category, row.orderCount]));
-    for (const row of expected) expect(counts[row.name]).toBeGreaterThanOrEqual(row.count);
-    const total = await db.order.count({ where: { submittedAt: { gte: new Date('2026-01-31T16:00:00Z'), lt: new Date('2026-02-28T16:00:00Z') }, status: { not: 'CANCELLED' } } });
-    expect(rows.reduce((sum, row) => sum + row.orderCount, 0)).toBe(total);
+  it('按月汇总与同月全部销售的页面、CSV 数量一致', async () => {
+    const filters = parseAnalyticsFilters({ view: 'overview', from: '2026-02-01', to: '2026-02-28' });
+    const monthly = (await getCategoryDistribution(new Date('2026-02-20T04:00:00Z'))).map((row) => ({ name: row.category, count: row.orderCount }));
+    for (const row of expected) expect(byName(monthly)[row.name]).toBeGreaterThanOrEqual(row.count);
+    expect((await getAnalyticsOverview(admin, filters)).distribution.map(({ name, count }) => ({ name, count }))).toEqual(monthly);
+    const table = (await getAnalyticsReport(admin, filters, true)).tables.find((row) => row.title === '产品线分布')!;
+    expect(table.rows.map((row) => ({ name: row[0]!.value, count: Number(row[1]!.value) }))).toEqual(monthly);
   });
 });

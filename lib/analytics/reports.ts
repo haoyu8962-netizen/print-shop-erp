@@ -2,7 +2,7 @@ import Decimal from 'decimal.js';
 import { ORDER_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 import { readBillSettlementDetail } from '@/lib/agent-monthly-billing/settlement-detail';
 import { orderExternalSalesName } from '@/lib/order/external-sales-name';
-import { orderProductLine, sumProductLines } from '@/lib/order/product-line';
+import { orderProductLines, sumProductLines } from '@/lib/order/product-line';
 import { todayShanghai } from '@/lib/dashboard/shanghai-clock';
 import { ANALYTICS_PAGE_SIZE, analyticsUrl, type AnalyticsFilters } from './filters';
 import type { AnalyticsOrder } from './queries';
@@ -29,9 +29,10 @@ function salesGroups(orders: AnalyticsOrder[], filters: AnalyticsFilters): Analy
 }
 
 export function categoryGroups(orders: AnalyticsOrder[]): AnalyticsGroup[] {
-  return sumProductLines(orders.map(order => ({
-    name: orderProductLine(order.purpose, order.items.map(item => ({ pricingRoute: item.pricingRoute, category: item.product?.category ?? null }))), count: 1,
-  }))).map(row => ({ ...row, value: String(row.count) }));
+  return sumProductLines(orders.flatMap(order =>
+    orderProductLines(order.purpose, order.items.map(item => ({ pricingRoute: item.pricingRoute, category: item.product?.category ?? null })))
+      .map(name => ({ name, count: 1 })),
+  )).map(row => ({ ...row, value: String(row.count) }));
 }
 
 export function adjustmentTotals(order: AnalyticsOrder) {

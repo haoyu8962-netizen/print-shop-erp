@@ -172,7 +172,7 @@ export type CategoryDistributionRow = {
   orderCount: number;
 };
 
-/** 本月按 `Order.submittedAt` 归属的产品线分布，每张工单只计一次，与经营分析使用同一分类。 */
+/** 本月按 `Order.submittedAt` 归属的产品线分布，同一工单在每条产品线只计一次，与经营分析使用同一分类。 */
 export async function getCategoryDistribution(
   now: Date = new Date(),
 ): Promise<CategoryDistributionRow[]> {

@@ -233,6 +233,16 @@ describe('getCategoryDistribution', () => {
     ]);
   });
 
+  it('一张工单多个款式时，同一产品线只计一次，不同产品线分别计入', async () => {
+    dbMock.$queryRaw.mockResolvedValue([{ purpose: 'STANDARD', count: BigInt(2), items: [
+      { pricingRoute: 'COLOR_PRINT', category: 'COLOR_PRINT' }, { pricingRoute: 'COLOR_PRINT', category: null }, { pricingRoute: 'STOCK_BLANK', category: null },
+    ] }, line(1, 'COLOR_PRINT')]);
+    expect(await getCategoryDistribution(new Date('2026-04-25T08:00:00Z'))).toEqual([
+      { category: '彩印', orderCount: 3 },
+      { category: '局部烫金（通版现货）', orderCount: 2 },
+    ]);
+  });
+
   it('工单数相同时按名称排列，与数据库返回顺序无关', async () => {
     const rows = [line(2, 'COLOR_PRINT'), line(2, 'CUSTOM_SINGLE_FLAT_FOIL'), line(2, 'MANUAL_QUOTE', null, 'SAMPLE_SHIPMENT')];
     dbMock.$queryRaw.mockResolvedValueOnce(rows).mockResolvedValueOnce([...rows].reverse());

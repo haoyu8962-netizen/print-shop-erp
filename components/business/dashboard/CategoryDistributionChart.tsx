@@ -37,7 +37,6 @@ const CATEGORY_COLOR_MAP: Record<string, string> = {
   '局部烫金（通版现货）': 'var(--chart-2)',
   专版烫金: 'var(--chart-3)',
   彩印: 'var(--chart-4)',
-  多种产品线: 'var(--chart-5)',
   未分类: 'var(--chart-7)',
 };
 
