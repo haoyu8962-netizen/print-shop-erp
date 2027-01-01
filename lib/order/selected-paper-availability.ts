@@ -2,7 +2,7 @@ import type { Prisma } from '@/generated/prisma/client';
 import { OrderItemPricingRoute } from '@/generated/prisma/enums';
 import { canonicalizeCreateOrderPaperFact } from '@/lib/price/create-order/canonical-facts';
 import { isRetiredPaper } from '@/lib/rules/paper-availability';
-import { catalogPaperPricingFacts, isManualCatalogPaperWeight, outOfStockCatalogPaper } from './catalog-paper-identity';
+import { catalogPaperPricingFacts, isManualCatalogPaperWeight, unavailableCatalogPaper } from './catalog-paper-identity';
 import { normalizeCatalogPricingText } from './catalog-pricing-facts';
 
 export type SelectedPaperItem = {
@@ -50,10 +50,10 @@ export async function selectedPaperIssueInTx(
   const unavailableSelections: string[] = [];
   for (const item of items) {
     const styleLabel = item.fig === null ? item.name : `第 ${item.fig} 款`;
-    // 带配置外说明的款式由管理员核价，可以使用目录外的纸张；填写的是目录纸张时仍核对缺货。
+    // 带配置外说明的款式由管理员核价，可以使用目录外的纸张；填写的是目录纸张时仍核对缺货和停用。
     if (item.manualQuoteReason?.trim()) {
-      const outOfStock = outOfStockCatalogPaper(papers, item);
-      if (outOfStock) unavailableSelections.push(`${styleLabel}纸张“${outOfStock.name}”`);
+      const unavailable = unavailableCatalogPaper(papers, item);
+      if (unavailable) unavailableSelections.push(`${styleLabel}纸张“${unavailable.name}”`);
       continue;
     }
     const linkedId = item.product?.paperMaterialId;

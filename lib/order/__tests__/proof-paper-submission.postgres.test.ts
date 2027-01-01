@@ -63,16 +63,18 @@ postgres.sequential('打样提交时核对纸张 · 真实数据库', { timeout:
     expect((await db.order.findUniqueOrThrow({ where: { id: proof } })).status).toBe('DRAFT');
   });
 
-  it('带配置外说明的款式填写目录纸张时核对缺货，填写目录外纸张时不受影响', async () => {
+  it('带配置外说明的款式填写目录纸张时核对缺货和停用，填写目录外纸张时不受影响', async () => {
     const [proof, standard, outside] = [await draft('PROOF', 'CUSTOM'), await draft('STANDARD', 'CUSTOM'), await draft('STANDARD', 'CUSTOM')];
     const second = async (orderId: string, data: { paperType?: string }) => db.orderItem.update({
       where: { id: (await db.orderItem.findFirstOrThrow({ where: { orderId, sequence: 2 } })).id }, data: { ...data, manualQuoteReason: '客户指定工艺' } });
     await second(proof, {});
     await second(standard, {});
     await second(outside, { paperType: '客户自带特种纸' });
-    await setPaperOutOfStock(paperId, true);
-    for (const orderId of [proof, standard]) {
-      expect((await submitError(orderId)).message).toBe('第 2 款纸张“180g红卡”已缺货或停用，请重新选择纸张后再提交');
+    for (const change of [{ outOfStock: true }, { outOfStock: false, isActive: false }]) {
+      await db.material.update({ where: { id: paperId }, data: change });
+      for (const orderId of [proof, standard]) {
+        expect((await submitError(orderId)).message).toBe('第 2 款纸张“180g红卡”已缺货或停用，请重新选择纸张后再提交');
+      }
     }
     expect((await submitError(outside)).message).not.toContain('缺货');
   });
@@ -87,7 +89,7 @@ postgres.sequential('打样提交时核对纸张 · 真实数据库', { timeout:
     expect((error as Error).message).toBe('第 2 款纸张“180g红卡”已缺货或停用，请重新选择纸张后再提交');
   });
 
-  it('彩印款式的纸张缺货时，打样报价与提交、建单报价和销售工作台报价都拒绝，已提交的工单仍能改数量', async () => {
+  it.each([{ outOfStock: true }, { isActive: false }])('彩印款式的纸张不可供应（%o）时，打样报价与提交、建单报价和销售工作台报价都拒绝，已提交的工单仍能改数量', async (change) => {
     const paper = { paperType: '160g冰白纸', paperWeightGsm: 160 };
     const { options } = await loadExternalCreateOrderBootstrap();
     const colorInput = async (purpose: 'PROOF' | 'STANDARD') => {
@@ -113,7 +115,7 @@ postgres.sequential('打样提交时核对纸张 · 真实数据库', { timeout:
     await expect(catalogQuote()).resolves.toBeTruthy();
 
     const material = await db.material.findFirstOrThrow({ where: { category: 'PAPER', name: paper.paperType } });
-    await setPaperOutOfStock(material.id, true);
+    await db.material.update({ where: { id: material.id }, data: change });
     try {
       const message = '第 1 款纸张“160g冰白纸”已缺货或停用，请重新选择纸张后再提交';
       await expect(quoteSampleOrder(input)).rejects.toThrow(message);
@@ -123,7 +125,7 @@ postgres.sequential('打样提交时核对纸张 · 真实数据库', { timeout:
       const request = await requestChange(submitted, sales, [{ index: 0, quantity: 800 }]);
       await expect(previewOrderChangeRequestPricing(request.id, admin)).resolves.toMatchObject({ priceRevision: expect.any(Number) });
     } finally {
-      await setPaperOutOfStock(material.id, false);
+      await db.material.update({ where: { id: material.id }, data: { outOfStock: false, isActive: true } });
     }
   });
 
