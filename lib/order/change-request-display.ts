@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { OrderPackagingMode } from '@/generated/prisma/enums';
 import { formatMoney } from '@/lib/dashboard/format';
 import { formatUnitPrice } from '@/lib/format/unit-price';
-import type { OrderChangeAmountChange } from './change-request-amounts';
 import { packagingUnit } from './packaging-mode';
 
 /** Project both stored change protocols without mutating audit JSON. */
@@ -120,10 +119,14 @@ export function pendingChargeNoun(charges: readonly Pick<PendingChargeIdentity, 
   return charges.every((charge) => charge.categoryCode === 'SHIPPING_FEE') ? '运费' : '收费';
 }
 
-type AmountChange = Pick<OrderChangeAmountChange, 'label' | 'before' | 'after' | 'confirmed' | 'reason' | 'rates'>;
+type AmountRates = { unitPrice: string | null; fixedFee: string | null };
+type AmountChange = {
+  label: string; before: string | null; after: string | null; confirmed: boolean; reason: string | null;
+  rates?: { before: AmountRates; after: AmountRates } | null;
+};
 
 /** 金额后的括号内列出单价、固定费用和依据；没有金额或单价时写待核定。 */
-function amountText(amount: string | null, rates: NonNullable<AmountChange['rates']>['before'] | undefined, hasFixedFee: boolean, reason?: string | null): string {
+function amountText(amount: string | null, rates: AmountRates | undefined, hasFixedFee: boolean, reason?: string | null): string {
   const details = [
     rates ? `单价 ${rates.unitPrice === null ? '待核定' : formatUnitPrice(rates.unitPrice)}` : null,
     rates && hasFixedFee ? `固定费用 ${rates.fixedFee === null ? '待核定' : formatMoney(rates.fixedFee)}` : null,
