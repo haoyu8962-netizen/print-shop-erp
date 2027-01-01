@@ -21,13 +21,20 @@ describe('originalCommission', () => {
 });
 
 describe('settledAllocationBaseline', () => {
+  const corrected = { correction: { notActuallyProduced: true } };
   it('已结算工资行即基线（含撤销误登记保留的 0 元）', () => {
-    expect(settledAllocationBaseline({ wage: { amount: '5', settlementId: 's' }, ownerReview: null, priorSupplements: [] })).toBe('5.00');
-    expect(settledAllocationBaseline({ wage: { amount: '0', settlementId: 's' }, ownerReview: null, priorSupplements: [] })).toBe('0.00');
+    expect(settledAllocationBaseline({ wage: { amount: '5', settlementId: 's', snapshot: {} }, ownerReview: null, priorSupplements: [] })).toBe('5.00');
+    expect(settledAllocationBaseline({ wage: { amount: '0', settlementId: 's', snapshot: corrected }, ownerReview: null, priorSupplements: [] })).toBe('0.00');
+  });
+  it('误登记更正后同日另有补登记时，以补登记的提成为基线；正常工资行仍以工资行为准', () => {
+    const ownerReview = { status: 'WAGES_DUE', evidence: { lateCommissionAmount: '200' } };
+    expect(settledAllocationBaseline({ wage: { amount: '0', settlementId: 's', snapshot: corrected }, ownerReview, priorSupplements: ['30'] })).toBe('230.00');
+    expect(settledAllocationBaseline({ wage: { amount: '0', settlementId: 's', snapshot: corrected }, ownerReview: { status: 'WAGES_DUE', evidence: {} }, priorSupplements: [] })).toBeNull();
+    expect(settledAllocationBaseline({ wage: { amount: '5', settlementId: 's', snapshot: {} }, ownerReview, priorSupplements: [] })).toBe('5.00');
   });
   it('未结算或待补价的工资行必须刷新后直接调整', () => {
-    expect(() => settledAllocationBaseline({ wage: { amount: '5', settlementId: null }, ownerReview: null, priorSupplements: [] })).toThrow('刷新');
-    expect(() => settledAllocationBaseline({ wage: { amount: null, settlementId: 's' }, ownerReview: null, priorSupplements: [] })).toThrow('刷新');
+    expect(() => settledAllocationBaseline({ wage: { amount: '5', settlementId: null, snapshot: {} }, ownerReview: null, priorSupplements: [] })).toThrow('刷新');
+    expect(() => settledAllocationBaseline({ wage: { amount: null, settlementId: 's', snapshot: {} }, ownerReview: null, priorSupplements: [] })).toThrow('刷新');
   });
   it('负责人补登记待补发取原补登提成', () => {
     expect(settledAllocationBaseline({ wage: null, ownerReview: { status: 'WAGES_DUE', evidence: { lateCommissionAmount: '30' } }, priorSupplements: [] })).toBe('30.00');
@@ -42,7 +49,7 @@ describe('settledAllocationBaseline', () => {
   it('没有任何已计金额时基线为 0，并累加此前的补发', () => {
     expect(settledAllocationBaseline({ wage: null, ownerReview: null, priorSupplements: [] })).toBe('0.00');
     expect(settledAllocationBaseline({ wage: null, ownerReview: { status: 'RESOLVED', evidence: {} }, priorSupplements: ['20', '3.5'] })).toBe('23.50');
-    expect(settledAllocationBaseline({ wage: { amount: '5', settlementId: 's' }, ownerReview: null, priorSupplements: ['20'] })).toBe('25.00');
+    expect(settledAllocationBaseline({ wage: { amount: '5', settlementId: 's', snapshot: {} }, ownerReview: null, priorSupplements: ['20'] })).toBe('25.00');
   });
 });
 

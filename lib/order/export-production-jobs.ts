@@ -22,7 +22,7 @@ function snapshotItemIds(snapshot: Prisma.JsonValue): string[] {
 
 const wageSelect = {
   workerId: true, workDate: true,
-  wages: { select: { workerId: true, workDate: true, amount: true } },
+  wages: { select: { workerId: true, workDate: true, amount: true, snapshot: true } },
   wageSupplements: { select: { commissionAmount: true } },
   factReview: { select: { status: true, evidence: true } },
 } satisfies Prisma.ProductionJobSelect;

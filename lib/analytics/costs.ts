@@ -22,7 +22,7 @@ type CostAggregate = {
 async function addLateRegisteredOwnerCommission(tx: AnalyticsTx, ids: string[], byId: Map<string, CostAggregate>) {
   if (!ids.length) return;
   const reviews = await tx.productionFactReview.findMany({ where: { status: { in: ['WAGES_DUE', 'DISMISSED'] }, job: { orderId: { in: ids } } },
-    select: { status: true, evidence: true, job: { select: { orderId: true, workerId: true, workDate: true, wages: { select: { workerId: true, workDate: true } } } } } });
+    select: { status: true, evidence: true, job: { select: { orderId: true, workerId: true, workDate: true, wages: { select: { workerId: true, workDate: true, snapshot: true } } } } } });
   for (const review of reviews) {
     const commission = lateRegisteredOwnerCommission(review, review.job);
     const row = byId.get(review.job.orderId);

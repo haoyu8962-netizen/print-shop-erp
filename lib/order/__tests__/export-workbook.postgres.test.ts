@@ -11,6 +11,7 @@ import { todayShanghai } from '@/lib/dashboard/shanghai-clock';
 import { db } from '@/lib/db';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
 import { assignedProduction, isolatedDatabase } from '@/lib/production/__tests__/fixtures/assigned-production';
+import { getAdminProductionDetail } from '@/lib/production/admin-production-detail';
 import { reviewProductionFact } from '@/lib/production/fact-review';
 import { closeProductionWageSupplement } from '@/lib/production/wage-supplement';
 import { lockPieceworkSettlement } from '@/lib/salary/piecework-settlement';
@@ -287,6 +288,40 @@ pg.sequential('工单导出文件内容 · 真实数据库', { timeout: 120_000 
       it('补登记的提成尚未核定时导出留空', async () => {
         const { late } = await settledDay(true);
         expect((await amounts(late.orderId)).exported).toBeNull();
+      });
+
+      /** 误登记在锁定前已更正，留下一条 0 元工资；锁定后同日实际生产再补登记。 */
+      async function correctedThenLate(manualPricing = false) {
+        const worker = await facts.newWorker();
+        const { orderId, jobs: [job] } = await facts.releasedOrder([worker], workDay);
+        if (manualPricing) await db.productionJob.update({ where: { id: job!.id }, data: { manualPricing: true } });
+        await facts.register(job!.id, 'BACKFILL', workDay);
+        await facts.correct(job!.id);
+        await facts.attendance(worker.id, workDay);
+        await lockPieceworkSettlement({ reporterId: worker.id, workDate: workDay, actor: facts.admin });
+        await facts.register(job!.id, 'BACKFILL', workDay, { confirmedSettledDay: true });
+        await db.order.update({ where: { id: orderId }, data: { submittedAt: new Date() } });
+        return { orderId, jobId: job!.id, worker };
+      }
+
+      it('误登记更正后同日再补登记的提成计入导出金额，上调只补发增加的部分', async () => {
+        const { orderId, jobId, worker } = await correctedThenLate();
+        expect(await amounts(orderId)).toEqual({ exported: '200.00', analytics: '200.00' });
+        const detail = (await getAdminProductionDetail(orderId, facts.admin)).jobs.find((row) => row.id === jobId)!;
+        expect(detail.settledBaselines[worker.id]).toBe('200.00');
+        const wage = await db.productionWage.findFirstOrThrow({ where: { jobId, workerId: worker.id } });
+        await allocateProductionWages({ jobId, requestKey: randomUUID(), reason: '核对后上调',
+          allocations: [{ workerId: worker.id, amount: '230.00', expectedRevision: wage.revision, expectedSettledAmount: '200.00' }] }, facts.admin);
+        expect((await db.productionWageSupplement.findFirstOrThrow({ where: { jobId } })).commissionAmount.toFixed(2)).toBe('30.00');
+        expect(await amounts(orderId)).toEqual({ exported: '230.00', analytics: '230.00' });
+        const review = await db.productionFactReview.findUniqueOrThrow({ where: { jobId }, include: { job: true } });
+        await reviewProductionFact({ jobId, jobRevision: review.job.revision, reviewRevision: review.revision, mode: 'DISMISS_WAGE', reason: '已线下补付' }, facts.admin);
+        expect(await amounts(orderId)).toEqual({ exported: '230.00', analytics: '230.00' });
+      });
+
+      it('误登记更正后同日再补登记、提成尚未核定时导出留空', async () => {
+        const { orderId } = await correctedThenLate(true);
+        expect((await amounts(orderId)).exported).toBeNull();
       });
     });
   });
