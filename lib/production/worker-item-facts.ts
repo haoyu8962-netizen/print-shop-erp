@@ -9,12 +9,12 @@ export const WORKER_ITEM_SPECIFICATION_SELECT = {
   customSizeRequested: true,
   actualWidthMm: true,
   actualHeightMm: true,
-} satisfies Prisma.OrderItemSelect;
+} as const;
 
 export const WORKER_ITEM_PAPER_SELECT = {
   paperType: true,
   paperWeightGsm: true,
-} satisfies Prisma.OrderItemSelect;
+} as const;
 
 export type WorkerItemSpecification = Prisma.OrderItemGetPayload<{ select: typeof WORKER_ITEM_SPECIFICATION_SELECT }>;
 export type WorkerItemPaper = Prisma.OrderItemGetPayload<{ select: typeof WORKER_ITEM_PAPER_SELECT }>;
