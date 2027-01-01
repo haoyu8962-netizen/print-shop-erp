@@ -212,7 +212,8 @@ async function assertProofItemsInTx(
           throw new SampleOrderError('打样请选择有效生产工艺');
         return { ...item, itemKey: item.id, pricingRoute: item.pricingRoute };
       }),
-    });
+      // 错误信息以款式编号指明是哪一款，由 proofItemsIssueInTx 换成销售看得懂的说明。
+    }, { itemLabels: new Map(items.map((item) => [item.id, item.id])) });
   } catch (error) {
     if (error instanceof BlankPriceAdmissionError || error instanceof CreateOrderQuoteFactsAdapterError) {
       throw new SampleOrderError(await proofItemsIssueInTx(tx, items, error));
