@@ -22,7 +22,10 @@ type Money = { toString(): string };
 type PricedItem = AdminItemPricingSnapshotFacts & { sequence: number; name: string; pricingSnapshot: unknown; suggestedSubtotal?: Money | null };
 type PricedGroup = AdminPackagingPricingSnapshotFacts & { sequence: number; pricingSnapshot: unknown; suggestedSubtotal?: Money | null };
 
-/** 批准修改后金额会变化的一款、一个包装组或一项收费。 */
+/** 单价和固定费用；包装组没有固定费用。 */
+type ChangeRates = { unitPrice: string | null; fixedFee: string | null };
+
+/** 批准修改后金额会变化，或核定单价、固定费用会被替换的一款、一个包装组或一项收费。 */
 export type OrderChangeAmountChange = {
   kind: 'ITEM' | 'PACKAGING' | 'CHARGE';
   /** 款式或包装组的编号；收费为业务键。 */
@@ -34,6 +37,8 @@ export type OrderChangeAmountChange = {
   /** 原金额由管理员核定，且与当时的系统建议不同。 */
   confirmed: boolean;
   reason: string | null;
+  /** 核定过的单价或固定费用与新报价不同时的前后值；小计可能恰好不变。 */
+  rates?: { before: ChangeRates; after: ChangeRates } | null;
 };
 
 /** 修改后沿用的管理员核定单价和包装价。 */
@@ -54,8 +59,8 @@ type AmountPlanInput = {
 
 function quotedAmounts({ calculation, projectedItemKeys }: AmountPlanInput) {
   return {
-    items: new Map(calculation.processing.items.map((quote, index) => [projectedItemKeys[index], quote.suggestedSubtotal])),
-    groups: new Map(calculation.processing.packaging.groups.map((quote) => [quote.groupKey, quote.suggestedSubtotal])),
+    items: new Map(calculation.processing.items.map((quote, index) => [projectedItemKeys[index], quote])),
+    groups: new Map(calculation.processing.packaging.groups.map((quote) => [quote.groupKey, quote])),
   };
 }
 
@@ -76,8 +81,8 @@ export function retainConfirmedPrices(input: AmountPlanInput & {
     !group.lines.some((line) => input.repackedItemIds.has(line.orderItemId)) &&
     isTrustedAdminPackagingPricingSnapshot(group.pricingSnapshot, group));
   const difference = [
-    ...items.map((item) => new Decimal(item.subtotal.toString()).minus(quoted.items.get(item.id) ?? 0)),
-    ...groups.map((group) => new Decimal(group.subtotal.toString()).minus(quoted.groups.get(group.id) ?? 0)),
+    ...items.map((item) => new Decimal(item.subtotal.toString()).minus(quoted.items.get(item.id)?.suggestedSubtotal ?? 0)),
+    ...groups.map((group) => new Decimal(group.subtotal.toString()).minus(quoted.groups.get(group.id)?.suggestedSubtotal ?? 0)),
   ].reduce((sum, value) => sum.plus(value), new Decimal(0));
   return {
     itemIds: new Set(items.map((item) => item.id)),
@@ -110,7 +115,20 @@ function plateAmountChange(charges: readonly StoredCharge[], pending: boolean): 
   }];
 }
 
-/** 列出批准后金额会变化的全部款式、包装组和收费，包括申请没有直接修改的项目。 */
+/** 核定过的单价或固定费用与新报价相同时返回 null。 */
+function replacedRates(
+  trusted: boolean,
+  current: { unitPrice: Money; fixedFee: Money | null },
+  next: { suggestedUnitPrice: string | null; suggestedFixedFee?: string | null } | undefined,
+): OrderChangeAmountChange['rates'] {
+  if (!trusted) return null;
+  const text = (value: Money | null | undefined, places: number) => value == null ? null : new Decimal(value.toString()).toFixed(places);
+  const before = { unitPrice: text(current.unitPrice, 4), fixedFee: text(current.fixedFee, 2) };
+  const after = { unitPrice: text(next?.suggestedUnitPrice, 4), fixedFee: current.fixedFee === null ? null : text(next?.suggestedFixedFee, 2) };
+  return before.unitPrice === after.unitPrice && before.fixedFee === after.fixedFee ? null : { before, after };
+}
+
+/** 列出批准后金额会变化或核定单价会被替换的全部款式、包装组和收费，包括申请没有直接修改的项目。 */
 export function collectAmountChanges(input: AmountPlanInput & {
   calculation: CatalogCreateOrderQuoteCalculation;
   retained: RetainedPrices;
@@ -124,19 +142,29 @@ export function collectAmountChanges(input: AmountPlanInput & {
 }): OrderChangeAmountChange[] {
   const quoted = quotedAmounts(input);
   const negotiated = (trusted: boolean, amount: Money, suggested: Money | null | undefined) => trusted && !sameMoney(amount, suggested ?? null);
+  // 改过单价但小计恰好等于当时建议的，以填写的依据判断。
+  const agreed = (trusted: boolean, row: { subtotal: Money; suggestedSubtotal?: Money | null; priceOverrideReason: string | null }) =>
+    negotiated(trusted, row.subtotal, row.suggestedSubtotal) || (trusted && Boolean(row.priceOverrideReason?.trim()));
   const rows: OrderChangeAmountChange[] = [
-    ...input.items.filter((item) => !input.retained.itemIds.has(item.id)).map((item) => ({
-      kind: 'ITEM' as const, key: item.id, label: orderItemRowLabel({ sequence: item.sequence, name: input.itemNames.get(item.id) ?? item.name }),
-      before: item.subtotal.toString(), after: quoted.items.get(item.id) ?? null,
-      confirmed: negotiated(isTrustedAdminItemPricingSnapshot(item.pricingSnapshot, item), item.subtotal, item.suggestedSubtotal),
-      reason: item.priceOverrideReason,
-    })),
-    ...input.packagingGroups.filter((group) => !input.retained.groupIds.has(group.id)).map((group) => ({
-      kind: 'PACKAGING' as const, key: group.id, label: `包装组 ${group.sequence}`,
-      before: group.subtotal.toString(), after: quoted.groups.get(group.id) ?? null,
-      confirmed: negotiated(isTrustedAdminPackagingPricingSnapshot(group.pricingSnapshot, group), group.subtotal, group.suggestedSubtotal),
-      reason: group.priceOverrideReason,
-    })),
+    ...input.items.filter((item) => !input.retained.itemIds.has(item.id)).map((item) => {
+      const trusted = isTrustedAdminItemPricingSnapshot(item.pricingSnapshot, item);
+      const quote = quoted.items.get(item.id);
+      return {
+        kind: 'ITEM' as const, key: item.id, label: orderItemRowLabel({ sequence: item.sequence, name: input.itemNames.get(item.id) ?? item.name }),
+        before: item.subtotal.toString(), after: quote?.suggestedSubtotal ?? null,
+        confirmed: agreed(trusted, item), reason: item.priceOverrideReason, rates: replacedRates(trusted, item, quote),
+      };
+    }),
+    ...input.packagingGroups.filter((group) => !input.retained.groupIds.has(group.id)).map((group) => {
+      const trusted = isTrustedAdminPackagingPricingSnapshot(group.pricingSnapshot, group);
+      const quote = quoted.groups.get(group.id);
+      return {
+        kind: 'PACKAGING' as const, key: group.id, label: `包装组 ${group.sequence}`,
+        before: group.subtotal.toString(), after: quote?.suggestedSubtotal ?? null,
+        confirmed: agreed(trusted, group), reason: group.priceOverrideReason,
+        rates: replacedRates(trusted, { unitPrice: group.unitPrice, fixedFee: null }, quote),
+      };
+    }),
   ];
   if (input.logistics) {
     const { decisions, resolutions } = input.logistics;
@@ -162,5 +190,5 @@ export function collectAmountChanges(input: AmountPlanInput & {
   const money = (value: string | null) => value === null ? null : new Decimal(value).toFixed(2);
   return rows
     .map((row) => ({ ...row, before: money(row.before), after: money(row.after), reason: row.reason?.trim() || null }))
-    .filter((row) => row.before !== row.after);
+    .filter((row) => row.before !== row.after || row.rates);
 }

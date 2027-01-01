@@ -207,14 +207,17 @@ export function orderChangeApprovalConfirmation(
         changes.push({ label: `${label}：${side}`, old: item.operation === 'ADD' ? '新增' : foilColorText(before ?? []), new: foilColorText(after ?? []) });
       }
     }
-    if (item.oldSubtotal !== item.newSubtotal) {
+    const replaced = item.operation === 'UPDATE' ? preview.amountChanges.find((row) => row.kind === 'ITEM' && row.key === item.sourceItemId && row.rates) : undefined;
+    if (replaced) {
+      changes.push({ ...amountChangeValues(replaced), label: `${label}：加工费` });
+    } else if (item.oldSubtotal !== item.newSubtotal) {
       changes.push({ label: `${label}：加工费`, old: item.oldSubtotal === null ? '新增' : formatMoney(item.oldSubtotal), new: item.newSubtotal === null ? '待核价' : formatMoney(item.newSubtotal) });
     }
   }
   for (const group of groupPackagingChangeTexts(preview.packaging)) {
     changes.push({ label: group.label, old: group.before, new: group.after });
   }
-  const listedItemIds = new Set(preview.items.map((item) => item.sourceItemId));
+  const listedItemIds = new Set(preview.items.filter((item) => item.operation === 'UPDATE').map((item) => item.sourceItemId));
   for (const row of preview.amountChanges) {
     if (row.kind !== 'ITEM' || !listedItemIds.has(row.key)) changes.push(amountChangeValues(row));
   }
@@ -395,7 +398,7 @@ export function OrderChangePricingPreviewPanel({
               return (
                 <div key={`${row.kind}:${row.key}`} className="flex justify-between gap-3">
                   <dt className="admin-wrap-anywhere min-w-0">{externalPriceBusinessText(values.label)}</dt>
-                  <dd className="shrink-0 tabular-nums">{values.old} → {values.new}</dd>
+                  <dd className={`tabular-nums ${row.rates ? 'min-w-0 text-right' : 'shrink-0'}`}>{values.old} → {values.new}</dd>
                 </div>
               );
             })}

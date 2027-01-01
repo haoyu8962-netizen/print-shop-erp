@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { OrderPackagingMode } from '@/generated/prisma/enums';
 import { formatMoney } from '@/lib/dashboard/format';
+import { formatUnitPrice } from '@/lib/format/unit-price';
+import type { OrderChangeAmountChange } from './change-request-amounts';
 import { packagingUnit } from './packaging-mode';
 
 /** Project both stored change protocols without mutating audit JSON. */
@@ -118,18 +120,28 @@ export function pendingChargeNoun(charges: readonly Pick<PendingChargeIdentity, 
   return charges.every((charge) => charge.categoryCode === 'SHIPPING_FEE') ? '运费' : '收费';
 }
 
-type AmountChange = { label: string; before: string | null; after: string | null; confirmed: boolean; reason: string | null };
+type AmountChange = Pick<OrderChangeAmountChange, 'label' | 'before' | 'after' | 'confirmed' | 'reason' | 'rates'>;
 
-/** 一项金额变化的前后金额；没有金额时写待核定。 */
+/** 金额后的括号内列出单价、固定费用和依据；没有金额或单价时写待核定。 */
+function amountText(amount: string | null, rates: NonNullable<AmountChange['rates']>['before'] | undefined, hasFixedFee: boolean, reason?: string | null): string {
+  const details = [
+    rates ? `单价 ${rates.unitPrice === null ? '待核定' : formatUnitPrice(rates.unitPrice)}` : null,
+    rates && hasFixedFee ? `固定费用 ${rates.fixedFee === null ? '待核定' : formatMoney(rates.fixedFee)}` : null,
+  ].filter((text) => text !== null).join('，');
+  const notes = [details, reason].filter(Boolean).join('；');
+  return `${amount === null ? '待核定' : formatMoney(amount)}${notes ? `（${notes}）` : ''}`;
+}
+
+/** 一项金额变化的前后金额；核定单价或固定费用被替换时一并列出。 */
 export function amountChangeValues(change: AmountChange): { label: string; old: string; new: string } {
-  const text = (amount: string | null) => amount === null ? '待核定' : formatMoney(amount);
-  return { label: change.label, old: text(change.before), new: text(change.after) };
+  const hasFixedFee = change.rates?.before.fixedFee != null;
+  return { label: change.label, old: amountText(change.before, change.rates?.before, hasFixedFee), new: amountText(change.after, change.rates?.after, hasFixedFee) };
 }
 
 /** 不再沿用的管理员核定金额，逐项说明原金额、依据和新金额。 */
 export function replacedConfirmedAmountTexts(changes: readonly AmountChange[], action: '批准' | '保存'): string[] {
   return changes.filter((change) => change.confirmed).map((change) => {
-    const values = amountChangeValues(change);
-    return `${values.label}原为人工核定 ${values.old}${change.reason ? `（${change.reason}）` : ''}，${action}后改为 ${values.new}。`;
+    const old = amountText(change.before, change.rates?.before, change.rates?.before.fixedFee != null, change.reason);
+    return `${change.label}原为人工核定 ${old}，${action}后改为 ${amountChangeValues(change).new}。`;
   });
 }

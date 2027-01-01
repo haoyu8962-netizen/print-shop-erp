@@ -87,6 +87,29 @@ postgres.sequential('修改后的核定单价与包装价 · 真实数据库', {
     expectChangesListed();
   });
 
+  /** 改为 1,100 个后，款式小计仍为 187.00 元、包装小计仍为 11.00 元，但单价和固定费用都变了。 */
+  const SAME_SUBTOTAL = [
+    { kind: 'ITEM', before: '187.00', after: '187.00', confirmed: true, reason: AGREED_REASON,
+      rates: { before: { unitPrice: '0.1870', fixedFee: '0.00' }, after: { unitPrice: '0.1300', fixedFee: '44.00' } } },
+    { kind: 'PACKAGING', before: '11.00', after: '11.00', confirmed: true, reason: AGREED_REASON,
+      rates: { before: { unitPrice: '0.1100', fixedFee: null }, after: { unitPrice: '0.1000', fixedFee: null } } },
+  ].map((row) => expect.objectContaining(row));
+
+  it('核定单价或固定费用被替换而小计相同时，申请预览和直接编辑都要列出', async () => {
+    const orderId = await createSubmittedOrder(sales, { quantities: [1000], unitsPerBag: 10, packaging: 'SINGLE_STYLE' });
+    await agreePrices(orderId, admin, { items: { 0: '0.1870' }, packaging: { 0: '0.1100' } });
+    const order = await readPricedOrder(orderId);
+    const direct = await editAdminOrder(adminOrderEditSchema.parse({
+      orderId, requestId: randomUUID(), expectedRevision: order.revision, expectedWorkOrderVersion: order.workOrderVersion,
+      fields: { expectedEditVersion: String(order.editVersion) }, items: [{ operation: 'UPDATE', itemId: order.items[0]!.id, quantity: 1100 }], pendingChargeResolutions: [],
+    }), admin, 'preview');
+    expect(direct!.amountChanges).toEqual(expect.arrayContaining(SAME_SUBTOTAL));
+
+    const { after, preview } = await change(orderId, [{ index: 0, quantity: 1100 }]);
+    expect(preview.amountChanges).toEqual(expect.arrayContaining(SAME_SUBTOTAL));
+    expect([after.items[0]!.unitPrice.toFixed(4), after.items[0]!.fixedFee.toFixed(2), after.packagingGroups[0]!.unitPrice.toFixed(4)]).toEqual(['0.1300', '44.00', '0.1000']);
+  });
+
   it('混装组内任一款数量变化时整组重新报价，组内没有改动的款式保留协议价', async () => {
     const orderId = await createSubmittedOrder(sales, { quantities: [1000, 1000], unitsPerBag: 5, packaging: 'MIXED_STYLE' });
     await agreePrices(orderId, admin, { items: { 0: '0.1000', 1: '0.2000' }, packaging: { 0: '0.5000' } });

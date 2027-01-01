@@ -279,6 +279,27 @@ describe('OrderChangePricingPreviewPanel', () => {
     ]));
   });
 
+  it('小计不变但核定单价被替换时，预览和确认框列出单价与固定费用', () => {
+    const base = preview();
+    const item = { ...base.items[0]!, operation: 'UPDATE' as const, sourceItemId: 'item-1', oldSubtotal: '187.00', newSubtotal: '187.00' };
+    const changed = preview({ items: [item], amountChanges: [
+      { kind: 'ITEM', key: 'item-1', label: '#1 红包 A', before: '187.00', after: '187.00', confirmed: true, reason: '客户协议价',
+        rates: { before: { unitPrice: '0.1870', fixedFee: '0.00' }, after: { unitPrice: '0.1300', fixedFee: '44.00' } } },
+      { kind: 'PACKAGING', key: 'group-1', label: '包装组 1', before: '11.00', after: '11.00', confirmed: true, reason: null,
+        rates: { before: { unitPrice: '0.1100', fixedFee: null }, after: { unitPrice: '0.1000', fixedFee: null } } },
+    ] });
+    const replaced = '#1 红包 A原为人工核定 ¥ 187.00（单价 ¥ 0.1870，固定费用 ¥ 0.00；客户协议价），批准后改为 ¥ 187.00（单价 ¥ 0.1300，固定费用 ¥ 44.00）。';
+    const html = renderToStaticMarkup(<OrderChangePricingPreviewPanel preview={changed} />).replaceAll('<!-- -->', '');
+    expect(html).toContain(replaced);
+    expect(html).toContain('¥ 11.00（单价 ¥ 0.1100） → ¥ 11.00（单价 ¥ 0.1000）');
+    const confirmation = orderChangeApprovalConfirmation(changed);
+    expect(confirmation.consequences).toContain(replaced);
+    expect(confirmation.changes.filter((row) => row.label.endsWith('加工费'))).toEqual([
+      { label: '红包 A：加工费', old: '¥ 187.00（单价 ¥ 0.1870，固定费用 ¥ 0.00）', new: '¥ 187.00（单价 ¥ 0.1300，固定费用 ¥ 44.00）' },
+    ]);
+    expect(confirmation.changes).toContainEqual({ label: '包装组 1', old: '¥ 11.00（单价 ¥ 0.1100）', new: '¥ 11.00（单价 ¥ 0.1000）' });
+  });
+
   it('须重新填写的核定收费列出原金额、原依据和新建议，不预填金额', () => {
     const charges = [
       shippingCharge({ previousAmount: '30.00', previousReason: '客户协议价', suggestedAmount: '8.80', errors: [] }),
