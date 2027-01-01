@@ -20,6 +20,7 @@ export const adminOrderEditSchema = z.object({
     .optional(),
   pendingChargeResolutions:
     previewOrderChangeRequestPricingSchema.shape.pendingChargeResolutions,
+  itemPriceResolutions: previewOrderChangeRequestPricingSchema.shape.itemPriceResolutions,
   expectedQuoteToken: z.string().max(256).nullable().optional(),
   expectedPriceRevision: z.number().int().nonnegative().optional(),
   expectedProductionFactsToken: z.string().regex(/^[a-f\d]{64}$/).optional(),
@@ -41,6 +42,7 @@ export type AdminOrderEditPreview = {
   reprintsPaper: boolean;
   blockers: string[];
   pendingCharges?: import('./change-request').OrderChangePendingChargePreview[];
+  pendingItemPrices?: import('./change-request-item-prices').OrderChangePendingItemPrice[];
   clearedWeights?: import('./change-request').OrderChangePricingPreview['clearedWeights'];
   amountChanges?: import('./change-request-amounts').OrderChangeAmountChange[];
 };

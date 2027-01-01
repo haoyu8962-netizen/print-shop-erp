@@ -88,6 +88,7 @@ function preview(
         errors: [],
       },
     ],
+    pendingItemPrices: [],
     pendingCharges: [],
     clearedWeights: [],
     amountChanges: [],

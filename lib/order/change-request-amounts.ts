@@ -139,6 +139,8 @@ export function collectAmountChanges(input: AmountPlanInput & {
   logistics: { decisions: LogisticsChargeDecisions; resolutions: ReadonlyMap<string, { amount: string }> } | null;
   /** 本次是否重置制版费；pending 表示重置后须重新核定。 */
   plateReset: { pending: boolean } | null;
+  /** 尚未填写新单价的款式，新金额待核定。 */
+  unpricedItemIds: ReadonlySet<string>;
 }): OrderChangeAmountChange[] {
   const quoted = quotedAmounts(input);
   const negotiated = (trusted: boolean, amount: Money, suggested: Money | null | undefined) => trusted && !sameMoney(amount, suggested ?? null);
@@ -148,7 +150,7 @@ export function collectAmountChanges(input: AmountPlanInput & {
   const rows: OrderChangeAmountChange[] = [
     ...input.items.filter((item) => !input.retained.itemIds.has(item.id)).map((item) => {
       const trusted = isTrustedAdminItemPricingSnapshot(item.pricingSnapshot, item);
-      const quote = quoted.items.get(item.id);
+      const quote = input.unpricedItemIds.has(item.id) ? undefined : quoted.items.get(item.id);
       return {
         kind: 'ITEM' as const, key: item.id, label: orderItemRowLabel({ sequence: item.sequence, name: input.itemNames.get(item.id) ?? item.name }),
         before: item.subtotal.toString(), after: quote?.suggestedSubtotal ?? null,

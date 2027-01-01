@@ -47,7 +47,7 @@ postgres.sequential('已保存工单增加款式 · 真实数据库', { timeout:
     const { order, added } = await savedOrder(input);
     const before = await savedFacts(order.id);
     const command = { orderId: order.id, requestId: randomUUID(), expectedRevision: order.revision, expectedWorkOrderVersion: order.workOrderVersion,
-      fields: { expectedEditVersion: order.editVersion }, items: [added], pendingChargeResolutions: [] };
+      fields: { expectedEditVersion: order.editVersion }, items: [added], pendingChargeResolutions: [], itemPriceResolutions: [] };
     await expect(editAdminOrder(command, admin, 'preview')).rejects.toThrow(refusal);
     await expect(editAdminOrder(command, admin, 'save')).rejects.toThrow(refusal);
     expect(await savedFacts(order.id)).toEqual(before);

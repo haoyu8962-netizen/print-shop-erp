@@ -25,9 +25,13 @@ export type SubmittedOrderSpec = {
   packaging: PackagingMode | 'EACH';
   /** 填写时全部款式改为专版，使用这种纸张；省略时为空白封。 */
   customPaper?: { paperType: string; paperWeightGsm: number };
+  /** 改为 90.5 × 165 mm 专版的款式序号，只能由管理员核价。 */
+  customSizeItems?: number[];
 };
 
 type ResolutionInput = NonNullable<Parameters<typeof reviewOrderChangeRequest>[0]['pendingChargeResolutions']>[number];
+
+type ItemPriceInput = NonNullable<Parameters<typeof reviewOrderChangeRequest>[0]['itemPriceResolutions']>[number];
 
 const PROVINCES = ['广东', '浙江'] as const;
 
@@ -56,7 +60,11 @@ export async function pricedOrderInput(spec: SubmittedOrderSpec): Promise<Create
     ? { ...normalizeExternalOrderItem({ item: { ...blank, pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL' }, crafts, products: options.products,
       paperMaterials: options.papers, resetPaper: true, resetSpecification: true }), ...spec.customPaper }
     : blank;
-  const items = spec.quantities.map((quantity, index) => ({ ...base, quantity, fig: index + 1, name: `款式 ${index + 1}` }));
+  const customSize = normalizeExternalOrderItem({
+    item: { ...blank, pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL', customSizeRequested: true, actualWidthMm: 90.5, actualHeightMm: 165 },
+    crafts, products: options.products, paperMaterials: options.papers, resetPaper: true, resetSpecification: true, preserveCustomSize: true,
+  });
+  const items = spec.quantities.map((quantity, index) => ({ ...(spec.customSizeItems?.includes(index) ? customSize : base), quantity, fig: index + 1, name: `款式 ${index + 1}` }));
   const group = (mode: PackagingMode, itemUnitsPerBag: (number | null)[], quantity: number) =>
     ({ name: null, mode, actualBagCount: Math.ceil(quantity / spec.unitsPerBag), itemUnitsPerBag });
   return createOrderSchema.parse({
@@ -137,10 +145,10 @@ export async function requestChange(orderId: string, actor: FixtureActor, change
     modifyKind: 'OTHER', reason: '客户调整', items: changes.map(({ index, ...change }) => ({ operation: 'UPDATE' as const, itemId: order.items[index]!.id, ...change })) }, actor);
 }
 
-export async function previewAndApprove(requestId: string, admin: FixtureActor, pendingChargeResolutions: ResolutionInput[] = []) {
-  const preview = await previewOrderChangeRequestPricing(requestId, admin, { pendingChargeResolutions });
+export async function previewAndApprove(requestId: string, admin: FixtureActor, pendingChargeResolutions: ResolutionInput[] = [], itemPriceResolutions: ItemPriceInput[] = []) {
+  const preview = await previewOrderChangeRequestPricing(requestId, admin, { pendingChargeResolutions, itemPriceResolutions });
   const reviewed = await reviewOrderChangeRequest({ requestId, decision: 'APPROVE', reviewRemark: null, expectedPriceRevision: preview.priceRevision,
-    expectedQuoteToken: preview.quoteToken ?? undefined, expectedProductionFactsToken: preview.productionFactsToken, pendingChargeResolutions }, admin);
+    expectedQuoteToken: preview.quoteToken ?? undefined, expectedProductionFactsToken: preview.productionFactsToken, pendingChargeResolutions, itemPriceResolutions }, admin);
   return { preview, reviewed };
 }
 

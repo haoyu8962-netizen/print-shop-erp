@@ -119,6 +119,12 @@ export function pendingChargeNoun(charges: readonly Pick<PendingChargeIdentity, 
   return charges.every((charge) => charge.categoryCode === 'SHIPPING_FEE') ? '运费' : '收费';
 }
 
+/** 待审核人填写的内容统称：只有款式时称单价，只有收费时按收费称呼，两者都有时称费用。 */
+export function pendingPriceNoun(preview: { pendingCharges: readonly Pick<PendingChargeIdentity, 'categoryCode'>[]; pendingItemPrices: readonly unknown[] }): string {
+  if (preview.pendingItemPrices.length === 0) return pendingChargeNoun(preview.pendingCharges);
+  return preview.pendingCharges.length === 0 ? '单价' : '费用';
+}
+
 type AmountRates = { unitPrice: string | null; fixedFee: string | null };
 type AmountChange = {
   label: string; before: string | null; after: string | null; confirmed: boolean; reason: string | null;

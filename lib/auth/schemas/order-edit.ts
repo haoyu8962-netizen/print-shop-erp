@@ -314,6 +314,23 @@ const orderChangePendingChargeResolutionsSchema = z
     });
   });
 
+/** 审核人对改尺寸款填写的新单价；expectedQuantity 为预览时的数量，批准时须仍然一致。 */
+const orderChangeItemPriceResolutionSchema = z.object({
+  itemId: orderChangeId,
+  expectedQuantity: orderItemQuantityField,
+  unitPrice: moneyOptionalField.refine((value): value is string => value !== null, '请填写单价'),
+  fixedFee: orderItemMoneyOptionalField.refine((value): value is string => value !== null, '请填写固定费用，没有时填 0'),
+  reason: requiredTrimmedText('单价依据', 500),
+});
+
+export type OrderChangeItemPriceResolutionInput = z.infer<typeof orderChangeItemPriceResolutionSchema>;
+
+const orderChangeItemPriceResolutionsSchema = z
+  .array(orderChangeItemPriceResolutionSchema)
+  .max(MAX_ORDER_ITEMS_PER_ORDER, `单工单款式不超过 ${MAX_ORDER_ITEMS_PER_ORDER} 项`)
+  .default([])
+  .refine((rows) => new Set(rows.map((row) => row.itemId)).size === rows.length, '同一款式不能重复填写单价');
+
 /** 同一页面的重试沿用同一个编号，用于识别已经提交过的申请。 */
 const changeRequestIdempotencyKey = z.string().uuid('申请标识格式非法，请刷新页面后重试');
 
@@ -405,6 +422,7 @@ const reviewOrderChangeRequestBaseSchema = z.object({
     )
     .optional(),
   pendingChargeResolutions: orderChangePendingChargeResolutionsSchema,
+  itemPriceResolutions: orderChangeItemPriceResolutionsSchema,
   decision: z.enum(['APPROVE', 'DENY', 'REJECT']),
   reviewRemark: optionalTrimmedText('审核备注', 500),
   producedQty: z.number().int().nonnegative().optional(),
@@ -438,8 +456,9 @@ type ParsedReviewOrderChangeRequestInput = z.infer<
 >;
 export type ReviewOrderChangeRequestInput = Omit<
   ParsedReviewOrderChangeRequestInput,
-  'pendingChargeResolutions'
+  'pendingChargeResolutions' | 'itemPriceResolutions'
 > & {
+  itemPriceResolutions?: OrderChangeItemPriceResolutionInput[];
   pendingChargeResolutions?: OrderChangePendingChargeResolutionInput[];
 };
 
@@ -448,6 +467,7 @@ export const previewOrderChangeRequestPricingSchema =
     requestId: true,
     expectedPriceRevision: true,
     pendingChargeResolutions: true,
+    itemPriceResolutions: true,
   });
 
 export const previewOrderCancellationSettlementSchema =
@@ -464,8 +484,9 @@ type ParsedPreviewOrderChangeRequestPricingInput = z.infer<
 >;
 export type PreviewOrderChangeRequestPricingInput = Omit<
   ParsedPreviewOrderChangeRequestPricingInput,
-  'pendingChargeResolutions'
+  'pendingChargeResolutions' | 'itemPriceResolutions'
 > & {
+  itemPriceResolutions?: OrderChangeItemPriceResolutionInput[];
   pendingChargeResolutions?: OrderChangePendingChargeResolutionInput[];
 };
 

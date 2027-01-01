@@ -17,6 +17,7 @@ import {
 } from '../price/external-order-charges';
 import { calculateCreateOrderQuote } from '../price/create-order';
 import type {
+  ConfirmedItemPrice,
   CreateOrderPriceSnapshot,
   CreateOrderQuoteInput as PureCreateOrderQuoteInput,
 } from '../price/create-order/types';
@@ -136,6 +137,8 @@ export async function calculateCreateOrderQuoteFromCatalogInTx(
     historicalBlankItems?: readonly HistoricalBlankItem[];
     /** 已提交工单中纸张没有改动的原款式，缺货或停用不影响计价。 */
     submittedPaperItemKeys?: ReadonlySet<string>;
+    /** 改尺寸款的核定单价，按款式标识对应。 */
+    confirmedItemPrices?: ReadonlyMap<string, ConfirmedItemPrice>;
   },
 ): Promise<CatalogCreateOrderQuoteCalculation> {
   try {
@@ -154,7 +157,9 @@ export async function calculateCreateOrderQuoteFromCatalogInTx(
     );
     const input: PureCreateOrderQuoteInput = {
       ...catalogInput,
-      items: catalogInput.items.map((item) => {
+      items: catalogInput.items.map((catalogItem) => {
+        const confirmedPrice = args.confirmedItemPrices?.get(catalogItem.itemKey);
+        const item = confirmedPrice ? { ...catalogItem, confirmedPrice } : catalogItem;
         const stored = historical.get(item.itemKey);
         if (!stored) return item;
         const identity = blankPriceIdentity(item);

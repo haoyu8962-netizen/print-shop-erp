@@ -37,7 +37,7 @@ const input = (): AdminOrderEditCommand => ({
   expectedWorkOrderVersion: 1,
   fields: { expectedEditVersion: 7, remark: '修改备注' },
   items: [{ operation: 'UPDATE', itemId: 'item-1', quantity: 2000 }],
-  pendingChargeResolutions: [],
+  pendingChargeResolutions: [], itemPriceResolutions: [],
   expectedQuoteToken: 'quote-v1',
   expectedPriceRevision: 3,
 });
@@ -62,6 +62,7 @@ beforeEach(() => {
     priceRevision: 3,
     complete: true,
     pendingCharges: [],
+    pendingItemPrices: [],
   });
   mocks.review.mockResolvedValue({ status: 'APPROVED' });
 });
@@ -177,6 +178,7 @@ describe('atomic administrator edit', () => {
     await editAdminOrder(data, admin, 'save');
     expect(mocks.preview.mock.calls[0][2]).toEqual({
       pendingChargeResolutions: data.pendingChargeResolutions,
+      itemPriceResolutions: [],
     });
     expect(mocks.review.mock.calls[0][0].pendingChargeResolutions).toEqual(
       data.pendingChargeResolutions,
@@ -216,6 +218,7 @@ describe('atomic administrator edit', () => {
       priceRevision: 4,
       complete: false,
       pendingCharges: [{ amount: null }],
+      pendingItemPrices: [],
     });
     await expect(editAdminOrder(input(), admin, 'save')).rejects.toThrow(
       '计价条件已变化',

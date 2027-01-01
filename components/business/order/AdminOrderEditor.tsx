@@ -58,6 +58,9 @@ import {
   buildOrderChangePendingChargeResolutions,
   type OrderChangePendingChargeDrafts,
 } from './OrderChangeReviewForm';
+import {
+  buildItemPriceResolutions, changeItemPriceDraft, mergeItemPriceDrafts, OrderChangeItemPriceEditor, type OrderChangeItemPriceDrafts,
+} from './OrderChangeItemPriceEditor';
 import { DesignUploadPanel } from './DesignUploadPanel';
 import { appendReceipt } from '@/lib/admin/receipt';
 import { ORDER_PRICING_ROUTE_LABELS } from '@/lib/order/pricing-route';
@@ -66,7 +69,7 @@ import {
   type OrderChangeSpecificationOption,
   type OrderChangeCatalogProduct,
 } from '@/lib/order/change-request-catalog-identity';
-import { amountChangeValues, clearedWeightText, pendingChargeNoun, replacedConfirmedAmountTexts } from '@/lib/order/change-request-display';
+import { amountChangeValues, clearedWeightText, pendingPriceNoun, replacedConfirmedAmountTexts } from '@/lib/order/change-request-display';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { paperDisplayLabel, paperNameIncludesWeight } from '@/lib/rules/paper-label';
 import {
@@ -208,6 +211,7 @@ export function AdminOrderEditor(props: Props) {
   const [error, setError] = useState('');
   const [chargeDrafts, setChargeDrafts] =
     useState<OrderChangePendingChargeDrafts>({});
+  const [itemPriceDrafts, setItemPriceDrafts] = useState<OrderChangeItemPriceDrafts>({});
   const [leaving, setLeaving] = useState(false);
   const pendingNavigationRef = useRef<(() => void) | null>(null);
   const destinationRef = useRef(`/orders/${props.orderId}`);
@@ -236,6 +240,7 @@ export function AdminOrderEditor(props: Props) {
     setReview(null);
     setPayload(null);
     setChargeDrafts({});
+    setItemPriceDrafts({});
     setError('');
   }
   function updateDraft(id: string, changes: Partial<DraftItem>) {
@@ -251,12 +256,12 @@ export function AdminOrderEditor(props: Props) {
   const editContent = (values: Record<string, string>) =>
     buildEditContent({ baseline: baseline.current, values, props, itemChanges, date });
   function preview(data: FormData) {
-    previewEditorChanges({ content: editContent(formValues(data)), setError, startTransition, setPayload, setReview, setChargeDrafts });
+    previewEditorChanges({ content: editContent(formValues(data)), setError, startTransition, setPayload, setReview, setChargeDrafts, setItemPriceDrafts });
   }
   /** 重新核价和保存都只提交核对过的内容；与当前输入不同时要求重新核对。 */
   function matchesCurrentInput(reviewed: AdminOrderEditInput) {
-    const { requestId, pendingChargeResolutions } = reviewed;
-    const current = { ...editContent(readForm()), requestId, pendingChargeResolutions };
+    const { requestId, pendingChargeResolutions, itemPriceResolutions } = reviewed;
+    const current = { ...editContent(readForm()), requestId, pendingChargeResolutions, itemPriceResolutions };
     if (JSON.stringify(current) === JSON.stringify(reviewed)) return true;
     discardReview();
     setError('工单内容已变化，请点击「保存修改…」重新核对。');
@@ -266,17 +271,20 @@ export function AdminOrderEditor(props: Props) {
     review?.pendingCharges ?? [],
     chargeDrafts,
   );
-  const chargesMatchPreview =
-    chargeBuild.missing.length === 0 &&
-    JSON.stringify(chargeBuild.resolutions) ===
-      JSON.stringify(payload?.pendingChargeResolutions ?? []);
+  const itemPriceBuild = buildItemPriceResolutions(review?.pendingItemPrices ?? [], itemPriceDrafts);
+  const pricesIncomplete = chargeBuild.missing.length + itemPriceBuild.missing.length > 0;
+  const pricesMatchPreview =
+    !pricesIncomplete &&
+    JSON.stringify([chargeBuild.resolutions, itemPriceBuild.resolutions]) ===
+      JSON.stringify([payload?.pendingChargeResolutions ?? [], payload?.itemPriceResolutions ?? []]);
   const confirmOpen =
-    review !== null && review.complete && chargesMatchPreview;
-  function repriceCharges() {
-    if (!payload || chargeBuild.missing.length || !matchesCurrentInput(payload)) return;
+    review !== null && review.complete && pricesMatchPreview;
+  function repriceWithEntries() {
+    if (!payload || pricesIncomplete || !matchesCurrentInput(payload)) return;
     const next = {
       ...payload,
       pendingChargeResolutions: chargeBuild.resolutions,
+      ...(itemPriceBuild.resolutions.length > 0 ? { itemPriceResolutions: itemPriceBuild.resolutions } : {}),
     };
     setError('');
     startTransition(async () => {
@@ -296,7 +304,7 @@ export function AdminOrderEditor(props: Props) {
     });
   }
   function save() {
-    if (saveInFlightRef.current || !payload || !review || !chargesMatchPreview || !matchesCurrentInput(payload)) return;
+    if (saveInFlightRef.current || !payload || !review || !pricesMatchPreview || !matchesCurrentInput(payload)) return;
     // The confirmation's close event can run before pending has rendered.
     saveInFlightRef.current = true;
     startTransition(async () => {
@@ -343,8 +351,8 @@ export function AdminOrderEditor(props: Props) {
       {props.pendingNotice}
       {review && !confirmOpen ? (
         <EditorPricingSection {...{
-          review, chargeDrafts, setChargeDrafts, pending, repriceCharges,
-          incomplete: chargeBuild.missing.length > 0,
+          review, chargeDrafts, setChargeDrafts, itemPriceDrafts, setItemPriceDrafts, pending, repriceWithEntries,
+          incomplete: pricesIncomplete,
         }} />
       ) : null}
       {auxiliary.dirty ? (
@@ -460,17 +468,24 @@ function EditorPricingSection({
   review,
   chargeDrafts,
   setChargeDrafts,
+  itemPriceDrafts,
+  setItemPriceDrafts,
   pending,
   incomplete,
-  repriceCharges,
+  repriceWithEntries,
 }: {
   review: AdminOrderEditPreview;
   chargeDrafts: OrderChangePendingChargeDrafts;
   setChargeDrafts: React.Dispatch<React.SetStateAction<OrderChangePendingChargeDrafts>>;
+  itemPriceDrafts: OrderChangeItemPriceDrafts;
+  setItemPriceDrafts: React.Dispatch<React.SetStateAction<OrderChangeItemPriceDrafts>>;
   pending: boolean;
   incomplete: boolean;
-  repriceCharges: () => void;
+  repriceWithEntries: () => void;
 }) {
+  const pendingCharges = review.pendingCharges ?? [];
+  const pendingItemPrices = review.pendingItemPrices ?? [];
+  const noun = pendingPriceNoun({ pendingCharges, pendingItemPrices });
   return (
     <section
       aria-label="核价结果"
@@ -483,13 +498,19 @@ function EditorPricingSection({
           description={review.blockers.join('；')}
         />
       ) : null}
-      {review.pendingCharges?.length ? (
+      {pendingCharges.length + pendingItemPrices.length > 0 ? (
         <>
           <p className="text-sm text-muted-foreground" role="status">
-            补齐以下{pendingChargeNoun(review.pendingCharges)}并重新核价后才能保存。
+            补齐以下{noun}并重新核价后才能保存。
           </p>
+          <OrderChangeItemPriceEditor
+            items={pendingItemPrices}
+            drafts={itemPriceDrafts}
+            disabled={pending}
+            onChange={(...change) => setItemPriceDrafts((drafts) => changeItemPriceDraft(drafts, ...change))}
+          />
           <OrderChangePendingChargeEditor
-            charges={review.pendingCharges}
+            charges={pendingCharges}
             drafts={chargeDrafts}
             disabled={pending}
             onChange={(key, field, value) =>
@@ -505,9 +526,9 @@ function EditorPricingSection({
           <Button
             variant="outline"
             disabled={pending || incomplete}
-            onClick={repriceCharges}
+            onClick={repriceWithEntries}
           >
-            补齐{pendingChargeNoun(review.pendingCharges)}并重新核价
+            补齐{noun}并重新核价
           </Button>
         </>
       ) : null}
@@ -594,7 +615,7 @@ function EditorConfirmationSection({
 
 type EditContent = Omit<
   AdminOrderEditInput,
-  'requestId' | 'pendingChargeResolutions' | 'expectedQuoteToken' | 'expectedPriceRevision' | 'expectedProductionFactsToken'
+  'requestId' | 'pendingChargeResolutions' | 'itemPriceResolutions' | 'expectedQuoteToken' | 'expectedPriceRevision' | 'expectedProductionFactsToken'
 >;
 
 function buildEditContent({ baseline, values, props, itemChanges, date }: {
@@ -626,6 +647,7 @@ type PreviewEditorChangesOptions = {
   setPayload: React.Dispatch<React.SetStateAction<AdminOrderEditInput | null>>;
   setReview: React.Dispatch<React.SetStateAction<AdminOrderEditPreview | null>>;
   setChargeDrafts: React.Dispatch<React.SetStateAction<OrderChangePendingChargeDrafts>>;
+  setItemPriceDrafts: React.Dispatch<React.SetStateAction<OrderChangeItemPriceDrafts>>;
 };
 
 function previewEditorChanges({
@@ -635,6 +657,7 @@ function previewEditorChanges({
   setPayload,
   setReview,
   setChargeDrafts,
+  setItemPriceDrafts,
 }: PreviewEditorChangesOptions) {
   const input: AdminOrderEditInput = { ...content, requestId: crypto.randomUUID() };
   setError('');
@@ -648,6 +671,7 @@ function previewEditorChanges({
       if (result.status === 'preview') {
         setPayload(input);
         setReview(result.preview);
+        setItemPriceDrafts(mergeItemPriceDrafts(result.preview.pendingItemPrices ?? []));
         setChargeDrafts(
           Object.fromEntries(
             (result.preview.pendingCharges ?? []).map((charge) => [

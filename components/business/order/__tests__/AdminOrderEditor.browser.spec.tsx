@@ -405,6 +405,30 @@ describe('administrator edit design', () => {
       ],
     });
   });
+  it('改尺寸款改数量后，填写单价并重新核价才能保存', async () => {
+    await page.viewport(375, 667);
+    const pendingItem = { itemId: item.id, label: '#1 迎春红包', previousQuantity: 1000, quantity: 2000, previousUnitPrice: '0.5000', previousFixedFee: '0.00',
+      previousSubtotal: '500.00', previousReason: '客户协议价', unitPrice: null, fixedFee: null, reason: null };
+    const preview = { oldTotal: '500.00', newTotal: null, quoteToken: 'pending', priceRevision: 2, complete: false, changesRevision: true,
+      blockers: ['请填写改尺寸款的单价和依据并重新预览'], pendingCharges: [], pendingItemPrices: [pendingItem] };
+    mocks.preview.mockResolvedValueOnce({ status: 'preview', preview });
+    mount();
+    await page.getByRole('spinbutton', { name: '数量（个）', exact: true }).fill('2000');
+    await page.getByRole('button', { name: '保存修改…', exact: true }).click();
+    await page.getByRole('textbox', { name: '#1 迎春红包单价', exact: true }).fill('0.45');
+    await page.getByRole('textbox', { name: '#1 迎春红包固定费用', exact: true }).fill('0');
+    const section = document.querySelector('[aria-label="核价结果"]')!;
+    expect(section.scrollWidth).toBeLessThanOrEqual(section.clientWidth);
+    await expect.element(page.getByRole('button', { name: '补齐单价并重新核价' })).toBeDisabled();
+    await page.getByRole('textbox', { name: '#1 迎春红包依据', exact: true }).fill('重新议价');
+    mocks.preview.mockResolvedValueOnce({ status: 'preview', preview: { ...preview, newTotal: '900.00', quoteToken: 'resolved', complete: true, blockers: [],
+      pendingItemPrices: [{ ...pendingItem, unitPrice: '0.45', fixedFee: '0', reason: '重新议价' }] } });
+    await page.getByRole('button', { name: '补齐单价并重新核价' }).click();
+    await page.getByRole('button', { name: '保存修改', exact: true }).click();
+    await expect.poll(() => mocks.save.mock.calls.length).toBe(1);
+    expect(mocks.save.mock.calls[0][0]).toMatchObject({ expectedQuoteToken: 'resolved',
+      itemPriceResolutions: [{ itemId: item.id, expectedQuantity: 2000, unitPrice: '0.45', fixedFee: '0', reason: '重新议价' }] });
+  });
   it('retains a different specification using the same product', async () => {
     mount({
       status: 'DRAFT',

@@ -37,6 +37,7 @@ import {
 } from '../../generated/prisma/client';
 import type {
   CreateOrderChangeRequestInput,
+  OrderChangeItemPriceResolutionInput,
   OrderChangePendingChargeResolutionInput,
   PreviewOrderCancellationSettlementInput,
   ReviewOrderChangeRequestInput,
@@ -101,6 +102,7 @@ import type { CreateOrderItemQuotePreview } from './create-order-quote-presentat
 import { activateProductionOperationsInTx, ProductionOperationMaterializationError } from '../production/operation-materialization-service';
 import {
   buildTrustedAdminChargePricingSnapshot,
+  buildTrustedAdminItemPricingSnapshot,
   isTrustedAdminChargePricingSnapshot,
   isTrustedAdminItemPricingSnapshot,
   isTrustedAdminPackagingPricingSnapshot,
@@ -116,6 +118,7 @@ import {
   collectAmountChanges, retainConfirmedPrices, retainedAmountEvidence,
   type OrderChangeAmountChange, type RetainedPrices,
 } from './change-request-amounts';
+import { planCustomSizePrices, type ItemPricePlan, type OrderChangePendingItemPrice } from './change-request-item-prices';
 import {
   OrderChangeCatalogIdentityError,
   resolveOrderChangeCatalogIdentity,
@@ -2651,6 +2654,7 @@ async function applyPricingChargeSync(input: {
 
 type PricingProjectionItem = {
   id: string;
+  sequence: number;
   orderId: string;
   fig?: number | null;
   name: string;
@@ -3278,6 +3282,23 @@ function submittedPaperItemKeys(input: {
   return new Set(input.items.flatMap((item) => reselected.has(item.id) ? [] : [item.id]));
 }
 
+function planItemPrices(
+  items: readonly PricingProjectionItem[],
+  changes: readonly ResolvedProposedItemChange[],
+  resolutions: readonly OrderChangeItemPriceResolutionInput[],
+): ItemPricePlan {
+  const itemById = new Map(items.map((item) => [item.id, item]));
+  const repriced = new Map<string, { name: string; quantity: number }>();
+  const reselectedItemIds = new Set<string>();
+  for (const change of changes) {
+    const item = change.operation === 'UPDATE' ? itemById.get(change.itemId) : undefined;
+    if (!item || change.operation !== 'UPDATE') continue;
+    if (change.catalogIdentity) reselectedItemIds.add(item.id);
+    if (changeAffectsPricing(change, item)) repriced.set(item.id, { name: change.name ?? item.name, quantity: change.quantity ?? item.quantity });
+  }
+  return planCustomSizePrices({ items, repriced, reselectedItemIds, resolutions });
+}
+
 async function calculateProjectedOrderQuote(input: {
   client: Prisma.TransactionClient;
   now: Date;
@@ -3294,10 +3315,13 @@ async function calculateProjectedOrderQuote(input: {
   preserveAdminConfirmedManual?: boolean;
   /** Defaults to the settlement rule; unsubmitted drafts pass false. */
   includeOrderCharges?: boolean;
+  /** 审核人对改尺寸款填写的单价。 */
+  itemPriceResolutions?: readonly OrderChangeItemPriceResolutionInput[];
 }): Promise<{
   calculation: CatalogCreateOrderQuoteCalculation;
   projectedItems: ProjectedQuoteItem[];
   changedShipmentIds: ReadonlySet<string>;
+  itemPrices: ItemPricePlan | null;
 }> {
   const projectedItems = projectedQuoteItems({
     changes: input.changes,
@@ -3311,9 +3335,11 @@ async function calculateProjectedOrderQuote(input: {
     primaryShipmentId: input.primaryShipmentId,
     isSfCollect: input.isSfCollect,
   });
+  const itemPrices = input.preserveAdminConfirmedManual ? null : planItemPrices(input.items, input.changes, input.itemPriceResolutions ?? []);
   let calculation: CatalogCreateOrderQuoteCalculation;
   try {
     calculation = await calculateCreateOrderQuoteFromCatalogInTx(input.client, {
+      confirmedItemPrices: itemPrices?.confirmedPrices,
       now: input.now,
       historicalBlankItems: canConfirmHistoricalBlankPrice(input.orderStatus) ? input.items : undefined,
       submittedPaperItemKeys: submittedPaperItemKeys(input),
@@ -3379,7 +3405,7 @@ async function calculateProjectedOrderQuote(input: {
       `修改后整单需要人工核价${reasons.length ? `：${reasons.join('；')}` : ''}；请先在工厂确认环节完成核价`,
     );
   }
-  return { calculation, projectedItems, changedShipmentIds };
+  return { calculation, projectedItems, changedShipmentIds, itemPrices };
 }
 
 /**
@@ -3957,7 +3983,8 @@ export type OrderChangePricingPreviewItem = {
   frontFoilColors: string[];
   previousBackFoilColors: string[] | null;
   backFoilColors: string[];
-  priceImpact: 'UNCHANGED' | 'QUOTED' | 'INCOMPLETE';
+  /** REVIEWER_PRICED 表示单价由审核人填写。 */
+  priceImpact: 'UNCHANGED' | 'QUOTED' | 'REVIEWER_PRICED' | 'INCOMPLETE';
   oldSubtotal: string | null;
   newSubtotal: string | null;
   suggestedUnitPrice: string | null;
@@ -3988,6 +4015,8 @@ export type OrderChangePricingPreview = {
   delta: string | null;
   items: OrderChangePricingPreviewItem[];
   pendingCharges: OrderChangePendingChargePreview[];
+  /** 须由审核人填写单价的改尺寸款，包括已按本次填写计算的款式。 */
+  pendingItemPrices: OrderChangePendingItemPrice[];
   /** 分货变化后不再沿用的登记重量。 */
   clearedWeights: OrderChangeClearedWeight[];
   /** 批准后金额会变化的全部款式、包装组和收费。 */
@@ -4132,6 +4161,7 @@ function buildUnchangedPricingPreview(
     delta: '0.00',
     items,
     pendingCharges: [],
+    pendingItemPrices: [],
     clearedWeights: [],
     amountChanges: [],
     promisedDateChange: dueDateChangePreview(request.proposedChanges, request.order.promisedDate),
@@ -4150,6 +4180,7 @@ export async function previewOrderChangeRequestPricing(
   options: {
     expectedPriceRevision?: number;
     pendingChargeResolutions?: readonly OrderChangePendingChargeResolutionInput[];
+    itemPriceResolutions?: readonly OrderChangeItemPriceResolutionInput[];
   } = {},
   context?: OrderChangeTransactionContext,
 ): Promise<OrderChangePricingPreview> {
@@ -4214,6 +4245,7 @@ export async function previewOrderChangeRequestPricing(
       pricingChanged,
     );
     if (!pricingChanged) {
+      if (options.itemPriceResolutions?.length) throw new OrderChangeRequestError('本次修改无需重新计价，不能提交款式单价');
       return { ...buildUnchangedPricingPreview(request, changes, itemById, quotedAt), productionFactsToken: factsToken };
     }
 
@@ -4234,7 +4266,10 @@ export async function previewOrderChangeRequestPricing(
       packagingGroups: request.order.packagingGroups ?? [],
       changes,
       includeOrderCharges: requotesLogistics,
+      itemPriceResolutions: options.itemPriceResolutions,
     });
+    const unpricedItemIds = projected.itemPrices?.missingIds ?? new Set<string>();
+    const reviewerPricedIds = new Set(projected.itemPrices?.pendingItemPrices.map((item) => item.itemId));
     assertPreservedPlateDoesNotOverlapAtomicBundle({
       status: request.order.status,
       quote: projected.calculation.quote,
@@ -4270,7 +4305,7 @@ export async function previewOrderChangeRequestPricing(
         const isRetained = source !== undefined && amounts.retained.itemIds.has(source.id);
         const pricing = isRetained
           ? { subtotal: source.subtotal.toFixed(2), unitPrice: null, fixedFee: null }
-          : quoted;
+          : unpricedItemIds.has(item.itemKey) ? { subtotal: null, unitPrice: null, fixedFee: null } : quoted;
         const sourceFoilFacts = source
           ? deriveLegacyOrderItemFoilFacts(source)
           : null;
@@ -4299,7 +4334,7 @@ export async function previewOrderChangeRequestPricing(
               ? (sourceFoilFacts?.backFoilColors ?? [])
               : null,
           backFoilColors: [...item.facts.backFoilColors],
-          priceImpact: isRetained ? 'UNCHANGED' : 'QUOTED',
+          priceImpact: isRetained ? 'UNCHANGED' : reviewerPricedIds.has(item.itemKey) ? 'REVIEWER_PRICED' : 'QUOTED',
           oldSubtotal: item.oldSubtotal,
           newSubtotal: pricing.subtotal,
           suggestedUnitPrice: pricing.unitPrice,
@@ -4336,7 +4371,7 @@ export async function previewOrderChangeRequestPricing(
       ))
       .plus(amounts.retained.difference)
       .plus(preservedCharges);
-    const complete = unresolvedPendingCharges.length === 0;
+    const complete = unresolvedPendingCharges.length === 0 && unpricedItemIds.size === 0;
     if (complete) {
       assertReductionsCovered({
         processingAmount: amounts.processingAmount,
@@ -4371,6 +4406,7 @@ export async function previewOrderChangeRequestPricing(
         : null,
       items,
       pendingCharges: pendingResolutionState.pendingCharges,
+      pendingItemPrices: projected.itemPrices?.pendingItemPrices ?? [],
       clearedWeights: clearedShipmentWeights(request.order.shipments, projected.changedShipmentIds),
       amountChanges: collectAmountChanges({
         calculation: projected.calculation,
@@ -4378,6 +4414,7 @@ export async function previewOrderChangeRequestPricing(
         items: request.order.items,
         packagingGroups: request.order.packagingGroups ?? [],
         retained: amounts.retained,
+        unpricedItemIds,
         itemNames: new Map(projected.projectedItems.map((item) => [item.itemKey, item.itemName])),
         shipments: request.order.shipments,
         customerCharges: request.order.customerCharges,
@@ -5465,6 +5502,30 @@ function approvedModificationFeeOrderData(
     : { confirmedFee: snapshot.confirmedFee, settledFee: null };
 }
 
+function resolvedItemPriceRecords(projected: ProjectedOrderQuote | null) {
+  return [...(projected?.itemPrices?.resolved ?? [])].map(([itemId, price]) => ({ itemId, ...price }));
+}
+
+/** 审核人填写的单价按批准后的款式内容写成核定记录，以后改单时继续沿用。 */
+async function confirmResolvedItemPricesInTx(
+  tx: Prisma.TransactionClient, projected: ProjectedOrderQuote | null, previousPriceRevision: number, actorId: string, now: Date,
+) {
+  for (const { itemId, reason } of resolvedItemPriceRecords(projected)) {
+    const stored = await tx.orderItem.findUniqueOrThrow({ where: { id: itemId } });
+    const item = { ...stored, priceOverrideReason: reason };
+    // 改尺寸款没有系统建议价，报价快照与首次人工核价时一样记为没有自动报价。
+    const previous = { ...packagingSnapshotBase(stored.pricingSnapshot), complete: false, suggestedUnitPrice: null, suggestedFixedFee: null, suggestedSubtotal: null };
+    await tx.orderItem.update({
+      where: { id: itemId },
+      data: {
+        priceOverrideReason: reason,
+        suggestedSubtotal: null,
+        pricingSnapshot: buildTrustedAdminItemPricingSnapshot({ previous, now, actorId, previousPriceRevision, item }),
+      },
+    });
+  }
+}
+
 async function persistApprovedModificationPricingInTx(input: {
   actor: { id: string; role: Role };
   catalogIdentityChanges: readonly CatalogIdentityAuditEntry[];
@@ -5583,7 +5644,8 @@ async function persistApprovedModificationPricingInTx(input: {
   const preservesManualPlateFee = projected && quoteHasDefaultZeroPlateCharge(projected.calculation.quote) &&
     request.order.customerCharges.some((charge) => charge.category.code === 'PLATE_MAKING_FEE' &&
       charge.status !== OrderCustomerChargeStatus.PENDING_AMOUNT && charge.amount !== null && new Decimal(charge.amount).isPositive());
-  const hasAdministratorResolvedCharges = pendingChargeResolutions.size > 0 || preservesManualPlateFee ||
+  const resolvedItems = resolvedItemPriceRecords(projected);
+  const hasAdministratorResolvedCharges = pendingChargeResolutions.size > 0 || preservesManualPlateFee || resolvedItems.length > 0 ||
     Boolean(logisticsDecisions && logisticsDecisions.preservedKeys.size > 0) ||
     Boolean(amounts && amounts.retained.itemIds.size + amounts.retained.groupIds.size > 0);
   const locksAdministratorConfirmedFee =
@@ -5656,6 +5718,7 @@ async function persistApprovedModificationPricingInTx(input: {
                 reason: resolution.reason,
               }),
             ),
+            ...(resolvedItems.length > 0 ? { administratorResolvedItems: resolvedItems } : {}),
             ...(catalogIdentityChanges.length > 0
               ? { catalogIdentityChanges: [...catalogIdentityChanges] }
               : {}),
@@ -5702,6 +5765,7 @@ async function persistApprovedModificationPricingInTx(input: {
     nextWorkOrderVersion,
     pricingRevision,
     nextPricingStatus,
+    resolvedItems,
     versionedProductionChange,
   };
 }
@@ -5746,6 +5810,7 @@ async function finalizeApprovedModificationInTx(input: {
     nextWorkOrderVersion,
     pricingRevision,
     nextPricingStatus,
+    resolvedItems,
     versionedProductionChange,
   } = pricing;
   // 寄样没有生产工序，修改资料只更新工单和纸质版本，暂停状态与核价保持不变。
@@ -5873,6 +5938,7 @@ async function finalizeApprovedModificationInTx(input: {
               })),
             }
           : {}),
+        ...(resolvedItems.length > 0 ? { administratorResolvedItems: resolvedItems } : {}),
         ...(catalogIdentityChanges.length > 0
           ? { catalogIdentityChanges: [...catalogIdentityChanges] }
           : {}),
@@ -5942,8 +6008,11 @@ async function prepareModificationQuoteInTx(
         packagingGroups: request.order.packagingGroups ?? [],
         changes,
         includeOrderCharges: requotesLogistics,
+        itemPriceResolutions: input.itemPriceResolutions,
       })
     : null;
+  if (projected?.itemPrices?.missingIds.size) throw new OrderChangeRequestError('改尺寸款须先填写单价和依据，并重新预览后才能批准');
+  if (!projected && input.itemPriceResolutions?.length) throw new OrderChangeRequestError('本次修改无需重新计价，不能提交款式单价');
   if (projected) {
     assertPreservedPlateDoesNotOverlapAtomicBundle({
       status: request.order.status,
@@ -6176,6 +6245,7 @@ export async function reviewOrderChangeRequest(
 
     const clearedWeights = projected ? clearedShipmentWeights(request.order.shipments, projected.changedShipmentIds) : [];
     await applyApprovedItemChangesInTx({ request, changes, itemById, tx, primaryShipment, pricingByItemKey, projected, unchangedItemPricingPlans, packagingReprice, clearedWeights });
+    await confirmResolvedItemPricesInTx(tx, projected, request.order.priceRevision, actor.id, reviewedAt);
 
     const pricing = await persistApprovedModificationPricingInTx({
       actor,
