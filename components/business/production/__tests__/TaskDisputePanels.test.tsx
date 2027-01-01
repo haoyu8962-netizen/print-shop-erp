@@ -84,7 +84,7 @@ describe('TaskDisputeAdminPanel', () => {
     resolvedByName: null,
     task: {
       id: 'task-1',
-      itemSequence: 1,
+      itemFigure: 1,
       itemName: '款式 A',
       craftName: '局部烫金',
       plannedQty: 1000,

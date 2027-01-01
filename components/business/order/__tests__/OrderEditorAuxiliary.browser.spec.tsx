@@ -33,7 +33,7 @@ function Harness({ children }: { children: ReactNode }) {
   </OrderEditorAuxiliaryContext.Provider>;
 }
 
-const commercial = <OrderCommercialDetailsManager orderId="order-1" priceRevision={1} manualCharges={[]} allowPlateDetailMaintenance items={[{ id: 'item-1', sequence: 1, name: '测试款式', independentPlateEligible: true, plateDetails: [] }]} />;
+const commercial = <OrderCommercialDetailsManager orderId="order-1" priceRevision={1} manualCharges={[]} allowPlateDetailMaintenance items={[{ id: 'item-1', sequence: 1, fig: 1, name: '测试款式', independentPlateEligible: true, plateDetails: [] }]} />;
 const freight = <FulfillmentPricingReviewForm orderId="order-1" currentValue={false} isPricingPending={false} shipments={[{ id: 'shipment-1', sequence: 1, destinationProvince: '浙江', weightKg: '2' }]} />;
 const initialPreview: OrderPricingReviewPreview = {
   orderId: 'order-1', orderNo: 'GD-260908-001', orderRevision: 1, priceRevision: 1,

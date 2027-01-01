@@ -20,6 +20,7 @@ import {
 const sourceItem = {
   id: 'item-1',
   sequence: 1,
+  fig: 1,
   name: '现货大号（产品表!C2）',
   quantity: 2_000,
   productId: 'product-large',
@@ -203,7 +204,7 @@ describe('OrderChangeRequestForm 业务语言投影', () => {
   it('只构造真正变化的已选款式，并携带页面快照版本', () => {
     const unchanged = createOrderChangeEditableItem(sourceItem);
     unchanged.selected = true;
-    const changedItem = { ...sourceItem, id: 'item-2', sequence: 2 };
+    const changedItem = { ...sourceItem, id: 'item-2', sequence: 2, fig: 2 };
     const changed = createOrderChangeEditableItem(changedItem);
     changed.selected = true;
     changed.quantity = 2_500;

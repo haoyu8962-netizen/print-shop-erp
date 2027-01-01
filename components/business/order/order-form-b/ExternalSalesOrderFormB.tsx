@@ -576,8 +576,9 @@ function useOrderFormBController({
   );
   const groups = orderDesignGroups(items.slice(0, itemFields.length));
   const activeGroup = groups.find((group) => group.indexes.includes(safeActiveIndex));
-  const designNumber = onAddSpecification ? groups.findIndex((group) => group === activeGroup) + 1 : safeActiveIndex + 1;
   const item = items[safeActiveIndex];
+  const itemFigure = item?.fig ?? safeActiveIndex + 1;
+  const designNumber = onAddSpecification ? groups.findIndex((group) => group === activeGroup) + 1 : itemFigure;
   const field = itemFields[safeActiveIndex];
   const itemErrors = fieldErrors?.items?.[safeActiveIndex];
   const queue = field ? pendingDesigns[field.id] ?? [] : [];
@@ -777,6 +778,7 @@ function useOrderFormBController({
     groups,
     activeGroup,
     designNumber,
+    itemFigure,
     item,
     field,
     itemErrors,
@@ -809,6 +811,7 @@ function OrderFormBStyleNavigation({ model }: { model: NonNullable<ReturnType<ty
     onDuplicate,
     onRemove,
     safeActiveIndex,
+    itemFigure,
     removeButtonRef,
     styleNavRef,
     restoreDeleteFocusRef,
@@ -849,7 +852,7 @@ function OrderFormBStyleNavigation({ model }: { model: NonNullable<ReturnType<ty
           ref={removeButtonRef}
           type="button"
           variant="destructive"
-          aria-label={`删除第 ${safeActiveIndex + 1} 款`}
+          aria-label={`删除第 ${itemFigure} 款`}
           disabled={disabled}
           className="min-h-11 px-3"
           onClick={() => {
@@ -884,7 +887,7 @@ function OrderFormBStyleNavigation({ model }: { model: NonNullable<ReturnType<ty
             onActiveIndexChange(index);
           }}
         >
-          {index + 1}. {ROUTE_OPTIONS.find((route) => route.value === items[index]?.pricingRoute)?.label ?? '款式'}
+          {items[index]?.fig ?? index + 1}. {ROUTE_OPTIONS.find((route) => route.value === items[index]?.pricingRoute)?.label ?? '款式'}
           {fieldErrors?.items?.[index] ? (
             <span
               aria-label="有待处理项"
@@ -1096,6 +1099,7 @@ export function OrderFormB(props: Parameters<typeof useOrderFormBController>[0])
     groups,
     activeGroup,
     designNumber,
+    itemFigure,
     item,
     field,
     itemErrors,
@@ -1180,7 +1184,7 @@ export function OrderFormB(props: Parameters<typeof useOrderFormBController>[0])
             hideRoute={Boolean(onPurposeChange)}
             uid={uid}
             item={item}
-            title={onAddSpecification ? '工艺' : `第 ${safeActiveIndex + 1} 款工艺`}
+            title={onAddSpecification ? '工艺' : `第 ${itemFigure} 款工艺`}
             paperKey={paperKey}
             paperOptions={paperOptions}
             foilOptions={foilOptions}

@@ -492,6 +492,7 @@ export async function saveOrderPlateDetail(
       select: {
         id: true,
         sequence: true,
+        fig: true,
         name: true,
         specification: true,
         pricingRoute: true,

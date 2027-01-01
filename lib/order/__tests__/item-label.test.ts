@@ -8,9 +8,15 @@ import {
 
 describe('order item labels', () => {
   const rows = [
-    { sequence: 1, name: '福字款', specification: '大号封' },
-    { sequence: 2, name: '福字款', specification: '中号封' },
+    { sequence: 1, fig: null, name: '福字款', specification: '大号封' },
+    { sequence: 2, fig: null, name: '福字款', specification: '中号封' },
   ];
+
+  it('款号与打印单图号一致', () => {
+    const item = { sequence: 2, fig: 3, name: '喜字款', specification: '大号封' };
+    expect(orderItemRowLabel(item)).toBe('#3 喜字款 · 大号封');
+    expect(orderItemMessageLabel(item)).toBe('第 3 款“喜字款”（大号封）');
+  });
 
   it('keeps spec rows of one design distinct by sequence and specification', () => {
     expect(rows.map(orderItemRowLabel)).toEqual([
@@ -26,7 +32,7 @@ describe('order item labels', () => {
   it.each([null, undefined, '', '   '])(
     'omits a missing specification (%j) instead of printing an empty suffix',
     (specification) => {
-      const item = { sequence: 3, name: '寄样品', specification };
+      const item = { sequence: 3, fig: null, name: '寄样品', specification };
       expect(orderItemRowLabel(item)).toBe('#3 寄样品');
       expect(orderItemMessageLabel(item)).toBe('第 3 款“寄样品”');
     },

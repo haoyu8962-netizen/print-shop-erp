@@ -23,7 +23,7 @@ beforeEach(() => {
 });
 afterEach(() => { flushSync(() => root.unmount()); host.remove(); document.documentElement.classList.remove('dark'); });
 function form() {
-  return <OrderItemRemarkForm orderId="order" itemId="item" sequence={2} version={3} initial="原备注" />;
+  return <OrderItemRemarkForm orderId="order" itemId="item" figure={2} version={3} initial="原备注" />;
 }
 for (const [width, height] of [[375, 667], [393, 852], [768, 1024], [1024, 768], [1280, 800], [1920, 1080]]) {
   for (const dark of [false, true]) {

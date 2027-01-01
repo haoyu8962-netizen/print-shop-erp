@@ -1,6 +1,7 @@
 import { assertBlankPriceAdmissionInTx, BlankPriceAdmissionError } from './blank-price-admission';
 import { isRetiredPaper } from '@/lib/rules/paper-availability';
 import { externalShipmentContactIssues } from './external-shipment-contact';
+import { orderItemFigure } from './item-figure';
 import { settlementBillsLogistics } from './settlement';
 import Decimal from 'decimal.js';
 import { hasAdminPricingConfirmationMarker, isTrustedAdminItemPricingSnapshot, isTrustedAdminPackagingPricingSnapshot, latestAdminPricingConfirmation, type AdminPackagingPricingSnapshotFacts, type AdminItemPricingSnapshotFacts } from './admin-pricing-snapshot';
@@ -464,12 +465,12 @@ function persistedQuoteFacts(
       }
       if (!isNewOrderPricingRoute(item.pricingRoute)) {
         throw new ExternalOrderQuoteFinalizeError(
-          `款式 ${item.sequence} 的计价路线不支持自动报价`,
+          `款式 ${item.fig} 的计价路线不支持自动报价`,
         );
       }
       if (external && item.manualQuoteReason?.trim() && !hasAdminCreatePrice(order, item)) {
         throw new ExternalOrderQuoteFinalizeError(
-          `款式 ${item.sequence} 携带配置外备注，外部销售不能直接提交`,
+          `款式 ${item.fig} 携带配置外备注，外部销售不能直接提交`,
         );
       }
       return {
@@ -790,7 +791,7 @@ async function prepareExternalOrderQuote(
   // 配置外款式由管理员核价，颜色不要求在目录中。
   const foilSummary = await findUnavailableFoilColorSummary(tx,
     order.items.filter((item) => !item.manualQuoteReason?.trim())
-      .map((item) => ({ ...item, fig: item.fig ?? item.sequence })));
+      .map((item) => ({ ...item, fig: orderItemFigure(item) })));
   if (foilSummary) throw new ExternalOrderQuoteFinalizeError(foilSummary);
   return { kind: 'REPRICE', order };
 }
@@ -889,7 +890,7 @@ async function persistExternalItemAndPackagingPricesInTx(
     } else {
       if (pureItem.status !== 'MANUAL_PRICING_REQUIRED') {
         throw new ExternalOrderQuoteFinalizeError(
-          `款式 ${item.sequence} 未产生可保存的报价状态`,
+          `款式 ${orderItemFigure(item)} 未产生可保存的报价状态`,
         );
       }
       manualItemIds.push(item.id);

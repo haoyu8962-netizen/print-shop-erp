@@ -136,6 +136,21 @@ describe('quoteExternalCreateOrderAction', () => {
     expect(mocks.quoteExternalCreateOrder).not.toHaveBeenCalled();
   });
 
+  it('地址分配数量有误时按图号指出款式', async () => {
+    const result = await quoteExternalCreateOrderAction({
+      ...validRaw,
+      orderItemCount: 2,
+      items: [1, 3].map((fig) => ({ ...validRaw.items[0], fig })),
+      packagingGroups: [{ ...validRaw.packagingGroups[0], itemUnitsPerBag: [10, 0] }],
+      logistics: {
+        isSfCollect: false,
+        shipments: [{ ...validRaw.logistics.shipments[0], itemQuantity: 3_000, itemQuantities: [2_000, 1_000] }],
+      },
+    });
+    expect(JSON.stringify(result)).toContain('款式 #3 的地址分配数量必须等于本款数量');
+    expect(mocks.quoteExternalCreateOrder).not.toHaveBeenCalled();
+  });
+
   it('拒绝外部销售用配置外备注绕过结构化报价', async () => {
     const result = await quoteExternalCreateOrderAction({
       ...validRaw,

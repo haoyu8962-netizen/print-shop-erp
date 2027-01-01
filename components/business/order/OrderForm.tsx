@@ -56,6 +56,7 @@ import {
 import { unavailableOrderItemSelections } from '@/lib/order/order-item-availability';
 
 import { externalShipmentContactIssues } from '@/lib/order/external-shipment-contact';
+import { describeWeightIssue } from '@/lib/order/item-figure';
 import { extraShipmentIssues } from './extra-shipment-issues';
 
 import {
@@ -1211,6 +1212,7 @@ type UseOrderUploadsInput = Pick<
   ReturnType<typeof useOrderFormState> &
   ReturnType<typeof useOrderLocalDrafts>,
   | 'createdDraft'
+  | 'getValues'
   | 'setUploadProgress'
   | 'setUploadError'
   | 'setPendingDesigns'
@@ -1229,6 +1231,7 @@ type UseOrderUploadsInput = Pick<
 >;
 
 function useOrderUploads({
+    getValues,
     setUploadProgress,
     setUploadError,
     setPendingDesigns,
@@ -1267,11 +1270,12 @@ function useOrderUploads({
     for (const [itemIndex, fieldId] of draft.fieldIds.entries()) {
       const itemId = draft.itemIds[itemIndex];
       const images = queues[fieldId] ?? [];
+      const figure = getValues(`items.${itemIndex}.fig`) ?? itemIndex + 1;
       if (!itemId) {
         if (images.length > 0) {
           failed[fieldId] = images;
           failureMessages.push(
-            `款式 ${itemIndex + 1} 的设计文件暂时无法上传，请刷新后重试`,
+            `款式 ${figure} 的设计文件暂时无法上传，请刷新后重试`,
           );
         }
         completed += images.length;
@@ -1290,7 +1294,7 @@ function useOrderUploads({
         if (!result.ok) {
           (failed[fieldId] ??= []).push(image);
           failureMessages.push(
-            `款式 ${itemIndex + 1}，${image.prepared.file.name}：${result.message}`,
+            `款式 ${figure}，${image.prepared.file.name}：${result.message}`,
           );
         }
       }
@@ -2508,7 +2512,7 @@ function readOrderQuotePresentation({
   const packagingLimitIssue = packagingGroupLimitIssue(watchedPackagingGroups.length);
   const adminPriceGaps: Array<{ label: string; fieldId: string; itemIndex?: number }> = [
     ...(packagingLimitIssue ? [{ label: packagingLimitIssue, fieldId: PACKAGING_GROUPS_FIELD_ID }] : []),
-    ...adminPrices.flatMap((value, index) => value?.error ? [{ label: `款式 #${index + 1}：${value.error}`, fieldId: `items.${index}.adminPrice.amount`, itemIndex: index }] : []),
+    ...adminPrices.flatMap((value, index) => value?.error ? [{ label: `款式 #${watchedItems[index]?.fig ?? index + 1}：${value.error}`, fieldId: `items.${index}.adminPrice.amount`, itemIndex: index }] : []),
     ...adminPackagingPrices.flatMap((value, index) => value?.error ? [{ label: `包装组 ${index + 1}：${value.error}`, fieldId: `packagingGroups.${index}.adminPrice.amount`, itemIndex: watchedItems.findIndex((_, item) => createPackagingGroupIndex(watchedPackagingGroups, item) === index) }] : []),
   ];
   const orderFormBGaps = adminPriceGaps.map((gap) => gap.label);
@@ -2526,6 +2530,7 @@ function readOrderQuotePresentation({
     const manualPrice = adminPrices[index]?.price;
     return {
       key: fieldId,
+      fig: item.fig,
       design: { key: watchedItems[index]?.designGroupKey ?? fieldId,
         label: `设计款 ${designGroups.findIndex((group) => group.indexes.includes(index)) + 1}` },
       specificationLabel: `${watchedItems[index]?.specification || '待选规格'}，${watchedItems[index]?.quantity ?? 0} 个`,
@@ -2570,6 +2575,7 @@ function readOrderQuotePresentation({
   const primaryLogisticsShipment = currentLogisticsResult?.shipments[0];
   const billableWeight =
     primaryLogisticsShipment?.shipping.basis.billableWeightKg;
+  const itemLabels = new Map(watchedItems.map((item, index) => [String(index + 1), String(item.fig ?? index + 1)]));
   // Every billing settlement quotes delivery from the published logistics book.
   const railLogistics = {
         status: externalQuoteQuoting
@@ -2598,7 +2604,7 @@ function readOrderQuotePresentation({
         packagingLabel: `纸箱耗材 ${totalQuantity.toLocaleString('zh-CN')}个`,
         message:
           logisticsQuote?.error ??
-          currentLogisticsResult?.errors.join('；') ??
+          currentLogisticsResult?.errors.map((error) => describeWeightIssue(error, itemLabels)).join('；') ??
           null,
       };
   const packagingQuoteStale =
@@ -3209,6 +3215,7 @@ function readOrderFormPresentation({
   const packagingRows = createPackagingRows({
     groups: watchedPackagingGroups,
     itemQuantities: watchedItems.map((item) => item.quantity),
+    itemFigures: watchedItems.map((item, index) => item.fig ?? index + 1),
     shipmentQuantities: packagingShipments,
   });
   const packagingRowLabel = (index: number) =>
@@ -3285,7 +3292,7 @@ function readOrderFormPresentation({
         ];
       })
     : [];
-  const shipmentIssues = extraShipmentIssues(errors.additionalShipments, getValues('additionalShipments').length);
+  const shipmentIssues = extraShipmentIssues(errors.additionalShipments, getValues('additionalShipments').length, watchedItems);
   const externalRHFOrderIssues = submissionValidationVisible
     ? [
         errors.externalSalesUserId?.message ?? null,
@@ -3670,7 +3677,7 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
     watchedItems,
     watchedIsSfCollect,
   } = model;
-  const issues = extraShipmentIssues(errors.additionalShipments, shipmentsArray.fields.length);
+  const issues = extraShipmentIssues(errors.additionalShipments, shipmentsArray.fields.length, watchedItems);
   const fieldIssue = (fieldId: string) => issues.find((issue) => issue.fieldId === fieldId)?.message;
   return {
     afterShipping: (<fieldset
@@ -3799,7 +3806,7 @@ function renderOrderAdditionalShipments(model: ReturnType<typeof useOrderFormCon
                                   <Label
                                     htmlFor={`additionalShipments.${shipmentIndex}.itemQuantities.${itemIndex}`}
                                   >
-                                    #{itemIndex + 1}{' '}
+                                    #{watchedItems[itemIndex]?.fig ?? itemIndex + 1}{' '}
                                     {watchedItems[itemIndex]?.name || '未命名款式'}
                                   </Label>
                                   <Input
@@ -4136,6 +4143,7 @@ function OrderForm(props: OrderFormProps) {
     createdDraft,
     localDraftReady,
     missingLaminationIndex,
+    watchedItems,
     unavailableSelections,
     setErrorFocusMessage,
     setErrorFocusRequest,
@@ -4204,7 +4212,7 @@ function OrderForm(props: OrderFormProps) {
       {localDraftReady && missingLaminationIndex >= 0 ? (
         <ActionNotice
           tone="warning"
-          title={`第 ${missingLaminationIndex + 1} 款覆膜资料缺失，请重新选择覆膜`}
+          title={`第 ${watchedItems[missingLaminationIndex]?.fig ?? missingLaminationIndex + 1} 款覆膜资料缺失，请重新选择覆膜`}
           action={
             <Button
               type="button"

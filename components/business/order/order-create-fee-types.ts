@@ -10,6 +10,8 @@ export type OrderFormBRailQuoteItem = {
   key: string;
   design?: { key: string; label: string };
   specificationLabel?: string;
+  /** 款式图号；未提供时按顺序编号。 */
+  fig?: number;
   label: string;
   status: OrderFormBQuoteStatus;
   amount: string | null;

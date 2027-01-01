@@ -77,7 +77,7 @@ import { FULFILLMENT_PRICING_STATUSES } from '../fulfillment-pricing-policy';
 const actor = { id: 'admin-1', role: Role.ADMIN };
 
 describe('admin change-request summary', () => {
-  const items = [{ id: 'item-1', sequence: 2, quantity: 1000, name: '原款式', specification: '中号封' }];
+  const items = [{ id: 'item-1', sequence: 1, fig: 2, quantity: 1000, name: '原款式', specification: '中号封' }];
 
   it('summarizes validated quantity and specification changes without leaking internal fields', () => {
     expect(summarizeAdminOrderChange({ items: [{ operation: 'UPDATE', itemId: 'item-1', quantity: 2000, targetProductId: 'product-secret-1' }] }, items))

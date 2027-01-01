@@ -2,6 +2,7 @@
 
 import { formatYmd } from '@/lib/format/dates';
 import { foilColorLabel } from '@/lib/order/foil-colors';
+import { orderItemFigure } from '@/lib/order/item-figure';
 
 import type * as React from 'react';
 
@@ -49,6 +50,7 @@ type Props = {
 type CurrentOrderItem = {
   id: string;
   sequence: number;
+  fig: number | null;
   name: string;
   quantity: number;
 };
@@ -460,7 +462,7 @@ export function OrderChangePricingPreviewPanel({
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                 <p className="admin-wrap-anywhere min-w-0 font-medium">
                   {item.operation === 'ADD' ? '添加款式' : '修改款式'}
-                  {currentItem ? ` #${currentItem.sequence}` : ''}：
+                  {currentItem ? ` #${orderItemFigure(currentItem)}` : ''}：
                   {externalPriceBusinessText(item.name)}
                 </p>
                 <span

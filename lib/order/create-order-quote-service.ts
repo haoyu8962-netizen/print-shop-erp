@@ -134,6 +134,8 @@ export async function calculateCreateOrderQuoteFromCatalogInTx(
     facts: CreateOrderQuoteFactsAdapterInput;
     includeOrderCharges: boolean;
     historicalBlankItems?: readonly HistoricalBlankItem[];
+    /** 提示中使用的款号，只用于错误说明；报价资料和凭证仍用 facts 中的编号。 */
+    itemLabels?: ReadonlyMap<string, string>;
   },
 ): Promise<CatalogCreateOrderQuoteCalculation> {
   try {
@@ -148,7 +150,7 @@ export async function calculateCreateOrderQuoteFromCatalogInTx(
     const catalogInput = await buildCreateOrderQuoteInputFromCatalog(
       tx,
       args.facts,
-      { historicalBlankItemKeys: new Set(historical.keys()) },
+      { historicalBlankItemKeys: new Set(historical.keys()), itemLabels: args.itemLabels },
     );
     const input: PureCreateOrderQuoteInput = {
       ...catalogInput,
@@ -160,12 +162,12 @@ export async function calculateCreateOrderQuoteFromCatalogInTx(
           blankPriceIdentity(price)?.key === identity?.key);
         if (prices.length === 1 && prices[0]!.unitPrice !== null && new Decimal(prices[0]!.unitPrice!).gt(0)) return item;
         const confirmed = readConfirmedHistoricalBlankPrice(stored);
-        if (!confirmed) throw new CreateOrderQuoteError(`款式 ${item.fig} 缺少可验证的材料单价，请在工单的历史材料单价中补核价`);
+        if (!confirmed) throw new CreateOrderQuoteError(`款式 ${args.itemLabels?.get(item.itemKey) ?? item.fig} 缺少可验证的材料单价，请在工单的历史材料单价中补核价`);
         return { ...item, historicalBlankPrice: confirmed };
       }),
       includeOrderCharges: args.includeOrderCharges,
     };
-    const quote = calculateCreateOrderQuote(input, snapshot);
+    const quote = calculateCreateOrderQuote(input, snapshot, args.itemLabels);
     if (!quote.submittable) {
       throw new CreateOrderQuoteError(
         quote.errors.join('；') || '报价业务事实无效',
