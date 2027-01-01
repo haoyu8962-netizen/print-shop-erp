@@ -18,9 +18,9 @@ export function paperDisplayLabel(label: string): string {
   return PAPER_TERMS.reduce((text, [pattern, term]) => text.replace(pattern, term), label);
 }
 
-/** 纸张名称是否已写明这一克重；g、gsm、克都算，160g 不等于 60g、1600g 或 160.5g。 */
+/** 纸张名称是否已写明这一克重；g、gsm、克都算，后面可以直接跟英文名称；160g 不等于 60g、1600g 或 160.5g。 */
 export function paperNameIncludesWeight(name: string, weight: number): boolean {
-  return new RegExp(`(?:^|[^\\d.])${weight}\\s*(?:gsm|g|克)(?![a-z])`, 'i').test(name);
+  return new RegExp(`(?:^|[^\\d.])${weight}\\s*(?:g|克)`, 'i').test(name);
 }
 
 /** 款式纸张的展示名：现行叫法加克重；名称里已写同一克重时不再追加。 */
