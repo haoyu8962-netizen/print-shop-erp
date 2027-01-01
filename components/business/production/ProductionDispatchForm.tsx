@@ -1,11 +1,11 @@
 'use client';
 
-import { useActionState, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
-import { ActionNotice, DisabledReason, PendingLink } from '@/components/ui-business';
+import { ActionNotice, DisabledReason, PendingLink, reloginLink, toNotOk, useRecoverableActionState } from '@/components/ui-business';
 import { publishProductionDispatchAction } from '@/actions/production-dispatch';
 import { RULE_CENTER_HREFS } from '@/lib/navigation/rule-center';
 import { ProductionTaskStyles } from './ProductionTaskStyles';
@@ -39,7 +39,7 @@ function MissingWorkerNotice({ reason }: { reason: MissingWorker }) {
 export function ProductionDispatchForm({ orders, actorId }: { orders: OrderRow[]; actorId: string }) {
   const [assignments, setAssignments] = useState(() => Object.fromEntries(orders.map(order => [order.id, Object.fromEntries(order.tasks.map(task => [task.key, task.workerId]))])));
   const [requestKey] = useState(() => globalThis.crypto.randomUUID());
-  const [state, action, pending] = useActionState(publishProductionDispatchAction, null);
+  const [state, action, pending] = useRecoverableActionState(publishProductionDispatchAction, toNotOk);
   const [reviewing, setReviewing] = useState(false);
   const [draftNotice, setDraftNotice] = useState<{ title: string; description?: string } | null>(null);
   const [draftCleanupFailed, setDraftCleanupFailed] = useState(false);
@@ -174,7 +174,7 @@ export function ProductionDispatchForm({ orders, actorId }: { orders: OrderRow[]
           <Button type="button" variant="outline" className="min-h-11" disabled={pending} onClick={restoreDraft}>恢复草稿</Button>
         </div>
       )}
-      {state?.message ? <ActionNotice tone="error" title={state.message} /> : null}
+      {state?.message ? <ActionNotice tone="error" title={state.message} action={reloginLink(state.message)} /> : null}
       {draftNotice ? <ActionNotice tone={draftNotice.description ? 'warning' : 'info'} title={draftNotice.title} description={draftNotice.description && <span className="admin-wrap-anywhere">{draftNotice.description}</span>} /> : null}
       <PendingLink pending={pending} href="/orders?queue=production"
         className={buttonVariants({ variant: 'outline', className: 'min-h-11' })}>

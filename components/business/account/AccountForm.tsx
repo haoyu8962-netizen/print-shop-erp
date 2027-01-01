@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useState } from 'react';
 // Browser-safe enum imports — /client pulls @prisma/client runtime (needs
 // `node:module`) which Turbopack refuses to bundle for the client graph.
 // /enums is pure const objects + string-literal types.
@@ -18,6 +18,9 @@ import {
   FormMessage,
   PendingButton,
   formMessageA11yProps,
+  reloginLink,
+  toStatusError,
+  useRecoverableActionState,
   type FormErrorSummaryItem,
 } from '@/components/ui-business';
 import type { AccountMutationResult } from '@/actions/owner-accounts.types';
@@ -99,9 +102,9 @@ const ACCOUNT_FIELD_LABELS: Record<string, string> = {
 };
 
 export function AccountForm(props: Props) {
-  const [state, formAction, pending] = useActionState<AccountMutationResult | null, FormData>(
+  const [state, formAction, pending] = useRecoverableActionState<AccountMutationResult, FormData>(
     props.action,
-    null,
+    toStatusError,
   );
   const isCreate = props.mode === 'create';
   const initial = props.mode === 'edit' ? props.initial : undefined;
@@ -341,6 +344,7 @@ export function AccountForm(props: Props) {
           tone="error"
           title="账号保存失败"
           description={generalError}
+          action={reloginLink(generalError)}
         />
       ) : null}
       {success ? (

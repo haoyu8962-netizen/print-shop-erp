@@ -1,12 +1,13 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useState } from 'react';
 import {
   generateAgentMonthlyBillsAction,
 } from '@/actions/agent-monthly-bill';
 import type { AgentMonthlyBillActionResult, AgentMonthlyBillCreditEntry } from '@/actions/agent-monthly-bill.types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { reloginLink, toStatusError, useRecoverableActionState } from '@/components/ui-business';
 import { formatMoney } from '@/lib/dashboard/format';
 
 type BillFormAction = (
@@ -20,7 +21,7 @@ function Feedback({ state }: { state: AgentMonthlyBillActionResult | null }) {
     return <p role="status" className="text-xs text-success-foreground">{state.message.replaceAll('¥ ', '¥\u00a0')}</p>;
   }
   if (state.status === 'error') {
-    return <p role="alert" className="text-xs text-destructive">{state.message}</p>;
+    return <p role="alert" className="text-xs text-destructive">{state.message}{reloginLink(state.message)}</p>;
   }
   const messages = Object.values(state.fieldErrors).flat();
   return <p role="alert" className="text-xs text-destructive">{messages[0] ?? '请检查输入'}</p>;
@@ -31,10 +32,10 @@ export function GenerateAgentMonthlyBillsForm({
 }: {
   defaultPeriod: string;
 }) {
-  const [state, action, pending] = useActionState<
-    AgentMonthlyBillActionResult | null,
+  const [state, action, pending] = useRecoverableActionState<
+    AgentMonthlyBillActionResult,
     FormData
-  >(generateAgentMonthlyBillsAction, null);
+  >(generateAgentMonthlyBillsAction, toStatusError);
   return (
     <form
       action={action}
@@ -72,10 +73,10 @@ export function ConfirmAgentMonthlyBillForm({
   reviewToken: string | null;
 }) {
   // 接收 Server Component 已绑定的 action，保持 useActionState 原生回传时参数 Promise 稳定。
-  const [state, action, pending] = useActionState<
-    AgentMonthlyBillActionResult | null,
+  const [state, action, pending] = useRecoverableActionState<
+    AgentMonthlyBillActionResult,
     FormData
-  >(submitAction, null);
+  >(submitAction, toStatusError);
   // 另一窗口已确认时移除提交入口，保留本次提交的核对提示。
   if (!reviewToken) return state?.status === 'error' ? <Feedback state={state} /> : null;
   return (
@@ -102,10 +103,10 @@ export function MarkAgentMonthlyBillPaidForm({
   lockedAmount: string;
   initialIdempotencyKey: string;
 }) {
-  const [state, action, pending] = useActionState<
-    AgentMonthlyBillActionResult | null,
+  const [state, action, pending] = useRecoverableActionState<
+    AgentMonthlyBillActionResult,
     FormData
-  >(submitAction, null);
+  >(submitAction, toStatusError);
   return (
     <form
       action={action}
@@ -214,14 +215,14 @@ export function CreateAgentMonthlyBillCreditForm({
   initialIdempotencyKey: string;
   canCredit: boolean;
 }) {
-  const [state, action, pending] = useActionState<
-    AgentMonthlyBillActionResult | null,
+  const [state, action, pending] = useRecoverableActionState<
+    AgentMonthlyBillActionResult,
     FormData
-  >(submitAction, null);
-  const [resumeState, resume, resuming] = useActionState<
-    AgentMonthlyBillActionResult | null,
+  >(submitAction, toStatusError);
+  const [resumeState, resume, resuming] = useRecoverableActionState<
+    AgentMonthlyBillActionResult,
     FormData
-  >(resumeAction, null);
+  >(resumeAction, toStatusError);
   const initialDirection = canCredit ? 'CREDIT' : 'SURCHARGE';
   // 类型、金额和原因以页面控件为准，脚本就绪前填写的内容不会被覆盖。
   // 保存后恢复默认类型。提交失败时从本次提交结果恢复输入，避免表单重置后金额和原因丢失。
