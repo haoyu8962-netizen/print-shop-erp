@@ -12,6 +12,7 @@ import { paginatedResult, paginationWindow, parsePositiveInt } from './admin/tab
 import { db } from './db';
 import { ORDER_EXTERNAL_SALES_SELECT, orderExternalSalesName } from './order/external-sales-name';
 import { getProgressCraftIdsForReporter, getReporterOperationTypeOrNull } from './production/operation-portal';
+import { WORKER_ITEM_PAPER_SELECT, WORKER_ITEM_SPECIFICATION_SELECT } from './production/worker-item-facts';
 import { getHourlyPayrollWorkerType } from './salary/hourly-aggregate';
 import {
   getPieceworkSettlementDetail,
@@ -371,8 +372,8 @@ export async function getWorkerOrderDetail(
           id: true,
           sequence: true,
           name: true,
-          specification: true,
-          paperType: true,
+          ...WORKER_ITEM_SPECIFICATION_SELECT,
+          ...WORKER_ITEM_PAPER_SELECT,
           foilColors: true,
           quantity: true,
           isDoubleSided: true,

@@ -15,6 +15,13 @@ import {
 import { REPORTABLE_ORDER_STATUSES } from './reportable-order';
 import { operationTypeForReporterAccount } from './reporter-operation-lane';
 import { productionOperationPassCount } from './operation-quantity';
+import {
+  WORKER_ITEM_PAPER_SELECT,
+  WORKER_ITEM_SPECIFICATION_SELECT,
+  workerItemSpecificationLabel,
+  type WorkerItemPaper,
+  type WorkerItemSpecification,
+} from './worker-item-facts';
 
 /** 工序详情与师傅工单页的可见范围一致；暂停或结束的工单只读，能否报工由 orderStatus 判断。 */
 const READABLE_SCAN_ORDER = { simpleProduction: false, status: { not: OrderStatus.SUBMITTED } };
@@ -53,8 +60,6 @@ export type ReporterOperationDetail = ReporterOperationListItem & {
       id: string;
       sequence: number;
       name: string;
-      specification: string | null;
-      paperType: string | null;
       quantity: number;
       frontFoilColors: string[];
       backFoilColors: string[];
@@ -64,7 +69,7 @@ export type ReporterOperationDetail = ReporterOperationListItem & {
         fileName: string;
         fileUrl: string;
       }>;
-    };
+    } & WorkerItemSpecification & WorkerItemPaper;
     packagingGroup: null | {
       id: string;
       sequence: number;
@@ -104,8 +109,6 @@ export type ReporterProgressDetail = ReporterProgressListItem & {
     id: string;
     sequence: number;
     name: string;
-    specification: string | null;
-    paperType: string | null;
     quantity: number;
     remark: string | null;
     designs: Array<{
@@ -113,7 +116,7 @@ export type ReporterProgressDetail = ReporterProgressListItem & {
       fileName: string;
       fileUrl: string;
     }>;
-  };
+  } & WorkerItemSpecification & WorkerItemPaper;
 };
 
 async function assertActiveProgressReporter(actor: {
@@ -317,7 +320,7 @@ export async function listProductionOperationsForReporter(
       sources: {
         select: {
           orderItem: {
-            select: { frontFoilColors: true, backFoilColors: true, name: true, specification: true },
+            select: { frontFoilColors: true, backFoilColors: true, name: true, ...WORKER_ITEM_SPECIFICATION_SELECT },
           },
         },
       },
@@ -359,7 +362,11 @@ export async function listProductionOperationsForReporter(
       new Decimal(0),
     );
     const card = {
-      sourceLabels: operation.sources.flatMap((source) => source.orderItem ? [`${source.orderItem.name}${source.orderItem.specification ? `（${source.orderItem.specification}）` : ''}`] : []),
+      sourceLabels: operation.sources.flatMap((source) => {
+        if (!source.orderItem) return [];
+        const specification = workerItemSpecificationLabel(source.orderItem);
+        return [`${source.orderItem.name}${specification ? `（${specification}）` : ''}`];
+      }),
       id: operation.id,
       orderId: operation.orderId,
       orderNo: operation.order.orderNo,
@@ -446,8 +453,8 @@ export async function getProductionOperationForReporter(
               id: true,
               sequence: true,
               name: true,
-              specification: true,
-              paperType: true,
+              ...WORKER_ITEM_SPECIFICATION_SELECT,
+              ...WORKER_ITEM_PAPER_SELECT,
               quantity: true,
               frontFoilColors: true,
               backFoilColors: true,
@@ -649,8 +656,8 @@ export async function getProductionProgressForReporter(
           id: true,
           sequence: true,
           name: true,
-          specification: true,
-          paperType: true,
+          ...WORKER_ITEM_SPECIFICATION_SELECT,
+          ...WORKER_ITEM_PAPER_SELECT,
           quantity: true,
           remark: true,
           designs: {

@@ -40,7 +40,7 @@ import { signDesignReadUrl } from '@/lib/oss/read-url';
 import { formatDateShanghai } from '@/lib/format/dates';
 import { formatMoney } from '@/lib/dashboard/format';
 import { formatUnitPrice } from '@/lib/format/unit-price';
-import { externalPriceBusinessText } from '@/lib/price/external-price-display';
+import { workerItemPaperLabel, workerItemSpecificationLabel } from '@/lib/production/worker-item-facts';
 import { PRODUCTION_OPERATION_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 
 type PageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ reportBatch?: string | string[] }> };
@@ -144,7 +144,7 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
               context={[
                 [operation.orderNo, label],
                 ...operation.sources.flatMap((source) => source.item
-                  ? [[source.item.name, source.item.specification ?? '', formatFoilColors([...new Set([...source.item.frontFoilColors, ...source.item.backFoilColors])])].filter(Boolean)]
+                  ? [[source.item.name, workerItemSpecificationLabel(source.item) ?? '', formatFoilColors([...new Set([...source.item.frontFoilColors, ...source.item.backFoilColors])])].filter(Boolean)]
                   : []),
                 ...(operation.operationType === 'PARTIAL' ? [[`计薪过版 ${operation.payrollPassCount} 次`]] : []),
               ]}
@@ -241,8 +241,8 @@ export default async function WorkerTaskDetailPage({ params, searchParams }: Pag
             #{progress.item.sequence} {progress.item.name}
           </h2>
           <WorkerFactList rows={[
-            { label: '规格', value: progress.item.specification ? externalPriceBusinessText(progress.item.specification) : '未填' },
-            { label: '纸张', value: progress.item.paperType ? externalPriceBusinessText(progress.item.paperType) : '未填' },
+            { label: '规格', value: workerItemSpecificationLabel(progress.item) ?? '未填' },
+            { label: '纸张', value: workerItemPaperLabel(progress.item) ?? '未填' },
             { label: '款式数量', value: `${progress.item.quantity} 个` },
           ]} />
           {progress.item.remark ? (

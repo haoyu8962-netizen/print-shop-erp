@@ -16,7 +16,7 @@ import { signDesignReadUrl } from '@/lib/oss/read-url';
 import { HighlightedRemark } from '@/components/business/order/HighlightedRemark';
 import { UrgentBadge } from '@/components/business/order/UrgentBadge';
 import { formatFoilColors } from '@/lib/order/foil-colors';
-import { externalPriceBusinessText } from '@/lib/price/external-price-display';
+import { workerItemPaperLabel, workerItemSpecificationLabel } from '@/lib/production/worker-item-facts';
 import { formatMoney } from '@/lib/dashboard/format';
 import { WorkerOrderTaskList } from '@/components/business/production/WorkerOrderTaskList';
 import { operationLabel, operationQuantityUnit } from '@/lib/production/operation-label';
@@ -160,8 +160,8 @@ export default async function WorkerOrderDetailPage({ params, searchParams }: Pa
               #{item.sequence} {item.name}
             </h2>
             <WorkerFactList rows={[
-              { label: '规格', value: item.specification ? externalPriceBusinessText(item.specification) : '未填' },
-              { label: '纸张', value: item.paperType ? externalPriceBusinessText(item.paperType) : '未填' },
+              { label: '规格', value: workerItemSpecificationLabel(item) ?? '未填' },
+              { label: '纸张', value: workerItemPaperLabel(item) ?? '未填' },
               { label: '数量', value: `${item.quantity.toLocaleString()} 个` },
               { label: '烫金色', value: formatFoilColors(item.foilColors, '未填') },
               { label: '面数', value: item.isDoubleSided ? '双面' : '单面' },
