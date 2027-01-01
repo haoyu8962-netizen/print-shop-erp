@@ -25,6 +25,8 @@ export class PieceworkSettlementExportError extends Error {
   }
 }
 
+const MAX_EXPORT_DAYS = 31;
+
 function nextYmd(date: Date): Date {
   return new Date(date.getTime() + 86_400_000);
 }
@@ -37,8 +39,9 @@ export async function loadPieceworkSettlementExportData(
   if (!from || !to || from > to) {
     throw new PieceworkSettlementExportError('导出日期范围不合法');
   }
-  if ((to.getTime() - from.getTime()) / 86_400_000 > 365) {
-    throw new PieceworkSettlementExportError('单次最多导出 366 天');
+  // 日结明细逐条读入内存，天数含首尾两天。
+  if ((to.getTime() - from.getTime()) / 86_400_000 >= MAX_EXPORT_DAYS) {
+    throw new PieceworkSettlementExportError(`单次最多导出 ${MAX_EXPORT_DAYS} 天`);
   }
   const where: Prisma.PieceworkSettlementWhereInput = {
     workDate: { gte: from, lt: nextYmd(to) },

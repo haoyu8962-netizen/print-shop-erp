@@ -1,5 +1,5 @@
 import Decimal from 'decimal.js';
-import { AgentMonthlyBillStatus } from '../../generated/prisma/enums';
+import { AgentMonthlyBillStatus, OrderStatus } from '../../generated/prisma/enums';
 import { agentBillPeriodRange } from '../agent-monthly-billing/period';
 import { db } from '../db';
 import {
@@ -37,6 +37,8 @@ export type MonthlyBillStats = {
  * indexed timestamp range — Prisma compiles to a simple `>= AND <`
  * predicate, no SQL gymnastics.
  *
+ * 今日提交与急单不含已取消工单，与经营分析同口径。
+ *
  * `completedYesterday` lets the UI compute a same-window diff (`今日
  * vs 昨日`) without needing a second round-trip.
  */
@@ -56,11 +58,12 @@ export async function getTodayOrderStats(
     shippedToday,
   ] = await Promise.all([
     db.order.count({
-      where: { submittedAt: { gte: todayStart, lt: todayEnd } },
+      where: { submittedAt: { gte: todayStart, lt: todayEnd }, status: { not: OrderStatus.CANCELLED } },
     }),
     db.order.count({
       where: {
         submittedAt: { gte: todayStart, lt: todayEnd },
+        status: { not: OrderStatus.CANCELLED },
         isUrgent: true,
       },
     }),

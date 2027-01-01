@@ -481,6 +481,30 @@ async function frozenBillResult(
 }
 
 /**
+ * 有补收尚未计入任何账单的销售，当月没有工单也要出账，否则这笔补收一直收不到。
+ * 来源月份与本月之间还有草稿时补收归那张草稿，不为本月新建账单。只有抵扣时没有应收，不出账。
+ */
+async function agentsAwaitingSurcharge(tx: Tx, period: string): Promise<string[]> {
+  const rows = await tx.$queryRaw<{ agentUserId: string }[]>`
+    SELECT DISTINCT source."agentUserId"
+    FROM "AgentMonthlyBillCredit" credit
+    JOIN "AgentMonthlyBillItem" item ON item."id" = credit."sourceItemId"
+    JOIN "AgentMonthlyBill" source ON source."id" = item."billId"
+    WHERE credit."requestedAmount" > 0
+      AND source."period" < ${period}
+      AND credit."requestedAmount" > COALESCE((
+        SELECT SUM(used."amount") FROM "AgentMonthlyBillAdjustment" used WHERE used."creditId" = credit."id"
+      ), 0)
+      AND NOT EXISTS (
+        SELECT 1 FROM "AgentMonthlyBill" draft
+        WHERE draft."agentUserId" = source."agentUserId" AND draft."status" = 'DRAFT'
+          AND draft."period" > source."period" AND draft."period" < ${period}
+      )
+  `;
+  return rows.map((row) => row.agentUserId);
+}
+
+/**
  * Creates or refreshes one unique DRAFT per agent and Shanghai settlement
  * month. The exclusive cut-off is the transaction's first database operation.
  */
@@ -496,17 +520,19 @@ export async function generateAgentMonthlyBillsForPeriod(
   return db.$transaction(async (tx) => {
     await lockSettlementCutoffExclusive(tx);
     const errors: AgentMonthlyBillGenerationResult['errors'] = [];
-    const [sales, existingBills] = await Promise.all([
+    const [sales, existingBills, surcharged] = await Promise.all([
       tx.order.groupBy({ by: ['submitterId'], where: monthlyBillCandidateWhere(undefined, period) }),
       tx.agentMonthlyBill.findMany({
         where: { period },
         select: { id: true, agentUserId: true },
       }),
+      agentsAwaitingSurcharge(tx, period),
     ]);
     const agentIds = Array.from(
       new Set([
         ...sales.map((order) => order.submitterId),
         ...existingBills.map((bill) => bill.agentUserId),
+        ...surcharged,
       ]),
     ).sort();
 
