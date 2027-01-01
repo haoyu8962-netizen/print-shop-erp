@@ -237,7 +237,7 @@ test('补收已保存而计入次月超时，重新打开表单或使用旧页�
   expect(await readLedger(bills)).toEqual(once);
 });
 
-test('补收已计入但结果未返回，重试当前页面后可核对已登记的补收', async ({ page }) => {
+test('补收已计入但结果未返回，原页保留输入，再次提交仍只记一笔', async ({ page }) => {
   test.setTimeout(120_000);
   const bills = await prepareBills(page);
   await page.goto(bills.entryPath);
@@ -247,11 +247,20 @@ test('补收已计入但结果未返回，重试当前页面后可核对已登�
     await route.fetch();
     await route.abort('connectionreset');
   });
+  const once = { credits: ['10.00'], allocations: ['10.00'], targetTotal: '30.00' };
   await page.getByRole('button', { name: '录入补收', exact: true }).click();
-  await page.getByRole('button', { name: '重试当前页面', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: '没有收到处理结果，内容已保留' })).toBeVisible();
+  await expectDirection(page, '补收');
+  await expect(amountInput(page, '补收')).toHaveValue('10.00');
+  await expect(page.getByLabel('原因', { exact: true })).toHaveValue('少收快递费');
+  expect(await readLedger(bills)).toEqual(once);
+
+  await page.unroute(`**${bills.entryPath}`);
+  await page.getByRole('button', { name: '录入补收', exact: true }).click();
+  await expect(page.getByRole('listitem').filter({ hasText: '少收快递费' })).toHaveCount(1);
   await expect(page.getByRole('listitem').filter({ hasText: '少收快递费' })).toContainText('补收 ¥ 10.00');
   await expectDirection(page, '抵扣');
-  expect(await readLedger(bills)).toEqual({ credits: ['10.00'], allocations: ['10.00'], targetTotal: '30.00' });
+  expect(await readLedger(bills)).toEqual(once);
 });
 
 test('补收金额校验失败后重填，仍按补收计入次月账单', async ({ page }) => {

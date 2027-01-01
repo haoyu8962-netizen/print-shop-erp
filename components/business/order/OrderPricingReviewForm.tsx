@@ -6,7 +6,6 @@ import { draftPackagingGroupSubtotal } from '@/lib/order/packaging-subtotal';
 import {
   type Dispatch,
   type SetStateAction,
-  useActionState,
   useCallback,
   useEffect,
   useState,
@@ -24,7 +23,7 @@ import type { OrderPricingReviewPreview } from "@/lib/order/pricing-review";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { MetaList, StatusBadge } from "@/components/ui-business";
+import { MetaList, reloginLink, StatusBadge, toReadError, toStatusError, useRecoverableActionState } from "@/components/ui-business";
 import { PRICING_REVIEW_STATUS_REGISTRY } from "@/lib/ui/status-registry";
 import { externalPriceBusinessText } from "@/lib/price/external-price-display";
 import { useOrderEditorAuxiliary } from './use-order-editor-auxiliary';
@@ -323,13 +322,13 @@ function pricingConfirmedText(result: Extract<FinalizeOrderPricingMutationResult
 }
 
 function useOrderPricingReview({ orderId, variant = 'page', onSuccess }: Props) {
-  const [previewState, previewAction] = useActionState<
-    PreviewOrderPricingReviewResult | null,
+  const [previewState, previewAction] = useRecoverableActionState<
+    PreviewOrderPricingReviewResult,
     unknown
-  >(previewOrderPricingReviewAction, null);
+  >(previewOrderPricingReviewAction, toReadError);
   const operationResult = useOrderOperationResult();
-  const [finalizeState, finalizeAction] = useActionState<
-    FinalizeOrderPricingMutationResult | null,
+  const [finalizeState, finalizeAction] = useRecoverableActionState<
+    FinalizeOrderPricingMutationResult,
     unknown
   >(async (previous, command) => {
     operationResult?.clear();
@@ -339,7 +338,7 @@ function useOrderPricingReview({ orderId, variant = 'page', onSuccess }: Props) 
       operationResult?.report({ title: pricingConfirmedText(next), priceRevision: next.priceRevision });
     }
     return next;
-  }, null);
+  }, toStatusError);
   const [previewPending, startPreviewTransition] = useTransition();
   const [finalizePending, startFinalizeTransition] = useTransition();
   const [itemDrafts, setItemDrafts] = useState<Record<string, ItemDraft>>({});
@@ -866,7 +865,7 @@ export function OrderPricingReviewForm(props: Parameters<typeof useOrderPricingR
       {previewError ? (
         <div className="space-y-2">
           <p role="alert" className="text-sm text-destructive">
-            {previewError}
+            {previewError}{reloginLink(previewError)}
           </p>
           <Button
             type="button"
@@ -1026,7 +1025,7 @@ export function OrderPricingReviewForm(props: Parameters<typeof useOrderPricingR
 
           {finalizeError ? (
             <p role="alert" className="text-sm text-destructive">
-              {finalizeError}
+              {finalizeError}{reloginLink(finalizeError)}
             </p>
           ) : null}
           {finalizeState?.status === "success" && !showsOperationResultOutside ? (

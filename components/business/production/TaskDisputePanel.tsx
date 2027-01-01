@@ -1,13 +1,12 @@
 'use client';
 
-import { useActionState } from 'react';
 import { createTaskDisputeAction } from '@/actions/task-disputes';
 import type { TaskDisputeMutationResult } from '@/actions/task-disputes.types';
 import type { WorkerTaskDisputeView } from '@/lib/production/task-dispute';
 import { ProductionTaskDisputeStatus } from '@/generated/prisma/enums';
 import { Button } from '@/components/ui/button';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
-import { MetaList } from '@/components/ui-business';
+import { MetaList, reloginLink, toStatusError, useRecoverableActionState } from '@/components/ui-business';
 import { TaskDisputeStatusBadge } from './TaskDisputeStatusBadge';
 import { Textarea } from '@/components/ui/textarea';
 
@@ -19,10 +18,10 @@ export function TaskDisputePanel({
   disputes: WorkerTaskDisputeView[];
 }) {
   const bound = createTaskDisputeAction.bind(null, taskId);
-  const [state, action, pending] = useActionState<
-    TaskDisputeMutationResult | null,
+  const [state, action, pending] = useRecoverableActionState<
+    TaskDisputeMutationResult,
     FormData
-  >(bound, null);
+  >(bound, toStatusError);
   const hasPending = disputes.some(
     (dispute) => dispute.status === ProductionTaskDisputeStatus.PENDING,
   );
@@ -39,7 +38,7 @@ export function TaskDisputePanel({
           该任务已有一条待处理异议，管理员处理后可再次发起。
         </p>
       ) : (
-        <form action={action} aria-busy={pending} className="space-y-2">
+        <form action={action} onReset={(event) => { if (state?.status !== 'success') event.preventDefault(); }} aria-busy={pending} className="space-y-2">
           <label htmlFor="task-dispute-reason" className="font-medium">
             异议原因
           </label>
@@ -63,7 +62,7 @@ export function TaskDisputePanel({
           ) : null}
           {state?.status === 'error' ? (
             <p role="alert" className="text-xs text-destructive">
-              {state.message}
+              {state.message}{reloginLink(state.message)}
             </p>
           ) : null}
           {state?.status === 'success' ? (

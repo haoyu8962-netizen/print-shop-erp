@@ -2,14 +2,14 @@
 
 import type * as React from 'react';
 
-import { useActionState, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { OrderExternalSalesAssociation } from '@/lib/order/external-sales-association';
 import { OrderExternalSalesField } from './OrderExternalSalesField';
 import type { EditableShipment } from '@/lib/order/edit-shipment-fields';
 import { OrderReceiverContactFields } from './OrderReceiverContactFields';
 import { ReceiverAddressPasteField } from './ReceiverAddressPasteField';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
-import { ActionNotice } from '@/components/ui-business';
+import { ActionNotice, reloginLink, toStatusError, useRecoverableActionState } from '@/components/ui-business';
 import Link from 'next/link';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -98,10 +98,10 @@ export function EditOrderForm({
     return () => form?.removeEventListener('reset', preserveDraft);
   }, []);
   const boundAction = updateOrderAction.bind(null, orderId);
-  const [state, formAction, actionPending] = useActionState<
-    OrderMutationResult | null,
+  const [state, formAction, actionPending] = useRecoverableActionState<
+    OrderMutationResult,
     FormData
-  >(boundAction, null);
+  >(boundAction, toStatusError);
 
   const pending = actionPending || busy;
   const isShippingOnly = fieldset === 'SHIPPING_ONLY';
@@ -239,7 +239,7 @@ export function EditOrderForm({
 
       {state?.status === 'error' && (
         <p role="alert" className="text-sm text-destructive">
-          {state.message}
+          {state.message}{reloginLink(state.message)}
         </p>
       )}
 

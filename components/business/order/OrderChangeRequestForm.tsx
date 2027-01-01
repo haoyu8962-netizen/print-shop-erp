@@ -3,7 +3,6 @@
 import { hasSameFoilColors } from '@/lib/order/foil-colors';
 
 import {
-  useActionState,
   useMemo,
   useState,
   useTransition,
@@ -18,6 +17,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import { reloginLink, toStatusError, useRecoverableActionState } from '@/components/ui-business';
 import { resolveOrderItemFoilSides } from '@/lib/order/pricing-route';
 import {
   listOrderChangeSpecificationOptions,
@@ -313,7 +313,7 @@ function StateMessage({
       : Object.values(state.fieldErrors).flat()[0] ?? '请检查申请内容';
   return (
     <p role="alert" className="text-sm text-destructive">
-      {message}
+      {message}{reloginLink(message)}
     </p>
   );
 }
@@ -600,10 +600,10 @@ function OrderChangeRequestDraftForm({
   dueDateOnly = false,
   sampleOrder = false,
 }: Props) {
-  const [state, action] = useActionState<
-    CreateOrderChangeRequestMutationResult | null,
+  const [state, action] = useRecoverableActionState<
+    CreateOrderChangeRequestMutationResult,
     unknown
-  >(createOrderChangeRequestAction, null);
+  >(createOrderChangeRequestAction, toStatusError);
   const [pending, startTransition] = useTransition();
   const [reason, setReason] = useState('');
   const hasItems = items.length > 0 && !dueDateOnly;

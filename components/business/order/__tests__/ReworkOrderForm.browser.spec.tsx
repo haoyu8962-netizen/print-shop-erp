@@ -7,7 +7,9 @@ import '@/app/globals.css';
 const mocks = vi.hoisted(() => ({ create: vi.fn(), push: vi.fn() }));
 vi.mock('@/actions/order', () => ({ createReworkOrderAction: mocks.create }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }));
-vi.mock('@/components/ui-business', () => import('@/components/ui-business/ConfirmActionDialog'));
+vi.mock('@/components/ui-business', async () => ({
+  ...await import('@/components/ui-business/ConfirmActionDialog'), ...await import('@/components/ui-business/useRecoverableActionState'),
+}));
 import { ReworkOrderForm } from '../ReworkOrderForm';
 let host: HTMLDivElement;
 let root: Root;

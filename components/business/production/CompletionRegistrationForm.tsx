@@ -1,12 +1,12 @@
 'use client';
 
-import { useActionState, useCallback, useState, type FormEvent } from 'react';
+import { useCallback, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { registerProductionCompletionAction } from '@/actions/production-dispatch';
 import { WorkerQuickComplete } from './WorkerQuickComplete';
-import { MetaList } from '@/components/ui-business';
+import { MetaList, reloginLink, toNotOk, useRecoverableActionState } from '@/components/ui-business';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
 
 type RegistrationJob = {
@@ -19,7 +19,7 @@ type RegistrationJob = {
 const keepInput = (event: FormEvent) => event.preventDefault();
 
 export function CompletionRegistrationForm({ job, admin, today }: { job: RegistrationJob; admin: boolean; today: string }) {
-  const [state, action, pending] = useActionState(registerProductionCompletionAction, null);
+  const [state, action, pending] = useRecoverableActionState(registerProductionCompletionAction, toNotOk);
   const [reportedQuantity, setReportedQuantity] = useState('');
   const sameAsPlan = reportedQuantity !== '' && Number(reportedQuantity) === Number(job.quantity);
   const [day, setDay] = useState(job.workDate ?? today);
@@ -43,7 +43,7 @@ export function CompletionRegistrationForm({ job, admin, today }: { job: Registr
         <div className="space-y-1"><label htmlFor={`${job.id}-reason`}>数量修改原因</label><Input id={`${job.id}-reason`} className="min-h-11" name="reason" maxLength={500} required /></div>
         <Button type="submit" name="mode" value="COMPLETE" variant="outline" className="min-h-11" disabled={pending || state?.ok || sameAsPlan}>{pending ? '正在提交…' : '提交数量审批'}</Button>
         {sameAsPlan && <p role="status" className="text-sm text-muted-foreground">数量与计划一致，请直接点完成生产</p>}
-        {state && <p role="status" className={state.ok ? 'text-muted-foreground' : 'text-destructive'}>{state.message}</p>}
+        {state && <p role="status" className={state.ok ? 'text-muted-foreground' : 'text-destructive'}>{state.message}{reloginLink(state.message)}</p>}
       </form>
     </Disclosure>
   </div>;
@@ -65,6 +65,6 @@ export function CompletionRegistrationForm({ job, admin, today }: { job: Registr
     {notProduced && <p role="status" className="text-sm text-muted-foreground">已勾选没有实际生产，只能驳回数量申请</p>}
     {/* 说明框按回车会触发表单中第一个提交按钮；声明未生产时它必须不可用，避免误核定。 */}
     <div className="flex flex-wrap gap-2"><Button type="submit" name="mode" value={recovery ? 'RECOVER' : approval ? 'APPROVE' : 'BACKFILL'} className="min-h-11" disabled={pending || state?.ok || notProduced}>{pending ? '正在登记…' : recovery ? '核定历史生产' : approval ? '核定并登记完成' : '补登记完成'}</Button>{approval && <Button type="submit" name="mode" value="REJECT" variant="outline" className="min-h-11" disabled={pending || state?.ok}>驳回数量申请</Button>}</div>
-    {state && <p role="status" className={state.ok ? 'text-muted-foreground' : 'text-destructive'}>{state.message}</p>}
+    {state && <p role="status" className={state.ok ? 'text-muted-foreground' : 'text-destructive'}>{state.message}{reloginLink(state.message)}</p>}
   </form>;
 }

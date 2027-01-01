@@ -1,5 +1,5 @@
 'use client';
-import { useActionState, useState, useTransition } from 'react';
+import { useState, useTransition } from 'react';
 import { formatUnitPrice } from '@/lib/format/unit-price';
 import { formatMoney } from '@/lib/dashboard/format';
 import { previewOrderPricingReviewAction, finalizeOrderPricingAction } from '@/actions/order';
@@ -7,7 +7,7 @@ import type { PreviewOrderPricingReviewResult, FinalizeOrderPricingMutationResul
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { ActionNotice, MetaList } from '@/components/ui-business';
+import { ActionNotice, MetaList, reloginLink, toReadError, toStatusError, useRecoverableActionState } from '@/components/ui-business';
 import { useOrderEditorAuxiliary } from './use-order-editor-auxiliary';
 import { adminFeeRows, feeEditorCommand, feeEditorReductionError, feeEditorTotal } from '@/lib/order/admin-fee-draft';
 import { RequiredMark } from '@/components/business/form/RequiredMark';
@@ -22,14 +22,14 @@ function savedTitle(totalAmount: string) {
   return `收费已保存，工单总额 ${formatMoney(totalAmount)}`;
 }
 export function AdminOrderFeeEditor({ orderId, canEditCommercial = false }: { orderId: string; canEditCommercial?: boolean }) {
-  const [previewState, previewAction] = useActionState<PreviewOrderPricingReviewResult | null, unknown>(previewOrderPricingReviewAction, null);
+  const [previewState, previewAction] = useRecoverableActionState<PreviewOrderPricingReviewResult, unknown>(previewOrderPricingReviewAction, toReadError);
   const operationResult = useOrderOperationResult();
-  const [result, saveAction] = useActionState<FinalizeOrderPricingMutationResult | null, unknown>(async (previous, command) => {
+  const [result, saveAction] = useRecoverableActionState<FinalizeOrderPricingMutationResult, unknown>(async (previous, command) => {
     const next = await finalizeOrderPricingAction(previous, command);
     // 保存后编辑区随新版本重建，结果交给外层保留。
     if (next.status === 'success') operationResult?.report({ title: savedTitle(next.totalAmount), priceRevision: next.priceRevision });
     return next;
-  }, null);
+  }, toStatusError);
   const [busy, startTransition] = useTransition();
   const [values, setValues] = useState<Record<string, string>>({});
   const [reason, setReason] = useState('');
@@ -44,7 +44,7 @@ export function AdminOrderFeeEditor({ orderId, canEditCommercial = false }: { or
     <Button type="button" className="min-h-11" variant="outline" aria-expanded={open} disabled={busy || auxiliary.blocked} onClick={() => { setOpen(!open); operationResult?.clear(); if (!open) startTransition(() => previewAction({ orderId, editAll: true })); }}>编辑全部收费</Button>
     {open ? <>
       {busy && !preview ? <p role="status">正在读取收费明细…</p> : null}
-      {error ? <ActionNotice tone="error" title={error} /> : null}
+      {error ? <ActionNotice tone="error" title={error} action={reloginLink(error)} /> : null}
       {preview && canEditCommercial ? <a href="#commercial-fees" className="inline-flex min-h-11 items-center text-sm underline">编辑逐款制版、附加收费与优惠调整</a> : null}
       {preview ? <fieldset disabled={busy || auxiliary.blocked || result?.status === 'success'} className="min-w-0 space-y-4">
         {rows.map((row) => <div key={row.key} data-slot="admin-fee-row" className="min-w-0 space-y-3 border-b pb-4">

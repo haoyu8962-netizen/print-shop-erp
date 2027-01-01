@@ -1,10 +1,11 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useState } from 'react';
 import { createOrderChangeRequestAction } from '@/actions/order';
 import type { CreateOrderChangeRequestMutationResult } from '@/actions/order.types';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { reloginLink, toStatusError, useRecoverableActionState } from '@/components/ui-business';
 
 type Props = {
   orderId: string;
@@ -34,10 +35,10 @@ export function OrderCancellationRequestForm({
   expectedWorkOrderVersion,
 }: Props) {
   const [reason, setReason] = useState('');
-  const [state, action, pending] = useActionState<
-    CreateOrderChangeRequestMutationResult | null,
+  const [state, action, pending] = useRecoverableActionState<
+    CreateOrderChangeRequestMutationResult,
     unknown
-  >(createOrderChangeRequestAction, null);
+  >(createOrderChangeRequestAction, toStatusError);
 
   if (state?.status === 'success') {
     return (
@@ -84,7 +85,7 @@ export function OrderCancellationRequestForm({
       </label>
       {error ? (
         <p role="alert" className="text-sm text-destructive">
-          {error}
+          {error}{reloginLink(error)}
         </p>
       ) : null}
       <Button
