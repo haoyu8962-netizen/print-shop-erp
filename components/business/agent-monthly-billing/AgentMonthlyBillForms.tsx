@@ -39,6 +39,8 @@ export function GenerateAgentMonthlyBillsForm({
   return (
     <form
       action={action}
+      // 保留所选月份，重试时不会改为生成默认月份的账单。
+      onReset={(event) => event.preventDefault()}
       aria-busy={pending}
       className="flex flex-wrap items-end gap-3"
     >
