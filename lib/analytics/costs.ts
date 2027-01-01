@@ -2,7 +2,7 @@ import 'server-only';
 import Decimal from 'decimal.js';
 import { Prisma } from '@/generated/prisma/client';
 import { calculateOrderCostBreakdown } from '@/lib/bill/costing';
-import { originalCommission } from '@/lib/salary/settled-day-allocation';
+import { lateRegisteredOwnerCommission } from '@/lib/salary/settled-day-allocation';
 import { ORDER_STATUS_REGISTRY } from '@/lib/ui/status-registry';
 import { ANALYTICS_RECORD_LIMIT, type AnalyticsFilters } from './filters';
 import { checkRecordLimit, type AnalyticsOrder, type AnalyticsTx } from './queries';
@@ -22,13 +22,11 @@ type CostAggregate = {
 async function addLateRegisteredOwnerCommission(tx: AnalyticsTx, ids: string[], byId: Map<string, CostAggregate>) {
   if (!ids.length) return;
   const reviews = await tx.productionFactReview.findMany({ where: { status: { in: ['WAGES_DUE', 'DISMISSED'] }, job: { orderId: { in: ids } } },
-    select: { evidence: true, job: { select: { orderId: true, workerId: true, workDate: true, wages: { select: { workerId: true, workDate: true } } } } } });
+    select: { status: true, evidence: true, job: { select: { orderId: true, workerId: true, workDate: true, wages: { select: { workerId: true, workDate: true } } } } } });
   for (const review of reviews) {
-    const { job } = review;
-    if (job.wages.some(wage => wage.workerId === job.workerId && wage.workDate.getTime() === job.workDate?.getTime())) continue;
-    const row = byId.get(job.orderId);
-    if (!row) continue;
-    const commission = originalCommission(review.evidence);
+    const commission = lateRegisteredOwnerCommission(review, review.job);
+    const row = byId.get(review.job.orderId);
+    if (commission === undefined || !row) continue;
     row.wages += BigInt(1);
     if (commission === null) row.pendingWages += BigInt(1);
     else row.wageAmount = new Decimal(row.wageAmount).plus(commission).toFixed(2);

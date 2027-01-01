@@ -3,10 +3,16 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { Prisma } from '@/generated/prisma/client';
 import { confirmCurrentBill } from '@/lib/agent-monthly-billing/__tests__/confirm-current-bill';
+import { parseAnalyticsFilters } from '@/lib/analytics/filters';
+import { getAnalyticsReport } from '@/lib/analytics/service';
+import { todayShanghai } from '@/lib/dashboard/shanghai-clock';
 import { db } from '@/lib/db';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
 import { assignedProduction, isolatedDatabase } from '@/lib/production/__tests__/fixtures/assigned-production';
+import { reviewProductionFact } from '@/lib/production/fact-review';
+import { closeProductionWageSupplement } from '@/lib/production/wage-supplement';
 import { lockPieceworkSettlement } from '@/lib/salary/piecework-settlement';
 import { allocateProductionWages } from '@/lib/salary/production-wages';
 import { readWorkbookSheets } from '@/tests/durable/_xlsx';
@@ -227,6 +233,61 @@ pg.sequential('工单导出文件内容 · 真实数据库', { timeout: 120_000 
         [shared.label, '1', '已完工', '2000', '2000'],
         [shared.label, '2', '沿用已产，无新增生产', '0', null],
       ]);
+    });
+
+    describe('锁定日的提成与经营分析一致', () => {
+      const AMOUNT_COLUMN = 3;
+      /** 同一位师傅两张工单：第一张登记后锁定当日工资，第二张在锁定后补登记。 */
+      async function settledDay(manualPricing = false) {
+        const worker = await facts.newWorker();
+        const [raised, late] = [await facts.releasedOrder([worker], workDay), await facts.releasedOrder([worker], workDay)];
+        await facts.register(raised.jobs[0]!.id, 'BACKFILL', workDay);
+        await lockPieceworkSettlement({ reporterId: worker.id, workDate: workDay, actor: facts.admin });
+        if (manualPricing) await db.productionJob.update({ where: { id: late.jobs[0]!.id }, data: { manualPricing: true } });
+        await facts.register(late.jobs[0]!.id, 'BACKFILL', workDay, { confirmedSettledDay: true });
+        await db.order.updateMany({ where: { id: { in: [raised.orderId, late.orderId] } }, data: { submittedAt: new Date() } });
+        return { worker, raised: { orderId: raised.orderId, jobId: raised.jobs[0]!.id }, late: { orderId: late.orderId, jobId: late.jobs[0]!.id } };
+      }
+      async function raise(jobId: string, workerId: string, increase: number) {
+        const wage = await db.productionWage.findFirst({ where: { jobId, workerId } });
+        const settled = wage?.amount ?? new Prisma.Decimal(200);
+        await allocateProductionWages({ jobId, requestKey: randomUUID(), reason: '核对后上调',
+          allocations: [{ workerId, amount: settled.plus(increase).toFixed(2), expectedRevision: wage?.revision ?? -1, expectedSettledAmount: settled.toFixed(2) }] }, facts.admin);
+      }
+      async function amounts(orderId: string) {
+        const today = todayShanghai();
+        const report = await getAnalyticsReport(facts.admin, parseAnalyticsFilters({ from: today, to: today, sales: facts.sales.id, view: 'costs' }), true);
+        const analytics = report.details.rows.find((row) => row[0]!.href === `/orders/${orderId}`)!;
+        const rows = (await exportOrders([orderId]))['生产任务']!;
+        expect(rows).toHaveLength(1);
+        return { exported: rows[0]!['计件金额'], analytics: analytics[AMOUNT_COLUMN]!.value };
+      }
+
+      it('上调的部分计入导出金额，补付关闭后不变', async () => {
+        const { worker, raised } = await settledDay();
+        expect(await amounts(raised.orderId)).toEqual({ exported: '200.00', analytics: '200.00' });
+        await raise(raised.jobId, worker.id, 50);
+        expect(await amounts(raised.orderId)).toEqual({ exported: '250.00', analytics: '250.00' });
+        const due = await db.productionWageSupplement.findFirstOrThrow({ where: { jobId: raised.jobId } });
+        await closeProductionWageSupplement({ supplementId: due.id, revision: due.revision, reason: '已线下补付' }, facts.admin);
+        expect(await amounts(raised.orderId)).toEqual({ exported: '250.00', analytics: '250.00' });
+      });
+
+      it('锁定后补登记的提成计入导出金额，再次上调和补付关闭后仍一致', async () => {
+        const { worker, late } = await settledDay();
+        expect(await db.productionWage.count({ where: { jobId: late.jobId } })).toBe(0);
+        expect(await amounts(late.orderId)).toEqual({ exported: '200.00', analytics: '200.00' });
+        await raise(late.jobId, worker.id, 30);
+        expect(await amounts(late.orderId)).toEqual({ exported: '230.00', analytics: '230.00' });
+        const review = await db.productionFactReview.findUniqueOrThrow({ where: { jobId: late.jobId }, include: { job: true } });
+        await reviewProductionFact({ jobId: late.jobId, jobRevision: review.job.revision, reviewRevision: review.revision, mode: 'DISMISS_WAGE', reason: '已线下补付' }, facts.admin);
+        expect(await amounts(late.orderId)).toEqual({ exported: '230.00', analytics: '230.00' });
+      });
+
+      it('补登记的提成尚未核定时导出留空', async () => {
+        const { late } = await settledDay(true);
+        expect((await amounts(late.orderId)).exported).toBeNull();
+      });
     });
   });
 

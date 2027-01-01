@@ -17,6 +17,19 @@ export function originalCommission(value: unknown): string | null {
 }
 
 /**
+ * 已结算原日补登记的负责人提成只冻结在核对记录里，没有工资行；核算工单提成时按此补计。
+ * undefined = 没有这样的提成，或负责人已有工资行（以工资行为准）；null = 提成未知，不按 0 处理。
+ */
+export function lateRegisteredOwnerCommission(
+  review: { status: string; evidence: unknown } | null,
+  job: { workerId: string; workDate: Date | null; wages: readonly { workerId: string; workDate: Date }[] },
+): string | null | undefined {
+  if (!review || !['WAGES_DUE', 'DISMISSED'].includes(review.status)) return undefined;
+  if (job.wages.some(wage => wage.workerId === job.workerId && wage.workDate.getTime() === job.workDate?.getTime())) return undefined;
+  return originalCommission(review.evidence);
+}
+
+/**
  * 业主 2026-12-04 规则 4：锁定日参与人已计提成基线（已结算工资或负责人补登提成，加此前补发）。
  * null = 原补登提成未知，调用方拒绝继续，不按 0 处理。
  */
