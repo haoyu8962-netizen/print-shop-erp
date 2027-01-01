@@ -278,3 +278,11 @@ it('hands the list filters and page to the breadcrumb parent instead of a page-h
   const plain = findElements(await DetailPage({ params: Promise.resolve({ id: bill.id }) }), (element) => element.type === BreadcrumbParent);
   expect(plain[0].props.href).toBe('/sales/bills');
 });
+
+it('只有补收、没有工单的账单也提供明细导出', async () => {
+  detail.mockResolvedValue({ ...bill, _count: { items: 0 }, items: [], adjustments: [{ id: 'adjustment-a', amount: new Decimal('30'),
+    credit: { sourceItem: { orderNoSnapshot: 'WO-SOURCE', bill: { id: 'bill-source', period: '2026-07' } } } }] });
+  const html = await renderDetail();
+  expect(html).toContain('WO-SOURCE');
+  expect(html).toContain('导出账单明细 CSV');
+});

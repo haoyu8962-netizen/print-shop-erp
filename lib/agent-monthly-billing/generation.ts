@@ -16,7 +16,7 @@ import {
   type ExecutionFence,
 } from '../execution-fence';
 import { lockSettlementCutoffExclusive } from '../finance/settlement-cutoff-lock';
-import { MONTHLY_BILLABLE_ORDER_WHERE } from './eligibility';
+import { MONTHLY_BILLABLE_ORDER_WHERE, UNBILLED_ORDER_WHERE } from './eligibility';
 import { AgentMonthlyBillingError, AgentMonthlyBillFrozenError } from './errors';
 import {
   lockAgentBill,
@@ -25,6 +25,7 @@ import {
 } from './locks';
 import { BILL_AMOUNT_MAX } from './limits';
 import {
+  agentBillPeriodOf,
   agentBillPeriodRange,
   assertClosedAgentBillPeriod,
 } from './period';
@@ -482,11 +483,12 @@ async function frozenBillResult(
 
 /**
  * 有补收尚未计入任何账单的销售，当月没有工单也要出账，否则这笔补收一直收不到。
- * 来源月份与本月之间还有草稿时补收归那张草稿，不为本月新建账单。只有抵扣时没有应收，不出账。
+ * 来源月份与本月之间还有草稿，或还有工单没有生成账单时，补收归那个月，不为本月新建账单。
+ * 只有抵扣时没有应收，不出账。
  */
 async function agentsAwaitingSurcharge(tx: Tx, period: string): Promise<string[]> {
-  const rows = await tx.$queryRaw<{ agentUserId: string }[]>`
-    SELECT DISTINCT source."agentUserId"
+  const waiting = await tx.$queryRaw<{ agentUserId: string; period: string }[]>`
+    SELECT DISTINCT source."agentUserId", source."period"
     FROM "AgentMonthlyBillCredit" credit
     JOIN "AgentMonthlyBillItem" item ON item."id" = credit."sourceItemId"
     JOIN "AgentMonthlyBill" source ON source."id" = item."billId"
@@ -501,7 +503,24 @@ async function agentsAwaitingSurcharge(tx: Tx, period: string): Promise<string[]
           AND draft."period" > source."period" AND draft."period" < ${period}
       )
   `;
-  return rows.map((row) => row.agentUserId);
+  if (waiting.length === 0) return [];
+  const agentIds = [...new Set(waiting.map((row) => row.agentUserId))];
+  const [unbilledOrders, bills] = await Promise.all([
+    tx.order.findMany({
+      where: { ...UNBILLED_ORDER_WHERE, submitterId: { in: agentIds }, settledAt: { lt: agentBillPeriodRange(period).start } },
+      select: { submitterId: true, settledAt: true },
+    }),
+    tx.agentMonthlyBill.findMany({
+      where: { agentUserId: { in: agentIds }, period: { lt: period } },
+      select: { agentUserId: true, period: true },
+    }),
+  ]);
+  const billed = new Set(bills.map((bill) => `${bill.agentUserId}:${bill.period}`));
+  const awaitingBill = unbilledOrders
+    .map((order) => ({ agentUserId: order.submitterId, period: agentBillPeriodOf(order.settledAt!) }))
+    .filter((order) => !billed.has(`${order.agentUserId}:${order.period}`));
+  return agentIds.filter((agentUserId) => waiting.some((row) => row.agentUserId === agentUserId &&
+    !awaitingBill.some((order) => order.agentUserId === agentUserId && order.period > row.period)));
 }
 
 /**

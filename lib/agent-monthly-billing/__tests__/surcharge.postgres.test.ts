@@ -122,6 +122,32 @@ postgres.sequential('agent bill surcharge · real schema and triggers (owner 202
     expect(await generate('1985-05', account)).toBeUndefined();
   });
 
+  it('较早月份还有工单没有出账时，不为之后没有工单的月份建立只有补收的账单', async () => {
+    const account = `${prefix}_earlier_orders`;
+    await db.user.create({ data: { id: account, username: account, displayName: '先生成后月', password: 'not-a-login-hash', role: Role.SALES } });
+    for (const period of ['1984-01', '1984-02']) {
+      const date = new Date(`${period}-15T04:00:00Z`);
+      await db.order.create({ data: {
+        orderNo: `${account}-${period}`, customName: '乱序生成', submitterId: account, createdById: adminId, submitterRole: 'SALES',
+        settlementType: 'EXTERNAL_SALES', billingMode: 'CHARGE', status: 'SETTLED', pricingStatus: 'ADMIN_CONFIRMED',
+        pricingConfirmedAt: date, pricingConfirmedById: adminId, priceRevision: 1, processingAmount: '100', totalAmount: '100',
+        confirmedFee: '100', settledFee: '100', shippedAt: date, settledAt: date, settlementContractVersion: 2,
+      } });
+    }
+    const generate = async (period: string) =>
+      (await generateAgentMonthlyBillsForPeriod(period, admin)).generated.find((bill) => bill.agentUserId === account);
+    const january = await generate('1984-01');
+    await confirmCurrentBill(january!.billId, admin);
+    const item = await db.agentMonthlyBillItem.findFirstOrThrow({ where: { billId: january!.billId } });
+    await createAgentMonthlyBillCredit({ expectedBillId: january!.billId, sourceItemId: item.id, direction: 'SURCHARGE', amount: '6.20',
+      reason: '漏收', idempotencyKey: randomUUID() }, admin);
+
+    expect(await generate('1984-03')).toBeUndefined();
+    expect(await generate('1984-02')).toMatchObject({ orderCount: 1, totalAmount: '106.20' });
+    expect(await generate('1984-03')).toBeUndefined();
+    expect(await db.agentMonthlyBill.count({ where: { agentUserId: account } })).toBe(2);
+  });
+
   it('moves provisional adjustments to the first eligible draft if it is generated later, then freezes only the corrected figures', async () => {
     const account = `${prefix}_out_of_order`;
     await db.user.create({ data: { id: account, username: account, displayName: '乱序账期', password: 'not-a-login-hash', role: Role.SALES } });
