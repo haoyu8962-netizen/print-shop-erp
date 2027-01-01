@@ -71,7 +71,7 @@ describe('proof preview uses the published blank sale gate', () => {
     expect(mocks.catalog).toHaveBeenCalledExactlyOnceWith(tx, expect.objectContaining({ shipments: [
       { shipmentKey: '1', province: '浙江', itemQuantities: { 'proof:1:': 3 } },
       { shipmentKey: '2', province: '广东', itemQuantities: { 'proof:1:': 2 } },
-    ] }));
+    ] }), expect.anything());
   });
   it.each(['missing', 'stopped'])('rejects %s blank prices during preview', async (state) => {
     mocks.snapshot.mockResolvedValue({ ...CREATE_ORDER_GOLDEN_SNAPSHOT,
