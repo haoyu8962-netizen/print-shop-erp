@@ -49,6 +49,7 @@ const mocks = vi.hoisted(() => {
     orderWorkflowDecision: { findFirst: vi.fn() },
     product: { findMany: vi.fn() },
     material: { findMany: vi.fn() },
+    craft: { findMany: async () => ['SINGLE', 'DOUBLE', 'TRIPLE'].map((count) => ({ id: `craft-${count}`, code: `FLAT_FOIL_${count}`, isActive: true })) },
     orderItem: { update: vi.fn(), create: vi.fn(), findMany: vi.fn() },
     orderItemPlateDetail: { findMany: vi.fn(), update: vi.fn() },
     orderPackagingGroup: { update: vi.fn() },

@@ -123,6 +123,7 @@ import {
   type OrderChangeCatalogIdentity,
   type OrderChangeCatalogProduct,
 } from './change-request-catalog-identity';
+import { resolveChangedItemCrafts } from './change-request-crafts';
 import { reconcileSampleWeightBasis } from './sample-weight-basis';
 
 const CHANGEABLE_ORDER_STATUSES = ORDER_MODIFIABLE_STATUSES;
@@ -920,6 +921,8 @@ type NormalizedProposedItemChange = ProposedItemChange & {
 
 type ResolvedProposedItemChange = NormalizedProposedItemChange & {
   catalogIdentity: OrderChangeCatalogIdentity | null;
+  /** 修改后的工艺；专版平烫的颜色数量变化时随之更换。 */
+  crafts: string[];
 };
 
 function hasDefinedFoilSides(change: ProposedItemChange): boolean {
@@ -988,6 +991,9 @@ async function resolveProposedChangeCatalogIdentities(
   itemById: ReadonlyMap<
     string,
     FoilFactSource & {
+      name: string;
+      crafts: string[];
+      foilTechnique: import('../../generated/prisma/client').OrderFoilTechnique;
       pricingRoute: OrderItemPricingRoute;
       paperType: string | null;
       paperWeightGsm: number | null;
@@ -1123,7 +1129,11 @@ async function resolveProposedChangeCatalogIdentities(
       throw error;
     }
   }
-  return resolved;
+  const crafts = await resolveChangedItemCrafts(client, resolved.map((change) => ({
+    change,
+    source: itemById.get(change.operation === 'UPDATE' ? change.itemId : change.templateItemId)!,
+  })));
+  return resolved.map((change, index) => ({ ...change, crafts: crafts[index]! }));
 }
 
 /**
@@ -1141,6 +1151,7 @@ function toStoredProposedChange(
   delete stored.isDoubleColor;
   delete stored.foilFactsProvided;
   delete stored.catalogIdentity;
+  delete stored.crafts;
   if (stored.targetBlankIdentity) delete stored.specification;
   if (!change.foilFactsProvided && change.operation === 'UPDATE') {
     delete stored.frontFoilColors;
@@ -3163,7 +3174,7 @@ function projectedQuoteItems(input: {
         paperType: item.paperType,
         paperWeightGsm: item.paperWeightGsm,
         quantity,
-        crafts: item.crafts,
+        crafts: change?.crafts ?? item.crafts,
         foilColors: foil.foilColors,
         frontFoilColors: foil.frontFoilColors,
         backFoilColors: foil.backFoilColors,
@@ -3207,7 +3218,7 @@ function projectedQuoteItems(input: {
         paperType: template.paperType,
         paperWeightGsm: template.paperWeightGsm,
         quantity: change.quantity,
-        crafts: template.crafts,
+        crafts: change.crafts,
         foilColors: change.foilColors,
         frontFoilColors: change.frontFoilColors,
         backFoilColors: change.backFoilColors,
@@ -3814,7 +3825,7 @@ function assertMergedPricingFactsValid(
       : item.productId,
     pricingRoute: item.pricingRoute,
     paperType: item.paperType,
-    crafts: item.crafts,
+    crafts: change.crafts,
     actualWidthMm: change.catalogIdentity
       ? change.catalogIdentity.actualWidthMm
       : (item.actualWidthMm?.toNumber() ?? null),
@@ -6373,6 +6384,7 @@ async function applyApprovedItemChangesInTx({
             : {}),
           ...(change.foilFactsProvided
             ? {
+                crafts: change.crafts,
                 frontFoilColors: change.frontFoilColors,
                 backFoilColors: change.backFoilColors,
                 foilColors: change.foilColors,
@@ -6419,7 +6431,7 @@ async function applyApprovedItemChangesInTx({
         paperType: template.paperType,
         paperWeightGsm: template.paperWeightGsm,
         quantity: change.quantity,
-        crafts: template.crafts,
+        crafts: change.crafts,
         frontFoilColors: change.frontFoilColors,
         backFoilColors: change.backFoilColors,
         foilColors: change.foilColors,
