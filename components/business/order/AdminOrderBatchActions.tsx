@@ -44,6 +44,7 @@ export function AdminOrderBatchActions({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const inFlightRef = useRef(false);
+  const unansweredRef = useRef<{ content: string; requestId: string } | null>(null);
   const [message, setMessage] = useState('');
   const batchResult = useAdminOrderBatchResult();
   const [confirmation, setConfirmation] = useState<{
@@ -80,14 +81,21 @@ export function AdminOrderBatchActions({
       ...(order.pendingPrintJobId ? { requestJobId: order.pendingPrintJobId } : {}),
       ...(command === 'COMPLETE_PRODUCTION' ? { expectedProductionJobs: order.pendingProductionJobs } : {}),
     }));
+    // 没有收到结果时保留编号，对同样的工单再次提交不会重复处理。
+    const content = JSON.stringify({ command, items });
+    if (unansweredRef.current?.content !== content) {
+      unansweredRef.current = { content, requestId: `workspace-${globalThis.crypto.randomUUID()}` };
+    }
+    const { requestId } = unansweredRef.current;
     batchResult.begin(command, reviewedOrders);
     startTransition(async () => {
       try {
         const result = await runAdminOrderBatchAction({
-          requestId: `workspace-${globalThis.crypto.randomUUID()}`,
+          requestId,
           command,
           items,
         });
+        unansweredRef.current = null;
         setMessage(resultMessage(result, reviewedOrders.length - eligible.length));
         batchResult.complete(result);
         // Success already revalidated /orders in the action response. Only

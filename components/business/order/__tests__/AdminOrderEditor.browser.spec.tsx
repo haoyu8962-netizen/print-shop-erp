@@ -642,19 +642,28 @@ describe('administrator edit design', () => {
     expect(second).toEqual(first);
     expect(second.pendingChargeResolutions).toMatchObject([{ amount: '45.67', reason: '物流商报价单' }]);
 
+    // 提交过的编号不用于改过的收费内容。
+    await page.getByRole('button', { name: '保存修改…', exact: true }).click();
+    await page.getByRole('textbox', { name: '第 1 票运费金额' }).fill('46.00');
+    await page.getByRole('button', { name: '补齐运费并重新核价' }).click();
+    await expect.element(page.getByRole('button', { name: '保存修改', exact: true })).toBeVisible();
+    const repriced = mocks.preview.mock.lastCall![0];
+    expect(repriced.requestId).not.toBe(first.requestId);
+    await page.getByRole('button', { name: '再改改' }).click();
+
     // 写法不同而提交的数量相同，改动后又改回，都视为没有变化。
     await quantity.fill('3000');
     await quantity.fill('02000');
     await page.getByRole('button', { name: '保存修改…', exact: true }).click();
-    await expect.element(page.getByRole('textbox', { name: '第 1 票运费金额' })).toHaveValue('45.67');
-    expect(mocks.preview.mock.lastCall![0].requestId).toBe(first.requestId);
+    await expect.element(page.getByRole('textbox', { name: '第 1 票运费金额' })).toHaveValue('46.00');
+    expect(mocks.preview.mock.lastCall![0].requestId).toBe(repriced.requestId);
 
     // 表单内容变化但没有触发变化事件时，不沿用。
     document.querySelector<HTMLInputElement>('#admin-order-edit-form [name="customName"]')!.value = '改名红包';
     await page.getByRole('button', { name: '保存修改…', exact: true }).click();
     await expect.element(page.getByRole('textbox', { name: '第 1 票运费金额' })).toHaveValue('');
     const renamed = mocks.preview.mock.lastCall![0].requestId;
-    expect(renamed).not.toBe(first.requestId);
+    expect(renamed).not.toBe(repriced.requestId);
 
     // 其他内容核对失败后再改回，也不恢复先前补填的运费。
     await page.getByRole('textbox', { name: '第 1 票运费金额' }).fill('50.00');

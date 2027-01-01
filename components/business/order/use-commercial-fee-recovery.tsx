@@ -12,9 +12,12 @@ type Action = (previous: Result, input: unknown) => Promise<OrderCommercialDetai
 const NETWORK_FAILURE =
   /^(Failed to fetch|Load failed|network error|Error in input stream|The network connection was lost\.?|NetworkError when attempting to fetch resource\.?)$/i;
 
+/** 响应不是 Server Action 结果时 Next 的固定说明；登录页属于这一种，纯文本的网关错误则带有自己的正文。 */
+const UNRECOGNIZED_RESPONSE = 'An unexpected response was received from the server.';
+
 /**
- * LOST：请求没有得到完整响应（断网、中断、超时）。
- * UNRECOGNIZED：收到的不是 Server Action 响应（网关错误页、登录页），Next 以普通 Error 抛出响应内容。
+ * LOST：请求没有得到完整响应（断网、中断、超时），或收到纯文本的网关错误。
+ * UNRECOGNIZED：收到的是网页（登录页或网关错误页）。
  * THROWN：Server Action 抛出的错误、Next 的跳转（都带 digest）和浏览器端程序错误，交给错误页。
  */
 function classifyFailure(error: unknown): 'LOST' | 'UNRECOGNIZED' | 'THROWN' {
@@ -22,7 +25,7 @@ function classifyFailure(error: unknown): 'LOST' | 'UNRECOGNIZED' | 'THROWN' {
   if (error.name === 'AbortError' || error.name === 'TimeoutError') return 'LOST';
   if (error.name === 'TypeError') return NETWORK_FAILURE.test(error.message) ? 'LOST' : 'THROWN';
   if (error.name !== 'Error') return 'THROWN';
-  return error.message === 'Connection closed.' ? 'LOST' : 'UNRECOGNIZED';
+  return error.message === UNRECOGNIZED_RESPONSE ? 'UNRECOGNIZED' : 'LOST';
 }
 
 export function useCommercialFeeRecovery() {

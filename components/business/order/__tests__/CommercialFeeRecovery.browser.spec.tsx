@@ -181,8 +181,8 @@ describe('服务器没有返回可识别的结果', () => {
     await expect.element(page.getByRole('button', { name: '添加费用', exact: true })).toBeDisabled();
   });
 
-  it('网关返回纯文本时同样保留费用输入', async () => {
-    sessionResponse.mockReturnValue(Response.json({ user: { id: 'owner' } }));
+  it('网关返回纯文本时保留费用输入并锁定，登录同时过期也一样', async () => {
+    sessionResponse.mockImplementation(() => Response.json(null));
     for (const body of ['502 Bad Gateway: upstream connection refused', 'no healthy upstream', '']) {
       actions.save.mockRejectedValue(new Error(body));
       flushSync(() => root.unmount());

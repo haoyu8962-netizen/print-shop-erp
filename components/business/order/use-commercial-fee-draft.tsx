@@ -48,8 +48,8 @@ export function useCommercialFeeDraft<Values extends Record<string, string>>(
     expectedPriceRevision: draft?.priceRevision ?? priceRevision,
     change,
     submit,
-    /** 保存和移除各有结果，只显示最近一次操作的。 */
-    isLatest: (action: Action) => latestAction === action,
+    /** 保存和移除各有结果，只显示最近一次操作的；结果未知时只显示核对提示。 */
+    isLatest: (action: Action) => latestAction === action && !recovery.hasUnknownResult,
     discard: () => setDraft(null),
     /** 核对后继续：改过的字段保留输入，其余字段采用最新内容。 */
     keepEdits: () =>

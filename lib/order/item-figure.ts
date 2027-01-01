@@ -31,6 +31,16 @@ export function orderItemFigureLabels(items: readonly NamedItemFigureSource[]): 
   }));
 }
 
+/** 修改申请快照中各款的款号，规则同上；没有可用编号时显示“—”。 */
+export function snapshotItemFigureLabels(items: readonly Record<string, unknown>[]): ReadonlyMap<unknown, string> {
+  const figures = items.map(snapshotItemFigure);
+  return new Map(items.map((item, index) => {
+    const figure = figures[index] ?? null;
+    const repeated = figure !== null && figures.filter((other) => other === figure).length > 1;
+    return [item.id, `${figure ?? '—'}${repeated && typeof item.name === 'string' ? `（${item.name}）` : ''}`];
+  }));
+}
+
 /**
  * 物流估重的说明随收费快照保存，其中用内部标识指明款式；显示时换成款号。
  * 说明的写法见 lib/price/external-order-charges.ts 的 weightItemLabel。
