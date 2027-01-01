@@ -92,6 +92,7 @@ import {
   ORDER_PRICING_STATUS,
   type OrderPricingStatusValue,
 } from './order/pricing-status';
+import { shipmentSequencesLabel, shipmentsMissingBillableWeight } from './order/shipment-weight';
 import { appendOrderPricingRevisionInTx } from './order/pricing-revision';
 import { REDUCTION_NEEDS_ADMIN_MESSAGE, reductionLimitMessageInTx } from './order/receivable-total';
 import {
@@ -2216,6 +2217,15 @@ async function finalizeExternalShipmentChargesInTx(
   })) {
     return;
   }
+  const assertBillableWeights = () => {
+    const missing = shipmentsMissingBillableWeight(
+      { billsLogistics: true, isSfCollect: chargeOrder.isSfCollect },
+      input.storedShipments.map((shipment) => ({ sequence: shipment.sequence, weightKg: input.trustedWeightByShipmentId.get(shipment.id) })),
+    );
+    if (missing.length > 0) {
+      throw new OrderInvariantError(`${shipmentSequencesLabel(missing.map((shipment) => shipment.sequence))} 还没有承运商最终计费重量，请先在“更正物流费用”中填写，再确认发货`);
+    }
+  };
   const expectedChargeCount = input.storedShipments.length * 2;
   if (standardCustomerCharges.length !== expectedChargeCount) {
     throw new OrderInvariantError(
@@ -2223,9 +2233,7 @@ async function finalizeExternalShipmentChargesInTx(
     );
   }
   if (standardCustomerCharges.some((charge) => hasFulfillmentPricingConfirmation(charge.pricingSnapshot))) {
-    if (!chargeOrder.isSfCollect && input.storedShipments.some((shipment) => !input.trustedWeightByShipmentId.get(shipment.id))) {
-      throw new OrderInvariantError('发货前必须填写每个地址的承运商最终计费重量');
-    }
+    assertBillableWeights();
     try {
       await finalizeConfirmedFulfillmentChargesForShipmentInTx(tx, {
         orderId: input.orderId, actorId: input.actorId, now: input.now,
@@ -2257,16 +2265,7 @@ async function finalizeExternalShipmentChargesInTx(
   if (priceBookIds.length !== 1) {
     throw new OrderInvariantError('快递/耗材收费未绑定唯一价目簿，暂不能发货');
   }
-  if (
-    !chargeOrder.isSfCollect &&
-    input.storedShipments.some(
-      (shipment) => !input.trustedWeightByShipmentId.get(shipment.id),
-    )
-  ) {
-    throw new OrderInvariantError(
-      '发货前必须填写每个地址的承运商最终计费重量',
-    );
-  }
+  assertBillableWeights();
 
   const existingByBusinessKey = new Map(
     standardCustomerCharges.map((charge) => [String(charge.businessKey), charge]),

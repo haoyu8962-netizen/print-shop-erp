@@ -14,7 +14,7 @@ describe('analytics cost evidence', () => {
   // 负责人补登记原提成只在核对凭证里；规则 4 选项 A 的待补发只记增量，成本须补计原提成。
   it('adds a late-registered owner commission once and keeps unknown amounts pending', async () => {
     const day = new Date('2026-12-04T00:00:00Z');
-    const late = (evidence: unknown, wages: unknown[] = []) => ({ evidence, job: { orderId: 'root', workerId: 'owner', workDate: day, wages } });
+    const late = (evidence: unknown, wages: unknown[] = []) => ({ status: 'WAGES_DUE', evidence, job: { orderId: 'root', workerId: 'owner', workDate: day, wages } });
     const bare = { ...row, tasks: BigInt(0), operations: BigInt(0), reports: BigInt(0), outsources: BigInt(0) };
     const known = await costReport(tx([bare], [], [], [late({ calculation: 'DAILY_MINIMUM_INCREMENT', lateCommissionAmount: '60.00', expectedAmount: '0.00' })]), [root], filters);
     expect(known.metrics[1].value).toBe('65.00'); expect(known.metrics[2].value).toBe('35.00');

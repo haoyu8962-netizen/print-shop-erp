@@ -61,11 +61,11 @@ describe('read-only analytics sources', () => {
     expect(findMany.mock.calls[0][0].where.items.some).toEqual(expected);
     expect(findMany.mock.calls[0][0].select.items).toBe(false);
   });
-  it('总览导出只读取产品分类', async () => {
+  it('总览导出只读取款式类型和产品分类', async () => {
     const findMany = vi.fn().mockResolvedValue([]);
     const tx = { order: { count: vi.fn().mockResolvedValue(0), findMany } } as unknown as AnalyticsTx;
     await readOrders(tx, filters);
-    expect(findMany.mock.calls[0][0].select.items).toEqual({ select: { product: { select: { category: true } } } });
+    expect(findMany.mock.calls[0][0].select.items).toEqual({ select: { pricingRoute: true, product: { select: { category: true } } } });
   });
   it('fills daily zeroes for both distinct event types', async () => {
     const tx = { $queryRaw: vi.fn().mockResolvedValue([{ day: '2026-10-02', count: BigInt(2), submitted: BigInt(3) }]) } as unknown as AnalyticsTx;

@@ -11,9 +11,23 @@ export function originalCommission(value: unknown): string | null {
   // 无日薪保底的旧证据只有 { expectedAmount, paidAmount }：补发额即原提成。带计算口径或提成字段的证据不回落。
   const legacy = !('lateCommissionAmount' in record) && !('calculation' in record);
   const amount = legacy ? record.expectedAmount : record.lateCommissionAmount;
-  if (typeof amount !== 'string') return null;
-  const parsed = new Decimal(amount);
-  return parsed.isFinite() && !parsed.isNegative() ? parsed.toFixed(2) : null;
+  // 无法识别的金额视为未知，不能中断同批其他工单的导出。
+  if (typeof amount !== 'string' || !/^\d+(\.\d+)?$/.test(amount)) return null;
+  return new Decimal(amount).toFixed(2);
+}
+
+/**
+ * 已结算原日补登记的负责人提成只冻结在核对记录里，没有工资行；核算工单提成时按此补计。
+ * undefined = 没有这样的提成，或负责人已有工资行（以工资行为准）；null = 提成未知，不按 0 处理。
+ * 误登记更正后留下的 0 元工资行不代表补登记的提成。
+ */
+export function lateRegisteredOwnerCommission(
+  review: { status: string; evidence: unknown } | null,
+  job: { workerId: string; workDate: Date | null; wages: readonly { workerId: string; workDate: Date; snapshot: unknown }[] },
+): string | null | undefined {
+  if (!review || !['WAGES_DUE', 'DISMISSED'].includes(review.status)) return undefined;
+  if (job.wages.some(wage => wage.workerId === job.workerId && wage.workDate.getTime() === job.workDate?.getTime() && !isCorrectedWage(wage.snapshot))) return undefined;
+  return originalCommission(review.evidence);
 }
 
 /**
@@ -21,18 +35,19 @@ export function originalCommission(value: unknown): string | null {
  * null = 原补登提成未知，调用方拒绝继续，不按 0 处理。
  */
 export function settledAllocationBaseline(input: {
-  wage: { amount: Decimal.Value | null; settlementId: string | null } | null;
+  wage: { amount: Decimal.Value | null; settlementId: string | null; snapshot: unknown } | null;
   ownerReview: { status: string; evidence: unknown } | null;
   priorSupplements: readonly Decimal.Value[];
 }): string | null {
+  if (input.wage && (!input.wage.settlementId || input.wage.amount === null)) throw new ProductionInputError('提成已调整或结算，请刷新后核对');
+  const lateRegistered = !!input.ownerReview && ['WAGES_DUE', 'DISMISSED'].includes(input.ownerReview.status);
   let base: Decimal;
-  if (input.wage) {
-    if (!input.wage.settlementId || input.wage.amount === null) throw new ProductionInputError('提成已调整或结算，请刷新后核对');
-    // An erroneous registration reversed to 0 stays a 0 baseline; a real later allocation is allowed.
-    base = new Decimal(input.wage.amount.toString());
+  // 误登记更正后的 0 元工资行以 0 为基线；同日另有负责人补登记时，基线是补登记的提成。
+  if (input.wage && !(lateRegistered && isCorrectedWage(input.wage.snapshot))) {
+    base = new Decimal(input.wage.amount!.toString());
   } else if (input.ownerReview && ['OPEN', 'CONFLICT'].includes(input.ownerReview.status)) {
     throw new ProductionInputError('历史生产待核对，请先核对后再登记提成');
-  } else if (input.ownerReview && ['WAGES_DUE', 'DISMISSED'].includes(input.ownerReview.status)) {
+  } else if (input.ownerReview && lateRegistered) {
     const commission = originalCommission(input.ownerReview.evidence);
     if (commission === null) return null;
     base = new Decimal(commission);

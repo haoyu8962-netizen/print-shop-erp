@@ -1,6 +1,8 @@
 import Decimal from 'decimal.js';
+import { Prisma } from '../../generated/prisma/client';
 import { Role } from '../../generated/prisma/enums';
 import { db } from '../db';
+import { countOrderProductLines } from '../order/product-line';
 import { currentShanghaiMonth, todayShanghai } from './shanghai-clock';
 
 // Owner dashboard chart data — pure server lib, no Prisma client types
@@ -165,18 +167,12 @@ export async function getSalesRanking(
 // ─────────────────────────────────────────────────────────────────────
 
 export type CategoryDistributionRow = {
-  // ProductCategory enum value 或 'UNCATEGORIZED'（OrderItem.productId
-  // 为空时归这桶）
+  // 产品线中文名，见 lib/order/product-line.ts
   category: string;
   orderCount: number;
 };
 
-/**
- * 本月按 `Order.submittedAt` 归属的工单 × 产品类目分布。
- *
- * 关键约束：count distinct orderId，避免一张工单多款式被重复计数。
- * OrderItem.productId 可空，null 进 UNCATEGORIZED 桶。
- */
+/** 本月按 `Order.submittedAt` 归属的产品线分布，同一工单在每条产品线只计一次，与经营分析使用同一分类。 */
 export async function getCategoryDistribution(
   now: Date = new Date(),
 ): Promise<CategoryDistributionRow[]> {
@@ -187,29 +183,11 @@ export async function getCategoryDistribution(
     `${mm === 12 ? yyyy! + 1 : yyyy}-${pad2(mm === 12 ? 1 : mm! + 1)}-01`,
   );
 
-  const rows = await db.$queryRaw<
-    Array<{ category: string; order_count: bigint }>
-  >`
-    SELECT
-      COALESCE(p.category::text, 'UNCATEGORIZED') AS category,
-      count(distinct oi."orderId") AS order_count
-    FROM "OrderItem" oi
-    LEFT JOIN "Product" p ON p.id = oi."productId"
-    JOIN "Order" o ON o.id = oi."orderId"
-    WHERE o."submittedAt" >= ${monthStart}
-      AND o."submittedAt" < ${monthEnd}
-      AND o.status != 'CANCELLED'
-    GROUP BY category
-    ORDER BY order_count DESC, category ASC
-  `;
-  // Secondary `category ASC` keeps pie slice / legend order stable
-  // when multiple categories have the same count. Without it PG chooses arbitrary tie-break order →
-  // visual baseline drifts + UI flickers across refreshes.
-
-  return rows.map((r) => ({
-    category: r.category,
-    orderCount: Number(r.order_count),
-  }));
+  const rows = await countOrderProductLines(
+    db,
+    Prisma.sql`o."submittedAt" >= ${monthStart} AND o."submittedAt" < ${monthEnd} AND o.status != 'CANCELLED'`,
+  );
+  return rows.map((row) => ({ category: row.name, orderCount: row.count }));
 }
 
 // ─── helpers ───

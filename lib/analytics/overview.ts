@@ -1,9 +1,8 @@
 import 'server-only';
 import { cache } from 'react';
 import { Prisma } from '@/generated/prisma/client';
-import type { ProductCategory } from '@/generated/prisma/enums';
-import { productCategoryLabel } from '@/lib/auth/role-labels';
 import { loadUnknownProcessingOrderIds } from '@/lib/order/export-amounts';
+import { countOrderProductLines } from '@/lib/order/product-line';
 import { analyticsRead, orderWhere, type AnalyticsActor } from './queries';
 import { processingAmountHint } from './reports';
 import { analyticsRange, analyticsUrl, type AnalyticsFilters } from './filters';
@@ -14,7 +13,7 @@ import { analyticsSalesCondition } from './sales-scope';
 export const getAnalyticsOverview = cache(async (actor: AnalyticsActor, filters: AnalyticsFilters) => analyticsRead(actor, async tx => {
   const { gte, lt } = analyticsRange(filters);
   const where = Prisma.sql`o."submittedAt" >= ${gte} AND o."submittedAt" < ${lt} AND o.status != 'CANCELLED' ${analyticsSalesCondition(filters.sales)}`;
-  const [totals, sales, categories] = await Promise.all([
+  const [totals, sales, productLines] = await Promise.all([
     tx.$queryRaw<Array<{ count: bigint; processing: string; pending: bigint; free: bigint }>>`
       SELECT count(*) AS count, COALESCE(sum(o."processingAmount"), 0)::text AS processing,
         count(*) FILTER (WHERE o."pricingStatus" = 'PENDING_ADMIN_CONFIRMATION') AS pending,
@@ -25,10 +24,7 @@ export const getAnalyticsOverview = cache(async (actor: AnalyticsActor, filters:
       JOIN "User" u ON u.id = CASE WHEN o."settlementType" = 'NO_CHARGE' THEN source."submitterId" ELSE o."submitterId" END
       WHERE ${where} AND o."processingAmount" > 0
       GROUP BY u.id, u."displayName" ORDER BY sum(o."processingAmount") DESC, u.id LIMIT 10`,
-    tx.$queryRaw<Array<{ category: string; count: bigint }>>`
-      SELECT COALESCE(p.category::text, 'UNCATEGORIZED') AS category, count(DISTINCT o.id) AS count
-      FROM "Order" o JOIN "OrderItem" i ON i."orderId" = o.id LEFT JOIN "Product" p ON p.id = i."productId"
-      WHERE ${where} GROUP BY p.category ORDER BY count(DISTINCT o.id) DESC, category`,
+    countOrderProductLines(tx, where),
   ]);
   const total = totals[0];
   // 只为待核价工单读取报价记录，范围与上面的汇总相同。
@@ -40,6 +36,6 @@ export const getAnalyticsOverview = cache(async (actor: AnalyticsActor, filters:
     { label: '免费工单', value: String(total?.free ?? 0), format: 'quantity' },
   ];
   const ranking: AnalyticsGroup[] = sales.map(row => ({ name: row.name, value: row.amount, count: Number(row.count), href: analyticsUrl(filters, { view: 'orders', sales: row.id }) }));
-  const distribution: AnalyticsGroup[] = categories.map(row => ({ name: row.category === 'UNCATEGORIZED' ? '未分类' : productCategoryLabel(row.category as ProductCategory), value: String(row.count), count: Number(row.count) }));
+  const distribution: AnalyticsGroup[] = productLines.map(row => ({ ...row, value: String(row.count) }));
   return { metrics, ranking, distribution };
 }));
