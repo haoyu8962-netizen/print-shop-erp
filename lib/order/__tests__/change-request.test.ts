@@ -55,6 +55,8 @@ const mocks = vi.hoisted(() => {
     orderPackagingGroup: { update: vi.fn() },
     orderPackagingGroupLine: { updateMany: vi.fn() },
     orderShipmentLine: { upsert: vi.fn(), create: vi.fn() },
+    // 已有生产记录，烫金颜色不能修改；没有生产记录的情形见 change-request-foil-count.postgres.test.ts。
+    productionJob: { findFirst: async () => ({ id: 'job' }) },
     productionOperation: { updateMany: vi.fn() },
     productionProgressStep: { updateMany: vi.fn() },
     orderCustomerCharge: {

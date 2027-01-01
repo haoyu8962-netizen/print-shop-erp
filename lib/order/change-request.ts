@@ -2948,13 +2948,14 @@ async function hasNoPlateFactsToPreserve(
     !(await tx.productionProgressStep.findFirst({ where, select }));
 }
 
-function assertProductionPlateFactsRemainScoped(input: {
-  status: OrderStatus;
-  foilColorsReplaceable: boolean;
+async function assertProductionPlateFactsRemainScoped(input: {
+  tx: Prisma.TransactionClient;
+  order: Parameters<typeof hasNoPlateFactsToPreserve>[1];
   changes: readonly ResolvedProposedItemChange[];
   itemById: ReadonlyMap<string, PricingProjectionItem>;
-}): void {
-  if (!PLATE_PRESERVING_PRODUCTION_STATUSES.has(input.status)) return;
+}): Promise<void> {
+  if (!PLATE_PRESERVING_PRODUCTION_STATUSES.has(input.order.status)) return;
+  let changesFoilColors = false;
   const unsafePlateFactChange = input.changes.some((change) => {
     const source = input.itemById.get(
       change.operation === 'UPDATE' ? change.itemId : change.templateItemId,
@@ -2992,12 +2993,13 @@ function assertProductionPlateFactsRemainScoped(input: {
       );
     }
     if (change.operation === 'ADD') return afterHasFoil;
-    return (
-      (beforeHasFoil || afterHasFoil) &&
-      ((foilFactsChanged && !input.foilColorsReplaceable) || plateIdentityChanged)
-    );
+    changesFoilColors ||= foilFactsChanged && (beforeHasFoil || afterHasFoil);
+    return (beforeHasFoil || afterHasFoil) && plateIdentityChanged;
   });
-  if (!unsafePlateFactChange) return;
+  if (
+    !unsafePlateFactChange &&
+    (!changesFoilColors || (await hasNoPlateFactsToPreserve(input.tx, input.order)))
+  ) return;
   throw new OrderChangeRequestError(
     '生产版本新增、移除或变更了无法安全沿用的烫金制版事实，现有历史制版费没有可验证的款式/生产世代归属，不能自动替换或重新计价；请新建工单并由管理员人工确认制版费',
   );
@@ -4230,9 +4232,9 @@ export async function previewOrderChangeRequestPricing(
     }
 
     const pricingChanged = hasPricingFactChanges(changes, itemById);
-    assertProductionPlateFactsRemainScoped({
-      status: request.order.status,
-      foilColorsReplaceable: await hasNoPlateFactsToPreserve(tx, request.order),
+    await assertProductionPlateFactsRemainScoped({
+      tx,
+      order: request.order,
       changes,
       itemById,
     });
@@ -5944,9 +5946,9 @@ async function prepareModificationQuoteInTx(
   input: ReviewOrderChangeRequestInput,
 ) {
   const pricingChanged = hasPricingFactChanges(changes, itemById);
-  assertProductionPlateFactsRemainScoped({
-    status: request.order.status,
-    foilColorsReplaceable: await hasNoPlateFactsToPreserve(tx, request.order),
+  await assertProductionPlateFactsRemainScoped({
+    tx,
+    order: request.order,
     changes,
     itemById,
   });
