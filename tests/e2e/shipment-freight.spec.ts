@@ -313,6 +313,43 @@ test('首票用顺丰寄付发货后，更正第二票重量不改首票的物�
   } finally { await context.close(); }
 });
 
+test('缺计费重量时首票可以先发货，最后一票按提示填写重量后才能确认', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const sales = await context.newPage();
+    for (const current of [page, sales]) current.on('pageerror', error => errors.push(error.message));
+    const id = await shipFirstAddress(page, sales, 'ZTO', 'ZT-WEIGHT-1');
+    const addresses = page.locator('#detail-delivery-records li').filter({ has: page.getByRole('textbox', { name: '运单号', exact: true }) });
+    const last = addresses.nth(1);
+    const ship = last.getByRole('button', { name: '确认该地址已发货', exact: true });
+    const register = async () => {
+      await last.getByRole('textbox', { name: '运单号', exact: true }).fill('ZT-WEIGHT-2');
+      await last.getByRole('combobox', { name: '物流公司', exact: true }).selectOption('ZTO');
+    };
+    await page.goto(`/orders/${id}`);
+    await expect(addresses.nth(0)).toContainText('本地址还没有计费重量，最后一个地址确认发货前须补齐。');
+    await expect(last).toContainText('地址 1、2 还没有计费重量，填写后才能确认发货');
+    await register();
+    await expect(ship).toBeDisabled();
+
+    await last.getByRole('link', { name: '填写计费重量', exact: true }).click();
+    const panel = page.locator('#fulfillment-pricing');
+    await expect(panel.getByRole('group', { name: '地址 1', exact: true })).toBeInViewport();
+    for (const sequence of [1, 2]) await panel.getByRole('group', { name: `地址 ${sequence}`, exact: true }).getByLabel('计费重量（kg）').fill('3');
+    await panel.getByRole('button', { name: '预览费用差额', exact: true }).click();
+    await panel.getByRole('button', { name: '确认物流费用', exact: true }).click();
+
+    await expect(last).not.toContainText('还没有计费重量', { timeout: 30_000 });
+    await register();
+    await ship.click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '确认发货', exact: true }).click();
+    await expect.poll(() => withDb(async db => (await db.query<{ status: string }>('SELECT status FROM "Order" WHERE id=$1', [id])).rows[0]!.status)).toBe('SETTLED');
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
 test('首票用中通发货后销售改为到付，首票仍为中通，管理员可更正首票单号', async ({ page, browser }) => {
   test.setTimeout(240_000);
   const errors: string[] = [];

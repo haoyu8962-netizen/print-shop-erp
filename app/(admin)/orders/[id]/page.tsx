@@ -84,6 +84,7 @@ import { SfCollectToggleForm } from '@/components/business/order/SfCollectToggle
 import { FulfillmentPricingReviewForm } from '@/components/business/order/FulfillmentPricingReviewForm';
 import { isFreightOnlyPricingPending } from '@/lib/order/fulfillment-pricing-policy';
 import { adminOrderFeeEntries } from '@/lib/order/admin-fee-entries';
+import { shipmentsMissingBillableWeight } from '@/lib/order/shipment-weight';
 import { DesignUploadPanel } from '@/components/business/order/DesignUploadPanel';
 import { signDesignReadUrl } from '@/lib/oss/read-url';
 import {
@@ -866,7 +867,12 @@ function renderAdminDetailDelivery(context: AdminDetailContext) {
     shippingRecoveryHref,
     shippingBlocker,
     shipmentAutoCompletion,
+    billsLogistics,
+    canReviewFulfillmentPricing,
+    needsFullFeeReview,
   } = context;
+  const missingWeightSequences = shipmentsMissingBillableWeight({ billsLogistics, isSfCollect: order.isSfCollect }, order.shipments)
+    .map((shipment) => shipment.sequence);
   return {
     shipments: (<Fragment key="shipments">{order.simpleProduction && <ProductionDeliverySummary orderId={order.id} version={order.workOrderVersion} />}<section id="shipment-registration" className="space-y-3">
         <h3 className="text-base font-semibold">
@@ -921,6 +927,8 @@ function renderAdminDetailDelivery(context: AdminDetailContext) {
                       trackingNo={shipment.trackingNo} carrierCode={shipment.carrierCode} carrierName={shipment.carrierName}
                       shipped={shipment.status === 'SHIPPED'} canConfirm={canShip} disabledReason={shipDisabledReason} autoCompletion={shipmentAutoCompletion}
                       lastPending={order.shipments.filter((row) => row.status !== 'SHIPPED').length === 1}
+                      sequence={shipment.sequence} missingWeightSequences={missingWeightSequences}
+                      weightHref={canReviewFulfillmentPricing && !needsFullFeeReview ? '#fulfillment-pricing' : null}
                       chargeable={isChargeableOrder}
                       amount={order.confirmedFee !== null ? formatMoneyPlain(order.confirmedFee) : '待核价'}
                       labels={shipment.labels.map((label) => ({ id: label.id, createdAt: label.createdAt.toISOString() }))}

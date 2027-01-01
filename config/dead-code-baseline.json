@@ -72,7 +72,6 @@
     "[\"knip\",\"components/ui-business/BatchActionResult.tsx\",\"types\",\"BatchActionResultItem\"]",
     "[\"knip\",\"components/ui-business/BatchActionResult.tsx\",\"types\",\"BatchActionResultStatus\"]",
     "[\"knip\",\"components/ui-business/ContentSkeleton.tsx\",\"types\",\"ContentSkeletonVariant\"]",
-    "[\"knip\",\"components/ui-business/DisabledReason.tsx\",\"types\",\"DisabledReasonCause\"]",
     "[\"knip\",\"components/ui-business/LongTaskReceipt.tsx\",\"types\",\"LongTaskReceiptHistoryItem\"]",
     "[\"knip\",\"components/ui-business/ReceiptNotice.tsx\",\"types\",\"ReceiptMessageResolver\"]",
     "[\"knip\",\"components/ui-business/index.ts\",\"exports\",\"EMPTY_NO_ACCESS_ACTION\"]",
