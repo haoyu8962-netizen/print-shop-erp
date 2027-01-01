@@ -103,11 +103,11 @@ export async function agreePrices(orderId: string, admin: FixtureActor, agreed: 
   } as Parameters<typeof finalizeOrderPricing>[0], admin);
 }
 
-/** 管理员在“更正物流费用”中登记各地址的实际重量并确认运费。 */
-export async function registerWeights(orderId: string, admin: FixtureActor, weights: string[]) {
+/** 管理员在“更正物流费用”中登记各地址的实际重量并确认运费；为 null 的地址不更正；页面提交全部地址，对应 ALL。 */
+export async function registerWeights(orderId: string, admin: FixtureActor, weights: (string | null)[], scope: 'CHANGED' | 'ALL' = 'CHANGED') {
   const order = await readPricedOrder(orderId);
-  const command = { orderId, isSfCollect: false, shipments: order.shipments.map((shipment, index) => ({ shipmentId: shipment.id,
-    destinationProvince: shipment.destinationProvince, weightKg: weights[index]!, shippingFee: null, customerChargeOverrideReason: null })) };
+  const command = { orderId, isSfCollect: false, shipments: order.shipments.flatMap((shipment, index) => weights[index] == null && scope === 'CHANGED' ? [] : [{ shipmentId: shipment.id,
+    destinationProvince: shipment.destinationProvince, weightKg: weights[index] ?? null, shippingFee: null, customerChargeOverrideReason: null }]) };
   const preview = await previewFulfillmentPricing(command, admin);
   if (!preview.canConfirm) throw new Error(preview.issues.join('；'));
   return finalizeFulfillmentPricing({ ...command, expectedOrderRevision: preview.expectedOrderRevision, expectedEditVersion: preview.expectedEditVersion,

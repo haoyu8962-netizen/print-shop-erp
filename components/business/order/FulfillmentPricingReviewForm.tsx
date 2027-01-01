@@ -179,6 +179,7 @@ export function FulfillmentPricingReviewForm({ orderId, currentValue, isPricingP
                 <option value="false">非到付（确认对客快递费）</option>
               </NativeSelect>
             </div>
+            {target ? null : <p className="text-xs text-muted-foreground">省份和重量都没有改动的地址，快递费留空时保留原金额和依据；有改动的，留空时按原物流计价依据计算。</p>}
             {target ? null : shipments.map((shipment) => {
               const prefix = `fulfillment-${shipment.id}`;
               return (
@@ -198,7 +199,7 @@ export function FulfillmentPricingReviewForm({ orderId, currentValue, isPricingP
                   </div>
                   <div className="min-w-0 space-y-1">
                     <label htmlFor={`${prefix}-fee`} className="text-xs font-medium">实际对客快递费（元，选填）</label>
-                    <Input id={`${prefix}-fee`} name="sfShipmentShippingFee" inputMode="decimal" placeholder="留空按原物流计价依据计算" />
+                    <Input id={`${prefix}-fee`} name="sfShipmentShippingFee" inputMode="decimal" placeholder="填写实际快递费" />
                   </div>
                   <div className="min-w-0 space-y-1">
                     <label htmlFor={`${prefix}-reason`} className="text-xs font-medium">收费调整说明</label>

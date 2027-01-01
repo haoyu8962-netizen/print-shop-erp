@@ -49,6 +49,13 @@ describe('new piecework settlement export', () => {
     );
   });
 
+  it('单次最多导出 31 天，超过时不读取数据', async () => {
+    await loadPieceworkSettlementExportData({ from: '2026-08-15', to: '2026-09-14' });
+    expect(findManyMock).toHaveBeenCalledTimes(1);
+    await expect(loadPieceworkSettlementExportData({ from: '2026-08-15', to: '2026-09-15' })).rejects.toThrow('单次最多导出 31 天');
+    expect(findManyMock).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects inverted or invalid date ranges before reading data', async () => {
     await expect(
       loadPieceworkSettlementExportData({

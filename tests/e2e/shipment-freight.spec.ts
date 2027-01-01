@@ -192,7 +192,7 @@ for (const [label, quantity, boxed] of[['2,200 件', 2200, false], ['未称重�
   } finally { await context.close(); }
 });
 
-test('2,200 件分两票更正重量时，留空快递费不能确认，填写实际运费和依据后才保存', async ({ page, browser }) => {
+test('2,200 件分两票更正一票重量时，该票留空快递费不能确认，填写实际运费和依据后才保存，另一票保留原运费', async ({ page, browser }) => {
   test.setTimeout(180_000);
   const errors: string[] = [];
   const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
@@ -213,24 +213,22 @@ test('2,200 件分两票更正重量时，留空快递费不能确认，填写�
     const confirm = panel.getByRole('button', { name: '确认物流费用', exact: true });
     await address(2).getByLabel('计费重量（kg）').fill('5');
     await preview.click();
-    await expect(panel.getByRole('alert').getByRole('listitem')).toHaveText([1, 2].map(sequence =>
-      `地址 ${sequence} 快递费仍待确认：整单总数量超过 2000 个，改走物流，运费待定；请填写实际快递费及依据`));
+    await expect(panel.getByRole('alert').getByRole('listitem')).toHaveText(
+      ['地址 2 快递费仍待确认：整单总数量超过 2000 个，改走物流，运费待定；请填写实际快递费及依据']);
     await expect(panel).toContainText('待补齐费用');
     await expect(confirm).toBeDisabled();
     expect(await freight(id)).toEqual(before);
 
-    for (const [sequence, amount] of [[1, '22.00'], [2, '24.50']] as const) {
-      await address(sequence).getByLabel('实际对客快递费（元，选填）').fill(amount);
-      await address(sequence).getByLabel('收费调整说明').fill('物流公司账单');
-    }
+    await address(2).getByLabel('实际对客快递费（元，选填）').fill('24.50');
+    await address(2).getByLabel('收费调整说明').fill('物流公司账单');
     await preview.click();
-    await expect(panel).toContainText('¥ 5.50');
+    await expect(panel).toContainText('¥ 3.50');
     await confirm.click();
-    await expect.poll(async () => (await freight(id)).shipments.map(row => row.shipping)).toEqual(['22.00', '24.50']);
+    await expect.poll(async () => (await freight(id)).shipments.map(row => row.shipping)).toEqual(['20.00', '24.50']);
     const after = await freight(id);
     expect(after.shipments.map(row => row.carton)).toEqual(before.shipments.map(row => row.carton));
     expect(after.total).toBe(after.details);
-    expect(Number(after.total) - Number(before.total)).toBeCloseTo(5.5, 2);
+    expect(Number(after.total) - Number(before.total)).toBeCloseTo(3.5, 2);
     // 物流费用区换成新价格版本后收起，结果仍要看得到。
     await expect(panel).not.toHaveAttribute('open', { timeout: 30_000 });
     await expect(page.locator('#detail-pricing-tools').getByRole('status').filter({ hasText: '物流费用已确认' })).toBeInViewport();

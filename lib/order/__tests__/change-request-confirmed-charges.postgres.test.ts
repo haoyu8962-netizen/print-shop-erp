@@ -5,6 +5,7 @@ import { editAdminOrder } from '../admin-edit';
 import { adminOrderEditSchema } from '../admin-edit-schema';
 import { previewOrderChangeRequestPricing } from '../change-request';
 import { saveOrderManualCharge } from '../commercial-details';
+import { finalizeFulfillmentPricing, previewFulfillmentPricing } from '../fulfillment-pricing';
 import {
   AGREED_REASON, agreePrices, amountDifferences, chargeOf, createSubmittedOrder, NO_DIFFERENCE, previewAndApprove, readPricedOrder,
   registerWeights, requestChange, resolvePendingCharges,
@@ -132,6 +133,88 @@ postgres.sequential('修改数量后的核定物流收费 · 真实数据库', {
     const shipping = chargeOf(order, 1, 'SHIPPING_FEE');
     expect(shipping.amount?.toFixed(2)).toBe(shipping.suggestedAmount?.toFixed(2));
     expect(shipping.overrideReason).toBeNull();
+  });
+
+  it('新建议恰好等于核定金额时保留核定依据，再次改数量仍须重新填写', async () => {
+    const orderId = await createSubmittedOrder(sales, { quantities: [1000], unitsPerBag: 10, packaging: 'SINGLE_STYLE' });
+    await agreePrices(orderId, admin, { shipping: { 0: '19.30' }, carton: { 0: '5.00' } });
+    const change = async (quantity: number) => (await requestChange(orderId, sales, [{ index: 0, quantity }])).id;
+
+    const { preview } = await previewAndApprove(await change(2000), admin);
+    expect(preview.pendingCharges).toEqual([]);
+    const saved = await readPricedOrder(orderId);
+    for (const [category, amount] of [['SHIPPING_FEE', '19.30'], ['PACKING_MATERIAL', '5.00']] as const) {
+      const charge = chargeOf(saved, 1, category);
+      expect([charge.amount?.toFixed(2), charge.suggestedAmount?.toFixed(2), charge.overrideReason]).toEqual([amount, amount, AGREED_REASON]);
+    }
+    expect(saved.totalAmount.toFixed(2)).toBe(preview.newTotal);
+    expect(amountDifferences(saved)).toEqual(NO_DIFFERENCE);
+
+    const requestId = await change(500);
+    const first = await previewOrderChangeRequestPricing(requestId, admin);
+    expect(first.pendingCharges.map((row) => [row.businessKey, row.previousAmount, row.previousReason, row.suggestedAmount])).toEqual([
+      [SHIPPING_1, '19.30', AGREED_REASON, '5.80'], [CARTON_1, '5.00', AGREED_REASON, '1.00'],
+    ]);
+    await previewAndApprove(requestId, admin, resolvePendingCharges(first, { [SHIPPING_1]: '5.80', [CARTON_1]: '5.00' }));
+    const again = await previewOrderChangeRequestPricing(await change(1000), admin);
+    expect(again.pendingCharges.map((row) => [row.businessKey, row.previousAmount])).toEqual([[SHIPPING_1, '5.80'], [CARTON_1, '5.00']]);
+  });
+
+  it.each(['CHANGED', 'ALL'] as const)('只更正其他地址的重量时，恰好等于建议的议定运费仍按议定金额处理（提交范围 %s）', async (scope) => {
+    const orderId = await createSubmittedOrder(sales, { quantities: [1000], secondShipment: [500], unitsPerBag: 10, packaging: 'SINGLE_STYLE' });
+    await agreePrices(orderId, admin, { shipping: { 0: '10.30' } });
+    await previewAndApprove((await requestChange(orderId, sales, [{ index: 0, quantity: 1500 }])).id, admin);
+    await registerWeights(orderId, admin, [null, '4'], scope);
+    const first = await previewOrderChangeRequestPricing((await requestChange(orderId, sales, [{ index: 0, quantity: 1000 }])).id, admin);
+    expect(first.pendingCharges.map((row) => [row.businessKey, row.previousAmount])).toEqual([[SHIPPING_1, '10.30']]);
+  });
+
+  it.each(['CHANGED', 'ALL'] as const)('只更正其他地址时，与建议不同的核定运费保留金额和依据，以后改数量仍须核定（提交范围 %s）', async (scope) => {
+    const orderId = await createSubmittedOrder(sales, { quantities: [1500], secondShipment: [500], unitsPerBag: 10, packaging: 'SINGLE_STYLE' });
+    await registerWeights(orderId, admin, ['12', null]);
+    await agreePrices(orderId, admin, { shipping: { 0: '22.00' } });
+    const before = chargeOf(await readPricedOrder(orderId), 1, 'SHIPPING_FEE');
+    await registerWeights(orderId, admin, [null, '4'], scope);
+    const after = chargeOf(await readPricedOrder(orderId), 1, 'SHIPPING_FEE');
+    expect([after.amount?.toFixed(2), after.suggestedAmount?.toFixed(2), after.overrideReason]).toEqual(['22.00', before.suggestedAmount?.toFixed(2), AGREED_REASON]);
+
+    const next = await previewOrderChangeRequestPricing((await requestChange(orderId, sales, [{ index: 0, quantity: 1000 }])).id, admin);
+    expect(next.pendingCharges.map((row) => [row.businessKey, row.previousAmount, row.previousReason])).toEqual([[SHIPPING_1, '22.00', AGREED_REASON]]);
+  });
+
+  it('没有更正的地址只填了调整说明时，仍沿用核定金额和原依据', async () => {
+    const orderId = await createSubmittedOrder(sales, { quantities: [1000], secondShipment: [500], unitsPerBag: 10, packaging: 'SINGLE_STYLE' });
+    await agreePrices(orderId, admin, { shipping: { 0: '49.01' } });
+    const order = await readPricedOrder(orderId);
+    const command = { orderId, isSfCollect: false, shipments: order.shipments.map((shipment, index) => ({
+      shipmentId: shipment.id, destinationProvince: shipment.destinationProvince, weightKg: null,
+      shippingFee: index === 1 ? '23.47' : null, customerChargeOverrideReason: index === 1 ? '第二票新价' : '没有填写金额的说明',
+    })) };
+    const preview = await previewFulfillmentPricing(command, admin);
+    await finalizeFulfillmentPricing({ ...command, expectedOrderRevision: preview.expectedOrderRevision, expectedEditVersion: preview.expectedEditVersion,
+      expectedWorkOrderVersion: preview.expectedWorkOrderVersion, expectedPriceRevision: preview.expectedPriceRevision, previewToken: preview.previewToken, idempotencyKey: randomUUID() }, admin);
+    const saved = await readPricedOrder(orderId);
+    expect([1, 2].map((sequence) => { const charge = chargeOf(saved, sequence, 'SHIPPING_FEE'); return [charge.amount?.toFixed(2), charge.overrideReason]; }))
+      .toEqual([['49.01', AGREED_REASON], ['23.47', '第二票新价']]);
+  });
+
+  it('更正重量后重新计算的运费不再按议定金额处理', async () => {
+    const orderId = await createSubmittedOrder(sales, { quantities: [1000], unitsPerBag: 10, packaging: 'SINGLE_STYLE' });
+    await agreePrices(orderId, admin, { shipping: { 0: '19.30' } });
+    await previewAndApprove((await requestChange(orderId, sales, [{ index: 0, quantity: 2000 }])).id, admin);
+    await registerWeights(orderId, admin, ['12']);
+    const { preview } = await previewAndApprove((await requestChange(orderId, sales, [{ index: 0, quantity: 500 }])).id, admin);
+    expect(preview.pendingCharges).toEqual([]);
+  });
+
+  it('管理员重新核定为当时建议后，不再按协议金额处理', async () => {
+    const orderId = await createSubmittedOrder(sales, { quantities: [1000], unitsPerBag: 10, packaging: 'SINGLE_STYLE' });
+    await agreePrices(orderId, admin, { shipping: { 0: '19.30' } });
+    await previewAndApprove((await requestChange(orderId, sales, [{ index: 0, quantity: 2000 }])).id, admin);
+    for (const amount of ['25.00', '19.30']) await agreePrices(orderId, admin, { shipping: { 0: amount } });
+    const { preview } = await previewAndApprove((await requestChange(orderId, sales, [{ index: 0, quantity: 500 }])).id, admin);
+    expect(preview.pendingCharges).toEqual([]);
+    expect(chargeOf(await readPricedOrder(orderId), 1, 'SHIPPING_FEE').amount?.toFixed(2)).toBe('5.80');
   });
 
   it('只改每袋数量时保留全部核定物流收费', async () => {

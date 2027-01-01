@@ -109,7 +109,7 @@ import {
 import { hasExclusiveTrustedStructuredPlateCoverage } from './plate-charge-integrity';
 import { createOrderChangeApprovalToken } from './order-change-approval-token';
 import {
-  decideLogisticsCharges, logisticsChargeAdjustment, settledQuoteLineCodes,
+  decideLogisticsCharges, isAgreedCharge, logisticsChargeAdjustment, settledQuoteLineCodes,
   type LogisticsChargeCategory, type LogisticsChargeDecisions,
 } from './change-request-logistics';
 import {
@@ -2365,8 +2365,7 @@ async function prepareExternalLogisticsChargeRefresh(input: {
         '人工物流费缺少管理员或价格版本审计信息',
       );
     }
-    const administratorReason =
-      submitted?.reason ?? preserved?.overrideReason ?? null;
+    const administratorReason = submitted?.reason ?? preserved?.overrideReason ?? null;
     const finalizesCharge =
       charge.status === OrderCustomerChargeStatus.FINAL ||
       charge.status === OrderCustomerChargeStatus.WAIVED;
@@ -2393,6 +2392,7 @@ async function prepareExternalLogisticsChargeRefresh(input: {
           existing.pricingSnapshot,
           administratorConfirmed
             ? buildTrustedAdminChargePricingSnapshot({
+                agreedAmount: submitted !== undefined || isAgreedCharge(existing),
                 previous: refreshedChargeSnapshot(
                   charge.pricingSnapshot,
                   {
