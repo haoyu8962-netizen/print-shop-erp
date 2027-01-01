@@ -105,11 +105,12 @@ import {
   isTrustedAdminItemPricingSnapshot,
   isTrustedAdminPackagingPricingSnapshot,
   isTrustedAdminPricingSnapshot,
+  withAgreedAmount,
 } from './admin-pricing-snapshot';
 import { hasExclusiveTrustedStructuredPlateCoverage } from './plate-charge-integrity';
 import { createOrderChangeApprovalToken } from './order-change-approval-token';
 import {
-  decideLogisticsCharges, logisticsChargeAdjustment, settledQuoteLineCodes,
+  decideLogisticsCharges, isAgreedCharge, logisticsChargeAdjustment, settledQuoteLineCodes,
   type LogisticsChargeCategory, type LogisticsChargeDecisions,
 } from './change-request-logistics';
 import {
@@ -2358,6 +2359,8 @@ async function prepareExternalLogisticsChargeRefresh(input: {
     }
     const administratorReason =
       submitted?.reason ?? preserved?.overrideReason ?? null;
+    const markAgreed = (snapshot: Prisma.InputJsonObject) =>
+      submitted || isAgreedCharge(existing) ? withAgreedAmount(snapshot) : snapshot;
     const finalizesCharge =
       charge.status === OrderCustomerChargeStatus.FINAL ||
       charge.status === OrderCustomerChargeStatus.WAIVED;
@@ -2383,7 +2386,7 @@ async function prepareExternalLogisticsChargeRefresh(input: {
           input.calculation.input.isSfCollect,
           existing.pricingSnapshot,
           administratorConfirmed
-            ? buildTrustedAdminChargePricingSnapshot({
+            ? markAgreed(buildTrustedAdminChargePricingSnapshot({
                 previous: refreshedChargeSnapshot(
                   charge.pricingSnapshot,
                   {
@@ -2413,7 +2416,7 @@ async function prepareExternalLogisticsChargeRefresh(input: {
                   approvalReference: existing.approvalReference,
                   overrideReason: administratorReason,
                 },
-              })
+              }))
             : refreshedChargeSnapshot(
                 charge.pricingSnapshot,
                 {

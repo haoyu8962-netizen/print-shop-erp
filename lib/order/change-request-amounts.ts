@@ -6,7 +6,7 @@ import {
   type AdminPackagingPricingSnapshotFacts,
 } from './admin-pricing-snapshot';
 import {
-  isAdminConfirmedCharge,
+  isAgreedCharge,
   LOGISTICS_CHARGE_CATEGORIES,
   logisticsBusinessKey,
   sameMoney,
@@ -180,7 +180,7 @@ export function collectAmountChanges(input: AmountPlanInput & {
           kind: 'CHARGE', key, label: pendingChargeLabel({ categoryCode, shipmentSequence: shipment.sequence }),
           before: charge.amount === null ? null : String(charge.amount),
           after: reviewKeys.has(key) ? (resolutions.get(key)?.amount ?? null) : (suggestions.get(key)?.amount ?? '0.00'),
-          confirmed: isAdminConfirmedCharge(charge) && negotiated(true, charge.amount, charge.suggestedAmount),
+          confirmed: isAgreedCharge(charge),
           reason: charge.overrideReason,
         });
       }

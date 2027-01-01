@@ -91,6 +91,15 @@ export function buildTrustedAdminPricingSnapshot(args: {
   } as Prisma.InputJsonObject;
 }
 
+/** 标记这次确认的是议定金额；金额恰好等于系统建议时，以此与直接确认建议金额区分。 */
+export function withAgreedAmount(snapshot: Prisma.InputJsonObject): Prisma.InputJsonObject {
+  return { ...snapshot, confirmation: { ...record(snapshot.confirmation), agreedAmount: true } } as Prisma.InputJsonObject;
+}
+
+export function isAgreedAmountSnapshot(value: unknown): boolean {
+  return record(record(value).confirmation).agreedAmount === true;
+}
+
 export type AdminChargePricingSnapshotFacts = {
   orderId: string;
   businessKey: string;
