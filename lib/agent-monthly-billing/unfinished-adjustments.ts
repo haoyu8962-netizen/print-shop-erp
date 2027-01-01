@@ -3,8 +3,9 @@ import type { Prisma } from '../../generated/prisma/client';
 import { AgentMonthlyBillStatus } from '../../generated/prisma/enums';
 import { db } from '../db';
 import { BILL_AMOUNT_MAX } from './limits';
+import { readUngeneratedPeriods } from './ungenerated-periods';
 
-type ReadClient = Pick<Prisma.TransactionClient, 'agentMonthlyBill' | 'agentMonthlyBillCredit'>;
+type ReadClient = Pick<Prisma.TransactionClient, 'agentMonthlyBill' | 'agentMonthlyBillCredit' | 'order'>;
 
 type UnfinishedAdjustment = {
   creditId: string;
@@ -16,7 +17,7 @@ type UnfinishedAdjustment = {
 
 /**
  * 找出已保存、但本应计入现有草稿却尚未计入的抵扣或补收。
- * 没有后续草稿、草稿已无可抵扣金额、补收超出账单上限都属于正常等待，不在此列。
+ * 没有后续草稿、草稿已无可抵扣金额、补收超出账单上限、补收留给尚未出账的较早月份，都属于正常等待，不在此列。
  * 每次生成、确认、更正都会重新分摊，因此结果非空只说明录入后的分摊中断或仍在进行。
  */
 export async function findUnfinishedAdjustments(
@@ -31,8 +32,10 @@ export async function findUnfinishedAdjustments(
       period: { gt: source.period },
     },
     select: {
+      period: true,
       memberSubtotal: true,
       totalAmount: true,
+      _count: { select: { items: true } },
       adjustments: { where: { amount: { gt: 0 } }, select: { amount: true } },
     },
     orderBy: [{ period: 'asc' }, { id: 'asc' }],
@@ -44,6 +47,10 @@ export async function findUnfinishedAdjustments(
     new Decimal(earliest.memberSubtotal.toString()),
   );
   const creditable = drafts.some((draft) => new Decimal(draft.totalAmount.toString()).gt(0));
+
+  // 与分摊规则一致：没有工单的草稿不计入应留给较早未出账月份的补收。
+  const surchargeReserved = earliest._count.items === 0 &&
+    (await readUngeneratedPeriods(client, [source.agentUserId], earliest.period)).some((row) => row.period > source.period);
 
   const credits = await client.agentMonthlyBillCredit.findMany({
     where: { sourceItemId: source.itemId },
@@ -62,7 +69,7 @@ export async function findUnfinishedAdjustments(
     if (remaining.lte(0)) return false;
     return requested.isNegative()
       ? creditable
-      : earliestCharges.plus(remaining).lte(BILL_AMOUNT_MAX);
+      : !surchargeReserved && earliestCharges.plus(remaining).lte(BILL_AMOUNT_MAX);
   }).map((credit) => ({
     creditId: credit.id,
     requestedAmount: new Decimal(credit.requestedAmount.toString()).toFixed(2),

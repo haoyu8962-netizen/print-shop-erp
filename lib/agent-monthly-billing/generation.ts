@@ -16,7 +16,7 @@ import {
   type ExecutionFence,
 } from '../execution-fence';
 import { lockSettlementCutoffExclusive } from '../finance/settlement-cutoff-lock';
-import { MONTHLY_BILLABLE_ORDER_WHERE, UNBILLED_ORDER_WHERE } from './eligibility';
+import { MONTHLY_BILLABLE_ORDER_WHERE } from './eligibility';
 import { AgentMonthlyBillingError, AgentMonthlyBillFrozenError } from './errors';
 import {
   lockAgentBill,
@@ -25,10 +25,10 @@ import {
 } from './locks';
 import { BILL_AMOUNT_MAX } from './limits';
 import {
-  agentBillPeriodOf,
   agentBillPeriodRange,
   assertClosedAgentBillPeriod,
 } from './period';
+import { readUngeneratedPeriods } from './ungenerated-periods';
 import type {
   AgentMonthlyBillActor,
   AgentMonthlyBillGenerationResult,
@@ -221,24 +221,6 @@ async function recalculateDraftTotals(
     adjustmentAmount: adjustmentAmount.toFixed(2),
     totalAmount: totalAmount.toFixed(2),
   };
-}
-
-/** 账期之前有工单结算、但还没有生成账单的月份。 */
-async function readUngeneratedPeriods(tx: Tx, agentIds: string[], period: string) {
-  const [orders, bills] = await Promise.all([
-    tx.order.findMany({
-      where: { ...UNBILLED_ORDER_WHERE, submitterId: { in: agentIds }, settledAt: { lt: agentBillPeriodRange(period).start } },
-      select: { submitterId: true, settledAt: true },
-    }),
-    tx.agentMonthlyBill.findMany({
-      where: { agentUserId: { in: agentIds }, period: { lt: period } },
-      select: { agentUserId: true, period: true },
-    }),
-  ]);
-  const generated = new Set(bills.map((bill) => `${bill.agentUserId}:${bill.period}`));
-  return orders
-    .map((order) => ({ agentUserId: order.submitterId, period: agentBillPeriodOf(order.settledAt!) }))
-    .filter((order) => !generated.has(`${order.agentUserId}:${order.period}`));
 }
 
 /**
@@ -506,7 +488,8 @@ async function frozenBillResult(
 
 /**
  * 有补收尚未计入任何账单的销售，当月没有工单也要出账，否则这笔补收一直收不到。
- * 来源月份与本月之间还有草稿，或还有工单没有生成账单时，补收归那个月，不为本月新建账单。
+ * 来源月份之后已有草稿时补收计入那张草稿；与本月之间还有工单没有生成账单时，补收留给那个月。
+ * 两种情况都不为本月新建账单。
  * 只有抵扣时没有应收，不出账。
  */
 async function agentsAwaitingSurcharge(tx: Tx, period: string): Promise<string[]> {
@@ -523,7 +506,7 @@ async function agentsAwaitingSurcharge(tx: Tx, period: string): Promise<string[]
       AND NOT EXISTS (
         SELECT 1 FROM "AgentMonthlyBill" draft
         WHERE draft."agentUserId" = source."agentUserId" AND draft."status" = 'DRAFT'
-          AND draft."period" > source."period" AND draft."period" < ${period}
+          AND draft."period" > source."period"
       )
   `;
   if (waiting.length === 0) return [];

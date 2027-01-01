@@ -172,8 +172,37 @@ postgres.sequential('agent bill surcharge · real schema and triggers (owner 202
     }
     const april = await generate('1983-04');
     expect(april).toMatchObject({ orderCount: 0, totalAmount: '2.22' });
+    // 一月的补收在等二月出账，不算计入中断，同一工单可以继续录入。
+    const source = await db.agentMonthlyBillItem.findFirstOrThrow({ where: { billId: bills[0]! } });
+    await createAgentMonthlyBillCredit({ expectedBillId: bills[0]!, sourceItemId: source.id, direction: 'SURCHARGE', amount: '0.03',
+      reason: '再次漏收', idempotencyKey: randomUUID() }, admin);
     expect((await confirmCurrentBill(april!.billId, admin)).totalAmount).toBe('2.22');
-    expect(await generate('1983-02')).toMatchObject({ orderCount: 1, totalAmount: '111.10' });
+    expect(await generate('1983-02')).toMatchObject({ orderCount: 1, totalAmount: '111.13' });
+  });
+
+  it('补收已保存、尚未计入已有的后月草稿时生成较早月份，不另建账单，也不留下空账单', async () => {
+    const account = `${prefix}_saved_only`;
+    await db.user.create({ data: { id: account, username: account, displayName: '计入前生成', password: 'not-a-login-hash', role: Role.SALES } });
+    const date = new Date('1982-01-15T04:00:00Z');
+    await db.order.create({ data: {
+      orderNo: account, customName: '计入前生成', submitterId: account, createdById: adminId, submitterRole: 'SALES',
+      settlementType: 'EXTERNAL_SALES', billingMode: 'CHARGE', status: 'SETTLED', pricingStatus: 'ADMIN_CONFIRMED',
+      pricingConfirmedAt: date, pricingConfirmedById: adminId, priceRevision: 1, processingAmount: '100', totalAmount: '100',
+      confirmedFee: '100', settledFee: '100', shippedAt: date, settledAt: date, settlementContractVersion: 2,
+    } });
+    const generate = async (period: string) =>
+      (await generateAgentMonthlyBillsForPeriod(period, admin)).generated.find((bill) => bill.agentUserId === account);
+    const january = await generate('1982-01');
+    await confirmCurrentBill(january!.billId, admin);
+    const item = await db.agentMonthlyBillItem.findFirstOrThrow({ where: { billId: january!.billId } });
+    await createAgentMonthlyBillCredit({ expectedBillId: january!.billId, sourceItemId: item.id, direction: 'SURCHARGE', amount: '3.21',
+      reason: '漏收', idempotencyKey: randomUUID() }, admin);
+    expect(await generate('1982-03')).toMatchObject({ totalAmount: '3.21' });
+    // 录入分两步：记录先保存，再计入草稿。这里停在两步之间。
+    await db.agentMonthlyBillCredit.create({ data: { sourceItemId: item.id, requestedAmount: '4.56', reason: '又漏收', idempotencyKey: randomUUID(), createdById: adminId } });
+    expect(await generate('1982-02')).toBeUndefined();
+    expect(await generate('1982-03')).toMatchObject({ totalAmount: '7.77' });
+    expect(await db.agentMonthlyBill.count({ where: { agentUserId: account } })).toBe(2);
   });
 
   it('moves provisional adjustments to the first eligible draft if it is generated later, then freezes only the corrected figures', async () => {
