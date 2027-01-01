@@ -60,14 +60,17 @@ test('历史日薪选仅未发后，导出只包含未发工资', async ({ page 
   expect(errors).toEqual([]);
 });
 
-test('历史日薪与计件结算区间导出包含首尾最多 366 天', async ({ page }) => {
+test('历史日薪最多导出 366 天，计件结算最多导出 31 天，首尾都计入', async ({ page }) => {
   await login(page, { from: '/owner/salary/daily' });
-  for (const path of ['/api/salary/piecework/export', '/api/salary/piecework-settlements/export']) {
-    const longest = await page.request.get(`${path}?from=2024-01-01&to=2024-12-31`);
+  for (const [path, days, last, over] of [
+    ['/api/salary/piecework/export', 366, '2024-12-31', '2025-01-01'],
+    ['/api/salary/piecework-settlements/export', 31, '2024-01-31', '2024-02-01'],
+  ] as const) {
+    const longest = await page.request.get(`${path}?from=2024-01-01&to=${last}`);
     expect(longest.status()).toBe(200);
-    const tooLong = await page.request.get(`${path}?from=2024-01-01&to=2025-01-01`);
+    const tooLong = await page.request.get(`${path}?from=2024-01-01&to=${over}`);
     expect(tooLong.status()).toBe(400);
-    expect(await tooLong.json()).toEqual({ error: '单次最多导出 366 天' });
+    expect(await tooLong.json()).toEqual({ error: `单次最多导出 ${days} 天` });
   }
 });
 
