@@ -62,6 +62,13 @@ describe('getTodayOrderStats', () => {
     );
   });
 
+  it('今日提交和其中的急单都不含已取消工单，与经营分析一致', async () => {
+    dbMock.order.count.mockResolvedValue(0);
+    await getTodayOrderStats(new Date('2026-04-25T08:00:00Z'));
+    const calls = dbMock.order.count.mock.calls.map(([args]) => args.where);
+    expect(calls.slice(0, 2).map((where) => where.status)).toEqual([{ not: 'CANCELLED' }, { not: 'CANCELLED' }]);
+  });
+
   it('urgentSubmittedToday 需 isUrgent: true 过滤', async () => {
     dbMock.order.count.mockResolvedValue(0);
     await getTodayOrderStats(new Date('2026-04-25T08:00:00Z'));
