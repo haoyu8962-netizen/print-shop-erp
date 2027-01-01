@@ -3263,6 +3263,21 @@ function projectPackagingUnits(
   }));
 }
 
+/**
+ * 已提交工单用的纸早已确定，原款式的纸张之后缺货不妨碍改数量。草稿和被驳回的工单
+ * 还要重新提交；新增款式和改选规格的款式按新选用的纸张检查供应状态。
+ */
+function submittedPaperItemKeys(input: {
+  orderStatus: OrderStatus;
+  items: readonly { id: string }[];
+  changes: readonly ResolvedProposedItemChange[];
+}): ReadonlySet<string> {
+  if (input.orderStatus === OrderStatus.DRAFT || input.orderStatus === OrderStatus.REJECTED) return new Set();
+  const reselected = new Set(input.changes.flatMap((change) =>
+    change.operation === 'UPDATE' && change.catalogIdentity ? [change.itemId] : []));
+  return new Set(input.items.flatMap((item) => reselected.has(item.id) ? [] : [item.id]));
+}
+
 async function calculateProjectedOrderQuote(input: {
   client: Prisma.TransactionClient;
   now: Date;
@@ -3301,6 +3316,7 @@ async function calculateProjectedOrderQuote(input: {
     calculation = await calculateCreateOrderQuoteFromCatalogInTx(input.client, {
       now: input.now,
       historicalBlankItems: canConfirmHistoricalBlankPrice(input.orderStatus) ? input.items : undefined,
+      submittedPaperItemKeys: input.preserveAdminConfirmedManual ? undefined : submittedPaperItemKeys(input),
       facts: {
         items: projectedItems.map((item) => item.facts),
         packagingGroups: projectPackagingUnits(input.packagingGroups, input.changes).map((group) => ({
@@ -5101,6 +5117,7 @@ async function cancellationSettlementReferenceInTx(
     calculation = await calculateCreateOrderQuoteFromCatalogInTx(tx, {
       now,
       historicalBlankItems: request.order.items,
+      submittedPaperItemKeys: new Set(request.order.items.map((item) => item.id)),
       facts: {
         items: active.map((item) => ({
           ...item.facts,

@@ -8,7 +8,7 @@ import { loadExternalCreateOrderBootstrap } from '@/lib/order/create-order-boots
 import { parseExternalCreateOrderCommand } from '@/lib/order/external-create-order-command';
 import { buildExternalCreateOrderPayload } from '@/lib/order/external-create-order-payload';
 import { finalizeFulfillmentPricing, previewFulfillmentPricing } from '@/lib/order/fulfillment-pricing';
-import { createExternalOrderItem } from '@/lib/order/order-item-configuration';
+import { createExternalOrderItem, normalizeExternalOrderItem } from '@/lib/order/order-item-configuration';
 import { finalizeOrderPricing, previewOrderPricingReview } from '@/lib/order/pricing-review';
 import { addFixtureDesign, submitWithLatestQuote, type FixtureActor } from './external-order';
 
@@ -22,6 +22,8 @@ export type SubmittedOrderSpec = {
   unitsPerBag: number;
   /** EACH 表示每款单独一个包装组，否则全部款式放进同一组。 */
   packaging: PackagingMode | 'EACH';
+  /** 填写时全部款式改为专版，使用这种纸张；省略时为空白封。 */
+  customPaper?: { paperType: string; paperWeightGsm: number };
 };
 
 type ResolutionInput = NonNullable<Parameters<typeof reviewOrderChangeRequest>[0]['pendingChargeResolutions']>[number];
@@ -30,11 +32,21 @@ const PROVINCES = ['广东', '浙江'] as const;
 
 /** 经外部销售建单并提交的多款、多地址工单。 */
 export async function createSubmittedOrder(sales: FixtureActor, spec: SubmittedOrderSpec): Promise<string> {
+  const id = await createPricedDraft(sales, spec);
+  await submitWithLatestQuote(id, sales);
+  return id;
+}
+
+/** 已补设计图、尚未提交的草稿。 */
+export async function createPricedDraft(sales: FixtureActor, spec: SubmittedOrderSpec): Promise<string> {
   const { options } = await loadExternalCreateOrderBootstrap();
   const crafts = await listActiveCraftOrderOptions();
-  const items = spec.quantities.map((quantity, index) => ({
-    ...createExternalOrderItem(crafts, options.products, options.papers, '亚金'), quantity, fig: index + 1, name: `款式 ${index + 1}`,
-  }));
+  const blank = createExternalOrderItem(crafts, options.products, options.papers, '亚金');
+  const base = spec.customPaper
+    ? { ...normalizeExternalOrderItem({ item: { ...blank, pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL' }, crafts, products: options.products,
+      paperMaterials: options.papers, resetPaper: true, resetSpecification: true }), ...spec.customPaper }
+    : blank;
+  const items = spec.quantities.map((quantity, index) => ({ ...base, quantity, fig: index + 1, name: `款式 ${index + 1}` }));
   const group = (mode: PackagingMode, itemUnitsPerBag: (number | null)[], quantity: number) =>
     ({ name: null, mode, actualBagCount: Math.ceil(quantity / spec.unitsPerBag), itemUnitsPerBag });
   const input = createOrderSchema.parse({
@@ -53,7 +65,6 @@ export async function createSubmittedOrder(sales: FixtureActor, spec: SubmittedO
   if (!command.success) throw new Error(JSON.stringify(command));
   const created = await createOrder(command.data, sales);
   for (const itemId of created.itemIds) await addFixtureDesign(itemId, sales.id);
-  await submitWithLatestQuote(created.id, sales);
   return created.id;
 }
 

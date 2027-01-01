@@ -134,6 +134,8 @@ export async function calculateCreateOrderQuoteFromCatalogInTx(
     facts: CreateOrderQuoteFactsAdapterInput;
     includeOrderCharges: boolean;
     historicalBlankItems?: readonly HistoricalBlankItem[];
+    /** 已提交工单中纸张没有改动的原款式，缺货不影响计价。 */
+    submittedPaperItemKeys?: ReadonlySet<string>;
   },
 ): Promise<CatalogCreateOrderQuoteCalculation> {
   try {
@@ -148,7 +150,7 @@ export async function calculateCreateOrderQuoteFromCatalogInTx(
     const catalogInput = await buildCreateOrderQuoteInputFromCatalog(
       tx,
       args.facts,
-      { historicalBlankItemKeys: new Set(historical.keys()) },
+      { historicalBlankItemKeys: new Set(historical.keys()), submittedPaperItemKeys: args.submittedPaperItemKeys },
     );
     const input: PureCreateOrderQuoteInput = {
       ...catalogInput,

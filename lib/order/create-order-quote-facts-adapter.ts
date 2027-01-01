@@ -631,7 +631,11 @@ function trustedWeight(
 export async function buildCreateOrderQuoteInputFromCatalog(
   client: CreateOrderQuoteFactsReadClient,
   input: CreateOrderQuoteFactsAdapterInput,
-  options: { historicalBlankItemKeys?: ReadonlySet<string> } = {},
+  options: {
+    historicalBlankItemKeys?: ReadonlySet<string>;
+    /** 已提交工单中纸张没有改动的原款式：纸张缺货仍可计价，停用仍然拒绝。 */
+    submittedPaperItemKeys?: ReadonlySet<string>;
+  } = {},
 ): Promise<CreateOrderQuoteInput> {
   const itemKeys = input.items.map((item) => item.itemKey.trim());
   if (
@@ -706,6 +710,7 @@ export async function buildCreateOrderQuoteInputFromCatalog(
   const productRows = products as CatalogProduct[];
   const craftRows = crafts as CatalogCraft[];
   const paperRows = papers as CatalogPaper[];
+  const paperRowsIgnoringStock = paperRows.map((paper) => ({ ...paper, outOfStock: false }));
   const productById = new Map(
     productRows.map((product) => [product.id, product]),
   );
@@ -770,7 +775,8 @@ export async function buildCreateOrderQuoteInputFromCatalog(
         );
       }
       const foilSides = resolveOrderItemFoilSides(item);
-      const paper = resolvePaperFacts({ item, product, papers: paperRows,
+      const paper = resolvePaperFacts({ item, product,
+        papers: options.submittedPaperItemKeys?.has(item.itemKey) ? paperRowsIgnoringStock : paperRows,
         historicalBlank: options.historicalBlankItemKeys?.has(item.itemKey) === true });
       const specification = resolveSpecificationFacts({ item, product });
       const craft = routeCraft(item.pricingRoute);
