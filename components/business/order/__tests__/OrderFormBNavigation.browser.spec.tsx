@@ -253,10 +253,11 @@ it('only explicit error requests navigate; repeated submits and error links work
   flushSync(() => root.render(<Fixture count={4} />));
   await page.getByRole('button', { name: '2. 局部烫金', exact: false }).click();
   await page.getByRole('button', { name: '删除第 2 款', exact: true }).click();
-  expect(selectedStyle().textContent).toContain('2.'); // Original fig 3 is now index 1.
+  expect(selectedStyle().textContent).toContain('3.'); // 删除第 2 款后，原第 3 款仍显示图号 3。
+  await expect.element(page.getByRole('button', { name: '删除第 3 款', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '第 3 款：请上传设计图', exact: true }).click();
   await expect.poll(() => scroll.mock.calls.length).toBe(1);
-  expect(selectedStyle().textContent).toContain('2.');
+  expect(selectedStyle().textContent).toContain('3.');
   expect(document.activeElement?.getAttribute('aria-label')).toContain('设计');
   flushSync(() => refreshQuote());
   await layoutReady();

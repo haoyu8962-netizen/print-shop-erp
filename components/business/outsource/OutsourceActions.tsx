@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  useActionState,
   useId,
   useRef,
   useState,
@@ -12,7 +11,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   ActionNotice,
-  ConfirmActionController, ConfirmActionDialog,
+  ConfirmActionController,
+  ConfirmActionDialog,
+  useRecoverableActionState,
+  toStatusError,
+  reloginLink,
+  failureTitle,
 } from '@/components/ui-business';
 import {
   markOutsourceReceivedAction,
@@ -48,16 +52,16 @@ export function OutsourceActions({
   const [receiveConfirmationOpen, setReceiveConfirmationOpen] =
     useState(false);
   const receiveBound = markOutsourceReceivedAction.bind(null, id);
-  const [receiveState, receiveAction] = useActionState<
-    OutsourceMutationResult | null,
+  const [receiveState, receiveAction] = useRecoverableActionState<
+    OutsourceMutationResult,
     FormData
-  >(receiveBound, null);
+  >(receiveBound, toStatusError);
   const [receivePending, startReceive] = useTransition();
 
-  const [cancelState, cancelAction] = useActionState<
-    OutsourceMutationResult | null,
+  const [cancelState, cancelAction] = useRecoverableActionState<
+    OutsourceMutationResult,
     void
-  >(async () => cancelOutsourceAction(id), null);
+  >(async () => cancelOutsourceAction(id), toStatusError);
   const [cancelPending, startCancel] = useTransition();
   const contextLabel = [
     `外协厂：${supplierName}`,
@@ -83,6 +87,7 @@ export function OutsourceActions({
         <form
           id={receiveFormId}
           action={(fd) => startReceive(() => receiveAction(fd))}
+          onReset={(event) => event.preventDefault()}
           onSubmit={handleReceiveSubmit}
           className="space-y-2"
           aria-busy={receivePending}
@@ -172,8 +177,9 @@ export function OutsourceActions({
       {visibleCancelState?.status === 'error' ? (
         <ActionNotice
           tone="error"
-          title="外协单未取消"
+          title={failureTitle('外协单未取消', visibleCancelState.message)}
           description={visibleCancelState.message}
+          action={reloginLink(visibleCancelState.message)}
         />
       ) : null}
       {visibleCancelState?.status === 'invalid' ? (

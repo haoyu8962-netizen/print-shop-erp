@@ -19,8 +19,10 @@ function listMessage(errors: { message?: string; root?: { message?: string } } |
   return errors?.root?.message ?? errors?.message;
 }
 
-/** 额外地址的全部校验结果，按页面顺序排列。 */
-export function extraShipmentIssues(errors: ShipmentErrors, shipmentCount: number): ExtraShipmentIssue[] {
+/** 额外地址的全部校验结果，按页面顺序排列；款式按图号指出。 */
+export function extraShipmentIssues(
+  errors: ShipmentErrors, shipmentCount: number, items: readonly { fig?: number }[] = [],
+): ExtraShipmentIssue[] {
   const overall = listMessage(errors);
   return Array.from({ length: shipmentCount }, (_, index) => {
     const shipment = errors?.[index];
@@ -32,7 +34,7 @@ export function extraShipmentIssues(errors: ShipmentErrors, shipmentCount: numbe
     return [
       ...TEXT_FIELDS.flatMap((field) => issue(field, shipment?.[field]?.message)),
       ...(Array.isArray(quantities) ? Array.from(quantities) : []).flatMap((error, item) =>
-        issue(`itemQuantities.${item}`, error?.message, `款式 #${item + 1} 的`)),
+        issue(`itemQuantities.${item}`, error?.message, `款式 #${items[item]?.fig ?? item + 1} 的`)),
       ...issue('itemQuantities.0', listMessage(quantities)),
       ...(index === 0 && overall ? [{ fieldId: `${path}.itemQuantities.0`, message: overall, summary: overall }] : []),
     ];

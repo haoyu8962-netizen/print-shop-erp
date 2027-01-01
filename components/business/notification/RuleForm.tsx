@@ -2,7 +2,7 @@
 
 import { AMOUNT_PAYLOAD_FIELD, payloadFieldLabel } from './payload-field-labels';
 import Link from 'next/link';
-import { useActionState, useState } from 'react';
+import { useState } from 'react';
 import { buttonVariants } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -12,6 +12,9 @@ import {
   MetaList,
   formMessageA11yProps,
   PendingButton,
+  useRecoverableActionState,
+  toStatusError,
+  reloginLink,
 } from '@/components/ui-business';
 import type { NotificationMutationResult } from '@/actions/owner-notifications.types';
 import { notificationEventLabel } from '@/lib/notification/event-labels';
@@ -57,10 +60,10 @@ export function RuleForm({
   payloadFields,
   action,
 }: Props) {
-  const [state, formAction, pending] = useActionState<
-    NotificationMutationResult | null,
+  const [state, formAction, pending] = useRecoverableActionState<
+    NotificationMutationResult,
     FormData
-  >(action, null);
+  >(action, toStatusError);
   // 与表单里的初始内容同一时刻：页面数据在后台更新时，表单内容不会跟着变，更新时间也不能变。
   const [openedUpdatedAt] = useState(initial.updatedAt);
   const fieldErrors =
@@ -259,7 +262,7 @@ export function RuleForm({
 
       {state?.status === 'error' ? (
         <p role="alert" className="text-sm text-destructive">
-          {state.message}
+          {state.message}{reloginLink(state.message)}
         </p>
       ) : null}
 

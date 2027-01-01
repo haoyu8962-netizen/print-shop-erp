@@ -6,6 +6,7 @@ import { OrderQuotedFeeCompleteness } from '../../generated/prisma/enums';
 import { createOrderSchema, type CreateOrderInput } from '../auth/schemas';
 import { calculateExternalOrderCharges, getZtoTariff } from '../price/external-order-charges';
 import { acquirePriceRuleSnapshotReadLock } from '../price/rule-snapshot-lock';
+import { orderItemFigure } from './item-figure';
 import { readPublishedCreateOrderPriceSnapshot } from './create-order-published-rule-adapter';
 import { createExternalOrderQuoteToken } from './create-order-quote-token';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
@@ -211,7 +212,8 @@ async function assertProofItemsInTx(
           throw new SampleOrderError('打样请选择有效生产工艺');
         return { ...item, itemKey: item.id, pricingRoute: item.pricingRoute };
       }),
-    });
+      // 错误信息以款式编号指明是哪一款，由 proofItemsIssueInTx 换成销售看得懂的说明。
+    }, { itemLabels: new Map(items.map((item) => [item.id, item.id])) });
   } catch (error) {
     if (error instanceof BlankPriceAdmissionError || error instanceof CreateOrderQuoteFactsAdapterError) {
       throw new SampleOrderError(await proofItemsIssueInTx(tx, items, error));
@@ -284,7 +286,7 @@ export async function finalizeSampleOrderInTx(
     if (hasRetiredPaperItem(order.items)) throw new SampleOrderError(RETIRED_PAPER_MESSAGE);
     await assertProofItemsInTx(tx, {
       isSfCollect: order.isSfCollect,
-      items: order.items.map((item) => ({ ...item, fig: item.fig ?? item.sequence })),
+      items: order.items.map((item) => ({ ...item, fig: orderItemFigure(item) })),
       shipments: order.shipments.map((shipment) => ({
         shipmentKey: String(shipment.sequence),
         province: shipment.destinationProvince,

@@ -32,7 +32,6 @@ export async function inspectOrderProductionReadinessInTx(
     where: { id: orderId },
     select: {
       ...workflowOrderSelect,
-      items: { select: { ...workflowOrderSelect.items.select, sequence: true } },
       packagingGroups: { select: { ...workflowOrderSelect.packagingGroups.select, sequence: true } },
       settlementType: true,
       processingAmount: true,

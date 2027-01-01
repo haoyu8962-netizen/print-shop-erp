@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
+import { callFailureMessage, reloginLink } from '@/components/ui-business';
 import { requestBatchPrintAction } from '@/actions/order-batch-print';
 import { useBatchPrintDelivery, type BatchPrintTask } from './BatchPrintDelivery';
 import { BATCH_PRINT_MAX, type BatchPrintIssue, type BatchPrintStatus } from '@/lib/order/batch-print-contract';
@@ -25,6 +26,8 @@ export function BatchPrintControls({ selectedItems, disabled, renderLayout }: {
   const [refreshFeedback, setRefreshFeedback] = useState('');
   const refreshInFlight = useRef(false);
   const inFlight = useRef(false);
+  /** 没有收到结果的请求；对同样的工单重试时沿用编号，不重复生成。 */
+  const unanswered = useRef<{ content: string; requestId: string } | null>(null);
   // 业主 2026-10-02：打开 / 下载打印文件即记已打印。交付（取文件 → 整批记录 → 交付）与其进度、
   // 失败重试放在列表外的 BatchPrintDeliveryProvider，不随选择与队列刷新重建；交付进行中不生成新文件。
   const { busy: delivering, deliver } = useBatchPrintDelivery();
@@ -99,12 +102,16 @@ export function BatchPrintControls({ selectedItems, disabled, renderLayout }: {
     const selectedLabels = selectedItems.map((item) => item.orderNo);
     setLabels(selectedLabels);
     try {
-      const result = await requestBatchPrintAction({ requestId: crypto.randomUUID(), orderIds: selectedItems.map((item) => item.id) });
+      const orderIds = selectedItems.map((item) => item.id);
+      const content = orderIds.join();
+      if (unanswered.current?.content !== content) unanswered.current = { content, requestId: crypto.randomUUID() };
+      const result = await requestBatchPrintAction({ requestId: unanswered.current.requestId, orderIds });
+      unanswered.current = null;
       if (result.status === 'queued') {
         setStatus({ status: 'pending', phase: 'queued', total: selectedLabels.length, completed: 0, issues: [] });
         setTask({ id: result.jobId, labels: selectedLabels, orderIds: selectedItems.map((item) => item.id) });
       } else { setMessage(result.message); setIssues(result.issues); }
-    } catch { setMessage('未能提交打印请求，请稍后重试。'); }
+    } catch { setMessage(await callFailureMessage()); }
     finally { inFlight.current = false; setPending(false); }
   }
 
@@ -138,7 +145,7 @@ export function BatchPrintControls({ selectedItems, disabled, renderLayout }: {
       </> : null}
       {task && task.orderIds?.join(',') !== selectedItems.map((item) => item.id).join(',') ? <p className="basis-full text-sm">所选工单已变化，下方生成结果仍对应此前提交的 {task.labels.length} 单。</p> : null}
       {refreshFeedback ? <p role="status" className="basis-full text-sm">{refreshFeedback}</p> : null}
-      {message ? <p role="status" className="basis-full text-sm">{message}</p> : null}
+      {message ? <p role="status" className="basis-full text-sm">{message}{reloginLink(message)}</p> : null}
       {issues.length ? <ul className="basis-full space-y-1 text-sm">{issues.map((issue) => <li key={issue.position} className="break-all">{labels[issue.position - 1] ?? `第 ${issue.position} 单`}：{issue.message}</li>)}</ul> : null}
     </div>
   ) : null;

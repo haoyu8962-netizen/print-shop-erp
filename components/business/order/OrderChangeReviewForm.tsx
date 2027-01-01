@@ -1,7 +1,9 @@
 'use client';
 
+import Decimal from 'decimal.js';
 import { formatYmd } from '@/lib/format/dates';
 import { foilColorLabel } from '@/lib/order/foil-colors';
+import { orderItemFigure } from '@/lib/order/item-figure';
 
 import type * as React from 'react';
 
@@ -32,7 +34,7 @@ import {
 } from '@/lib/order/change-request-display';
 import { Button } from '@/components/ui/button';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
-import { ConfirmActionController, ConfirmActionDialog, MetaList } from '@/components/ui-business';
+import { ConfirmActionController, ConfirmActionDialog, MetaList, callFailureMessage, reloginLink } from '@/components/ui-business';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -52,6 +54,7 @@ type Props = {
 type CurrentOrderItem = {
   id: string;
   sequence: number;
+  fig: number | null;
   name: string;
   quantity: number;
 };
@@ -110,7 +113,8 @@ export function buildOrderChangePendingChargeResolutions(
       expectedSequence: charge.shipmentSequence,
       expectedProjectedQuantity: charge.projectedQuantity,
       expectedDestinationProvince: charge.destinationProvince,
-      amount,
+      // 3.4 与 3.40 是同一金额，统一写法后才能比较和沿用请求编号。
+      amount: new Decimal(amount).toFixed(2),
       reason,
     });
   }
@@ -263,7 +267,7 @@ export async function reviewOrderChangeRequestWithRecovery(
   } catch {
     return {
       status: 'error',
-      message: '审核请求未完成，请刷新工单后重试。',
+      message: await callFailureMessage(),
     };
   }
 }
@@ -293,7 +297,7 @@ export async function previewOrderChangeRequestPricingWithRecovery(
   } catch {
     return {
       status: 'error',
-      message: '计价预览请求未完成，请重试。',
+      message: await callFailureMessage('计价预览请求未完成，请重试。'),
     };
   }
 }
@@ -457,7 +461,7 @@ export function OrderChangePricingPreviewPanel({
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                 <p className="admin-wrap-anywhere min-w-0 font-medium">
                   {item.operation === 'ADD' ? '添加款式' : '修改款式'}
-                  {currentItem ? ` #${currentItem.sequence}` : ''}：
+                  {currentItem ? ` #${orderItemFigure(currentItem)}` : ''}：
                   {externalPriceBusinessText(item.name)}
                 </p>
                 <span
@@ -752,6 +756,7 @@ function OrderChangeReviewDecisionFields({
       {error ? (
         <p role="alert" className="text-sm text-destructive">
           {error}
+          {reloginLink(error)}
         </p>
       ) : null}
       {showResult && state?.status === 'success' ? (
@@ -819,6 +824,7 @@ function OrderChangePreviewFeedback({ previewPending, hasPreview, previewError, 
         <div className="space-y-2">
           <p role="alert" className="text-sm text-destructive">
             计价预览失败：{previewError}
+            {reloginLink(previewError)}
           </p>
           <Button
             type="button"

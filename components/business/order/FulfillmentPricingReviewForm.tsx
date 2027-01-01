@@ -13,6 +13,7 @@ import type {
 import { ZTO_PROVINCE_OPTIONS } from '@/lib/price/external-order-charges';
 import { formatMoney } from '@/lib/dashboard/format';
 import { Button } from '@/components/ui/button';
+import { callFailureMessage, reloginLink } from '@/components/ui-business';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Input } from '@/components/ui/input';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
@@ -112,7 +113,8 @@ export function FulfillmentPricingReviewForm({ orderId, currentValue, isPricingP
           setError(failureText(result));
         }
       } catch {
-        if (currentGeneration === generation.current) setError('预览暂时失败，请重试；尚未修改工单。');
+        const message = await callFailureMessage('预览暂时失败，请重试；尚未修改工单。');
+        if (currentGeneration === generation.current) setError(message);
       } finally {
         busy.current = false;
       }
@@ -150,7 +152,7 @@ export function FulfillmentPricingReviewForm({ orderId, currentValue, isPricingP
           setAccepted(null);
         }
       } catch {
-        setError('暂未收到确认结果，请重试。');
+        setError(await callFailureMessage('暂未收到确认结果，请重试。'));
       } finally {
         busy.current = false;
       }
@@ -232,7 +234,7 @@ export function FulfillmentPricingReviewForm({ orderId, currentValue, isPricingP
               </Button>
             </div>
           ) : null}
-          {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+          {error ? <p role="alert" className="text-sm text-destructive">{error}{reloginLink(error)}</p> : null}
         </form>
       )}
       {auxiliary.managed && dirty ? <Button type="button" variant="outline" className="mt-3" disabled={pending || auxiliary.pending} onClick={resetDraft}>还原物流输入</Button> : null}

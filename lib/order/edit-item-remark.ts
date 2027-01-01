@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { Role } from '@/generated/prisma/enums';
 import { db } from '@/lib/db';
 import { isOrderEditable } from './editable-fields';
+import { orderItemFigureLabels } from './item-figure';
 import { orderCascadeLockKey } from './locks';
 
 export const editItemRemarkSchema = z.object({
@@ -34,9 +35,10 @@ export async function editItemRemark(raw: unknown, actor: { id: string; role: Ro
       throw new EditItemRemarkError('工单当前不能修改，请刷新后核对状态');
     if (order.editVersion !== input.expectedEditVersion)
       throw new EditItemRemarkError('工单已更新，请刷新后重新填写');
-    const item = await tx.orderItem.findFirst({
-      where: { id: input.itemId, orderId: input.orderId }, select: { remark: true, sequence: true },
+    const items = await tx.orderItem.findMany({
+      where: { orderId: input.orderId }, select: { id: true, name: true, remark: true, sequence: true, fig: true },
     });
+    const item = items.find(({ id }) => id === input.itemId);
     if (!item) throw new EditItemRemarkError('款式不属于该工单，请刷新后重试');
     const remark = input.remark || null;
     if (remark === item.remark) return false;
@@ -45,7 +47,7 @@ export async function editItemRemark(raw: unknown, actor: { id: string; role: Ro
       data: { revision: { increment: 1 }, editVersion: { increment: 1 } } });
     await tx.orderLog.create({ data: {
       orderId: input.orderId, operatorId: actor.id, action: 'UPDATE',
-      remark: `修改第 ${item.sequence} 款备注：${item.remark ?? '未填写'} → ${remark ?? '未填写'}`,
+      remark: `修改第 ${orderItemFigureLabels(items).get(item.id)} 款备注：${item.remark ?? '未填写'} → ${remark ?? '未填写'}`,
       changedFields: { itemRemark: { itemId: input.itemId, before: item.remark, after: remark } },
     } });
     return true;

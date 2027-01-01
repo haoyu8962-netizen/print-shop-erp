@@ -305,3 +305,15 @@ it('does not deliver a file whose record was refused, but delivers when the reco
   expect(m.start).toHaveBeenCalledOnce();
   await expect.poll(() => m.refresh.mock.calls.length, { timeout: 2000 }).toBe(1);
 });
+
+it.each([
+  ['登录已过期', null, '登录已过期，内容已保留'],
+  ['没有收到结果', { user: {} }, '可能已经保存，请先核对再重试'],
+])('提交打印时%s，给出说明和登录入口', async (_label, session, text) => {
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => String(input) === '/api/auth/session' ? Promise.resolve(Response.json(session)) : originalFetch(input, init));
+  m.start.mockRejectedValue(new Error('An unexpected response was received from the server.'));
+  mount(); await page.getByRole('button', { name: '打印所选（2）' }).click();
+  await expect.element(page.getByText(text, { exact: false })).toBeVisible();
+  await expect.element(page.getByRole('link', { name: '在新标签页打开登录页' })).toHaveAttribute('href', '/login');
+  await expect.element(page.getByRole('button', { name: '打印所选（2）' })).toBeEnabled();
+});

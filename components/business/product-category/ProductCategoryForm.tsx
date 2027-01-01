@@ -1,6 +1,5 @@
 'use client';
 
-import { useActionState } from 'react';
 import { ProductCategory } from '../../../generated/prisma/enums';
 import type { ProductCategoryNodeMutationResult } from '@/actions/owner-product-categories.types';
 import { Button } from '@/components/ui/button';
@@ -10,6 +9,7 @@ import { PRODUCT_CATEGORY_LABELS } from '@/lib/auth/role-labels';
 import { RULE_CENTER_HREFS } from '@/lib/navigation/rule-center';
 import { NativeSelect } from '@/components/ui/native-select';
 import { useReportFormPending } from '@/components/business/form/FormPendingScope';
+import { useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 
 type CategoryInitial = {
   name: string;
@@ -54,10 +54,10 @@ const RETIRED_PRODUCT_CATEGORIES: ReadonlySet<ProductCategory> = new Set([
 ]);
 
 export function ProductCategoryForm(props: Props) {
-  const [state, formAction, pending] = useActionState<
-    ProductCategoryNodeMutationResult | null,
+  const [state, formAction, pending] = useRecoverableActionState<
+    ProductCategoryNodeMutationResult,
     FormData
-  >(props.action, null);
+  >(props.action, toStatusError);
   useReportFormPending(pending);
 
   const initial = props.mode === 'edit' ? props.initial : undefined;
@@ -141,7 +141,7 @@ export function ProductCategoryForm(props: Props) {
 
       {generalError ? (
         <p role="alert" className="text-sm text-destructive">
-          {generalError}
+          {generalError}{reloginLink(generalError)}
         </p>
       ) : null}
       {success ? (

@@ -1,9 +1,9 @@
 'use client';
 
-import { useActionState, useId } from 'react';
+import { useId } from 'react';
 import { withAppliedActive, type AppliedActiveState } from '@/components/business/master-data/applied-active-state';
 import { Button } from '@/components/ui/button';
-import { ActionNotice, ConfirmActionController, ConfirmActionDialog } from '@/components/ui-business';
+import { ActionNotice, ConfirmActionController, ConfirmActionDialog, useRecoverableActionState, toStatusError, reloginLink, failureTitle } from '@/components/ui-business';
 import { setQuoteProductActiveAction } from '@/actions/owner-products';
 import type { ProductMutationResult } from '@/actions/owner-products.types';
 import type { ProductReferenceImpact } from '@/lib/product';
@@ -20,10 +20,10 @@ export function ToggleActiveButton({
 }) {
   const formId = useId();
   const nextActive = !currentlyActive;
-  const [state, formAction, pending] = useActionState<AppliedActiveState<ProductMutationResult> | null, FormData>(
+  const [state, formAction, pending] = useRecoverableActionState<AppliedActiveState<ProductMutationResult>, FormData>(
     async (_previous, formData) =>
       withAppliedActive(await setQuoteProductActiveAction(productId, nextActive, formData), nextActive),
-    null,
+    (message) => withAppliedActive(toStatusError(message), nextActive),
   );
 
   const visibleState = pending ? null : state;
@@ -63,8 +63,9 @@ export function ToggleActiveButton({
       {error ? (
         <ActionNotice
           tone="error"
-          title={visibleState?.appliedActive ? '产品启用失败' : '产品停用失败'}
+          title={failureTitle(visibleState?.appliedActive ? '产品启用失败' : '产品停用失败', error)}
           description={error}
+          action={reloginLink(error)}
         />
       ) : null}
       {success ? (

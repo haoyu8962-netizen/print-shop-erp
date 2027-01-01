@@ -76,6 +76,7 @@ function quoteGroup(args: {
   manualItemKeys: ReadonlySet<string>;
   snapshot: CreateOrderPriceSnapshot;
   shipments?: readonly CreateOrderShipmentInput[];
+  labelOf: (item: CreateOrderQuoteItemInput) => string;
 }): CreateOrderPackagingGroupQuote {
   const { group, itemsByKey, manualItemKeys, snapshot } = args;
   const itemKeys = group.items.map((item) => item.itemKey);
@@ -104,6 +105,7 @@ function quoteGroup(args: {
   const bagCountResult = calculatePackagingBagCount({
     mode: group.mode,
     itemQuantities: group.items.map((item) => itemsByKey.get(item.itemKey)!.quantity),
+    itemFigures: group.items.map((item) => args.labelOf(itemsByKey.get(item.itemKey)!)),
     itemUnitsPerBag: group.items.map((item) => item.unitsPerBag!),
     shipmentQuantities: args.shipments?.map((shipment) =>
       group.items.map((item) => shipment.itemQuantities[item.itemKey] ?? 0),
@@ -196,6 +198,7 @@ export function quoteCreateOrderPackagingGroups(args: {
   manualItemKeys: ReadonlySet<string>;
   snapshot: CreateOrderPriceSnapshot;
   shipments?: readonly CreateOrderShipmentInput[];
+  labelOf?: (item: CreateOrderQuoteItemInput) => string;
 }): CreateOrderPackagingGroupQuote[] {
   const itemsByKey = new Map(args.items.map((item) => [item.itemKey, item]));
   const quotes = args.groups.map((group) =>
@@ -205,6 +208,7 @@ export function quoteCreateOrderPackagingGroups(args: {
       manualItemKeys: args.manualItemKeys,
       snapshot: args.snapshot,
       shipments: args.shipments,
+      labelOf: args.labelOf ?? ((item) => String(item.fig)),
     }),
   );
   const groupedItemKeys = new Set(

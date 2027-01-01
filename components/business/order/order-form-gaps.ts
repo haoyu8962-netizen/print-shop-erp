@@ -19,6 +19,7 @@ export type OrderFormQuoteStatus =
   | 'complete';
 
 export type OrderFormGapItem = {
+  fig?: number;
   name?: string | null;
   productId?: string | null;
   pricingRoute?: OrderItemPricingRoute;
@@ -101,7 +102,7 @@ export function collectOrderFormGaps(
   }
 
   input.items.forEach((item, index) => {
-    const n = index + 1;
+    const n = item.fig ?? index + 1;
     const manualPricingRequested =
       !usesExternalSalesPricing && hasText(item.manualQuoteReason);
     if (!hasText(item.name)) {

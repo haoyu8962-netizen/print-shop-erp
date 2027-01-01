@@ -5,6 +5,7 @@ const items = [
   {
     id: 'item-1',
     sequence: 1,
+    fig: 1,
     quantity: 100,
     crafts: [
       'partial',
@@ -65,6 +66,7 @@ describe('deriveProductionProgressPlan', () => {
         {
           id: 'item-1',
           sequence: 1,
+          fig: 1,
           quantity: 100,
           crafts: ['missing', 'inactive'],
         },
@@ -86,6 +88,7 @@ describe('deriveProductionProgressPlan', () => {
         {
           id: 'item-1',
           sequence: 1,
+          fig: 1,
           quantity: 100,
           crafts: ['gluing', 'gluing'],
         },

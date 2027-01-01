@@ -6,7 +6,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
-import { ConfirmActionController, ConfirmActionDialog, DisabledReason } from '@/components/ui-business';
+import { ConfirmActionController, ConfirmActionDialog, DisabledReason, callFailureMessage, reloginLink } from '@/components/ui-business';
 import { shipmentSequencesLabel } from '@/lib/order/shipment-weight';
 import { cn } from '@/lib/utils';
 import { useOrderOperationResult } from './OrderOperationResult';
@@ -90,7 +90,7 @@ export function ShipmentRegistrationForm(props: ShipmentRegistrationProps) {
         setFailed(!result.ok);
         // 没有变化时页面不会重新载入表单，保持可编辑。
         if (result.ok && !result.unchanged) setSaved(true);
-      } catch { setFailed(true); setMessage('保存失败，请重试；若提示内容已更新，请刷新查看'); }
+      } catch { setMessage(await callFailureMessage()); setFailed(true); }
     });
   }
   const ready = Boolean(tracking.trim() && carrier && (carrier !== 'OTHER' || name.trim()));
@@ -132,7 +132,7 @@ export function ShipmentRegistrationForm(props: ShipmentRegistrationProps) {
     </a> : null}
     {photo ? <Button type="button" variant="outline" disabled={busy} onClick={() => { setPhoto(null); setPreview(null); }}>取消本次图片</Button> : null}
     {props.labels.length > 1 ? <Disclosure><DisclosureSummary className="cursor-pointer py-3 text-sm">历史面单照片（{props.labels.length - 1}）</DisclosureSummary><ul>{props.labels.slice(1).map((label) => <li key={label.id}><a className="block py-3 text-primary underline" target="_blank" rel="noreferrer" href={`/api/orders/${props.orderId}/shipments/${props.shipmentId}/labels/${label.id}`}>{label.createdAt}</a></li>)}</ul></Disclosure> : null}
-    {message ? <p role={failed ? 'alert' : 'status'} className={failed ? 'text-sm text-destructive' : 'text-sm'}>{message}</p> : null}
+    {message ? <p role={failed ? 'alert' : 'status'} className={failed ? 'text-sm text-destructive' : 'text-sm'}>{message}{reloginLink(message)}</p> : null}
     <div className="flex flex-col gap-2 @[28rem]/shipment-form:flex-row @[28rem]/shipment-form:flex-wrap">
       <Button type="button" variant="outline" disabled={busy} onClick={() => submit(false)}>{pending ? '正在保存…' : '保存物流资料'}</Button>
       {!props.shipped ? <ConfirmActionController level="L2" disabled={confirmDisabled}

@@ -7,7 +7,7 @@ import { formatMoney, formatMoneyDelta } from '@/lib/dashboard/format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
-import { ConfirmActionController, ConfirmActionDialog, DisabledReason } from '@/components/ui-business';
+import { ConfirmActionController, ConfirmActionDialog, DisabledReason, recoverableCall, reloginLink, toStatusError } from '@/components/ui-business';
 
 type Props = {
   orderId: string;
@@ -37,6 +37,7 @@ export function correctedSettledFee(settledFee: string, amount: string, minimum 
 export function SettledOrderCorrectionForm(props: Props) {
   const [amount, setAmount] = useState('');
   const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null);
+  const [keptReason, setKeptReason] = useState('');
   const [pending, startTransition] = useTransition();
   // 表单实例在多次更正间保留（详情页按工单 id 挂载），成功后换新的请求标识。
   const [requestKey, setRequestKey] = useState(() => globalThis.crypto.randomUUID());
@@ -55,15 +56,16 @@ export function SettledOrderCorrectionForm(props: Props) {
       </label>
       {!after || pending ? <DisabledReason cause="prerequisite" reason={pending ? '正在保存…' : `先填写不为 0 的更正金额，更正后不低于 ${formatMoney(props.minimumSettledFee)}。`}>
         <Button variant="outline" disabled>更正结算金额</Button>
-      </DisabledReason> : <ConfirmActionController level="L3" reasonLabel="更正原因" disabled={pending}
+      </DisabledReason> : <ConfirmActionController level="L3" reasonLabel="更正原因" reason={keptReason} onReasonChange={setKeptReason} disabled={pending}
         trigger={<Button variant="outline">更正结算金额</Button>}
         onConfirm={(reason) => startTransition(async () => {
-          const result = await correctSettledOrderAction({
+          const result = await recoverableCall(() => correctSettledOrderAction({
             orderId: props.orderId, expectedRevision: props.orderRevision,
             amount: amount.trim(), reason, idempotencyKey: requestKey,
-          });
+          }), toStatusError);
           if (result.status === 'success') {
             setAmount('');
+            setKeptReason('');
             setRequestKey(globalThis.crypto.randomUUID());
             setMessage({ text: result.message, failed: false });
           } else {
@@ -85,6 +87,6 @@ export function SettledOrderCorrectionForm(props: Props) {
       </ConfirmActionController>}
     </div>
     {message ? <p id="settled-correction-message" role={message.failed ? 'alert' : 'status'}
-      className={message.failed ? 'text-sm text-destructive' : 'text-sm'}>{message.text}</p> : null}
+      className={message.failed ? 'text-sm text-destructive' : 'text-sm'}>{message.text}{reloginLink(message.text)}</p> : null}
   </Disclosure>;
 }

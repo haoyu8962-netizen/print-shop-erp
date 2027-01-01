@@ -1,23 +1,23 @@
 'use client';
 
-import { useActionState, useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { ActionNotice, FormErrorSummary, FormMessage, PendingButton, formMessageA11yProps } from '@/components/ui-business';
+import { ActionNotice, FormErrorSummary, FormMessage, PendingButton, formMessageA11yProps, useRecoverableActionState, toStatusError, reloginLink, failureTitle } from '@/components/ui-business';
 import type { MaterialMutationResult } from '@/actions/owner-materials.types';
 
 export function NewCatalogPaperForm({ action }: {
   action: (prev: MaterialMutationResult | null, data: FormData) => Promise<MaterialMutationResult>;
 }) {
-  const [state, formAction, pending] = useActionState(action, null);
+  const [state, formAction, pending] = useRecoverableActionState(action, toStatusError);
   const [name, setName] = useState('');
   const [weight, setWeight] = useState('');
   const [reviewing, setReviewing] = useState(false);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (reviewing) reviewHeading.current?.focus(); }, [reviewing]);
   const errors = !pending && state?.status === 'invalid' ? state.fieldErrors : {};
-  return <form action={formAction} aria-busy={pending} className="space-y-4">
+  return <form action={formAction} onReset={(event) => { if (state?.status !== 'success') event.preventDefault(); }} aria-busy={pending} className="space-y-4">
     <FormErrorSummary errors={Object.entries(errors).flatMap(([fieldId, messages]) => messages.map((message) => ({ fieldId, label: fieldId === 'name' ? '纸张名称' : '克重', message })))} />
     <div className="space-y-2"><Label htmlFor="name">纸张名称</Label>
       <Input id="name" name="name" value={name} onChange={(event) => setName(event.target.value)} readOnly={reviewing} disabled={pending} required maxLength={60} {...(errors.name ? formMessageA11yProps('name', 'error') : {})} />
@@ -35,6 +35,6 @@ export function NewCatalogPaperForm({ action }: {
       <div className="flex gap-3"><PendingButton pending={pending} pendingLabel="正在创建纸张…">创建纸张</PendingButton>
         <Button type="button" variant="outline" disabled={pending} onClick={() => setReviewing(false)}>返回修改</Button></div>
     </section> : <Button type="button" disabled={!name.trim() || !weight} onClick={() => setReviewing(true)}>复核新纸张</Button>}
-    {!pending && state?.status === 'error' ? <ActionNotice tone="error" title="纸张创建失败" description={state.message} /> : null}
+    {!pending && state?.status === 'error' ? <ActionNotice tone="error" title={failureTitle('纸张创建失败', state.message)} description={state.message} action={reloginLink(state.message)} /> : null}
   </form>;
 }

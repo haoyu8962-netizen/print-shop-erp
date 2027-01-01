@@ -1,8 +1,8 @@
 'use client';
 
-import { useActionState, useId } from 'react';
+import { useId } from 'react';
 import { withAppliedActive, type AppliedActiveState } from '@/components/business/master-data/applied-active-state';
-import { ActionNotice } from '@/components/ui-business';
+import { ActionNotice, useRecoverableActionState, toStatusError, reloginLink, failureTitle } from '@/components/ui-business';
 import { ActiveStateConfirmButton } from '@/components/business/master-data/ActiveStateConfirmButton';
 import { setMaterialActiveAction } from '@/actions/owner-materials';
 import type { MaterialMutationResult } from '@/actions/owner-materials.types';
@@ -21,10 +21,10 @@ export function ToggleMaterialActiveButton({
 }) {
   const formId = useId();
   const nextActive = !currentlyActive;
-  const [state, formAction, pending] = useActionState<
-    AppliedActiveState<MaterialMutationResult> | null,
+  const [state, formAction, pending] = useRecoverableActionState<
+    AppliedActiveState<MaterialMutationResult>,
     FormData
-  >(async () => withAppliedActive(await action(materialId, nextActive), nextActive), null);
+  >(async () => withAppliedActive(await action(materialId, nextActive), nextActive), (message) => withAppliedActive(toStatusError(message), nextActive));
 
   const visibleState = pending ? null : state;
   const error = visibleState?.status === 'error' ? visibleState.message : null;
@@ -46,8 +46,9 @@ export function ToggleMaterialActiveButton({
       {error ? (
         <ActionNotice
           tone="error"
-          title={visibleState?.appliedActive ? '物料启用失败' : '物料停用失败'}
+          title={failureTitle(visibleState?.appliedActive ? '物料启用失败' : '物料停用失败', error)}
           description={error}
+          action={reloginLink(error)}
         />
       ) : null}
       {success ? (

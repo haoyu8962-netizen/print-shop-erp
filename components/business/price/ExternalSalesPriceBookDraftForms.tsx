@@ -2,7 +2,7 @@
 'use client';
 import { PACKAGING_MODE_LABELS } from '@/lib/order/packaging-mode';
 
-import { useActionState, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   cancelScheduledCustomerPriceBookAction,
@@ -21,7 +21,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { ConfirmActionController, ConfirmActionDialog } from '@/components/ui-business';
+import { ConfirmActionController, ConfirmActionDialog, reloginLink, useRecoverableActionState, toStatusError, useKeptReason } from '@/components/ui-business';
 import {
   CustomerPriceBookPurpose,
   CustomerPriceCalculationType,
@@ -458,7 +458,7 @@ function MutationFeedback({
     return (
       <div className="space-y-2 text-sm text-destructive">
         <p role="alert" className="admin-wrap-anywhere">
-          {state.message}
+          {state.message}{reloginLink(state.message)}
         </p>
         {onRefresh && isConcurrentMutationError(state) ? (
           <div className="space-y-1.5">
@@ -505,9 +505,9 @@ export function CreateCustomerPriceBookDraftForm({
   presentation?: 'panel' | 'dialog';
 }) {
   const router = useRouter();
-  const [state, formAction, pending] = useActionState<MutationState, FormData>(
+  const [state, formAction, pending] = useRecoverableActionState<CustomerPriceBookMutationResult, FormData>(
     createDraftFromForm,
-    null,
+    toStatusError,
   );
   const formRef = useFocusFirstInvalidField(state);
   const errors = mutationFieldErrors(state);
@@ -618,9 +618,9 @@ export function PublishCustomerPriceBookDraftForm({
   const router = useRouter();
   const [effectiveFrom, setEffectiveFrom] = useState(defaultEffectiveFrom);
   const [confirmedHighRisk, setConfirmedHighRisk] = useState(false);
-  const [state, formAction, pending] = useActionState<MutationState, FormData>(
+  const [state, formAction, pending] = useRecoverableActionState<CustomerPriceBookMutationResult, FormData>(
     publishDraftFromForm,
-    null,
+    toStatusError,
   );
   const formRef = useFocusFirstInvalidField(state);
   const errors = mutationFieldErrors(state);
@@ -892,9 +892,9 @@ export function DiscardCustomerPriceBookDraftForm({
   expectedDraftUpdatedAt: string;
 }) {
   const router = useRouter();
-  const [state, formAction, pending] = useActionState<MutationState, FormData>(
+  const [state, formAction, pending] = useRecoverableActionState<CustomerPriceBookMutationResult, FormData>(
     discardDraftFromForm,
-    null,
+    toStatusError,
   );
   const formId = useId();
 
@@ -947,17 +947,6 @@ export function DiscardCustomerPriceBookDraftForm({
 /** 与 actions/customer-price-books.ts 中取消和改期原因的最少字数一致。 */
 const SCHEDULE_REASON_MIN_LENGTH = 2;
 
-/** 提交被拒时保留已填原因，重新打开确认框可直接修改；提交成功后清空。 */
-function useScheduleReason(state: MutationState) {
-  const [reason, setReason] = useState('');
-  const [seenState, setSeenState] = useState(state);
-  if (state !== seenState) {
-    setSeenState(state);
-    if (state?.status === 'success') setReason('');
-  }
-  return { reason, onReasonChange: setReason };
-}
-
 export function CancelScheduledCustomerPriceBookForm({
   priceBookId,
   expectedUpdatedAt,
@@ -968,11 +957,11 @@ export function CancelScheduledCustomerPriceBookForm({
   version: number;
 }) {
   const router = useRouter();
-  const [state, formAction, pending] = useActionState<MutationState, FormData>(
+  const [state, formAction, pending] = useRecoverableActionState<CustomerPriceBookMutationResult, FormData>(
     cancelScheduledFromForm,
-    null,
+    toStatusError,
   );
-  const reason = useScheduleReason(state);
+  const reason = useKeptReason(state);
   const formId = useId();
   // Success revalidates the price-book paths; no extra router.refresh()
   // (DECISIONS 2026-08-27).
@@ -1025,14 +1014,14 @@ export function RescheduleCustomerPriceBookForm({
   defaultEffectiveFrom: string;
 }) {
   const router = useRouter();
-  const [state, formAction, pending] = useActionState<MutationState, FormData>(
+  const [state, formAction, pending] = useRecoverableActionState<CustomerPriceBookMutationResult, FormData>(
     rescheduleFromForm,
-    null,
+    toStatusError,
   );
   const formId = useId();
   const inputId = useId();
   const [effectiveFrom, setEffectiveFrom] = useState(defaultEffectiveFrom);
-  const reason = useScheduleReason(state);
+  const reason = useKeptReason(state);
   const errorId = `${inputId}-error`;
   const errors = mutationFieldErrors(state);
   // Success revalidates the price-book paths; no extra router.refresh()
@@ -1042,6 +1031,7 @@ export function RescheduleCustomerPriceBookForm({
     <form
       id={formId}
       action={formAction}
+      onReset={(event) => event.preventDefault()}
       aria-label={`调整第 ${version} 版生效时间`}
       aria-busy={pending}
       className="flex min-w-0 flex-wrap items-end gap-2"
@@ -1302,9 +1292,9 @@ function useDraftRuleEditor({
   successHref?: string;
 }) {
   const router = useRouter();
-  const [state, formAction, pending] = useActionState<MutationState, FormData>(
+  const [state, formAction, pending] = useRecoverableActionState<CustomerPriceBookMutationResult, FormData>(
     updateDraftRuleFromForm,
-    null,
+    toStatusError,
   );
   const formRef = useFocusFirstInvalidField(state);
   const errors = mutationFieldErrors(state);
@@ -1910,6 +1900,7 @@ export function CustomerPriceBookDraftRuleForm(props: Parameters<typeof useDraft
       key={rule.id}
       ref={formRef}
       action={formAction}
+      onReset={(event) => event.preventDefault()}
       aria-busy={pending}
       aria-label={`编辑收费项目：${displayName}`}
       className="min-w-0 space-y-5 rounded-xl border bg-card p-4 shadow-sm"

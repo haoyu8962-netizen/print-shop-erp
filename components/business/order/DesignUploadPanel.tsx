@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, useTransition } from 'react';
-import { ActionNotice } from '@/components/ui-business';
+import { ActionNotice, callFailureMessage, reloginLink } from '@/components/ui-business';
 import { Button } from '@/components/ui/button';
 import { deleteOrderItemDesignAction, refreshDesignFilesAction } from '@/actions/design-upload';
 import {
@@ -203,7 +203,7 @@ export function DesignUploadPanel({
       } catch {
         setMessage({
           tone: 'error',
-          text: '删除结果未确认，请刷新核对文件后再操作。',
+          text: await callFailureMessage('删除结果未确认，请刷新核对文件后再操作。'),
         });
       } finally {
         mutationInFlight.current = false;
@@ -374,6 +374,7 @@ export function DesignUploadPanel({
           }
         >
           {message.text}
+          {reloginLink(message.text)}
         </p>
       ) : null}
       {canEdit && unfinishedFiles.length > 0 ? (

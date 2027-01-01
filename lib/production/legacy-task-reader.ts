@@ -32,6 +32,7 @@ export async function getLegacyProductionTaskDetail(
           id: true,
           name: true,
           sequence: true,
+          fig: true,
           quantity: true,
           specification: true,
           paperType: true,

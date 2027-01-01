@@ -5,8 +5,13 @@ import { LoaderCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   ActionNotice,
-  ConfirmActionController, ConfirmActionDialog,
+  ConfirmActionController,
+  ConfirmActionDialog,
   DisabledReason,
+  failureTitle,
+  recoverableCall,
+  reloginLink,
+  toStatusError,
 } from '@/components/ui-business';
 import { deleteChannelAction } from '@/actions/owner-notifications';
 
@@ -61,7 +66,7 @@ export function DeleteChannelButton({
         onConfirm={() => {
           setErrorMessage(null);
           startTransition(async () => {
-            const result = await deleteChannelAction(channelId);
+            const result = await recoverableCall(() => deleteChannelAction(channelId), toStatusError);
             if (result.status === 'error') {
               setErrorMessage(result.message);
               return;
@@ -80,8 +85,9 @@ export function DeleteChannelButton({
       {errorMessage ? (
         <ActionNotice
           tone="error"
-          title="删除失败"
+          title={failureTitle('删除失败', errorMessage)}
           description={errorMessage}
+          action={reloginLink(errorMessage)}
           className="max-w-sm p-2 text-left"
         />
       ) : null}

@@ -6,6 +6,10 @@ import {
   ActionNotice,
   DisabledReason,
   PendingButton,
+  failureTitle,
+  recoverableCall,
+  reloginLink,
+  toStatusError,
 } from '@/components/ui-business';
 import { testChannelAction } from '@/actions/owner-notifications';
 import type { ChannelTestResult } from '@/actions/owner-notifications.types';
@@ -53,7 +57,7 @@ export function TestChannelButton({
         onClick={() => {
           setResult(null);
           startTransition(async () => {
-            const nextResult = await testChannelAction(channelId);
+            const nextResult = await recoverableCall<ChannelTestResult>(() => testChannelAction(channelId), toStatusError);
             // success/queued both revalidate /owner/notifications, so the
             // recent-log table arrives with the action response (DECISIONS 2026-08-27).
             setResult(nextResult);
@@ -89,8 +93,9 @@ export function TestChannelButton({
       {result?.status === 'error' ? (
         <ActionNotice
           tone="error"
-          title="测试发送失败"
+          title={failureTitle('测试发送失败', result.message)}
           description={result.message}
+          action={reloginLink(result.message)}
           className="max-w-sm p-2 text-left"
         />
       ) : null}

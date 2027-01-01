@@ -13,7 +13,7 @@ export type ProductionRouting = {
 export async function readProductionRouting(tx: Pick<Prisma.TransactionClient, 'order' | 'craft'>, ids: string[]) {
   const orders = await tx.order.findMany({ where: { id: { in: ids } }, select: {
     id: true, purpose: true, workOrderVersion: true, outsourceScopeVersion: true, outsourceCraftIds: true,
-    items: { select: { id: true, sequence: true, craft: true, crafts: true, quantity: true,
+    items: { select: { id: true, sequence: true, fig: true, craft: true, crafts: true, quantity: true,
       frontFoilColors: true, backFoilColors: true, hasLocalFoil: true } },
     packagingGroups: { select: { id: true, sequence: true, mode: true, actualBagCount: true,
       lines: { select: { orderItemId: true, unitsPerBag: true } } } },

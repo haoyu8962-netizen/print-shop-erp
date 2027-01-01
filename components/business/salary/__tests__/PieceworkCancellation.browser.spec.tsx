@@ -44,7 +44,7 @@ it('烫金师傅个人工价说明数量区间，省略无关包装工价', () =
   expect(host.textContent).toContain('烫金数量与工资');
   expect(host.textContent).not.toContain('包装按实际完成');
 });
-it('failed cancellation preserves reason and request key; a fresh review clears the old error and refreshes the key', async () => {
+it('failed cancellation preserves reason and request key; a fresh review clears the old error and refreshes the key only when the plan changed', async () => {
   flushSync(() => root.render(<CancelPieceworkPlan workerId={null} targetId="future" />));
   await page.getByRole('button', { name: '取消调价计划', exact: true }).click();
   const reason = page.getByLabelText('取消原因（2 至 500 字）');
@@ -59,8 +59,8 @@ it('failed cancellation preserves reason and request key; a fresh review clears 
   expect(host.querySelector<HTMLInputElement>('[name="clientRequestId"]')!.value).toBe(key);
   expect((mocks.cancel.mock.calls[0][1] as FormData).get('reason')).toBe('误填的未来价格');
   await page.getByRole('button', { name: '重新核对计划', exact: true }).click();
-  await vi.waitFor(() => expect(host.querySelector<HTMLInputElement>('[name="clientRequestId"]')!.value).not.toBe(key));
-  expect(host.querySelector('[role="alert"]')).toBeNull();
+  await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).toBeNull());
+  expect(host.querySelector<HTMLInputElement>('[name="clientRequestId"]')!.value).toBe(key);
   await expect.element(reason).toHaveValue('误填的未来价格');
 });
 it('flag off hides mutation but continues to label cancelled history correctly', async () => {

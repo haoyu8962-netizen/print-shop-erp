@@ -34,6 +34,7 @@ export function row(): SalesOrderListRow {
       {
         id: 'item-1',
         sequence: 1,
+        fig: 1,
         name: '端午定制 图1',
         quantity: 2000,
         specification: '大号封 90×165',

@@ -27,7 +27,7 @@ import { BillingProvinceMessage, billingProvinceA11yProps } from './BillingProvi
 import { checkBillingProvince } from '@/lib/order/receiver-address-paste';
 import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
-import { ActionNotice } from '@/components/ui-business';
+import { ActionNotice, callFailureMessage, reloginLink } from '@/components/ui-business';
 import { SavedItemDesigns } from './SavedItemDesigns';
 import type { ExternalSalesAccountOption } from '@/lib/order/external-sales-association';
 import { ADMIN_EXTERNAL_SALES_REQUIRED_MESSAGE } from '@/lib/order/settlement';
@@ -207,7 +207,7 @@ export function SampleOrderForm({
         setQuotedFacts(factsKey);
       } else setError(result.message);
     } catch {
-      setError('报价暂时不可用，请重试');
+      setError(await callFailureMessage('报价暂时不可用，请重试'));
     } finally {
       setBusy(false);
     }
@@ -248,7 +248,7 @@ export function SampleOrderForm({
       lifecycle?.onCreated({ orderId: result.orderId, orderNo: result.orderNo, intent: 'draft' });
       onDraftChange({ orderId: result.orderId, itemIds: result.itemIds });
     } catch {
-      setError('没有收到保存结果，工单可能已经保存。请再次点「保存工单」核对，不会多建工单。');
+      setError(await callFailureMessage('没有收到保存结果，工单可能已经保存。请再次点「保存工单」核对，不会多建工单。'));
     } finally {
       reportSaving(false);
     }
@@ -288,7 +288,7 @@ export function SampleOrderForm({
             : Object.values(result.fieldErrors).flat().join('；'),
         );
     } catch {
-      setError('提交失败，请重试');
+      setError(await callFailureMessage());
     } finally {
       reportSaving(false);
     }
@@ -386,7 +386,7 @@ export function SampleOrderForm({
           </Button>
         </>
       )}
-      {error ? <ActionNotice tone="error" title={error} /> : null}
+      {error ? <ActionNotice tone="error" title={error} action={reloginLink(error)} /> : null}
     </Card>
   );
 }

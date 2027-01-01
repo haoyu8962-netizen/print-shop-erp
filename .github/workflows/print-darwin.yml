@@ -10,6 +10,7 @@ on:
       - "app/globals.css"
       - "components/business/order/AutoPrint*"
       - "lib/order/print-*"
+      - "lib/order/item-figure*"
       - "lib/order/qr*"
       - "lib/order/packaging-mode*"
       - "lib/order/foil-colors*"
