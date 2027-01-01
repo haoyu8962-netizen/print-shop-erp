@@ -69,7 +69,9 @@ export { useCopyToClipboard, copyFeedbackMessage } from './useCopyToClipboard';
 export type { CopyFeedback, CopyOptions } from './useCopyToClipboard';
 
 export {
+  isSessionExpired,
   reloginLink,
+  SESSION_EXPIRED_MESSAGE,
   toNotOk,
   toReadError,
   toStatusError,

@@ -43,6 +43,38 @@ async function fillManual(page: Page) {
   await fee.getByRole('textbox', { name: '原因', exact: true }).fill('客户确认');
 }
 
+test('网关错误和登录过期时保留费用输入，重新登录后在原页提交只记一笔', async ({ page }) => {
+  test.setTimeout(90_000);
+  const id = await fixture();
+  await openFees(page, id);
+  const fee = page.locator('#commercial-fees');
+  const description = fee.getByRole('textbox', { name: '收费说明', exact: true });
+  const add = fee.getByRole('button', { name: '添加费用', exact: true });
+
+  await fillManual(page);
+  await page.route(`**/orders/${id}`, (route) => route.request().method() === 'POST'
+    ? route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>502</h1>' }) : route.fallback());
+  await add.click();
+  await expect(fee.getByRole('status')).toContainText('暂时无法确认费用处理结果');
+  await expect(description).toHaveValue('网络恢复打样费');
+  expect(await readCharges(id)).toHaveLength(0);
+
+  await page.unroute(`**/orders/${id}`);
+  await page.reload();
+  await fillManual(page);
+  const cookies = await page.context().cookies();
+  await page.context().clearCookies();
+  await add.click();
+  await expect(fee.getByRole('alert')).toContainText('登录已过期，内容已保留');
+  await expect(fee.getByRole('link', { name: '在新标签页打开登录页', exact: true })).toHaveAttribute('target', '_blank');
+  await expect(description).toHaveValue('网络恢复打样费');
+  expect(await readCharges(id)).toHaveLength(0);
+
+  await page.context().addCookies(cookies);
+  await add.click();
+  await expect.poll(async () => (await readCharges(id)).length).toBe(1);
+});
+
 for (const committed of [false, true]) {
   test(`${committed ? '费用已入库但响应丢失' : '费用请求未送达'}：保留输入、先核对且不自动重发`, async ({ page }) => {
     test.setTimeout(90_000);

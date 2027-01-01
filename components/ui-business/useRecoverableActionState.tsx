@@ -36,7 +36,7 @@ export function toNotOk(message: string) {
  * 登录失效时 proxy 把提交转到 /login，浏览器只得到一个无法识别的响应，与网关错误相同，
  * 因此另行查询会话。查询失败时按结果未知处理。
  */
-async function isSessionExpired(): Promise<boolean> {
+export async function isSessionExpired(): Promise<boolean> {
   try {
     const response = await fetch('/api/auth/session', {
       cache: 'no-store',

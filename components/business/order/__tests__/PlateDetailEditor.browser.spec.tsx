@@ -15,6 +15,7 @@ vi.mock('@/components/ui-business', async () => ({
   ...await import('@/components/ui-business/ConfirmActionDialog'),
   ...await import('@/components/ui-business/ActionNotice'),
   ...await import('@/components/ui-business/MetaList'),
+  ...await import('@/components/ui-business/useRecoverableActionState'),
 }));
 import { OrderCommercialDetailsManager } from '../OrderCommercialDetailsManager';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
