@@ -8,6 +8,7 @@ import type {
   PrintPackagingGroup,
 } from '../print-types';
 import { buildOrderPdfFilename, buildPrintHtml } from '../print-html';
+import { orderItemPaperLabel } from '@/lib/rules/paper-label';
 import { OrderPrintLayout } from '../print-layout';
 import { getAssignedLabel } from '../print-production-scope';
 
@@ -702,6 +703,15 @@ describe('buildPrintHtml', () => {
     }));
     expect(sameNameDifferentWeight).toContain('<div>红卡款</div><div class="item-material">红卡纸 250g</div>');
     expect(sameNameDifferentWeight).toContain('<div>红卡轻款</div><div class="item-material">红卡纸 230g</div>');
+  });
+
+  it.each([
+    ['160克冰白纸', '160克冰白珠光纸'],
+    ['1160g红卡', '1160g红卡纸 160g'],
+  ])('打印单与师傅页用同一条规则判断纸张名称是否已写明克重：%s', async (paperType, label) => {
+    const html = await renderPrintHtml(fixtureOrder({ items: [fixtureItem({ paperType, paperWeightGsm: 160 })] }));
+    expect(orderItemPaperLabel(paperType, 160)).toBe(label);
+    expect(html).toContain(`>${label}<`);
   });
 
   it('按包装组显示每袋数量，合计真实袋数', async () => {

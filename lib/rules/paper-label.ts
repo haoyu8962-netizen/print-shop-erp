@@ -18,12 +18,16 @@ export function paperDisplayLabel(label: string): string {
   return PAPER_TERMS.reduce((text, [pattern, term]) => text.replace(pattern, term), label);
 }
 
+/** 纸张名称是否已写明这一克重；g、gsm、克都算，160g 不等于 60g、1600g 或 160.5g。 */
+export function paperNameIncludesWeight(name: string, weight: number): boolean {
+  return new RegExp(`(?:^|[^\\d.])${weight}\\s*(?:gsm|g|克)(?![a-z])`, 'i').test(name);
+}
+
 /** 款式纸张的展示名：现行叫法加克重；名称里已写同一克重时不再追加。 */
 export function orderItemPaperLabel(rawType: string | null, weight: number | null): string | null {
   if (!rawType) return null;
   const type = paperDisplayLabel(rawType);
-  if (weight && new RegExp(`(?:^|\\D)${weight}\\s*g\\b`, 'i').test(type)) return type;
-  return weight ? `${type} ${weight}g` : type;
+  return weight && !paperNameIncludesWeight(type, weight) ? `${type} ${weight}g` : type;
 }
 
 // Search runs against stored names, but users type what the screen shows.
