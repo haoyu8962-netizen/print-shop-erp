@@ -1,9 +1,9 @@
 'use client';
 
-import Decimal from 'decimal.js';
 import { formatYmd } from '@/lib/format/dates';
 import { foilColorLabel } from '@/lib/order/foil-colors';
 import { orderItemFigure } from '@/lib/order/item-figure';
+import { money } from '@/lib/price/create-order/money';
 
 import type * as React from 'react';
 
@@ -114,7 +114,7 @@ export function buildOrderChangePendingChargeResolutions(
       expectedProjectedQuantity: charge.projectedQuantity,
       expectedDestinationProvince: charge.destinationProvince,
       // 3.4 与 3.40 是同一金额，统一写法后才能比较和沿用请求编号。
-      amount: new Decimal(amount).toFixed(2),
+      amount: money(amount),
       reason,
     });
   }
