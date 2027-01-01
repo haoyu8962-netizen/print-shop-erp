@@ -148,6 +148,34 @@ postgres.sequential('agent bill surcharge · real schema and triggers (owner 202
     expect(await db.agentMonthlyBill.count({ where: { agentUserId: account } })).toBe(2);
   });
 
+  it('没有工单的账单只计入来源之后没有待出账工单的补收，与生成顺序无关', async () => {
+    const account = `${prefix}_two_sources`;
+    await db.user.create({ data: { id: account, username: account, displayName: '两笔补收', password: 'not-a-login-hash', role: Role.SALES } });
+    for (const period of ['1983-01', '1983-02', '1983-03']) {
+      const date = new Date(`${period}-15T04:00:00Z`);
+      await db.order.create({ data: {
+        orderNo: `${account}-${period}`, customName: '两笔补收', submitterId: account, createdById: adminId, submitterRole: 'SALES',
+        settlementType: 'EXTERNAL_SALES', billingMode: 'CHARGE', status: 'SETTLED', pricingStatus: 'ADMIN_CONFIRMED',
+        pricingConfirmedAt: date, pricingConfirmedById: adminId, priceRevision: 1, processingAmount: '100', totalAmount: '100',
+        confirmedFee: '100', settledFee: '100', shippedAt: date, settledAt: date, settlementContractVersion: 2,
+      } });
+    }
+    const generate = async (period: string) =>
+      (await generateAgentMonthlyBillsForPeriod(period, admin)).generated.find((bill) => bill.agentUserId === account);
+    // 两个月都确认之后才录入补收，二月一直没有生成账单。
+    const bills = [await generate('1983-01'), await generate('1983-03')].map((bill) => bill!.billId);
+    for (const billId of bills) await confirmCurrentBill(billId, admin);
+    for (const [index, amount] of ['11.10', '2.22'].entries()) {
+      const item = await db.agentMonthlyBillItem.findFirstOrThrow({ where: { billId: bills[index]! } });
+      await createAgentMonthlyBillCredit({ expectedBillId: bills[index]!, sourceItemId: item.id, direction: 'SURCHARGE', amount,
+        reason: '漏收', idempotencyKey: randomUUID() }, admin);
+    }
+    const april = await generate('1983-04');
+    expect(april).toMatchObject({ orderCount: 0, totalAmount: '2.22' });
+    expect((await confirmCurrentBill(april!.billId, admin)).totalAmount).toBe('2.22');
+    expect(await generate('1983-02')).toMatchObject({ orderCount: 1, totalAmount: '111.10' });
+  });
+
   it('moves provisional adjustments to the first eligible draft if it is generated later, then freezes only the corrected figures', async () => {
     const account = `${prefix}_out_of_order`;
     await db.user.create({ data: { id: account, username: account, displayName: '乱序账期', password: 'not-a-login-hash', role: Role.SALES } });

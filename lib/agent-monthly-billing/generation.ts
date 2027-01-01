@@ -223,6 +223,24 @@ async function recalculateDraftTotals(
   };
 }
 
+/** 账期之前有工单结算、但还没有生成账单的月份。 */
+async function readUngeneratedPeriods(tx: Tx, agentIds: string[], period: string) {
+  const [orders, bills] = await Promise.all([
+    tx.order.findMany({
+      where: { ...UNBILLED_ORDER_WHERE, submitterId: { in: agentIds }, settledAt: { lt: agentBillPeriodRange(period).start } },
+      select: { submitterId: true, settledAt: true },
+    }),
+    tx.agentMonthlyBill.findMany({
+      where: { agentUserId: { in: agentIds }, period: { lt: period } },
+      select: { agentUserId: true, period: true },
+    }),
+  ]);
+  const generated = new Set(bills.map((bill) => `${bill.agentUserId}:${bill.period}`));
+  return orders
+    .map((order) => ({ agentUserId: order.submitterId, period: agentBillPeriodOf(order.settledAt!) }))
+    .filter((order) => !generated.has(`${order.agentUserId}:${order.period}`));
+}
+
 /**
  * Rebuild the target DRAFT bill's allocations from immutable credit facts.
  * Credits are consumed oldest-first, never below a zero bill total. Any
@@ -292,8 +310,13 @@ export async function allocateOutstandingCreditsInTx(
       select: { period: true },
     })
   ).map((draft) => draft.period);
-  const earlierDraftWaiting = (sourcePeriod: string) =>
-    earlierDraftPeriods.some((period) => period > sourcePeriod);
+  // 没有工单的账单只为补收建立：较早月份还有工单没有生成账单时，补收同样留给那个月。
+  const hasMembers = await tx.agentMonthlyBillItem.findFirst({ where: { billId: input.billId }, select: { id: true } });
+  const hasSurcharges = credits.some((credit) => decimal(credit.requestedAmount).isPositive());
+  const earlierPeriods = hasMembers || !hasSurcharges ? earlierDraftPeriods
+    : [...earlierDraftPeriods, ...(await readUngeneratedPeriods(tx, [input.agentUserId], input.period)).map((row) => row.period)];
+  const reservedForEarlier = (sourcePeriod: string) =>
+    earlierPeriods.some((period) => period > sourcePeriod);
 
   // DRAFT allocations are projections of immutable credits, so rebuilding is
   // safe and prevents repeated generation from double-consuming a credit.
@@ -324,7 +347,7 @@ export async function allocateOutstandingCreditsInTx(
   // 补收（正数，业主 2026-10-01）全额计入最早的草稿账单，同时提高本月可抵扣的额度。
   for (const credit of credits) {
     if (!decimal(credit.requestedAmount).isPositive()) continue;
-    if (earlierDraftWaiting(credit.sourceItem.bill.period)) continue;
+    if (reservedForEarlier(credit.sourceItem.bill.period)) continue;
     const unallocated = unallocatedOf(credit);
     if (unallocated.lte(0)) continue;
     // 补收根记录不可改：放不进本账单的存储上限时整笔留待之后的账单，绝不让账单生成 /
@@ -505,22 +528,9 @@ async function agentsAwaitingSurcharge(tx: Tx, period: string): Promise<string[]
   `;
   if (waiting.length === 0) return [];
   const agentIds = [...new Set(waiting.map((row) => row.agentUserId))];
-  const [unbilledOrders, bills] = await Promise.all([
-    tx.order.findMany({
-      where: { ...UNBILLED_ORDER_WHERE, submitterId: { in: agentIds }, settledAt: { lt: agentBillPeriodRange(period).start } },
-      select: { submitterId: true, settledAt: true },
-    }),
-    tx.agentMonthlyBill.findMany({
-      where: { agentUserId: { in: agentIds }, period: { lt: period } },
-      select: { agentUserId: true, period: true },
-    }),
-  ]);
-  const billed = new Set(bills.map((bill) => `${bill.agentUserId}:${bill.period}`));
-  const awaitingBill = unbilledOrders
-    .map((order) => ({ agentUserId: order.submitterId, period: agentBillPeriodOf(order.settledAt!) }))
-    .filter((order) => !billed.has(`${order.agentUserId}:${order.period}`));
+  const ungenerated = await readUngeneratedPeriods(tx, agentIds, period);
   return agentIds.filter((agentUserId) => waiting.some((row) => row.agentUserId === agentUserId &&
-    !awaitingBill.some((order) => order.agentUserId === agentUserId && order.period > row.period)));
+    !ungenerated.some((order) => order.agentUserId === agentUserId && order.period > row.period)));
 }
 
 /**
