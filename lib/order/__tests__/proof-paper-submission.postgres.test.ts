@@ -4,7 +4,8 @@ import { OrderItemPricingRoute, Role } from '@/generated/prisma/enums';
 import { db } from '@/lib/db';
 import { setPaperOutOfStock } from '@/lib/material';
 import { OrderInvariantError, submitOrder } from '@/lib/order';
-import { createPricedDraft } from './fixtures/change-request-pricing';
+import { quoteSampleOrder, SampleOrderError } from '../sample-order';
+import { createPricedDraft, pricedOrderInput } from './fixtures/change-request-pricing';
 import { createFixtureUser, disposableDatabase, type FixtureActor } from './fixtures/external-order';
 
 vi.mock('server-only', () => ({}));
@@ -50,6 +51,16 @@ postgres.sequential('打样提交时核对纸张 · 真实数据库', { timeout:
       expect((await submitError(standard)).message).toBe(error.message);
     }
     expect((await db.order.findUniqueOrThrow({ where: { id: proof } })).status).toBe('DRAFT');
+  });
+
+  it.each(['CUSTOM', 'BLANK'] as const)('%s 款式的纸张缺货时，打样报价给出与提交相同的提示', async (route) => {
+    const input = await pricedOrderInput({ purpose: 'PROOF', quantities: [500, 500], unitsPerBag: 10, packaging: 'EACH', customPaper: route === 'CUSTOM' ? PAPER : undefined });
+    input.items = input.items.map((item, index) => ({ ...item, ...(index === 1 ? PAPER : { paperType: '160g珠光艳闪', paperWeightGsm: 160 }) }));
+    await expect(quoteSampleOrder(input)).resolves.toMatchObject({ errors: [] });
+    await setPaperOutOfStock(paperId, true);
+    const error = await quoteSampleOrder(input).catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(SampleOrderError);
+    expect((error as Error).message).toBe('第 2 款纸张“180g红卡”已缺货或停用，请重新选择纸张后再提交');
   });
 
   it('其他报价资料有变化时提示核对款式资料，不显示内部编号', async () => {

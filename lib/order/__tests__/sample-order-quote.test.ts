@@ -2,15 +2,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CREATE_ORDER_GOLDEN_SNAPSHOT } from '@/lib/price/__tests__/fixtures/create-order-golden-fixtures';
 import { createBlankItem } from '../order-item-configuration';
 
-const mocks = vi.hoisted(() => ({ snapshot: vi.fn(), transaction: vi.fn(), papers: vi.fn(), foils: vi.fn() }));
+const mocks = vi.hoisted(() => ({ snapshot: vi.fn(), transaction: vi.fn(), papers: vi.fn(), foils: vi.fn(), paperRows: vi.fn(), catalog: vi.fn() }));
 vi.mock('@/lib/db', () => ({ db: { $transaction: mocks.transaction } }));
 vi.mock('../create-order-published-rule-adapter', () => ({
   readPublishedCreateOrderPriceSnapshot: mocks.snapshot,
 }));
+vi.mock('../create-order-quote-facts-adapter', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../create-order-quote-facts-adapter')>(),
+  buildCreateOrderQuoteInputFromCatalog: mocks.catalog,
+}));
 
 import { quoteSampleOrder, SampleOrderError } from '../sample-order';
 
-const tx = { material: {
+const tx = { $queryRaw: mocks.paperRows, material: {
   findMany: (args: { where?: { category?: unknown } }) =>
     args.where?.category === 'FOIL' ? mocks.foils(args) : mocks.papers(args),
 } };
@@ -39,6 +43,7 @@ beforeEach(() => {
   mocks.papers.mockResolvedValue([{
     id: 'paper', name: '珠光艳闪', specification: '160g', isActive: true, outOfStock: false,
   }]);
+  mocks.paperRows.mockImplementation(() => mocks.papers.getMockImplementation()!());
   mocks.foils.mockResolvedValue([{ name: '亚金' }]);
 });
 
@@ -58,6 +63,16 @@ describe('proof preview uses the published blank sale gate', () => {
     expect(mocks.snapshot).toHaveBeenCalledExactlyOnceWith(tx, { now: expect.any(Date) });
     expect(mocks.papers).toHaveBeenCalledOnce();
   });
+  it('按提交时的资料核对款式，第 1 个地址的数量为总数减去其他地址', async () => {
+    const proof = input();
+    await quoteSampleOrder({ ...proof, items: [{ ...proof.items[0]!, quantity: 5 }], additionalShipments: [{
+      receiverName: '第二人', receiverPhone: '13900000000', receiverAddress: '广东省测试地址', destinationProvince: '广东', expressCode: null, itemQuantities: [2],
+    }] });
+    expect(mocks.catalog).toHaveBeenCalledExactlyOnceWith(tx, expect.objectContaining({ shipments: [
+      { shipmentKey: '1', province: '浙江', itemQuantities: { 'proof:1:': 3 } },
+      { shipmentKey: '2', province: '广东', itemQuantities: { 'proof:1:': 2 } },
+    ] }));
+  });
   it.each(['missing', 'stopped'])('rejects %s blank prices during preview', async (state) => {
     mocks.snapshot.mockResolvedValue({ ...CREATE_ORDER_GOLDEN_SNAPSHOT,
       partial: { ...CREATE_ORDER_GOLDEN_SNAPSHOT.partial,
@@ -76,7 +91,7 @@ describe('proof preview uses the published blank sale gate', () => {
     mocks.papers.mockResolvedValue([{
       id: 'paper', name: '珠光艳闪', specification: '160g', isActive: true, outOfStock: true,
     }]);
-    await expect(quoteSampleOrder(input())).rejects.toThrow('缺货');
+    await expect(quoteSampleOrder(input())).rejects.toThrow('第 1 款纸张“珠光艳闪”已缺货或停用，请重新选择纸张后再提交');
   });
   it('prices prepaid sample freight at the destination first weight', async () => {
     await expect(quoteSampleOrder(input('SAMPLE_SHIPMENT'))).resolves.toMatchObject({

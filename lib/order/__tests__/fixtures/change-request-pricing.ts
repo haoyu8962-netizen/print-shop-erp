@@ -40,6 +40,15 @@ export async function createSubmittedOrder(sales: FixtureActor, spec: SubmittedO
 
 /** 已补设计图、尚未提交的草稿。 */
 export async function createPricedDraft(sales: FixtureActor, spec: SubmittedOrderSpec): Promise<string> {
+  const command = parseExternalCreateOrderCommand(buildExternalCreateOrderPayload(await pricedOrderInput(spec)));
+  if (!command.success) throw new Error(JSON.stringify(command));
+  const created = await createOrder(command.data, sales);
+  for (const itemId of created.itemIds) await addFixtureDesign(itemId, sales.id);
+  return created.id;
+}
+
+/** 建单页提交的内容，也用于报价。 */
+export async function pricedOrderInput(spec: SubmittedOrderSpec): Promise<CreateOrderInput> {
   const { options } = await loadExternalCreateOrderBootstrap();
   const crafts = await listActiveCraftOrderOptions();
   const blank = createExternalOrderItem(crafts, options.products, options.papers, '亚金');
@@ -50,7 +59,7 @@ export async function createPricedDraft(sales: FixtureActor, spec: SubmittedOrde
   const items = spec.quantities.map((quantity, index) => ({ ...base, quantity, fig: index + 1, name: `款式 ${index + 1}` }));
   const group = (mode: PackagingMode, itemUnitsPerBag: (number | null)[], quantity: number) =>
     ({ name: null, mode, actualBagCount: Math.ceil(quantity / spec.unitsPerBag), itemUnitsPerBag });
-  const input = createOrderSchema.parse({
+  return createOrderSchema.parse({
     purpose: spec.purpose ?? 'STANDARD', customName: '改单计价测试', clientSubmissionId: randomUUID(), customerRef: null,
     receiverName: '收件人一', receiverPhone: '13800000000', receiverAddress: `${PROVINCES[0]}省测试路1号`, destinationProvince: PROVINCES[0],
     expressCode: null, packageRequirement: null, remark: null, isUrgent: false, isSfCollect: false, items,
@@ -62,11 +71,6 @@ export async function createPricedDraft(sales: FixtureActor, spec: SubmittedOrde
       ? spec.quantities.map((quantity, index) => group('SINGLE_STYLE', spec.quantities.map((_, item) => item === index ? spec.unitsPerBag : null), quantity))
       : [group(spec.packaging, spec.quantities.map(() => spec.unitsPerBag), Math.max(...spec.quantities))],
   });
-  const command = parseExternalCreateOrderCommand(buildExternalCreateOrderPayload(input));
-  if (!command.success) throw new Error(JSON.stringify(command));
-  const created = await createOrder(command.data, sales);
-  for (const itemId of created.itemIds) await addFixtureDesign(itemId, sales.id);
-  return created.id;
 }
 
 export function readPricedOrder(id: string) {
