@@ -889,6 +889,8 @@ export function quoteCreateOrderItem(
         errors: basicErrors,
       };
     }
+    // 核定单价只提供给改尺寸款；同时带配置外说明的，核定时已包含这些内容。
+    if (item.confirmedPrice) return quoteConfirmedPrice(item, item.confirmedPrice);
     return {
       itemKey: item.itemKey,
       fig: item.fig,

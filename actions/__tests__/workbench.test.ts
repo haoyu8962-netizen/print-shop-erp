@@ -378,7 +378,7 @@ describe('workbench automatic quote failure guidance', () => {
   it.each([
     ['第 1 款纸张 200g触感纸 已停用或缺货，请重新选择', '纸张 200g触感纸 已停用或缺货，请重新选择'],
     ['第 1 款关联的纸张已停用或缺货（200g触感纸），请重新选择', '关联的纸张已停用或缺货（200g触感纸），请重新选择'],
-    ['160g珠光艳闪资料不唯一、已停用或缺货，请检查纸张资料', '所选纸张 160g珠光艳闪 已变更、停用或缺货，请重新选择'],
+    ['第 1 款的160g珠光艳闪资料不唯一、已停用或缺货，请检查纸张资料', '所选纸张 160g珠光艳闪 已变更、停用或缺货，请重新选择'],
   ])('纸张不可供应时写明纸张名称：%s', async (reason, message) => {
     mocks.snapshot.mockRejectedValue(new CreateOrderQuoteError(reason));
     expect(await quoteWorkbenchAction(input)).toEqual({ status: 'error', message });

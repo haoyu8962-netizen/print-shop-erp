@@ -56,6 +56,23 @@ postgres.sequential('含改尺寸款的工单核价后改单 · 真实数据库'
     expect(amountDifferences(after)).toEqual(NO_DIFFERENCE);
   });
 
+  it('改尺寸款同时带配置外说明时，核价后同样可以改单，自己改数量时由审核人填写单价', async () => {
+    const orderId = await createSubmittedOrder(sales, { quantities: [1000, 1000], unitsPerBag: 10, packaging: 'EACH', customSizeItems: [1] });
+    await db.orderItem.updateMany({ where: { orderId, sequence: 2 }, data: { manualQuoteReason: '依据客户说明调整尺寸' } });
+    await agreePrices(orderId, admin, { items: { 1: '0.5000' }, packaging: { 1: '0.2000' } });
+    await approve((await requestChange(orderId, sales, [{ index: 0, quantity: 1200 }])).id);
+    const kept = await readPricedOrder(orderId);
+    expect(kept.items[1]!.subtotal.toFixed(2)).toBe('500.00');
+
+    const request = await requestChange(orderId, sales, [{ index: 1, quantity: 1200 }]);
+    expect((await previewOrderChangeRequestPricing(request.id, admin)).pendingItemPrices).toHaveLength(1);
+    const { preview } = await approve(request.id, [price(kept)]);
+    const after = await readPricedOrder(orderId);
+    expect(after.items[1]!.subtotal.toFixed(2)).toBe('570.00');
+    expect(after.totalAmount.toFixed(2)).toBe(preview.newTotal);
+    expect(amountDifferences(after)).toEqual(NO_DIFFERENCE);
+  });
+
   it('改尺寸款改数量时须由审核人填写单价，填写后预览、批准和写入一致，再次改单仍沿用', async () => {
     const orderId = await pricedOrder();
     const before = await readPricedOrder(orderId);
