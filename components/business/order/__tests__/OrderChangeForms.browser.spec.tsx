@@ -116,6 +116,8 @@ function pricingPreview(
       },
     ],
     pendingCharges: [],
+    clearedWeights: [],
+    amountChanges: [],
     ...overrides,
   };
 }
@@ -477,6 +479,9 @@ it.each([false, true])('逐票运费重新预览与审批门禁（精简视图�
     projectedQuantity: 400,
     description: '多地址配送运费待核对',
     errors: ['未匹配到唯一物流规则'],
+    previousAmount: null,
+    previousReason: null,
+    suggestedAmount: null,
     amount: null,
     reason: null,
   };

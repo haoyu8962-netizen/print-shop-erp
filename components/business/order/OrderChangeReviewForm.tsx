@@ -26,7 +26,10 @@ import type {
   OrderChangePendingChargePreview,
   OrderChangePricingPreview,
 } from '@/lib/order/change-request';
-import { groupPackagingChangeTexts, itemPackagingChangeText } from '@/lib/order/change-request-display';
+import {
+  amountChangeValues, clearedWeightText, groupPackagingChangeTexts, itemPackagingChangeText, pendingChargeLabel, pendingChargeNoun,
+  replacedConfirmedAmountTexts,
+} from '@/lib/order/change-request-display';
 import { Button } from '@/components/ui/button';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
 import { ConfirmActionController, ConfirmActionDialog, MetaList } from '@/components/ui-business';
@@ -71,6 +74,11 @@ export type OrderChangePendingChargeDrafts = Record<
 
 const MONEY_INPUT_PATTERN = /^\d{1,10}(?:\.\d{1,2})?$/u;
 
+function pendingChargeCountText(charges: readonly OrderChangePendingCharge[], count: number): string {
+  const noun = pendingChargeNoun(charges);
+  return `${count} ${noun === '运费' ? '票' : '项'}${noun}`;
+}
+
 function pendingChargeResolutionFingerprint(
   resolutions: readonly OrderChangePendingChargeResolution[],
 ): string {
@@ -91,7 +99,7 @@ export function buildOrderChangePendingChargeResolutions(
     const draft = drafts[charge.businessKey];
     const amount = draft?.amount.trim() ?? '';
     const reason = draft?.reason.trim() ?? '';
-    const label = `第 ${charge.shipmentSequence} 票运费`;
+    const label = pendingChargeLabel(charge);
     if (!MONEY_INPUT_PATTERN.test(amount)) {
       missing.push(`${label}金额`);
     }
@@ -199,12 +207,19 @@ export function orderChangeApprovalConfirmation(
         changes.push({ label: `${label}：${side}`, old: item.operation === 'ADD' ? '新增' : foilColorText(before ?? []), new: foilColorText(after ?? []) });
       }
     }
-    if (item.oldSubtotal !== item.newSubtotal) {
+    const replaced = item.operation === 'UPDATE' ? preview.amountChanges.find((row) => row.kind === 'ITEM' && row.key === item.sourceItemId && row.rates) : undefined;
+    if (replaced) {
+      changes.push({ ...amountChangeValues(replaced), label: `${label}：加工费` });
+    } else if (item.oldSubtotal !== item.newSubtotal) {
       changes.push({ label: `${label}：加工费`, old: item.oldSubtotal === null ? '新增' : formatMoney(item.oldSubtotal), new: item.newSubtotal === null ? '待核价' : formatMoney(item.newSubtotal) });
     }
   }
   for (const group of groupPackagingChangeTexts(preview.packaging)) {
     changes.push({ label: group.label, old: group.before, new: group.after });
+  }
+  const listedItemIds = new Set(preview.items.filter((item) => item.operation === 'UPDATE').map((item) => item.sourceItemId));
+  for (const row of preview.amountChanges) {
+    if (row.kind !== 'ITEM' || !listedItemIds.has(row.key)) changes.push(amountChangeValues(row));
   }
   if (preview.promisedDateChange) {
     changes.push({ label: '承诺交期', old: formatYmd(preview.promisedDateChange.before, '待定'), new: formatYmd(preview.promisedDateChange.after, '待定') });
@@ -215,6 +230,8 @@ export function orderChangeApprovalConfirmation(
   } else if (preview.items.length > 0) {
     changes.push({ label: `工单金额${preview.delta === null ? '' : `（差额 ${formatMoneyDelta(preview.delta)}）`}`, old: formatMoney(preview.oldTotal), new: preview.newTotal === null ? '待核价' : formatMoney(preview.newTotal) });
   }
+  consequences.push(...replacedConfirmedAmountTexts(preview.amountChanges, '批准'));
+  consequences.push(...preview.clearedWeights.map(clearedWeightText));
   if (preview.items.length > 0) consequences.push('待开工任务将采用本次款式和数量。');
   return { changes, consequences };
 }
@@ -310,6 +327,9 @@ export function OrderChangePricingPreviewPanel({
       {groupPackagingChangeTexts(preview.packaging).map((group) => (
         <p key={group.groupId} className="text-sm">{group.label}：{group.before} → {group.after}</p>
       ))}
+      {preview.clearedWeights.map((row) => (
+        <p key={row.shipmentId} className="text-sm">{clearedWeightText(row)}</p>
+      ))}
       <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
         <div>
           <dt className="text-xs text-muted-foreground">当前工单总额</dt>
@@ -363,9 +383,27 @@ export function OrderChangePricingPreviewPanel({
           }`}
         >
           {unresolvedPendingChargeCount > 0
-            ? `${unresolvedPendingChargeCount} 票运费待核价，请补录金额后刷新预览。`
-            : `${pendingCharges.length} 票运费已核价。`}
+            ? `${pendingChargeCountText(pendingCharges, unresolvedPendingChargeCount)}待核价，请补录金额后刷新预览。`
+            : `${pendingChargeCountText(pendingCharges, pendingCharges.length)}已核价。`}
         </p>
+      ) : null}
+
+      <ReplacedConfirmedAmounts changes={preview.amountChanges} />
+      {preview.amountChanges.length > 0 ? (
+        <div className="space-y-1 text-xs">
+          <h4 className="font-semibold">金额变化明细</h4>
+          <dl data-slot="order-change-amount-changes" className="space-y-1">
+            {preview.amountChanges.map((row) => {
+              const values = amountChangeValues(row);
+              return (
+                <div key={`${row.kind}:${row.key}`} className="flex justify-between gap-3">
+                  <dt className="admin-wrap-anywhere min-w-0">{externalPriceBusinessText(values.label)}</dt>
+                  <dd className={`tabular-nums ${row.rates ? 'min-w-0 text-right' : 'shrink-0'}`}>{values.old} → {values.new}</dd>
+                </div>
+              );
+            })}
+          </dl>
+        </div>
       ) : null}
 
       <h4 className="text-xs font-semibold">拟变更款式与计价差异</h4>
@@ -517,6 +555,16 @@ export function OrderChangePricingPreviewPanel({
   );
 }
 
+function ReplacedConfirmedAmounts({ changes }: { changes: OrderChangePricingPreview['amountChanges'] }) {
+  const texts = replacedConfirmedAmountTexts(changes, '批准');
+  if (texts.length === 0) return null;
+  return (
+    <ul className="admin-wrap-anywhere space-y-1 text-xs text-warning-foreground">
+      {texts.map((text) => <li key={text}>{text}</li>)}
+    </ul>
+  );
+}
+
 export function OrderChangeCompactPreview({ preview, currentItems }: {
   preview: OrderChangePricingPreviewWithCharges;
   currentItems: CurrentOrderItem[];
@@ -549,8 +597,9 @@ export function OrderChangeCompactPreview({ preview, currentItems }: {
         <div className="flex justify-between gap-3"><dt>{preview.totalExcludesPendingPlateFee ? '修改后已知费用（不含版费）' : '修改后金额'}</dt><dd className="font-semibold">{preview.newTotal === null ? '待核定' : formatMoney(preview.newTotal)}</dd></div>
         {!preview.totalExcludesPendingPlateFee && preview.delta !== null && <div className="flex justify-between gap-3"><dt>差额</dt><dd>{formatMoneyDelta(preview.delta)}</dd></div>}
       </dl>
+      <ReplacedConfirmedAmounts changes={preview.amountChanges} />
       {preview.totalExcludesPendingPlateFee && <p className="text-xs text-warning-foreground">版费待核定，暂不计算整单差额；批准后仍需补核版费。</p>}
-      {!preview.complete && <p role="status" className="text-xs text-warning-foreground">费用未完整确定，请补齐下方运费或处理计价问题后重新预览。</p>}
+      {!preview.complete && <p role="status" className="text-xs text-warning-foreground">费用未完整确定，请补齐下方{pendingChargeNoun(preview.pendingCharges)}或处理计价问题后重新预览。</p>}
       <Disclosure className="border-t">
         <DisclosureSummary className="gap-2"><span>费用明细</span><DisclosureIndicator /></DisclosureSummary>
         <div className="py-3"><OrderChangePricingPreviewPanel preview={preview} currentItems={currentItems} /></div>
@@ -581,7 +630,7 @@ export function OrderChangePendingChargeEditor({
       disabled={disabled}
       className="space-y-3"
     >
-      <legend className="text-sm font-semibold">逐票运费核对</legend>
+      <legend className="text-sm font-semibold">逐票{pendingChargeNoun(charges)}核对</legend>
       <p className="text-xs text-muted-foreground">
         金额不小于 0，必填核价依据。
       </p>
@@ -607,6 +656,14 @@ export function OrderChangePendingChargeEditor({
               <p className="mt-0.5 text-xs text-muted-foreground">
                 {charge.description}
               </p>
+              {charge.previousAmount !== null ? (
+                <p className="admin-wrap-anywhere mt-0.5 text-xs">
+                  原金额 {formatMoney(charge.previousAmount)}
+                  {charge.previousReason ? `（${charge.previousReason}）` : ''}
+                  ；按修改后内容计算的建议金额{' '}
+                  {charge.suggestedAmount === null ? '无法自动计算' : formatMoney(charge.suggestedAmount)}。
+                </p>
+              ) : null}
             </div>
             {charge.errors.length > 0 ? (
               <ul className="list-disc space-y-0.5 pl-4 text-xs text-destructive">
@@ -617,9 +674,9 @@ export function OrderChangePendingChargeEditor({
             ) : null}
             <div data-slot="order-change-charge-fields" className="grid gap-2 sm:grid-cols-[minmax(8rem,0.65fr)_minmax(12rem,1.35fr)]">
               <label className="space-y-1 text-xs">
-                <span>运费金额（元）</span>
+                <span>{charge.categoryCode === 'SHIPPING_FEE' ? '运费' : '纸箱费'}金额（元）</span>
                 <Input
-                  aria-label={`第 ${charge.shipmentSequence} 票运费金额`}
+                  aria-label={`${pendingChargeLabel(charge)}金额`}
                   inputMode="decimal"
                   maxLength={13}
                   placeholder="0.00"
@@ -630,9 +687,9 @@ export function OrderChangePendingChargeEditor({
                 />
               </label>
               <label className="space-y-1 text-xs">
-                <span>运费核对依据</span>
+                <span>{charge.categoryCode === 'SHIPPING_FEE' ? '运费' : '纸箱费'}核对依据</span>
                 <Textarea
-                  aria-label={`第 ${charge.shipmentSequence} 票运费依据`}
+                  aria-label={`${pendingChargeLabel(charge)}依据`}
                   rows={2}
                   maxLength={500}
                   placeholder="例如：物流商报价单号或沟通记录"
@@ -874,6 +931,7 @@ export function OrderChangeReviewForm({
   // action response already carries the fresh page (DECISIONS 2026-08-27).
 
   const pendingCharges = lastPreview?.pendingCharges ?? [];
+  const chargeNoun = pendingChargeNoun(pendingCharges);
   const pendingChargeBuild = buildOrderChangePendingChargeResolutions(
     pendingCharges,
     pendingChargeDrafts,
@@ -987,7 +1045,7 @@ export function OrderChangeReviewForm({
     : previewPending ? '正在生成计价预览，请稍候。'
     : previewError || !preview || !Number.isSafeInteger(preview.priceRevision)
       ? '计价预览不可用，请重新加载后再批准。'
-    : !pendingChargesVerified ? '请补齐运费金额和依据，并按录入运费重新预览。'
+    : !pendingChargesVerified ? `请补齐${chargeNoun}金额和依据，并按录入${chargeNoun}重新预览。`
     : '计价尚未完成，请处理费用缺项后重新预览。';
   const rejectDisabled =
     pending || reviewCompleted || reviewRemark.trim() === '';
@@ -1013,7 +1071,7 @@ export function OrderChangeReviewForm({
             }
             onClick={repreviewWithPendingCharges}
           >
-            {previewPending ? '正在重新预览…' : '按录入运费重新预览'}
+            {previewPending ? '正在重新预览…' : `按录入${chargeNoun}重新预览`}
           </Button>
           {pendingChargeBuild.missing.length > 0 ? (
             <p className="text-xs text-muted-foreground">
@@ -1021,11 +1079,11 @@ export function OrderChangeReviewForm({
             </p>
           ) : pendingChargesVerified ? (
             <p role="status" className="text-xs text-success-foreground">
-              运费已核对。
+              {chargeNoun}已核对。
             </p>
           ) : (
             <p className="text-xs text-muted-foreground">
-              运费录入发生变化，须重新预览成功后才能批准。
+              {chargeNoun}录入发生变化，须重新预览成功后才能批准。
             </p>
           )}
         </div>
@@ -1120,7 +1178,7 @@ function PendingFreightDisclosureSection({ pendingChargesVerified, pendingCharge
 ) {
   return (
     <Disclosure open={!pendingChargesVerified} className="border-t">
-      <DisclosureSummary className="gap-2"><span>补录运费（{pendingCharges.length} 票）</span><DisclosureIndicator /></DisclosureSummary>
+      <DisclosureSummary className="gap-2"><span>补录{pendingChargeNoun(pendingCharges)}（{pendingCharges.length} {pendingChargeNoun(pendingCharges) === '运费' ? '票' : '项'}）</span><DisclosureIndicator /></DisclosureSummary>
       <div className="space-y-2 pb-3">{pendingChargeFields}</div>
     </Disclosure>
   );

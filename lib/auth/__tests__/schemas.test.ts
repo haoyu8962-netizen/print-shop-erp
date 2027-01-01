@@ -412,10 +412,18 @@ describe('order change request schemas', () => {
     }
   });
 
-  it('限制单次人工物流收费决议为十票', () => {
+  it('同一地址的快递费和纸箱费可以分别填写', () => {
+    const base = { shipmentId: 'shipment-1', expectedSequence: 1, expectedProjectedQuantity: 1200, expectedDestinationProvince: '广东', amount: '12.34', reason: '承运方报价' };
+    expect(previewOrderChangeRequestPricingSchema.safeParse({
+      requestId: 'request-1',
+      pendingChargeResolutions: [{ ...base, businessKey: 'SHIPMENT:1:SHIPPING_FEE' }, { ...base, businessKey: 'SHIPMENT:1:PACKING_MATERIAL' }],
+    }).success).toBe(true);
+  });
+
+  it('限制单次人工物流收费决议为二十项', () => {
     const result = previewOrderChangeRequestPricingSchema.safeParse({
       requestId: 'request-1',
-      pendingChargeResolutions: Array.from({ length: 11 }, (_, index) => ({
+      pendingChargeResolutions: Array.from({ length: 21 }, (_, index) => ({
         businessKey: `SHIPMENT:${index + 1}:SHIPPING_FEE`,
         shipmentId: `shipment-${index + 1}`,
         expectedSequence: index + 1,
@@ -432,7 +440,7 @@ describe('order change request schemas', () => {
         expect.arrayContaining([
           expect.objectContaining({
             path: ['pendingChargeResolutions'],
-            message: '单次改单待核物流费不超过 10 项',
+            message: '单次改单待核物流费不超过 20 项',
           }),
         ]),
       );

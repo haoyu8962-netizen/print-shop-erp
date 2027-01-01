@@ -228,7 +228,7 @@ function AdminDecisionActions({
 }
 
 function SettlementReferenceSummary({ preview }: { preview: CancellationSettlementPreview }) {
-  const { calculation, components, referenceSettleFee } = preview;
+  const { calculation, components, referenceSettleFee, uncountedPackaging } = preview;
   if (calculation === 'PROOF_ORDER_TOTAL_V1' || calculation === 'PROOF_PARTIAL_MANUAL_V1') {
     return (
       <div className="text-xs">
@@ -241,10 +241,11 @@ function SettlementReferenceSummary({ preview }: { preview: CancellationSettleme
       </div>
     );
   }
+  const reductionExceeds = calculation === 'REDUCTION_EXCEEDS_MANUAL_V1';
   return (
     <div className="text-xs">
       <p className="font-semibold">
-        参考价 {formatMoney(referenceSettleFee)}
+        {reductionExceeds ? '没有可采用的参考价' : `参考价 ${formatMoney(referenceSettleFee)}`}
       </p>
       <p className="mt-1 text-muted-foreground">
         <MetaList>
@@ -252,8 +253,15 @@ function SettlementReferenceSummary({ preview }: { preview: CancellationSettleme
           {`入袋 ${formatMoney(components.bagging)}`}
           {`纸箱 ${formatMoney(components.carton)}`}
           {`运费 ${formatMoney(0)}`}
+          {components.preservedManualCharges !== '0.00' ? `其他收费与减免 ${formatMoney(components.preservedManualCharges)}` : null}
         </MetaList>
       </p>
+      {reductionExceeds ? (
+        <p className="mt-1">减免大于已产费用，各项合计为负。请核定最终结算金额并填写依据。</p>
+      ) : null}
+      {uncountedPackaging ? (
+        <p className="mt-1">混装各款已产数量不能换算包装数量，以上费用未计入这部分包装费。请先清点已装数量。</p>
+      ) : null}
       {calculation === 'MIXED_PACKAGING_MANUAL_V1' ? (
         <p className="mt-1">
           混装各款已产数量不能换算包装数量，参考价未计入这部分包装费。请清点已装数量，核定最终结算金额并填写依据。

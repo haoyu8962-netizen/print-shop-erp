@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { OrderPackagingMode } from '@/generated/prisma/enums';
+import { formatMoney } from '@/lib/dashboard/format';
+import { formatUnitPrice } from '@/lib/format/unit-price';
 import { packagingUnit } from './packaging-mode';
 
 /** Project both stored change protocols without mutating audit JSON. */
@@ -98,4 +100,51 @@ export function proposedPackText(proposedChanges: unknown, change: Record<string
     before: typeof recordedBefore === 'number' ? `${recordedBefore.toLocaleString('zh-CN')} 个` : '未记录',
     after: `${change.pack.toLocaleString('zh-CN')} 个`,
   };
+}
+
+/** 分货变化的地址不再沿用登记重量，批准和保存前都要说明。 */
+export function clearedWeightText(row: { shipmentSequence: number; weightKg: string }): string {
+  return `地址 ${row.shipmentSequence} 的分货有变化，原登记重量 ${row.weightKg} kg 不再使用，发货前须重新登记。`;
+}
+
+type PendingChargeIdentity = { categoryCode: 'SHIPPING_FEE' | 'PACKING_MATERIAL'; shipmentSequence: number };
+
+/** 待填写收费的简称，例如“第 2 票运费”。 */
+export function pendingChargeLabel(charge: PendingChargeIdentity): string {
+  return `第 ${charge.shipmentSequence} 票${charge.categoryCode === 'SHIPPING_FEE' ? '运费' : '纸箱费'}`;
+}
+
+/** 一组待填写收费的统称：全部是快递费时称运费，否则称收费。 */
+export function pendingChargeNoun(charges: readonly Pick<PendingChargeIdentity, 'categoryCode'>[]): string {
+  return charges.every((charge) => charge.categoryCode === 'SHIPPING_FEE') ? '运费' : '收费';
+}
+
+type AmountRates = { unitPrice: string | null; fixedFee: string | null };
+type AmountChange = {
+  label: string; before: string | null; after: string | null; confirmed: boolean; reason: string | null;
+  rates?: { before: AmountRates; after: AmountRates } | null;
+};
+
+/** 金额后的括号内列出单价、固定费用和依据；没有金额或单价时写待核定。 */
+function amountText(amount: string | null, rates: AmountRates | undefined, hasFixedFee: boolean, reason?: string | null): string {
+  const details = [
+    rates ? `单价 ${rates.unitPrice === null ? '待核定' : formatUnitPrice(rates.unitPrice)}` : null,
+    rates && hasFixedFee ? `固定费用 ${rates.fixedFee === null ? '待核定' : formatMoney(rates.fixedFee)}` : null,
+  ].filter((text) => text !== null).join('，');
+  const notes = [details, reason].filter(Boolean).join('；');
+  return `${amount === null ? '待核定' : formatMoney(amount)}${notes ? `（${notes}）` : ''}`;
+}
+
+/** 一项金额变化的前后金额；核定单价或固定费用被替换时一并列出。 */
+export function amountChangeValues(change: AmountChange): { label: string; old: string; new: string } {
+  const hasFixedFee = change.rates?.before.fixedFee != null;
+  return { label: change.label, old: amountText(change.before, change.rates?.before, hasFixedFee), new: amountText(change.after, change.rates?.after, hasFixedFee) };
+}
+
+/** 不再沿用的管理员核定金额，逐项说明原金额、依据和新金额。 */
+export function replacedConfirmedAmountTexts(changes: readonly AmountChange[], action: '批准' | '保存'): string[] {
+  return changes.filter((change) => change.confirmed).map((change) => {
+    const old = amountText(change.before, change.rates?.before, change.rates?.before.fixedFee != null, change.reason);
+    return `${change.label}原为人工核定 ${old}，${action}后改为 ${amountChangeValues(change).new}。`;
+  });
 }

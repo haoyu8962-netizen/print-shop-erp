@@ -178,6 +178,8 @@ function pricingPreview(itemCount = 2): OrderChangePricingPreview {
       suggestedFixedFee: '0.00',
       errors: [],
     })),
+    clearedWeights: [],
+    amountChanges: [],
     pendingCharges: [{
       businessKey: 'shipping:shipment-1',
       categoryCode: 'SHIPPING_FEE',
@@ -187,6 +189,9 @@ function pricingPreview(itemCount = 2): OrderChangePricingPreview {
       projectedQuantity: 2400,
       description: '配送运费待核对',
       errors: ['未匹配到唯一物流规则'],
+      previousAmount: null,
+      previousReason: null,
+      suggestedAmount: null,
       amount: null,
       reason: null,
     }],

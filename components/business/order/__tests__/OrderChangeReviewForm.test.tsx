@@ -89,6 +89,8 @@ function preview(
       },
     ],
     pendingCharges: [],
+    clearedWeights: [],
+    amountChanges: [],
     totalExcludesPendingPlateFee: false,
     ...overrides,
   };
@@ -106,6 +108,9 @@ function shippingCharge(
     projectedQuantity: 400,
     description: '多地址配送运费待核对',
     errors: ['未匹配到唯一物流规则'],
+    previousAmount: null,
+    previousReason: null,
+    suggestedAmount: null,
     amount: null,
     reason: null,
     ...overrides,
@@ -244,6 +249,69 @@ describe('OrderChangePricingPreviewPanel', () => {
       { label: '红包 A：每袋数量', old: '10 个', new: '5 个' },
       { label: '袋数', old: '100 袋', new: '200 袋' },
     ]));
+  });
+
+  it('分货变化后不再沿用的登记重量，在摘要、明细和确认框都有说明', () => {
+    const cleared = preview({ clearedWeights: [{ shipmentId: 'shipment-1', shipmentSequence: 1, weightKg: '3.5' }] });
+    const message = '地址 1 的分货有变化，原登记重量 3.5 kg 不再使用，发货前须重新登记。';
+    expect(renderToStaticMarkup(<OrderChangeCompactPreview preview={cleared} currentItems={[]} />)).toContain(message);
+    expect(renderToStaticMarkup(<OrderChangePricingPreviewPanel preview={cleared} />)).toContain(message);
+    expect(orderChangeApprovalConfirmation(cleared).consequences).toContain(message);
+  });
+
+  it('列出没有直接修改但金额会变化的项目，并说明被替换的核定金额', () => {
+    const changed = preview({ amountChanges: [
+      { kind: 'ITEM', key: 'item-9', label: '#2 红包 B', before: '100.00', after: '170.00', confirmed: true, reason: '客户协议价' },
+      { kind: 'PACKAGING', key: 'group-1', label: '包装组 1', before: '5.00', after: '6.00', confirmed: false, reason: null },
+      { kind: 'CHARGE', key: 'SHIPMENT:1:SHIPPING_FEE', label: '第 1 票运费', before: '8.00', after: null, confirmed: false, reason: null },
+    ] });
+    const replaced = '#2 红包 B原为人工核定 ¥ 100.00（客户协议价），批准后改为 ¥ 170.00。';
+    const text = (element: React.ReactElement) => renderToStaticMarkup(element).replaceAll('<!-- -->', '');
+    expect(text(<OrderChangeCompactPreview preview={changed} currentItems={[]} />)).toContain(replaced);
+    const panel = text(<OrderChangePricingPreviewPanel preview={changed} />);
+    expect(panel).toContain(replaced);
+    expect(panel).toContain('¥ 5.00 → ¥ 6.00');
+    expect(panel).toContain('¥ 8.00 → 待核定');
+    const confirmation = orderChangeApprovalConfirmation(changed);
+    expect(confirmation.consequences).toContain(replaced);
+    expect(confirmation.changes).toEqual(expect.arrayContaining([
+      { label: '#2 红包 B', old: '¥ 100.00', new: '¥ 170.00' }, { label: '包装组 1', old: '¥ 5.00', new: '¥ 6.00' },
+    ]));
+  });
+
+  it('小计不变但核定单价被替换时，预览和确认框列出单价与固定费用', () => {
+    const base = preview();
+    const item = { ...base.items[0]!, operation: 'UPDATE' as const, sourceItemId: 'item-1', oldSubtotal: '187.00', newSubtotal: '187.00' };
+    const changed = preview({ items: [item], amountChanges: [
+      { kind: 'ITEM', key: 'item-1', label: '#1 红包 A', before: '187.00', after: '187.00', confirmed: true, reason: '客户协议价',
+        rates: { before: { unitPrice: '0.1870', fixedFee: '0.00' }, after: { unitPrice: '0.1300', fixedFee: '44.00' } } },
+      { kind: 'PACKAGING', key: 'group-1', label: '包装组 1', before: '11.00', after: '11.00', confirmed: true, reason: null,
+        rates: { before: { unitPrice: '0.1100', fixedFee: null }, after: { unitPrice: '0.1000', fixedFee: null } } },
+    ] });
+    const replaced = '#1 红包 A原为人工核定 ¥ 187.00（单价 ¥ 0.1870，固定费用 ¥ 0.00；客户协议价），批准后改为 ¥ 187.00（单价 ¥ 0.1300，固定费用 ¥ 44.00）。';
+    const html = renderToStaticMarkup(<OrderChangePricingPreviewPanel preview={changed} />).replaceAll('<!-- -->', '');
+    expect(html).toContain(replaced);
+    expect(html).toContain('¥ 11.00（单价 ¥ 0.1100） → ¥ 11.00（单价 ¥ 0.1000）');
+    const confirmation = orderChangeApprovalConfirmation(changed);
+    expect(confirmation.consequences).toContain(replaced);
+    expect(confirmation.changes.filter((row) => row.label.endsWith('加工费'))).toEqual([
+      { label: '红包 A：加工费', old: '¥ 187.00（单价 ¥ 0.1870，固定费用 ¥ 0.00）', new: '¥ 187.00（单价 ¥ 0.1300，固定费用 ¥ 44.00）' },
+    ]);
+    expect(confirmation.changes).toContainEqual({ label: '包装组 1', old: '¥ 11.00（单价 ¥ 0.1100）', new: '¥ 11.00（单价 ¥ 0.1000）' });
+  });
+
+  it('须重新填写的核定收费列出原金额、原依据和新建议，不预填金额', () => {
+    const charges = [
+      shippingCharge({ previousAmount: '30.00', previousReason: '客户协议价', suggestedAmount: '8.80', errors: [] }),
+      shippingCharge({ businessKey: 'packing:shipment-2', categoryCode: 'PACKING_MATERIAL', description: '纸箱费', previousAmount: '8.00', suggestedAmount: '3.00', errors: [] }),
+    ];
+    const html = renderToStaticMarkup(<OrderChangePendingChargeEditor charges={charges} drafts={{}} disabled={false} onChange={() => undefined} />).replaceAll('<!-- -->', '');
+    expect(html).toContain('原金额 ¥ 30.00（客户协议价）；按修改后内容计算的建议金额 ¥ 8.80。');
+    expect(html).toContain('原金额 ¥ 8.00；按修改后内容计算的建议金额 ¥ 3.00。');
+    expect(html).toContain('逐票收费核对');
+    expect(html).toContain('aria-label="第 2 票纸箱费金额"');
+    expect(html.match(/value=""/g)).toHaveLength(2);
+    expect(buildOrderChangePendingChargeResolutions(charges, {}).missing).toEqual(['第 2 票运费金额', '第 2 票运费依据', '第 2 票纸箱费金额', '第 2 票纸箱费依据']);
   });
 
   it('maps each validated shipping draft to the server resolution guard fields', () => {

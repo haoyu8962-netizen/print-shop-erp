@@ -15,6 +15,7 @@ const FIELD_LABELS: Record<string, string> = {
   receiverPhone: '收货电话',
   receiverAddress: '收货地址',
   expressCode: '快递代码',
+  weightKg: '计费重量（kg）',
   packageRequirement: '包装补充说明',
   remark: '工单备注',
   promisedDate: '承诺交期',
@@ -153,7 +154,7 @@ export type LogChangeRow = {
   after: string;
 };
 
-const SHIPMENT_CHANGE_FIELDS = ['receiverName', 'receiverPhone', 'receiverAddress', 'expressCode'];
+const SHIPMENT_CHANGE_FIELDS = ['receiverName', 'receiverPhone', 'receiverAddress', 'expressCode', 'weightKg'];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
