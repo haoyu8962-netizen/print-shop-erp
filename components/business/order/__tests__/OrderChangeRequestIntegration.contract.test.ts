@@ -6,13 +6,9 @@ const detailSource = readFileSync(
   path.join(process.cwd(), 'app/(admin)/orders/[id]/page.tsx'),
   'utf8',
 );
-const salesDetailSource = readFileSync(
-  path.join(
-    process.cwd(),
-    'components/business/order/SalesOrderDetailView.tsx',
-  ),
-  'utf8',
-);
+const salesDetailSource = ['SalesOrderDetailView.tsx', 'SalesOrderChangeRequestSection.tsx']
+  .map((file) => readFileSync(path.join(process.cwd(), 'components/business/order', file), 'utf8'))
+  .join('\n');
 const adminDecisionSource = readFileSync(
   path.join(
     process.cwd(),
