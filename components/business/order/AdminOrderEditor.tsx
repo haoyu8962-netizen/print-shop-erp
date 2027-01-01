@@ -231,34 +231,39 @@ export function AdminOrderEditor(props: Props) {
       setLeaving(true);
     },
   });
-  // 内容变化后，之前的核价结果和补填的运费都不再适用。
-  function discardReview() {
+  // 内容变化后须重新核对；payload 和补填的运费留到下次核对时，按实际提交的内容决定是否沿用。
+  function hideReview() {
     setReview(null);
-    setPayload(null);
-    setChargeDrafts({});
     setError('');
   }
   function updateDraft(id: string, changes: Partial<DraftItem>) {
     setDrafts((items) =>
       items.map((item) => (item.id === id ? { ...item, ...changes } : item)),
     );
-    discardReview();
+    hideReview();
   }
   function metadataChanged() {
     // Controlled fields (including the serialized shipment array) render before we read the form.
-    updateEditorMetadata({ readForm, baseline, formId, setMetadataChanges, discardReview });
+    updateEditorMetadata({ readForm, baseline, formId, setMetadataChanges, hideReview });
   }
   const editContent = (values: Record<string, string>) =>
     buildEditContent({ baseline: baseline.current, values, props, itemChanges, date });
   function preview(data: FormData) {
-    previewEditorChanges({ content: editContent(formValues(data)), setError, startTransition, setPayload, setReview, setChargeDrafts });
+    const content = editContent(formValues(data));
+    const isUnchanged = payload !== null && isSameEdit(payload, content);
+    if (!isUnchanged) {
+      setPayload(null);
+      setChargeDrafts({});
+    }
+    previewEditorChanges({
+      content, requestId: isUnchanged ? payload.requestId : crypto.randomUUID(),
+      setError, startTransition, setPayload, setReview, setChargeDrafts,
+    });
   }
   /** 重新核价和保存都只提交核对过的内容；与当前输入不同时要求重新核对。 */
   function matchesCurrentInput(reviewed: AdminOrderEditInput) {
-    const { requestId, pendingChargeResolutions } = reviewed;
-    const current = { ...editContent(readForm()), requestId, pendingChargeResolutions };
-    if (JSON.stringify(current) === JSON.stringify(reviewed)) return true;
-    discardReview();
+    if (isSameEdit(reviewed, editContent(readForm()))) return true;
+    hideReview();
     setError('工单内容已变化，请点击「保存修改…」重新核对。');
     return false;
   }
@@ -372,7 +377,7 @@ export function AdminOrderEditor(props: Props) {
               disabled={locked || !props.canModify}
               onChange={(event) => {
                 setDate(event.target.value);
-                discardReview();
+                hideReview();
               }}
             />
           </EditorField>
@@ -619,8 +624,15 @@ function buildEditContent({ baseline, values, props, itemChanges, date }: {
   };
 }
 
+/** 数量等字段已转为提交时的数值，`02000` 与 `2000` 视为相同。 */
+function isSameEdit(reviewed: AdminOrderEditInput, content: EditContent): boolean {
+  const { requestId, pendingChargeResolutions } = reviewed;
+  return JSON.stringify({ ...content, requestId, pendingChargeResolutions }) === JSON.stringify(reviewed);
+}
+
 type PreviewEditorChangesOptions = {
   content: EditContent;
+  requestId: string;
   setError: React.Dispatch<React.SetStateAction<string>>;
   startTransition: React.TransitionStartFunction;
   setPayload: React.Dispatch<React.SetStateAction<AdminOrderEditInput | null>>;
@@ -630,13 +642,14 @@ type PreviewEditorChangesOptions = {
 
 function previewEditorChanges({
   content,
+  requestId,
   setError,
   startTransition,
   setPayload,
   setReview,
   setChargeDrafts,
 }: PreviewEditorChangesOptions) {
-  const input: AdminOrderEditInput = { ...content, requestId: crypto.randomUUID() };
+  const input: AdminOrderEditInput = { ...content, requestId };
   setError('');
   startTransition(async () => {
     try {
@@ -648,11 +661,11 @@ function previewEditorChanges({
       if (result.status === 'preview') {
         setPayload(input);
         setReview(result.preview);
-        setChargeDrafts(
+        setChargeDrafts((filled) =>
           Object.fromEntries(
             (result.preview.pendingCharges ?? []).map((charge) => [
               charge.businessKey,
-              { amount: charge.amount ?? '', reason: charge.reason ?? '' },
+              filled[charge.businessKey] ?? { amount: charge.amount ?? '', reason: charge.reason ?? '' },
             ]),
           ),
         );
@@ -668,7 +681,7 @@ type UpdateEditorMetadataOptions = {
   baseline: React.RefObject<Record<string, string> | null>;
   formId: string;
   setMetadataChanges: React.Dispatch<React.SetStateAction<Difference[]>>;
-  discardReview: () => void;
+  hideReview: () => void;
 };
 
 function updateEditorMetadata({
@@ -676,7 +689,7 @@ function updateEditorMetadata({
   baseline,
   formId,
   setMetadataChanges,
-  discardReview,
+  hideReview,
 }: UpdateEditorMetadataOptions) {
   window.setTimeout(() => {
     const values = readForm();
@@ -745,7 +758,7 @@ function updateEditorMetadata({
         ];
       }),
     );
-    discardReview();
+    hideReview();
   }, 0);
 }
 
