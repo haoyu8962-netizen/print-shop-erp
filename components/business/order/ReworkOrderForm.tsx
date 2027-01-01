@@ -12,7 +12,7 @@ import { useRouter } from 'next/navigation';
 import { createReworkOrderAction } from '@/actions/order';
 import type { CreateReworkOrderMutationResult } from '@/actions/order.types';
 import type { CreateReworkOrderInput } from '@/lib/auth/schemas';
-import { orderItemFigure } from '@/lib/order/item-figure';
+import { orderItemFigure, orderItemFigureLabels } from '@/lib/order/item-figure';
 import { ReworkCause } from '@/generated/prisma/enums';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -346,7 +346,7 @@ export function ReworkOrderForm({ actorId, sourceOrderId, items }: Props) {
         </Button>
         <ConfirmActionController level="L2" focusReturnRef={submitButtonRef} open={confirmOpen} onOpenChange={setConfirmOpen} disabled={pending || !canSubmit} onConfirm={submitRework}>
           <ConfirmActionDialog action="创建重做单"
-            changes={items.filter((item) => selectedItems.has(item.id)).map((item) => ({ label: `第 ${orderItemFigure(item)} 款重做数量`, old: '未创建', new: `${quantities[item.id]} 个` }))}
+            changes={items.filter((item) => selectedItems.has(item.id)).map((item) => ({ label: `第 ${orderItemFigureLabels(items).get(item.id)} 款重做数量`, old: '未创建', new: `${quantities[item.id]} 个` }))}
             consequences={['创建关联重做工单，不新增客户应收，生产任务正常记录师傅工资。', '原工单状态、应收账单和历史工资保持不变。']}
             confirmText="创建重做单" />
         </ConfirmActionController>

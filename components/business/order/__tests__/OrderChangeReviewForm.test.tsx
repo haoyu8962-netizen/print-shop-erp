@@ -345,6 +345,13 @@ describe('OrderChangePricingPreviewPanel', () => {
       resolutions: [],
       missing: ['第 2 票运费金额', '第 2 票运费依据'],
     });
+    for (const amount of ['3.4', '3.40', '03.4']) {
+      expect(
+        buildOrderChangePendingChargeResolutions(charges, {
+          'shipping:shipment-2': { amount, reason: '报价单' },
+        }).resolutions[0]!.amount,
+      ).toBe('3.40');
+    }
   });
 
   it('renders per-shipment amount and evidence controls without replacing automatic item pricing', () => {
@@ -500,7 +507,7 @@ describe('OrderChangePricingPreviewPanel', () => {
       }),
     ).resolves.toEqual({
       status: 'error',
-      message: '审核请求未完成，请刷新工单后重试。',
+      message: expect.stringContaining('没有收到处理结果，内容已保留。可能已经保存，请先核对再重试。'),
     });
   });
 });

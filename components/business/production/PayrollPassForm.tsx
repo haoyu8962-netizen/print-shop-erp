@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { DisabledReason, FormMessage, useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 
 export function PayrollPassForm({ operationId, revision, passCount, figures }: {
-  operationId: string; revision: number; passCount: number; figures: number[];
+  operationId: string; revision: number; passCount: number; figures: string[];
 }) {
   const operationResult = useOrderOperationResult();
   const [state, action, pending] = useRecoverableActionState<Awaited<ReturnType<typeof updatePayrollPassAction>>, FormData>(async (previous, formData) => {

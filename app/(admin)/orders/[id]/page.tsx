@@ -13,7 +13,7 @@ import { PayrollPassForm } from '@/components/business/production/PayrollPassFor
 import { operationLabel } from '@/lib/production/operation-label';
 import { productionOperationPassCount } from '@/lib/production/operation-quantity';
 import { canEditAllOrderFees } from '@/lib/order/admin-fee-policy';
-import { orderItemFigure } from '@/lib/order/item-figure';
+import { orderItemFigure, orderItemFigureLabels } from '@/lib/order/item-figure';
 import { AdminOrderFeeEditor } from '@/components/business/order/AdminOrderFeeEditor';
 import { getOrderProductionReadiness } from '@/lib/order/production-readiness-query';
 import { ProductionReadinessWarning } from '@/components/business/order/ProductionReadinessWarning';
@@ -845,7 +845,7 @@ function renderAdminDetailActions(context: AdminDetailContext) {
     payrollPass: (<Fragment key="payrollPass">
       {['CONFIRMED', 'RELEASED', 'FOILING', 'PACKING', 'SCHEDULING', 'IN_PRODUCTION'].includes(order.status) && productionOperations.some((op) => op.operationType === 'PARTIAL' && ['PENDING', 'IN_PROGRESS'].includes(op.status)) && <section className="space-y-3">
         <h3 className="text-base font-semibold">师傅计薪次数</h3>
-        <div className="grid gap-3 sm:grid-cols-2">{productionOperations.filter((op) => op.operationType === 'PARTIAL' && ['PENDING', 'IN_PROGRESS'].includes(op.status)).map((op) => <div key={op.id} className="min-w-0 space-y-2"><OrderOperationResult key={`payroll-result-${op.id}`}><PayrollPassForm key={`${op.id}:${op.payrollRevision}`} operationId={op.id} revision={op.payrollRevision} passCount={op.payrollPassCount ?? productionOperationPassCount(op.operationType, op.sources)} figures={op.sources.flatMap((s) => s.orderItem ? [orderItemFigure(s.orderItem)] : [])} /></OrderOperationResult></div>)}</div>
+        <div className="grid gap-3 sm:grid-cols-2">{productionOperations.filter((op) => op.operationType === 'PARTIAL' && ['PENDING', 'IN_PROGRESS'].includes(op.status)).map((op) => <div key={op.id} className="min-w-0 space-y-2"><OrderOperationResult key={`payroll-result-${op.id}`}><PayrollPassForm key={`${op.id}:${op.payrollRevision}`} operationId={op.id} revision={op.payrollRevision} passCount={op.payrollPassCount ?? productionOperationPassCount(op.operationType, op.sources)} figures={op.sources.flatMap((s) => s.orderItem ? [orderItemFigureLabels(order.items).get(s.orderItem.id)!] : [])} /></OrderOperationResult></div>)}</div>
       </section>}
     </Fragment>),
     packaging: (<Fragment key="packaging"><OrderPackagingGroupsSection
@@ -1682,7 +1682,7 @@ function OrderBasicSummarySection({
           <Row
             label="历史生产进度"
             value={order.items.flatMap((item) => item.tasks.map((task) =>
-              `#${orderItemFigure(item)} ${task.craft.name}（${PRODUCTION_TASK_STATUS_REGISTRY[task.status].label}）`,
+              `#${orderItemFigureLabels(order.items).get(item.id)} ${task.craft.name}（${PRODUCTION_TASK_STATUS_REGISTRY[task.status].label}）`,
             )).join('；')}
             full
           />
@@ -1693,7 +1693,7 @@ function OrderBasicSummarySection({
             value={productionProgressSteps
               .map(
                 (step) =>
-                  `#${orderItemFigure(step.orderItem)} ${step.craftName}（${productionOperationStatusLabel(step.status)}）`,
+                  `#${orderItemFigureLabels(order.items).get(step.orderItem.id)} ${step.craftName}（${productionOperationStatusLabel(step.status)}）`,
               )
               .join('；')}
             full

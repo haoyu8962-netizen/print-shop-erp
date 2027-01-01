@@ -205,6 +205,19 @@ describe('服务器没有返回可识别的结果', () => {
     await expect.element(charge.getByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('操作另一行后，不再显示前一行的旧错误', async () => {
+    sessionResponse.mockReturnValue(Response.json(null));
+    actions.plate.mockResolvedValue({ status: 'error', message: '制版单价不正确' });
+    render(true);
+    const plate = page.getByRole('group').filter({ hasText: '制版明细 #1' }).first();
+    await plate.getByRole('button', { name: '保存制版修改', exact: true }).click();
+    await expect.element(plate.getByRole('alert')).toHaveTextContent('制版单价不正确');
+    const charge = page.getByRole('group').filter({ hasText: '打样费' }).first();
+    await charge.getByRole('button', { name: '保存修改', exact: true }).click();
+    await expect.element(charge.getByRole('alert')).toHaveTextContent('登录已过期');
+    await expect.element(plate.getByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('登录过期时保留制版明细和移除原因', async () => {
     sessionResponse.mockReturnValue(Response.json(null));
     render(true);

@@ -48,6 +48,11 @@ export async function isSessionExpired(): Promise<boolean> {
   }
 }
 
+/** 直接调用 Server Action 的按钮在 catch 中使用；fallback 说明本操作该怎样核对或重试。 */
+export async function callFailureMessage(fallback = RESULT_UNKNOWN_MESSAGE): Promise<string> {
+  return (await isSessionExpired()) ? SESSION_EXPIRED_MESSAGE : fallback;
+}
+
 /** 提交时断网、网关错误或登录失效，返回该表单的错误结果；Next 的跳转和 not-found 继续抛出。 */
 export function recoverableAction<State, Payload>(
   action: RecoverableAction<State, Payload>,
@@ -59,7 +64,7 @@ export function recoverableAction<State, Payload>(
     } catch (error) {
       unstable_rethrow(error);
       console.error(error);
-      return toFailure((await isSessionExpired()) ? SESSION_EXPIRED_MESSAGE : RESULT_UNKNOWN_MESSAGE);
+      return toFailure(await callFailureMessage());
     }
   };
 }

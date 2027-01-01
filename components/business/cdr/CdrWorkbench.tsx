@@ -15,7 +15,7 @@ import type { OrderStatus } from '@/generated/prisma/enums';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
-import { ActionNotice, EmptyState, EnvNotice, LongTaskReceipt, MetaList, PendingButton, StatusBadge, useCopyToClipboard, useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
+import { ActionNotice, EmptyState, EnvNotice, LongTaskReceipt, MetaList, PendingButton, StatusBadge, useCopyToClipboard, useRecoverableActionState, toStatusError, reloginLink, callFailureMessage } from '@/components/ui-business';
 import { OrderStatusBadge } from '@/components/business/order/OrderStatusBadge';
 import { RevokeBundleForm } from './RevokeBundleForm';
 
@@ -82,7 +82,8 @@ export function CdrWorkbench({ scope, orders, bundles, mock, now }: {
         if (cdrPollExpired(started, Date.now())) { setPollMessage('文件仍在生成，可稍后刷新进度'); return; }
         timer = setTimeout(poll, CDR_POLL_INTERVAL_MS);
       } catch {
-        if (!stopped) setPollMessage('进度读取失败，请刷新进度重试');
+        const message = await callFailureMessage('进度读取失败，请刷新进度重试');
+        if (!stopped) setPollMessage(message);
       }
     }
     void poll();
@@ -145,7 +146,7 @@ export function CdrWorkbench({ scope, orders, bundles, mock, now }: {
         </Disclosure>
       </div>)}</div>}
       {state?.status === 'error' && <ActionNotice tone="error" title={state.message} action={reloginLink(state.message) ?? <Button type="button" variant="outline" onClick={() => router.refresh()}>刷新工单</Button>} />}
-      {pollMessage && <ActionNotice tone="warning" title={pollMessage} />}
+      {pollMessage && <ActionNotice tone="warning" title={pollMessage} action={reloginLink(pollMessage)} />}
       {bundleId && <LongTaskReceipt className="rounded-md border-0 bg-muted shadow-none" taskId={bundleId} status={current?.status === 'FAILED' ? 'failed' : url ? 'ready' : 'accepted'}
         title={current?.status === 'FAILED' ? '文件打包失败' : url ? '下载包已就绪' : state?.status === 'success' || current?.status === 'READY' ? '打包记录已生成' : '正在生成下载包'}
         description={current?.status === 'FAILED' ? current.failureMessage ?? undefined : url ? '已尝试开始下载；若浏览器未开始，请点击下载。' : '可在下载记录中查看结果。'}

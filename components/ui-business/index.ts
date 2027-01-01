@@ -72,6 +72,7 @@ export {
   SESSION_EXPIRED_MESSAGE,
   failureTitle,
   isSessionExpired,
+  callFailureMessage,
   recoverableCall,
   reloginLink,
   toNotOk,

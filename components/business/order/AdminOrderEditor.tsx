@@ -51,6 +51,8 @@ import {
   ConfirmActionDialog,
   MetaList,
   PageHeader,
+  callFailureMessage,
+  reloginLink,
 } from '@/components/ui-business';
 import { OrderStatusBadge } from './OrderStatusBadge';
 import { EditOrderForm } from './EditOrderForm';
@@ -307,7 +309,7 @@ export function AdminOrderEditor(props: Props) {
           setReview(result.preview);
         }
       } catch {
-        setError('重新核价未完成，请稍后重试。');
+        setError(await callFailureMessage('重新核价未完成，请稍后重试。'));
       }
     });
   }
@@ -330,7 +332,7 @@ export function AdminOrderEditor(props: Props) {
           router.push(appendReceipt(`/orders/${props.orderId}`, { updated: '1' }));
         }
       } catch {
-        setError('保存结果未确认，请刷新核对工单后再操作。');
+        setError(await callFailureMessage('保存结果未确认，请刷新核对工单后再操作。'));
         setReview(null);
       } finally {
         saveInFlightRef.current = false;
@@ -370,7 +372,7 @@ export function AdminOrderEditor(props: Props) {
         </p>
       ) : null}
       {error ? (
-        <ActionNotice tone="error" title="未完成保存" description={error} />
+        <ActionNotice tone="error" title="未完成保存" description={error} action={reloginLink(error)} />
       ) : null}
       <DraftItemsSection {...{
         drafts, props, locked, updateDraft,
@@ -426,7 +428,7 @@ export function AdminOrderEditor(props: Props) {
         save, differences, review, props,
       }} />
       <EditorFilesSection {...{
-        fileItem, fileBusy, setFilesFor, fileButtonRef,
+        fileItem, figureLabel: fileItem && orderItemFigureLabels(props.items).get(fileItem.id), fileBusy, setFilesFor, fileButtonRef,
         dirty, auxiliary, props, pending,
         setFileBusy,
       }} />
@@ -438,7 +440,7 @@ export function AdminOrderEditor(props: Props) {
       >
         <DialogContent finalFocus={detailsButtonRef}>
           <DialogHeader>
-            <DialogTitle>第 {detailItem && orderItemFigure(detailItem)} 款生产信息</DialogTitle>
+            <DialogTitle>第 {detailItem && orderItemFigureLabels(props.items).get(detailItem.id)} 款生产信息</DialogTitle>
             <DialogDescription>工艺与生产资料</DialogDescription>
           </DialogHeader>
           {detailItem?.details}
@@ -683,7 +685,7 @@ function previewEditorChanges({
         );
       }
     } catch {
-      setError('预览未完成，请检查网络后重试；尚未保存修改。');
+      setError(await callFailureMessage('预览未完成，请检查网络后重试；尚未保存修改。'));
     }
   });
 }
@@ -861,6 +863,7 @@ function buildEditorChanges(
 
 type RenderEditorFilesOptions = {
   fileItem: AdminEditorItem | undefined;
+  figureLabel: string | undefined;
   fileBusy: boolean;
   setFilesFor: React.Dispatch<React.SetStateAction<string | null>>;
   fileButtonRef: React.RefObject<HTMLButtonElement | null>;
@@ -873,6 +876,7 @@ type RenderEditorFilesOptions = {
 
 function EditorFilesSection({
   fileItem,
+  figureLabel,
   fileBusy,
   setFilesFor,
   fileButtonRef,
@@ -891,7 +895,7 @@ function EditorFilesSection({
     >
       <DialogContent finalFocus={fileButtonRef} showCloseButton={!fileBusy}>
         <DialogHeader>
-          <DialogTitle>第 {fileItem && orderItemFigure(fileItem)} 款设计文件</DialogTitle>
+          <DialogTitle>第 {fileItem && figureLabel} 款设计文件</DialogTitle>
           <DialogDescription>
             {dirty || auxiliary.dirty
               ? '请先保存或还原当前修改，再上传或删除文件。'

@@ -5,6 +5,7 @@ import { loadOrderActivity } from '@/actions/order-activity';
 import type { OrderActivityPage } from '@/lib/order/activity-presentation';
 import type { LogChangeRow } from '@/lib/order/log-format';
 import { Button } from '@/components/ui/button';
+import { callFailureMessage, reloginLink } from '@/components/ui-business';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import styles from './OrderActivity.module.css';
 
@@ -42,7 +43,7 @@ export function OrderActivity({ orderId, initialPage }: { orderId: string; initi
       // Preserve keyboard position when the final page removes the load button.
       restoreListFocus.current = !result.page.nextCursor && hadFocus && (document.activeElement === document.body || document.activeElement === moreButton.current);
     } catch {
-      setError('加载失败，请重试');
+      setError(await callFailureMessage('加载失败，请重试'));
     } finally { loading.current = false; setPending(false); }
   }
   return <section className={styles.activity} aria-label="操作事件">
@@ -63,7 +64,7 @@ export function OrderActivity({ orderId, initialPage }: { orderId: string; initi
       </li>)}
     </ol>
     <p role="status" className="sr-only">{notice}</p>
-    {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+    {error ? <p role="alert" className="text-sm text-destructive">{error}{reloginLink(error)}</p> : null}
     {page.nextCursor ? <Button ref={moreButton} variant="outline" disabled={pending} onClick={loadMore}>{pending ? '正在加载…' : error ? '重试加载' : '加载更早记录'}</Button> : null}
   </section>;
 }

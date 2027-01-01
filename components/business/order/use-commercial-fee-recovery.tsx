@@ -33,9 +33,11 @@ export function useCommercialFeeRecovery() {
   const hasUnknownResultRef = useRef(false);
   const [isPending, setIsPending] = useState(false);
   const [hasUnknownResult, setHasUnknownResult] = useState(false);
+  const [latest, setLatest] = useState<{ rowId: string; action: Action } | null>(null);
 
-  async function run(action: Action, previous: Result, input: unknown): Promise<Result> {
+  async function run(rowId: string, action: Action, previous: Result, input: unknown): Promise<Result> {
     if (isInFlight.current || hasUnknownResultRef.current) return previous;
+    setLatest({ rowId, action });
     isInFlight.current = true;
     setIsPending(true);
     try {
@@ -56,7 +58,12 @@ export function useCommercialFeeRecovery() {
     }
   }
 
-  return { run, isPending, hasUnknownResult, isBlocked: isPending || hasUnknownResult };
+  /** 各行的保存和移除各有结果，只显示最近一次操作的；结果未知时只显示核对提示。 */
+  function isLatest(rowId: string, action: Action) {
+    return !hasUnknownResult && latest?.rowId === rowId && latest.action === action;
+  }
+
+  return { run, isLatest, isPending, hasUnknownResult, isBlocked: isPending || hasUnknownResult };
 }
 
 export type CommercialFeeRecovery = ReturnType<typeof useCommercialFeeRecovery>;
