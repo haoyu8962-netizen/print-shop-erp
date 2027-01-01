@@ -66,7 +66,7 @@ import {
   type OrderChangeSpecificationOption,
   type OrderChangeCatalogProduct,
 } from '@/lib/order/change-request-catalog-identity';
-import { clearedWeightText } from '@/lib/order/change-request-display';
+import { clearedWeightText, pendingChargeNoun } from '@/lib/order/change-request-display';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 import { paperDisplayLabel } from '@/lib/rules/paper-label';
 import {
@@ -486,7 +486,7 @@ function EditorPricingSection({
       {review.pendingCharges?.length ? (
         <>
           <p className="text-sm text-muted-foreground" role="status">
-            补齐以下运费并重新核价后才能保存。
+            补齐以下{pendingChargeNoun(review.pendingCharges)}并重新核价后才能保存。
           </p>
           <OrderChangePendingChargeEditor
             charges={review.pendingCharges}
@@ -507,7 +507,7 @@ function EditorPricingSection({
             disabled={pending || incomplete}
             onClick={repriceCharges}
           >
-            补齐运费并重新核价
+            补齐{pendingChargeNoun(review.pendingCharges)}并重新核价
           </Button>
         </>
       ) : null}

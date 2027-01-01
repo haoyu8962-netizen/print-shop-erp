@@ -230,7 +230,8 @@ const orderChangeReason = z
   .min(1, '请填写申请说明')
   .max(500, '申请说明过长');
 
-const MAX_ORDER_CHANGE_PENDING_CHARGE_RESOLUTIONS = 10;
+/** 每张工单最多 10 个地址，每个地址各有快递费和纸箱费。 */
+const MAX_ORDER_CHANGE_PENDING_CHARGE_RESOLUTIONS = 20;
 
 const orderChangeProjectedQuantityField = z.preprocess(
   (value) => {
@@ -290,7 +291,7 @@ const orderChangePendingChargeResolutionsSchema = z
   .default([])
   .superRefine((resolutions, ctx) => {
     const businessKeys = new Set<string>();
-    const shipmentIds = new Set<string>();
+    const shipmentCharges = new Set<string>();
     resolutions.forEach((resolution, index) => {
       const normalizedBusinessKey = resolution.businessKey.toUpperCase();
       if (businessKeys.has(normalizedBusinessKey)) {
@@ -301,14 +302,15 @@ const orderChangePendingChargeResolutionsSchema = z
         });
       }
       businessKeys.add(normalizedBusinessKey);
-      if (shipmentIds.has(resolution.shipmentId)) {
+      const shipmentCharge = `${resolution.shipmentId}:${normalizedBusinessKey.split(':').at(-1)}`;
+      if (shipmentCharges.has(shipmentCharge)) {
         ctx.addIssue({
           code: 'custom',
           path: [index, 'shipmentId'],
           message: '同一发货记录不能重复提交人工物流收费',
         });
       }
-      shipmentIds.add(resolution.shipmentId);
+      shipmentCharges.add(shipmentCharge);
     });
   });
 

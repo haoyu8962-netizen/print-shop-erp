@@ -124,9 +124,9 @@ export async function editAdminOrder(
             ...(await previewOrderChangeWorkOrderImpactInTx(tx, before)),
             pendingCharges: quoted.pendingCharges,
             clearedWeights: quoted.clearedWeights,
-            blockers: quoted.pendingCharges
-              .filter((charge) => charge.amount === null)
-              .map(() => '请补齐本次待核运费并重新预览'),
+            blockers: quoted.pendingCharges.some((charge) => charge.amount === null)
+              ? ['请补齐本次待核收费并重新预览']
+              : [],
           };
           if (mode === 'save') {
             if (

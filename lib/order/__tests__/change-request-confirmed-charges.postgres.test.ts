@@ -1,0 +1,127 @@
+import { randomUUID } from 'node:crypto';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { Role } from '@/generated/prisma/enums';
+import { editAdminOrder } from '../admin-edit';
+import { adminOrderEditSchema } from '../admin-edit-schema';
+import { previewOrderChangeRequestPricing } from '../change-request';
+import {
+  AGREED_REASON, agreePrices, amountDifferences, chargeOf, createSubmittedOrder, NO_DIFFERENCE, previewAndApprove, readPricedOrder,
+  registerWeights, requestChange, resolvePendingCharges,
+} from './fixtures/change-request-pricing';
+import { createFixtureUser, disposableDatabase, type FixtureActor } from './fixtures/external-order';
+
+vi.mock('server-only', () => ({}));
+vi.mock('@/lib/notification/dispatch', () => ({ dispatchNotification: vi.fn(), enqueueNotificationInTransaction: vi.fn() }));
+
+const postgres = disposableDatabase ? describe : describe.skip;
+const prefix = `change_fee_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+const [SHIPPING_1, SHIPPING_2, CARTON_1] = ['SHIPMENT:1:SHIPPING_FEE', 'SHIPMENT:2:SHIPPING_FEE', 'SHIPMENT:1:PACKING_MATERIAL'];
+
+postgres.sequential('修改数量后的核定物流收费 · 真实数据库', { timeout: 60_000 }, () => {
+  let admin: FixtureActor;
+  let sales: FixtureActor;
+
+  beforeAll(async () => {
+    admin = await createFixtureUser(`${prefix}_admin`, Role.ADMIN, '改单收费管理员');
+    sales = await createFixtureUser(`${prefix}_sales`, Role.SALES, '改单收费销售');
+  });
+
+  const twoAddresses = (quantity = 1000) => createSubmittedOrder(sales, { quantities: [quantity], secondShipment: [300], unitsPerBag: 10, packaging: 'SINGLE_STYLE' });
+
+  it('分货没有变化的地址保留核定运费，分货变化的地址须由审核人重新填写', async () => {
+    const orderId = await twoAddresses();
+    await agreePrices(orderId, admin, { shipping: { 0: '30.00', 1: '25.00' } });
+    const request = await requestChange(orderId, sales, [{ index: 0, quantity: 1050 }]);
+
+    const first = await previewOrderChangeRequestPricing(request.id, admin);
+    expect(first).toMatchObject({ complete: false, newTotal: null, pendingCharges: [{
+      businessKey: SHIPPING_1, categoryCode: 'SHIPPING_FEE', amount: null, previousAmount: '30.00', previousReason: AGREED_REASON, suggestedAmount: expect.stringMatching(/^\d+\.\d{2}$/),
+    }] });
+    await expect(previewAndApprove(request.id, admin)).rejects.toThrow('请补齐本次修改后的全部待核物流费');
+
+    const { preview } = await previewAndApprove(request.id, admin, resolvePendingCharges(first, { [SHIPPING_1]: '36.00' }));
+    const order = await readPricedOrder(orderId);
+    expect([chargeOf(order, 1, 'SHIPPING_FEE'), chargeOf(order, 2, 'SHIPPING_FEE')].map((row) => [row.amount?.toFixed(2), row.overrideReason]))
+      .toEqual([['36.00', '承运商报价'], ['25.00', AGREED_REASON]]);
+    expect(order.totalAmount.toFixed(2)).toBe(preview.newTotal);
+    expect(order).toMatchObject({ pricingStatus: 'ADMIN_CONFIRMED' });
+    expect(order.confirmedFee?.toFixed(2)).toBe(preview.newTotal);
+    expect(amountDifferences(order)).toEqual(NO_DIFFERENCE);
+  });
+
+  it('核定纸箱费与新建议不同时同样须重新填写，不与快递费共用依据', async () => {
+    const orderId = await twoAddresses();
+    await agreePrices(orderId, admin, { shipping: { 0: '30.00' }, carton: { 0: '8.00' } });
+    const request = await requestChange(orderId, sales, [{ index: 0, quantity: 1050 }]);
+    const first = await previewOrderChangeRequestPricing(request.id, admin);
+    expect(first.pendingCharges.map((row) => [row.businessKey, row.categoryCode, row.previousAmount])).toEqual([
+      [SHIPPING_1, 'SHIPPING_FEE', '30.00'], [CARTON_1, 'PACKING_MATERIAL', '8.00'],
+    ]);
+
+    const resolutions = resolvePendingCharges(first, { [SHIPPING_1]: '30.00', [CARTON_1]: '9.50' })
+      .map((row) => row.businessKey === CARTON_1 ? { ...row, reason: '加固纸箱' } : row);
+    const { preview } = await previewAndApprove(request.id, admin, resolutions);
+    const order = await readPricedOrder(orderId);
+    expect([chargeOf(order, 1, 'SHIPPING_FEE'), chargeOf(order, 1, 'PACKING_MATERIAL')].map((row) => [row.amount?.toFixed(2), row.overrideReason]))
+      .toEqual([['30.00', '承运商报价'], ['9.50', '加固纸箱']]);
+    expect(order.totalAmount.toFixed(2)).toBe(preview.newTotal);
+    expect(amountDifferences(order)).toEqual(NO_DIFFERENCE);
+  });
+
+  it('整单超过自动运费上限时，分货没有变化的地址仍保留核定运费', async () => {
+    const orderId = await twoAddresses();
+    await agreePrices(orderId, admin, { shipping: { 0: '30.00', 1: '25.00' } });
+    const request = await requestChange(orderId, sales, [{ index: 0, quantity: 2300 }]);
+    const first = await previewOrderChangeRequestPricing(request.id, admin);
+    expect(first.pendingCharges).toMatchObject([{ businessKey: SHIPPING_1, previousAmount: '30.00', suggestedAmount: null }]);
+    const { preview } = await previewAndApprove(request.id, admin, resolvePendingCharges(first, { [SHIPPING_1]: '60.00' }));
+    const order = await readPricedOrder(orderId);
+    expect(chargeOf(order, 2, 'SHIPPING_FEE')).toMatchObject({ overrideReason: AGREED_REASON });
+    expect(chargeOf(order, 2, 'SHIPPING_FEE').amount?.toFixed(2)).toBe('25.00');
+    expect(order.totalAmount.toFixed(2)).toBe(preview.newTotal);
+    expect(order.pricingStatus).toBe('ADMIN_CONFIRMED');
+  });
+
+  it('核定时金额等于当时建议的运费随数量重新计算，不要求重新填写', async () => {
+    const orderId = await createSubmittedOrder(sales, { quantities: [500], unitsPerBag: 10, packaging: 'SINGLE_STYLE' });
+    await registerWeights(orderId, admin, ['3']);
+    const request = await requestChange(orderId, sales, [{ index: 0, quantity: 2000 }]);
+    const { preview } = await previewAndApprove(request.id, admin);
+    expect(preview.pendingCharges).toEqual([]);
+    const order = await readPricedOrder(orderId);
+    const shipping = chargeOf(order, 1, 'SHIPPING_FEE');
+    expect(shipping.amount?.toFixed(2)).toBe(shipping.suggestedAmount?.toFixed(2));
+    expect(shipping.overrideReason).toBeNull();
+  });
+
+  it('只改每袋数量时保留全部核定物流收费', async () => {
+    const orderId = await twoAddresses();
+    await agreePrices(orderId, admin, { shipping: { 0: '30.00', 1: '25.00' }, carton: { 0: '8.00' } });
+    const { preview } = await previewAndApprove((await requestChange(orderId, sales, [{ index: 0, pack: 5 }])).id, admin);
+    const order = await readPricedOrder(orderId);
+    expect(preview.pendingCharges).toEqual([]);
+    expect([[1, 'SHIPPING_FEE'], [2, 'SHIPPING_FEE'], [1, 'PACKING_MATERIAL']].map(([sequence, category]) => chargeOf(order, sequence as number, category as 'SHIPPING_FEE').amount?.toFixed(2)))
+      .toEqual(['30.00', '25.00', '8.00']);
+    expect(order.totalAmount.toFixed(2)).toBe(preview.newTotal);
+  });
+
+  it('管理员直接编辑工单时列出须重新填写的运费，补齐后可以保存', async () => {
+    const orderId = await twoAddresses();
+    await agreePrices(orderId, admin, { shipping: { 0: '30.00', 1: '25.00' } });
+    const order = await readPricedOrder(orderId);
+    const edit = (pendingChargeResolutions: unknown[], expected: object = {}) => adminOrderEditSchema.parse({
+      orderId, requestId: randomUUID(), expectedRevision: order.revision, expectedWorkOrderVersion: order.workOrderVersion,
+      fields: { expectedEditVersion: String(order.editVersion) }, items: [{ operation: 'UPDATE', itemId: order.items[0]!.id, quantity: 1050 }], pendingChargeResolutions, ...expected,
+    });
+    const first = (await editAdminOrder(edit([]), admin, 'preview'))!;
+    expect(first).toMatchObject({ complete: false, blockers: ['请补齐本次待核收费并重新预览'], pendingCharges: [{ businessKey: SHIPPING_1 }] });
+
+    const input = edit(resolvePendingCharges({ pendingCharges: first.pendingCharges! }, { [SHIPPING_1]: '36.00' }));
+    const reviewed = (await editAdminOrder(input, admin, 'preview'))!;
+    expect(reviewed).toMatchObject({ complete: true, blockers: [] });
+    await editAdminOrder({ ...input, expectedQuoteToken: reviewed.quoteToken, expectedPriceRevision: reviewed.priceRevision, expectedProductionFactsToken: reviewed.productionFactsToken }, admin, 'save');
+    const saved = await readPricedOrder(orderId);
+    expect(saved.totalAmount.toFixed(2)).toBe(reviewed.newTotal);
+    expect([SHIPPING_1, SHIPPING_2].map((key) => saved.customerCharges.find((row) => row.businessKey === key)?.amount?.toFixed(2))).toEqual(['36.00', '25.00']);
+  });
+});

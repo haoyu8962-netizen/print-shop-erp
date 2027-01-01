@@ -104,3 +104,15 @@ export function proposedPackText(proposedChanges: unknown, change: Record<string
 export function clearedWeightText(row: { shipmentSequence: number; weightKg: string }): string {
   return `地址 ${row.shipmentSequence} 的分货有变化，原登记重量 ${row.weightKg} kg 不再使用，发货前须重新登记。`;
 }
+
+type PendingChargeIdentity = { categoryCode: 'SHIPPING_FEE' | 'PACKING_MATERIAL'; shipmentSequence: number };
+
+/** 待填写收费的简称，例如“第 2 票运费”。 */
+export function pendingChargeLabel(charge: PendingChargeIdentity): string {
+  return `第 ${charge.shipmentSequence} 票${charge.categoryCode === 'SHIPPING_FEE' ? '运费' : '纸箱费'}`;
+}
+
+/** 一组待填写收费的统称：全部是快递费时称运费，否则称收费。 */
+export function pendingChargeNoun(charges: readonly Pick<PendingChargeIdentity, 'categoryCode'>[]): string {
+  return charges.every((charge) => charge.categoryCode === 'SHIPPING_FEE') ? '运费' : '收费';
+}

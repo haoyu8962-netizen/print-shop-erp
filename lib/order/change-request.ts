@@ -109,6 +109,10 @@ import {
 import { hasExclusiveTrustedStructuredPlateCoverage } from './plate-charge-integrity';
 import { createOrderChangeApprovalToken } from './order-change-approval-token';
 import {
+  decideLogisticsCharges, logisticsChargeAdjustment, settledQuoteLineCodes,
+  type LogisticsChargeCategory, type LogisticsChargeDecisions,
+} from './change-request-logistics';
+import {
   OrderChangeCatalogIdentityError,
   resolveOrderChangeCatalogIdentity,
   resolveOrderChangeBlankIdentity,
@@ -1565,13 +1569,18 @@ type LogisticsProjectionCharge = {
 
 export type OrderChangePendingChargePreview = {
   businessKey: string;
-  categoryCode: 'SHIPPING_FEE';
+  categoryCode: LogisticsChargeCategory;
   shipmentId: string;
   shipmentSequence: number;
   destinationProvince: string | null;
   projectedQuantity: number;
   description: string;
   errors: string[];
+  /** 修改前的金额和依据；修改前也没有金额时为空。 */
+  previousAmount: string | null;
+  previousReason: string | null;
+  /** 按修改后内容计算的建议金额；不能自动计算时为空。 */
+  suggestedAmount: string | null;
   amount: string | null;
   reason: string | null;
 };
@@ -1786,6 +1795,7 @@ function isChangeRequestQuoteResolvable(
 function validatePendingChargeResolutions(input: {
   calculation: CatalogCreateOrderQuoteCalculation;
   shipments: readonly LogisticsProjectionShipment[];
+  decisions: LogisticsChargeDecisions;
   resolutions: readonly OrderChangePendingChargeResolutionInput[];
   requireComplete: boolean;
 }): {
@@ -1796,13 +1806,6 @@ function validatePendingChargeResolutions(input: {
   >;
 } {
   const pendingKeys = pendingShippingLineKeys(input.calculation);
-  const lineByShipmentKey = new Map(
-    input.calculation.quote.order.lines.flatMap((line) =>
-      line.status === 'PENDING_AMOUNT' && line.code.startsWith('SHIPPING:')
-        ? [[line.code.slice('SHIPPING:'.length), line] as const]
-        : [],
-    ),
-  );
   const projectedShipmentByKey = new Map(
     input.calculation.input.shipments.map((shipment) => [
       shipment.shipmentKey,
@@ -1823,15 +1826,16 @@ function validatePendingChargeResolutions(input: {
     );
   }
 
-  const expectedBusinessKeys = new Set(
-    pendingKeys.map((key) => `SHIPMENT:${key}:SHIPPING_FEE`),
+  const reviewByBusinessKey = new Map(
+    input.decisions.reviews.map((review) => [review.businessKey, review]),
   );
   const resolutionsByBusinessKey = new Map<
     string,
     ValidatedPendingChargeResolution
   >();
   for (const resolution of input.resolutions) {
-    if (!expectedBusinessKeys.has(resolution.businessKey)) {
+    const review = reviewByBusinessKey.get(resolution.businessKey);
+    if (!review) {
       throw new OrderChangeRequestError(
         `收费明细 ${resolution.businessKey} 不是本次预览的待核物流费，不能覆盖自动价`,
       );
@@ -1841,10 +1845,8 @@ function validatePendingChargeResolutions(input: {
         `收费明细 ${resolution.businessKey} 重复提交`,
       );
     }
-    const shipmentKey = resolution.businessKey
-      .slice('SHIPMENT:'.length, -':SHIPPING_FEE'.length);
-    const shipment = shipmentByKey.get(shipmentKey);
-    const projectedShipment = projectedShipmentByKey.get(shipmentKey);
+    const shipment = shipmentByKey.get(review.shipmentKey);
+    const projectedShipment = projectedShipmentByKey.get(review.shipmentKey);
     if (!shipment || !projectedShipment) {
       throw new OrderChangeRequestError('待核物流费对应的发货记录已变化，请刷新预览');
     }
@@ -1889,32 +1891,65 @@ function validatePendingChargeResolutions(input: {
 
   if (
     input.requireComplete &&
-    resolutionsByBusinessKey.size !== expectedBusinessKeys.size
+    resolutionsByBusinessKey.size !== reviewByBusinessKey.size
   ) {
     throw new OrderChangeRequestError('请补齐本次修改后的全部待核物流费');
   }
 
-  const pendingCharges = pendingKeys.map((shipmentKey) => {
-    const shipment = shipmentByKey.get(shipmentKey)!;
-    const projectedShipment = projectedShipmentByKey.get(shipmentKey)!;
-    const businessKey = `SHIPMENT:${shipmentKey}:SHIPPING_FEE`;
-    const resolution = resolutionsByBusinessKey.get(businessKey);
+  const pendingCharges = input.decisions.reviews.map((review) => {
+    const shipment = shipmentByKey.get(review.shipmentKey)!;
+    const projectedShipment = projectedShipmentByKey.get(review.shipmentKey)!;
+    const resolution = resolutionsByBusinessKey.get(review.businessKey);
     return {
-      businessKey,
-      categoryCode: 'SHIPPING_FEE' as const,
+      businessKey: review.businessKey,
+      categoryCode: review.categoryCode,
       shipmentId: shipment.id,
       shipmentSequence: shipment.sequence,
       destinationProvince: shipment.destinationProvince,
       projectedQuantity: Object.values(
         projectedShipment.itemQuantities,
       ).reduce((sum, quantity) => sum + quantity, 0),
-      description: lineByShipmentKey.get(shipmentKey)?.label ?? '快递费',
-      errors: [...(lineByShipmentKey.get(shipmentKey)?.errors ?? [])],
+      description: review.description,
+      errors: review.errors,
+      previousAmount: review.previousAmount,
+      previousReason: review.previousReason,
+      suggestedAmount: review.suggestedAmount,
       amount: resolution?.amount ?? null,
       reason: resolution?.reason ?? null,
     };
   });
   return { pendingCharges, resolutionsByBusinessKey };
+}
+
+/** 预览和批准共用：决定每项物流收费的来源，并核对审核人填写的金额。 */
+function resolveModificationLogistics(input: {
+  projected: { calculation: CatalogCreateOrderQuoteCalculation; changedShipmentIds: ReadonlySet<string> };
+  order: {
+    settlementType: OrderSettlementType;
+    status: OrderStatus;
+    shipments: readonly LogisticsProjectionShipment[];
+    customerCharges: readonly LogisticsProjectionCharge[];
+  };
+  resolutions: readonly OrderChangePendingChargeResolutionInput[];
+  requireComplete: boolean;
+}) {
+  const { calculation, changedShipmentIds } = input.projected;
+  const decisions = decideLogisticsCharges({
+    calculation,
+    shipments: input.order.shipments,
+    charges: requotesLogisticsChargesOnChange(input.order) ? input.order.customerCharges : [],
+    changedShipmentIds,
+  });
+  return {
+    decisions,
+    ...validatePendingChargeResolutions({
+      calculation,
+      shipments: input.order.shipments,
+      decisions,
+      resolutions: input.resolutions,
+      requireComplete: input.requireComplete,
+    }),
+  };
 }
 
 function refreshedChargeSnapshot(
@@ -2025,7 +2060,8 @@ async function prepareExternalLogisticsChargeRefresh(input: {
   reviewedAt: Date;
   shipments: LogisticsProjectionShipment[];
   customerCharges: LogisticsProjectionCharge[];
-  preserveAdminConfirmed?: boolean;
+  /** 保留哪些管理员核定收费；工厂确认不改内容，保留全部。 */
+  preserved: 'ALL_ADMIN_CONFIRMED' | ReadonlySet<string>;
   pendingChargeResolutions?: ReadonlyMap<
     string,
     ValidatedPendingChargeResolution
@@ -2040,7 +2076,8 @@ async function prepareExternalLogisticsChargeRefresh(input: {
   const preservedByBusinessKey = new Map(
     standardCharges.flatMap((charge) => {
       if (
-        !input.preserveAdminConfirmed ||
+        (input.preserved !== 'ALL_ADMIN_CONFIRMED' &&
+          !input.preserved.has(charge.businessKey)) ||
         !isTrustedAdminChargePricingSnapshot(charge.pricingSnapshot, charge)
       ) {
         return [];
@@ -2080,14 +2117,10 @@ async function prepareExternalLogisticsChargeRefresh(input: {
           const preservedPacking = preservedByBusinessKey.get(packingKey);
           const submittedShipping =
             input.pendingChargeResolutions?.get(shippingKey);
-          const preservedReasons = [preservedShipping, preservedPacking]
-            .flatMap((charge) => {
-              const reason = charge?.overrideReason?.trim();
-              return reason ? [reason] : [];
-            })
-            .filter(
-              (reason, index, reasons) => reasons.indexOf(reason) === index,
-            );
+          const submittedPacking =
+            input.pendingChargeResolutions?.get(packingKey);
+          const preservedReason = (charge: LogisticsProjectionCharge | undefined) =>
+            charge ? charge.overrideReason?.trim() || '沿用管理员已确认收费' : null;
           return {
             shipmentKey: shipment.shipmentKey,
             requiresActualWeight: input.calculation.input.packagingGroups.some((group) => packagingBoxType(group.mode) && group.items.some((item) => (shipment.itemQuantities[item.itemKey] ?? 0) > 0)),
@@ -2113,13 +2146,14 @@ async function prepareExternalLogisticsChargeRefresh(input: {
               submittedShipping?.amount ??
               preservedShipping?.amount?.toFixed(2) ??
               null,
-            packingMaterialFee: preservedPacking?.amount?.toFixed(2) ?? null,
+            packingMaterialFee:
+              submittedPacking?.amount ??
+              preservedPacking?.amount?.toFixed(2) ??
+              null,
             overrideReason:
-              submittedShipping?.reason ||
-              preservedReasons.join('；') ||
-              (preservedShipping || preservedPacking
-                ? '沿用管理员已确认收费'
-                : null),
+              submittedShipping?.reason ?? preservedReason(preservedShipping),
+            packingMaterialOverrideReason:
+              submittedPacking?.reason ?? preservedReason(preservedPacking),
           };
         }),
       },
@@ -2155,9 +2189,15 @@ async function prepareExternalLogisticsChargeRefresh(input: {
   const cartonLine = input.calculation.quote.order.lines.find(
     (line) => line.code === 'CARTON',
   );
+  const automaticAmount = (charge: (typeof refreshed.charges)[number]) => {
+    if (!input.pendingChargeResolutions?.has(charge.businessKey)) return charge.amount;
+    return (charge.categoryCode === 'SHIPPING_FEE'
+      ? shippingLineByKey.get(charge.shipmentKey)?.amount
+      : charge.suggestedAmount) ?? 0;
+  };
   const packingTotal = refreshed.charges
     .filter((charge) => charge.categoryCode === 'PACKING_MATERIAL')
-    .reduce((sum, charge) => sum.plus(charge.amount), new Decimal(0));
+    .reduce((sum, charge) => sum.plus(automaticAmount(charge)), new Decimal(0));
   const hasPreservedPacking = [...preservedByBusinessKey.values()].some(
     (charge) => charge.category.code === 'PACKING_MATERIAL',
   );
@@ -2167,7 +2207,6 @@ async function prepareExternalLogisticsChargeRefresh(input: {
     const submitted = input.pendingChargeResolutions?.get(charge.businessKey);
     if (submitted) {
       return (
-        charge.categoryCode !== 'SHIPPING_FEE' ||
         !new Decimal(charge.amount).equals(submitted.amount) ||
         charge.overrideReason !== submitted.reason
       );
@@ -2192,17 +2231,14 @@ async function prepareExternalLogisticsChargeRefresh(input: {
       )
     );
   });
-  const submittedShippingTotal = [...(
-    input.pendingChargeResolutions?.values() ?? []
-  )].reduce((sum, resolution) => sum.plus(resolution.amount), new Decimal(0));
-  const expectedOrderChargeTotal = new Decimal(
-    input.calculation.quote.order.knownAmount,
-  ).plus(submittedShippingTotal);
+  // 审核人填写的金额不参与对账，用同一项的自动建议与纯引擎合计核对。
+  const automaticTotal = refreshed.charges.reduce(
+    (sum, charge) => sum.plus(automaticAmount(charge)),
+    new Decimal(0),
+  );
   const automaticAggregateMismatch =
     preservedByBusinessKey.size === 0 &&
-    (!new Decimal(refreshed.totalAmount).equals(
-      expectedOrderChargeTotal,
-    ) ||
+    (!automaticTotal.equals(input.calculation.quote.order.knownAmount) ||
       !cartonLine?.amount ||
       !packingTotal.equals(cartonLine.amount));
   const mixedPackingMismatch =
@@ -2482,6 +2518,7 @@ async function preparePricingChargeSync(input: {
   orderId: string;
   actorId: string;
   refreshExternalLogistics: boolean;
+  preserved: ReadonlySet<string>;
   syncPlateCharge: boolean;
   pendingChargeResolutions?: ReadonlyMap<
     string,
@@ -4111,9 +4148,9 @@ export async function previewOrderChangeRequestPricing(
       items: request.order.items,
       customerCharges: request.order.customerCharges,
     });
-    const pendingResolutionState = validatePendingChargeResolutions({
-      calculation: projected.calculation,
-      shipments: request.order.shipments,
+    const pendingResolutionState = resolveModificationLogistics({
+      projected,
+      order: request.order,
       resolutions: options.pendingChargeResolutions ?? [],
       requireComplete: false,
     });
@@ -4205,11 +4242,11 @@ export async function previewOrderChangeRequestPricing(
       pendingResolutionState.pendingCharges.filter(
         (charge) => charge.amount === null,
       );
-    const resolvedPendingTotal = [
-      ...pendingResolutionState.resolutionsByBusinessKey.values(),
-    ].reduce((sum, resolution) => sum.plus(resolution.amount), new Decimal(0));
     const projectedTotal = new Decimal(projected.calculation.quote.knownTotal)
-      .plus(resolvedPendingTotal)
+      .plus(logisticsChargeAdjustment(
+        pendingResolutionState.decisions,
+        pendingResolutionState.resolutionsByBusinessKey,
+      ))
       .plus(preservedCharges);
     const complete = unresolvedPendingCharges.length === 0;
     if (complete) {
@@ -4462,7 +4499,7 @@ export async function confirmOrderPricingAtCurrentPublishedVersionInTx(
     reviewedAt: input.now,
     shipments: order.shipments,
     customerCharges: order.customerCharges,
-    preserveAdminConfirmed: true,
+    preserved: 'ALL_ADMIN_CONFIRMED',
     actorId: input.actorId,
     previousPriceRevision: order.priceRevision,
   });
@@ -5329,6 +5366,7 @@ async function persistApprovedModificationPricingInTx(input: {
   packagingReprice: PackagingRepriceResult | null;
   pricingChargeSyncPlan: PricingChargeSyncPlan | null;
   projected: ProjectedOrderQuote | null;
+  logisticsDecisions: LogisticsChargeDecisions | null;
   pendingChargeResolutions: ReadonlyMap<
     string,
     ValidatedPendingChargeResolution
@@ -5344,6 +5382,7 @@ async function persistApprovedModificationPricingInTx(input: {
     packagingReprice,
     pricingChargeSyncPlan,
     projected,
+    logisticsDecisions,
     pendingChargeResolutions,
     request,
     reviewedAt,
@@ -5429,15 +5468,9 @@ async function persistApprovedModificationPricingInTx(input: {
         : {}),
     },
   });
-  const resolvedPendingLineCodes = new Set(
-    [...pendingChargeResolutions.keys()].map((businessKey) => {
-      const shipmentKey = businessKey.slice(
-        'SHIPMENT:'.length,
-        -':SHIPPING_FEE'.length,
-      );
-      return `SHIPPING:${shipmentKey}`;
-    }),
-  );
+  const resolvedPendingLineCodes = logisticsDecisions
+    ? settledQuoteLineCodes(logisticsDecisions, pendingChargeResolutions)
+    : new Set<string>();
   const unresolvedPendingLineCodes = projected
     ? projected.calculation.quote.pendingLineCodes.filter(
         (code) => !resolvedPendingLineCodes.has(code),
@@ -5458,7 +5491,8 @@ async function persistApprovedModificationPricingInTx(input: {
   const preservesManualPlateFee = projected && quoteHasDefaultZeroPlateCharge(projected.calculation.quote) &&
     request.order.customerCharges.some((charge) => charge.category.code === 'PLATE_MAKING_FEE' &&
       charge.status !== OrderCustomerChargeStatus.PENDING_AMOUNT && charge.amount !== null && new Decimal(charge.amount).isPositive());
-  const hasAdministratorResolvedCharges = pendingChargeResolutions.size > 0 || preservesManualPlateFee;
+  const hasAdministratorResolvedCharges = pendingChargeResolutions.size > 0 || preservesManualPlateFee ||
+    Boolean(logisticsDecisions && logisticsDecisions.preservedKeys.size > 0);
   const locksAdministratorConfirmedFee =
     preservesProductionPlateCharges ||
     (nonVersionedAutoConfirmed && hasAdministratorResolvedCharges);
@@ -6066,6 +6100,7 @@ export async function reviewOrderChangeRequest(
           orderId: request.order.id,
           actorId: actor.id,
           refreshExternalLogistics: requotesLogistics,
+          preserved: pendingResolutionState.decisions?.preservedKeys ?? new Set(),
           // A production generation can already have consumed and finalized
           // physical plates. Pre-production changes instead synchronize the
           // one aggregate manual-pricing exit with projected foil facts.
@@ -6088,6 +6123,7 @@ export async function reviewOrderChangeRequest(
       packagingReprice,
       pricingChargeSyncPlan,
       projected,
+      logisticsDecisions: pendingResolutionState.decisions,
       pendingChargeResolutions:
         pendingResolutionState.resolutionsByBusinessKey,
       request,
@@ -6143,18 +6179,20 @@ function validateModificationQuoteApproval(
   projected: {
     calculation: CatalogCreateOrderQuoteCalculation;
     projectedItems: ProjectedQuoteItem[];
+    changedShipmentIds: ReadonlySet<string>;
   } | null,
   request: ModificationReviewRequest,
 ) {
   const submittedPendingChargeResolutions = input.pendingChargeResolutions ?? [];
   const pendingResolutionState = projected
-    ? validatePendingChargeResolutions({
-        calculation: projected.calculation,
-        shipments: request.order.shipments,
+    ? resolveModificationLogistics({
+        projected,
+        order: request.order,
         resolutions: submittedPendingChargeResolutions,
         requireComplete: true,
       })
     : {
+        decisions: null,
         pendingCharges: [] as OrderChangePendingChargePreview[],
         resolutionsByBusinessKey: new Map<string, ValidatedPendingChargeResolution>(),
       };

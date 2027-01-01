@@ -336,6 +336,9 @@ describe('administrator edit design', () => {
       projectedQuantity: 2000,
       description: '物流费待核',
       errors: [],
+      previousAmount: null,
+      previousReason: null,
+      suggestedAmount: null,
       amount: null,
       reason: null,
     };
@@ -502,7 +505,7 @@ describe('administrator edit design', () => {
           pendingCharges: [{
             businessKey: 'SHIPMENT:1:SHIPPING_FEE', categoryCode: 'SHIPPING_FEE', shipmentId: 'shipment-1',
             shipmentSequence: 1, destinationProvince: '广东', projectedQuantity: 2000,
-            description: '物流费待核', errors: [], amount: null, reason: null,
+            description: '物流费待核', errors: [], previousAmount: null, previousReason: null, suggestedAmount: null, amount: null, reason: null,
           }],
         },
       });

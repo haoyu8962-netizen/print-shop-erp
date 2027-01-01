@@ -107,6 +107,9 @@ function shippingCharge(
     projectedQuantity: 400,
     description: '多地址配送运费待核对',
     errors: ['未匹配到唯一物流规则'],
+    previousAmount: null,
+    previousReason: null,
+    suggestedAmount: null,
     amount: null,
     reason: null,
     ...overrides,
@@ -253,6 +256,20 @@ describe('OrderChangePricingPreviewPanel', () => {
     expect(renderToStaticMarkup(<OrderChangeCompactPreview preview={cleared} currentItems={[]} />)).toContain(message);
     expect(renderToStaticMarkup(<OrderChangePricingPreviewPanel preview={cleared} />)).toContain(message);
     expect(orderChangeApprovalConfirmation(cleared).consequences).toContain(message);
+  });
+
+  it('须重新填写的核定收费列出原金额、原依据和新建议，不预填金额', () => {
+    const charges = [
+      shippingCharge({ previousAmount: '30.00', previousReason: '客户协议价', suggestedAmount: '8.80', errors: [] }),
+      shippingCharge({ businessKey: 'packing:shipment-2', categoryCode: 'PACKING_MATERIAL', description: '纸箱费', previousAmount: '8.00', suggestedAmount: '3.00', errors: [] }),
+    ];
+    const html = renderToStaticMarkup(<OrderChangePendingChargeEditor charges={charges} drafts={{}} disabled={false} onChange={() => undefined} />).replaceAll('<!-- -->', '');
+    expect(html).toContain('原金额 ¥ 30.00（客户协议价）；按修改后内容计算的建议金额 ¥ 8.80。');
+    expect(html).toContain('原金额 ¥ 8.00；按修改后内容计算的建议金额 ¥ 3.00。');
+    expect(html).toContain('逐票收费核对');
+    expect(html).toContain('aria-label="第 2 票纸箱费金额"');
+    expect(html.match(/value=""/g)).toHaveLength(2);
+    expect(buildOrderChangePendingChargeResolutions(charges, {}).missing).toEqual(['第 2 票运费金额', '第 2 票运费依据', '第 2 票纸箱费金额', '第 2 票纸箱费依据']);
   });
 
   it('maps each validated shipping draft to the server resolution guard fields', () => {
