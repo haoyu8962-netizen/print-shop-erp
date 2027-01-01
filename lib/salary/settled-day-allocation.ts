@@ -11,9 +11,9 @@ export function originalCommission(value: unknown): string | null {
   // 无日薪保底的旧证据只有 { expectedAmount, paidAmount }：补发额即原提成。带计算口径或提成字段的证据不回落。
   const legacy = !('lateCommissionAmount' in record) && !('calculation' in record);
   const amount = legacy ? record.expectedAmount : record.lateCommissionAmount;
-  if (typeof amount !== 'string') return null;
-  const parsed = new Decimal(amount);
-  return parsed.isFinite() && !parsed.isNegative() ? parsed.toFixed(2) : null;
+  // 无法识别的金额视为未知，不能中断同批其他工单的导出。
+  if (typeof amount !== 'string' || !/^\d+(\.\d+)?$/.test(amount)) return null;
+  return new Decimal(amount).toFixed(2);
 }
 
 /**

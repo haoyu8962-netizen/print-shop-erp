@@ -3,7 +3,8 @@ import { originalCommission, settledAllocationBaseline, settledAllocationIncreas
 
 // 业主 2026-12-04 规则 4：日结锁定后补登协作提成，只能在已计基线之上增加，增加部分另记待补发。
 describe('originalCommission', () => {
-  it.each([null, 'x', [], {}, { lateCommissionAmount: null }, { lateCommissionAmount: '-1' }, { lateCommissionAmount: 'NaN' }])('未知金额 %j 返回 null', value => {
+  it.each([null, 'x', [], {}, { lateCommissionAmount: null }, { lateCommissionAmount: '-1' }, { lateCommissionAmount: 'NaN' },
+    { lateCommissionAmount: '' }, { lateCommissionAmount: ' ' }, { lateCommissionAmount: '待定' }, { expectedAmount: '' }])('未知金额 %j 返回 null', value => {
     expect(originalCommission(value)).toBeNull();
   });
   it('读取补登记金额与关闭前的原始证据', () => {
