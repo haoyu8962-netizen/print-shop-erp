@@ -51,6 +51,8 @@ import {
   ConfirmActionDialog,
   MetaList,
   PageHeader,
+  callFailureMessage,
+  reloginLink,
 } from '@/components/ui-business';
 import { OrderStatusBadge } from './OrderStatusBadge';
 import { EditOrderForm } from './EditOrderForm';
@@ -307,7 +309,7 @@ export function AdminOrderEditor(props: Props) {
           setReview(result.preview);
         }
       } catch {
-        setError('重新核价未完成，请稍后重试。');
+        setError(await callFailureMessage('重新核价未完成，请稍后重试。'));
       }
     });
   }
@@ -330,7 +332,7 @@ export function AdminOrderEditor(props: Props) {
           router.push(appendReceipt(`/orders/${props.orderId}`, { updated: '1' }));
         }
       } catch {
-        setError('保存结果未确认，请刷新核对工单后再操作。');
+        setError(await callFailureMessage('保存结果未确认，请刷新核对工单后再操作。'));
         setReview(null);
       } finally {
         saveInFlightRef.current = false;
@@ -370,7 +372,7 @@ export function AdminOrderEditor(props: Props) {
         </p>
       ) : null}
       {error ? (
-        <ActionNotice tone="error" title="未完成保存" description={error} />
+        <ActionNotice tone="error" title="未完成保存" description={error} action={reloginLink(error)} />
       ) : null}
       <DraftItemsSection {...{
         drafts, props, locked, updateDraft,
@@ -683,7 +685,7 @@ function previewEditorChanges({
         );
       }
     } catch {
-      setError('预览未完成，请检查网络后重试；尚未保存修改。');
+      setError(await callFailureMessage('预览未完成，请检查网络后重试；尚未保存修改。'));
     }
   });
 }

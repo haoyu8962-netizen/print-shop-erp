@@ -10,6 +10,7 @@ vi.mock('@/components/ui-business', async () => ({
   ...(await import('@/components/ui-business/ConfirmActionDialog')),
   ...(await import('@/components/ui-business/ActionNotice')),
   ...(await import('@/components/ui-business/DisabledReason')),
+  ...(await import('@/components/ui-business/useRecoverableActionState')),
 }));
 import { ShipmentRegistrationForm, type ShipmentRegistrationProps } from '../ShipmentRegistrationForm';
 const props: ShipmentRegistrationProps = { orderId: 'order', shipmentId: 'shipment', version: 0, revision: 1, editVersion: 1, workOrderVersion: 1, priceRevision: 1, trackingNo: 'ZTO1', carrierCode: 'ZTO', carrierName: null, shipped: false, canConfirm: true, disabledReason: null, lastPending: true, amount: '25.00', labels: [], sequence: 1, missingWeightSequences: [], weightHref: null };

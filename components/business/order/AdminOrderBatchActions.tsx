@@ -22,7 +22,7 @@ import type { AdminOrderWorkspaceRow } from '@/lib/order/admin-workspace';
 import type { OrderListSelectionItem } from './OrderListBatchSelection';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { ConfirmActionController, ConfirmActionDialog, useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
+import { ConfirmActionController, ConfirmActionDialog, useRecoverableActionState, toStatusError, reloginLink, callFailureMessage } from '@/components/ui-business';
 import { useAdminOrderBatchResult } from './AdminOrderBatchResultProvider';
 import {
   BATCH_COMMAND_CONFIG,
@@ -102,7 +102,7 @@ export function AdminOrderBatchActions({
         // the result-unknown branch forces a second read (DECISIONS 2026-08-27).
         if (result.status === 'partial_failure') router.refresh();
       } catch {
-        setMessage('未能确认批量处理结果，请先打开工单核对实际记录，再决定是否重试');
+        setMessage(await callFailureMessage('未能确认批量处理结果，请先打开工单核对实际记录，再决定是否重试'));
         batchResult.complete(null);
         router.refresh();
       } finally {
@@ -215,6 +215,7 @@ export function AdminOrderBatchActions({
         className={message || pending ? 'basis-full text-xs text-background/80' : 'sr-only'}
       >
         {pending ? '正在逐单处理…' : message}
+        {pending ? null : reloginLink(message)}
       </p>
       {exportState ? (
         <p

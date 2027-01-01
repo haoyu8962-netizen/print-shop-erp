@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
+import { callFailureMessage, reloginLink } from '@/components/ui-business';
 import { requestBatchPrintAction } from '@/actions/order-batch-print';
 import { useBatchPrintDelivery, type BatchPrintTask } from './BatchPrintDelivery';
 import { BATCH_PRINT_MAX, type BatchPrintIssue, type BatchPrintStatus } from '@/lib/order/batch-print-contract';
@@ -110,7 +111,7 @@ export function BatchPrintControls({ selectedItems, disabled, renderLayout }: {
         setStatus({ status: 'pending', phase: 'queued', total: selectedLabels.length, completed: 0, issues: [] });
         setTask({ id: result.jobId, labels: selectedLabels, orderIds: selectedItems.map((item) => item.id) });
       } else { setMessage(result.message); setIssues(result.issues); }
-    } catch { setMessage('未能提交打印请求，请稍后重试。'); }
+    } catch { setMessage(await callFailureMessage()); }
     finally { inFlight.current = false; setPending(false); }
   }
 
@@ -144,7 +145,7 @@ export function BatchPrintControls({ selectedItems, disabled, renderLayout }: {
       </> : null}
       {task && task.orderIds?.join(',') !== selectedItems.map((item) => item.id).join(',') ? <p className="basis-full text-sm">所选工单已变化，下方生成结果仍对应此前提交的 {task.labels.length} 单。</p> : null}
       {refreshFeedback ? <p role="status" className="basis-full text-sm">{refreshFeedback}</p> : null}
-      {message ? <p role="status" className="basis-full text-sm">{message}</p> : null}
+      {message ? <p role="status" className="basis-full text-sm">{message}{reloginLink(message)}</p> : null}
       {issues.length ? <ul className="basis-full space-y-1 text-sm">{issues.map((issue) => <li key={issue.position} className="break-all">{labels[issue.position - 1] ?? `第 ${issue.position} 单`}：{issue.message}</li>)}</ul> : null}
     </div>
   ) : null;
