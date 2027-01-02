@@ -1,15 +1,15 @@
 'use client';
 
-import { useActionState } from 'react';
 import { withdrawOrderChangeRequestAction } from '@/actions/order';
 import type { WithdrawOrderChangeRequestMutationResult } from '@/actions/order.types';
 import { Button } from '@/components/ui/button';
+import { useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 
 export function OrderChangeWithdrawButton({ requestId }: { requestId: string }) {
-  const [state, action, pending] = useActionState<
-    WithdrawOrderChangeRequestMutationResult | null,
+  const [state, action, pending] = useRecoverableActionState<
+    WithdrawOrderChangeRequestMutationResult,
     FormData
-  >(withdrawOrderChangeRequestAction, null);
+  >(withdrawOrderChangeRequestAction, toStatusError);
 
   if (state?.status === 'success') {
     return <p className="text-xs text-muted-foreground">申请已撤回</p>;
@@ -29,7 +29,7 @@ export function OrderChangeWithdrawButton({ requestId }: { requestId: string }) 
       </Button>
       {error ? (
         <p role="alert" className="mt-2 text-xs text-destructive">
-          {error}
+          {error}{reloginLink(error)}
         </p>
       ) : null}
     </form>

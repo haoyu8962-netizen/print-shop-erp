@@ -1,8 +1,8 @@
 'use client';
 
-import { useActionState, useId } from 'react';
+import { useId } from 'react';
 import { withAppliedActive, type AppliedActiveState } from '@/components/business/master-data/applied-active-state';
-import { ActionNotice } from '@/components/ui-business';
+import { ActionNotice, useRecoverableActionState, toStatusError, reloginLink, failureTitle } from '@/components/ui-business';
 import { ActiveStateConfirmButton } from '@/components/business/master-data/ActiveStateConfirmButton';
 import { setUserActiveAction } from '@/actions/owner-accounts';
 import type { AccountMutationResult } from '@/actions/owner-accounts.types';
@@ -18,9 +18,9 @@ export function ToggleActiveButton({
 }) {
   const formId = useId();
   const nextActive = !currentlyActive;
-  const [state, formAction, pending] = useActionState<AppliedActiveState<AccountMutationResult> | null, FormData>(
+  const [state, formAction, pending] = useRecoverableActionState<AppliedActiveState<AccountMutationResult>, FormData>(
     async () => withAppliedActive(await setUserActiveAction(userId, nextActive), nextActive),
-    null,
+    (message) => withAppliedActive(toStatusError(message), nextActive),
   );
 
   const visibleState = pending ? null : state;
@@ -49,8 +49,9 @@ export function ToggleActiveButton({
       {error ? (
         <ActionNotice
           tone="error"
-          title={visibleState?.appliedActive ? '账号激活失败' : '账号停用失败'}
+          title={failureTitle(visibleState?.appliedActive ? '账号激活失败' : '账号停用失败', error)}
           description={error}
+          action={reloginLink(error)}
         />
       ) : null}
       {success ? (

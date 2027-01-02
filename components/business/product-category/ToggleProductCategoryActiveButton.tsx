@@ -1,10 +1,10 @@
 'use client';
 
-import { useActionState, useId } from 'react';
+import { useId } from 'react';
 import { withAppliedActive, type AppliedActiveState } from '@/components/business/master-data/applied-active-state';
 import { setProductCategoryNodeActiveAction } from '@/actions/owner-product-categories';
 import type { ProductCategoryNodeMutationResult } from '@/actions/owner-product-categories.types';
-import { ActionNotice } from '@/components/ui-business';
+import { ActionNotice, useRecoverableActionState, toStatusError, reloginLink, failureTitle } from '@/components/ui-business';
 import { ActiveStateConfirmButton } from '@/components/business/master-data/ActiveStateConfirmButton';
 
 export function ToggleProductCategoryActiveButton({
@@ -16,10 +16,10 @@ export function ToggleProductCategoryActiveButton({
 }) {
   const formId = useId();
   const nextActive = !currentlyActive;
-  const [state, formAction, pending] = useActionState<
-    AppliedActiveState<ProductCategoryNodeMutationResult> | null,
+  const [state, formAction, pending] = useRecoverableActionState<
+    AppliedActiveState<ProductCategoryNodeMutationResult>,
     FormData
-  >(async () => withAppliedActive(await setProductCategoryNodeActiveAction(nodeId, nextActive), nextActive), null);
+  >(async () => withAppliedActive(await setProductCategoryNodeActiveAction(nodeId, nextActive), nextActive), (message) => withAppliedActive(toStatusError(message), nextActive));
 
   const visibleState = pending ? null : state;
   const error = visibleState?.status === 'error' ? visibleState.message : null;
@@ -39,7 +39,7 @@ export function ToggleProductCategoryActiveButton({
         ]}
       />
       {error ? (
-        <ActionNotice tone="error" title="分类状态更新失败" description={error} />
+        <ActionNotice tone="error" title={failureTitle('分类状态更新失败', error)} description={error} action={reloginLink(error)} />
       ) : null}
       {success ? (
         <ActionNotice

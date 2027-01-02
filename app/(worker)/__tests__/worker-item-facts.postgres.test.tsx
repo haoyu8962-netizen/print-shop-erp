@@ -78,7 +78,7 @@ postgres.sequential('师傅端款式资料与打印单一致 · 真实数据库'
       role: 'WORKER', workerType: 'MACHINE', machineType: 'WINDMILL' } });
   });
 
-  it('工单页、报工页和进度页显示改尺寸的实际宽高、现行纸张名称',async () => {
+  it('工单页、报工页和进度页显示改尺寸的实际宽高、现行纸张名称', async () => {
     const fixture = await createFixtureOrder({ width: 88, height: 170 });
     const size = '改尺寸 88×170 毫米，原规格 大号封 90×165mm';
     const pages = [await renderOrder(fixture.orderId), await renderTask(fixture.operationId), await renderTask(fixture.progressId)];
@@ -91,6 +91,18 @@ postgres.sequential('师傅端款式资料与打印单一致 · 真实数据库'
       expect(page).toContain('|纸张|艳红珠光纸 160g|');
     }
     expect(forms.operation).toHaveBeenCalledWith(expect.arrayContaining([['喜字', size, '亚金']]));
+  });
+
+  it('工单页、报工页和进度页的款号与打印单图号一致', async () => {
+    const fixture = await createFixtureOrder({ width: 88, height: 170 });
+    const pages = [await renderOrder(fixture.orderId), await renderTask(fixture.operationId), await renderTask(fixture.progressId)];
+    for (const page of pages) {
+      expect(page).toContain('#3 喜字');
+      expect(page).not.toContain('#2');
+    }
+    for (const page of pages.slice(0, 2)) expect(page).toContain('#1 福字');
+    const { listProductionProgressForReporter } = await import('@/lib/production/operation-portal');
+    await expect(listProductionProgressForReporter(session.user, [fixture.progressId])).resolves.toMatchObject([{ orderItemFigure: 3, orderItemName: '喜字' }]);
   });
 
   it('改尺寸但没有宽高时提示待核定', async () => {

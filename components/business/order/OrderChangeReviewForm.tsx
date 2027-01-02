@@ -2,6 +2,8 @@
 
 import { formatYmd } from '@/lib/format/dates';
 import { foilColorLabel } from '@/lib/order/foil-colors';
+import { orderItemFigure } from '@/lib/order/item-figure';
+import { money } from '@/lib/price/create-order/money';
 
 import type * as React from 'react';
 
@@ -27,14 +29,17 @@ import type {
   OrderChangePricingPreview,
 } from '@/lib/order/change-request';
 import {
-  amountChangeValues, clearedWeightText, groupPackagingChangeTexts, itemPackagingChangeText, pendingChargeLabel, pendingChargeNoun,
+  amountChangeValues, clearedWeightText, groupPackagingChangeTexts, itemPackagingChangeText, pendingChargeLabel, pendingChargeNoun, pendingPriceNoun,
   replacedConfirmedAmountTexts,
 } from '@/lib/order/change-request-display';
 import { Button } from '@/components/ui/button';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
-import { ConfirmActionController, ConfirmActionDialog, MetaList } from '@/components/ui-business';
+import { ConfirmActionController, ConfirmActionDialog, MetaList, callFailureMessage, reloginLink } from '@/components/ui-business';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  buildItemPriceResolutions, changeItemPriceDraft, mergeItemPriceDrafts, OrderChangeItemPriceEditor, type ItemPriceDraft, type OrderChangeItemPriceDrafts,
+} from './OrderChangeItemPriceEditor';
 import { externalPriceBusinessText } from '@/lib/price/external-price-display';
 
 type Props = {
@@ -49,6 +54,7 @@ type Props = {
 type CurrentOrderItem = {
   id: string;
   sequence: number;
+  fig: number | null;
   name: string;
   quantity: number;
 };
@@ -79,12 +85,6 @@ function pendingChargeCountText(charges: readonly OrderChangePendingCharge[], co
   return `${count} ${noun === '运费' ? '票' : '项'}${noun}`;
 }
 
-function pendingChargeResolutionFingerprint(
-  resolutions: readonly OrderChangePendingChargeResolution[],
-): string {
-  return JSON.stringify(resolutions);
-}
-
 export function buildOrderChangePendingChargeResolutions(
   charges: readonly OrderChangePendingCharge[],
   drafts: OrderChangePendingChargeDrafts,
@@ -113,7 +113,8 @@ export function buildOrderChangePendingChargeResolutions(
       expectedSequence: charge.shipmentSequence,
       expectedProjectedQuantity: charge.projectedQuantity,
       expectedDestinationProvince: charge.destinationProvince,
-      amount,
+      // 3.4 与 3.40 是同一金额，统一写法后才能比较和沿用请求编号。
+      amount: money(amount),
       reason,
     });
   }
@@ -266,7 +267,7 @@ export async function reviewOrderChangeRequestWithRecovery(
   } catch {
     return {
       status: 'error',
-      message: '审核请求未完成，请刷新工单后重试。',
+      message: await callFailureMessage(),
     };
   }
 }
@@ -296,7 +297,7 @@ export async function previewOrderChangeRequestPricingWithRecovery(
   } catch {
     return {
       status: 'error',
-      message: '计价预览请求未完成，请重试。',
+      message: await callFailureMessage('计价预览请求未完成，请重试。'),
     };
   }
 }
@@ -344,7 +345,7 @@ export function OrderChangePricingPreviewPanel({
               : '新总额'}
           </dt>
           <dd className="mt-1 font-sans font-semibold tabular-nums">
-            {preview.newTotal === null ? '待补全价格规则' : formatMoney(preview.newTotal)}
+            {preview.newTotal === null ? (preview.pendingItemPrices.length > 0 ? '待核定' : '待补全价格规则') : formatMoney(preview.newTotal)}
           </dd>
         </div>
         <div>
@@ -460,7 +461,7 @@ export function OrderChangePricingPreviewPanel({
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                 <p className="admin-wrap-anywhere min-w-0 font-medium">
                   {item.operation === 'ADD' ? '添加款式' : '修改款式'}
-                  {currentItem ? ` #${currentItem.sequence}` : ''}：
+                  {currentItem ? ` #${orderItemFigure(currentItem)}` : ''}：
                   {externalPriceBusinessText(item.name)}
                 </p>
                 <span
@@ -472,6 +473,8 @@ export function OrderChangePricingPreviewPanel({
                 >
                   {item.priceImpact === 'UNCHANGED'
                     ? '不影响计价'
+                    : item.priceImpact === 'REVIEWER_PRICED'
+                      ? (item.newSubtotal === null ? '待填写单价' : '人工核定单价')
                     : item.priceImpact === 'QUOTED'
                       ? '已自动计价'
                       : '自动计价未完成'}
@@ -530,13 +533,13 @@ export function OrderChangePricingPreviewPanel({
               <p className="mt-1 text-muted-foreground">
                 款式小计：
                 {item.oldSubtotal === null ? '新增' : formatMoney(item.oldSubtotal)} →{' '}
-                {item.newSubtotal === null ? '待补全规则' : formatMoney(item.newSubtotal)}
+                {item.newSubtotal === null ? (item.priceImpact === 'REVIEWER_PRICED' ? '待填写单价' : '待补全规则') : formatMoney(item.newSubtotal)}
               </p>
-              {item.priceImpact === 'QUOTED' ? (
+              {item.suggestedUnitPrice !== null && item.suggestedFixedFee !== null ? (
                 <p className="mt-1 text-muted-foreground">
                   <MetaList>
-                    {`自动单价 ${formatUnitPrice(item.suggestedUnitPrice as string)}`}
-                    {`每款一次性费用 ${formatMoney(item.suggestedFixedFee as string)}`}
+                    {`${item.priceImpact === 'REVIEWER_PRICED' ? '核定单价' : '自动单价'} ${formatUnitPrice(item.suggestedUnitPrice)}`}
+                    {`每款一次性费用 ${formatMoney(item.suggestedFixedFee)}`}
                   </MetaList>
                 </p>
               ) : null}
@@ -599,7 +602,7 @@ export function OrderChangeCompactPreview({ preview, currentItems }: {
       </dl>
       <ReplacedConfirmedAmounts changes={preview.amountChanges} />
       {preview.totalExcludesPendingPlateFee && <p className="text-xs text-warning-foreground">版费待核定，暂不计算整单差额；批准后仍需补核版费。</p>}
-      {!preview.complete && <p role="status" className="text-xs text-warning-foreground">费用未完整确定，请补齐下方{pendingChargeNoun(preview.pendingCharges)}或处理计价问题后重新预览。</p>}
+      {!preview.complete && <p role="status" className="text-xs text-warning-foreground">费用未完整确定，请补齐下方{pendingPriceNoun(preview)}或处理计价问题后重新预览。</p>}
       <Disclosure className="border-t">
         <DisclosureSummary className="gap-2"><span>费用明细</span><DisclosureIndicator /></DisclosureSummary>
         <div className="py-3"><OrderChangePricingPreviewPanel preview={preview} currentItems={currentItems} /></div>
@@ -753,6 +756,7 @@ function OrderChangeReviewDecisionFields({
       {error ? (
         <p role="alert" className="text-sm text-destructive">
           {error}
+          {reloginLink(error)}
         </p>
       ) : null}
       {showResult && state?.status === 'success' ? (
@@ -820,6 +824,7 @@ function OrderChangePreviewFeedback({ previewPending, hasPreview, previewError, 
         <div className="space-y-2">
           <p role="alert" className="text-sm text-destructive">
             计价预览失败：{previewError}
+            {reloginLink(previewError)}
           </p>
           <Button
             type="button"
@@ -856,6 +861,7 @@ export function OrderChangeReviewForm({
     useState<OrderChangePricingPreviewWithCharges | null>(null);
   const [pendingChargeDrafts, setPendingChargeDrafts] =
     useState<OrderChangePendingChargeDrafts>({});
+  const [itemPriceDrafts, setItemPriceDrafts] = useState<OrderChangeItemPriceDrafts>({});
   const [verifiedResolutionFingerprint, setVerifiedResolutionFingerprint] =
     useState<string | null>(null);
   const [dismissedReviewErrorState, setDismissedReviewErrorState] =
@@ -872,6 +878,7 @@ export function OrderChangeReviewForm({
     if (dismissReviewErrorOnSuccess) setDismissedReviewErrorState(state);
     const nextPreview = result.preview as OrderChangePricingPreviewWithCharges;
     setLastPreview(nextPreview);
+    setItemPriceDrafts((current) => mergeItemPriceDrafts(nextPreview.pendingItemPrices, current));
     setPendingChargeDrafts((current) => {
       const next = { ...current };
       for (const charge of nextPreview.pendingCharges ?? []) {
@@ -905,6 +912,7 @@ export function OrderChangeReviewForm({
           const nextPreview =
             result.preview as OrderChangePricingPreviewWithCharges;
           setLastPreview(nextPreview);
+          setItemPriceDrafts(mergeItemPriceDrafts(nextPreview.pendingItemPrices));
           setPendingChargeDrafts(() =>
             Object.fromEntries(
               (nextPreview.pendingCharges ?? []).map((charge) => [
@@ -931,17 +939,23 @@ export function OrderChangeReviewForm({
   // action response already carries the fresh page (DECISIONS 2026-08-27).
 
   const pendingCharges = lastPreview?.pendingCharges ?? [];
-  const chargeNoun = pendingChargeNoun(pendingCharges);
+  const pendingItemPrices = lastPreview?.pendingItemPrices ?? [];
+  const priceNoun = pendingPriceNoun({ pendingCharges, pendingItemPrices });
+  const itemPriceBuild = buildItemPriceResolutions(pendingItemPrices, itemPriceDrafts);
   const pendingChargeBuild = buildOrderChangePendingChargeResolutions(
     pendingCharges,
     pendingChargeDrafts,
   );
-  const resolutionFingerprint = pendingChargeResolutionFingerprint(
-    pendingChargeBuild.resolutions,
-  );
-  const pendingChargesVerified =
-    pendingCharges.length === 0 ||
-    (pendingChargeBuild.missing.length === 0 &&
+  const missingPrices = [...itemPriceBuild.missing, ...pendingChargeBuild.missing];
+  const submittedPrices = {
+    pendingChargeResolutions: pendingChargeBuild.resolutions,
+    ...(pendingItemPrices.length > 0 ? { itemPriceResolutions: itemPriceBuild.resolutions } : {}),
+  };
+  const resolutionFingerprint = JSON.stringify(submittedPrices);
+  const pendingPriceCount = pendingCharges.length + pendingItemPrices.length;
+  const pendingPricesVerified =
+    pendingPriceCount === 0 ||
+    (missingPrices.length === 0 &&
       verifiedResolutionFingerprint === resolutionFingerprint);
 
   function updatePendingChargeDraft(
@@ -960,11 +974,16 @@ export function OrderChangeReviewForm({
     setVerifiedResolutionFingerprint(null);
   }
 
-  function repreviewWithPendingCharges() {
+  function updateItemPriceDraft(itemId: string, field: keyof ItemPriceDraft, value: string) {
+    setItemPriceDrafts((current) => changeItemPriceDraft(current, itemId, field, value));
+    setVerifiedResolutionFingerprint(null);
+  }
+
+  function repreviewWithPendingPrices() {
     if (
       !lastPreview ||
       !Number.isSafeInteger(lastPreview.priceRevision) ||
-      pendingChargeBuild.missing.length > 0
+      missingPrices.length > 0
     ) {
       return;
     }
@@ -973,7 +992,7 @@ export function OrderChangeReviewForm({
       const result = await previewOrderChangeRequestPricingWithRecovery(null, {
         requestId,
         expectedPriceRevision: lastPreview.priceRevision,
-        pendingChargeResolutions: pendingChargeBuild.resolutions,
+        ...submittedPrices,
       });
       applyPreviewResult(result, requestedFingerprint, true);
     });
@@ -994,7 +1013,7 @@ export function OrderChangeReviewForm({
       !lastPreview ||
       !Number.isSafeInteger(lastPreview.priceRevision) ||
       !lastPreview.complete ||
-      !pendingChargesVerified
+      !pendingPricesVerified
     ) {
       return;
     }
@@ -1005,7 +1024,7 @@ export function OrderChangeReviewForm({
         expectedPriceRevision: lastPreview.priceRevision,
         expectedQuoteToken: lastPreview.quoteToken ?? undefined,
         expectedProductionFactsToken: lastPreview.productionFactsToken,
-        pendingChargeResolutions: pendingChargeBuild.resolutions,
+        ...submittedPrices,
         reviewRemark: reviewRemark.trim() || null,
       }),
     );
@@ -1038,57 +1057,33 @@ export function OrderChangeReviewForm({
     previewError !== null ||
     !Number.isSafeInteger(preview.priceRevision) ||
     !preview.complete ||
-    !pendingChargesVerified;
+    !pendingPricesVerified;
   const approvalDisabledReason = !approveDisabled ? null
     : pending ? '正在提交审批，请稍候。'
     : reviewCompleted ? '该申请已处理，不能重复审批。'
     : previewPending ? '正在生成计价预览，请稍候。'
     : previewError || !preview || !Number.isSafeInteger(preview.priceRevision)
       ? '计价预览不可用，请重新加载后再批准。'
-    : !pendingChargesVerified ? `请补齐${chargeNoun}金额和依据，并按录入${chargeNoun}重新预览。`
+    : !pendingPricesVerified ? `请补齐${priceNoun === '单价' ? '单价' : `${priceNoun}金额`}和依据，并按录入${priceNoun}重新预览。`
     : '计价尚未完成，请处理费用缺项后重新预览。';
   const rejectDisabled =
     pending || reviewCompleted || reviewRemark.trim() === '';
 
-  const pendingChargeFields = (
-    <>
-      <OrderChangePendingChargeEditor
-        charges={pendingCharges}
-        drafts={pendingChargeDrafts}
-        disabled={pending || previewPending || reviewCompleted}
-        onChange={updatePendingChargeDraft}
-      />
-      {pendingCharges.length > 0 ? (
-        <div className="space-y-1">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={
-              pending ||
-              previewPending ||
-              reviewCompleted ||
-              pendingChargeBuild.missing.length > 0
-            }
-            onClick={repreviewWithPendingCharges}
-          >
-            {previewPending ? '正在重新预览…' : `按录入${chargeNoun}重新预览`}
-          </Button>
-          {pendingChargeBuild.missing.length > 0 ? (
-            <p className="text-xs text-muted-foreground">
-              请补齐：{pendingChargeBuild.missing.join('、')}。金额最多两位小数。
-            </p>
-          ) : pendingChargesVerified ? (
-            <p role="status" className="text-xs text-success-foreground">
-              {chargeNoun}已核对。
-            </p>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              {chargeNoun}录入发生变化，须重新预览成功后才能批准。
-            </p>
-          )}
-        </div>
-      ) : null}
-    </>
+  const pendingPriceFields = (
+    <PendingPriceFields
+      pendingCharges={pendingCharges}
+      pendingItemPrices={pendingItemPrices}
+      chargeDrafts={pendingChargeDrafts}
+      itemPriceDrafts={itemPriceDrafts}
+      disabled={pending || previewPending || reviewCompleted}
+      previewPending={previewPending}
+      noun={priceNoun}
+      missing={missingPrices}
+      verified={pendingPricesVerified}
+      onChargeChange={updatePendingChargeDraft}
+      onItemPriceChange={updateItemPriceDraft}
+      onRepreview={repreviewWithPendingPrices}
+    />
   );
 
   return (
@@ -1109,11 +1104,9 @@ export function OrderChangeReviewForm({
         previewError={previewError}
         loadPreview={loadPreview}
       />
-      {compact && pendingCharges.length > 0 ? (
-        <PendingFreightDisclosureSection {...{
-          pendingChargesVerified: pendingChargesVerified, pendingCharges: pendingCharges, pendingChargeFields: pendingChargeFields,
-        }} />
-      ) : pendingChargeFields}
+      {compact && pendingPriceCount > 0 ? (
+        <PendingPriceDisclosureSection verified={pendingPricesVerified} noun={priceNoun} count={pendingPriceCount} fields={pendingPriceFields} />
+      ) : pendingPriceFields}
       <OrderChangeReviewDecisionFields
         requestId={requestId}
         compact={compact}
@@ -1174,12 +1167,52 @@ function ModificationPreviewSection({
   );
 }
 
-function PendingFreightDisclosureSection({ pendingChargesVerified, pendingCharges, pendingChargeFields }: { pendingChargesVerified: boolean; pendingCharges: OrderChangePendingChargePreview[]; pendingChargeFields: React.ReactNode; }
-) {
+function PendingPriceFields({
+  pendingCharges, pendingItemPrices, chargeDrafts, itemPriceDrafts, disabled, previewPending, noun, missing, verified,
+  onChargeChange, onItemPriceChange, onRepreview,
+}: {
+  pendingCharges: readonly OrderChangePendingCharge[];
+  pendingItemPrices: OrderChangePricingPreview['pendingItemPrices'];
+  chargeDrafts: OrderChangePendingChargeDrafts;
+  itemPriceDrafts: OrderChangeItemPriceDrafts;
+  disabled: boolean;
+  previewPending: boolean;
+  noun: string;
+  missing: readonly string[];
+  verified: boolean;
+  onChargeChange: (businessKey: string, field: 'amount' | 'reason', value: string) => void;
+  onItemPriceChange: (itemId: string, field: keyof ItemPriceDraft, value: string) => void;
+  onRepreview: () => void;
+}) {
   return (
-    <Disclosure open={!pendingChargesVerified} className="border-t">
-      <DisclosureSummary className="gap-2"><span>补录{pendingChargeNoun(pendingCharges)}（{pendingCharges.length} {pendingChargeNoun(pendingCharges) === '运费' ? '票' : '项'}）</span><DisclosureIndicator /></DisclosureSummary>
-      <div className="space-y-2 pb-3">{pendingChargeFields}</div>
+    <>
+      <OrderChangeItemPriceEditor items={pendingItemPrices} drafts={itemPriceDrafts} disabled={disabled} onChange={onItemPriceChange} />
+      <OrderChangePendingChargeEditor charges={pendingCharges} drafts={chargeDrafts} disabled={disabled} onChange={onChargeChange} />
+      {pendingCharges.length + pendingItemPrices.length > 0 ? (
+        <div className="space-y-1">
+          <Button type="button" variant="outline" disabled={disabled || missing.length > 0} onClick={onRepreview}>
+            {previewPending ? '正在重新预览…' : `按录入${noun}重新预览`}
+          </Button>
+          {missing.length > 0 ? (
+            <p className="text-xs text-muted-foreground">
+              请补齐：{missing.join('、')}。{pendingItemPrices.length > 0 ? '单价最多四位小数，' : ''}金额最多两位小数。
+            </p>
+          ) : verified ? (
+            <p role="status" className="text-xs text-success-foreground">{noun}已核对。</p>
+          ) : (
+            <p className="text-xs text-muted-foreground">{noun}录入发生变化，须重新预览成功后才能批准。</p>
+          )}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function PendingPriceDisclosureSection({ verified, noun, count, fields }: { verified: boolean; noun: string; count: number; fields: React.ReactNode }) {
+  return (
+    <Disclosure open={!verified} className="border-t">
+      <DisclosureSummary className="gap-2"><span>补录{noun}（{count} {noun === '运费' ? '票' : noun === '单价' ? '款' : '项'}）</span><DisclosureIndicator /></DisclosureSummary>
+      <div className="space-y-2 pb-3">{fields}</div>
     </Disclosure>
   );
 }

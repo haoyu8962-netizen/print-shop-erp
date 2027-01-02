@@ -10,6 +10,7 @@ vi.mock('@/actions/historical-blank-price', () => ({ confirmHistoricalBlankPrice
 vi.mock('@/components/ui-business', async () => ({
   ...await import('@/components/ui-business/ConfirmActionDialog'),
   ...await import('@/components/ui-business/ActionNotice'),
+  ...await import('@/components/ui-business/useRecoverableActionState'),
   DisabledReason: ({ children }: { children: ReactNode }) => children,
 }));
 import { HistoricalBlankPriceEditor } from '../HistoricalBlankPriceEditor';

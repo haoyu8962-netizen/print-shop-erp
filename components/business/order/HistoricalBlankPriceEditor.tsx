@@ -5,7 +5,7 @@ import { confirmHistoricalBlankPriceAction } from '@/actions/historical-blank-pr
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
-import { ConfirmActionController, ConfirmActionDialog, DisabledReason } from '@/components/ui-business';
+import { ConfirmActionController, ConfirmActionDialog, DisabledReason, recoverableCall, reloginLink, toStatusError } from '@/components/ui-business';
 import { useOrderOperationResult } from './OrderOperationResult';
 
 type Props = {
@@ -21,12 +21,13 @@ type Draft = { value: string; base: string | null };
 
 export function HistoricalBlankPriceEditor(props: Props) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [reasons, setReasons] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const operationResult = useOrderOperationResult();
   return <Disclosure className="space-y-3 border-t pt-3">
     <DisclosureSummary className="min-h-11 cursor-pointer gap-2 py-3 text-sm font-medium">历史材料单价<DisclosureIndicator /></DisclosureSummary>
-    {message ? <p role="status" className="text-sm">{message}</p> : null}
+    {message ? <p role="status" className="text-sm">{message}{reloginLink(message)}</p> : null}
     {props.items.map((item) => {
       const draft = drafts[item.id];
       const value = draft?.value ?? item.unitPrice ?? '';
@@ -46,14 +47,16 @@ export function HistoricalBlankPriceEditor(props: Props) {
         </label>
         {!value.trim() && !pending ? <DisabledReason cause="prerequisite" reason="先填写材料单价。">
           <Button variant="outline" disabled>确认材料单价</Button>
-        </DisabledReason> : <ConfirmActionController level="L3" reasonLabel="定价依据" disabled={pending}
+        </DisabledReason> : <ConfirmActionController level="L3" reasonLabel="定价依据"
+          reason={reasons[item.id] ?? ''} onReasonChange={(next) => setReasons((previous) => ({ ...previous, [item.id]: next }))} disabled={pending}
           trigger={<Button variant="outline">确认材料单价</Button>}
           onConfirm={(reason) => startTransition(async () => {
             operationResult?.clear();
-            const result = await confirmHistoricalBlankPriceAction({ orderId: props.orderId, itemId: item.id,
+            const result = await recoverableCall(() => confirmHistoricalBlankPriceAction({ orderId: props.orderId, itemId: item.id,
               expectedOrderRevision: props.orderRevision, expectedPriceRevision: props.priceRevision,
-              unitPrice: value, reason });
+              unitPrice: value, reason }), toStatusError);
             if (result.status === 'success') {
+              setReasons((previous) => ({ ...previous, [item.id]: '' }));
               // 只清除已确认这一款的输入，其他款式继续保留。
               setDrafts((previous) => Object.fromEntries(Object.entries(previous).filter(([id]) => id !== item.id)));
             }

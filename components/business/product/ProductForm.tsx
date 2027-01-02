@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import { useActionState } from 'react';
 import { PreservedBusinessTextField } from '@/components/business/form/PreservedBusinessTextField';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { Input } from '@/components/ui/input';
@@ -13,6 +12,10 @@ import {
   PendingButton,
   formMessageA11yProps,
   type FormErrorSummaryItem,
+  useRecoverableActionState,
+  toStatusError,
+  reloginLink,
+  failureTitle,
 } from '@/components/ui-business';
 import type { ProductMutationResult } from '@/actions/owner-products.types';
 import type { ProductCategoryOption } from '@/lib/product';
@@ -67,9 +70,9 @@ const PRODUCT_FIELD_LABELS: Record<string, string> = {
 };
 
 export function ProductForm(props: Props) {
-  const [state, formAction, pending] = useActionState<ProductMutationResult | null, FormData>(
+  const [state, formAction, pending] = useRecoverableActionState<ProductMutationResult, FormData>(
     props.action,
-    null,
+    toStatusError,
   );
   const isCreate = props.mode === 'create';
   const identityReadOnly = !isCreate && props.identityReadOnly;
@@ -252,8 +255,9 @@ export function ProductForm(props: Props) {
       {generalError ? (
         <ActionNotice
           tone="error"
-          title="产品保存失败"
+          title={failureTitle('产品保存失败', generalError)}
           description={generalError}
+          action={reloginLink(generalError)}
         />
       ) : null}
       {success ? (

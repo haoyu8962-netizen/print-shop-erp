@@ -17,6 +17,7 @@ import {
 } from './selectors';
 import { CREATE_ORDER_PRINT_FOIL_PRICING_POLICY } from './types';
 import type {
+  ConfirmedItemPrice,
   CreateOrderItemQuote,
   CreateOrderManualReason,
   CreateOrderPriceSnapshot,
@@ -814,6 +815,37 @@ function quotePrintProcessing(
   };
 }
 
+function quoteConfirmedPrice(
+  item: CreateOrderQuoteItemInput,
+  confirmed: ConfirmedItemPrice,
+): CreateOrderItemQuote {
+  const unit = decimalValue(confirmed.unitPrice);
+  const fixed = decimalValue(confirmed.fixedFee);
+  const unitText = unit && safeUnitPrice(unit);
+  const amount = unit && fixed && safeMoney(
+    unit.times(item.quantity).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).plus(fixed),
+  );
+  const valid = Boolean(unitText && amount);
+  return {
+    itemKey: item.itemKey,
+    fig: item.fig,
+    status: valid ? 'QUOTED' : 'INVALID_INPUT',
+    unitPrice: valid ? unitText : null,
+    processingAmount: valid ? amount : null,
+    amount: valid ? amount : null,
+    knownAmount: valid ? amount! : '0.00',
+    lines: valid ? [quotedItemLine({
+      itemKey: item.itemKey,
+      code: 'CONFIRMED_ITEM_PRICE',
+      label: '人工核定加工费',
+      amount: amount!,
+      basis: { unitPrice: unitText, quantity: item.quantity, fixedFee: confirmed.fixedFee, reason: confirmed.reason },
+    })] : [],
+    manualReasons: [],
+    errors: valid ? [] : ['人工核定的单价或固定费用超出允许范围'],
+  };
+}
+
 export function quoteCreateOrderItem(
   item: CreateOrderQuoteItemInput,
   snapshot: CreateOrderPriceSnapshot,
@@ -857,6 +889,8 @@ export function quoteCreateOrderItem(
         errors: basicErrors,
       };
     }
+    // 核定单价只提供给改尺寸款；同时带配置外说明的，核定时已包含这些内容。
+    if (item.confirmedPrice) return quoteConfirmedPrice(item, item.confirmedPrice);
     return {
       itemKey: item.itemKey,
       fig: item.fig,
@@ -927,6 +961,10 @@ export function quoteCreateOrderItem(
     };
   }
 
+  // 改尺寸款的单价整体由人工核定，同时缺少档位价或纸张加价不影响采用。
+  if (item.confirmedPrice && manualReasons.some((reason) => reason.code === 'RESIZED')) {
+    return quoteConfirmedPrice(item, item.confirmedPrice);
+  }
   if (manualReasons.length > 0) {
     return {
       itemKey: item.itemKey,

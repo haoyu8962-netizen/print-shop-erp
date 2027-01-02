@@ -8,13 +8,14 @@ import { loadExternalCreateOrderBootstrap } from '@/lib/order/create-order-boots
 import { parseExternalCreateOrderCommand } from '@/lib/order/external-create-order-command';
 import { buildExternalCreateOrderPayload } from '@/lib/order/external-create-order-payload';
 import { finalizeFulfillmentPricing, previewFulfillmentPricing } from '@/lib/order/fulfillment-pricing';
-import { createExternalOrderItem } from '@/lib/order/order-item-configuration';
+import { createExternalOrderItem, normalizeExternalOrderItem } from '@/lib/order/order-item-configuration';
 import { finalizeOrderPricing, previewOrderPricingReview } from '@/lib/order/pricing-review';
 import { addFixtureDesign, submitWithLatestQuote, type FixtureActor } from './external-order';
 
 type PackagingMode = CreateOrderInput['packagingGroups'][number]['mode'];
 
 export type SubmittedOrderSpec = {
+  purpose?: CreateOrderInput['purpose'];
   /** 每款总数。 */
   quantities: number[];
   /** 第二个地址（浙江）分到的各款数量。 */
@@ -22,23 +23,52 @@ export type SubmittedOrderSpec = {
   unitsPerBag: number;
   /** EACH 表示每款单独一个包装组，否则全部款式放进同一组。 */
   packaging: PackagingMode | 'EACH';
+  /** 填写时全部款式改为专版，使用这种纸张；省略时为空白封。 */
+  customPaper?: { paperType: string; paperWeightGsm: number };
+  /** 改为 90.5 × 165 mm 专版的款式序号，只能由管理员核价。 */
+  customSizeItems?: number[];
 };
 
 type ResolutionInput = NonNullable<Parameters<typeof reviewOrderChangeRequest>[0]['pendingChargeResolutions']>[number];
+
+type ItemPriceInput = NonNullable<Parameters<typeof reviewOrderChangeRequest>[0]['itemPriceResolutions']>[number];
 
 const PROVINCES = ['广东', '浙江'] as const;
 
 /** 经外部销售建单并提交的多款、多地址工单。 */
 export async function createSubmittedOrder(sales: FixtureActor, spec: SubmittedOrderSpec): Promise<string> {
+  const id = await createPricedDraft(sales, spec);
+  await submitWithLatestQuote(id, sales);
+  return id;
+}
+
+/** 已补设计图、尚未提交的草稿。 */
+export async function createPricedDraft(sales: FixtureActor, spec: SubmittedOrderSpec): Promise<string> {
+  const command = parseExternalCreateOrderCommand(buildExternalCreateOrderPayload(await pricedOrderInput(spec)));
+  if (!command.success) throw new Error(JSON.stringify(command));
+  const created = await createOrder(command.data, sales);
+  for (const itemId of created.itemIds) await addFixtureDesign(itemId, sales.id);
+  return created.id;
+}
+
+/** 建单页提交的内容，也用于报价。 */
+export async function pricedOrderInput(spec: SubmittedOrderSpec): Promise<CreateOrderInput> {
   const { options } = await loadExternalCreateOrderBootstrap();
   const crafts = await listActiveCraftOrderOptions();
-  const items = spec.quantities.map((quantity, index) => ({
-    ...createExternalOrderItem(crafts, options.products, options.papers, '亚金'), quantity, fig: index + 1, name: `款式 ${index + 1}`,
-  }));
+  const blank = createExternalOrderItem(crafts, options.products, options.papers, '亚金');
+  const base = spec.customPaper
+    ? { ...normalizeExternalOrderItem({ item: { ...blank, pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL' }, crafts, products: options.products,
+      paperMaterials: options.papers, resetPaper: true, resetSpecification: true }), ...spec.customPaper }
+    : blank;
+  const customSize = normalizeExternalOrderItem({
+    item: { ...blank, pricingRoute: 'CUSTOM_SINGLE_FLAT_FOIL', customSizeRequested: true, actualWidthMm: 90.5, actualHeightMm: 165 },
+    crafts, products: options.products, paperMaterials: options.papers, resetPaper: true, resetSpecification: true, preserveCustomSize: true,
+  });
+  const items = spec.quantities.map((quantity, index) => ({ ...(spec.customSizeItems?.includes(index) ? customSize : base), quantity, fig: index + 1, name: `款式 ${index + 1}` }));
   const group = (mode: PackagingMode, itemUnitsPerBag: (number | null)[], quantity: number) =>
     ({ name: null, mode, actualBagCount: Math.ceil(quantity / spec.unitsPerBag), itemUnitsPerBag });
-  const input = createOrderSchema.parse({
-    purpose: 'STANDARD', customName: '改单计价测试', clientSubmissionId: randomUUID(), customerRef: null,
+  return createOrderSchema.parse({
+    purpose: spec.purpose ?? 'STANDARD', customName: '改单计价测试', clientSubmissionId: randomUUID(), customerRef: null,
     receiverName: '收件人一', receiverPhone: '13800000000', receiverAddress: `${PROVINCES[0]}省测试路1号`, destinationProvince: PROVINCES[0],
     expressCode: null, packageRequirement: null, remark: null, isUrgent: false, isSfCollect: false, items,
     additionalShipments: spec.secondShipment ? [{
@@ -49,12 +79,6 @@ export async function createSubmittedOrder(sales: FixtureActor, spec: SubmittedO
       ? spec.quantities.map((quantity, index) => group('SINGLE_STYLE', spec.quantities.map((_, item) => item === index ? spec.unitsPerBag : null), quantity))
       : [group(spec.packaging, spec.quantities.map(() => spec.unitsPerBag), Math.max(...spec.quantities))],
   });
-  const command = parseExternalCreateOrderCommand(buildExternalCreateOrderPayload(input));
-  if (!command.success) throw new Error(JSON.stringify(command));
-  const created = await createOrder(command.data, sales);
-  for (const itemId of created.itemIds) await addFixtureDesign(itemId, sales.id);
-  await submitWithLatestQuote(created.id, sales);
-  return created.id;
 }
 
 export function readPricedOrder(id: string) {
@@ -103,11 +127,11 @@ export async function agreePrices(orderId: string, admin: FixtureActor, agreed: 
   } as Parameters<typeof finalizeOrderPricing>[0], admin);
 }
 
-/** 管理员在“更正物流费用”中登记各地址的实际重量并确认运费。 */
-export async function registerWeights(orderId: string, admin: FixtureActor, weights: string[]) {
+/** 管理员在“更正物流费用”中登记各地址的实际重量并确认运费；为 null 的地址不更正；页面提交全部地址，对应 ALL。 */
+export async function registerWeights(orderId: string, admin: FixtureActor, weights: (string | null)[], scope: 'CHANGED' | 'ALL' = 'CHANGED') {
   const order = await readPricedOrder(orderId);
-  const command = { orderId, isSfCollect: false, shipments: order.shipments.map((shipment, index) => ({ shipmentId: shipment.id,
-    destinationProvince: shipment.destinationProvince, weightKg: weights[index]!, shippingFee: null, customerChargeOverrideReason: null })) };
+  const command = { orderId, isSfCollect: false, shipments: order.shipments.flatMap((shipment, index) => weights[index] == null && scope === 'CHANGED' ? [] : [{ shipmentId: shipment.id,
+    destinationProvince: shipment.destinationProvince, weightKg: weights[index] ?? null, shippingFee: null, customerChargeOverrideReason: null }]) };
   const preview = await previewFulfillmentPricing(command, admin);
   if (!preview.canConfirm) throw new Error(preview.issues.join('；'));
   return finalizeFulfillmentPricing({ ...command, expectedOrderRevision: preview.expectedOrderRevision, expectedEditVersion: preview.expectedEditVersion,
@@ -121,10 +145,10 @@ export async function requestChange(orderId: string, actor: FixtureActor, change
     modifyKind: 'OTHER', reason: '客户调整', items: changes.map(({ index, ...change }) => ({ operation: 'UPDATE' as const, itemId: order.items[index]!.id, ...change })) }, actor);
 }
 
-export async function previewAndApprove(requestId: string, admin: FixtureActor, pendingChargeResolutions: ResolutionInput[] = []) {
-  const preview = await previewOrderChangeRequestPricing(requestId, admin, { pendingChargeResolutions });
+export async function previewAndApprove(requestId: string, admin: FixtureActor, pendingChargeResolutions: ResolutionInput[] = [], itemPriceResolutions: ItemPriceInput[] = []) {
+  const preview = await previewOrderChangeRequestPricing(requestId, admin, { pendingChargeResolutions, itemPriceResolutions });
   const reviewed = await reviewOrderChangeRequest({ requestId, decision: 'APPROVE', reviewRemark: null, expectedPriceRevision: preview.priceRevision,
-    expectedQuoteToken: preview.quoteToken ?? undefined, expectedProductionFactsToken: preview.productionFactsToken, pendingChargeResolutions }, admin);
+    expectedQuoteToken: preview.quoteToken ?? undefined, expectedProductionFactsToken: preview.productionFactsToken, pendingChargeResolutions, itemPriceResolutions }, admin);
   return { preview, reviewed };
 }
 

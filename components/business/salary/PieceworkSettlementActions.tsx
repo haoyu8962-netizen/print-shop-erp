@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useId } from 'react';
+import { useId } from 'react';
 import {
   lockPieceworkSettlementAction,
   lockPieceworkSettlementDayAction,
@@ -9,7 +9,7 @@ import {
   type PieceworkSettlementMutationResult,
 } from '@/actions/owner-piecework-settlement';
 import { Button } from '@/components/ui/button';
-import { ActionNotice, ConfirmActionController, ConfirmActionDialog } from '@/components/ui-business';
+import { ActionNotice, ConfirmActionController, ConfirmActionDialog, useRecoverableActionState, toStatusError, reloginLink, failureTitle } from '@/components/ui-business';
 import { formatMoney } from '@/lib/dashboard/format';
 import { formatYmd } from '@/lib/format/dates';
 
@@ -46,10 +46,10 @@ export function LockPieceworkSettlementForm({
     reporterId,
     workDate,
   );
-  const [state, action, pending] = useActionState<
-    PieceworkSettlementMutationResult | null,
+  const [state, action, pending] = useRecoverableActionState<
+    PieceworkSettlementMutationResult,
     FormData
-  >(bound, null);
+  >(bound, toStatusError);
   const error = pending ? null : actionError(state);
   return (
     <div className="space-y-2">
@@ -71,7 +71,7 @@ export function LockPieceworkSettlementForm({
         ]} confirmText="锁定结算" />
       </ConfirmActionController>
       {error ? (
-        <ActionNotice tone="error" title="锁定失败" description={error} />
+        <ActionNotice tone="error" title={failureTitle('锁定失败', error)} description={error} action={reloginLink(error)} />
       ) : null}
     </div>
   );
@@ -87,10 +87,10 @@ export function LockPieceworkSettlementDayForm({
   returnTo: string;
 }) {
   const formId = useId();
-  const [state, action, pending] = useActionState<
-    PieceworkSettlementBatchMutationResult | null,
+  const [state, action, pending] = useRecoverableActionState<
+    PieceworkSettlementBatchMutationResult,
     FormData
-  >(lockPieceworkSettlementDayAction, null);
+  >(lockPieceworkSettlementDayAction, toStatusError);
   const error = pending ? null : actionError(state);
   const partial = !pending && state?.status === 'partial' ? state : null;
   return (
@@ -113,7 +113,7 @@ export function LockPieceworkSettlementDayForm({
         ]} confirmText="确认批量锁定" />
       </ConfirmActionController>
       {error ? (
-        <ActionNotice tone="error" title="批量锁定失败" description={error} />
+        <ActionNotice tone="error" title={failureTitle('批量锁定失败', error)} description={error} action={reloginLink(error)} />
       ) : null}
       {partial ? (
         <ActionNotice tone="warning" title="部分师傅未锁定" description={
@@ -148,10 +148,10 @@ export function MarkPieceworkSettlementPaidForm({
 }) {
   const formId = useId();
   const bound = markPieceworkSettlementPaidAction.bind(null, settlementId);
-  const [state, action, pending] = useActionState<
-    PieceworkSettlementMutationResult | null,
+  const [state, action, pending] = useRecoverableActionState<
+    PieceworkSettlementMutationResult,
     FormData
-  >(bound, null);
+  >(bound, toStatusError);
   const error = pending ? null : actionError(state);
   return (
     <div className="space-y-2">
@@ -171,7 +171,7 @@ export function MarkPieceworkSettlementPaidForm({
         ]} confirmText="标记已发" />
       </ConfirmActionController>
       {error ? (
-        <ActionNotice tone="error" title="标记发放失败" description={error} />
+        <ActionNotice tone="error" title={failureTitle('标记发放失败', error)} description={error} action={reloginLink(error)} />
       ) : null}
     </div>
   );

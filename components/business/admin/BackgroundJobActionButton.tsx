@@ -1,8 +1,8 @@
 'use client';
 
-import { useActionState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { BackgroundJobMutationResult } from '@/actions/background-jobs.types';
+import { useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 
 // 后台任务的「重试 / 取消」按钮。
 //
@@ -24,10 +24,10 @@ export function BackgroundJobActionButton({
   jobId: string;
   label: string;
 }) {
-  const [state, formAction, pending] = useActionState<
-    BackgroundJobMutationResult | null,
+  const [state, formAction, pending] = useRecoverableActionState<
+    BackgroundJobMutationResult,
     FormData
-  >(action, null);
+  >(action, toStatusError);
 
   return (
     <form
@@ -41,7 +41,7 @@ export function BackgroundJobActionButton({
       </Button>
       {state?.status === 'error' ? (
         <span role="alert" className="text-xs text-destructive">
-          {state.message}
+          {state.message}{reloginLink(state.message)}
         </span>
       ) : null}
       {state?.status === 'success' ? (

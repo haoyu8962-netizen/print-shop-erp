@@ -1,13 +1,13 @@
 'use client';
 
-import { startTransition, useState } from 'react';
+import { startTransition, useId, useState } from 'react';
 import type { OrderCommercialDetailMutationResult } from '@/actions/order.types';
 import { Button } from '@/components/ui/button';
 import { ActionNotice } from '@/components/ui-business';
 import type { CommercialFeeRecovery } from './use-commercial-fee-recovery';
 
 type Result = OrderCommercialDetailMutationResult | null;
-type Action = Parameters<CommercialFeeRecovery['run']>[0];
+type Action = Parameters<CommercialFeeRecovery['run']>[1];
 type Draft<Values> = { edits: Partial<Values>; saved: Values; priceRevision: number };
 
 /**
@@ -20,6 +20,7 @@ export function useCommercialFeeDraft<Values extends Record<string, string>>(
   recovery: CommercialFeeRecovery,
 ) {
   const [draft, setDraft] = useState<Draft<Values> | null>(null);
+  const rowId = useId();
   const isOutdated = draft !== null && draft.priceRevision !== priceRevision;
 
   function change<Key extends keyof Values>(key: Key, value: Values[Key]) {
@@ -30,7 +31,7 @@ export function useCommercialFeeDraft<Values extends Record<string, string>>(
   }
 
   async function submit(action: Action, previous: Result, input: unknown): Promise<Result> {
-    const result = await recovery.run(action, previous, input);
+    const result = await recovery.run(rowId, action, previous, input);
     if (result !== previous && result?.status === 'success') startTransition(() => setDraft(null));
     return result;
   }
@@ -46,6 +47,7 @@ export function useCommercialFeeDraft<Values extends Record<string, string>>(
     expectedPriceRevision: draft?.priceRevision ?? priceRevision,
     change,
     submit,
+    isLatest: (action: Action) => recovery.isLatest(rowId, action),
     discard: () => setDraft(null),
     /** 核对后继续：改过的字段保留输入，其余字段采用最新内容。 */
     keepEdits: () =>

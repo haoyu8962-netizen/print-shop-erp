@@ -1,14 +1,14 @@
 'use client';
 
-import { useActionState } from 'react';
 import { formatMoney } from '@/lib/dashboard/format';
 import { Button } from '@/components/ui/button';
 import { submitOrderAction } from '@/actions/order';
 import type { SubmitOrderMutationResult } from '@/actions/order.types';
+import { useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 
 export function SubmitOrderButton({ orderId, purpose }: { orderId: string; purpose?: string }) {
-  const [state, formAction, pending] = useActionState<
-    SubmitOrderMutationResult | null,
+  const [state, formAction, pending] = useRecoverableActionState<
+    SubmitOrderMutationResult,
     FormData
   >(
     async (previous) =>
@@ -16,7 +16,7 @@ export function SubmitOrderButton({ orderId, purpose }: { orderId: string; purpo
         orderId,
         previous?.status === 'quote_changed' ? previous.quoteToken : null,
       ),
-    null,
+    toStatusError,
   );
   const error = state?.status === 'error' ? state.message : null;
 
@@ -52,7 +52,7 @@ export function SubmitOrderButton({ orderId, purpose }: { orderId: string; purpo
       ) : null}
       {error ? (
         <p role="alert" className="text-sm text-destructive">
-          {error}
+          {error}{reloginLink(error)}
         </p>
       ) : null}
     </div>

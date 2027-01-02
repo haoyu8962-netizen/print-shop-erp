@@ -20,7 +20,7 @@ import { setOrderStarredAction } from '@/actions/order-workspace';
 import { adminOrderDueHint } from '@/lib/order/admin-list-presentation';
 import type { AdminOrderWorkspaceRow } from '@/lib/order/admin-workspace';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { ActionNotice, MetaList, TableEmptyState } from '@/components/ui-business';
+import { ActionNotice, callFailureMessage, reloginLink, MetaList, TableEmptyState } from '@/components/ui-business';
 import { cn } from '@/lib/utils';
 import {
   OrderListPageSelection,
@@ -54,7 +54,7 @@ export function AdminOrderWorkspaceList({
   const [feedback, setFeedback] = useState<OrderRowFeedback | null>(null);
   return (
     <AdminOrderBatchResultProvider>
-      {feedback ? <ActionNotice tone={feedback.tone} title={feedback.message} className="mb-2" /> : null}
+      {feedback ? <ActionNotice tone={feedback.tone} title={feedback.message} action={reloginLink(feedback.message)} className="mb-2" /> : null}
       <OrderListSelectionProvider
         key={selectionKey}
         batchBarLayout="inline"
@@ -339,7 +339,7 @@ function OrderStarButton({ order, onFeedback }: { order: AdminOrderWorkspaceRow;
         onFeedback({ tone: 'success', message: `${order.customName?.trim() || '未命名工单'} ${next ? '已添加星标' : '已取消星标'}` });
       } catch {
         setStarred(!next);
-        onFeedback({ tone: 'error', message: '星标更新失败，请重试' });
+        onFeedback({ tone: 'error', message: await callFailureMessage('星标更新失败，请重试') });
       } finally {
         inFlightRef.current = false;
       }

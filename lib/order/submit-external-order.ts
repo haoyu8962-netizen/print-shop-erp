@@ -1,6 +1,6 @@
 import { assertBlankPriceAdmissionInTx, BlankPriceAdmissionError } from './blank-price-admission';
-import { isRetiredPaper } from '@/lib/rules/paper-availability';
 import { externalShipmentContactIssues } from './external-shipment-contact';
+import { orderItemFigure } from './item-figure';
 import { settlementBillsLogistics } from './settlement';
 import Decimal from 'decimal.js';
 import { hasAdminPricingConfirmationMarker, isTrustedAdminItemPricingSnapshot, isTrustedAdminPackagingPricingSnapshot, latestAdminPricingConfirmation, type AdminPackagingPricingSnapshotFacts, type AdminItemPricingSnapshotFacts } from './admin-pricing-snapshot';
@@ -8,7 +8,6 @@ import type { Prisma } from '../../generated/prisma/client';
 import {
   CustomerPriceBookPurpose,
   OrderCustomerChargeStatus,
-  OrderItemPricingRoute,
   OrderItemQuoteDisposition,
   OrderPackagingMode,
   OrderQuotedFeeCompleteness,
@@ -32,15 +31,12 @@ import type {
 } from '../price/create-order/types';
 import {
   buildCreateOrderQuoteInputFromCatalog,
-  catalogPaperPricingFacts,
   type CreateOrderQuoteFactsAdapterInput,
   CreateOrderQuoteFactsAdapterError,
 } from './create-order-quote-facts-adapter';
-import { isManualCatalogPaperWeight } from './catalog-paper-identity';
+import { selectedPaperIssueInTx } from './selected-paper-availability';
 import { findUnavailableFoilColorSummary } from './foil-color-availability';
-import { canonicalizeCreateOrderPaperFact } from '../price/create-order/canonical-facts';
 import { acquirePriceRuleSnapshotReadLock } from '../price/rule-snapshot-lock';
-import { normalizeCatalogPricingText } from './catalog-pricing-facts';
 import { presentCreateOrderQuote, type LatestOrderFees } from './create-order-quote-presentation';
 import { createExternalOrderQuoteToken } from './create-order-quote-token';
 import { buildCreateOrderExternalChargeInput } from './create-order-charge-input';
@@ -345,80 +341,8 @@ async function assertSelectedPapersAvailable(
   tx: Prisma.TransactionClient,
   items: readonly FinalizeOrderItem[],
 ): Promise<void> {
-  if (items.length === 0) return;
-
-  type PaperAvailabilityRow = {
-    id: string;
-    name: string;
-    specification: string | null;
-    isActive: boolean;
-    outOfStock: boolean;
-  };
-  // The caller holds the shared price-snapshot advisory lock. Every supported
-  // PAPER identity writer takes its exclusive counterpart, so this full read
-  // cannot race create/rename/deactivation or gain a phantom alias.
-  const papers = await tx.$queryRaw<PaperAvailabilityRow[]>`
-    SELECT
-      material."id",
-      material."name",
-      material."specification",
-      material."isActive",
-      material."outOfStock"
-    FROM "Material" AS material
-    WHERE material."category" = 'PAPER'::"MaterialCategory"
-  `;
-  const paperById = new Map(papers.map((paper) => [paper.id, paper]));
-  const invalidSelections: string[] = [];
-  const unavailableSelections: string[] = [];
-  for (const item of items) {
-    // A configuration-outside item (internal manual pricing) names no catalog
-    // paper; the engine routes it to admin confirmation instead.
-    if (item.manualQuoteReason?.trim()) continue;
-    const styleLabel = item.fig === null ? item.name : `第 ${item.fig} 款`;
-    const linkedId = item.product?.paperMaterialId;
-    let matches: PaperAvailabilityRow[];
-    if (linkedId) {
-      const linkedPaper = paperById.get(linkedId);
-      matches = linkedPaper ? [linkedPaper] : [];
-    } else {
-      const submitted = canonicalizeCreateOrderPaperFact(
-        item.paperType ?? '',
-        item.paperWeightGsm,
-      );
-      matches = submitted
-        ? papers.filter((paper) =>
-            catalogPaperPricingFacts(paper).some(
-              (fact) =>
-                normalizeCatalogPricingText(fact.paperType) ===
-                  normalizeCatalogPricingText(submitted.paperType) &&
-                fact.paperWeightGsm === submitted.paperWeightGsm,
-            ),
-          )
-        : [];
-      // 专版手填克重由报价转人工核价；停用的克重仍按不可用处理。
-      if (item.pricingRoute === OrderItemPricingRoute.CUSTOM_SINGLE_FLAT_FOIL && submitted &&
-        !isRetiredPaper({ weight: item.paperWeightGsm }) && isManualCatalogPaperWeight(papers, submitted)) continue;
-    }
-    if (matches.length !== 1) {
-      invalidSelections.push(`${styleLabel}纸张目录身份不存在或不唯一`);
-      continue;
-    }
-    const paper = matches[0]!;
-    if (!paper.isActive || paper.outOfStock || isRetiredPaper(paper) ||
-      isRetiredPaper({ weight: item.paperWeightGsm, paperType: item.paperType })) {
-      unavailableSelections.push(`${styleLabel}纸张“${paper.name}”`);
-    }
-  }
-  if (invalidSelections.length > 0) {
-    throw new ExternalOrderQuoteFinalizeError(
-      `${invalidSelections.join('、')}，请重新选择纸张后再提交`,
-    );
-  }
-  if (unavailableSelections.length > 0) {
-    throw new ExternalOrderQuoteFinalizeError(
-      `${unavailableSelections.join('、')}已缺货或停用，请重新选择纸张后再提交`,
-    );
-  }
+  const issue = await selectedPaperIssueInTx(tx, items);
+  if (issue) throw new ExternalOrderQuoteFinalizeError(issue);
 }
 
 function persistedItemKey(item: FinalizeOrderItem): string {
@@ -464,12 +388,12 @@ function persistedQuoteFacts(
       }
       if (!isNewOrderPricingRoute(item.pricingRoute)) {
         throw new ExternalOrderQuoteFinalizeError(
-          `款式 ${item.sequence} 的计价路线不支持自动报价`,
+          `款式 ${item.fig} 的计价路线不支持自动报价`,
         );
       }
       if (external && item.manualQuoteReason?.trim() && !hasAdminCreatePrice(order, item)) {
         throw new ExternalOrderQuoteFinalizeError(
-          `款式 ${item.sequence} 携带配置外备注，外部销售不能直接提交`,
+          `款式 ${item.fig} 携带配置外备注，外部销售不能直接提交`,
         );
       }
       return {
@@ -790,7 +714,7 @@ async function prepareExternalOrderQuote(
   // 配置外款式由管理员核价，颜色不要求在目录中。
   const foilSummary = await findUnavailableFoilColorSummary(tx,
     order.items.filter((item) => !item.manualQuoteReason?.trim())
-      .map((item) => ({ ...item, fig: item.fig ?? item.sequence })));
+      .map((item) => ({ ...item, fig: orderItemFigure(item) })));
   if (foilSummary) throw new ExternalOrderQuoteFinalizeError(foilSummary);
   return { kind: 'REPRICE', order };
 }
@@ -889,7 +813,7 @@ async function persistExternalItemAndPackagingPricesInTx(
     } else {
       if (pureItem.status !== 'MANUAL_PRICING_REQUIRED') {
         throw new ExternalOrderQuoteFinalizeError(
-          `款式 ${item.sequence} 未产生可保存的报价状态`,
+          `款式 ${orderItemFigure(item)} 未产生可保存的报价状态`,
         );
       }
       manualItemIds.push(item.id);

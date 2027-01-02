@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { resolveCancellationAllocation, scannedMinimumByItem } from '../cancellation-allocation';
 
 const items = [
-  { id: 'a', sequence: 1, name: 'A 款', quantity: 500 },
-  { id: 'b', sequence: 2, name: 'B 款', quantity: 496 },
+  { id: 'a', sequence: 1, fig: 1, name: 'A 款', quantity: 500 },
+  { id: 'b', sequence: 2, fig: 2, name: 'B 款', quantity: 496 },
 ];
 const counted = (a: number, b: number) => [{ orderItemId: 'a', producedQty: a }, { orderItemId: 'b', producedQty: b }];
 const minimums = (values: Record<string, number>) => new Map(Object.entries(values).map(([id, qty]) => [id, new Decimal(qty)]));

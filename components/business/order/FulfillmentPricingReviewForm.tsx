@@ -13,6 +13,7 @@ import type {
 import { ZTO_PROVINCE_OPTIONS } from '@/lib/price/external-order-charges';
 import { formatMoney } from '@/lib/dashboard/format';
 import { Button } from '@/components/ui/button';
+import { callFailureMessage, reloginLink } from '@/components/ui-business';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Input } from '@/components/ui/input';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
@@ -112,7 +113,8 @@ export function FulfillmentPricingReviewForm({ orderId, currentValue, isPricingP
           setError(failureText(result));
         }
       } catch {
-        if (currentGeneration === generation.current) setError('预览暂时失败，请重试；尚未修改工单。');
+        const message = await callFailureMessage('预览暂时失败，请重试；尚未修改工单。');
+        if (currentGeneration === generation.current) setError(message);
       } finally {
         busy.current = false;
       }
@@ -150,7 +152,7 @@ export function FulfillmentPricingReviewForm({ orderId, currentValue, isPricingP
           setAccepted(null);
         }
       } catch {
-        setError('暂未收到确认结果，请重试。');
+        setError(await callFailureMessage('暂未收到确认结果，请重试。'));
       } finally {
         busy.current = false;
       }
@@ -179,6 +181,7 @@ export function FulfillmentPricingReviewForm({ orderId, currentValue, isPricingP
                 <option value="false">非到付（确认对客快递费）</option>
               </NativeSelect>
             </div>
+            {target ? null : <p className="text-xs text-muted-foreground">省份和重量都没有改动的地址，快递费留空时保留原金额和依据；有改动的，留空时按原物流计价依据计算。</p>}
             {target ? null : shipments.map((shipment) => {
               const prefix = `fulfillment-${shipment.id}`;
               return (
@@ -198,7 +201,7 @@ export function FulfillmentPricingReviewForm({ orderId, currentValue, isPricingP
                   </div>
                   <div className="min-w-0 space-y-1">
                     <label htmlFor={`${prefix}-fee`} className="text-xs font-medium">实际对客快递费（元，选填）</label>
-                    <Input id={`${prefix}-fee`} name="sfShipmentShippingFee" inputMode="decimal" placeholder="留空按原物流计价依据计算" />
+                    <Input id={`${prefix}-fee`} name="sfShipmentShippingFee" inputMode="decimal" placeholder="填写实际快递费" />
                   </div>
                   <div className="min-w-0 space-y-1">
                     <label htmlFor={`${prefix}-reason`} className="text-xs font-medium">收费调整说明</label>
@@ -231,7 +234,7 @@ export function FulfillmentPricingReviewForm({ orderId, currentValue, isPricingP
               </Button>
             </div>
           ) : null}
-          {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+          {error ? <p role="alert" className="text-sm text-destructive">{error}{reloginLink(error)}</p> : null}
         </form>
       )}
       {auxiliary.managed && dirty ? <Button type="button" variant="outline" className="mt-3" disabled={pending || auxiliary.pending} onClick={resetDraft}>还原物流输入</Button> : null}

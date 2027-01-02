@@ -83,7 +83,12 @@ export type HistoricalBlankUnitPrice = {
   sourceItemId: string;
 };
 
+/** 管理员对改尺寸款核定的单价和固定费用。 */
+export type ConfirmedItemPrice = { unitPrice: string; fixedFee: string; reason: string | null };
+
 export type CreateOrderQuoteItemInput = {
+  /** 只由服务端填入：改尺寸款以此代替自动报价，其他款式不采用。 */
+  confirmedPrice?: ConfirmedItemPrice;
   /** Server-verified original item only; ignored while a current positive price exists. */
   historicalBlankPrice?: HistoricalBlankUnitPrice;
   itemKey: string;

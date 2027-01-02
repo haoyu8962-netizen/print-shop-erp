@@ -13,6 +13,7 @@ import { PayrollPassForm } from '@/components/business/production/PayrollPassFor
 import { operationLabel } from '@/lib/production/operation-label';
 import { productionOperationPassCount } from '@/lib/production/operation-quantity';
 import { canEditAllOrderFees } from '@/lib/order/admin-fee-policy';
+import { orderItemFigure, orderItemFigureLabels } from '@/lib/order/item-figure';
 import { AdminOrderFeeEditor } from '@/components/business/order/AdminOrderFeeEditor';
 import { getOrderProductionReadiness } from '@/lib/order/production-readiness-query';
 import { ProductionReadinessWarning } from '@/components/business/order/ProductionReadinessWarning';
@@ -583,6 +584,7 @@ function renderAdminDetailPricing(context: AdminDetailContext) {
             return {
               id: item.id,
               sequence: item.sequence,
+              fig: item.fig,
               name: item.name,
               independentPlateEligible:
                 item.pricingRoute !== OrderItemPricingRoute.COLOR_PRINT &&
@@ -843,7 +845,7 @@ function renderAdminDetailActions(context: AdminDetailContext) {
     payrollPass: (<Fragment key="payrollPass">
       {['CONFIRMED', 'RELEASED', 'FOILING', 'PACKING', 'SCHEDULING', 'IN_PRODUCTION'].includes(order.status) && productionOperations.some((op) => op.operationType === 'PARTIAL' && ['PENDING', 'IN_PROGRESS'].includes(op.status)) && <section className="space-y-3">
         <h3 className="text-base font-semibold">师傅计薪次数</h3>
-        <div className="grid gap-3 sm:grid-cols-2">{productionOperations.filter((op) => op.operationType === 'PARTIAL' && ['PENDING', 'IN_PROGRESS'].includes(op.status)).map((op) => <div key={op.id} className="min-w-0 space-y-2"><OrderOperationResult key={`payroll-result-${op.id}`}><PayrollPassForm key={`${op.id}:${op.payrollRevision}`} operationId={op.id} revision={op.payrollRevision} passCount={op.payrollPassCount ?? productionOperationPassCount(op.operationType, op.sources)} sequences={op.sources.flatMap((s) => s.orderItem ? [s.orderItem.sequence] : [])} /></OrderOperationResult></div>)}</div>
+        <div className="grid gap-3 sm:grid-cols-2">{productionOperations.filter((op) => op.operationType === 'PARTIAL' && ['PENDING', 'IN_PROGRESS'].includes(op.status)).map((op) => <div key={op.id} className="min-w-0 space-y-2"><OrderOperationResult key={`payroll-result-${op.id}`}><PayrollPassForm key={`${op.id}:${op.payrollRevision}`} operationId={op.id} revision={op.payrollRevision} passCount={op.payrollPassCount ?? productionOperationPassCount(op.operationType, op.sources)} figures={op.sources.flatMap((s) => s.orderItem ? [orderItemFigureLabels(order.items).get(s.orderItem.id)!] : [])} /></OrderOperationResult></div>)}</div>
       </section>}
     </Fragment>),
     packaging: (<Fragment key="packaging"><OrderPackagingGroupsSection
@@ -907,7 +909,7 @@ function renderAdminDetailDelivery(context: AdminDetailContext) {
                     <ul aria-label={`地址 ${shipment.sequence} 的款式数量`} className="space-y-2">
                       {shipment.lines.map((line) => (
                         <li key={line.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                          <span className="min-w-0 text-muted-foreground">#{line.orderItem.sequence} {line.orderItem.name}</span>
+                          <span className="min-w-0 text-muted-foreground">#{orderItemFigure(line.orderItem)} {line.orderItem.name}</span>
                           <span className="shrink-0 font-medium tabular-nums">{line.quantity.toLocaleString('zh-CN')} 个</span>
                         </li>
                       ))}
@@ -952,7 +954,7 @@ function renderAdminDetailDelivery(context: AdminDetailContext) {
           <ul className="list-disc space-y-1 pl-5 text-sm">
             {order.uncoveredOutsourceItems.map((item) => (
               <li key={item.id}>
-                款式 {item.sequence}：{item.name}
+                款式 {orderItemFigure(item)}：{item.name}
               </li>
             ))}
           </ul>
@@ -1016,7 +1018,7 @@ function renderAdminDetailItems(context: AdminDetailContext) {
     itemDetails: order.items.map((item) => ({ itemId: item.id, content: (
               <Disclosure key={item.id} id={`detail-design-item-${item.id}`} className="min-w-0">
                 <DisclosureSummary className="gap-2 py-3">
-                  <span className="min-w-0 font-medium"><span className="sr-only">第 {item.sequence} 款 · {item.name}：</span>设计文件与工艺资料</span>
+                  <span className="min-w-0 font-medium"><span className="sr-only">第 {orderItemFigure(item)} 款 · {item.name}：</span>设计文件与工艺资料</span>
                   <DisclosureIndicator />
                 </DisclosureSummary>
               <div className="space-y-3">
@@ -1279,7 +1281,7 @@ function renderAdminDetailHistory(context: AdminDetailContext) {
             resolvedByName: dispute.resolvedBy?.displayName ?? null,
             task: {
               id: dispute.productionTask.id,
-              itemSequence: dispute.productionTask.orderItem.sequence,
+              itemFigure: orderItemFigure(dispute.productionTask.orderItem),
               itemName: dispute.productionTask.orderItem.name,
               craftName: dispute.productionTask.craft.name,
               plannedQty: dispute.productionTask.plannedQty,
@@ -1526,6 +1528,7 @@ function renderAdminDetailRework(context: AdminDetailContext) {
             items={order.items.map((item) => ({
               id: item.id,
               sequence: item.sequence,
+              fig: item.fig,
               name: item.name,
               quantity: item.quantity,
               requiresUnitsPerBagInput:
@@ -1679,7 +1682,7 @@ function OrderBasicSummarySection({
           <Row
             label="历史生产进度"
             value={order.items.flatMap((item) => item.tasks.map((task) =>
-              `#${item.sequence} ${task.craft.name}（${PRODUCTION_TASK_STATUS_REGISTRY[task.status].label}）`,
+              `#${orderItemFigureLabels(order.items).get(item.id)} ${task.craft.name}（${PRODUCTION_TASK_STATUS_REGISTRY[task.status].label}）`,
             )).join('；')}
             full
           />
@@ -1690,7 +1693,7 @@ function OrderBasicSummarySection({
             value={productionProgressSteps
               .map(
                 (step) =>
-                  `#${step.orderItem.sequence} ${step.craftName}（${productionOperationStatusLabel(step.status)}）`,
+                  `#${orderItemFigureLabels(order.items).get(step.orderItem.id)} ${step.craftName}（${productionOperationStatusLabel(step.status)}）`,
               )
               .join('；')}
             full
@@ -1839,7 +1842,7 @@ function OrderPackagingGroupsSection({ order, canViewCommercialAmounts }: {
                         className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 py-1.5"
                       >
                         <span className="min-w-0">
-                          #{line.orderItem.sequence} {line.orderItem.name}
+                          #{orderItemFigure(line.orderItem)} {line.orderItem.name}
                         </span>
                         <span className="font-sans text-xs tabular-nums text-muted-foreground">
                           <MetaList>

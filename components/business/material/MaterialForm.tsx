@@ -1,6 +1,5 @@
 'use client';
 
-import { useActionState } from 'react';
 import { PreservedBusinessTextField } from '@/components/business/form/PreservedBusinessTextField';
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { Input } from '@/components/ui/input';
@@ -12,6 +11,10 @@ import {
   PendingButton,
   formMessageA11yProps,
   type FormErrorSummaryItem,
+  useRecoverableActionState,
+  toStatusError,
+  reloginLink,
+  failureTitle,
 } from '@/components/ui-business';
 import type { MaterialMutationResult } from '@/actions/owner-materials.types';
 import type { MaterialSummary } from '@/lib/material';
@@ -68,10 +71,10 @@ const MATERIAL_FIELD_LABELS: Record<string, string> = {
 };
 
 export function MaterialForm(props: Props) {
-  const [state, formAction, pending] = useActionState<
-    MaterialMutationResult | null,
+  const [state, formAction, pending] = useRecoverableActionState<
+    MaterialMutationResult,
     FormData
-  >(props.action, null);
+  >(props.action, toStatusError);
 
   const isCreate = props.mode === 'create';
   const initial = props.mode === 'edit' ? props.initial : undefined;
@@ -231,8 +234,9 @@ export function MaterialForm(props: Props) {
       {generalError ? (
         <ActionNotice
           tone="error"
-          title="物料保存失败"
+          title={failureTitle('物料保存失败', generalError)}
           description={generalError}
+          action={reloginLink(generalError)}
         />
       ) : null}
       {success ? (

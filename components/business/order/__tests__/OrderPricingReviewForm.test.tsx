@@ -85,6 +85,7 @@ function preview(): OrderPricingReviewPreview {
       {
         itemId: 'item-manual',
         sequence: 1,
+        fig: 1,
         name: '配置外纸张',
         quantity: 100,
         complete: false,

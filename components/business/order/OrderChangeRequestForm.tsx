@@ -1,6 +1,7 @@
 'use client';
 
 import { hasSameFoilColors } from '@/lib/order/foil-colors';
+import { orderItemFigure } from '@/lib/order/item-figure';
 
 import {
   useMemo,
@@ -29,6 +30,7 @@ import { isPlainColorPrint, OrderItemFoilSidePicker } from './OrderFoilColorPick
 type ItemOption = {
   id: string;
   sequence: number;
+  fig: number | null;
   name: string;
   quantity: number;
   pack?: number | null;
@@ -349,7 +351,7 @@ function FoilColorFields({
         <OrderItemFoilSidePicker
           {...picker}
           side="front"
-          label={`款式 ${item.sequence} 正面烫金`}
+          label={`款式 ${orderItemFigure(item)} 正面烫金`}
           onChange={(frontFoilColors) => updateItem(item.id, { frontFoilColors })}
         />
       </div>
@@ -358,7 +360,7 @@ function FoilColorFields({
         <OrderItemFoilSidePicker
           {...picker}
           side="back"
-          label={`款式 ${item.sequence} 反面烫金`}
+          label={`款式 ${orderItemFigure(item)} 反面烫金`}
           onChange={(backFoilColors) => updateItem(item.id, { backFoilColors })}
         />
       </div>
@@ -407,13 +409,13 @@ function ExistingOrderItemChanges({
                 className="-ml-3"
                 checked={current.selected}
                 disabled={pending}
-                aria-label={`选择款式 ${item.sequence}：${externalPriceBusinessText(item.name)}`}
+                aria-label={`选择款式 ${orderItemFigure(item)}：${externalPriceBusinessText(item.name)}`}
                 onCheckedChange={(checked) =>
                   updateItem(item.id, { selected: checked })
                 }
               />
               <span className="admin-wrap-anywhere min-w-0 pt-3 leading-5 font-medium">
-                #{item.sequence} {externalPriceBusinessText(item.name)}
+                #{orderItemFigure(item)} {externalPriceBusinessText(item.name)}
               </span>
             </label>
             {current.selected ? (

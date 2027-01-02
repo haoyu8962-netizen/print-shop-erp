@@ -1,7 +1,7 @@
 import Decimal from 'decimal.js';
 import { OrderCustomerChargeStatus } from '../../generated/prisma/enums';
 import type { CatalogCreateOrderQuoteCalculation } from './create-order-quote-service';
-import { isTrustedAdminChargePricingSnapshot } from './admin-pricing-snapshot';
+import { isAgreedAmountSnapshot, isTrustedAdminChargePricingSnapshot } from './admin-pricing-snapshot';
 
 export const LOGISTICS_CHARGE_CATEGORIES = ['SHIPPING_FEE', 'PACKING_MATERIAL'] as const;
 export type LogisticsChargeCategory = (typeof LOGISTICS_CHARGE_CATEGORIES)[number];
@@ -40,11 +40,20 @@ export function logisticsBusinessKey(shipmentKey: string | number, category: Log
 }
 
 /** 已由管理员核定、快照与收费行一致且金额有效的收费。 */
-export function isAdminConfirmedCharge<T extends StoredCharge>(charge: T): charge is T & { amount: NonNullable<T['amount']> } {
+function isAdminConfirmedCharge<T extends StoredCharge>(charge: T): charge is T & { amount: NonNullable<T['amount']> } {
   return charge.amount !== null &&
     charge.status !== OrderCustomerChargeStatus.PENDING_AMOUNT &&
     charge.status !== OrderCustomerChargeStatus.WAIVED &&
     isTrustedAdminChargePricingSnapshot(charge.pricingSnapshot, { ...charge, amount: charge.amount });
+}
+
+/**
+ * 管理员议定了金额的收费：金额与当时建议不同；或改单时保留、重新填写过，只是恰好等于建议。
+ * 核价时直接确认建议金额的不算议定。
+ */
+export function isAgreedCharge<T extends StoredCharge>(charge: T): charge is T & { amount: NonNullable<T['amount']> } {
+  return isAdminConfirmedCharge(charge) &&
+    (!sameMoney(charge.suggestedAmount, charge.amount) || isAgreedAmountSnapshot(charge.pricingSnapshot));
 }
 
 export function sameMoney(left: { toString(): string } | null, right: { toString(): string } | null): boolean {
@@ -71,8 +80,8 @@ export function suggestedCharges(calculation: CatalogCreateOrderQuoteCalculation
 
 /**
  * 决定修改后每项物流收费的来源。分货没有变化的地址保留管理员核定金额；分货变化的地址，
- * 与当时建议不同的核定金额不能沿用也不能直接改成自动价，交审核人填写。核定金额等于当时
- * 建议的，说明管理员没有改价，随修改后的内容重新计算。
+ * 议定的金额等于新建议时保留金额和依据，不等时不能沿用也不能直接改成自动价，交审核人填写。
+ * 没有议定过的金额随修改后的内容重新计算。
  */
 export function decideLogisticsCharges(input: {
   calculation: CatalogCreateOrderQuoteCalculation;
@@ -92,13 +101,14 @@ export function decideLogisticsCharges(input: {
       const suggestion = suggestions.get(businessKey)!;
       const charge = chargeByKey.get(businessKey);
       const confirmed = charge && isAdminConfirmedCharge(charge) ? charge : null;
-      const negotiated = confirmed !== null && !sameMoney(confirmed.suggestedAmount, confirmed.amount);
-      if (confirmed && !input.changedShipmentIds.has(shipment.id) && (negotiated || !suggestion.pending)) {
+      const agreed = confirmed !== null && isAgreedCharge(confirmed);
+      const unchanged = !input.changedShipmentIds.has(shipment.id);
+      if (confirmed && (unchanged ? agreed || !suggestion.pending : agreed && !suggestion.pending && sameMoney(suggestion.amount, confirmed.amount))) {
         preservedKeys.add(businessKey);
         preservedDifference = preservedDifference.plus(confirmed.amount.toString()).minus(suggestion.amount ?? 0);
         continue;
       }
-      if (!suggestion.pending && !(negotiated && !sameMoney(suggestion.amount, confirmed.amount))) continue;
+      if (!suggestion.pending && !agreed) continue;
       reviews.push({
         businessKey, categoryCode: category, shipmentId: shipment.id, shipmentKey: String(shipment.sequence),
         description: suggestion.label, errors: suggestion.errors,

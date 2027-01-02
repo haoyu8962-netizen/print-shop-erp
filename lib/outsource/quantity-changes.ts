@@ -4,6 +4,7 @@ type OutsourceItemQuantity = { orderItemId: string; quantity: number };
 export type OutsourceQuantityChange = {
   orderItemId: string;
   sequence: number;
+  fig: number | null;
   name: string;
   expected: number;
   current: number;
@@ -12,14 +13,14 @@ export type OutsourceQuantityChange = {
 /** 逐款比较，不比较合计：两款数量互换时合计不变。 */
 export function findOutsourceQuantityChanges(
   submitted: readonly OutsourceItemQuantity[],
-  items: readonly { id: string; sequence: number; name: string; quantity: number }[],
+  items: readonly { id: string; sequence: number; fig: number | null; name: string; quantity: number }[],
 ): OutsourceQuantityChange[] {
   const expectedById = new Map(submitted.map((row) => [row.orderItemId, row.quantity]));
   return items.flatMap((item) => {
     const expected = expectedById.get(item.id);
     return expected === undefined || expected === item.quantity
       ? []
-      : [{ orderItemId: item.id, sequence: item.sequence, name: item.name, expected, current: item.quantity }];
+      : [{ orderItemId: item.id, sequence: item.sequence, fig: item.fig, name: item.name, expected, current: item.quantity }];
   }).sort((left, right) => left.sequence - right.sequence);
 }
 

@@ -67,6 +67,7 @@ import { AdminOrderDetailDecision } from '../AdminOrderDetailDecision';
 const requestItem = {
   id: 'item-1',
   sequence: 1,
+  fig: 1,
   name: '珠光红包',
   quantity: 1_000,
   productId: 'product-1',
@@ -119,6 +120,7 @@ function pricingPreview(
         errors: [],
       },
     ],
+    pendingItemPrices: [],
     pendingCharges: [],
     clearedWeights: [],
     amountChanges: [],
@@ -253,7 +255,7 @@ it('冲突后刷新成功会移除旧审批错误并恢复批准', async () => {
         <OrderChangeReviewForm
           requestId="request-1"
           currentItems={[
-            { id: 'item-1', sequence: 1, name: '珠光红包', quantity: 1_000 },
+            { id: 'item-1', sequence: 1, fig: 1, name: '珠光红包', quantity: 1_000 },
           ]}
         />,
       ),
@@ -574,6 +576,50 @@ it.each([false, true])('逐票运费重新预览与审批门禁（精简视图�
     expect(host.textContent).toContain(
       '运费录入发生变化，须重新预览成功后才能批准',
     );
+  } finally {
+    flushSync(() => root.unmount());
+    host.remove();
+  }
+});
+
+it.each([false, true])('改尺寸款须填写单价并重新预览后才能批准（紧凑布局：%s）', async (compact) => {
+  const [item] = pricingPreview().items;
+  const pendingItem = {
+    itemId: 'item-1', label: '#1 珠光红包', previousQuantity: 1000, quantity: 1200, previousUnitPrice: '0.5000', previousFixedFee: '0.00',
+    previousSubtotal: '500.00', previousReason: '客户协议价', unitPrice: null, fixedFee: null, reason: null,
+  };
+  const filled = { unitPrice: '0.45', fixedFee: '30', reason: '与客户重新议价' };
+  const reviewerPriced = { ...item!, priceImpact: 'REVIEWER_PRICED' as const, oldSubtotal: '500.00' };
+  previewActionMock
+    .mockResolvedValueOnce({ status: 'success', preview: pricingPreview({ complete: false, newTotal: null, delta: null, pendingItemPrices: [pendingItem],
+      items: [{ ...reviewerPriced, newSubtotal: null, suggestedUnitPrice: null, suggestedFixedFee: null }] }) })
+    .mockResolvedValueOnce({ status: 'success', preview: pricingPreview({ pendingItemPrices: [{ ...pendingItem, ...filled }],
+      items: [{ ...reviewerPriced, newSubtotal: '570.00', suggestedUnitPrice: '0.4500', suggestedFixedFee: '30.00' }] }) });
+  reviewActionMock.mockResolvedValue({ status: 'success', requestStatus: 'APPROVED', orderId: 'order-1' });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    flushSync(() => root.render(<OrderChangeReviewForm requestId="request-1" compact={compact} />));
+    const unitPrice = page.getByRole('textbox', { name: '#1 珠光红包单价', exact: true });
+    await expect.element(unitPrice).toBeVisible();
+    await expect.element(page.getByText('原单价 ¥ 0.5000', { exact: false })).toBeVisible();
+    const approve = page.getByRole('button', { name: '批准变更', exact: true });
+    const repreview = page.getByRole('button', { name: '按录入单价重新预览', exact: true });
+    await unitPrice.fill('0.45');
+    await page.getByRole('textbox', { name: '#1 珠光红包依据', exact: true }).fill('与客户重新议价');
+    await expect.element(repreview).toBeDisabled();
+    await expect.element(page.getByText('请补齐：#1 珠光红包固定费用', { exact: false })).toBeVisible();
+    await page.getByRole('textbox', { name: '#1 珠光红包固定费用', exact: true }).fill('30');
+    await expect.element(approve).toBeDisabled();
+    await repreview.click();
+    const itemPriceResolutions = [{ itemId: 'item-1', expectedQuantity: 1200, ...filled }];
+    await expect.element(approve).toBeEnabled();
+    expect(previewActionMock.mock.calls[1]![1]).toEqual({ requestId: 'request-1', expectedPriceRevision: 5, pendingChargeResolutions: [], itemPriceResolutions });
+    await approve.click();
+    await page.getByRole('button', { name: '批准', exact: true }).click();
+    await expect.poll(() => reviewActionMock.mock.calls.length).toBe(1);
+    expect(reviewActionMock.mock.calls[0]![1]).toMatchObject({ decision: 'APPROVE', itemPriceResolutions });
   } finally {
     flushSync(() => root.unmount());
     host.remove();

@@ -10,6 +10,8 @@ export type PackagingBagCountInput = {
   mode: OrderPackagingMode;
   itemQuantities: readonly number[];
   itemUnitsPerBag: readonly number[];
+  /** 各款图号，只用于错误说明；未提供时按顺序编号。 */
+  itemFigures?: readonly (number | string)[];
   /** Box counts are rounded separately per delivery address. */
   shipmentQuantities?: readonly (readonly number[])[];
 };
@@ -40,12 +42,13 @@ export function calculatePackagingBagCount(input: PackagingBagCountInput): Packa
   const selected: Array<{ itemIndex: number; bagCount: number }> = [];
   input.itemUnitsPerBag.forEach((unitsPerBag, itemIndex) => {
     const quantity = input.itemQuantities[itemIndex] ?? 0;
+    const figure = input.itemFigures?.[itemIndex] ?? itemIndex + 1;
     if (!Number.isSafeInteger(quantity) || quantity < 1) {
-      errors.push(`款式 #${itemIndex + 1} 数量必须是正整数`);
+      errors.push(`款式 #${figure} 数量必须是正整数`);
       return;
     }
     if (!Number.isSafeInteger(unitsPerBag) || unitsPerBag < 0) {
-      errors.push(`款式 #${itemIndex + 1} 每袋数量必须是非负整数`);
+      errors.push(`款式 #${figure} 每袋数量必须是非负整数`);
       return;
     }
     if (unitsPerBag === 0) return;

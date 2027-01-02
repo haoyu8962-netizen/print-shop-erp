@@ -1557,6 +1557,7 @@ describe('previewOrderChangeRequestPricingAction', () => {
       changeRequestMock.previewOrderChangeRequestPricing,
     ).toHaveBeenCalledWith('request-1', adminActor, {
       expectedPriceRevision: undefined,
+      itemPriceResolutions: [],
       pendingChargeResolutions: [],
     });
     expect(revalidatePathMock).not.toHaveBeenCalled();
@@ -1602,6 +1603,7 @@ describe('previewOrderChangeRequestPricingAction', () => {
       changeRequestMock.previewOrderChangeRequestPricing,
     ).toHaveBeenCalledWith('request-1', adminActor, {
       expectedPriceRevision: 7,
+      itemPriceResolutions: [],
       pendingChargeResolutions: [
         {
           businessKey: 'SHIPMENT:SHIPMENT-1:SHIPPING',
@@ -1699,6 +1701,7 @@ describe('reviewOrderChangeRequestAction', () => {
         requestId: 'request-1',
         expectedPriceRevision: 7,
         expectedQuoteToken,
+        itemPriceResolutions: [],
         pendingChargeResolutions: [
           {
             businessKey: 'SHIPMENT:SHIPMENT-1:SHIPPING',

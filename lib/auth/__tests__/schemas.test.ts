@@ -288,6 +288,7 @@ describe('order change request schemas', () => {
       }),
     ).toEqual({
       requestId: 'request-1',
+      itemPriceResolutions: [],
       pendingChargeResolutions: [],
     });
 
@@ -324,6 +325,7 @@ describe('order change request schemas', () => {
     expect(result).toEqual({
       requestId: 'request-1',
       expectedPriceRevision: 7,
+      itemPriceResolutions: [],
       pendingChargeResolutions: [
         {
           businessKey: 'SHIPMENT:1:SHIPPING_FEE',
@@ -336,6 +338,16 @@ describe('order change request schemas', () => {
         },
       ],
     });
+  });
+
+  it('改尺寸款单价须填齐单价、固定费用和依据，同一款式只能填写一次', () => {
+    const base = { itemId: 'item-1', expectedQuantity: '1200', unitPrice: ' 0.45 ', fixedFee: '0', reason: ' 重新议价 ' };
+    const parse = (...itemPriceResolutions: unknown[]) => previewOrderChangeRequestPricingSchema.safeParse({ requestId: 'request-1', itemPriceResolutions });
+    expect(parse(base).data?.itemPriceResolutions).toEqual([{ itemId: 'item-1', expectedQuantity: 1200, unitPrice: '0.45', fixedFee: '0', reason: '重新议价' }]);
+    for (const invalid of [{ unitPrice: '' }, { unitPrice: '-1' }, { unitPrice: '0.45001' }, { fixedFee: '' }, { fixedFee: '1.005' }, { reason: '  ' }, { expectedQuantity: 0 }]) {
+      expect(parse({ ...base, ...invalid }).success).toBe(false);
+    }
+    expect(parse(base, base).success).toBe(false);
   });
 
   it('改单审批凭证只接受专用 v1 sha256 格式', () => {

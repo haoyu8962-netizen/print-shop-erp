@@ -5,7 +5,7 @@ const items = [
   { id: 'a', name: '福字', quantity: 1000, frontFoilColors: ['亚金'], backFoilColors: [] },
   { id: 'b', name: '喜字', quantity: 2000, frontFoilColors: ['亚金'], backFoilColors: ['红金'] },
 ];
-const orderItems = [{ id: 'b', sequence: 2 }, { id: 'a', sequence: 1 }];
+const orderItems = [{ id: 'b', sequence: 2, fig: 2 }, { id: 'a', sequence: 1, fig: 1 }];
 const texts = (...args: Parameters<typeof productionTaskStyles>) => productionTaskStyles(...args).map(row => row.text);
 
 it('局部烫金列出图号、款名、件数和正反面过版次数合计', () => {
@@ -15,6 +15,12 @@ it('局部烫金列出图号、款名、件数和正反面过版次数合计', (
 it('专版烫金和其他工艺不显示过版次数', () => {
   expect(texts({ lane: 'FULL', items: [items[1]] }, orderItems)).toEqual(['图 2 · 喜字 · 计划 2000 个']);
   expect(texts({ lane: 'CRAFT:emboss', items: [items[0]] }, orderItems)).toEqual(['图 1 · 福字 · 计划 1000 个']);
+});
+
+it('图号与打印单一致，款式没有图号时取序号', () => {
+  expect(texts({ lane: 'FULL', items }, [{ id: 'a', sequence: 1, fig: 1 }, { id: 'b', sequence: 2, fig: 3 }]))
+    .toEqual(['图 1 · 福字 · 计划 1000 个', '图 3 · 喜字 · 计划 2000 个']);
+  expect(texts({ lane: 'FULL', items: [items[1]] }, [{ id: 'b', sequence: 2, fig: null }])).toEqual(['图 2 · 喜字 · 计划 2000 个']);
 });
 
 it('改版后只显示本次仍需生产的件数', () => {

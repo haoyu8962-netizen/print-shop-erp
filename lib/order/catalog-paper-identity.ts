@@ -70,6 +70,20 @@ export function isManualCatalogPaperWeight(
     sameName.every((entry) => entry.weight !== submitted.paperWeightGsm);
 }
 
+/** 目录中有所填的纸张和克重、但全部缺货或停用时，返回其中一种；目录中没有时返回 null。 */
+export function unavailableCatalogPaper<T extends { name: string; specification: string | null; isActive: boolean; outOfStock: boolean }>(
+  papers: readonly T[],
+  selected: { paperType?: string | null; paperWeightGsm?: number | null },
+): T | null {
+  const fact = canonicalizeCreateOrderPaperFact(selected.paperType ?? '', selected.paperWeightGsm ?? null);
+  if (!fact) return null;
+  const key = `${normalizeCatalogPricingText(fact.paperType)}:${fact.paperWeightGsm}`;
+  const matches = papers.filter((paper) => catalogPaperIdentityKeys(paper).has(key));
+  return matches.every((paper) => !paper.isActive || paper.outOfStock)
+    ? matches[0] ?? null
+    : null;
+}
+
 export function findCatalogPaperIdentityMatches<T extends { name: string; specification: string | null }>(
   papers: readonly T[],
   identity: { name: string; specification: string | null },

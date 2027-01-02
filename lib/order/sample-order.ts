@@ -5,13 +5,19 @@ import type { Prisma } from '../../generated/prisma/client';
 import { OrderQuotedFeeCompleteness } from '../../generated/prisma/enums';
 import { createOrderSchema, type CreateOrderInput } from '../auth/schemas';
 import { calculateExternalOrderCharges, getZtoTariff } from '../price/external-order-charges';
+import { acquirePriceRuleSnapshotReadLock } from '../price/rule-snapshot-lock';
+import { orderItemFigure } from './item-figure';
 import { readPublishedCreateOrderPriceSnapshot } from './create-order-published-rule-adapter';
 import { createExternalOrderQuoteToken } from './create-order-quote-token';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
-import { buildCreateOrderQuoteInputFromCatalog } from './create-order-quote-facts-adapter';
+import {
+  buildCreateOrderQuoteInputFromCatalog, CreateOrderQuoteFactsAdapterError,
+  type LegacyCreateOrderQuoteItemFacts, type LegacyCreateOrderShipmentFacts,
+} from './create-order-quote-facts-adapter';
 import { findUnavailableFoilColorSummary } from './foil-color-availability';
 import { isNewOrderPricingRoute } from './pricing-route';
 import { isSampleOrder } from './purpose';
+import { selectedPaperIssueInTx, type SelectedPaperItem } from './selected-paper-availability';
 import { hasRetiredPaperItem, RETIRED_PAPER_MESSAGE } from '../rules/paper-availability';
 import { sampleFirstWeightDefaultMarker } from './sample-weight-basis';
 
@@ -168,12 +174,75 @@ async function calculateSampleQuote(
   return { result, snapshot, logistics, facts };
 }
 
-async function assertProofFoilColorsAvailable(
+/** 一款打样的生产资料；id 为已保存款式的编号，报价时为临时标识。 */
+type ProofItem = Omit<LegacyCreateOrderQuoteItemFacts, 'itemKey' | 'pricingRoute'> & SelectedPaperItem & { id: string; fig: number };
+
+/** 打样款式资料不能用于生产时，指明第几款和纸张名称；目录内部编号不显示给销售。 */
+async function proofItemsIssueInTx(
   tx: Prisma.TransactionClient,
-  items: Parameters<typeof findUnavailableFoilColorSummary>[1],
+  items: readonly ProofItem[],
+  error: BlankPriceAdmissionError | CreateOrderQuoteFactsAdapterError,
+): Promise<string> {
+  const paperIssue = await selectedPaperIssueInTx(tx, items);
+  if (paperIssue) return paperIssue;
+  if (error instanceof BlankPriceAdmissionError) return error.message;
+  const item = items.find((candidate) => error.message.includes(candidate.id)) ??
+    items.find((candidate) => candidate.productId && error.message.includes(candidate.productId));
+  return `${item ? `第 ${item.fig} 款` : '打样款式'}的产品、规格或工艺资料不完整或已变化，请重新选择后再提交`;
+}
+
+/** 打样报价与提交共用的款式资料核对。调用前须持有价格快照共享锁。 */
+async function assertProofItemsInTx(
+  tx: Prisma.TransactionClient,
+  input: { items: readonly ProofItem[]; isSfCollect: boolean; shipments: readonly LegacyCreateOrderShipmentFacts[] },
+  now: Date,
+  options: Parameters<typeof assertBlankPriceAdmissionInTx>[3] = {},
 ) {
-  const summary = await findUnavailableFoilColorSummary(tx, items);
-  if (summary) throw new SampleOrderError(summary);
+  const { items } = input;
+  const foilIssue = await findUnavailableFoilColorSummary(tx, items);
+  if (foilIssue) throw new SampleOrderError(foilIssue);
+  try {
+    await assertBlankPriceAdmissionInTx(tx, items, now, options);
+    await buildCreateOrderQuoteInputFromCatalog(tx, {
+      isSfCollect: input.isSfCollect,
+      packagingGroups: [],
+      shipments: input.shipments,
+      items: items.map((item) => {
+        if (!isNewOrderPricingRoute(item.pricingRoute))
+          throw new SampleOrderError('打样请选择有效生产工艺');
+        return { ...item, itemKey: item.id, pricingRoute: item.pricingRoute };
+      }),
+      // 错误信息以款式编号指明是哪一款，由 proofItemsIssueInTx 换成销售看得懂的说明。
+    }, { itemLabels: new Map(items.map((item) => [item.id, item.id])) });
+  } catch (error) {
+    if (error instanceof BlankPriceAdmissionError || error instanceof CreateOrderQuoteFactsAdapterError) {
+      throw new SampleOrderError(await proofItemsIssueInTx(tx, items, error));
+    }
+    throw error;
+  }
+}
+
+/** 把建单页填写的打样款式和分货整理成与已保存工单相同的核对资料。 */
+async function proofQuoteFacts(tx: Prisma.TransactionClient, input: CreateOrderInput) {
+  const productIds = [...new Set(input.items.flatMap((item) => item.productId ? [item.productId] : []))];
+  const products = productIds.length === 0 ? [] : await tx.product.findMany({
+    where: { id: { in: productIds } }, select: { id: true, paperMaterialId: true },
+  });
+  const productById = new Map(products.map((product) => [product.id, product]));
+  const items = input.items.map((item, index) => ({
+    ...item, id: `proof:${index + 1}:`, fig: item.fig ?? index + 1,
+    product: item.productId ? productById.get(item.productId) ?? null : null,
+  }));
+  const quantities = (read: (index: number) => number) =>
+    Object.fromEntries(items.map((item, index) => [item.id, read(index)]));
+  const shipments = [
+    { shipmentKey: '1', province: input.destinationProvince, itemQuantities: quantities((index) =>
+      input.items[index]!.quantity - input.additionalShipments.reduce((sum, row) => sum + (row.itemQuantities[index] ?? 0), 0)) },
+    ...input.additionalShipments.map((row, position) => ({
+      shipmentKey: String(position + 2), province: row.destinationProvince, itemQuantities: quantities((index) => row.itemQuantities[index] ?? 0),
+    })),
+  ];
+  return { items, isSfCollect: input.isSfCollect, shipments };
 }
 
 export async function quoteSampleOrder(raw: unknown) {
@@ -182,13 +251,7 @@ export async function quoteSampleOrder(raw: unknown) {
     const now = new Date();
     const quote = await calculateSampleQuote(tx, sampleQuoteFacts(input), now);
     if (input.purpose === 'PROOF') {
-      await assertProofFoilColorsAvailable(tx, input.items);
-      try {
-        await assertBlankPriceAdmissionInTx(tx, input.items, now, { snapshot: quote.snapshot });
-      } catch (error) {
-        if (error instanceof BlankPriceAdmissionError) throw new SampleOrderError(error.message);
-        throw error;
-      }
+      await assertProofItemsInTx(tx, await proofQuoteFacts(tx, input), now, { snapshot: quote.snapshot });
     }
     return quote.result;
   });
@@ -202,10 +265,12 @@ export async function finalizeSampleOrderInTx(
   now: Date,
   expectedQuoteToken: string | null,
 ) {
+  // 标记缺货、停用和改价持有独占锁；先取得共享锁，核对的纸张与价目在提交完成前不会变化。
+  await acquirePriceRuleSnapshotReadLock(tx);
   const order = await tx.order.findUniqueOrThrow({
     where: { id: orderId },
     include: {
-      items: true,
+      items: { include: { product: { select: { paperMaterialId: true } } } },
       packagingGroups: true,
       shipments: { include: { lines: true }, orderBy: { sequence: 'asc' } },
     },
@@ -219,13 +284,9 @@ export async function finalizeSampleOrderInTx(
   if (order.purpose === 'PROOF') {
     // Drafts saved before the retirement must not submit 120g as new business.
     if (hasRetiredPaperItem(order.items)) throw new SampleOrderError(RETIRED_PAPER_MESSAGE);
-    await assertProofFoilColorsAvailable(tx,
-      order.items.map((item) => ({ ...item, fig: item.fig ?? item.sequence })));
-    try { await assertBlankPriceAdmissionInTx(tx, order.items, now); }
-    catch (error) { if (error instanceof BlankPriceAdmissionError) throw new SampleOrderError(error.message); throw error; }
-    await buildCreateOrderQuoteInputFromCatalog(tx, {
+    await assertProofItemsInTx(tx, {
       isSfCollect: order.isSfCollect,
-      packagingGroups: [],
+      items: order.items.map((item) => ({ ...item, fig: orderItemFigure(item) })),
       shipments: order.shipments.map((shipment) => ({
         shipmentKey: String(shipment.sequence),
         province: shipment.destinationProvince,
@@ -233,17 +294,7 @@ export async function finalizeSampleOrderInTx(
           shipment.lines.map((line) => [line.orderItemId, line.quantity]),
         ),
       })),
-      items: order.items.map((item) => {
-        if (!isNewOrderPricingRoute(item.pricingRoute))
-          throw new SampleOrderError('打样请选择有效生产工艺');
-        return {
-          ...item,
-          itemKey: item.id,
-          fig: item.fig ?? item.sequence,
-          pricingRoute: item.pricingRoute,
-        };
-      }),
-    });
+    }, now);
     const missing = await tx.orderItem.findFirst({
       where: { orderId, designs: { none: { fileType: 'IMAGE' } } },
       select: { id: true },

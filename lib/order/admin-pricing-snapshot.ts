@@ -91,6 +91,11 @@ export function buildTrustedAdminPricingSnapshot(args: {
   } as Prisma.InputJsonObject;
 }
 
+/** 这次确认的是否为议定金额；用于与直接确认建议金额区分。 */
+export function isAgreedAmountSnapshot(value: unknown): boolean {
+  return record(record(value).confirmation).agreedAmount === true;
+}
+
 export type AdminChargePricingSnapshotFacts = {
   orderId: string;
   businessKey: string;
@@ -326,14 +331,19 @@ export function buildTrustedAdminChargePricingSnapshot(args: {
   actorId: string;
   previousPriceRevision: number;
   charge: AdminChargePricingSnapshotFacts;
+  /** 议定的金额即使恰好等于系统建议，以后改单也按议定金额处理。 */
+  agreedAmount?: boolean;
 }): Prisma.InputJsonObject {
-  return buildTrustedAdminPricingSnapshot({
+  const snapshot = buildTrustedAdminPricingSnapshot({
     previous: args.previous,
     now: args.now,
     actorId: args.actorId,
     previousPriceRevision: args.previousPriceRevision,
     actual: canonicalChargeActual(args.charge),
   });
+  return args.agreedAmount
+    ? { ...snapshot, confirmation: { ...record(snapshot.confirmation), agreedAmount: true } }
+    : snapshot;
 }
 
 /**

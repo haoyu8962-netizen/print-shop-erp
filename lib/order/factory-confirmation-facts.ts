@@ -23,6 +23,7 @@ export const workflowOrderSelect = {
     select: {
       id: true,
       orderId: true,
+      sequence: true,
       fig: true,
       productId: true,
       pricingRoute: true,

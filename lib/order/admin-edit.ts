@@ -65,8 +65,8 @@ export async function editAdminOrder(
         if (input.fields.promisedDate !== undefined) {
           throw new OrderInvariantError('请通过交期字段提交日期变更');
         }
-        if (!input.items.length && input.pendingChargeResolutions.length) {
-          throw new OrderInvariantError('本次未修改款式，不能提交重算运费');
+        if (!input.items.length && (input.pendingChargeResolutions.length || input.itemPriceResolutions.length)) {
+          throw new OrderInvariantError('本次未修改款式，不能提交重算运费或款式单价');
         }
         await updateOrderFields(input.orderId, input.fields, actor, tx);
         let preview: AdminOrderEditPreview = {
@@ -110,7 +110,7 @@ export async function editAdminOrder(
           const quoted = await previewOrderChangeRequestPricing(
             request.id,
             actor,
-            { pendingChargeResolutions: input.pendingChargeResolutions },
+            { pendingChargeResolutions: input.pendingChargeResolutions, itemPriceResolutions: input.itemPriceResolutions },
             context,
           );
           preview = {
@@ -123,11 +123,13 @@ export async function editAdminOrder(
             changesRevision: true,
             ...(await previewOrderChangeWorkOrderImpactInTx(tx, before)),
             pendingCharges: quoted.pendingCharges,
+            pendingItemPrices: quoted.pendingItemPrices,
             clearedWeights: quoted.clearedWeights,
             amountChanges: quoted.amountChanges,
-            blockers: quoted.pendingCharges.some((charge) => charge.amount === null)
-              ? ['请补齐本次待核收费并重新预览']
-              : [],
+            blockers: [
+              ...(quoted.pendingItemPrices.some((item) => item.unitPrice === null) ? ['请填写改尺寸款的单价和依据并重新预览'] : []),
+              ...(quoted.pendingCharges.some((charge) => charge.amount === null) ? ['请补齐本次待核收费并重新预览'] : []),
+            ],
           };
           if (mode === 'save') {
             if (
@@ -148,6 +150,7 @@ export async function editAdminOrder(
                 expectedPriceRevision: quoted.priceRevision,
                 expectedProductionFactsToken: quoted.productionFactsToken,
                 pendingChargeResolutions: input.pendingChargeResolutions,
+                itemPriceResolutions: input.itemPriceResolutions,
                 ...(quoted.quoteToken !== null
                   ? { expectedQuoteToken: quoted.quoteToken }
                   : {}),

@@ -685,6 +685,7 @@ export async function previewOrderChangeRequestPricingAction(
       {
         expectedPriceRevision: parsed.data.expectedPriceRevision,
         pendingChargeResolutions: parsed.data.pendingChargeResolutions,
+        itemPriceResolutions: parsed.data.itemPriceResolutions,
       },
     );
     return { status: 'success', preview };

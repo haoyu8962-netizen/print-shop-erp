@@ -38,7 +38,7 @@ import {
   resolveOrderItemFoilSides,
   type NewOrderPricingRoute,
 } from './pricing-route';
-import { catalogPaperPricingFacts, isManualCatalogPaperWeight } from './catalog-paper-identity';
+import { catalogPaperPricingFacts, isManualCatalogPaperWeight, unavailableCatalogPaper } from './catalog-paper-identity';
 
 export { catalogPaperPricingFacts } from './catalog-paper-identity';
 
@@ -74,6 +74,8 @@ export type LegacyCreateOrderQuoteItemFacts = {
   /** Internal-only configuration-outside note; external commands reject it. */
   manualQuoteReason?: string | null;
 };
+
+type LabelledItemFacts = LegacyCreateOrderQuoteItemFacts & { label: string };
 
 export type LegacyCreateOrderPackagingGroupFacts = {
   groupKey: string;
@@ -158,6 +160,11 @@ function fail(
   throw new CreateOrderQuoteFactsAdapterError(code, message);
 }
 
+/** 纸张不可供应的提示，写明第几款和纸张名称，不显示内部编号。 */
+function failUnavailablePaper(item: { label: string }, paperName: string): never {
+  return fail('CATALOG_PAPER_CHANGED', `第 ${item.label} 款纸张 ${paperName} 已停用或缺货，请重新选择`);
+}
+
 function uniqueNonEmpty(values: readonly (string | null)[]): string[] {
   return [...new Set(values.flatMap((value) => (value?.trim() ? [value] : [])))];
 }
@@ -206,7 +213,7 @@ function printFinishing(
 }
 
 function printFoilMode(
-  item: LegacyCreateOrderQuoteItemFacts,
+  item: LabelledItemFacts,
   frontColors: readonly string[],
   backColors: readonly string[],
 ): CreateOrderPrintFoilMode {
@@ -216,24 +223,24 @@ function printFoilMode(
   if (item.hasLocalFoil === false) return 'FULL';
   return fail(
     'INVALID_ITEM_FACTS',
-    `款式 ${item.itemKey} 的彩印加烫金未明确局部/专版口径`,
+    `款式 ${item.label} 的彩印加烫金未明确局部/专版口径`,
   );
 }
 
 function positiveDimension(
   value: DecimalLike | null,
-  label: string,
-  itemKey: string,
+  dimension: string,
+  itemLabel: string,
 ): number | null {
   if (value === null) return null;
   let parsed: Decimal;
   try {
     parsed = new Decimal(String(value));
   } catch {
-    return fail('INVALID_ITEM_FACTS', `款式 ${itemKey} 的${label}无效`);
+    return fail('INVALID_ITEM_FACTS', `款式 ${itemLabel} 的${dimension}无效`);
   }
   if (!parsed.isFinite() || !parsed.gt(0) || parsed.decimalPlaces() > 2) {
-    return fail('INVALID_ITEM_FACTS', `款式 ${itemKey} 的${label}无效`);
+    return fail('INVALID_ITEM_FACTS', `款式 ${itemLabel} 的${dimension}无效`);
   }
   return parsed.toNumber();
 }
@@ -281,7 +288,7 @@ function matchesPaperIdentity(
 }
 
 function resolvePaperFacts(args: {
-  item: LegacyCreateOrderQuoteItemFacts;
+  item: LabelledItemFacts;
   product: CatalogProduct | null;
   papers: readonly CatalogPaper[];
   historicalBlank?: boolean;
@@ -292,7 +299,7 @@ function resolvePaperFacts(args: {
   const { item, product, papers } = args;
   const paperLabel = item.paperType?.trim();
   if (!paperLabel) {
-    return fail('INVALID_ITEM_FACTS', `款式 ${item.itemKey} 缺少纸张`);
+    return fail('INVALID_ITEM_FACTS', `款式 ${item.label} 缺少纸张`);
   }
   const submitted = canonicalizeCreateOrderPaperFact(
     paperLabel,
@@ -301,15 +308,18 @@ function resolvePaperFacts(args: {
   if (!submitted) {
     return fail(
       'INVALID_ITEM_FACTS',
-      `款式 ${item.itemKey} 的纸张名称与克重冲突或无法唯一解析`,
+      `款式 ${item.label} 的纸张名称与克重冲突或无法唯一解析`,
     );
   }
 
   if (item.pricingRoute === OrderItemPricingRoute.STOCK_BLANK) {
     if (!args.historicalBlank) {
       const matches = papers.filter((paper) => matchesPaperIdentity(paper, submitted));
-      if (matches.length !== 1 || !matches[0]!.isActive || matches[0]!.outOfStock) {
-        return fail('CATALOG_PAPER_CHANGED', `款式 ${item.itemKey} 的纸张资料不唯一、已停用或缺货`);
+      if (matches.length === 1 && (!matches[0]!.isActive || matches[0]!.outOfStock)) {
+        return failUnavailablePaper(item, matches[0]!.name);
+      }
+      if (matches.length !== 1) {
+        return fail('CATALOG_PAPER_CHANGED', `款式 ${item.label} 的纸张资料不存在或不唯一`);
       }
     }
     return { paper: submitted, configuration: { paper: 'CATALOG', paperWeight: 'CATALOG' } };
@@ -323,7 +333,7 @@ function resolvePaperFacts(args: {
     if (!families.some((family) => samePaperType(family, submitted.paperType))) {
       return fail(
         'CATALOG_PRODUCT_MISMATCH',
-        `款式 ${item.itemKey} 的纸张与建单产品 ${product.code ?? product.id} 不一致`,
+        `款式 ${item.label} 的纸张与建单产品 ${product.code ?? product.id} 不一致`,
       );
     }
     if (
@@ -336,7 +346,7 @@ function resolvePaperFacts(args: {
     ) {
       return fail(
         'CATALOG_PRODUCT_MISMATCH',
-        `款式 ${item.itemKey} 的纸张克重与建单产品 ${product.code ?? product.id} 不一致`,
+        `款式 ${item.label} 的纸张克重与建单产品 ${product.code ?? product.id} 不一致`,
       );
     }
   }
@@ -353,13 +363,13 @@ function resolvePaperFacts(args: {
   if (linkedPaper && (!linkedPaper.isActive || linkedPaper.outOfStock)) {
     return fail(
       'CATALOG_PAPER_CHANGED',
-      `建单产品 ${product?.code ?? product?.id} 关联的纸张已停用或缺货`,
+      `第 ${item.fig} 款关联的纸张已停用或缺货（${linkedPaper.name}），请重新选择`,
     );
   }
   if (linkedPaper && !matchesPaperFamily(linkedPaper, submitted)) {
     return fail(
       'CATALOG_PRODUCT_MISMATCH',
-      `款式 ${item.itemKey} 的纸张与产品关联纸张不一致`,
+      `款式 ${item.label} 的纸张与产品关联纸张不一致`,
     );
   }
   const linkedPaperFacts = linkedPaper
@@ -375,7 +385,7 @@ function resolvePaperFacts(args: {
   ) {
     return fail(
       'CATALOG_PRODUCT_MISMATCH',
-      `款式 ${item.itemKey} 的纸张克重与产品关联纸张不一致`,
+      `款式 ${item.label} 的纸张克重与产品关联纸张不一致`,
     );
   }
 
@@ -395,15 +405,19 @@ function resolvePaperFacts(args: {
     if (identityMatches.length !== 1 && !isManualCatalogPaperWeight(papers, submitted)) {
       return fail(
         'CATALOG_PAPER_CHANGED',
-        `款式 ${item.itemKey} 的纸张目录身份不存在或不唯一，请重新选择`,
+        `款式 ${item.label} 的纸张目录身份不存在或不唯一，请重新选择`,
       );
     }
     const identityPaper = identityMatches[0];
     if (identityPaper && (!identityPaper.isActive || identityPaper.outOfStock)) {
-      return fail(
-        'CATALOG_PAPER_CHANGED',
-        `款式 ${item.itemKey} 的纸张 ${identityPaper.name} 已停用或缺货，请重新选择`,
-      );
+      return failUnavailablePaper(item, identityPaper.name);
+    }
+  }
+  if (item.pricingRoute === OrderItemPricingRoute.COLOR_PRINT && !linkedPaper) {
+    // 彩印产品可以不关联纸张目录；目录中有这种纸张且没有一种可供应时，不能报价。
+    const unavailable = unavailableCatalogPaper(papers, item);
+    if (unavailable) {
+      return failUnavailablePaper(item, unavailable.name);
     }
   }
   const catalogPaper = linkedPaper ?? activeMatchingPapers[0] ?? null;
@@ -431,7 +445,7 @@ function resolvePaperFacts(args: {
 }
 
 function resolveSpecificationFacts(args: {
-  item: LegacyCreateOrderQuoteItemFacts;
+  item: LabelledItemFacts;
   product: CatalogProduct | null;
 }): {
   specification: string;
@@ -445,7 +459,7 @@ function resolveSpecificationFacts(args: {
     item.specification ?? '',
   );
   if (!submitted) {
-    return fail('INVALID_ITEM_FACTS', `款式 ${item.itemKey} 的规格无法唯一解析`);
+    return fail('INVALID_ITEM_FACTS', `款式 ${item.label} 的规格无法唯一解析`);
   }
 
   const productChoices = item.pricingRoute === OrderItemPricingRoute.STOCK_BLANK
@@ -457,16 +471,16 @@ function resolveSpecificationFacts(args: {
   if (productChoices.length > 0 && !matchedProductChoice) {
     return fail(
       'CATALOG_PRODUCT_MISMATCH',
-      `款式 ${item.itemKey} 的规格与建单产品 ${product?.code ?? product?.id} 不一致`,
+      `款式 ${item.label} 的规格与建单产品 ${product?.code ?? product?.id} 不一致`,
     );
   }
 
-  const width = positiveDimension(item.actualWidthMm, '实际宽度', item.itemKey);
-  const height = positiveDimension(item.actualHeightMm, '实际高度', item.itemKey);
+  const width = positiveDimension(item.actualWidthMm, '实际宽度', item.label);
+  const height = positiveDimension(item.actualHeightMm, '实际高度', item.label);
   if ((width === null) !== (height === null)) {
     return fail(
       'INVALID_ITEM_FACTS',
-      `款式 ${item.itemKey} 的实际宽高必须同时填写`,
+      `款式 ${item.label} 的实际宽高必须同时填写`,
     );
   }
   const catalogDimensions = parseCatalogDimensions(matchedProductChoice);
@@ -490,13 +504,13 @@ function resolveSpecificationFacts(args: {
   ) {
     return fail(
       'CATALOG_PRODUCT_MISMATCH',
-      `款式 ${item.itemKey} 的产品结构与服务端产品规格不一致`,
+      `款式 ${item.label} 的产品结构与服务端产品规格不一致`,
     );
   }
   if (item.pricingGroup?.trim() && item.pricingGroup !== group) {
     return fail(
       'CATALOG_PRODUCT_MISMATCH',
-      `款式 ${item.itemKey} 的计价组与服务端产品规格不一致`,
+      `款式 ${item.label} 的计价组与服务端产品规格不一致`,
     );
   }
 
@@ -531,7 +545,7 @@ export const CREATE_ORDER_REPRESENTED_CRAFT_CODES: Readonly<Record<CreateOrderCr
 };
 
 function craftConfiguration(args: {
-  item: LegacyCreateOrderQuoteItemFacts;
+  item: LabelledItemFacts;
   crafts: readonly CatalogCraft[];
 }): CreateOrderConfigurationFacts['craft'] {
   const { item, crafts } = args;
@@ -549,7 +563,7 @@ function craftConfiguration(args: {
     if (!group.anyOfCodes.some((code) => selectedCodes.includes(code))) {
       return fail(
         'CATALOG_CRAFT_MISMATCH',
-        `款式 ${item.itemKey} 的${ORDER_PRICING_ROUTE_LABELS[item.pricingRoute]}必须包含“${group.label}”工艺`,
+        `款式 ${item.label} 的${ORDER_PRICING_ROUTE_LABELS[item.pricingRoute]}必须包含“${group.label}”工艺`,
       );
     }
   }
@@ -561,7 +575,7 @@ function craftConfiguration(args: {
 
 function assertPackagingFacts(
   groups: readonly LegacyCreateOrderPackagingGroupFacts[],
-  itemKeys: ReadonlySet<string>,
+  labelByItemKey: ReadonlyMap<string, string>,
 ): void {
   const groupKeys = new Set<string>();
   const groupedItems = new Set<string>();
@@ -574,7 +588,7 @@ function assertPackagingFacts(
     const withinGroup = new Set<string>();
     for (const line of group.items) {
       const itemKey = line.itemKey.trim();
-      if (!itemKeys.has(itemKey)) {
+      if (!labelByItemKey.has(itemKey)) {
         fail(
           'INVALID_PACKAGING_FACTS',
           `包装组 ${groupKey} 引用了未知款式 ${itemKey}`,
@@ -583,14 +597,14 @@ function assertPackagingFacts(
       if (withinGroup.has(itemKey)) {
         fail(
           'INVALID_PACKAGING_FACTS',
-          `包装组 ${groupKey} 重复引用款式 ${itemKey}`,
+          `包装组 ${groupKey} 重复引用款式 ${labelByItemKey.get(itemKey)}`,
         );
       }
       withinGroup.add(itemKey);
       if (groupedItems.has(itemKey)) {
         fail(
           'INVALID_PACKAGING_FACTS',
-          `款式 ${itemKey} 只能归入一个包装组`,
+          `款式 ${labelByItemKey.get(itemKey)} 只能归入一个包装组`,
         );
       }
       groupedItems.add(itemKey);
@@ -631,7 +645,13 @@ function trustedWeight(
 export async function buildCreateOrderQuoteInputFromCatalog(
   client: CreateOrderQuoteFactsReadClient,
   input: CreateOrderQuoteFactsAdapterInput,
-  options: { historicalBlankItemKeys?: ReadonlySet<string> } = {},
+  options: {
+    historicalBlankItemKeys?: ReadonlySet<string>;
+    /** 已提交工单中纸张没有改动的原款式：纸张之后缺货或停用仍可计价。 */
+    submittedPaperItemKeys?: ReadonlySet<string>;
+    /** 提示中使用的款号；未提供时用 fig。只用于错误说明，不进入报价资料。 */
+    itemLabels?: ReadonlyMap<string, string>;
+  } = {},
 ): Promise<CreateOrderQuoteInput> {
   const itemKeys = input.items.map((item) => item.itemKey.trim());
   if (
@@ -648,16 +668,20 @@ export async function buildCreateOrderQuoteInputFromCatalog(
     return fail('INVALID_ITEM_FACTS', '款式 fig 无效或重复');
   }
 
-  for (const item of input.items) {
+  const items: LabelledItemFacts[] = input.items.map((item) => ({
+    ...item,
+    label: options.itemLabels?.get(item.itemKey) ?? String(item.fig),
+  }));
+  for (const item of items) {
     if (item.manualQuoteReason != null && !item.manualQuoteReason.trim()) {
       fail(
         'INVALID_ITEM_FACTS',
-        `款式 ${item.itemKey} 的配置外项目说明不能为空`,
+        `款式 ${item.label} 的配置外项目说明不能为空`,
       );
     }
   }
 
-  const automaticallyPricedItems = input.items.filter(
+  const automaticallyPricedItems = items.filter(
     (item) => !item.manualQuoteReason?.trim(),
   );
 
@@ -690,7 +714,7 @@ export async function buildCreateOrderQuoteInputFromCatalog(
           where: { id: { in: craftIds } },
           select: { id: true, code: true, isActive: true },
         }),
-    automaticallyPricedItems.length === 0
+    input.items.every((item) => item.manualQuoteReason?.trim() && !item.paperType?.trim())
       ? Promise.resolve([])
       : client.material.findMany({
           where: { category: MaterialCategory.PAPER },
@@ -706,6 +730,8 @@ export async function buildCreateOrderQuoteInputFromCatalog(
   const productRows = products as CatalogProduct[];
   const craftRows = crafts as CatalogCraft[];
   const paperRows = papers as CatalogPaper[];
+  const submittedPaperRows = paperRows.map((paper) => ({ ...paper, isActive: true, outOfStock: false }));
+  const papersFor = (itemKey: string) => options.submittedPaperItemKeys?.has(itemKey) ? submittedPaperRows : paperRows;
   const productById = new Map(
     productRows.map((product) => [product.id, product]),
   );
@@ -727,10 +753,14 @@ export async function buildCreateOrderQuoteInputFromCatalog(
     }
   }
 
-  const normalizedItems: CreateOrderQuoteItemInput[] = input.items.map(
+  const normalizedItems: CreateOrderQuoteItemInput[] = items.map(
     (item) => {
       const manualPricingReason = item.manualQuoteReason?.trim();
       if (manualPricingReason) {
+        const unavailable = unavailableCatalogPaper(papersFor(item.itemKey), item);
+        if (unavailable) {
+          return failUnavailablePaper(item, unavailable.name);
+        }
         const foilSides = resolveOrderItemFoilSides(item);
         return {
           itemKey: item.itemKey.trim(),
@@ -770,7 +800,8 @@ export async function buildCreateOrderQuoteInputFromCatalog(
         );
       }
       const foilSides = resolveOrderItemFoilSides(item);
-      const paper = resolvePaperFacts({ item, product, papers: paperRows,
+      const paper = resolvePaperFacts({ item, product,
+        papers: papersFor(item.itemKey),
         historicalBlank: options.historicalBlankItemKeys?.has(item.itemKey) === true });
       const specification = resolveSpecificationFacts({ item, product });
       const craft = routeCraft(item.pricingRoute);
@@ -807,8 +838,8 @@ export async function buildCreateOrderQuoteInputFromCatalog(
     },
   );
 
-  const knownItemKeys = new Set(itemKeys);
-  assertPackagingFacts(input.packagingGroups, knownItemKeys);
+  const labelByItemKey = new Map(items.map((item) => [item.itemKey.trim(), item.label]));
+  assertPackagingFacts(input.packagingGroups, labelByItemKey);
   const shipmentKeys = new Set<string>();
   const shipments = input.shipments.map((shipment) => {
     const shipmentKey = shipment.shipmentKey.trim();
@@ -820,7 +851,7 @@ export async function buildCreateOrderQuoteInputFromCatalog(
     }
     shipmentKeys.add(shipmentKey);
     for (const [itemKey, quantity] of Object.entries(shipment.itemQuantities)) {
-      if (!knownItemKeys.has(itemKey)) {
+      if (!labelByItemKey.has(itemKey)) {
         return fail(
           'INVALID_SHIPMENT_FACTS',
           `发货记录 ${shipmentKey} 引用了未知款式 ${itemKey}`,
@@ -829,7 +860,7 @@ export async function buildCreateOrderQuoteInputFromCatalog(
       if (!Number.isSafeInteger(quantity) || quantity < 0) {
         return fail(
           'INVALID_SHIPMENT_FACTS',
-          `发货记录 ${shipmentKey} 的 ${itemKey} 分配数量无效`,
+          `发货记录 ${shipmentKey} 的款式 ${labelByItemKey.get(itemKey)} 分配数量无效`,
         );
       }
     }

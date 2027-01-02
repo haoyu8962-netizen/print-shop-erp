@@ -49,11 +49,14 @@ const mocks = vi.hoisted(() => {
     orderWorkflowDecision: { findFirst: vi.fn() },
     product: { findMany: vi.fn() },
     material: { findMany: vi.fn() },
+    craft: { findMany: async () => ['SINGLE', 'DOUBLE', 'TRIPLE'].map((count) => ({ id: `craft-${count}`, code: `FLAT_FOIL_${count}`, isActive: true })) },
     orderItem: { update: vi.fn(), create: vi.fn(), findMany: vi.fn() },
     orderItemPlateDetail: { findMany: vi.fn(), update: vi.fn() },
     orderPackagingGroup: { update: vi.fn() },
     orderPackagingGroupLine: { updateMany: vi.fn() },
     orderShipmentLine: { upsert: vi.fn(), create: vi.fn() },
+    // 已有生产记录，烫金颜色不能修改；没有生产记录的情形见 change-request-foil-count.postgres.test.ts。
+    productionJob: { findFirst: async () => ({ id: 'job' }) },
     productionOperation: { updateMany: vi.fn() },
     productionProgressStep: { updateMany: vi.fn() },
     orderCustomerCharge: {

@@ -1,5 +1,6 @@
 // 单人生产的纸面工序行：负责师傅之外，注明这项任务负责哪些图号；
 // 改版任务另列每款本版要新增的数量，便于车间核对。
+import { orderItemFigure } from './item-figure';
 
 type AssignedJob = {
   workerName: string;
@@ -43,7 +44,7 @@ export function getAssignedLabel(job: AssignedJob, items: readonly ScopeItem[]):
   return parts.join(' · ');
 }
 
-const figure = (item: ScopeItem) => item.fig ?? item.sequence;
+const figure = (item: ScopeItem) => orderItemFigure({ fig: item.fig ?? null, sequence: item.sequence });
 
 /** 连续三个以上的图号写成起止，缩短款式多的工序行；中间缺号时不合并。 */
 function figureRanges(items: readonly ScopeItem[]): string {

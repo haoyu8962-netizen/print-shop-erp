@@ -1,6 +1,7 @@
-export type ProgressMaterializationItemFact = {
+import { orderItemFigure, type OrderItemFigureSource } from '../order/item-figure';
+
+export type ProgressMaterializationItemFact = OrderItemFigureSource & {
   id: string;
-  sequence: number;
   quantity: number;
   crafts: readonly string[];
 };
@@ -81,7 +82,7 @@ export function deriveProductionProgressPlan(input: {
         issues.push({
           code: 'DUPLICATE_ITEM_CRAFT',
           path,
-          message: `款式 #${item.sequence} 重复引用工艺 ${craftId}`,
+          message: `款式 #${orderItemFigure(item)} 重复引用工艺 ${craftId}`,
         });
         continue;
       }
@@ -92,7 +93,7 @@ export function deriveProductionProgressPlan(input: {
         issues.push({
           code: 'MISSING_CRAFT_DICTIONARY_ROW',
           path,
-          message: `款式 #${item.sequence} 引用的工艺 ${craftId} 不存在`,
+          message: `款式 #${orderItemFigure(item)} 引用的工艺 ${craftId} 不存在`,
         });
         continue;
       }
@@ -100,7 +101,7 @@ export function deriveProductionProgressPlan(input: {
         issues.push({
           code: 'INACTIVE_CRAFT',
           path,
-          message: `款式 #${item.sequence} 引用的历史工艺 ${craft.code} 已停用，拒绝自动投产`,
+          message: `款式 #${orderItemFigure(item)} 引用的历史工艺 ${craft.code} 已停用，拒绝自动投产`,
         });
         continue;
       }

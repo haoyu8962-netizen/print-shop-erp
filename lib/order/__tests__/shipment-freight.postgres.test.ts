@@ -445,7 +445,7 @@ postgres.sequential('物流费用确认按整单总数量判断能否自动计�
     const before = await facts(orderId);
     const changed = await confirmFulfillment(orderId, [{}, { weightKg: '5' }]);
     expect(changed.preview.canConfirm).toBe(false);
-    expect(changed.preview.shipments.map((row) => row.shippingFee)).toEqual([null, null]);
+    expect(changed.preview.shipments.map((row) => row.shippingFee)).toEqual(['20.00', null]);
     await expect(changed.confirm()).rejects.toThrow('整单总数量超过 2000 个');
     expect(await facts(orderId)).toEqual(before);
   });

@@ -53,4 +53,9 @@ describe('blank new-business admission', () => {
     const tx = { material: { findMany: vi.fn().mockResolvedValue(papers) } };
     await expect(assertBlankPriceAdmissionInTx(tx as never, [item], new Date(), { snapshot })).rejects.toThrow('资料不唯一、已停用或缺货');
   });
+  it('纸张不可供应时写明第几款', async () => {
+    const tx = { material: { findMany: vi.fn().mockResolvedValue([]) } };
+    await expect(assertBlankPriceAdmissionInTx(tx as never, [{ ...item, fig: 2 }], new Date(), { snapshot })).rejects.toThrow('第 2 款的160g珠光艳闪资料');
+    await expect(assertBlankPriceAdmissionInTx(tx as never, [{ ...item, sequence: 3 }], new Date(), { snapshot })).rejects.toThrow('第 3 款的160g珠光艳闪资料');
+  });
 });

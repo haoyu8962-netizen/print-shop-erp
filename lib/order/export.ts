@@ -40,6 +40,7 @@ import { writeXlsxFile, xlsxDecimal, type XlsxRow, type XlsxSheet } from '../exp
 import { formatDateShanghai, formatDateTimeShanghai } from '../format/dates';
 import { ORDER_CHANGE_REQUEST_TYPE_REGISTRY } from '../ui/status-registry';
 import { actionLabel, formatOrderLogChanges, orderStatusZh } from './log-format';
+import { orderItemFigure } from './item-figure';
 import { orderItemTypeLabel } from './item-label';
 import { ORDER_EXTERNAL_SALES_SELECT, orderExternalSalesName } from './external-sales-name';
 import { ORDER_SETTLEMENT_LABELS } from './settlement';
@@ -971,7 +972,7 @@ async function* packagingGroupRows(
         lines: {
           select: {
             unitsPerBag: true,
-            orderItem: { select: { sequence: true, name: true } },
+            orderItem: { select: { sequence: true, fig: true, name: true } },
           },
           orderBy: [{ orderItem: { sequence: 'asc' } }, { id: 'asc' }],
         },
@@ -994,7 +995,7 @@ async function* packagingGroupRows(
           row.lines
             .map(
               (line) =>
-                `#${line.orderItem.sequence} ${line.orderItem.name} × ${line.unitsPerBag}`,
+                `#${orderItemFigure(line.orderItem)} ${line.orderItem.name} × ${line.unitsPerBag}`,
             )
             .join('；'),
         ];
@@ -1406,11 +1407,11 @@ async function* outsourceRows(membershipPath: string, tx: Prisma.TransactionClie
       }),
       tx.orderItem.findMany({
         where: { orderId: { in: orderIds } },
-        select: { id: true, sequence: true, name: true },
+        select: { id: true, sequence: true, fig: true, name: true },
       }),
     ]);
     const itemLabels = new Map(
-      items.map((item) => [item.id, `#${item.sequence} ${item.name}`]),
+      items.map((item) => [item.id, `#${orderItemFigure(item)} ${item.name}`]),
     );
     const grouped = groupBy(rows, (row) => row.orderId ?? '');
     for (const key of keys) {

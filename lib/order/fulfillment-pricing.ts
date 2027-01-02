@@ -19,11 +19,13 @@ import {
 } from '../price/order-charge-service';
 import {
   buildTrustedAdminChargePricingSnapshot,
+  isAgreedAmountSnapshot,
   isTrustedAdminChargePricingSnapshot,
   isTrustedAdminPricingSnapshot,
 } from './admin-pricing-snapshot';
 import { finalizedChargeSnapshot } from './confirmed-shipment-charges';
 import { isFulfillmentPricingStatus, SF_COLLECT_PENDING_SOURCE } from './fulfillment-pricing-policy';
+import { describeWeightIssue, orderItemFigureLabels } from './item-figure';
 import { orderCascadeLockKey } from './locks';
 import { appendOrderPricingRevisionInTx } from './pricing-revision';
 import { reconcileSampleWeightBasis } from './sample-weight-basis';
@@ -360,6 +362,11 @@ function billingFacts(shipment: FulfillmentOrder['shipments'][number], correctio
   };
 }
 
+function isSameBilling(left: ReturnType<typeof billingFacts>, right: ReturnType<typeof billingFacts>): boolean {
+  return left.destinationProvince === right.destinationProvince &&
+    (left.weightKg === null || right.weightKg === null ? left.weightKg === right.weightKg : new Decimal(left.weightKg).equals(right.weightKg));
+}
+
 /**
  * 能否自动计费按整单总数量判断，因此全部地址一起报价，调用方再取本票快递费。
  * 使用工单原价目簿，不取当前发布的价格；纸箱费已审核，报价里的纸箱费不采用。
@@ -399,9 +406,12 @@ async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, 
   for (const shipment of order.shipments) {
     const previous = byShipment.get(shipment.id)!;
     const correction = corrections.get(shipment.id);
+    const facts = billingFacts(shipment, correction);
+    // 页面提交全部地址。省份和重量都没有改动、也没有填写运费的地址，不算更正。
+    const corrected = correction !== undefined && (correction.shippingFee !== null || !isSameBilling(facts, billingFacts(shipment, undefined)));
     const plan: PlannedShipping = {
       previous, shipmentId: shipment.id, sequence: shipment.sequence,
-      ...billingFacts(shipment, correction),
+      ...facts,
       amount: input.isSfCollect ? '0.00' : correction?.shippingFee ?? null,
       suggestedAmount: input.isSfCollect ? '0.00' : null,
       reason: correction?.customerChargeOverrideReason ?? null,
@@ -436,7 +446,7 @@ async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, 
       };
     }
     const actual = record(record(previous.pricingSnapshot).actual);
-    const preserveRecordedShipping = !input.isSfCollect && !order.isSfCollect && !correction &&
+    const preserveRecordedShipping = !input.isSfCollect && !order.isSfCollect && !corrected &&
       previous.amount !== null && previous.status !== OrderCustomerChargeStatus.PENDING_AMOUNT &&
       previous.status !== OrderCustomerChargeStatus.WAIVED &&
       actual.requiresAdminConfirmation === false && actual.provisional === false;
@@ -460,7 +470,8 @@ async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, 
       // Recovery reuses the actual fee recorded by the proven SF correction;
       // it must not silently replace a carrier/manual amount with a formula.
       plan.amount = money(previous.amount, '已记录快递费');
-      plan.reason = previous.overrideReason;
+      // 沿用原金额时也沿用原依据；没有填写金额的调整说明不能替换它。
+      plan.reason = previous.overrideReason ?? plan.reason;
       plan.suggestedAmount = previous.suggestedAmount?.toFixed(2) ?? null;
       plan.pricingSnapshot = previous.pricingSnapshot as Prisma.InputJsonValue;
     } else if (!previous.priceBookId) {
@@ -512,6 +523,8 @@ async function buildPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder, 
       shippingFee: plan.amount, reason: plan.reason, requiresManual: plan.issue !== null })),
   };
   preview.previewToken = `fulfillment-pricing-v1:${fingerprint({ input, baseline, preview, evidence: plans.map((plan) => ({ priceBookId: plan.previous.priceBookId, sourceRuleId: plan.sourceRuleId, suggestedAmount: plan.suggestedAmount })) })}`;
+  const itemLabels = orderItemFigureLabels(order.items);
+  preview.issues = preview.issues.map((issue) => describeWeightIssue(issue, itemLabels));
   return { preview, plans, baseline, provisionalTotal: total.toFixed(2), reductionLimit };
 }
 
@@ -549,6 +562,7 @@ async function persistPlan(tx: Prisma.TransactionClient, order: FulfillmentOrder
       ? buildTrustedAdminChargePricingSnapshot({
           previous: row.pricingSnapshot ?? row.previous.pricingSnapshot,
           now, actorId: actor.id, previousPriceRevision: order.priceRevision,
+          agreedAmount: isAgreedAmountSnapshot(row.pricingSnapshot),
           charge: { ...row.previous, categoryCode: row.previous.category.code, status, sourceRuleId: row.sourceRuleId,
             quantity: row.weightKg, unit: 'kg', suggestedAmount: row.suggestedAmount, amount, overrideReason: reason },
         })

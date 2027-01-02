@@ -1,3 +1,4 @@
+import { orderItemFigure, type OrderItemFigureSource } from '../order/item-figure';
 import { packagingBoxType } from '../order/packaging-mode';
 import { calculatePackagingBagCount } from '../order/packaging-bag-count';
 import {
@@ -8,9 +9,8 @@ import {
   ProductionOperationSourceType,
 } from '../../generated/prisma/enums';
 
-export type CanonicalProductionItemFact = {
+export type CanonicalProductionItemFact = OrderItemFigureSource & {
   id: string;
-  sequence: number;
   craft: OrderCraft | null;
   quantity: number;
   frontFoilColors: readonly string[];
@@ -183,7 +183,7 @@ export function deriveProductionOperationPlan(
         issues,
         'INVALID_ITEM_QUANTITY',
         `${path}.quantity`,
-        `款式 #${item.sequence} 数量必须是正整数`,
+        `款式 #${orderItemFigure(item)} 数量必须是正整数`,
       );
       continue;
     }
@@ -202,7 +202,7 @@ export function deriveProductionOperationPlan(
             issues,
             'MISSING_PARTIAL_PASS_FACTS',
             `${path}.frontFoilColors`,
-            `款式 #${item.sequence} 局部烫金缺少正反面颜色次数`,
+            `款式 #${orderItemFigure(item)} 局部烫金缺少正反面颜色次数`,
           );
           continue;
         }
@@ -220,7 +220,7 @@ export function deriveProductionOperationPlan(
             issues,
             'AMBIGUOUS_PRINT_FOIL_MODE',
             `${path}.hasLocalFoil`,
-            `款式 #${item.sequence} 彩印叠加烫金未标明局部或专版`,
+            `款式 #${orderItemFigure(item)} 彩印叠加烫金未标明局部或专版`,
           );
           continue;
         }
@@ -235,7 +235,7 @@ export function deriveProductionOperationPlan(
           issues,
           'UNKNOWN_CRAFT',
           `${path}.craft`,
-          `款式 #${item.sequence} 缺少可唯一映射的 canonical 工艺`,
+          `款式 #${orderItemFigure(item)} 缺少可唯一映射的 canonical 工艺`,
         );
         continue;
     }
@@ -250,7 +250,7 @@ export function deriveProductionOperationPlan(
         issues,
         'OPERATION_QUANTITY_OVERFLOW',
         `${path}.quantity`,
-        `款式 #${item.sequence} 的计件数超出可存储范围`,
+        `款式 #${orderItemFigure(item)} 的计件数超出可存储范围`,
       );
       continue;
     }
@@ -382,8 +382,8 @@ export function deriveProductionOperationPlan(
         'PACKAGING_QUANTITY_MISMATCH',
         `items[${item.sequence}].packaging`,
         membershipCount === 0
-          ? `款式 #${item.sequence} 未加入任一包装组`
-          : `款式 #${item.sequence} 同时加入 ${membershipCount} 个包装组，只允许唯一归属`,
+          ? `款式 #${orderItemFigure(item)} 未加入任一包装组`
+          : `款式 #${orderItemFigure(item)} 同时加入 ${membershipCount} 个包装组，只允许唯一归属`,
       );
     }
   }

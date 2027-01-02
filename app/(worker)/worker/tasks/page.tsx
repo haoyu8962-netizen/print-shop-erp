@@ -119,7 +119,7 @@ async function OtherOperations({ actor, view, query, page: pageParam, production
                     {step.craftName}
                   </h3>
                   <p className="worker-wrap-anywhere mt-1 text-sm">
-                    #{step.orderItemSequence} {step.orderItemName}
+                    #{step.orderItemFigure} {step.orderItemName}
                   </p>
                   <TaskProgressLine completed={step.completedQty} planned={step.plannedQty} promisedDate={step.promisedDate} />
                 </Link>

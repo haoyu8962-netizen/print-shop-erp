@@ -18,6 +18,7 @@
 export type OutsourceCoverageItem = {
   id: string;
   sequence: number;
+  fig: number | null;
   name: string;
   crafts: string[];
 };

@@ -36,7 +36,7 @@ export function toNotOk(message: string) {
  * 登录失效时 proxy 把提交转到 /login，浏览器只得到一个无法识别的响应，与网关错误相同，
  * 因此另行查询会话。查询失败时按结果未知处理。
  */
-async function isSessionExpired(): Promise<boolean> {
+export async function isSessionExpired(): Promise<boolean> {
   try {
     const response = await fetch('/api/auth/session', {
       cache: 'no-store',
@@ -46,6 +46,11 @@ async function isSessionExpired(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** 直接调用 Server Action 的按钮在 catch 中使用；fallback 说明本操作该怎样核对或重试。 */
+export async function callFailureMessage(fallback = RESULT_UNKNOWN_MESSAGE): Promise<string> {
+  return (await isSessionExpired()) ? SESSION_EXPIRED_MESSAGE : fallback;
 }
 
 /** 提交时断网、网关错误或登录失效，返回该表单的错误结果；Next 的跳转和 not-found 继续抛出。 */
@@ -59,13 +64,21 @@ export function recoverableAction<State, Payload>(
     } catch (error) {
       unstable_rethrow(error);
       console.error(error);
-      return toFailure((await isSessionExpired()) ? SESSION_EXPIRED_MESSAGE : RESULT_UNKNOWN_MESSAGE);
+      return toFailure(await callFailureMessage());
     }
   };
 }
 
+/** 在 `startTransition` 中直接调用 Server Action 时使用，失败处理与表单相同。 */
+export function recoverableCall<State>(
+  call: () => Promise<State>,
+  toFailure: (message: string) => State,
+): Promise<State> {
+  return recoverableAction<State, void>(call, toFailure)(null, undefined);
+}
+
 /**
- * 有填写内容的表单用它代替 `useActionState`：没有收到处理结果时留在原页并保留内容。
+ * 业务表单和操作按钮用它代替 `useActionState`：没有收到处理结果时留在原页并保留内容。
  * 服务端渲染直接使用原 action，脚本就绪前仍可按原生表单提交。
  */
 export function useRecoverableActionState<State, Payload>(
@@ -76,6 +89,11 @@ export function useRecoverableActionState<State, Payload>(
     typeof window === 'undefined' ? action : recoverableAction(action, toFailure),
     null,
   );
+}
+
+/** 没有收到处理结果时操作可能已经完成，不能使用“未保存”一类标题。 */
+export function failureTitle(title: string, message: string): string {
+  return message === RESULT_UNKNOWN_MESSAGE ? '没有收到处理结果' : title;
 }
 
 /** 提交失败提示旁的登录入口；其他错误不显示。 */

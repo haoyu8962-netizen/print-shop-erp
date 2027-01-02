@@ -512,6 +512,7 @@ const externalOrderChargeQuoteShipmentSchema = z.object({
 
 const externalOrderChargeQuoteItemSchema = z.object({
   itemKey: z.string().trim().min(1).max(64).optional(),
+  fig: orderItemBaseSchema.shape.fig,
   quantity: z
     .number()
     .int('款式数量必须是整数')
@@ -602,7 +603,7 @@ export const quoteExternalOrderChargesSchema = z
         ctx.addIssue({
           code: 'custom',
           path: ['items', itemIndex, 'quantity'],
-          message: `款式 #${itemIndex + 1} 的地址分配数量必须等于本款数量`,
+          message: `款式 #${item.fig ?? itemIndex + 1} 的地址分配数量必须等于本款数量`,
         });
       }
     });
@@ -977,6 +978,7 @@ export const createOrderSchema = z
       const derived = calculateCreateOrderBagCount({
         mode: group.mode,
         itemQuantities: input.items.map((item) => item.quantity),
+        itemFigures: input.items.map((item, index) => item.fig ?? index + 1),
         itemUnitsPerBag: group.itemUnitsPerBag,
         shipmentQuantities: [
           input.items.map((item, index) => item.quantity - input.additionalShipments.reduce((sum, shipment) => sum + (shipment.itemQuantities[index] ?? 0), 0)),
@@ -1001,7 +1003,7 @@ export const createOrderSchema = z
         ctx.addIssue({
           code: 'custom',
           path: ['packagingGroups'],
-          message: `款式 #${itemIndex + 1} 只能归入一个包装组`,
+          message: `款式 #${input.items[itemIndex]?.fig ?? itemIndex + 1} 只能归入一个包装组`,
         });
       }
     });

@@ -1,30 +1,30 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useState } from 'react';
 import { updatePayrollPassAction } from '@/actions/production-payroll-pass';
 import { useOrderOperationResult } from '@/components/business/order/OrderOperationResult';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
-import { DisabledReason, FormMessage } from '@/components/ui-business';
+import { DisabledReason, FormMessage, useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 
-export function PayrollPassForm({ operationId, revision, passCount, sequences }: {
-  operationId: string; revision: number; passCount: number; sequences: number[];
+export function PayrollPassForm({ operationId, revision, passCount, figures }: {
+  operationId: string; revision: number; passCount: number; figures: string[];
 }) {
   const operationResult = useOrderOperationResult();
-  const [state, action, pending] = useActionState<Awaited<ReturnType<typeof updatePayrollPassAction>> | null, FormData>(async (previous, formData) => {
+  const [state, action, pending] = useRecoverableActionState<Awaited<ReturnType<typeof updatePayrollPassAction>>, FormData>(async (previous, formData) => {
     operationResult?.clear();
     const next = await updatePayrollPassAction(previous, formData);
     // 保存后表单随新版本重建，结果交给外层保留。
     if (next.status === 'success') operationResult?.report({ title: next.message });
     return next;
-  }, null);
+  }, toStatusError);
   const shownState = state?.status === 'success' && operationResult ? null : state;
   const [count, setCount] = useState(String(passCount));
   const [reason, setReason] = useState('');
   const [review, setReview] = useState(false);
-  return <form action={action} aria-busy={pending} className="space-y-3" aria-label={`款式 ${sequences.join('、')} 计薪次数`}>
-    <p className="text-sm font-medium">局部烫金（款式 {sequences.join('、')}）</p>
+  return <form action={action} onReset={(event) => { if (state?.status !== 'success') event.preventDefault(); }} aria-busy={pending} className="space-y-3" aria-label={`款式 ${figures.join('、')} 计薪次数`}>
+    <p className="text-sm font-medium">局部烫金（款式 {figures.join('、')}）</p>
     <input type="hidden" name="operationId" value={operationId} />
     <input type="hidden" name="expectedRevision" value={revision} />
     <fieldset disabled={pending} className="space-y-3">
@@ -43,6 +43,6 @@ export function PayrollPassForm({ operationId, revision, passCount, sequences }:
           : <Button type="button" variant="outline" onClick={() => setReview(true)}>核对调整</Button>;
       })()}
     </fieldset>
-    {shownState && <div role={shownState.status === 'error' ? 'alert' : 'status'}><FormMessage fieldId={`result-${operationId}`} tone={shownState.status}>{shownState.message}</FormMessage></div>}
+    {shownState && <div role={shownState.status === 'error' ? 'alert' : 'status'}><FormMessage fieldId={`result-${operationId}`} tone={shownState.status}>{shownState.message}{reloginLink(shownState.message)}</FormMessage></div>}
   </form>;
 }

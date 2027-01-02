@@ -1,19 +1,22 @@
 'use client';
 
-import { useActionState, useId } from 'react';
+import { useId } from 'react';
 import { revokeBundleAction } from '@/actions/foreman-cdr';
 import type { RevokeBundleResult } from '@/actions/foreman-cdr.types';
 import {
   ConfirmActionController,
   ConfirmActionDialog,
   PendingButton,
+  useRecoverableActionState,
+  toStatusError,
+  reloginLink,
 } from '@/components/ui-business';
 
 export function RevokeBundleForm({ bundleId }: { bundleId: string }) {
   const formId = useId();
-  const [state, formAction, pending] = useActionState<RevokeBundleResult | null, FormData>(
+  const [state, formAction, pending] = useRecoverableActionState<RevokeBundleResult, FormData>(
     revokeBundleAction,
-    null,
+    toStatusError,
   );
 
   // revokeBundleAction revalidates /foreman/cdr on success; the action
@@ -53,7 +56,7 @@ export function RevokeBundleForm({ bundleId }: { bundleId: string }) {
       </form>
       {state?.status === 'error' ? (
         <p role="alert" className="max-w-xs text-xs text-destructive">
-          {state.message}
+          {state.message}{reloginLink(state.message)}
         </p>
       ) : null}
     </div>

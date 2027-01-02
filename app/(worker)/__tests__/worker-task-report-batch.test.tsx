@@ -60,7 +60,7 @@ const operationFixture = {
 };
 const progressFixture = {
   id: 'step-1', orderId: 'order-1', orderNo: 'GD-260923-001', orderStatus: OrderStatus.FOILING, isUrgent: false,
-  status: ProductionOperationStatus.IN_PROGRESS, craftName: '压凹', orderItemSequence: 1, orderItemName: '款式一',
+  status: ProductionOperationStatus.IN_PROGRESS, craftName: '压凹', orderItemFigure: 1, orderItemName: '款式一',
   plannedQty: '1000', completedQty: '500', defectQty: '0', reworkQty: '0', promisedDate: null,
   packageRequirement: null, orderRemark: null,
   item: { sequence: 1, name: '款式一', specification: null, paperType: null, quantity: 1000, remark: null, designs: [] },

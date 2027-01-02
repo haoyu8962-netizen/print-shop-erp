@@ -17,6 +17,7 @@ const LEGACY_PREFLIGHT_SELECT = {
     select: {
       id: true,
       sequence: true,
+      fig: true,
       craft: true,
       quantity: true,
       frontFoilColors: true,
