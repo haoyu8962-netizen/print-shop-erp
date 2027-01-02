@@ -3,7 +3,8 @@ import { isStrictYearMonth } from '../cron/schedule';
 
 const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000;
 
-function currentShanghaiYearMonth(now: Date): string {
+/** 时间所在的上海日历月。 */
+export function agentBillPeriodOf(now: Date): string {
   return new Date(now.getTime() + SHANGHAI_OFFSET_MS)
     .toISOString()
     .slice(0, 7);
@@ -24,7 +25,7 @@ export function isClosedAgentBillPeriod(
   period: string,
   now: Date = new Date(),
 ): boolean {
-  return isAgentBillPeriod(period) && period < currentShanghaiYearMonth(now);
+  return isAgentBillPeriod(period) && period < agentBillPeriodOf(now);
 }
 
 export function assertClosedAgentBillPeriod(

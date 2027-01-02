@@ -12,6 +12,7 @@ const { tx, dbMock, events } = vi.hoisted(() => {
   const tx = {
     order: { findMany: vi.fn(), groupBy: vi.fn() },
     $executeRaw: vi.fn(),
+    $queryRaw: vi.fn(),
     agentMonthlyBill: {
       findMany: vi.fn(),
       findUnique: vi.fn(),
@@ -77,6 +78,7 @@ beforeEach(() => {
     return [{ submitterId: ORDER.submitterId }];
   });
   tx.order.findMany.mockResolvedValue([ORDER]);
+  tx.$queryRaw.mockResolvedValue([]);
   tx.agentMonthlyBill.findMany.mockResolvedValue([]);
   tx.user.findMany.mockResolvedValue([
     { id: 'agent-1', username: 'sales01', displayName: '代理商一' },

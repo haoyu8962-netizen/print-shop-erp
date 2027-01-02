@@ -28,6 +28,7 @@ import {
   agentBillPeriodRange,
   assertClosedAgentBillPeriod,
 } from './period';
+import { readUngeneratedPeriods } from './ungenerated-periods';
 import type {
   AgentMonthlyBillActor,
   AgentMonthlyBillGenerationResult,
@@ -291,8 +292,13 @@ export async function allocateOutstandingCreditsInTx(
       select: { period: true },
     })
   ).map((draft) => draft.period);
-  const earlierDraftWaiting = (sourcePeriod: string) =>
-    earlierDraftPeriods.some((period) => period > sourcePeriod);
+  // 没有工单的账单只为补收建立：较早月份还有工单没有生成账单时，补收同样留给那个月。
+  const hasMembers = await tx.agentMonthlyBillItem.findFirst({ where: { billId: input.billId }, select: { id: true } });
+  const hasSurcharges = credits.some((credit) => decimal(credit.requestedAmount).isPositive());
+  const earlierPeriods = hasMembers || !hasSurcharges ? earlierDraftPeriods
+    : [...earlierDraftPeriods, ...(await readUngeneratedPeriods(tx, [input.agentUserId], input.period)).map((row) => row.period)];
+  const reservedForEarlier = (sourcePeriod: string) =>
+    earlierPeriods.some((period) => period > sourcePeriod);
 
   // DRAFT allocations are projections of immutable credits, so rebuilding is
   // safe and prevents repeated generation from double-consuming a credit.
@@ -323,7 +329,7 @@ export async function allocateOutstandingCreditsInTx(
   // 补收（正数，业主 2026-10-01）全额计入最早的草稿账单，同时提高本月可抵扣的额度。
   for (const credit of credits) {
     if (!decimal(credit.requestedAmount).isPositive()) continue;
-    if (earlierDraftWaiting(credit.sourceItem.bill.period)) continue;
+    if (reservedForEarlier(credit.sourceItem.bill.period)) continue;
     const unallocated = unallocatedOf(credit);
     if (unallocated.lte(0)) continue;
     // 补收根记录不可改：放不进本账单的存储上限时整笔留待之后的账单，绝不让账单生成 /
@@ -481,6 +487,36 @@ async function frozenBillResult(
 }
 
 /**
+ * 有补收尚未计入任何账单的销售，当月没有工单也要出账，否则这笔补收一直收不到。
+ * 来源月份之后已有草稿时补收计入那张草稿；与本月之间还有工单没有生成账单时，补收留给那个月。
+ * 两种情况都不为本月新建账单。
+ * 只有抵扣时没有应收，不出账。
+ */
+async function agentsAwaitingSurcharge(tx: Tx, period: string): Promise<string[]> {
+  const waiting = await tx.$queryRaw<{ agentUserId: string; period: string }[]>`
+    SELECT DISTINCT source."agentUserId", source."period"
+    FROM "AgentMonthlyBillCredit" credit
+    JOIN "AgentMonthlyBillItem" item ON item."id" = credit."sourceItemId"
+    JOIN "AgentMonthlyBill" source ON source."id" = item."billId"
+    WHERE credit."requestedAmount" > 0
+      AND source."period" < ${period}
+      AND credit."requestedAmount" > COALESCE((
+        SELECT SUM(used."amount") FROM "AgentMonthlyBillAdjustment" used WHERE used."creditId" = credit."id"
+      ), 0)
+      AND NOT EXISTS (
+        SELECT 1 FROM "AgentMonthlyBill" draft
+        WHERE draft."agentUserId" = source."agentUserId" AND draft."status" = 'DRAFT'
+          AND draft."period" > source."period"
+      )
+  `;
+  if (waiting.length === 0) return [];
+  const agentIds = [...new Set(waiting.map((row) => row.agentUserId))];
+  const ungenerated = await readUngeneratedPeriods(tx, agentIds, period);
+  return agentIds.filter((agentUserId) => waiting.some((row) => row.agentUserId === agentUserId &&
+    !ungenerated.some((order) => order.agentUserId === agentUserId && order.period > row.period)));
+}
+
+/**
  * Creates or refreshes one unique DRAFT per agent and Shanghai settlement
  * month. The exclusive cut-off is the transaction's first database operation.
  */
@@ -496,17 +532,19 @@ export async function generateAgentMonthlyBillsForPeriod(
   return db.$transaction(async (tx) => {
     await lockSettlementCutoffExclusive(tx);
     const errors: AgentMonthlyBillGenerationResult['errors'] = [];
-    const [sales, existingBills] = await Promise.all([
+    const [sales, existingBills, surcharged] = await Promise.all([
       tx.order.groupBy({ by: ['submitterId'], where: monthlyBillCandidateWhere(undefined, period) }),
       tx.agentMonthlyBill.findMany({
         where: { period },
         select: { id: true, agentUserId: true },
       }),
+      agentsAwaitingSurcharge(tx, period),
     ]);
     const agentIds = Array.from(
       new Set([
         ...sales.map((order) => order.submitterId),
         ...existingBills.map((bill) => bill.agentUserId),
+        ...surcharged,
       ]),
     ).sort();
 
