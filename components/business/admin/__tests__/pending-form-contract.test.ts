@@ -30,6 +30,19 @@ const PENDING_FORM_CONTRACTS: ReadonlyArray<
   ['setting/SettingsForm.tsx', 'pending'],
 ];
 
+/**
+ * 可以直接使用 useActionState 的组件。其余表单和按钮使用 useRecoverableActionState，
+ * 断网、网关错误或登录过期时留在原页并保留内容（ui-规范 §5.2）。
+ */
+const PLAIN_ACTION_STATE_COMPONENTS = [
+  // 登录和改密码须在没有 JavaScript 时也能提交；改密码成功后当前登录随即失效。
+  'auth/ChangePasswordForm.tsx',
+  'auth/LoginForm.tsx',
+  // 以下两处有各自的结果核对流程。
+  'order/OrderChangeReviewForm.tsx',
+  'order/OrderCommercialDetailsManager.tsx',
+];
+
 describe('business pending form accessibility contract', () => {
   it.each(PENDING_FORM_CONTRACTS)(
     '%s binds its form busy state to %s',
@@ -47,6 +60,20 @@ describe('business pending form accessibility contract', () => {
       );
     },
   );
+
+  it('提交结果丢失时须能在原页恢复，直接使用 useActionState 的组件逐个列明', () => {
+    const plain = findProductionTsxFiles(BUSINESS_COMPONENT_ROOT)
+      .filter((filePath) => {
+        const text = readFileSync(filePath, 'utf8');
+        return text.includes('useActionState') && callsHook(
+          ts.createSourceFile(filePath, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX),
+          ['useActionState'],
+        );
+      })
+      .map((filePath) => path.relative(BUSINESS_COMPONENT_ROOT, filePath));
+
+    expect(plain.sort()).toEqual(PLAIN_ACTION_STATE_COMPONENTS);
+  });
 
   it('discovers new action-state forms and requires pending feedback', () => {
     const failures: string[] = [];
@@ -104,14 +131,16 @@ function findProductionTsxFiles(root: string): string[] {
 }
 
 function usesPendingReactHook(source: ts.SourceFile): boolean {
+  return callsHook(source, ['useActionState', 'useRecoverableActionState', 'useTransition']);
+}
+
+function callsHook(source: ts.SourceFile, names: readonly string[]): boolean {
   let found = false;
   const visit = (node: ts.Node) => {
     if (
       ts.isCallExpression(node) &&
       ts.isIdentifier(node.expression) &&
-      (node.expression.text === 'useActionState' ||
-        node.expression.text === 'useRecoverableActionState' ||
-        node.expression.text === 'useTransition')
+      names.includes(node.expression.text)
     ) {
       found = true;
       return;

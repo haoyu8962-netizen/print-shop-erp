@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
+import { callFailureMessage, reloginLink } from '@/components/ui-business';
 import { recordBatchPrintAction } from '@/actions/order-print-record';
 import { deliverPrintFile, fetchPrintFile, openBlankPrintTab } from './print-file-navigation';
 import { announcePrintRecorded, refreshPageAfterPrint } from './use-refresh-after-print';
@@ -82,7 +83,7 @@ export function BatchPrintDeliveryProvider({ children }: { children: ReactNode }
         } catch {
           // 结果未知：可能已记上，照样交付文件，保留尝试供只补记录的重试。
           handOver(blob);
-          return fail('打印记录结果未知（网络异常）', blob);
+          return fail(await callFailureMessage('打印记录结果未知（网络异常）'), blob);
         }
         if (result.status !== 'success') {
           const details = (result.issues ?? []).map((issue) => `${task.labels[issue.position - 1] ?? `第 ${issue.position} 单`}：${issue.message}`);
@@ -118,6 +119,7 @@ export function BatchPrintDeliveryProvider({ children }: { children: ReactNode }
           {state.status === 'failed' ? <>
             <span role="alert" className="text-sm text-destructive">
               {state.retry.delivered ? `打印文件已交付，${state.message}` : `未能取得打印文件：${state.message}`}
+              {reloginLink(state.message)}
             </span>
             <Button type="button" variant="secondary" className="min-h-11" disabled={busy} onClick={() => run(state.retry.delivery, state.retry.task, state.retry)}>
               {state.retry.delivered ? '重试记录' : state.retry.delivery === 'inline' ? '重试打开' : '重试下载'}

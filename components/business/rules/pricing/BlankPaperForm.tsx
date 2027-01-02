@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { addBlankPaperAction } from '@/actions/blank-paper';
 import {
@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
+import { useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 
 export function BlankPaperForm({
   priceBookId,
@@ -25,7 +26,7 @@ export function BlankPaperForm({
   const [mode, setMode] = useState<'new' | 'existing'>(
     papers.length ? 'existing' : 'new',
   );
-  const [result, action, pending] = useActionState(
+  const [result, action, pending] = useRecoverableActionState(
     async (_previous: AddBlankPaperResult | null, form: FormData) => {
       const paperId = String(form.get('paperId') ?? '');
       return addBlankPaperAction({
@@ -45,7 +46,7 @@ export function BlankPaperForm({
         })),
       });
     },
-    null,
+    toStatusError,
   );
   useEffect(() => {
     if (result?.status === 'success') {
@@ -163,7 +164,7 @@ export function BlankPaperForm({
       </fieldset>
       {result?.status === 'error' ? (
         <p role="alert" className="text-sm text-destructive">
-          {result.message}
+          {result.message}{reloginLink(result.message)}
         </p>
       ) : null}
       <Button type="submit" disabled={pending}>

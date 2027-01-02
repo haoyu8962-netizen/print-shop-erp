@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Disclosure, DisclosureIndicator, DisclosureSummary } from '@/components/ui/disclosure';
-import { ConfirmActionController, ConfirmActionDialog, MetaList } from '@/components/ui-business';
+import { ConfirmActionController, ConfirmActionDialog, MetaList, reloginLink } from '@/components/ui-business';
 import { OrderEditorAuxiliaryContext, useOrderEditorAuxiliary } from './use-order-editor-auxiliary';
 import { CommercialFeeUpdatedNotice, useCommercialFeeDraft } from './use-commercial-fee-draft';
 import { CommercialFeeRecoveryNotice,useCommercialFeeRecovery, type CommercialFeeRecovery } from './use-commercial-fee-recovery';
@@ -90,6 +90,16 @@ function resultError(
   return null;
 }
 
+function FeeError({ message }: { message: string | null }) {
+  if (!message) return null;
+  return (
+    <div role="alert" className="text-xs text-destructive">
+      <p>{message}</p>
+      {reloginLink(message)}
+    </div>
+  );
+}
+
 function ManualChargeEditor({
   orderId,
   priceRevision,
@@ -122,6 +132,8 @@ function ManualChargeEditor({
     OrderCommercialDetailMutationResult | null,
     unknown
   >((previous, input) => draft.submit(deleteOrderManualChargeAction, previous, input), null);
+  const saveResult = draft.isLatest(saveOrderManualChargeAction) ? saveState : null;
+  const deleteResult = draft.isLatest(deleteOrderManualChargeAction) ? deleteState : null;
   const [savePending, startSave] = useTransition();
   const [deletePending, startDelete] = useTransition();
 
@@ -243,14 +255,10 @@ function ManualChargeEditor({
               最近确认人：{charge.finalizedBy.displayName}
             </p>
           ) : null}
-          {resultError(saveState) ? (
-            <p role="alert" className="text-xs text-destructive">
-              {resultError(saveState)}
-            </p>
-          ) : null}
-          {!recovery.hasUnknownResult && saveState?.status === 'success' && saveState.priceRevision >= priceRevision ? (
+          <FeeError message={resultError(saveResult)} />
+          {!recovery.hasUnknownResult && saveResult?.status === 'success' && saveResult.priceRevision >= priceRevision ? (
             <p role="status" className="text-xs text-success-foreground">
-              已保存，工单总额更新为 {saveState.totalAmount} 元。
+              已保存，工单总额更新为 {saveResult.totalAmount} 元。
             </p>
           ) : null}
           <Button
@@ -284,11 +292,7 @@ function ManualChargeEditor({
                   onChange={(event) => draft.change('removeReason', event.target.value)}
                 />
               </label>
-              {resultError(deleteState) ? (
-                <p role="alert" className="text-xs text-destructive">
-                  {resultError(deleteState)}
-                </p>
-              ) : null}
+              <FeeError message={resultError(deleteResult)} />
                   <ConfirmActionController level="L2"
                     disabled={!removeReason.trim() || disabled || draft.isOutdated}
                     trigger={
@@ -359,6 +363,8 @@ function PlateDetailEditor({
     OrderCommercialDetailMutationResult | null,
     unknown
   >((previous, input) => draft.submit(deleteOrderPlateDetailAction, previous, input), null);
+  const saveResult = draft.isLatest(saveOrderPlateDetailAction) ? saveState : null;
+  const deleteResult = draft.isLatest(deleteOrderPlateDetailAction) ? deleteState : null;
   const [savePending, startSave] = useTransition();
   const [deletePending, startDelete] = useTransition();
   const dirty = (!detail || detail.isActive) && draft.isDirty;
@@ -438,14 +444,10 @@ function PlateDetailEditor({
           />
         </label>
       </div>
-      {resultError(saveState) ? (
-        <p role="alert" className="text-xs text-destructive">
-          {resultError(saveState)}
-        </p>
-      ) : null}
-      {!recovery.hasUnknownResult && saveState?.status === 'success' && saveState.priceRevision >= priceRevision ? (
+      <FeeError message={resultError(saveResult)} />
+      {!recovery.hasUnknownResult && saveResult?.status === 'success' && saveResult.priceRevision >= priceRevision ? (
         <p role="status" className="text-xs text-success-foreground">
-          制版明细已保存，工单总额更新为 {saveState.totalAmount} 元。
+          制版明细已保存，工单总额更新为 {saveResult.totalAmount} 元。
         </p>
       ) : null}
       <Button
@@ -481,11 +483,7 @@ function PlateDetailEditor({
               onChange={(event) => draft.change('removeReason', event.target.value)}
             />
           </label>
-          {resultError(deleteState) ? (
-            <p role="alert" className="text-xs text-destructive">
-              {resultError(deleteState)}
-            </p>
-          ) : null}
+          <FeeError message={resultError(deleteResult)} />
             <ConfirmActionController level="L2"
               disabled={!removeReason.trim() || disabled || draft.isOutdated}
               trigger={

@@ -24,7 +24,7 @@ describe('admin order decision reason contract', () => {
   it('keeps transitions pending for the full request and handles rejected promises', () => {
     expect(source).toContain('startTransition(async () =>');
     expect(source).toContain('finish(await task())');
-    expect(source).toContain("setMessage('操作未完成，请刷新工单后重试。')");
+    expect(source).toContain('setMessage(await callFailureMessage())');
     expect(source).not.toContain('void task().then(finish)');
   });
 

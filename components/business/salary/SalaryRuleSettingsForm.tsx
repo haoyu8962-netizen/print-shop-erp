@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useState } from 'react';
 import { createSalaryRuleVersionAction } from '@/actions/owner-salary-rules';
 import type { SalaryRuleVersionMutationResult } from '@/actions/owner-salary-rules.types';
 import {
@@ -11,7 +11,7 @@ import type { SalaryRuleSettingsData } from '@/lib/salary/rule-admin';
 import { formatDateTimeShanghai } from '@/lib/format/dates';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { FormMessage } from '@/components/ui-business';
+import { FormMessage, useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 import { NativeSelect } from '@/components/ui/native-select';
 
 function defaultValues(current: SalaryRuleSettingsData[SalaryRuleKey]) {
@@ -36,10 +36,10 @@ export function SalaryRuleSettingsForm({
     SALARY_RULE_CATALOG[0].key,
   );
   const current = rules[selectedKey];
-  const [state, formAction, pending] = useActionState<
-    SalaryRuleVersionMutationResult | null,
+  const [state, formAction, pending] = useRecoverableActionState<
+    SalaryRuleVersionMutationResult,
     FormData
-  >(createSalaryRuleVersionAction, null);
+  >(createSalaryRuleVersionAction, toStatusError);
   const defaults = defaultValues(current);
   const errors = state?.status === 'invalid' ? state.fieldErrors : {};
 
@@ -121,7 +121,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 function ErrorText({ text }: { text: string }) {
-  return <p role="alert" className="text-sm text-destructive">{text}</p>;
+  return <p role="alert" className="text-sm text-destructive">{text}{reloginLink(text)}</p>;
 }
 
 // 这里原来自建了一个 dateStyle:'medium' 的 formatter，渲染成

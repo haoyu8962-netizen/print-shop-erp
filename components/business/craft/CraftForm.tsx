@@ -1,6 +1,5 @@
 'use client';
 
-import { useActionState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -11,6 +10,7 @@ import { MACHINE_TYPE_LABELS } from '@/lib/auth/role-labels';
 import { CRAFT_MACHINE_TYPES } from '@/lib/craft-machine-types';
 import { RULE_CENTER_HREFS } from '@/lib/navigation/rule-center';
 import { useReportFormPending } from '@/components/business/form/FormPendingScope';
+import { useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 
 type EditInitial = {
   name: string;
@@ -45,9 +45,9 @@ type Props = CommonProps &
   );
 
 export function CraftForm(props: Props) {
-  const [state, formAction, pending] = useActionState<CraftMutationResult | null, FormData>(
+  const [state, formAction, pending] = useRecoverableActionState<CraftMutationResult, FormData>(
     props.action,
-    null,
+    toStatusError,
   );
   useReportFormPending(pending);
   const isCreate = props.mode === 'create';
@@ -112,7 +112,7 @@ export function CraftForm(props: Props) {
 
       {generalError ? (
         <p role="alert" className="text-sm text-destructive">
-          {generalError}
+          {generalError}{reloginLink(generalError)}
         </p>
       ) : null}
       {hasUnassignedFieldError ? (
@@ -169,7 +169,7 @@ function MachineTypeFields({
       </div>
       {error ? (
         <p id={messageId} role="alert" className="text-sm text-destructive">
-          {error}
+          {error}{reloginLink(error)}
         </p>
       ) : (
         <p id={messageId} className="text-xs text-muted-foreground">

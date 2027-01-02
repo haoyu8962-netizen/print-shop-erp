@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  useActionState,
   useRef,
   useState,
   useTransition,
@@ -23,7 +22,7 @@ import type { AdminOrderWorkspaceRow } from '@/lib/order/admin-workspace';
 import type { OrderListSelectionItem } from './OrderListBatchSelection';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { ConfirmActionController, ConfirmActionDialog } from '@/components/ui-business';
+import { ConfirmActionController, ConfirmActionDialog, useRecoverableActionState, toStatusError, reloginLink, callFailureMessage } from '@/components/ui-business';
 import { useAdminOrderBatchResult } from './AdminOrderBatchResultProvider';
 import {
   BATCH_COMMAND_CONFIG,
@@ -45,6 +44,7 @@ export function AdminOrderBatchActions({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const inFlightRef = useRef(false);
+  const unansweredRef = useRef<{ content: string; requestId: string } | null>(null);
   const [message, setMessage] = useState('');
   const batchResult = useAdminOrderBatchResult();
   const [confirmation, setConfirmation] = useState<{
@@ -53,10 +53,10 @@ export function AdminOrderBatchActions({
   } | null>(null);
   const focusReturnRef = useRef<HTMLButtonElement | null>(null);
   const moreTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const [exportState, exportAction, exportPending] = useActionState<
-    OrderExportActionResult | null,
+  const [exportState, exportAction, exportPending] = useRecoverableActionState<
+    OrderExportActionResult,
     FormData
-  >(requestOrderExportAction, null);
+  >(requestOrderExportAction, toStatusError);
   const busy = pending || batchResult.pending || exportPending;
   const hasAssignableSelection = selectedItems.some(item => { const order = orders.find(order => order.id === item.id); return !order || order.canAssignProduction; });
   const assignmentBlocker = selectedItems.length > 20 ? '每批最多安排 20 张工单'
@@ -81,21 +81,28 @@ export function AdminOrderBatchActions({
       ...(order.pendingPrintJobId ? { requestJobId: order.pendingPrintJobId } : {}),
       ...(command === 'COMPLETE_PRODUCTION' ? { expectedProductionJobs: order.pendingProductionJobs } : {}),
     }));
+    // 没有收到结果时保留编号，对同样的工单再次提交不会重复处理。
+    const content = JSON.stringify({ command, items });
+    if (unansweredRef.current?.content !== content) {
+      unansweredRef.current = { content, requestId: `workspace-${globalThis.crypto.randomUUID()}` };
+    }
+    const { requestId } = unansweredRef.current;
     batchResult.begin(command, reviewedOrders);
     startTransition(async () => {
       try {
         const result = await runAdminOrderBatchAction({
-          requestId: `workspace-${globalThis.crypto.randomUUID()}`,
+          requestId,
           command,
           items,
         });
+        unansweredRef.current = null;
         setMessage(resultMessage(result, reviewedOrders.length - eligible.length));
         batchResult.complete(result);
         // Success already revalidated /orders in the action response. Only
         // the result-unknown branch forces a second read (DECISIONS 2026-08-27).
         if (result.status === 'partial_failure') router.refresh();
       } catch {
-        setMessage('未能确认批量处理结果，请先打开工单核对实际记录，再决定是否重试');
+        setMessage(await callFailureMessage('未能确认批量处理结果，请先打开工单核对实际记录，再决定是否重试'));
         batchResult.complete(null);
         router.refresh();
       } finally {
@@ -208,6 +215,7 @@ export function AdminOrderBatchActions({
         className={message || pending ? 'basis-full text-xs text-background/80' : 'sr-only'}
       >
         {pending ? '正在逐单处理…' : message}
+        {pending ? null : reloginLink(message)}
       </p>
       {exportState ? (
         <p
@@ -219,6 +227,7 @@ export function AdminOrderBatchActions({
           className="basis-full text-xs text-background/80"
         >
           {exportResultMessage(exportState)}
+          {exportState.status === 'error' ? reloginLink(exportState.message) : null}
         </p>
       ) : null}
     </>

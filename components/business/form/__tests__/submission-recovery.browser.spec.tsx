@@ -12,13 +12,20 @@ const { mocks, submit, preview } = vi.hoisted(() => {
 });
 vi.mock('@/actions/order', () => ({
   previewOrderPricingReviewAction: preview, finalizeOrderPricingAction: submit, createOrderChangeRequestAction: submit,
-  createReworkOrderAction: submit, updateOrderAction: submit,
+  createReworkOrderAction: submit, updateOrderAction: submit, cancelOrderAction: submit, setOrderUrgentAction: submit,
 }));
 vi.mock('@/actions/agent-monthly-bill', () => ({ generateAgentMonthlyBillsAction: submit }));
 vi.mock('@/actions/production-dispatch', () => ({
   registerProductionCompletionAction: submit, publishProductionDispatchAction: submit,
   allocateProductionWagesAction: submit, reviewProductionFactAction: submit,
+  closeProductionWageSupplementAction: submit,
 }));
+vi.mock('@/actions/bill', () => ({ createOrderCostEntryAction: submit }));
+vi.mock('@/actions/outsource', () => ({ recordOutsourcePaymentAction: submit }));
+vi.mock('@/actions/order-item-remark', () => ({ editItemRemarkAction: submit }));
+vi.mock('@/actions/order-sales-text', () => ({ editSalesTextAction: submit }));
+vi.mock('@/actions/owner-settings', () => ({ updateSettingsAction: submit }));
+vi.mock('@/actions/owner-notifications', () => ({ deleteChannelAction: submit }));
 vi.mock('@/actions/production-operations', () => ({ reportProductionOperationAction: submit, reportProductionProgressAction: submit }));
 vi.mock('@/actions/report-disputes', () => ({ createReportDisputeAction: submit, reviewReportDisputeAction: submit }));
 vi.mock('@/actions/task-disputes', () => ({ createTaskDisputeAction: submit, reviewTaskDisputeAction: submit }));
@@ -43,11 +50,19 @@ import { Input } from '@/components/ui/input';
 import { AccountForm } from '@/components/business/account/AccountForm';
 import { ConfirmAgentMonthlyBillForm, CreateAgentMonthlyBillCreditForm, GenerateAgentMonthlyBillsForm, MarkAgentMonthlyBillPaidForm } from '@/components/business/agent-monthly-billing/AgentMonthlyBillForms';
 import { AdminOrderFeeEditor } from '@/components/business/order/AdminOrderFeeEditor';
+import { OrderCostEntryForm } from '@/components/business/bill/OrderCostEntryForm';
+import { ChannelForm } from '@/components/business/notification/ChannelForm';
+import { DeleteChannelButton } from '@/components/business/notification/DeleteChannelButton';
+import { CancelOrderForm } from '@/components/business/order/CancelOrderForm';
 import { EditOrderForm } from '@/components/business/order/EditOrderForm';
 import { OrderCancellationRequestForm } from '@/components/business/order/OrderCancellationRequestForm';
 import { OrderChangeRequestForm } from '@/components/business/order/OrderChangeRequestForm';
+import { OrderItemRemarkForm } from '@/components/business/order/OrderItemRemarkForm';
 import { OrderPricingReviewForm } from '@/components/business/order/OrderPricingReviewForm';
 import { ReworkOrderForm } from '@/components/business/order/ReworkOrderForm';
+import { SalesTextEditForm } from '@/components/business/order/SalesTextEditForm';
+import { UrgentToggleForm } from '@/components/business/order/UrgentToggleForm';
+import { OutsourcePaymentForm } from '@/components/business/outsource/OutsourcePaymentForm';
 import { CompletionRegistrationForm } from '@/components/business/production/CompletionRegistrationForm';
 import { OperationReportForm, ProgressReportForm } from '@/components/business/production/OperationReportForm';
 import { ProductionDispatchForm } from '@/components/business/production/ProductionDispatchForm';
@@ -56,9 +71,12 @@ import { ProductionWageForm } from '@/components/business/production/ProductionW
 import { ReportDisputeForm, ReportDisputeReviewForm } from '@/components/business/production/ReportDisputeForms';
 import { TaskDisputeAdminPanel } from '@/components/business/production/TaskDisputeAdminPanel';
 import { TaskDisputePanel } from '@/components/business/production/TaskDisputePanel';
+import { WageSupplementCloseForm } from '@/components/business/production/WageSupplementCloseForm';
 import { WorkerQuickComplete } from '@/components/business/production/WorkerQuickComplete';
 import { CustomerPricingSectionDraftForm } from '@/components/business/rules/pricing/CustomerPricingSectionDraftForm';
 import { PieceworkPriceBookForm } from '@/components/business/salary/PieceworkPriceBookForm';
+import { SettingsForm } from '@/components/business/setting/SettingsForm';
+import { SETTING_KEYS, SETTING_METADATA, type SettingKey } from '@/lib/settings/metadata';
 
 const pricingPreview = {
   orderId: 'order-1', orderNo: 'GD-1', orderRevision: 1, priceRevision: 1,
@@ -75,7 +93,17 @@ const click = (name: string | RegExp) => page.getByRole('button', { name, exact:
 const fill = (name: string | RegExp, value: string) => page.getByLabelText(name).fill(value);
 const pick = (name: string | RegExp, value: string) => page.getByLabelText(name).selectOptions(value);
 const SAVED = { status: 'success', message: '已保存', ok: true, orderId: 'new-order', totalAmount: '200.00', processingAmount: '170.00',
-  packagingAmount: '10.00', priceRevision: 2, reportId: 'report', amount: '1.00', idempotentReplay: false };
+  packagingAmount: '10.00', priceRevision: 2, reportId: 'report', amount: '1.00', idempotentReplay: false,
+  saved: true, changed: false, newPaidAmount: '30.00', remainingAmount: '70.00', isFullyPaid: false };
+const settingValues = Object.fromEntries(SETTING_KEYS.map((key) => {
+  const { field } = SETTING_METADATA[key];
+  return [key, field.kind === 'boolean' ? 'false' : field.kind === 'int' ? String(field.min) : ''];
+})) as Record<SettingKey, string>;
+const numberSetting = SETTING_KEYS.find((key) => SETTING_METADATA[key].field.kind === 'int')!;
+const settings: Scenario = {
+  name: '系统设置', form: () => <SettingsForm initialValues={settingValues} />,
+  enter: () => fill(SETTING_METADATA[numberSetting].label, '7'), send: () => click('保存设置'),
+};
 
 type Scenario = {
   name: string; form: () => ReactNode; enter: () => Promise<void>; send: () => Promise<void>;
@@ -193,6 +221,24 @@ const scenarios: Scenario[] = [
     enter: async () => { await pick('工价模式', 'false'); await fill('调整说明（发布时至少两字）', '新年调价'); }, send: () => click('保存草稿') },
   { name: '补计入后续账单', form: () => <CreateAgentMonthlyBillCreditForm submitAction={submit} resumeAction={submit} unfinishedCredits={[{ creditId: 'c', summary: '抵扣 ¥ 5.00', reason: '多收运费' }]} sourceItemId="item"
     sourceAmount="100.00" initialIdempotencyKey="credit-key" canCredit />, enter: async () => undefined, send: () => click('计入后续账单') },
+  { name: '成本明细', key: 'cost-key', form: () => <OrderCostEntryForm orderId="order-1" initialIdempotencyKey="cost-key" isSfCollect={false} />,
+    enter: async () => { await pick('成本类型', 'MEAL'); await fill('成本名称', '加班餐'); await fill('金额（元）', '60'); }, send: () => click('添加成本明细') },
+  { name: '外协付款', key: 'pay-key', form: () => <OutsourcePaymentForm id="outsource" supplierName="外协厂" orderNo="GD-1" remainingAmount="100.00" initialIdempotencyKey="pay-key" />,
+    enter: async () => { await fill('本次付款金额（元）', '30'); await fill('付款方式（选填）', '银行'); },
+    send: async () => { await click('核对并记录外协付款'); await click('确认记录付款'); } },
+  { name: '新建通知目标', form: () => <ChannelForm mode="create" action={submit} />,
+    enter: async () => { await fill('通知目标标识', 'owner_group'); await fill('通知目标名称', '管理群'); },
+    send: () => page.elementLocator(host.querySelector('button[type=submit]')!).click() },
+  settings,
+  { name: '款式备注', form: () => <OrderItemRemarkForm orderId="order-1" itemId="item" figure="1" version={1} initial="原备注" />,
+    enter: () => fill('第 1 款备注', '改后备注'), send: () => click('保存款式备注') },
+  { name: '销售修改文字', form: () => <SalesTextEditForm orderId="order-1" targetId="item" field="itemName" version={1} value="原名称" label="款式名称" />,
+    enter: () => page.getByRole('textbox', { name: '款式名称' }).fill('新名称'), send: () => click('保存款式名称') },
+  { name: '关闭待补工资', form: () => <WageSupplementCloseForm supplementId="s" revision={1} workerName="王师傅" workDate="2026-12-20" commissionAmount="10.00" expectedAmount="10.00" />,
+    enter: () => fill('核对依据', '已线下补付'), send: async () => { await click('据证关闭待补工资'); await click('确认关闭待补工资'); } },
+  { name: '标记急单', form: () => <UrgentToggleForm orderId="order-1" currentValue={false} />, enter: async () => undefined, send: () => click('标记为急单') },
+  { name: '删除通知目标', form: () => <DeleteChannelButton channelId="channel" channelName="管理群" />, enter: async () => undefined,
+    send: async () => { await click('删除'); await click('永久删除'); } },
 ];
 
 let host: HTMLDivElement;
@@ -275,4 +321,41 @@ it('核价内容读取失败时可以重新加载', async () => {
   await expect.element(page.getByText(/没有读取到最新内容/)).toBeVisible();
   await click('重新加载');
   await expect.element(page.getByLabelText(/确认金额/)).toBeVisible();
+});
+
+it('取消工单没有收到处理结果时保留取消原因，成功后清空', async () => {
+  sessionResponse({ user: { id: 'admin' } });
+  mocks.submit.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(SAVED);
+  mount(<CancelOrderForm orderId="order-1" orderNo="GD-1" impact={[{ label: '工单状态', value: '草稿' }]} />);
+  const dialog = page.getByRole('alertdialog');
+  await click('取消工单');
+  await dialog.getByLabelText(/取消原因/).fill('客户书面取消');
+  await dialog.getByRole('button', { name: '取消工单' }).click();
+  await expect.element(page.getByText('没有收到处理结果', { exact: true })).toBeVisible();
+  await expect.element(page.getByText('工单未取消')).not.toBeInTheDocument();
+  await expect.element(dialog).not.toBeInTheDocument();
+  await click('取消工单');
+  await expect.element(dialog.getByLabelText(/取消原因/)).toHaveValue('客户书面取消');
+  await dialog.getByRole('button', { name: '取消工单' }).click();
+  await expect.element(page.getByText('工单已取消')).toBeVisible();
+  expect(sent(1)).toEqual(sent(0));
+  await expect.element(dialog).not.toBeInTheDocument();
+  await click('取消工单');
+  await expect.element(dialog.getByLabelText(/取消原因/)).toHaveValue('');
+});
+
+it('系统设置校验未通过后再遇到断网，仍保留后来修改的内容', async () => {
+  sessionResponse({ user: { id: 'admin' } });
+  mocks.submit.mockResolvedValueOnce({
+    status: 'invalid', fieldErrors: { [numberSetting]: ['超出范围'] },
+    draft: { attempted: { ...settingValues, [numberSetting]: '7' }, originals: settingValues },
+  }).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  mount(settings.form());
+  await settings.enter();
+  await settings.send();
+  await expect.element(page.getByText('超出范围')).toBeVisible();
+  await fill(SETTING_METADATA[numberSetting].label, '8');
+  await settings.send();
+  await expect.element(page.getByText(/没有收到处理结果/)).toBeVisible();
+  await expect.element(page.getByLabelText(SETTING_METADATA[numberSetting].label)).toHaveValue(8);
 });

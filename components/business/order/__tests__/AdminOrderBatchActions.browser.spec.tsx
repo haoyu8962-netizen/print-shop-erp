@@ -213,6 +213,13 @@ describe('admin order batch review', () => {
     await expect.element(page.getByText('结果未知', { exact: true })).toBeVisible();
     await expect.element(page.getByText(/不要直接重复提交/)).toBeVisible();
     expect(document.body.textContent).not.toContain('PRIVATE_STACK');
+
+    // 对同样的工单再次提交时沿用编号。
+    await page.getByRole('button', { name: '关闭结果', exact: true }).click();
+    await page.getByRole('button', { name: '批量结算（1）', exact: true }).click();
+    await page.getByRole('button', { name: '确认批量结算', exact: true }).click();
+    await vi.waitFor(() => expect(batchAction).toHaveBeenCalledTimes(2));
+    expect(batchAction.mock.calls[1]![0]).toEqual(batchAction.mock.calls[0]![0]);
   });
 });
 

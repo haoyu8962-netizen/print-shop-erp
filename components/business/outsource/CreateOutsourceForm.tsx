@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  useActionState,
   useCallback,
   useId,
   useMemo,
@@ -11,7 +10,7 @@ import {
 } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { DisabledReason, MetaList, PendingLink } from '@/components/ui-business';
+import { DisabledReason, MetaList, PendingLink, useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -77,9 +76,9 @@ export function CreateOutsourceForm({
     },
     [router],
   );
-  const [state, action] = useActionState<OutsourceMutationResult | null, unknown>(
+  const [state, action] = useRecoverableActionState<OutsourceMutationResult, unknown>(
     submitOutsource,
-    null,
+    toStatusError,
   );
   const [pending, startTransition] = useTransition();
 
@@ -236,6 +235,7 @@ export function CreateOutsourceForm({
       {state?.status === 'error' ? (
         <div role="alert" className="space-y-1 text-sm text-destructive" aria-live="polite">
           <p>{state.message}</p>
+          {reloginLink(state.message)}
           {state.quantityChanges ? (
             <ul className="list-disc space-y-1 pl-5 tabular-nums">
               {state.quantityChanges.map((change) => (

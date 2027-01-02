@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useId, useState, useTransition } from 'react';
+import { useId, useState, useTransition } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -10,6 +10,7 @@ import type { AttendanceMutationResult } from '@/actions/foreman-attendance.type
 import { WorkerType } from '@/generated/prisma/enums';
 import { NativeSelect } from '@/components/ui/native-select';
 import { formatYmd } from '@/lib/format/dates';
+import { useRecoverableActionState, toStatusError, reloginLink } from '@/components/ui-business';
 
 type Props = {
   workerId: string;
@@ -74,10 +75,10 @@ function AttendanceRecordEditor({
   const setLeaveUnits = touched(setLeaveUnitsRaw);
   const setLeaveType = touched(setLeaveTypeRaw);
 
-  const [recordState, recordAction, actionPending] = useActionState<
-    AttendanceMutationResult | null,
+  const [recordState, recordAction, actionPending] = useRecoverableActionState<
+    AttendanceMutationResult,
     unknown
-  >(recordAttendanceAction, null);
+  >(recordAttendanceAction, toStatusError);
   const [transitionPending, startTransition] = useTransition();
   const pending = actionPending || transitionPending;
   // useActionState 在新一轮 action 完成前会保留上一轮 state。
@@ -238,7 +239,7 @@ function AttendanceRecordEditor({
         </p>
       ) : null}
       {state?.status === 'error' ? (
-        <p role="alert" className="text-xs text-destructive">{state.message}</p>
+        <p role="alert" className="text-xs text-destructive">{state.message}{reloginLink(state.message)}</p>
       ) : null}
       {state?.status === 'invalid' ? (
         <div role="alert" aria-atomic="true">

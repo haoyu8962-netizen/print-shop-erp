@@ -608,6 +608,81 @@ describe('administrator edit design', () => {
     await expect.element(page.getByRole('button', { name: '保存修改', exact: true })).toBeEnabled();
   });
 
+  it('保存没有收到结果时保留补填的运费和依据，再次核对沿用同一请求编号', async () => {
+    const charge = { businessKey: 'SHIPMENT:1:SHIPPING_FEE', categoryCode: 'SHIPPING_FEE', shipmentId: 'shipment-1', shipmentSequence: 1, destinationProvince: '广东',
+      projectedQuantity: 2000, description: '物流费待核', errors: [], previousAmount: '38.88', previousReason: '客户协议价', suggestedAmount: '19.30', amount: null, reason: null };
+    const quote = { oldTotal: '180.00', newTotal: null, quoteToken: 'pending', priceRevision: 2, complete: false, changesRevision: true, blockers: [], pendingCharges: [charge] };
+    mocks.preview.mockImplementation(async (input: { pendingChargeResolutions?: { amount: string; reason: string }[] }) => {
+      const [filled] = input.pendingChargeResolutions ?? [];
+      return { status: 'preview', preview: filled
+        ? { ...quote, newTotal: '415.54', quoteToken: 'resolved', complete: true, pendingCharges: [{ ...charge, amount: filled.amount, reason: filled.reason }] }
+        : quote };
+    });
+    mount();
+    const quantity = page.getByRole('spinbutton', { name: '数量（个）', exact: true });
+    await quantity.fill('2000');
+    await page.getByRole('button', { name: '保存修改…', exact: true }).click();
+    await page.getByRole('textbox', { name: '第 1 票运费金额' }).fill('45.67');
+    await page.getByRole('textbox', { name: '第 1 票运费依据' }).fill('物流商报价单');
+    await page.getByRole('button', { name: '补齐运费并重新核价' }).click();
+    mocks.save.mockRejectedValueOnce(new Error('An unexpected response was received from the server.'));
+    await page.getByRole('button', { name: '保存修改', exact: true }).click();
+    await expect.element(page.getByText('保存结果未确认', { exact: false })).toBeVisible();
+    await expect.element(quantity).toHaveValue(2000);
+
+    await page.getByRole('button', { name: '保存修改…', exact: true }).click();
+    await expect.element(page.getByRole('textbox', { name: '第 1 票运费金额' })).toHaveValue('45.67');
+    await expect.element(page.getByRole('textbox', { name: '第 1 票运费依据' })).toHaveValue('物流商报价单');
+    await page.getByRole('button', { name: '补齐运费并重新核价' }).click();
+    mocks.save.mockResolvedValueOnce({ status: 'error', message: '费用规则已更新，请重新预览' });
+    await page.getByRole('button', { name: '保存修改', exact: true }).click();
+    await expect.element(page.getByText('费用规则已更新，请重新预览')).toBeVisible();
+    expect(mocks.save).toHaveBeenCalledTimes(2);
+    const [first, second] = mocks.save.mock.calls.map(([input]) => input);
+    expect(second).toEqual(first);
+    expect(second.pendingChargeResolutions).toMatchObject([{ amount: '45.67', reason: '物流商报价单' }]);
+
+    // 提交过的编号不用于改过的收费内容；金额只是写法不同时继续沿用。
+    await page.getByRole('button', { name: '保存修改…', exact: true }).click();
+    await page.getByRole('textbox', { name: '第 1 票运费金额' }).fill('045.67');
+    await page.getByRole('button', { name: '补齐运费并重新核价' }).click();
+    await expect.element(page.getByRole('button', { name: '保存修改', exact: true })).toBeVisible();
+    expect(mocks.preview.mock.lastCall![0]).toMatchObject({ requestId: first.requestId, pendingChargeResolutions: first.pendingChargeResolutions });
+    await page.getByRole('button', { name: '再改改' }).click();
+    await page.getByRole('button', { name: '保存修改…', exact: true }).click();
+    await page.getByRole('textbox', { name: '第 1 票运费金额' }).fill('46.00');
+    await page.getByRole('button', { name: '补齐运费并重新核价' }).click();
+    await expect.element(page.getByRole('button', { name: '保存修改', exact: true })).toBeVisible();
+    const repriced = mocks.preview.mock.lastCall![0];
+    expect(repriced.requestId).not.toBe(first.requestId);
+    await page.getByRole('button', { name: '再改改' }).click();
+
+    // 写法不同而提交的数量相同，改动后又改回，都视为没有变化。
+    await quantity.fill('3000');
+    await quantity.fill('02000');
+    await page.getByRole('button', { name: '保存修改…', exact: true }).click();
+    await expect.element(page.getByRole('textbox', { name: '第 1 票运费金额' })).toHaveValue('46.00');
+    expect(mocks.preview.mock.lastCall![0].requestId).toBe(repriced.requestId);
+
+    // 表单内容变化但没有触发变化事件时，不沿用。
+    document.querySelector<HTMLInputElement>('#admin-order-edit-form [name="customName"]')!.value = '改名红包';
+    await page.getByRole('button', { name: '保存修改…', exact: true }).click();
+    await expect.element(page.getByRole('textbox', { name: '第 1 票运费金额' })).toHaveValue('');
+    const renamed = mocks.preview.mock.lastCall![0].requestId;
+    expect(renamed).not.toBe(repriced.requestId);
+
+    // 其他内容核对失败后再改回，也不恢复先前补填的运费。
+    await page.getByRole('textbox', { name: '第 1 票运费金额' }).fill('50.00');
+    await quantity.fill('3000');
+    mocks.preview.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await page.getByRole('button', { name: '保存修改…', exact: true }).click();
+    await expect.element(page.getByText('预览未完成', { exact: false })).toBeVisible();
+    await quantity.fill('2000');
+    await page.getByRole('button', { name: '保存修改…', exact: true }).click();
+    await expect.element(page.getByRole('textbox', { name: '第 1 票运费金额' })).toHaveValue('');
+    expect(mocks.preview.mock.lastCall![0].requestId).not.toBe(renamed);
+  });
+
   it('shows an incomplete server quote and prevents confirmation without losing the draft', async () => {
     mocks.preview.mockResolvedValueOnce({
       status: 'preview',
