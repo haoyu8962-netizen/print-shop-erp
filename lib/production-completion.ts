@@ -70,6 +70,7 @@ export type ProductionCompletionTx = {
       Array<{
         id: string;
         sequence: number;
+        fig: number | null;
         name: string;
         quantity: number;
         crafts: string[];
@@ -138,7 +139,7 @@ export type ProductionCompletionOutcome = {
   blockedBy: ProductionCompletionBlocker | null;
   // 仅 blockedBy === 'OUTSOURCE_COVERAGE' 时非空。给 UI 用，让主管知道
   // 缺的是哪几个款式，而不是面对一个静默不动的工单。
-  uncoveredItems: Array<{ id: string; sequence: number; name: string }>;
+  uncoveredItems: Array<{ id: string; sequence: number; fig: number | null; name: string }>;
   /**
    * Present exactly when every current production unit and required outsource
    * row is ready. Canonical work orders end in PACKING until explicit shipping.
@@ -207,6 +208,7 @@ export async function findRequiredOutsourceBlocker(
     select: {
       id: true,
       sequence: true,
+      fig: true,
       name: true,
       quantity: true,
       crafts: true,
@@ -235,6 +237,7 @@ export async function findRequiredOutsourceBlocker(
       uncovered.map((item) => ({
         id: item.id,
         sequence: item.sequence,
+        fig: item.fig,
         name: item.name,
       })),
     );

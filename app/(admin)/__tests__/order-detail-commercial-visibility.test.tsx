@@ -662,7 +662,7 @@ describe('order detail commercial visibility', () => {
       items: base.items.map(item => ({ ...item, tasks: [] })) });
     productionProgressStepsMock.mockResolvedValue([{ id: 'progress-only', craftCode: 'GLUING', craftName: '粘封',
       status: ProductionOperationStatus.IN_PROGRESS, plannedQty: '100', orderItemId: 'item-1',
-      orderItem: { sequence: 1, name: '礼盒款' }, reports: [] }]);
+      orderItem: { id: 'item-1', sequence: 1, name: '礼盒款' }, reports: [] }]);
     const html = renderToStaticMarkup(await OrderDetailPage({ params: Promise.resolve({ id: 'order-1' }) }));
     expect(html).toContain('id="ship-order"');
     expect(html).toContain('生产工序尚未完成');
@@ -1182,6 +1182,7 @@ function salesDetailFixture() {
       {
         id: 'item-1',
         sequence: 1,
+        fig: 1,
         name: '礼盒款',
         quantity: 1000,
         specification: '大号',
@@ -1203,7 +1204,7 @@ function salesDetailFixture() {
     ],
     packagingGroups: [{
       id: 'packing-1', sequence: 1, name: '礼盒包装', mode: 'SINGLE_STYLE', actualBagCount: 100,
-      lines: [{ itemSequence: 1, itemName: '礼盒款', unitsPerBag: 10 }],
+      lines: [{ itemFigure: 1, itemName: '礼盒款', unitsPerBag: 10 }],
     }],
     shipments: [
       {
@@ -1223,6 +1224,7 @@ function salesDetailFixture() {
           {
             id: 'shipment-line-1',
             itemSequence: 1,
+            itemFigure: 1,
             itemName: '礼盒款',
             quantity: 1000,
           },

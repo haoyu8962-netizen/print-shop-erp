@@ -5,6 +5,7 @@ import {
   TaskStatus,
 } from '../../generated/prisma/enums';
 import { db } from '../db';
+import { orderItemFigure } from '../order/item-figure';
 
 export class TaskDisputeError extends Error {
   constructor(message: string) {
@@ -35,7 +36,7 @@ export type OrderTaskDisputeView = WorkerTaskDisputeView & {
     plannedQty: number;
     completedQty: number;
     pieceworkAmount: unknown;
-    orderItem: { sequence: number; name: string };
+    orderItem: { sequence: number; fig: number | null; name: string };
     craft: { name: string };
   };
 };
@@ -83,7 +84,7 @@ export async function createTaskDispute(
       },
       select: {
         id: true,
-        orderItem: { select: { orderId: true, name: true, sequence: true } },
+        orderItem: { select: { orderId: true, name: true, sequence: true, fig: true } },
         craft: { select: { name: true } },
       },
     });
@@ -117,7 +118,7 @@ export async function createTaskDispute(
           taskId: { before: null, after: task.id },
           disputeStatus: { before: null, after: dispute.status },
         },
-        remark: `师傅发起任务异议：${task.orderItem.name} (#${task.orderItem.sequence}) · ${task.craft.name}；${reason}`,
+        remark: `师傅发起任务异议：${task.orderItem.name} (#${orderItemFigure(task.orderItem)}) · ${task.craft.name}；${reason}`,
       },
     });
     return {
@@ -160,7 +161,7 @@ export async function reviewTaskDispute(
         productionTask: {
           select: {
             orderItem: {
-              select: { orderId: true, name: true, sequence: true },
+              select: { orderId: true, name: true, sequence: true, fig: true },
             },
             craft: { select: { name: true } },
           },
@@ -194,7 +195,7 @@ export async function reviewTaskDispute(
           disputeStatus: { before: dispute.status, after: status },
           disputeResolution: { before: null, after: resolution },
         },
-        remark: `处理任务异议：${dispute.productionTask.orderItem.name} (#${dispute.productionTask.orderItem.sequence}) · ${dispute.productionTask.craft.name}；${resolution}`,
+        remark: `处理任务异议：${dispute.productionTask.orderItem.name} (#${orderItemFigure(dispute.productionTask.orderItem)}) · ${dispute.productionTask.craft.name}；${resolution}`,
       },
     });
     return {
@@ -269,7 +270,7 @@ export async function listOrderTaskDisputes(
           plannedQty: true,
           completedQty: true,
           pieceworkAmount: true,
-          orderItem: { select: { sequence: true, name: true } },
+          orderItem: { select: { sequence: true, fig: true, name: true } },
           craft: { select: { name: true } },
         },
       },

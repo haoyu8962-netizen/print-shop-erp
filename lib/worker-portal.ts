@@ -371,6 +371,7 @@ export async function getWorkerOrderDetail(
         select: {
           id: true,
           sequence: true,
+          fig: true,
           name: true,
           ...WORKER_ITEM_SPECIFICATION_SELECT,
           ...WORKER_ITEM_PAPER_SELECT,
@@ -411,7 +412,7 @@ export async function getWorkerOrderDetail(
               packagingGroupId: true,
               orderItem: {
                 select: {
-                  sequence: true, name: true,
+                  sequence: true, fig: true, name: true,
                   frontFoilColors: true, backFoilColors: true,
                 },
               },
@@ -422,7 +423,7 @@ export async function getWorkerOrderDetail(
                     orderBy: { orderItem: { sequence: 'asc' } },
                     select: {
                       unitsPerBag: true,
-                      orderItem: { select: { sequence: true, name: true } },
+                      orderItem: { select: { sequence: true, fig: true, name: true } },
                     },
                   },
                 },
@@ -454,7 +455,7 @@ export async function getWorkerOrderDetail(
           carriedCompletedQty: true,
           orderItemId: true,
           orderItem: {
-            select: { sequence: true, name: true },
+            select: { sequence: true, fig: true, name: true },
           },
           reports: {
             select: {

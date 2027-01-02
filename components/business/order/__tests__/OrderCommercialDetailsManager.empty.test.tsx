@@ -7,7 +7,7 @@ vi.mock('@/actions/order', () => ({
   saveOrderManualChargeAction: vi.fn(), saveOrderPlateDetailAction: vi.fn(),
 }));
 
-const item = { id: 'item-1', sequence: 1, name: '礼盒', independentPlateEligible: false, plateDetails: [] };
+const item = { id: 'item-1', sequence: 1, fig: 1, name: '礼盒', independentPlateEligible: false, plateDetails: [] };
 it('omits an optional empty plate section and keeps order charge controls', () => {
   const html = renderToStaticMarkup(<OrderCommercialDetailsManager orderId="order-1" priceRevision={1} manualCharges={[]} items={[item]} allowPlateDetailMaintenance />);
   expect(html).not.toContain('按款式制版明细');

@@ -14,6 +14,7 @@ function orderFacts(
       {
         id: 'item-1',
         sequence: 1,
+        fig: 1,
         craft: OrderCraft.PARTIAL,
         quantity: 1_000,
         frontFoilColors: ['gold'],
@@ -68,6 +69,7 @@ describe('deriveProductionOperationPlan', () => {
           {
             id: 'item-1',
             sequence: 1,
+            fig: 1,
             craft: OrderCraft.PRINT,
             quantity: 1_000,
             frontFoilColors: [],
@@ -89,6 +91,7 @@ describe('deriveProductionOperationPlan', () => {
           {
             id: 'item-local-1',
             sequence: 1,
+            fig: 1,
             craft: OrderCraft.PRINT,
             quantity: 100,
             frontFoilColors: ['gold'],
@@ -98,6 +101,7 @@ describe('deriveProductionOperationPlan', () => {
           {
             id: 'item-local-2',
             sequence: 2,
+            fig: 2,
             craft: OrderCraft.PRINT,
             quantity: 100,
             frontFoilColors: ['gold'],
@@ -107,6 +111,7 @@ describe('deriveProductionOperationPlan', () => {
           {
             id: 'item-full',
             sequence: 3,
+            fig: 3,
             craft: OrderCraft.PRINT,
             quantity: 100,
             frontFoilColors: ['gold'],
@@ -151,6 +156,7 @@ describe('deriveProductionOperationPlan', () => {
           {
             id: 'a',
             sequence: 1,
+            fig: 1,
             craft: OrderCraft.PRINT,
             quantity: 120,
             frontFoilColors: [],
@@ -160,6 +166,7 @@ describe('deriveProductionOperationPlan', () => {
           {
             id: 'b',
             sequence: 2,
+            fig: 2,
             craft: OrderCraft.PRINT,
             quantity: 240,
             frontFoilColors: [],
@@ -196,6 +203,7 @@ describe('deriveProductionOperationPlan', () => {
           {
             id: 'item-1',
             sequence: 1,
+            fig: 1,
             craft: OrderCraft.PRINT,
             quantity: 1_001,
             frontFoilColors: [],
@@ -262,6 +270,7 @@ describe('deriveProductionOperationPlan', () => {
           {
             id: 'item-1',
             sequence: 1,
+            fig: 1,
             craft: OrderCraft.PRINT,
             quantity: 1_000,
             frontFoilColors: ['gold'],

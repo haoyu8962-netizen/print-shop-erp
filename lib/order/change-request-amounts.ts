@@ -19,7 +19,7 @@ import type { CatalogCreateOrderQuoteCalculation } from './create-order-quote-se
 import { orderItemRowLabel } from './item-label';
 
 type Money = { toString(): string };
-type PricedItem = AdminItemPricingSnapshotFacts & { sequence: number; name: string; pricingSnapshot: unknown; suggestedSubtotal?: Money | null };
+type PricedItem = AdminItemPricingSnapshotFacts & { fig: number | null; sequence: number; name: string; pricingSnapshot: unknown; suggestedSubtotal?: Money | null };
 type PricedGroup = AdminPackagingPricingSnapshotFacts & { sequence: number; pricingSnapshot: unknown; suggestedSubtotal?: Money | null };
 
 /** 单价和固定费用；包装组没有固定费用。 */
@@ -150,7 +150,7 @@ export function collectAmountChanges(input: AmountPlanInput & {
       const trusted = isTrustedAdminItemPricingSnapshot(item.pricingSnapshot, item);
       const quote = quoted.items.get(item.id);
       return {
-        kind: 'ITEM' as const, key: item.id, label: orderItemRowLabel({ sequence: item.sequence, name: input.itemNames.get(item.id) ?? item.name }),
+        kind: 'ITEM' as const, key: item.id, label: orderItemRowLabel({ fig: item.fig, sequence: item.sequence, name: input.itemNames.get(item.id) ?? item.name }),
         before: item.subtotal.toString(), after: quote?.suggestedSubtotal ?? null,
         confirmed: agreed(trusted, item), reason: item.priceOverrideReason, rates: replacedRates(trusted, item, quote),
       };

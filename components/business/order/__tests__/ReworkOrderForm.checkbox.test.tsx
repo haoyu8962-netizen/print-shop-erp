@@ -23,6 +23,7 @@ describe('ReworkOrderForm 复选框契约', () => {
           {
             id: 'item-1',
             sequence: 1,
+            fig: 1,
             name: '局部烫金款',
             quantity: 1_000,
             crafts: [{ id: 'craft-1', name: '局部烫金', isOutsource: false }],

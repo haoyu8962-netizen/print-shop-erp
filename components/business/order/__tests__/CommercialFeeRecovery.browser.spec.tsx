@@ -49,7 +49,7 @@ function render(existing = false, managed = false) {
   const manager = <OrderCommercialDetailsManager orderId="order-1" priceRevision={7} allowPlateDetailMaintenance
     manualCharges={existing ? [{ id: 'charge-1', status: 'FINAL', description: '原打样费', amount: '25.00', overrideReason: '原依据', approvalReference: null,
       category: { code: 'SAMPLE_FEE', name: '打样费' }, finalizedBy: null, finalizedAt: null }] : []}
-    items={[{ id: 'item-1', sequence: 1, name: '测试款', independentPlateEligible: true,
+    items={[{ id: 'item-1', sequence: 1, fig: 1, name: '测试款', independentPlateEligible: true,
       plateDetails: existing ? [{ id: 'plate-1', sequence: 1, name: '原制版', plateGroupId: null, specification: null, quantity: 1, unitPrice: '10.00', amount: '10.00', remark: '', isActive: true }] : [] }]} />;
   flushSync(() => root.render(<Boundary>{managed ? <Harness>{manager}</Harness> : manager}</Boundary>));
   // 2026-10-01 起「添加整单费用 / 添加制版明细」默认收起（仍挂载）；恢复逻辑针对展开后的表单验证。

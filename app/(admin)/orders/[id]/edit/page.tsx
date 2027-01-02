@@ -11,6 +11,7 @@ import { CommercialFeesAfterSubmitNotice } from '@/components/business/order/Com
 import { Disclosure, DisclosureSummary } from '@/components/ui/disclosure';
 import { ChevronDown } from 'lucide-react';
 import { AdminOrderEditor } from '@/components/business/order/AdminOrderEditor';
+import { orderItemFigureLabels } from '@/lib/order/item-figure';
 import { deriveLegacyOrderItemFoilFacts } from '@/lib/order/pricing-route';
 import { signDesignReadUrl } from '@/lib/oss/read-url';
 import Link from 'next/link';
@@ -187,6 +188,7 @@ function EditorFeesSection({
               items={order.items.map((item) => ({
                 id: item.id,
                 sequence: item.sequence,
+                fig: item.fig,
                 name: item.name,
                 independentPlateEligible:
                   item.pricingRoute !== 'COLOR_PRINT' &&
@@ -295,6 +297,7 @@ function AdministratorOrderEdit({order, external, pending, pricingPending, canPr
           items={order.items.map((item) => ({
             id: item.id,
             sequence: item.sequence,
+            fig: item.fig,
             name: item.name,
             quantity: item.quantity,
             pack: item.pack,
@@ -372,7 +375,7 @@ function AdministratorOrderEdit({order, external, pending, pricingPending, canPr
             <section key="item-remarks" aria-label="款式备注" className="space-y-4">
               {order.items.map((item) => (
                 <OrderItemRemarkForm key={`${item.id}:${order.editVersion}`} orderId={order.id}
-                  itemId={item.id} sequence={item.sequence} version={order.editVersion} initial={item.remark} />
+                  itemId={item.id} figure={orderItemFigureLabels(order.items).get(item.id)!} version={order.editVersion} initial={item.remark} />
               ))}
             </section>
           ) : null}
@@ -398,6 +401,7 @@ function AdministratorOrderEdit({order, external, pending, pricingPending, canPr
                     lines: row.lines.filter((line) => line.quantity > 0).map((line) => ({
                       orderItemId: line.orderItem.id,
                       sequence: line.orderItem.sequence,
+                      fig: line.orderItem.fig,
                       name: line.orderItem.name,
                       specification: line.orderItem.specification,
                       quantity: line.quantity,

@@ -9,8 +9,8 @@ import { Label } from '@/components/ui/label';
 import { FormMessage, formMessageId } from '@/components/ui-business';
 import { useOrderEditorAuxiliary } from './use-order-editor-auxiliary';
 
-export function OrderItemRemarkForm({ orderId, itemId, sequence, version, initial }: {
-  orderId: string; itemId: string; sequence: number; version: number; initial: string | null;
+export function OrderItemRemarkForm({ orderId, itemId, figure, version, initial }: {
+  orderId: string; itemId: string; figure: string; version: number; initial: string | null;
 }) {
   const id = useId();
   const [value, setValue] = useState(initial ?? '');
@@ -24,7 +24,7 @@ export function OrderItemRemarkForm({ orderId, itemId, sequence, version, initia
     : state?.status === 'error' ? state.message : null;
   return <form action={action} aria-busy={pending} className="min-w-0 space-y-2">
     <input type="hidden" name="expectedEditVersion" value={version} />
-    <Label htmlFor={id}>第 {sequence} 款备注</Label>
+    <Label htmlFor={id}>第 {figure} 款备注</Label>
     <Textarea id={id} name="remark" value={value} maxLength={1000}
       aria-invalid={Boolean(error)} aria-describedby={error ? formMessageId(id) : undefined}
       aria-errormessage={error ? formMessageId(id) : undefined}

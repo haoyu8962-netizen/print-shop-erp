@@ -1,6 +1,7 @@
 import { packagingModeLabel, packagingUnit } from '@/lib/order/packaging-mode';
 import Decimal from 'decimal.js';
 import { formatFoilColors } from '@/lib/order/foil-colors';
+import { orderItemFigure, orderItemFigureLabels } from '@/lib/order/item-figure';
 import { paperDisplayLabel } from '@/lib/rules/paper-label';
 import type { ReactNode } from 'react';
 import type { getOrderDetail } from '@/lib/order';
@@ -55,7 +56,7 @@ export function OrderSavedConfiguration({
               <Disclosure key={item.id}>
                 <DisclosureSummary className="justify-between gap-3 py-3 text-sm">
                   <span className="min-w-0 break-words">
-                    第 {item.sequence} 款 {readable(item.name)}
+                    第 {orderItemFigure(item)} 款 {readable(item.name)}
                   </span>
                   <strong className="ml-auto shrink-0 tabular-nums">
                     {'subtotal' in item ? (item.subtotal == null ? '待核定' : formatMoney(String(item.subtotal))) : '待核定'}
@@ -150,7 +151,7 @@ export function OrderSavedConfiguration({
                 <Disclosure key={item.id} className="min-w-0">
                   <DisclosureSummary className="min-h-11 flex-wrap py-3">
                     <span className="min-w-0 break-words">
-                      #{item.sequence} {readable(item.name)}
+                      #{orderItemFigure(item)} {readable(item.name)}
                     </span>
                     <span className="ml-auto text-sm tabular-nums">
                       {qty(item.quantity)} 个
@@ -396,6 +397,7 @@ export function OrderSavedItemDetails({
 
 /** Saved allocations and bag quantities remain read-only during basic edits. */
 export function OrderSavedPackaging({ order }: { order: Order }) {
+  const figureLabels = orderItemFigureLabels(order.items.map((item) => ({ ...item, name: readable(item.name) })));
   return (
     <div className="divide-y">
         {order.shipments.map((shipment) => (
@@ -408,7 +410,7 @@ export function OrderSavedPackaging({ order }: { order: Order }) {
               {shipment.lines
                 .map(
                   (line) =>
-                    `#${line.orderItem.sequence} ${readable(line.orderItem.name)} × ${qty(line.quantity)}`,
+                    `#${orderItemFigure(line.orderItem)} ${readable(line.orderItem.name)} × ${qty(line.quantity)}`,
                 )
                 .join('；') || '未记录分货数量'}
             </p>
@@ -444,7 +446,7 @@ export function OrderSavedPackaging({ order }: { order: Order }) {
             {group.lines
               .map(
                 (line) =>
-                  group.mode === 'UNPACKED' ? `#${line.orderItem.sequence}` : `#${line.orderItem.sequence} 每${packagingUnit(group.mode)} ${qty(line.unitsPerBag)} 个`,
+                  group.mode === 'UNPACKED' ? `#${figureLabels.get(line.orderItem.id)}` : `#${figureLabels.get(line.orderItem.id)} 每${packagingUnit(group.mode)} ${qty(line.unitsPerBag)} 个`,
               )
               .join('；') || '未记录包装组成'}
           </p>

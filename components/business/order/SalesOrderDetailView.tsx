@@ -1,4 +1,5 @@
 import { OrderPurposeBadge } from './OrderPurposeBadge';
+import { orderItemFigure } from '@/lib/order/item-figure';
 import { packagingModeLabel, packagingUnit } from '@/lib/order/packaging-mode';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
@@ -165,7 +166,7 @@ export function SalesOrderDetailView({
       {order.workflowDecision ? <section className="space-y-2 rounded-xl border border-warning/50 bg-warning/10 p-4">
         <h2 className="font-semibold">{order.status === OrderStatus.REJECTED ? '驳回原因' : '暂停原因'}：{order.workflowDecision.reason}</h2>
         {order.workflowDecision.note ? <p className="whitespace-pre-wrap break-words">{order.workflowDecision.note}</p> : null}
-        <p>受影响款式：{order.workflowDecision.affectedFigs.map((sequence) => `第 ${sequence} 款`).join('、')}</p>
+        <p>受影响款式：{order.workflowDecision.affectedFigs.map((figure) => `第 ${figure} 款`).join('、')}</p>
         <p className="text-xs text-muted-foreground">{formatDateTimeShanghai(new Date(order.workflowDecision.createdAt))}</p>
       </section> : null}
       {editForm}
@@ -206,7 +207,7 @@ export function SalesOrderDetailView({
                   <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
                     <h3 className="admin-wrap-anywhere min-w-0 font-medium">
                       <span className="text-muted-foreground">
-                        #{item.sequence}
+                        #{orderItemFigure(item)}
                       </span>{' '}
                       {externalPriceBusinessText(item.name)}
                     </h3>
@@ -264,7 +265,7 @@ export function SalesOrderDetailView({
                       {group.lines
                         .map(
                           (line) =>
-                            `#${line.itemSequence} ${line.itemName}${group.mode === 'UNPACKED' ? '' : `，每${packagingUnit(group.mode)} ${line.unitsPerBag} 个`}`,
+                            `#${line.itemFigure} ${line.itemName}${group.mode === 'UNPACKED' ? '' : `，每${packagingUnit(group.mode)} ${line.unitsPerBag} 个`}`,
                         )
                         .join('；')}
                     </p> : null}
@@ -321,7 +322,7 @@ export function SalesOrderDetailView({
                     {shipment.lines.length > 0 ? (
                       <div className="admin-wrap-anywhere mt-2 space-y-1 text-xs text-muted-foreground">
                         {shipment.lines.map((line, index) => (
-                          <p key={index}>{`#${line.itemSequence} ${line.itemName} × ${line.quantity}`}</p>
+                          <p key={index}>{`#${line.itemFigure} ${line.itemName} × ${line.quantity}`}</p>
                         ))}
                       </div>
                     ) : null}

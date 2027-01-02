@@ -21,7 +21,7 @@ export type AdminTaskDisputeRow = {
   resolvedByName: string | null;
   task: {
     id: string;
-    itemSequence: number;
+    itemFigure: number;
     itemName: string;
     craftName: string;
     plannedQty: number;
@@ -47,7 +47,7 @@ export function TaskDisputeAdminPanel({
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <TaskDisputeStatusBadge status={dispute.status} />
                 <span className="font-medium">
-                  #{dispute.task.itemSequence} {dispute.task.itemName}
+                  #{dispute.task.itemFigure} {dispute.task.itemName}
                 </span>
                 <span className="text-muted-foreground">
                   <MetaList>{dispute.task.craftName}{dispute.workerName}</MetaList>
